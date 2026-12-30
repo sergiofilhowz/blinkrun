@@ -65,7 +65,7 @@ function filesIn(top: string, respectGitIgnore: boolean): string[] {
     const entries = N.fs.readdir(folder).sort((a, b) => compare(a[0], b[0]));
     if (respectGitIgnore && entries.some(([name, type]) => name === '.gitignore' && type === plain)) rules = [...rules, ...ignoreRules(folder)];
     for (const [name, type] of entries) {
-      if (type === link || name === '.gitignore' || (type === directory && name === 'node_modules')) continue;
+      if (type === link || name === '.gitignore' || (type === directory && (name === 'node_modules' || name === 'kova-out'))) continue;
       const file = path.join(folder, name), isFolder = type === directory;
       let mine = status;
       for (const rule of rules) {

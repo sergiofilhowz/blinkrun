@@ -4,6 +4,7 @@ import std::json
 import std::mem
 import std::serde
 import std::stderr
+import std::time
 
 // The program of a package's specs. `blinkrun test` writes its `main`, which calls `run`; a worker
 // starts it and tells it what to do.
@@ -15,6 +16,8 @@ const LONGEST_LINE: usize = 1 << 28
 const LONGEST_TEST: std::Duration = 24h
 // What a program without a worker may still take to clear away.
 const LAST_WORK: std::Duration = 10s
+// The same with the test that ran until then.
+const LAST_CALLS: std::Duration = 20s
 
 // The functions of the specs, by file.
 pub interface Specs {
@@ -53,32 +56,74 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let pending = std::Channel<Pending>.new(WAITING)
     let orders = std::Channel<Order>.new(WAITING)
     let overs = std::Channel<u32>.new(WAITING)
-    let pen = std::Channel<Pen>.new(1)
-    if pen.sender.send(Pen{ last: 0, pending: own pending.sender }, io).error != null {}
-    let line = Line{ take: own pen.receiver, give: own pen.sender }
-    line.tell("\"protocol\":${PROTOCOL}", io)
+    let turns = std::Channel<Turn>.new(0)
+    let line = Line{ turns: own turns.receiver }
     let ended = std::Stop.new()
+    let quiet = std::Stop.new()
+    let gone = std::Stop.new()
     let io_line: std::Io = io.until(ended)
-    taskgroup (io_line) {
-        spawn listen(own pending.receiver, own orders.sender, own overs.sender, io_line)
-        try obey(mut specs, files, line, orders.receiver, overs.receiver, io)
+    let cpu: std::Cpu = io_line.until(quiet).cpu()
+    let done: !Failure
+    taskgroup (io) {
+        spawn hand_out(own turns.sender, own pending.sender, cpu)
+        spawn listen(
+            own pending.receiver,
+            own orders.sender,
+            own overs.sender,
+            quiet,
+            gone,
+            io_line,
+        )
+        done = obey(mut specs, files, line, orders.receiver, overs.receiver, gone, io)
         ended.request()
+    }
+    if done.error != null {
+        return done.error
     }
 }
 
-// Takes the lines of the worker: answers go to who waits for them.
+// A worker that is gone reads nothing: a line would end the program before it has cleared away. So
+// first nobody gets a turn, and only then what waits for an answer fails.
 fn listen(
     pending: own std::Receiver<Pending>,
     orders: own std::Sender<Order>,
     overs: own std::Sender<u32>,
+    quiet: std::Stop,
+    gone: std::Stop,
     io: std::Io,
 ) {
-    var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
     var waiting = Map<u64, std::Sender<Reply>>.new()
+    let is_gone: bool = take_lines(mut waiting, pending, orders, overs, io)
+    if is_gone {
+        quiet.request()
+    }
+    for let next = pending.receive(io) {
+        waiting->put(next.id, next.back.clone())
+    }
+    if !is_gone {
+        return
+    }
+    (own orders).close()
+    waiting = Map<u64, std::Sender<Reply>>.new()
+    gone.request()
+    if time::sleep(LAST_CALLS, io).error == null {
+        panic("the worker of this program is gone, and the test it played doesn't end")
+    }
+}
+
+// Takes the lines of the worker: answers go to who waits for them. Whether it went without a word.
+fn take_lines(
+    waiting: mut Map<u64, std::Sender<Reply>>,
+    pending: std::Receiver<Pending>,
+    orders: std::Sender<Order>,
+    overs: std::Sender<u32>,
+    io: std::Io,
+) bool {
+    var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
     for {
         let line: ?String!std::IoError = input->read_line(LONGEST_LINE, io)
         if line.error != null || line == null {
-            return
+            return !io.cancelled()
         }
         let read: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
         if read.error != null {
@@ -92,8 +137,11 @@ fn listen(
             }
             if order.what == "over" {
                 if overs.send(order.number, io).error != null {}
-            } else if orders.send(own order, io).error != null {
-                return
+                continue
+            }
+            let is_last: bool = order.what == "quit"
+            if orders.send(own order, io).error != null || is_last {
+                return false
             }
             continue
         }
@@ -101,7 +149,7 @@ fn listen(
         for !waiting.contains(id) {
             let next: ?Pending = pending.receive(io)
             if next == null {
-                return
+                return false
             }
             waiting->put(next.id, next.back.clone())
         }
@@ -128,7 +176,7 @@ fn reply_of(read: json::Value) Reply {
     }
 }
 
-// Requests the stop when the worker says that the time of this test is over.
+// Requests the stop when the worker says that the time of this order is over.
 fn watch(overs: std::Receiver<u32>, number: u32, over: std::Stop, cpu: std::Cpu) {
     for let which = overs.receive(cpu) {
         if which == number {
@@ -146,8 +194,10 @@ fn obey(
     line: Line,
     orders: std::Receiver<Order>,
     overs: std::Receiver<u32>,
+    gone: std::Stop,
     io: std::Io,
 ) !Failure {
+    line.tell("\"protocol\":${PROTOCOL}", io)
     var begun = List<String>.new()
     var next: ?Order = null
     for {
@@ -167,7 +217,7 @@ fn obey(
             list(mut specs, files, order.file, line, io)
             continue
         }
-        let done: !Failure = play(mut specs, mut begun, order, line, overs, io)
+        let done: !Failure = play(mut specs, mut begun, order, line, overs, gone, io)
         line.tell_end(done.error, io)
         if done.error == null {
             continue
@@ -186,7 +236,7 @@ fn obey(
                 next = own received
                 break
             }
-            let after: !Failure = play(mut specs, mut begun, received, line, overs, io)
+            let after: !Failure = play(mut specs, mut begun, received, line, overs, gone, io)
             line.tell_end(after.error, io)
         }
     }
@@ -244,6 +294,7 @@ fn play(
     order: Order,
     line: Line,
     overs: std::Receiver<u32>,
+    gone: std::Stop,
     io: std::Io,
 ) !Failure {
     let t: Test = Test.new(
@@ -264,7 +315,12 @@ fn play(
     let cpu: std::Cpu = io.until(finished).cpu()
     // The worker watches the time and says when it is over. Kova asks for a limit all the same
     // before it waits on a network.
-    let io_test: std::Io = io.until(over).within(LONGEST_TEST)
+    let io_test: std::Io
+    if order.what == "end" {
+        io_test = io.until(over).within(LONGEST_TEST)
+    } else {
+        io_test = io.until(over).until(gone).within(LONGEST_TEST)
+    }
     taskgroup (cpu) {
         spawn watch(overs, order.number, over, cpu)
         let done: !Failure = carry_out(mut specs, mut begun, order, t, io_test)

@@ -26,5 +26,16 @@ say 'what goes wrong' "$(cat wrong.txt)" "$(story < "$OUT/wrong")"
 say 'a line picks its test' '1 passed' "$(timeout 60 "$BLINKRUN" test --output="$OUT/results" src/cases/ways_spec.kova:13 2>&1 | plain | grep -oE '[0-9]+ passed')"
 say 'without a compiler' '  1 passed' "$(KOVA=/nowhere/kova timeout 60 "$BLINKRUN" test --output="$OUT/results" 2>&1 | plain | tee "$OUT/none" | grep -oE '^ +[0-9]+ passed')"
 grep -q "There is no compiler of Kova: \`/nowhere/kova\`" "$OUT/none" || say 'names the compiler' 1 0
+# The workers are killed while their tests run. `after` is what the shop's server still has.
+mkdir -p "$OUT/gone"; cat > "$OUT/gone/playwright.config.ts" << END
+import { defineConfig } from '@playwright/test';
+export default defineConfig({ testDir: '$D/kova', testMatch: ['src/**/*.spec.ts'], use: { baseURL: process.env.SHOP } });
+END
+export SHOP=http://127.0.0.1:$PORT; node "$D/kova/server.mjs" & server=$!
+(cd "$OUT/gone" && exec "$BLINKRUN" test --repeat-each=50 --workers=2 > run 2>&1) & run=$!
+for _ in $(seq 60); do sleep .5; during=$(curl -s "$SHOP/api/shops"); [[ $during == *,* ]] && break; done
+sleep 1; kill -KILL $(pgrep -P $run) $run; wait $run 2> /dev/null; sleep 3
+[[ $during == *,* ]] || say 'the workers have begun' 1 "$during"
+say 'without a worker, all is cleared away' '[]' "$(curl -s "$SHOP/api/shops")"; kill $server
 [ $FAILED = 1 ] && echo "kept in $OUT" || rm -rf "$OUT"
 exit $FAILED

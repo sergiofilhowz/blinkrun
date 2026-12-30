@@ -1,0 +1,89 @@
+# Specs in Kova
+
+`blinkrun test` runs browser tests written in Kova beside those in TypeScript: one configuration, one run, one report. This is a pilot. What it
+lacks is at the end.
+
+```kova
+pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let screen: shop::OrdersPage = shop::OrdersPage.new(t.page)
+    t.describe("Orders", io)
+
+    if t.it("Enter saves too", io) {
+        try screen.open(given, io)
+        try screen.customer.fill("Mary", io)
+        try t.page.keyboard().press("Enter", io)
+        try t.expect(screen.row("Mary")).to_be_visible(io)
+    }
+}
+```
+
+`packages/play/lib/testing/kova` has eleven tests with their twins in TypeScript.
+
+## How a spec is written
+
+- A file `src/<folder>/<name>_spec.kova` of a package that depends on `packages/blinkrun`, with a function `<name>`. For `testMatch`, `testIgnore` and
+  the command line it is also a `<name>.spec.ts`, so one pattern takes both kinds.
+- A test is a block `if t.it("…", io) { … }`. The function runs from its top for each test, and once to tell which tests there are. What stands
+  outside the blocks runs each time: it may compute names and make page objects, nothing else. Names can be computed, in a loop too; two tests
+  of a group need two names, and a name has to be the same each time.
+- `t.describe("…", io)` holds until the next one. `t.with_options`, `t.serial`, `t.parallel`, `t.retries`, `t.tag` and `t.set_timeout` hold for the group
+  they stand in.
+- `t.step("…", io)` holds until the next one or the end of the test.
+- Every call that can fail is tried. `t.expect(value)` takes a locator, a page or a plain value. It fails with both values and never ends the
+  program: write no `panic` and no `testing::expect` in a spec.
+- For a value that takes time: `let rows = t.poll()`, then `for try rows.again(io) { try rows.expect(…).to_be(3, io) }`.
+- What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `answer_next_dialog`.
+- `beforeAll` and `afterAll` are the third parameter: a type of yours that implements `blinkrun::Given` (`begin`, `end`) and can be written as JSON.
+
+## How it runs
+
+The main process finds the specs, copies their package to `kova-out/blinkrun` in it, writes a `main` that calls them all, and builds that as **one
+program** (`test/kova_build.ts`). It asks the program which tests there are. From there on a spec in Kova is a suite like any other: projects,
+retries, `--grep`, `file:line`, shards, reporters and the order of files know nothing of Kova.
+
+A worker starts the program once and keeps it for the files it plays (`test/kova.ts`). The program says what the test does, a line of JSON for each
+call; the worker makes the call on the `Page`, `Locator` or `expect` that a TypeScript spec has, and sends back a value or a failure. So waiting,
+matchers, messages, steps, pictures and traces are not written twice, and can't drift apart. A round trip takes 0.08 ms.
+
+The compiler's formatter runs on the copy. A file it changed is written back, if nobody has changed it since.
+
+### Clearing away
+
+| What happened | What runs | With which state |
+| --- | --- | --- |
+| the test passed | the next test: same worker, same program, new context and page. `end` after the last one | as the tests left it |
+| a `try` failed, also of an expectation | picture and trace, `end`, then a new worker, a new program and `begin` for the tests that are left | as it is in memory |
+| the time is over | calls in flight fail and sleeps end; then as after a failed `try` | as it is in memory |
+| … and the test goes on for 3 s | the program is killed; a new one runs `end` | as it was saved last |
+| a panic | the program is dead; a new one runs `end` | as it was saved last |
+| the worker is gone | the program sees its input end and runs `end` for each file it had begun, for 10 s at most | as it is in memory |
+
+The state is saved after `begin`, after each test, and where the spec says so with `t.save(given, io)`. Call it when something was made that has to be
+cleared away: what was made after the last `save` is what a panic leaves behind.
+
+### What is wrong with a spec
+
+It becomes a test of that file that fails, and all other specs run: one that doesn't compile (the compiler's text), one whose program ends while it
+tells its tests (the panic and its place), two tests with one name, no function of the file's name, no compiler, a library of another version. An
+error in a module that specs share breaks all that are in the package: the first has the whole text.
+
+A test whose block didn't run fails too: a name that isn't the same each time must not pass.
+
+### Where it failed
+
+An error that leaves a test goes on through `main`, and Kova writes the places it passed. The worker reads them, so a failure in a page object has the
+line there and the line in the spec, as in TypeScript. That is known only for the call that failed. In a trace, a call that passed has the line of its step, or
+of its test: name the steps.
+
+## The other way, not chosen
+
+Tests as `test "…"` blocks, `kova test` as the runner and the browser linked into the test program. It was built and measured: an edited test took
+3.6 s of processor time and 1.1 GB to build, since the browser is linked again each time (9.7 s with `--release`). `kova test` has no hooks for a file, no retries, no
+limits of time that leave the others alone, no tags and no reports, and the matchers would have had to be written a second time.
+
+## What it lacks
+
+- Routes whose answer is computed: `page.route` takes a fixed answer. A handler would be a named function that the program calls when the worker says so.
+- Downloads, the file chooser, the clock, WebSocket routes, CDP sessions, `request`, `toPass`, `toHaveScreenshot`, several `Promise.all` branches that act at once.
+- The Kova library in the binary: now a package names its folder in `kova.toml`.
+- Two runs in one package at the same time share `kova-out/blinkrun`: the second may build while the first still starts its workers.

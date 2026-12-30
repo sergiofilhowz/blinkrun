@@ -20,40 +20,63 @@ struct Reply {
     failure: ?Failure,
 }
 
-// Who has it may write. There is one, in a channel, so that handles can share it.
-struct Pen {
-    last: u64,
-    pending: std::Sender<Pending>,
+// Who has it writes one line, and nobody else does until it is dropped.
+struct Turn {
+    id: u64,
+    back: std::Receiver<Reply>,
+    over: std::Sender<u8>,
 }
 
 // Every handle has one: a page, a locator.
 struct Line {
-    take: std::Receiver<Pen>,
-    give: std::Sender<Pen>,
+    turns: std::Receiver<Turn>,
 }
 
 const GONE: String = "The time of the test was over before this call was done"
 
+// Hands out the turns, one after another, until the worker is gone. The time of a test can end
+// while it has one: then it only drops it.
+fn hand_out(turns: own std::Sender<Turn>, pending: own std::Sender<Pending>, cpu: std::Cpu) {
+    hand_out_each(turns, pending, cpu)
+    // Who waits on `pending` knows by its end that there is no turn any more.
+    (own turns).close()
+}
+
+fn hand_out_each(turns: std::Sender<Turn>, pending: std::Sender<Pending>, cpu: std::Cpu) {
+    var last: u64 = 0
+    for {
+        last += 1
+        let back = std::Channel<Reply>.new(1)
+        let over = std::Channel<u8>.new(1)
+        let turn = Turn{ id: last, back: own back.receiver, over: own over.sender }
+        if (
+            pending.send(Pending{ id: last, back: own back.sender }, cpu).error != null
+            || turns.send(own turn, cpu).error != null
+        ) {
+            return
+        }
+        if over.receiver.receive(cpu) != null {}
+    }
+}
+
+// Kova ends a program whose output nobody reads any more, and there may be something to clear away:
+// without a turn nothing is written.
+fn (_: own Turn).write(what: String, io: std::Io) bool {
+    return stdout::print("${MARK}{${what}}\n", io).error == null
+}
+
 // Sends `{"id":…,<what>}` and waits for what comes back.
 fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
-    let pen: ?Pen = l.take.receive(io)
-    if pen == null {
+    let turn: ?Turn = l.turns.receive(io)
+    if turn == null {
         return Failure.new(GONE)
     }
-    var mine: Pen = own pen
-    mine.last += 1
-    let id: u64 = mine.last
-    let back = std::Channel<Reply>.new(1)
-    let is_known: bool = (
-        mine.pending.send(Pending{ id: id, back: own back.sender }, io).error == null
-    )
-    let is_sent: bool = (
-        is_known && stdout::print("${MARK}{\"id\":${id},${what}}\n", io).error == null
-    )
-    if l.give.send(own mine, io).error != null || !is_sent {
+    let back: std::Receiver<Reply> = turn.back.clone()
+    let id: u64 = turn.id
+    if !(own turn).write("\"id\":${id},${what}", io) {
         return Failure.new(GONE)
     }
-    let answer: ?Reply = back.receiver.receive(io)
+    let answer: ?Reply = back.receive(io)
     if answer == null {
         return Failure.new(GONE)
     }
@@ -65,12 +88,8 @@ fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
 
 // Nobody answers this one.
 fn (l: Line).tell(what: String, io: std::Io) {
-    let pen: ?Pen = l.take.receive(io)
-    if pen == null {
-        return
-    }
-    if stdout::print("${MARK}{${what}}\n", io).error != null {}
-    if l.give.send(own pen, io).error != null {}
+    let turn: ?Turn = l.turns.receive(io)
+    if turn != null && (own turn).write(what, io) {}
 }
 
 // ---- JSON ---------------------------------------------------------------------------------------
