@@ -56,6 +56,7 @@ export const help = () => `Usage: blinkrun test [options] [test-filter...]
 
 Runs a Playwright project: its configuration, its specs, its npm dependencies.
 For an Android app's tests: blinkrun android --help
+The library for specs in Kova: blinkrun kova-library [folder] writes it for the package here, or brings it to this version
 
 Options:
 ${options.filter(([, kind]) => kind !== 'refused').map(([name, , text]) => `  ${name.padEnd(32)}${text}`).join('\n')}

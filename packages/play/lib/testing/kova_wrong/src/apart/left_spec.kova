@@ -1,0 +1,39 @@
+import blinkrun
+import std
+import std::env
+import std::fs
+import std::serde
+import std::stdout
+
+// Its worker is killed while the test runs. What `end` prints has no reader then, and is more than
+// a pipe holds: all the same the file has to go, which stands behind it.
+pub struct Left implements blinkrun::Given, serde::Serialize, serde::Deserialize {
+    file: String = "" #key("file"),
+}
+
+pub fn (l: mut Left)->begin(_: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    l.file = "${env::get("LEFT", io) ?? ""}/made"
+    var file: fs::FileWriter!std::IoError = fs::FileWriter.open(l.file, fs::IfExists.Truncate, io)
+    if file.error != null {
+        return blinkrun::Failure.new("${l.file}: ${file.error}")
+    }
+}
+
+pub fn (l: mut Left)->end(_: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    for _ in 0..<2000 {
+        if (
+            stdout::print(
+                "clearing away what the tests of this file have made for themselves\n",
+                io,
+            ).error
+            != null
+        ) {}
+    }
+    if fs::remove(l.file, io).error != null {}
+}
+
+pub fn left(t: blinkrun::Test, _: Left, io: std::Io) !blinkrun::Failure {
+    if t.it("waits", io) {
+        try t.page.wait_for_timeout(60000, io)
+    }
+}

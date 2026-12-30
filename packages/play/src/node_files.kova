@@ -209,3 +209,14 @@ fn (_: mut Host)->n_fs_truncate(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!
 fn (_: mut Host)->n_fs_fsync(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
     return try nothing_or(mut vm, os::sync(fd_at(vm, args)).error)
 }
+
+fn (_: mut Host)->n_fs_lock(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let fd: ?i32!os::OsError = os::lock_file(text_at(vm, args, 0))
+    if fd.error != null {
+        return throw_os(mut vm, fd.error)
+    }
+    if fd == null {
+        return jsvm::NULL
+    }
+    return jsvm::Value.int(fd)
+}

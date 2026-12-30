@@ -19,9 +19,24 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 
 `packages/play/lib/testing/kova` has eleven tests with their twins in TypeScript.
 
+## The library
+
+`packages/blinkrun` is built into the program. In the folder of a package,
+
+```
+blinkrun kova-library
+```
+
+writes it to `blinkrun/`, or to the folder that `kova.toml` names already, and says what to add there: `blinkrun = { path = "blinkrun" }` under `[deps]`.
+Nothing else is needed but the compiler. Commit the folder, or write it in CI before the tests.
+
+It belongs to one version of Blinkrun. `blinkrun test` compares its text with its own first, and if they differ the specs of the package fail with
+both versions and that command, which writes the folder anew. It writes over a folder of its own only. `BLINKRUN_LIBRARY=<packages/play/lib>` takes
+it from the checkout, as it does with the library in TypeScript.
+
 ## How a spec is written
 
-- A file `src/<folder>/<name>_spec.kova` of a package that depends on `packages/blinkrun`, with a function `<name>`. For `testMatch`, `testIgnore` and
+- A file `src/<folder>/<name>_spec.kova` of a package that depends on the library `blinkrun`, with a function `<name>`. For `testMatch`, `testIgnore` and
   the command line it is also a `<name>.spec.ts`, so one pattern takes both kinds.
 - A test is a block `if t.it("…", io) { … }`. The function runs from its top for each test, and once to tell which tests there are. What stands
   outside the blocks runs each time: it may compute names and make page objects, nothing else. Names can be computed, in a loop too; two tests
@@ -40,7 +55,8 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 ## How it runs
 
 The main process finds the specs, copies their package to `kova-out/blinkrun` in it, writes a `main` that calls them all, and builds that as **one
-program** (`test/kova_build.ts`). It asks the program which tests there are. From there on a spec in Kova is a suite like any other: projects,
+program** (`test/kova_build.ts`). Runs in one package at the same time build one after another, under a lock, and each plays a copy of its program that
+goes with the run. It asks the program which tests there are. From there on a spec in Kova is a suite like any other: projects,
 retries, `--grep`, `file:line`, shards, reporters and the order of files know nothing of Kova.
 
 A worker starts the program once and keeps it for the files it plays (`test/kova.ts`). The program says what the test does, a line of JSON for each
@@ -58,7 +74,7 @@ The compiler's formatter runs on the copy. A file it changed is written back, if
 | the time is over | calls in flight fail and sleeps end; then as after a failed `try` | as it is in memory |
 | … and the test goes on for 3 s | the program is killed; a new one runs `end` | as it was saved last |
 | a panic | the program is dead; a new one runs `end` | as it was saved last |
-| the worker is gone, killed or by Ctrl+C | the program sees its input end, its calls fail, and it runs `end` for each file it had begun, for 10 s at most | as it is in memory |
+| the worker is gone, killed or by Ctrl+C | the program sees its input end, its calls fail, and it runs `end` for each file it had begun, for 10 s at most. What `end` prints goes nowhere | as it is in memory |
 
 The state is saved after `begin`, after each test, and where the spec says so with `t.save(given, io)`. Call it when something was made that has to be
 cleared away: what was made after the last `save` is what a panic leaves behind.
@@ -102,7 +118,4 @@ limits of time that leave the others alone, no tags and no reports, and the matc
 ## What it lacks
 
 - Downloads, the file chooser, the clock, WebSocket routes, CDP sessions, `request`, `toPass`, `toHaveScreenshot`, `expect.any` and its like.
-- The Kova library in the binary: now a package names its folder in `kova.toml`.
 - A line for the calls that passed: Kova has no way to ask where a function was called from.
-- A `stdout::print` in `end` after the worker was killed ends the program: Kova does that when nobody reads its output.
-- Two runs in one package at the same time share `kova-out/blinkrun`: the second may build while the first still starts its workers.

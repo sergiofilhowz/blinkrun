@@ -38,6 +38,12 @@ test "files" {
     testing::expect(String.from(try read(fd, 100, -1)) == "Jello")
     testing::expect((try read(fd, 100, -1)).len() == 0)
     try close(fd)
+    let held: ?i32 = try lock_file("${dir}/lock")
+    testing::expect(held != null && try lock_file("${dir}/lock") == null)
+    try close(held ?? -1)
+    let next: ?i32 = try lock_file("${dir}/lock")
+    testing::expect(next != null)
+    try close(next ?? -1)
     try remove(dir)
     testing::expect(try stat(dir, true) == null)
 }

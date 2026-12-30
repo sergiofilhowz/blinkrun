@@ -24,6 +24,7 @@ export async function main() {
   let code = 0;
   try {
     if (command === 'test') { if (rest.some(arg => arg === '--help' || arg === '-h')) line(help()); else code = await test(rest); } else if (command === '--version' || command === '-V') line(`Blinkrun ${N.version} (Playwright 1.58.2)`);
+    else if (command === 'kova-library' && rest.length < 2 && !rest[0]?.startsWith('-')) line(N.requireModule('blinkrun:test/kova_library.ts').writeLibrary(rest[0]));
     // Scripts that prepare a machine for Playwright run this before the tests.
     else if (command === 'install' || command === 'install-deps') line('Blinkrun is its own browser: there is nothing to install.');
     else { line(help()); code = command && command !== '--help' && command !== '-h' ? 1 : 0; }

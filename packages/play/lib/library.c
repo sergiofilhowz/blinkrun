@@ -313,40 +313,76 @@ static const uint8_t f102[] = {
 #embed "test/kova_build.ts"
 };
 static const uint8_t f103[] = {
-#embed "test/load.ts"
+#embed "test/kova_files.ts"
 };
 static const uint8_t f104[] = {
-#embed "test/suite.ts"
+#embed "test/kova_library.ts"
 };
 static const uint8_t f105[] = {
-#embed "test/timeouts.ts"
+#embed "test/load.ts"
 };
 static const uint8_t f106[] = {
-#embed "test/type.ts"
+#embed "test/suite.ts"
 };
 static const uint8_t f107[] = {
-#embed "test/util.ts"
+#embed "test/timeouts.ts"
 };
 static const uint8_t f108[] = {
-#embed "test/worker.ts"
+#embed "test/type.ts"
 };
 static const uint8_t f109[] = {
-#embed "trace/network.ts"
+#embed "test/util.ts"
 };
 static const uint8_t f110[] = {
-#embed "trace/protocol.ts"
+#embed "test/worker.ts"
 };
 static const uint8_t f111[] = {
-#embed "trace/recording.ts"
+#embed "trace/network.ts"
 };
 static const uint8_t f112[] = {
-#embed "trace/test.ts"
+#embed "trace/protocol.ts"
 };
 static const uint8_t f113[] = {
-#embed "trace/tracing.ts"
+#embed "trace/recording.ts"
 };
 static const uint8_t f114[] = {
+#embed "trace/test.ts"
+};
+static const uint8_t f115[] = {
+#embed "trace/tracing.ts"
+};
+static const uint8_t f116[] = {
 #embed "trace/zip.ts"
+};
+static const uint8_t f117[] = {
+#embed "../../blinkrun/src/context.kova"
+};
+static const uint8_t f118[] = {
+#embed "../../blinkrun/src/expect.kova"
+};
+static const uint8_t f119[] = {
+#embed "../../blinkrun/src/failure.kova"
+};
+static const uint8_t f120[] = {
+#embed "../../blinkrun/src/line.kova"
+};
+static const uint8_t f121[] = {
+#embed "../../blinkrun/src/locator.kova"
+};
+static const uint8_t f122[] = {
+#embed "../../blinkrun/src/network.kova"
+};
+static const uint8_t f123[] = {
+#embed "../../blinkrun/src/options.kova"
+};
+static const uint8_t f124[] = {
+#embed "../../blinkrun/src/page.kova"
+};
+static const uint8_t f125[] = {
+#embed "../../blinkrun/src/program.kova"
+};
+static const uint8_t f126[] = {
+#embed "../../blinkrun/src/test.kova"
 };
 
 static const struct {
@@ -457,18 +493,30 @@ static const struct {
     {"test/info.ts", f100, sizeof f100},
     {"test/kova.ts", f101, sizeof f101},
     {"test/kova_build.ts", f102, sizeof f102},
-    {"test/load.ts", f103, sizeof f103},
-    {"test/suite.ts", f104, sizeof f104},
-    {"test/timeouts.ts", f105, sizeof f105},
-    {"test/type.ts", f106, sizeof f106},
-    {"test/util.ts", f107, sizeof f107},
-    {"test/worker.ts", f108, sizeof f108},
-    {"trace/network.ts", f109, sizeof f109},
-    {"trace/protocol.ts", f110, sizeof f110},
-    {"trace/recording.ts", f111, sizeof f111},
-    {"trace/test.ts", f112, sizeof f112},
-    {"trace/tracing.ts", f113, sizeof f113},
-    {"trace/zip.ts", f114, sizeof f114},
+    {"test/kova_files.ts", f103, sizeof f103},
+    {"test/kova_library.ts", f104, sizeof f104},
+    {"test/load.ts", f105, sizeof f105},
+    {"test/suite.ts", f106, sizeof f106},
+    {"test/timeouts.ts", f107, sizeof f107},
+    {"test/type.ts", f108, sizeof f108},
+    {"test/util.ts", f109, sizeof f109},
+    {"test/worker.ts", f110, sizeof f110},
+    {"trace/network.ts", f111, sizeof f111},
+    {"trace/protocol.ts", f112, sizeof f112},
+    {"trace/recording.ts", f113, sizeof f113},
+    {"trace/test.ts", f114, sizeof f114},
+    {"trace/tracing.ts", f115, sizeof f115},
+    {"trace/zip.ts", f116, sizeof f116},
+    {"../../blinkrun/src/context.kova", f117, sizeof f117},
+    {"../../blinkrun/src/expect.kova", f118, sizeof f118},
+    {"../../blinkrun/src/failure.kova", f119, sizeof f119},
+    {"../../blinkrun/src/line.kova", f120, sizeof f120},
+    {"../../blinkrun/src/locator.kova", f121, sizeof f121},
+    {"../../blinkrun/src/network.kova", f122, sizeof f122},
+    {"../../blinkrun/src/options.kova", f123, sizeof f123},
+    {"../../blinkrun/src/page.kova", f124, sizeof f124},
+    {"../../blinkrun/src/program.kova", f125, sizeof f125},
+    {"../../blinkrun/src/test.kova", f126, sizeof f126},
 };
 
 const uint8_t *kv_library_find(const char *path, size_t *length) {

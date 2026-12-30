@@ -2,7 +2,8 @@
  *  of that file that fails: the others run. */
 import { spawnSync } from '../node/child_process.ts';
 import * as path from '../node/path.ts';
-import { exists, relativeFile, writeFile } from './util.ts';
+import { libraryProblem, packageOf } from './kova_library.ts';
+import { exists, makeFolder, relativeFile, writeFile } from './util.ts';
 
 const N = globalThis.__blinkrun;
 
@@ -20,7 +21,6 @@ export interface KovaSpec {
   broken?: { title: string; message: string; line?: number; column?: number };
 }
 
-
 const known = new Map<string, KovaSpec>();
 export const kovaSpec = (file: string): KovaSpec | undefined => known.get(file);
 /** In a worker: those that the main process has built. */
@@ -29,16 +29,26 @@ export function setKovaSpecs(specs: KovaSpec[]) { for (const spec of specs) know
 const read = (file: string): string => N.text.decode(N.fs.readFile(file), 'utf8');
 const compiler = (): string => globalThis.process.env.KOVA || 'kova';
 
-export function buildKova(files: string[]): KovaSpec[] {
+export async function buildKova(files: string[]): Promise<KovaSpec[]> {
   const packages = new Map<string, string[]>();
   for (const file of files) {
-    let root = path.dirname(file);
-    while (root !== '/' && !exists(path.join(root, 'kova.toml'))) root = path.dirname(root);
-    const list = packages.get(root);
+    const root = packageOf(path.dirname(file)), list = packages.get(root);
     if (list) list.push(file); else packages.set(root, [file]);
   }
-  for (const [root, list] of packages) setKovaSpecs(new Package(root).specs(list));
+  for (const [root, list] of packages) setKovaSpecs(await new Package(root).specs(list));
   return [...known.values()];
+}
+
+// Runs in one package build in the same folder, one after another. Each plays a copy of the program of its own: workers start it again and again, and
+// by then another run may have built another one.
+const programs: string[] = [];
+globalThis.process.on('exit', () => { for (const file of programs) N.fs.remove(file); });
+const isRunning = (pid: number): boolean => { try { return globalThis.process.kill(pid, 0); } catch (error: any) { return error.code === 'EPERM'; } };
+/** Asks again and again, so that Ctrl+C is still heard. */
+async function locked<T>(file: string, what: () => T): Promise<T> {
+  let lock: number | null;
+  while ((lock = N.fs.lock(file)) === null) await new Promise(resolve => setTimeout(resolve, 20));
+  try { return what(); } finally { N.fs.close(lock); }
 }
 
 /** One spec's function, as the program's `main` calls it. */
@@ -50,18 +60,29 @@ interface Problem { file: string; line: number; column: number; text: string }
 class Package {
   root: string;
   copy: string;
+  /** Of this run. */
+  program: string;
   name = '';
   /** What the compiler was given, by path: it may have formatted it. */
   given = new Map<string, string>();
-  constructor(root: string) { this.root = root; this.copy = path.join(root, 'kova-out', 'blinkrun'); }
+  constructor(root: string) { this.root = root; this.copy = path.join(root, 'kova-out', 'blinkrun'); this.program = path.join(this.copy, 'programs', String(globalThis.process.pid)); }
 
-  specs(files: string[]): KovaSpec[] {
+  async specs(files: string[]): Promise<KovaSpec[]> {
     const specs = files.map((file): KovaSpec => ({ file, root: this.root, path: path.relative(this.root, file), program: '', told: [], given: false }));
     const all = (title: string, message: string, first = specs.find(spec => !spec.broken)) => {
       for (const spec of specs) spec.broken ??= { title, message: spec === first ? message : `${message.split('\n', 1)[0]}\n(all of it is with ${relativeFile(first!.file)})` };
       return specs;
     };
-    if (this.root === '/') return all('has no package', 'There is no kova.toml in the folder of this spec or above it.');
+    if (this.root === '/') return all('has a package', 'There is no kova.toml in the folder of this spec or above it.');
+    const wrong = libraryProblem(this.root);
+    if (wrong) return all('has the library', wrong);
+    makeFolder(this.copy);
+    // As the compiler does with the folders it makes.
+    const ignored = path.join(this.root, 'kova-out', '.gitignore');
+    if (!exists(ignored)) writeFile(ignored, '*\n');
+    return await locked(path.join(this.copy, 'lock'), () => this._specs(specs, all));
+  }
+  _specs(specs: KovaSpec[], all: (title: string, message: string) => KovaSpec[]): KovaSpec[] {
     const out = new Set<string>(), entries: Entry[] = [];
     for (const spec of specs) { const entry = this.entry(spec); if (entry) entries.push(entry); else out.add(spec.path); }
     let problems = this.build(entries, out);
@@ -77,8 +98,17 @@ class Package {
       if (mine.length) problems = this.build(entries.filter(entry => !out.has(entry.spec.path)), out);
       if (problems) return all('compiles', `${problems[0].file ? `${relativeFile(path.join(this.root, problems[0].file))}:${problems[0].line}:${problems[0].column}: ` : ''}The package of this spec doesn't compile:\n\n${problems.map(problem => problem.text).join('\n\n')}`);
     }
+    this.keep();
     this.list(entries.map(entry => entry.spec).filter(spec => !spec.broken));
     return specs;
+  }
+  /** What a run that was killed has left goes. */
+  keep() {
+    const folder = path.dirname(this.program);
+    makeFolder(folder);
+    for (const [name] of N.fs.readdir(folder)) if (!isRunning(+name)) N.fs.remove(path.join(folder, name));
+    N.fs.copyFile(path.join(this.copy, 'kova-out', 'dev', 'specs'), this.program);
+    programs.push(this.program);
   }
 
   /** What `main` needs to know of a spec is in its text: the function named after the file, and what it takes. */
@@ -181,7 +211,7 @@ ${rows.map(row => `        ${row.file},\n`).join('')}    ])
 
   /** The program goes through each spec once. If it ends in one, that one is broken, and it goes on after it. */
   list(specs: KovaSpec[]) {
-    const program = path.join(this.copy, 'kova-out', 'dev', 'specs'), left = new Map(specs.map(spec => [spec.path, spec]));
+    const { program } = this, left = new Map(specs.map(spec => [spec.path, spec]));
     let after = '';
     while (left.size) {
       const result = spawnSync(program, [], { encoding: 'utf8', input: `${JSON.stringify({ do: 'list', file: after })}\n{"do":"quit"}\n`, timeout: 10000, killSignal: 'SIGKILL' });
@@ -189,7 +219,6 @@ ${rows.map(row => `        ${row.file},\n`).join('')}    ])
       for (const line of String(result.stdout).split('\n')) {
         if (line[0] !== '\x1e') continue;
         const said = JSON.parse(line.slice(1));
-        if (said.protocol !== undefined && said.protocol !== protocol) { for (const spec of left.values()) spec.broken = { title: 'is understood', message: `The package \`blinkrun\` of this spec speaks protocol ${said.protocol}, this Blinkrun ${protocol}: take both from the same version.` }; return; }
         if (said.listed) whole = true;
         else if (said.file !== undefined) { at = left.get(said.file); left.delete(said.file); after = said.file; if (at) at.program = program; }
         else if (said.broken !== undefined && at) at.broken = { title: 'tells its tests', message: `Outside of its tests this spec failed: ${said.broken}` };
@@ -217,5 +246,3 @@ ${rows.map(row => `        ${row.file},\n`).join('')}    ])
     if (!titles.size) spec.broken = { title: 'has tests', message: 'This spec has no `if t.it("…", io) { … }`.' };
   }
 }
-/** Of `packages/blinkrun`: another number, another language. */
-export const protocol = 1;

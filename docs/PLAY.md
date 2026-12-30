@@ -283,4 +283,4 @@ All in `packages/play/lib/testing/`, on Node 24; each compares with the real thi
 | `kova.test.sh` (`BLINKRUN=<program>`) | Specs in Kova ([KOVA_TESTS.md](KOVA_TESTS.md)) with their twins in TypeScript, on pages with planted mistakes; what comes of a spec that is wrong, and of a worker that is killed. `JUDGE=<folder with @playwright/test>`: the twins over Chromium too |
 | `host.ts test …` | Runs any project on Node, with pretended pages or (`STAND_IN=chromium`, in the container) real ones |
 
-`BLINKRUN_LIBRARY=<path of packages/play/lib>` makes the binary read the library from there. After a file was added, renamed or removed: `node packages/play/tools/embed.mjs`.
+`BLINKRUN_LIBRARY=<path of packages/play/lib>` makes the binary read the library from there. After a file was added, renamed or removed, there or in `packages/blinkrun/src`: `node packages/play/tools/embed.mjs`.

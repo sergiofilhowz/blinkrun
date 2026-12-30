@@ -26,16 +26,42 @@ say 'what goes wrong' "$(cat wrong.txt)" "$(story < "$OUT/wrong")"
 say 'a line picks its test' '1 passed' "$(timeout 60 "$BLINKRUN" test --output="$OUT/results" src/cases/ways_spec.kova:17 2>&1 | plain | grep -oE '[0-9]+ passed')"
 say 'without a compiler' '  1 passed' "$(KOVA=/nowhere/kova timeout 60 "$BLINKRUN" test --output="$OUT/results" 2>&1 | plain | tee "$OUT/none" | grep -oE '^ +[0-9]+ passed')"
 grep -q "There is no compiler of Kova: \`/nowhere/kova\`" "$OUT/none" || say 'names the compiler' 1 0
-# The workers are killed while their tests run. `after` is what the shop's server still has.
-mkdir -p "$OUT/gone"; cat > "$OUT/gone/playwright.config.ts" << END
-import { defineConfig } from '@playwright/test';
-export default defineConfig({ testDir: '$D/kova', testMatch: ['src/**/*.spec.ts'], use: { baseURL: process.env.SHOP } });
-END
+# A package far from here gets its library from the program.
+mkdir -p "$OUT/pack/src/cases"; cd "$OUT/pack" || exit 1
+printf 'name    = "pack"\nversion = "0.1.0"\n' > kova.toml; cp "$D/kova_wrong/src/apart/second_spec.kova" src/cases/
+printf "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: 'src' });\n" > playwright.config.ts
+VERSION=$("$BLINKRUN" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+tried() { timeout 60 "$BLINKRUN" test 2>&1 | plain | grep -oE '[0-9]+ (passed|failed)|(There is no|The) library for specs in \S+ (is of Blinkrun [0-9.]+, and this|is not the one)|kova.toml of this package doesn.t name' | sort -u | paste -sd,; }
+library() { "$BLINKRUN" kova-library "$@" 2>&1 | head -1 | sed "s/$VERSION/<version>/g"; }
+say 'a package without the library is told' "1 failed,kova.toml of this package doesn't name" "$(tried)"
+say 'writes the library' 'Wrote the library for specs in Kova of Blinkrun <version> to blinkrun.' "$(library)"
+printf '\n[deps]\nblinkrun = { path = "blinkrun" }\n' >> kova.toml
+say 'a package with the library of the program' '3 passed' "$(tried)"
+say 'writes it once' 'The library for specs in Kova in blinkrun is of Blinkrun <version> already.' "$(library)"
+sed -i 's/^version = .*/version = "0.0.9"/' blinkrun/kova.toml; echo '// older' >> blinkrun/src/page.kova; echo 'fn gone() {}' > blinkrun/src/gone.kova
+say 'names both versions when they differ' '1 failed,The library for specs in blinkrun is of Blinkrun 0.0.9, and this' "$(tried)"
+say 'writes it anew' 'The library for specs in Kova in ../blinkrun was of Blinkrun 0.0.9. Now it is of <version>.' "$(cd src && library)"
+say 'as it was' '3 passed' "$([ -e blinkrun/src/gone.kova ] || tried)"
+say 'leaves other folders alone' "src has something else in it than a library that Blinkrun wrote. It stays as it is." "$(library src | sed 's/^Error: //')"
+cd "$D/kova_wrong" || exit 1
+# Two runs at once, each with other specs of one package. Each builds a program and plays its own.
+both() { for turn in 1 2 3; do timeout 60 "$BLINKRUN" test --config="$OUT/shared" --output="$OUT/results-$1" --repeat-each=3 "$1_spec" > "$OUT/both-$1-$turn" 2>&1; done; }
+config() { mkdir -p "$OUT/$1"; printf "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: '%s', testMatch: ['%s'], use: { baseURL: process.env.SHOP } });\n" "$2" "$3" > "$OUT/$1/playwright.config.ts"; }
+config shared "$D/kova_wrong" '**/{first,second}.spec.ts'; config gone "$D/kova" 'src/**/*.spec.ts'; config left "$D/kova_wrong" '**/left.spec.ts'
+both first & both second & wait
+say 'two runs at once in one package' "$(yes '9 passed' | head -6)" "$(cat "$OUT"/both-* | plain | grep -oE '[0-9]+ (passed|failed)')"
+say 'they leave no program behind' '' "$(ls kova-out/blinkrun/programs)"
+# The workers are killed while their tests run.
 export SHOP=http://127.0.0.1:$PORT; node "$D/kova/server.mjs" & server=$!
+killed() { sleep 1; kill -KILL $(pgrep -P $run) $run; wait $run 2> /dev/null; sleep 3; }
 (cd "$OUT/gone" && exec "$BLINKRUN" test --repeat-each=50 --workers=2 > run 2>&1) & run=$!
 for _ in $(seq 60); do sleep .5; during=$(curl -s "$SHOP/api/shops"); [[ $during == *,* ]] && break; done
-sleep 1; kill -KILL $(pgrep -P $run) $run; wait $run 2> /dev/null; sleep 3
+killed
 [[ $during == *,* ]] || say 'the workers have begun' 1 "$during"
 say 'without a worker, all is cleared away' '[]' "$(curl -s "$SHOP/api/shops")"; kill $server
+export LEFT=$OUT/left; (cd "$LEFT" && exec "$BLINKRUN" test > run 2>&1) & run=$!
+for _ in $(seq 60); do sleep .5; [ -e "$LEFT/made" ] && break; done
+[ -e "$LEFT/made" ] || say 'it has begun' 1 0
+killed; say 'without a worker, what `end` prints stops nothing' gone "$([ -e "$LEFT/made" ] && echo there || echo gone)"
 [ $FAILED = 1 ] && echo "kept in $OUT" || rm -rf "$OUT"
 exit $FAILED

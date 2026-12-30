@@ -415,6 +415,20 @@ pub fn sync(fd: i32) !OsError {
     try checked(c::kv_fsync(fd))
 }
 
+// The lock of a file, held until the descriptor is closed. Null while another process has it.
+#c(never_blocks)
+pub fn lock_file(path: String) ?i32!OsError {
+    let text: ptr::CString = try c_path(path)
+    let fd: i64!OsError = checked(c::kv_lock(text))
+    if fd.error != null {
+        if fd.error.code() == "EAGAIN" {
+            return null
+        }
+        return fd.error
+    }
+    return i32(fd)
+}
+
 // `TMPDIR`, or `/tmp`.
 #c(never_blocks)
 pub fn temporary_folder() String {

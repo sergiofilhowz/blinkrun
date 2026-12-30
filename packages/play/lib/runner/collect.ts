@@ -126,7 +126,7 @@ export async function collect(config: Config, selection: Selection, listOnly: bo
 
   // ---- load
   const loaded = new Map<string, Suite>(), pools = new PoolBuilder(undefined, errors), inKova = [...new Set([...files.values()].flat())].filter(file => file.endsWith('.kova'));
-  if (inKova.length) config.kova = N.requireModule('blinkrun:test/kova_build.ts').buildKova(inKova);
+  if (inKova.length) config.kova = await N.requireModule('blinkrun:test/kova_build.ts').buildKova(inKova);
   for (const file of new Set([...files.values()].flat())) {
     const suite = await loadSpec(file, config, errors), titles = new Map<string, TestCase>();
     loaded.set(file, suite);
