@@ -134,7 +134,8 @@ pub fn (e: Expect<T>).to_be(expected: T, io: std::Io) !Failure {
     try e.check("toBe", written(expected), io)
 }
 
-pub fn (e: Expect<T>).to_equal(expected: T, io: std::Io) !Failure {
+// Of another type too, so that a part of it can be a `blinkrun::any("number")`.
+pub fn (e: Expect<T>).to_equal(expected: serde::Serialize, io: std::Io) !Failure {
     try e.check("toEqual", written(expected), io)
 }
 
@@ -218,4 +219,39 @@ pub fn (p: Poll).expect<T: serde::Serialize>(value: T) Expect<T> {
     var out: Expect<T> = Expect<T>.new(p.line, written(value))
     out.poll = p.number
     return out
+}
+
+// `expect(…).toPass()`: steps that are done again until all of them hold. They stand in a function,
+// whose failure ends the round and not the test:
+//
+//     let tries: blinkrun::Tries = t.tries()
+//     for try tries.again(io) {
+//         try tries.ended(total_is_ready(page, io).error, io)
+//     }
+//
+// Without `within_ms` they go on until the time of the test is over.
+pub struct Tries {
+    line: Line,
+    number: u32,
+    timeout_ms: u32 = 0,
+}
+
+pub fn (t: Tries).within_ms(timeout: u32) Tries {
+    return Tries{ line: t.line.clone(), number: t.number, timeout_ms: timeout }
+}
+
+// Whether there is a round to do. Fails when the time is over, with the failure of the last one.
+pub fn (t: Tries).again(io: std::Io) bool!Failure {
+    let asked = "\"tries\":${t.number},\"timeout\":${t.timeout_ms}"
+    return try t.line.ask(asked, io) == json::Value.Bool{ value: true }
+}
+
+pub fn (t: Tries).ended(failure: ?Failure, io: std::Io) !Failure {
+    let how: String
+    if failure == null {
+        how = "null"
+    } else {
+        how = "{\"message\":${written(failure.message)},\"cause\":${failure.cause}}"
+    }
+    if try t.line.ask("\"tried\":${t.number},\"failure\":${how}", io) == json::Value.Null {}
 }

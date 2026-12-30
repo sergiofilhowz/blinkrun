@@ -30,6 +30,12 @@ begin
 end: clears 1 rows
   ✓ src/cases/cleanup_spec.kova:53:8 › the last one passes
   ✘ src/cases/dies_spec.kova:6:33 › tells its tests
+  ✓ src/cases/loops_spec.kova:17:8 › steps that hold at the third time
+  ✘ src/cases/loops_spec.kova:30:8 › steps that never hold
+  ✘ src/cases/loops_spec.kova:38:8 › a step that takes longer than all of them may
+  ✘ src/cases/loops_spec.kova:46:8 › a round that doesn't say how it ended
+  ✘ src/cases/loops_spec.kova:53:8 › a message that passes to no server
+  ✘ src/cases/loops_spec.kova:59:8 › a kind that isn't there
   ✓ src/cases/plain.spec.ts:3:5 › a TypeScript spec goes on
   ✘ src/cases/twice_spec.kova:1:1 › has a name for each test
   - src/cases/ways_spec.kova:12:8 › is left out
@@ -76,6 +82,24 @@ tries 20
     Error: The program ended while this spec told its tests:
     panic: index 3 is out of range for a length of 0 at src/cases/dies_spec.kova:6:33
     > 6 |     if t.it("the test of ${names[3]}", io) {
+    Error: expect(locator).toHaveText(expected) failed
+    Expected: "3"
+    Received: "1"
+    > 33 |         for try tries.again(io) {
+        at loops (kova_wrong/src/cases/loops_spec.kova:33:13)
+    Error: Timeout 300ms exceeded while waiting on the predicate
+    > 41 |         for try tries.again(io) {
+        at loops (kova_wrong/src/cases/loops_spec.kova:41:13)
+    Error: The last round has not said how it ended: `try tries.ended(…)` belongs at its end
+    > 48 |         for try tries.again(io) {
+        at loops (kova_wrong/src/cases/loops_spec.kova:48:13)
+    Error: The handler of a WebSocket let a message to ws://shop.test/live pass, and there is no server behind `answer_web_socket`
+    Error: The test was over before this call was done
+    > 56 |         try t.page.wait_for_timeout(1000, io)
+        at loops (kova_wrong/src/cases/loops_spec.kova:56:9)
+    Error: blinkrun::any("text"): there are "string", "number", "boolean", "object", "array"
+    > 60 |         try t.expect("a").to_equal(blinkrun::any("text"), io)
+        at loops (kova_wrong/src/cases/loops_spec.kova:60:9)
     Error: Two tests are called "one name". A block is found by its name: each needs its own.
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: 3
@@ -101,7 +125,7 @@ tries 20
     Received: "20px"
     > 70 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
         at ways (kova_wrong/src/cases/ways_spec.kova:70:13)
-  13 failed
+  18 failed
   1 skipped
   1 did not run
-  8 passed
+  9 passed

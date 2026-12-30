@@ -47,9 +47,27 @@ it from the checkout, as it does with the library in TypeScript.
 - Every call that can fail is tried. `t.expect(value)` takes a locator, a page or a plain value. It fails with both values and never ends the
   program: write no `panic` and no `testing::expect` in a spec.
 - For a value that takes time: `let rows = t.poll()`, then `for try rows.again(io) { try rows.expect(…).to_be(3, io) }`.
+- For steps that hold at a later time, `toPass` in TypeScript, the steps are a function of the spec's:
+
+  ```kova
+  let tries: blinkrun::Tries = t.tries().within_ms(5000)
+  for try tries.again(io) {
+      try tries.ended(total_is_ready(page, io).error, io)
+  }
+  ```
+
+  Every round has to say how it ended.
+- What is known only in part: `to_equal(blinkrun::object_containing(blinkrun::object().with("name", "Ada")), io)`. There are `any("number")`, `anything`,
+  `string_containing`, `string_matching`, `array_containing` and `object_containing`, and they stand in each other.
+- `t.request`, `page.request()` and `context.request()` ask a server without a page. An answer with a status of 400 is an answer, not a failure.
 - `page.route(url, answer)` gives a fixed answer. `page.route_to(url, function, text)` asks a function of the spec's, which gets the request and that text,
   and returns an answer, or null to let the request go on. It gets nothing else, for a function in Kova takes nothing along.
-- What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `answer_next_dialog`.
+- `page.route_web_socket(url, function, text)` stands between a page and its server, `page.answer_web_socket` has no server behind it. The function gets each
+  message of the page and says what becomes of it: `Pass`, `Drop`, `Hold` until `release`, `Answer` or `Close`. What the call returns speaks to the pages:
+  `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, and `messages` that were seen.
+- What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `next_download`, `next_file_chooser`,
+  `answer_next_dialog`.
+- A file is a path from the package, or `blinkrun::file_of(name, type, text)`, or a list of either.
 - `beforeAll` and `afterAll` are the third parameter: a type of yours that implements `blinkrun::Given` (`begin`, `end`) and can be written as JSON.
 
 ## How it runs
@@ -117,5 +135,6 @@ limits of time that leave the others alone, no tags and no reports, and the matc
 
 ## What it lacks
 
-- Downloads, the file chooser, the clock, WebSocket routes, CDP sessions, `request`, `toPass`, `toHaveScreenshot`, `expect.any` and its like.
+- The clock, CDP sessions, `toHaveScreenshot`, `intervals` of `toPass` and `expect.poll`, `not` and `closeTo` of `expect.any` and its like, forms and files in
+  the body of a request, WebSocket messages that are no text, and those of the server: they pass.
 - A line for the calls that passed: Kova has no way to ask where a function was called from.

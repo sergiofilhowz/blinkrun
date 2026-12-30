@@ -78,8 +78,13 @@ pub struct NextPage {
     line: Line,
 }
 
+// An event of the page's that is still to come, as the worker keeps it.
+fn (p: Page).next(event: String, io: std::Io) String!Failure {
+    return handle_of(try p.act("$next", written(event), io))
+}
+
 pub fn (p: Page).next_popup(io: std::Io) NextPage!Failure {
-    return NextPage{ at: handle_of(try p.act("$nextPopup", "", io)), line: p.line.clone() }
+    return NextPage{ at: try p.next("popup", io), line: p.line.clone() }
 }
 
 pub fn (n: NextPage).wait(io: std::Io) Page!Failure {
@@ -116,19 +121,54 @@ pub struct Request implements serde::Deserialize {
     pub headers: Map<String, String> #key("headers"),
 }
 
-// What a route does with a request: an answer, or null to let it go on to the route before this
-// one, and to the server at last. It gets the text that the test gave to `route_to`, for a Kova
-// function of this kind takes nothing else along.
+// A function of the spec's that a route asks, and the text that the test gave with it: a Kova
+// function takes nothing else along.
 struct Handler {
     id: u64 = 0,
-    call: fn(Request, String, std::Io) ?Answer!Failure,
+    call: Call,
     data: String,
+}
+
+enum Call {
+    // What a route does with a request: an answer, or null to let it go on to the route before this
+    // one, and to the server at last.
+    Request {
+        call: fn(Request, String, std::Io) ?Answer!Failure,
+    },
+    Message {
+        call: fn(Message, String, std::Io) OnMessage!Failure,
+    },
 }
 
 struct Routed implements serde::Deserialize {
     handler: u64 #key("handler"),
     number: u32 #key("number"),
-    request: Request #key("request"),
+    request: ?Request = null #key("request"),
+    message: ?Message = null #key("message"),
+}
+
+// What the function says to it, as JSON; null where a request is to go on.
+fn (h: Handler).answer(routed: Routed, io: std::Io) ?String!Failure {
+    match h.call {
+        Call.Request => {
+            if routed.request == null {
+                return null
+            }
+            let call: fn(Request, String, std::Io) ?Answer!Failure = h.call.call
+            let answer: ?Answer = try call(routed.request, h.data, io)
+            if answer == null {
+                return null
+            }
+            return written(answer)
+        }
+        Call.Message => {
+            if routed.message == null {
+                return null
+            }
+            let call: fn(Message, String, std::Io) OnMessage!Failure = h.call.call
+            return (try call(routed.message, h.data, io)).as_json()
+        }
+    }
 }
 
 // Runs the handlers, one after another, while the test waits for its calls.
@@ -151,14 +191,13 @@ fn serve(
         if handler == null {
             return
         }
-        let call: fn(Request, String, std::Io) ?Answer!Failure = handler.call
-        let answer: ?Answer!Failure = call(next.request, handler.data, io.within(LONGEST_ANSWER))
+        let answer: ?String!Failure = handler.answer(next, io.within(LONGEST_ANSWER))
         if answer.error != null {
             line.tell("\"routed\":${next.number},\"failure\":${written(answer.error.message)}", io)
         } else if answer == null {
             line.tell("\"routed\":${next.number}", io)
         } else {
-            line.tell("\"routed\":${next.number},\"answer\":${written(answer)}", io)
+            line.tell("\"routed\":${next.number},\"answer\":${answer}", io)
         }
     }
 }
@@ -178,7 +217,11 @@ pub fn (p: Page).route_to(
 ) !Failure {
     let what: String = on(p.at, "$routeTo", written(url))
     if (
-        try p.line.ask_with(what, Handler{ call: call, data: data.clone(), .. }, io)
+        try p.line.ask_with(
+            what,
+            Handler{ call: Call.Request{ call: call }, data: data.clone(), .. },
+            io,
+        )
         == json::Value.Null
     ) {}
 }
@@ -191,7 +234,11 @@ pub fn (c: Context).route_to(
 ) !Failure {
     let what: String = on(c.at, "$routeTo", written(url))
     if (
-        try c.line.ask_with(what, Handler{ call: call, data: data.clone(), .. }, io)
+        try c.line.ask_with(
+            what,
+            Handler{ call: Call.Request{ call: call }, data: data.clone(), .. },
+            io,
+        )
         == json::Value.Null
     ) {}
 }

@@ -63,10 +63,13 @@ class Source {
   }
   _end(line: number) { return this.tests.find(place => place.line > line)?.line ?? Infinity; }
   step(test: number, title: string): Location | undefined { const end = this._end(test), found = this.steps.find(place => place.line >= test && place.line < end && place.words.test(title)); return found && { file: found.file, line: found.line, column: found.column }; }
-  /** Fixtures are made before the test begins. Only a block that uses nothing of `t` but what needs no page of its own goes without. */
-  usesPage(line: number): boolean {
+  /** Fixtures are made before the test begins. Only a block that uses nothing of `t` but what needs no page of its own goes without one. */
+  fixtures(line: number): string[] {
     const text = `${this._head}\n${this._text(line, this._end(line))}`.replace(new RegExp(`\\b${this._name}: blinkrun::Test\\b`), '');
-    return new RegExp(`\\b${this._name}\\b(?!\\.(it|describe|browser|expect|poll|step|skip|save|with_options|serial|parallel|retries|tag|set_timeout)\\b)`).test(text);
+    const page = new RegExp(`(?<!')\\b${this._name}\\b(?!\\.(it|describe|browser|request|expect|poll|tries|step|skip|save|with_options|serial|parallel|retries|tag|set_timeout)\\b)`).test(text);
+    // A function that gets `t` may ask for anything.
+    const request = new RegExp(`(?<!')\\b${this._name}(\\.request\\b|\\b(?!\\.))`).test(text);
+    return ['browser', ...(page ? ['context', 'page'] : []), ...(request ? ['request'] : [])];
   }
 }
 
@@ -97,7 +100,7 @@ export function kovaSuite(suite: Suite, spec: KovaSpec) {
     if (told.tag) group._tags.push(told.tag);
     if (told.test === undefined) continue;
     const location = source.place(told.test, taken), at = title, name = told.test;
-    const run = derive(source.usesPage(location.line) ? ['browser', 'context', 'page'] : ['browser'], (fixtures: any, info: TestInfo) => runs.play(at, name, location, fixtures, info) as any);
+    const run = derive(source.fixtures(location.line), (fixtures: any, info: TestInfo) => runs.play(at, name, location, fixtures, info) as any);
     const test = new TestCase(name, run, testType, location);
     test._requireFile = file;
     test._after = info => runs.explain(info);
@@ -105,9 +108,9 @@ export function kovaSuite(suite: Suite, spec: KovaSpec) {
     group._add(test);
   }
   if (!spec.given) return;
-  const at = { file, line: 1, column: 1 };
-  suite._hooks.push({ type: 'beforeAll', title: 'begin', location: at, fn: derive(['browser'], (fixtures: any, info: TestInfo) => runs.begin(fixtures, info) as any) });
-  suite._hooks.push({ type: 'afterAll', title: 'end', location: at, fn: derive(['browser'], (fixtures: any, info: TestInfo) => runs.end(fixtures, info) as any) });
+  const at = { file, line: 1, column: 1 }, uses = spec.asks ? ['browser', 'request'] : ['browser'];
+  suite._hooks.push({ type: 'beforeAll', title: 'begin', location: at, fn: derive(uses, (fixtures: any, info: TestInfo) => runs.begin(fixtures, info) as any) });
+  suite._hooks.push({ type: 'afterAll', title: 'end', location: at, fn: derive(uses, (fixtures: any, info: TestInfo) => runs.end(fixtures, info) as any) });
 }
 
 // ---- its tests ----------------------------------------------------------------------------------------------------------------
@@ -170,10 +173,12 @@ class Turn {
   /** The step that is open: what the program asks for belongs to it. */
   _step?: { at: Location; run: (what: () => any) => any; end: ReturnType<typeof deferred<void>>; done: Promise<any> };
   _run = bindContext((what: () => any) => what());
+  /** The round of `t.tries()` that goes on: its calls belong to `toPass`, and end with its time. */
+  round?: Tries;
   constructor(runs: Runs, at: Location, fixtures: any, info: TestInfo) { this.runs = runs; this.at = at; this.fixtures = fixtures; this.info = info; }
   site(): Site { const { file, line, column } = this._step?.at ?? this.at; return { stack: '', frames: [{ file, line, column }] }; }
   /** Makes a call as if it stood in the spec. */
-  call(site: Site, what: () => any) { return (this._step?.run ?? this._run)(() => calledFrom(site, what)); }
+  call(site: Site, what: () => any) { return (this.round?.run ?? this._step?.run ?? this._run)(() => calledFrom(site, what)); }
   async step(title: string) {
     await this.close();
     const end = deferred(), at = this.runs.source.step(this.at.line, title) ?? this.at, { file, line, column } = at;
@@ -203,7 +208,8 @@ class Program {
   _child: any;
   _errors: any[] = [undefined];
   _handles: any[] = [undefined];
-  _polls = new Map<number, Polled>();
+  /** The loops of a test, by their number in it. */
+  _loops = new Map<number, Polled | Tries>();
   _routes = new Map<number, ReturnType<typeof deferred<any>>>();
   _routed = 0;
   _turn?: { number: number; turn: Turn; done: ReturnType<typeof deferred<void>> };
@@ -230,7 +236,7 @@ class Program {
     if (this.gone) throw this._lost();
     const number = ++this._number, done = deferred();
     // Each test counts its own from 1.
-    this._polls.clear();
+    this._loops.clear();
     this._turn = { number, turn, done };
     this._send({ ...order, number });
     try { await done.promise; } catch (error) { await turn.close(error); throw error; } finally { if (this._turn?.number === number) this._turn = undefined; }
@@ -309,17 +315,27 @@ class Program {
     const turn = this._turn?.turn;
     if (!turn) { this._send({ id: message.id, failure: { message: 'No test runs' } }); return; }
     const site = turn.site();
-    try { this._send({ id: message.id, value: this._told(await this._do(message, turn, site)) ?? null }); } catch (error: any) {
+    try { this._send({ id: message.id, value: this._told(await this._do(message, turn, site, turn.round)) ?? null }); } catch (error: any) {
       this.sites.set(error, site);
       this._send({ id: message.id, failure: { message: plain(String(error?.message ?? error)), cause: this._errors.push(error) - 1 } });
     }
   }
-  async _do(message: any, turn: Turn, site: Site): Promise<any> {
-    if (message.again) return this._polls.get(message.again)?.again() ?? true;
+  async _do(message: any, turn: Turn, site: Site, round?: Tries): Promise<any> {
+    if (message.again) return this._loops.get(message.again)?.again() ?? true;
+    if (message.tries) {
+      let tries = this._loops.get(message.tries) as Tries;
+      if (!tries) this._loops.set(message.tries, (tries = new Tries(turn, body => turn.call(site, () => expect(body).toPass(message.timeout ? { timeout: message.timeout } : undefined)))));
+      return tries.again();
+    }
+    if (message.tried) return (this._loops.get(message.tried) as Tries).ended(message.failure && (this._errors[message.failure.cause] ?? new Error(message.failure.message)));
+    // Its time may end while a call of the round still waits.
+    return round ? Promise.race([this._make(message, turn, site), round.over]) : this._make(message, turn, site);
+  }
+  async _make(message: any, turn: Turn, site: Site): Promise<any> {
     const { call } = message, args = message.args.map((arg: any) => this._meant(arg, turn));
     if ('expect' in message) {
       const received = this._meant(message.expect, turn), { timeout, poll } = message;
-      if (poll) { let polled = this._polls.get(poll); if (!polled) this._polls.set(poll, (polled = new Polled())); return polled.check(received, value => turn.call(site, () => this._matchers(expect.poll(value, timeout ? { timeout } : undefined), message)[call](...args))); }
+      if (poll) { let polled = this._loops.get(poll) as Polled; if (!polled) this._loops.set(poll, (polled = new Polled())); return polled.check(received, value => turn.call(site, () => this._matchers(expect.poll(value, timeout ? { timeout } : undefined), message)[call](...args))); }
       return turn.call(site, () => this._matchers((timeout ? expect.configure({ timeout }) : expect)(received), message)[call](...args));
     }
     if (message.on[0][0] === 'test') {
@@ -331,18 +347,27 @@ class Program {
     }
     const target = this._at(message.on, turn);
     if (call === '$routeTo') return turn.call(site, () => target.route(args[0], (route: any) => this._route(message.id, route)));
+    if (call === '$routeSocket') {
+      const sockets = new Sockets(args[1], (url, text) => this._ask(message.id, { message: { url, text } }));
+      await turn.call(site, () => target.routeWebSocket(args[0], (socket: any) => sockets.take(socket)));
+      return this.keep(sockets);
+    }
     if (call[0] === '$') return turn.call(site, () => (special as any)[call](target, args, this));
     return turn.call(site, () => target[call](...args));
   }
   /** The program has the handler; it is known there by the number of the call that gave it. */
   async _route(handler: number, route: any) {
-    const request = route.request(), number = ++this._routed, answer = deferred<any>();
-    this._routes.set(number, answer);
-    this._send({ do: 'route', handler, number, request: { url: request.url(), method: request.method(), body: request.postData() ?? '', headers: await request.allHeaders() } });
-    const said = await Promise.race([answer.promise, this._closed.promise]);
-    this._routes.delete(number);
-    if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${request.method()} ${request.url()}: ${said.failure}`);
+    const request = route.request(), url = request.url(), method = request.method();
+    const said = await this._ask(handler, { request: { url, method, body: request.postData() ?? '', headers: await request.allHeaders() } });
+    if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${method} ${url}: ${said.failure}`);
     return said?.answer ? route.fulfill(said.answer) : route.fallback();
+  }
+  /** Undefined when the program has ended. */
+  async _ask(handler: number, what: any): Promise<any> {
+    const number = ++this._routed, answer = deferred<any>();
+    this._routes.set(number, answer);
+    this._send({ do: 'route', handler, number, ...what });
+    try { return await Promise.race([answer.promise, this._closed.promise]); } finally { this._routes.delete(number); }
   }
   _matchers(all: any, message: any) { return message.not ? all.not : all; }
   /** `[["page"],["getByRole","button"],["$name","Save"],["first"]]`: the calls that lead to something. */
@@ -354,6 +379,7 @@ class Program {
       if (!at) { at = turn.fixtures[name]; if (!at) throw new Error(`There is no ${name} here: \`begin\` and \`end\` have \`t.browser\` only`); continue; }
       if (name === '$keyboard') { at = at.keyboard; continue; }
       if (name === '$mouse') { at = at.mouse; continue; }
+      if (name === '$request') { at = at.request; continue; }
       const args = given.map((arg: any) => this._meant(arg, turn));
       let options: any;
       for (; way[i + 1]?.[0] === '$name' || way[i + 1]?.[0] === '$exact'; i++) (options ??= {})[way[i + 1][0].slice(1)] = this._meant(way[i + 1][1], turn);
@@ -368,6 +394,8 @@ class Program {
     if ('$regex' in value) return new RegExp(value.$regex, value.flags);
     if ('$script' in value) return scriptOf(value.$script);
     if ('$whole' in value) return BigInt(value.$whole);
+    if ('$bytes' in value) return buffers().Buffer.from(value.$bytes, 'base64');
+    if ('$like' in value) return like(value.$like, this._meant(value.of, turn));
     const out: any = {};
     for (const key of Object.keys(value)) out[key] = this._meant(value[key], turn);
     return out;
@@ -378,7 +406,10 @@ class Program {
     if (value instanceof Uint8Array) return buffers().wrap(value).toString('base64');
     switch (typeof value === 'object' && value !== null ? value.constructor?.name : '') {
       case 'Response': return this.keep(value, { url: value.url(), status: value.status(), method: value.request().method() }).told;
-      case 'Page': case 'BrowserContext': case 'Download': return this.keep(value).told;
+      case 'APIResponse': return this.keep(value, { url: value.url(), status: value.status(), headers: value.headers() }).told;
+      case 'Download': return this.keep(value, { url: value.url(), suggestedFilename: value.suggestedFilename() }).told;
+      case 'FileChooser': return this.keep(value, { multiple: value.isMultiple() }).told;
+      case 'Page': case 'BrowserContext': return this.keep(value).told;
     }
     return value;
   }
@@ -393,6 +424,12 @@ function parse(text: string): any {
   if (!/\d{16}/.test(text) || !text.includes('"expect":')) return JSON.parse(text);
   return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\d{16,}(?![\d.eE])/g, part => (part[0] === '"' ? part : `{"$whole":"${part}"}`)));
 }
+const kinds: Record<string, any> = { string: String, number: Number, boolean: Boolean, object: Object, array: Array };
+function like(name: string, args: any[]): any {
+  if (name !== 'any') return (expect as any)[name](...args);
+  if (!Object.hasOwn(kinds, args[0])) throw new Error(`blinkrun::any("${args[0]}"): there are ${Object.keys(kinds).map(kind => `"${kind}"`).join(', ')}`);
+  return expect.any(kinds[args[0]]);
+}
 /** Something that stays here; the program knows it by its number. */
 class Kept { told: any; constructor(told: any) { this.told = told; } }
 
@@ -402,7 +439,7 @@ const special = {
     const base = page.context()._options.baseURL;
     return coming(program, page.waitForResponse(method ? (response: any) => response.request().method() === method && urlMatches(base, response.url(), url) : url));
   },
-  $nextPopup: (page: any, _args: any[], program: Program) => coming(program, page.waitForEvent('popup')),
+  $next: (page: any, [event]: any[], program: Program) => coming(program, page.waitForEvent(event)),
   $answerDialog: (page: any, [accept]: any[], program: Program) => coming(program, new Promise(resolve => { page.once('dialog', async (dialog: any) => { resolve(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); }); })),
   $wait: (coming: { promise: Promise<any> }) => coming.promise,
   $route: (on: any, [url, answer]: any[]) => on.route(url, (route: any) => (answer ? route.fulfill(answer) : route.abort())),
@@ -428,4 +465,76 @@ class Polled {
     // Until it wants another value, or is over.
     await Promise.race([this._asked.promise, this._run]);
   }
+}
+
+/** `expect(…).toPass()`, whose function is a round of the program's loop. */
+class Tries {
+  /** Rejects when `toPass` has given up. */
+  over: Promise<any>;
+  run?: (what: () => any) => any;
+  _turn: Turn;
+  _done: Promise<any>;
+  _asked = deferred();
+  _round?: ReturnType<typeof deferred<void>>;
+  constructor(turn: Turn, start: (body: () => Promise<void>) => Promise<any>) {
+    this._turn = turn;
+    this._done = start(() => {
+      this.run = AsyncResource.bind((what: () => any) => what());
+      this._round = deferred();
+      this._asked.resolve();
+      return this._round.promise;
+    });
+    this.over = this._done.then(() => new Promise(() => {}));
+    this.over.catch(() => {});
+  }
+  /** Whether there is another round to play. */
+  async again() {
+    if (this._turn.round === this) throw new Error('The last round has not said how it ended: `try tries.ended(…)` belongs at its end');
+    const goesOn = await Promise.race([this._done.then(() => false), this._asked.promise.then(() => true)]);
+    if (goesOn) this._turn.round = this;
+    return goesOn;
+  }
+  ended(error?: any) {
+    this._turn.round = undefined;
+    this._asked = deferred();
+    if (error) this._round!.reject(error); else this._round!.resolve();
+  }
+}
+
+/** The WebSockets that a route of the program's has caught. */
+class Sockets {
+  _ask: (url: string, text: string) => Promise<any>;
+  _hasServer: boolean;
+  _open = new Set<{ socket: any; server?: any }>();
+  _messages: string[] = [];
+  _refused?: number;
+  /** What waits for `release`; undefined once it has come. */
+  _held?: (() => void)[] = [];
+  constructor(hasServer: boolean, ask: (url: string, text: string) => Promise<any>) { this._hasServer = hasServer; this._ask = ask; }
+  take(socket: any) {
+    if (this._refused !== undefined) return void socket.close({ code: this._refused });
+    const pair = { socket, server: this._hasServer ? socket.connectToServer() : undefined };
+    this._open.add(pair);
+    // One after another: the program answers each on its own.
+    let last = Promise.resolve();
+    socket.onMessage((message: any) => { this._messages.push(String(message)); last = last.then(() => this._answer(pair, message)); });
+  }
+  async _answer(pair: { socket: any; server?: any }, message: any) {
+    const url = pair.socket.url(), said = await this._ask(url, String(message)), answer = said?.answer;
+    if (said?.failure !== undefined) throw new Error(`The handler of a WebSocket failed for a message to ${url}: ${said.failure}`);
+    if (!answer || !this._open.has(pair)) return;
+    if (answer.text !== undefined) return pair.socket.send(answer.text);
+    if (answer.close !== undefined) return this._cut(pair, answer.close);
+    if (answer.drop) return;
+    const pass = () => { if (this._open.has(pair)) pair.server.send(message); };
+    if (!pair.server) throw new Error(`The handler of a WebSocket let a message to ${url} pass, and there is no server behind \`answer_web_socket\``);
+    if (answer.hold && this._held) this._held.push(pass); else pass();
+  }
+  _cut(pair: { socket: any; server?: any }, code: number) { this._open.delete(pair); void pair.server?.close(); void pair.socket.close({ code }); }
+  send(text: string) { for (const { socket } of this._open) socket.send(text); }
+  close(code: number) { if (this._held) this._held = []; for (const pair of [...this._open]) this._cut(pair, code); }
+  refuse(code: number) { this._refused = code; this.close(code); }
+  accept() { this._refused = undefined; }
+  release() { const held = this._held; this._held = undefined; for (const pass of held ?? []) pass(); }
+  messages() { return this._messages; }
 }

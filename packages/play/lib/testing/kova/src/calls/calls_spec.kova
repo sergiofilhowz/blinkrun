@@ -25,6 +25,17 @@ fn hello(request: blinkrun::Request, name: String, _: std::Io) ?blinkrun::Answer
     }
 }
 
+fn on_message(
+    message: blinkrun::Message,
+    _: String,
+    _: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "bye" {
+        return blinkrun::OnMessage.Close{ code: 3002 }
+    }
+    return blinkrun::OnMessage.Drop
+}
+
 fn ask(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
     let said: json::Value = try p.evaluate(
         "() => fetch('/hello', { method: 'POST', body: 'tea', headers: { 'x-where': 'home' } }).then(answer => answer.text())",
@@ -237,6 +248,66 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         )
     }
 
+    if t.it("requests, with and without a page", io) {
+        let api: blinkrun::Api = page.request()
+        let made: blinkrun::ApiResponse = try (
+            api.put("/echo", blinkrun::sending().data(blinkrun::Size{ width: 1, height: 2 }), io)
+        )
+        try t.expect(made.ok()).to_be(true, io)
+        try t.expect(made.url).to_match("/echo", io)
+        try (
+            t
+            .expect(try made.text(io))
+            .to_be("PUT application/json nowhere {\"width\":1,\"height\":2}", io)
+        )
+        let raw: blinkrun::Sending = (
+            blinkrun::sending()
+            .data(blinkrun::bytes("tea"))
+            .header("x-where", "home")
+        )
+        let patched: blinkrun::ApiResponse = try t.context.request().patch("/echo", raw, io)
+        try (
+            t
+            .expect(String.from(try patched.body(io)))
+            .to_be("PATCH application/octet-stream home tea", io)
+        )
+        let gone: blinkrun::ApiResponse = try t.request.delete("/echo", io)
+        try t.expect(gone.ok()).to_be(false, io)
+        try t.expect(gone.status).to_equal(blinkrun::anything(), io)
+    }
+
+    if t.it("files from memory and from the package", io) {
+        try page.route("**", blinkrun::Answer{ content_type: "text/html", body: PAGE, .. }, io)
+        try page.goto("http://calls.test/", io)
+        let field: blinkrun::Locator = page.locator("input[type=file]")
+        try field.set_input_files(blinkrun::file_of("a.txt", "text/plain", "tea"), io)
+        try t.expect(field).to_have_value(blinkrun::regex("a.txt$"), io)
+        let coming: blinkrun::NextFileChooser = try page.next_file_chooser(io)
+        try field.click(io)
+        let chooser: blinkrun::FileChooser = try coming.wait(io)
+        try t.expect(chooser.is_multiple).to_be(false, io)
+        try chooser.set_files("kova.toml", io)
+        try t.expect(field).to_have_value(blinkrun::regex("kova.toml$"), io)
+    }
+
+    if t.it("a socket that the test speaks to first", io) {
+        let line: blinkrun::SocketRoute = try page.answer_web_socket("**/live", on_message, "", io)
+        try (
+            page.set_content(
+                "<p>new</p><button>Bye</button><script>const p = document.querySelector('p'), s = new WebSocket('ws://calls.test/live'); s.onopen = () => { p.textContent = 'open'; }; s.onmessage = event => { p.textContent = event.data; }; s.onclose = event => { p.textContent = event.code; }; document.querySelector('button').onclick = () => s.send(p.textContent === 'tea' ? 'bye' : 'what')</script>",
+                io,
+            )
+        )
+        try t.expect(page.locator("p")).to_have_text("open", io)
+        try page.locator("button").click(io)
+        try line.send("tea", io)
+        try t.expect(page.locator("p")).to_have_text("tea", io)
+        try page.locator("button").click(io)
+        try t.expect(page.locator("p")).to_have_text("3002", io)
+        try t.expect(try line.messages(io)).to_equal(List<String>.from(["what", "bye"]), io)
+        try line.close(3001, io)
+    }
+
     t.describe("by touch", io)
     t.parallel(io)
     t.with_options(blinkrun::Options{ has_touch: true, .. }, io)
@@ -246,7 +317,7 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         try page.goto("http://calls.test/", io)
         try page.get_by_test_id("go").tap(io)
         try t.expect(page.get_by_test_id("go")).to_have_text("Go!", io)
-        try page.locator("input[type=file]").set_input_files(["kova.toml"], io)
+        try page.locator("input[type=file]").set_input_files("kova.toml", io)
         try (
             t
             .expect(page.locator("input[type=file]"))

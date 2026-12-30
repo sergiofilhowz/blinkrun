@@ -1,0 +1,62 @@
+import blinkrun
+import std
+
+// What can go wrong with the calls that ask the program for something, or do it again.
+
+const PAGE: String = "<p>a</p><script>new WebSocket('ws://shop.test/live').onopen = event => event.target.send('hello')</script>"
+
+fn passes(_: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blinkrun::Failure {
+    return blinkrun::OnMessage.Pass
+}
+
+fn reads(page: blinkrun::Page, text: String, ms: u32, io: std::Io) !blinkrun::Failure {
+    try page.locator("p").expect().within_ms(ms).to_have_text(text, io)
+}
+
+pub fn loops(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    if t.it("steps that hold at the third time", io) {
+        try t.set_timeout(20000, io)
+        try t.page.set_content("<p>1</p>", io)
+        var i: u32 = 1
+        let tries: blinkrun::Tries = t.tries()
+        for try tries.again(io) {
+            try tries.ended(reads(t.page, "3", 20, io).error, io)
+            i += 1
+            try t.page.set_content("<p>${i}</p>", io)
+        }
+        try t.expect(i).to_be(4, io)
+    }
+
+    if t.it("steps that never hold", io) {
+        try t.page.set_content("<p>1</p>", io)
+        let tries: blinkrun::Tries = t.tries().within_ms(300)
+        for try tries.again(io) {
+            try tries.ended(reads(t.page, "3", 20, io).error, io)
+        }
+    }
+
+    if t.it("a step that takes longer than all of them may", io) {
+        try t.page.set_content("<p>1</p>", io)
+        let tries: blinkrun::Tries = t.tries().within_ms(300)
+        for try tries.again(io) {
+            try tries.ended(reads(t.page, "3", 60000, io).error, io)
+        }
+    }
+
+    if t.it("a round that doesn't say how it ended", io) {
+        let tries: blinkrun::Tries = t.tries()
+        for try tries.again(io) {
+            try t.expect(tries.within_ms(1).again(io).error == null).to_be(false, io)
+        }
+    }
+
+    if t.it("a message that passes to no server", io) {
+        try t.page.answer_web_socket("**/live", passes, "", io)
+        try t.page.set_content(PAGE, io)
+        try t.page.wait_for_timeout(1000, io)
+    }
+
+    if t.it("a kind that isn't there", io) {
+        try t.expect("a").to_equal(blinkrun::any("text"), io)
+    }
+}

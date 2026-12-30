@@ -1,0 +1,178 @@
+import blinkrun
+import shop_tests::shop
+import std
+import std::json
+
+// The till with nobody behind it: it is asked, and says this.
+fn till_says(
+    message: blinkrun::Message,
+    answer: String,
+    _: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "count" {
+        return blinkrun::OnMessage.Answer{ text: answer.clone() }
+    }
+    return blinkrun::OnMessage.Drop
+}
+
+fn count_waits(
+    message: blinkrun::Message,
+    _: String,
+    _: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "count" {
+        return blinkrun::OnMessage.Hold
+    }
+    return blinkrun::OnMessage.Pass
+}
+
+// The total is there at a later visit, once.
+fn total_is_ready(page: blinkrun::Page, total: String, io: std::Io) !blinkrun::Failure {
+    try page.reload(io)
+    try page.get_by_role("status").expect().within_ms(100).to_have_text(total, io)
+}
+
+pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let address: String = "/desk?shop=${given.id}"
+    let api: String = "/api/shops/${given.id}/orders"
+    let till: blinkrun::Locator = t.page.get_by_test_id("till")
+    let count: blinkrun::Locator = t.page.get_by_role("button").named("Count")
+    let rows: blinkrun::Locator = t.page.get_by_role("table").named("Orders").get_by_role("row")
+    t.describe("Desk", io)
+
+    if t.it("orders are imported from files", io) {
+        try t.page.goto(address, io)
+        let coming: blinkrun::NextFileChooser = try t.page.next_file_chooser(io)
+        try t.page.get_by_role("button").named("Import orders").click(io)
+        let chooser: blinkrun::FileChooser = try coming.wait(io)
+        try t.expect(chooser.is_multiple).to_be(true, io)
+        try chooser.set_files(
+            List<blinkrun::File>.from([
+                blinkrun::file_of("monday.txt", "text/plain", "Mary\nEdith\n"),
+                blinkrun::file_of("tuesday.txt", "text/plain", "Dorothy\n"),
+            ]),
+            io,
+        )
+        try t.expect(t.page.get_by_role("status")).to_have_text("Imported 3 orders", io)
+        try t.expect(rows).to_have_count(5, io)
+    }
+
+    if t.it("the rows stand in the order of their names", io) {
+        try t.page.goto(address, io)
+        try t.expect(rows.first()).to_be_visible(io)
+        let names: json::Value = try rows.evaluate_all(
+            "rows => rows.map(row => row.cells[0].textContent)",
+            json::Value.Null,
+            io,
+        )
+        try (
+            t
+            .expect(names)
+            .to_equal(List<String>.from(["Ada", "Dorothy", "Edith", "Grace", "Mary"]), io)
+        )
+    }
+
+    if t.it("the export has all orders", io) {
+        try t.page.goto(address, io)
+        let coming: blinkrun::NextDownload = try t.page.next_download(io)
+        try t.page.get_by_role("link").named("Export orders").click(io)
+        let file: blinkrun::Download = try coming.wait(io)
+        try t.expect(file.suggested_filename).to_be("orders.csv", io)
+        let kept: String = try t.output_path("kept.csv", io)
+        try file.save_as(kept, io)
+        try (
+            t
+            .expect(try shop::text_of(kept, io))
+            .to_be("Ada,tea\nGrace,coffee\nMary,tea\nEdith,tea\nDorothy,tea\n", io)
+        )
+        try (
+            t
+            .expect(try shop::text_of(try file.path(io), io))
+            .to_equal(blinkrun::string_containing("Grace"), io)
+        )
+    }
+
+    if t.it("an order without a page", io) {
+        let order = shop::NewOrder{ customer: "Joan", gift: true, .. }
+        let made: blinkrun::ApiResponse = try (
+            t.request.post(api, blinkrun::sending().data(order).header("x-desk", "1"), io)
+        )
+        try t.expect(made.status).to_be(201, io)
+        try (
+            t
+            .expect(try made.json(io))
+            .to_equal(
+                blinkrun::object()
+                .with("id", blinkrun::any("number"))
+                .with("customer", "Joan")
+                .with("kind", blinkrun::string_matching(blinkrun::regex("^(tea|coffee)$")))
+                .with("gift", true),
+                io,
+            )
+        )
+        let all: blinkrun::ApiResponse = try t.request.get(api, io)
+        try (
+            t
+            .expect(all.headers.get("content-type") ?? "")
+            .to_equal(blinkrun::string_containing("json"), io)
+        )
+        let joan: blinkrun::Object = blinkrun::object().with("customer", "Joan").with("gift", true)
+        try (
+            t
+            .expect(try all.json(io))
+            .to_equal(
+                blinkrun::array_containing(
+                    List<blinkrun::Like>.from([blinkrun::object_containing(joan)]),
+                ),
+                io,
+            )
+        )
+    }
+
+    if t.it("a total that is counted while nobody looks", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        try t.page.goto("/total?shop=${given.id}", io)
+        let tries: blinkrun::Tries = t.tries().within_ms(5000)
+        for try tries.again(io) {
+            try tries.ended(total_is_ready(t.page, total, io).error, io)
+        }
+    }
+
+    if t.it("a till that the test answers for", io) {
+        try t.page.answer_web_socket("**/till?*", till_says, "7 orders", io)
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        try count.click(io)
+        try t.expect(till).to_have_text("7 orders", io)
+    }
+
+    if t.it("the till comes back after a cut", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try t.page.route_web_socket(
+            "**/till?*",
+            count_waits,
+            "",
+            io,
+        )
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+
+        try t.step("an answer that is late", io)
+        try count.click(io)
+        let sent: blinkrun::Poll = t.poll()
+        for try sent.again(io) {
+            try sent.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
+        }
+        try t.expect(till).to_have_text("open", io)
+        try line.release(io)
+        try t.expect(till).to_have_text(total, io)
+
+        try t.step("no till for a while", io)
+        try line.refuse(3001, io)
+        try t.expect(till).to_have_text("closed (3001)", io)
+        try line.accept(io)
+        try t.expect(till).to_have_text("open", io)
+        try count.click(io)
+        try t.expect(till).to_have_text(total, io)
+    }
+}

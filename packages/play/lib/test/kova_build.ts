@@ -17,6 +17,8 @@ export interface KovaSpec {
   told: Told[];
   /** It has something to make before its tests and to clear away after them. */
   given: boolean;
+  /** … and asks a server for it by `t.request`. */
+  asks: boolean;
   /** Why it has no tests. */
   broken?: { title: string; message: string; line?: number; column?: number };
 }
@@ -68,7 +70,7 @@ class Package {
   constructor(root: string) { this.root = root; this.copy = path.join(root, 'kova-out', 'blinkrun'); this.program = path.join(this.copy, 'programs', String(globalThis.process.pid)); }
 
   async specs(files: string[]): Promise<KovaSpec[]> {
-    const specs = files.map((file): KovaSpec => ({ file, root: this.root, path: path.relative(this.root, file), program: '', told: [], given: false }));
+    const specs = files.map((file): KovaSpec => ({ file, root: this.root, path: path.relative(this.root, file), program: '', told: [], given: false, asks: false }));
     const all = (title: string, message: string, first = specs.find(spec => !spec.broken)) => {
       for (const spec of specs) spec.broken ??= { title, message: spec === first ? message : `${message.split('\n', 1)[0]}\n(all of it is with ${relativeFile(first!.file)})` };
       return specs;
@@ -158,6 +160,11 @@ class Package {
     wanted.set('kova.toml', head.replace(/^(version\s*=.*)$/m, `$1\npublic  = [${[...new Set(inPackage)].map(module => `"${module}"`).join(', ')}]`));
     wanted.set('cmd/specs/main.kova', this.main(entries));
     this.given = wanted;
+    // `begin` and `end` stand somewhere in the module of their type.
+    for (const { spec, given, givenModule, module } of entries) if (given) {
+      const own = `src/${(givenModule ?? module).replace(`${this.name}::`, '').replaceAll('::', '/')}/`;
+      spec.asks = [...wanted].some(([at, text]) => at.startsWith(own) && !at.slice(own.length).includes('/') && /\.request\b(?!\()/.test(text));
+    }
     const stale = (folder: string) => {
       if (!exists(path.join(this.copy, folder))) return;
       for (const [name, type] of N.fs.readdir(path.join(this.copy, folder))) { const at = `${folder}/${name}`; if (type === 0o040000) stale(at); else if (!wanted.has(at)) N.fs.remove(path.join(this.copy, at)); }

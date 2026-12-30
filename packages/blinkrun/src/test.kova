@@ -19,6 +19,8 @@ pub struct Test {
     pub page: Page,
     pub context: Context,
     pub browser: Browser,
+    // Requests without a page. `begin` and `end` have it too.
+    pub request: Api,
     line: Line,
     now: std::Mutex<Now>,
 }
@@ -32,7 +34,7 @@ struct Now {
     wanted: String,
     is_on: bool = false,
     has_run: bool = false,
-    polls: u32 = 0,
+    loops: u32 = 0,
 }
 
 fn Test.new(line: Line, now: own Now) Test {
@@ -40,6 +42,7 @@ fn Test.new(line: Line, now: own Now) Test {
         page: Page{ at: "[\"page\"]", line: line.clone() },
         context: Context{ at: "[\"context\"]", line: line.clone() },
         browser: Browser{ line: line.clone() },
+        request: Api{ at: "[\"request\"]", line: line.clone() },
         line: line.clone(),
         now: std::Mutex<Now>.new(own now),
     }
@@ -165,12 +168,21 @@ pub fn (t: Test).expect<T: serde::Serialize>(received: T) Expect<T> {
 
 // For a value that takes time.
 pub fn (t: Test).poll() Poll {
+    return Poll{ line: t.line.clone(), number: t.next_loop() }
+}
+
+// For steps that have to be done again until they hold.
+pub fn (t: Test).tries() Tries {
+    return Tries{ line: t.line.clone(), number: t.next_loop(), .. }
+}
+
+fn (t: Test).next_loop() u32 {
     var number: u32 = 0
     lock mut t.now {
-        t.now.polls += 1
-        number = t.now.polls
+        t.now.loops += 1
+        number = t.now.loops
     }
-    return Poll{ line: t.line.clone(), number: number }
+    return number
 }
 
 // ---- before and after ---------------------------------------------------------------------------

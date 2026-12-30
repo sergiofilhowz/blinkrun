@@ -164,8 +164,9 @@ pub fn (l: Locator).select_option(value: serde::Serialize, io: std::Io) !Failure
     if try l.act("selectOption", written(value), io) == json::Value.Null {}
 }
 
-pub fn (l: Locator).set_input_files(paths: []String, io: std::Io) !Failure {
-    if try l.act("setInputFiles", written(paths.clone()), io) == json::Value.Null {}
+// The path of a file, a `blinkrun::file_of(…)`, or a list of either.
+pub fn (l: Locator).set_input_files(files: serde::Serialize, io: std::Io) !Failure {
+    if try l.act("setInputFiles", written(files), io) == json::Value.Null {}
 }
 
 pub fn (l: Locator).drag_to(target: Locator, io: std::Io) !Failure {
@@ -252,4 +253,13 @@ pub fn (l: Locator).evaluate(
     io: std::Io,
 ) json::Value!Failure {
     return try l.act("evaluate", "{\"$script\":${written(script)}},${written(argument)}", io)
+}
+
+// The same for all elements that are there now, `(elements, argument) => …`.
+pub fn (l: Locator).evaluate_all(
+    script: String,
+    argument: serde::Serialize,
+    io: std::Io,
+) json::Value!Failure {
+    return try l.act("evaluateAll", "{\"$script\":${written(script)}},${written(argument)}", io)
 }

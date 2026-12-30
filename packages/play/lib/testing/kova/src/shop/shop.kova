@@ -1,6 +1,7 @@
 import blinkrun
 import std
 import std::env
+import std::fs
 import std::http
 import std::json
 import std::serde
@@ -14,7 +15,6 @@ pub struct NewOrder implements serde::Serialize {
 }
 
 pub struct Order implements serde::Deserialize {
-    pub id: u32 #key("id"),
     pub customer: String #key("customer"),
 }
 
@@ -85,6 +85,18 @@ fn ask(method: http::Method, path: String, body: String, io: std::Io) String!bli
     let text: String!std::IoError = answer.body->read_all(1 << 20, io)
     if text.error != null {
         return blinkrun::Failure.new("${address}: ${text.error}")
+    }
+    return text
+}
+
+pub fn text_of(path: String, io: std::Io) String!blinkrun::Failure {
+    var file: fs::FileReader!std::IoError = fs::FileReader.open(path, io)
+    if file.error != null {
+        return blinkrun::Failure.new("${path}: ${file.error}")
+    }
+    let text: String!std::IoError = file->read_all(1 << 20, io)
+    if text.error != null {
+        return blinkrun::Failure.new("${path}: ${text.error}")
     }
     return text
 }

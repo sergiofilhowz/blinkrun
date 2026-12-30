@@ -355,33 +355,45 @@ static const uint8_t f116[] = {
 #embed "trace/zip.ts"
 };
 static const uint8_t f117[] = {
-#embed "../../blinkrun/src/context.kova"
+#embed "../../blinkrun/src/api.kova"
 };
 static const uint8_t f118[] = {
-#embed "../../blinkrun/src/expect.kova"
+#embed "../../blinkrun/src/context.kova"
 };
 static const uint8_t f119[] = {
-#embed "../../blinkrun/src/failure.kova"
+#embed "../../blinkrun/src/expect.kova"
 };
 static const uint8_t f120[] = {
-#embed "../../blinkrun/src/line.kova"
+#embed "../../blinkrun/src/failure.kova"
 };
 static const uint8_t f121[] = {
-#embed "../../blinkrun/src/locator.kova"
+#embed "../../blinkrun/src/files.kova"
 };
 static const uint8_t f122[] = {
-#embed "../../blinkrun/src/network.kova"
+#embed "../../blinkrun/src/like.kova"
 };
 static const uint8_t f123[] = {
-#embed "../../blinkrun/src/options.kova"
+#embed "../../blinkrun/src/line.kova"
 };
 static const uint8_t f124[] = {
-#embed "../../blinkrun/src/page.kova"
+#embed "../../blinkrun/src/locator.kova"
 };
 static const uint8_t f125[] = {
-#embed "../../blinkrun/src/program.kova"
+#embed "../../blinkrun/src/network.kova"
 };
 static const uint8_t f126[] = {
+#embed "../../blinkrun/src/options.kova"
+};
+static const uint8_t f127[] = {
+#embed "../../blinkrun/src/page.kova"
+};
+static const uint8_t f128[] = {
+#embed "../../blinkrun/src/program.kova"
+};
+static const uint8_t f129[] = {
+#embed "../../blinkrun/src/socket.kova"
+};
+static const uint8_t f130[] = {
 #embed "../../blinkrun/src/test.kova"
 };
 
@@ -507,16 +519,20 @@ static const struct {
     {"trace/test.ts", f114, sizeof f114},
     {"trace/tracing.ts", f115, sizeof f115},
     {"trace/zip.ts", f116, sizeof f116},
-    {"../../blinkrun/src/context.kova", f117, sizeof f117},
-    {"../../blinkrun/src/expect.kova", f118, sizeof f118},
-    {"../../blinkrun/src/failure.kova", f119, sizeof f119},
-    {"../../blinkrun/src/line.kova", f120, sizeof f120},
-    {"../../blinkrun/src/locator.kova", f121, sizeof f121},
-    {"../../blinkrun/src/network.kova", f122, sizeof f122},
-    {"../../blinkrun/src/options.kova", f123, sizeof f123},
-    {"../../blinkrun/src/page.kova", f124, sizeof f124},
-    {"../../blinkrun/src/program.kova", f125, sizeof f125},
-    {"../../blinkrun/src/test.kova", f126, sizeof f126},
+    {"../../blinkrun/src/api.kova", f117, sizeof f117},
+    {"../../blinkrun/src/context.kova", f118, sizeof f118},
+    {"../../blinkrun/src/expect.kova", f119, sizeof f119},
+    {"../../blinkrun/src/failure.kova", f120, sizeof f120},
+    {"../../blinkrun/src/files.kova", f121, sizeof f121},
+    {"../../blinkrun/src/like.kova", f122, sizeof f122},
+    {"../../blinkrun/src/line.kova", f123, sizeof f123},
+    {"../../blinkrun/src/locator.kova", f124, sizeof f124},
+    {"../../blinkrun/src/network.kova", f125, sizeof f125},
+    {"../../blinkrun/src/options.kova", f126, sizeof f126},
+    {"../../blinkrun/src/page.kova", f127, sizeof f127},
+    {"../../blinkrun/src/program.kova", f128, sizeof f128},
+    {"../../blinkrun/src/socket.kova", f129, sizeof f129},
+    {"../../blinkrun/src/test.kova", f130, sizeof f130},
 };
 
 const uint8_t *kv_library_find(const char *path, size_t *length) {

@@ -58,7 +58,7 @@ fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
 }
 
 // The worker knows the handler by the number of this line.
-fn (l: Line).ask_with(what: String, handler: ?Handler, io: std::Io) json::Value!Failure {
+fn (l: Line).ask_with(what: String, handler: own ?Handler, io: std::Io) json::Value!Failure {
     let turn: ?Turn = l.turns.receive(io)
     if turn == null {
         return Failure.new(GONE)
@@ -69,7 +69,8 @@ fn (l: Line).ask_with(what: String, handler: ?Handler, io: std::Io) json::Value!
         return Failure.new(GONE)
     }
     if handler != null {
-        let mine = Handler{ id: id, call: handler.call, data: handler.data.clone() }
+        var mine: Handler = own handler
+        mine.id = id
         if l.handlers.send(own mine, io).error != null {
             return Failure.new(GONE)
         }

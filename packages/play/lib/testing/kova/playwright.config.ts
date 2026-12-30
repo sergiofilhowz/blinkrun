@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // One configuration for both kinds: `orders_spec.kova` counts as `orders.spec.ts`. Playwright itself runs the TypeScript ones.
-const port = Number(process.env.PORT ?? 5391);
+const port = Number(process.env.PORT ?? 5394);
 process.env.SHOP = `http://127.0.0.1:${port}`;
 
 export default defineConfig({

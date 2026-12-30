@@ -1,0 +1,118 @@
+import std
+import std::json
+import std::serde
+
+// ---- routes of WebSockets -----------------------------------------------------------------------
+//
+// The test stands between the page and its server, or in the server's place. A function of the
+// spec's says what becomes of each message that the page sends; what the server sends goes on to
+// the page by itself. The route that comes back cuts the sockets, holds them off and sends.
+
+// A message of the page's.
+pub struct Message implements serde::Deserialize {
+    // Of its socket.
+    pub url: String #key("url"),
+    pub text: String #key("text"),
+}
+
+pub enum OnMessage {
+    // On to the server.
+    Pass,
+    // Nobody gets it.
+    Drop,
+    // It waits for `release`.
+    Hold,
+    // The page gets this back, the server nothing.
+    Answer {
+        text: String,
+    },
+    // Ends the socket, with this code for the page.
+    Close {
+        code: u16,
+    },
+}
+
+fn (o: OnMessage).as_json() String {
+    match o {
+        OnMessage.Pass => return "{\"pass\":true}"
+        OnMessage.Drop => return "{\"drop\":true}"
+        OnMessage.Hold => return "{\"hold\":true}"
+        OnMessage.Answer => return "{\"text\":${written(o.text)}}"
+        OnMessage.Close => return "{\"close\":${o.code}}"
+    }
+}
+
+pub struct SocketRoute {
+    at: String,
+    line: Line,
+}
+
+// Between the page and its server. The function gets the message and `data`, for it takes nothing
+// else along:
+//
+//     fn first_load(message: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blinkrun::Failure
+//
+//     let live: blinkrun::SocketRoute = try page.route_web_socket("**/live", first_load, "", io)
+pub fn (p: Page).route_web_socket(
+    url: serde::Serialize,
+    call: own fn(Message, String, std::Io) OnMessage!Failure,
+    data: String,
+    io: std::Io,
+) SocketRoute!Failure {
+    return try p.line.route_socket(p.at, "${written(url)},true", call, data, io)
+}
+
+// In place of the server, which hears nothing of the page. A `Pass` fails there.
+pub fn (p: Page).answer_web_socket(
+    url: serde::Serialize,
+    call: own fn(Message, String, std::Io) OnMessage!Failure,
+    data: String,
+    io: std::Io,
+) SocketRoute!Failure {
+    return try p.line.route_socket(p.at, "${written(url)},false", call, data, io)
+}
+
+fn (l: Line).route_socket(
+    at: String,
+    arguments: String,
+    call: own fn(Message, String, std::Io) OnMessage!Failure,
+    data: String,
+    io: std::Io,
+) SocketRoute!Failure {
+    let mine = Handler{ call: Call.Message{ call: call }, data: data.clone(), .. }
+    let made: json::Value = try l.ask_with(on(at, "$routeSocket", arguments), own mine, io)
+    return SocketRoute{ at: handle_of(made), line: l.clone() }
+}
+
+fn (r: SocketRoute).act(name: String, arguments: String, io: std::Io) !Failure {
+    if try r.line.ask(on(r.at, name, arguments), io) == json::Value.Null {}
+}
+
+// To the page, on each socket that is open.
+pub fn (r: SocketRoute).send(text: String, io: std::Io) !Failure {
+    try r.act("send", written(text), io)
+}
+
+// Cuts the sockets that are open. What was held is lost. A page that connects again gets through.
+pub fn (r: SocketRoute).close(code: u16, io: std::Io) !Failure {
+    try r.act("close", "${code}", io)
+}
+
+// Cuts them, and each new one, until `accept`.
+pub fn (r: SocketRoute).refuse(code: u16, io: std::Io) !Failure {
+    try r.act("refuse", "${code}", io)
+}
+
+pub fn (r: SocketRoute).accept(io: std::Io) !Failure {
+    try r.act("accept", "", io)
+}
+
+// Sends on what is held. From now on `Hold` is `Pass`.
+pub fn (r: SocketRoute).release(io: std::Io) !Failure {
+    try r.act("release", "", io)
+}
+
+// All that the page has sent, whatever became of it.
+pub fn (r: SocketRoute).messages(io: std::Io) List<String>!Failure {
+    return as_texts(try r.line.ask(on(r.at, "messages", ""), io))
+}
