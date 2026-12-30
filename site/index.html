@@ -4,7 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>blinkrun</title>
-<meta name="claude:search" content="Landing page of blinkrun, a program that runs Playwright test suites with the browser built in. A huge iris blinks and changes colour, two eyes race through 370 tests fibre by fibre, and a slider compares one page drawn by blinkrun and by Chromium. Black, white and the colours of an eye. Has measurements, how it works, Android in preparation and the limits.">
+<meta name="description" content="A Playwright test runner with the browser built in: one native binary, no Chromium to download. Android instrumented tests too, without an emulator.">
+<link rel="canonical" href="https://sergiofilhowz.github.io/blinkrun/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sergiofilhowz.github.io/blinkrun/">
+<meta property="og:title" content="blinkrun: your Playwright tests, in the blink of an eye">
+<meta property="og:description" content="A Playwright test runner with the browser built in: one native binary, no Chromium to download. Android instrumented tests too, without an emulator.">
+<meta property="og:image" content="https://sergiofilhowz.github.io/blinkrun/img/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/webp" href="img/glacier-small.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Funnel+Sans:wght@400;600&family=Geist+Mono:wght@400;600&display=swap">
@@ -97,7 +106,7 @@ pre{margin:0;padding:20px;font-size:14px;line-height:1.75;overflow-x:auto}pre b{
 .limits{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 48px}.limits li{border-top:3px solid var(--ink);padding-top:16px}.limits p{margin-top:8px}
 footer{position:relative;overflow:hidden;padding:clamp(72px,10vw,150px) max(5vw,18px) 36px}footer .word{font:700 clamp(74px,20.5vw,330px)/.8 "Funnel Display",sans-serif;letter-spacing:-.045em;text-align:center;display:block;white-space:nowrap}
 .dot{position:relative}.dot img{position:absolute;left:calc(50% + .022em);top:.235em;width:.19em;height:.19em;translate:-50% 0;border-radius:50%}
-footer .foot{max-width:1240px;margin-inline:auto;margin-top:clamp(48px,6vw,90px)!important}
+footer a{color:var(--white);text-underline-offset:3px}footer a:hover{color:var(--iris)}footer .foot{max-width:1240px;margin-inline:auto;margin-top:clamp(48px,6vw,90px)!important}
 @media(max-width:1040px){
  .head,.scale,.droid,.code{grid-template-columns:minmax(0,1fr)}.three,.limits,.field .bars{grid-template-columns:minmax(0,1fr)}.limits{gap:26px}
  .hero{min-height:0;padding-bottom:0}.say{margin:clamp(28px,6vw,56px) auto 0}.stage{position:relative;left:50%;top:0;translate:-50% 0;width:min(128vw,900px);margin:-6vw 0 -34vw;-webkit-mask-image:linear-gradient(#0000 2%,#000 40%);mask-image:linear-gradient(#0000 2%,#000 40%)}
@@ -110,7 +119,7 @@ footer .foot{max-width:1240px;margin-inline:auto;margin-top:clamp(48px,6vw,90px)
 <body>
 
 <div class="hero" id="top">
-  <nav aria-label="Main"><a class="logo" href="#top"><img data-small src="img/glacier-small.webp" alt="">blinkrun</a><a href="#speed">Speed</a><a href="#pixels">Pixels</a><a href="#how">How it works</a><a href="#android">Android</a><a href="#limits">Limits</a></nav>
+  <nav aria-label="Main"><a class="logo" href="#top"><img data-small src="img/glacier-small.webp" alt="">blinkrun</a><a href="#speed">Speed</a><a href="#pixels">Pixels</a><a href="#how">How it works</a><a href="#android">Android</a><a href="#limits">Limits</a><a href="https://github.com/sergiofilhowz/blinkrun">GitHub</a></nav>
   <div class="say">
     <h1>Your Playwright tests, in the blink of an eye</h1>
     <p class="lead">blinkrun runs the suite you already have, with the browser built into the program. One 41 MB file. No Chromium to download.</p>
@@ -194,7 +203,7 @@ footer .foot{max-width:1240px;margin-inline:auto;margin-top:clamp(48px,6vw,90px)
 
 <footer>
   <span class="word" aria-label="blinkrun"><span aria-hidden="true">bl<span class="dot">ı<img data-small src="img/glacier-small.webp" alt=""></span>nkrun</span></span>
-  <div class="foot small mute"><p>Version 0.1.0, in private preview: the program can’t be downloaded yet. MIT licence.</p><p>The name is about blinking. The engine is our own, written in Kova, and not Chromium’s Blink. Playwright is a trademark of Microsoft; Chromium and Android are trademarks of Google. blinkrun is independent of both.</p></div>
+  <div class="foot small mute"><p>Version 0.1.0. There is no ready-made download yet: <a href="https://github.com/sergiofilhowz/blinkrun#build">build it from the source</a>. MIT licence, but for the <a href="https://github.com/sergiofilhowz/blinkrun/blob/main/THIRD_PARTY_NOTICES.md">code of others</a>, which keeps its own.</p><p>The name is about blinking. The engine is our own, written in Kova, and not Chromium’s Blink. Playwright is a trademark of Microsoft; Chromium and Android are trademarks of Google. blinkrun is independent of both.</p></div>
 </footer>
 
 <script>

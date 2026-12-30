@@ -1,5 +1,7 @@
 # Blinkrun
 
+https://sergiofilhowz.github.io/blinkrun/
+
 Runs Playwright test suites with the browser inside the program: one native binary, written in [Kova](https://github.com/kovalang-org/kova), without Node, Chromium or the DevTools protocol. Where a standard
 and Chromium differ, it does what Chromium 145 does.
 
@@ -47,9 +49,11 @@ One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (
 | [docs/KOVA_NOTES.md](docs/KOVA_NOTES.md) | what is easy to trip over in Kova |
 | [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |
 | [docs/SUITES.md](docs/SUITES.md) | the public suites and the fonts that the tests want, and where to get them |
-| [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again |
+| [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again, and a push to `main` puts it on GitHub Pages |
 
 ## Licence
 
 [MIT](LICENSE), but for the code of others, which keeps its own. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) names all of it, says where it is and has the
 texts; it goes with every copy of the program, also with the binary alone. Two files are under the LGPL: Blink's style sheet for HTML and the sine and cosine.
+
+Playwright is a trademark of Microsoft; Chromium and Android are trademarks of Google. Blinkrun is independent of both.
