@@ -20,8 +20,10 @@ pub struct TracedCall {
     has_lines: bool = false,
 }
 
+// The next document of the frame gives the same numbers to other elements.
 struct Mark implements std::Equality {
     frame: u32,
+    document: u32,
     node: u32,
 }
 
@@ -217,13 +219,14 @@ fn (p: mut Page)->mark_found(op: u32, frame: u32, nodes: []u32) {
     if !p.tracing.is_on {
         return
     }
+    let document: u32 = p.document_in(frame)
     let it: ?mut TracedCall = mut p.tracing.calls->get(op)
     if it == null || !it.snapshots {
         return
     }
     var marks = List<Mark>.new()
     for node in nodes {
-        marks->push(Mark{ frame: frame, node: node })
+        marks->push(Mark{ frame: frame, document: document, node: node })
     }
     if marks == it.marks {
         return
@@ -231,7 +234,8 @@ fn (p: mut Page)->mark_found(op: u32, frame: u32, nodes: []u32) {
     let name: String = "call@${it.call}"
     let before: List<Mark> = mem::replace(mut it.marks, marks.clone())
     for mark in before {
-        if !marks.contains(mark) {
+        // The mark of a document that is gone went with it.
+        if !marks.contains(mark) && mark.document == p.document_in(mark.frame) {
             p.tab->mark_target(mark.frame, mark.node, "")
         }
     }
