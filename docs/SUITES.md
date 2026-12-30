@@ -36,4 +36,9 @@ docker run --rm -v "$PWD/fonts:/out" mcr.microsoft.com/playwright:v1.58.2-noble 
 
 ## `tools/project`
 
-The real Playwright, and packages that specs often use, for the tests that hold the library against them: `cd tools/project && pnpm install`.
+The real Playwright, and packages that specs often use, for the tests that hold the library against them:
+
+```
+(cd tools/project && pnpm install --ignore-workspace) && kova build --release && (cd packages/play && kova build)
+packages/play/oracle/library.sh node      # also expect, runner and pages; `secure` and `server` have two lines each that differ, see PLAY_NATIVE.md
+```

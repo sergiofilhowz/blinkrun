@@ -12,7 +12,7 @@ blinkrun android test APP.apk TESTS.apk    # an Android app's instrumented tests
 ## Build
 
 ```
-kova build --release          # Kova 0.3.2; writes kova-out/release/blinkrun: 41 MB, 9 MB with zstd -19
+kova build --release          # Kova 0.3.2 or 0.3.3; writes kova-out/release/blinkrun: 41 MB, 9 MB with zstd -19
 tools/check.sh --test         # what is committed: every package checked and tested; wants what docs/SUITES.md names
 ```
 

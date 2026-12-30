@@ -172,3 +172,6 @@ reserves gigabytes of them for a heap that it never fills.
 - `screenshot({ fullPage: true })` of a page higher than the viewport shows the generic `monospace` in another face in Chromium than the page itself does
   (Liberation Mono for WenQuanYi Zen Hei Mono in the image v1.58.2-noble); here it stays as it is.
 - A request of `page.requests()` that nobody had listened for has its head and its answer's, no body.
+- `https.request` in a spec doesn't use `ca`, `cert`, `key` and `servername` yet: a server with a certificate of its own is refused, unless `rejectUnauthorized` is
+  `false`. `tls.connect` uses `ca` and `servername`.
+- `server.close()` of `node:http` calls back while a connection that never asked for anything is still open; Node waits for it.

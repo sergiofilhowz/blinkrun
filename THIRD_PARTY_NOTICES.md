@@ -52,7 +52,7 @@ Some classes of Blink that the files of `packages/layout` and `packages/web` nam
 
 ## In the program only
 
-What Kova 0.3.2 puts into the programs it builds, as its own `THIRD_PARTY_NOTICES.md` asks:
+What Kova 0.3 puts into the programs it builds, as its own `THIRD_PARTY_NOTICES.md` asks:
 
 | From | For | Licence |
 | --- | --- | --- |
