@@ -6,6 +6,7 @@ import net::chromium
 import net::fetch
 import net::url
 import std
+import std::mem
 
 // Style sheets of `link` and `style`: loading them, and what they hold up.
 
@@ -67,6 +68,8 @@ pub struct Sheets {
     // The sheets from outside, by address, and the policy that each came with: what they name is
     // asked for in their name.
     from_outside: Map<String, chromium::Policy>,
+    // The `style` elements that the parser is in: the network has yet to bring the rest of them.
+    open: List<u32>,
 }
 
 pub fn Sheets.new() Sheets {
@@ -76,6 +79,7 @@ pub fn Sheets.new() Sheets {
         roots: List<u32>.new(),
         imports: List<ImportedSheet>.new(),
         from_outside: Map<String, chromium::Policy>.new(),
+        open: List<u32>.new(),
     }
 }
 
@@ -234,6 +238,12 @@ fn (p: mut Page)->style_changed(_: mut jsvm::Vm, node: u32) {
         p->drop_sheet(node)
         return
     }
+    if p.loading.parser != null && p.loading.parser.is_open(node) {
+        if !p.sheets.open.contains(node) {
+            p.sheets.open->push(node)
+        }
+        return
+    }
     let is_html: bool = p.dom.node(node).namespace == dom::Namespace.Html
     let kind: String = lower_ascii(p.dom.attribute(node, names::TYPE) ?? "")
     if is_html && kind != "" && kind != "text/css" {
@@ -263,6 +273,17 @@ fn (p: mut Page)->style_changed(_: mut jsvm::Vm, node: u32) {
     // Those of SVG say only what went wrong.
     if is_html {
         p->post_before_load(node, p.names.load)
+    }
+}
+
+// Reads the `style` elements that came to their end since the parser stopped in them.
+fn (p: mut Page)->read_closed_styles(vm: mut jsvm::Vm) {
+    if p.sheets.open.len() == 0 {
+        return
+    }
+    let open: List<u32> = mem::replace(mut p.sheets.open, List<u32>.new())
+    for node in open {
+        p->style_changed(mut vm, node)
     }
 }
 

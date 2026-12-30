@@ -232,6 +232,11 @@ pub fn (p: mut Parser)->finish() {
     p.tokenizer->close()
 }
 
+// Whether an element's end is still to come, and with it more of what is in it.
+pub fn (p: Parser).is_open(node: dom::NodeId) bool {
+    return !p.stopped && p.stack.contains(node)
+}
+
 // How many bytes wait to be read.
 pub fn (p: Parser).remaining() usize {
     return p.tokenizer.remaining()

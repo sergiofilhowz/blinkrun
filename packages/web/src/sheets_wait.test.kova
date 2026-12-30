@@ -1,3 +1,6 @@
+import jslib
+import jsvm
+import net::fetch
 import std::testing
 
 const LINK: String = "<link id=l rel=stylesheet href=/a.css>"
@@ -74,4 +77,74 @@ test "a link that applies no more lets scripts go on" {
         seen_by_script("<style id=l>@import '/a.css';</style>", "l.media = 'print'")
         == "nothing there",
     )
+}
+
+// What a page shows of its `style` when the network brings it in two pieces: whether there was a
+// sheet between them, then how many rules it has, the margin they give `p`, and the `load` events.
+fn style_in_pieces(first: String, script: String, second: String) String {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->navigate(tab.page.frame, "http://a.test/", "", NavigationKind.Push)
+    var id: u32 = 0
+    for it in tab->take_io() {
+        match it {
+            IoRequest.Fetch => {
+                id = it.request.id
+                let answer: fetch::Answer = answer_as(
+                    it.request.ask.url,
+                    "text/html; charset=utf-8",
+                )
+                tab->finish(IoEvent.Head{ id: id, answer: own answer })
+            }
+            _ => {}
+        }
+    }
+    let begun: String = "<!doctype html><script>globalThis.loads = 0</script>${first}"
+    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(begun.bytes()) })
+    tab->run_tasks(template, now)
+    let between: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "globalThis.x = document.querySelector('#x'); ${script} x.sheet ? 'sheet' : 'none'",
+        "",
+    )
+    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(second.bytes()) })
+    tab->finish(IoEvent.End{ id: id })
+    for _ in 0..<5 {
+        now += 16.0
+        tab->run_tasks(template, now)
+    }
+    let after: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
+        mut tab.page,
+        "(x.sheet ? x.sheet.cssRules.length : 'none') + ' ' + getComputedStyle(document.querySelector('p')).marginTop + ' ' + loads",
+        "",
+    )
+    if between.error != null || after.error != null {
+        return "a script threw"
+    }
+    return "${tab.vm.text(between)}, ${tab.vm.text(after)}"
+}
+
+// All as Chromium 145 does it with a quarter of a second between the pieces.
+test "a style counts when it is all there" {
+    let open: String = "<body><p>a<style id=x onload='loads++'>p { color: red }"
+    let rest: String = "p { margin: 7px }</style>"
+    testing::expect(style_in_pieces(open, "", rest) == "none, 2 7px 1")
+    testing::expect(style_in_pieces(open, "", "p { margin: 7px }") == "none, 2 7px 1")
+    testing::expect(
+        style_in_pieces("<body><p>a<svg><style id=x>p { color: red }", "", "${rest}</svg>")
+        == "none, 2 7px 0",
+    )
+    testing::expect(
+        style_in_pieces(open, "", "${rest}<script>x.textContent = 'p { margin: 8px }'</script>")
+        == "none, 1 8px 2",
+    )
+    // What scripts do to it meanwhile makes no sheet either.
+    testing::expect(style_in_pieces(open, "document.head.append(x);", rest) == "none, 2 7px 1")
+    testing::expect(
+        style_in_pieces(open, "x.textContent = 'p { color: blue }';", rest) == "none, 2 7px 1",
+    )
+    testing::expect(style_in_pieces(open, "x.type = 'a/b';", rest) == "none, none 16px 0")
+    testing::expect(style_in_pieces(open, "x.remove();", rest) == "none, none 16px 0")
+    testing::expect(style_in_pieces(open, "stop();", rest) == "none, none 16px 0")
 }
