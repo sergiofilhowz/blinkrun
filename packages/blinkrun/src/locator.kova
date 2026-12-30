@@ -90,6 +90,10 @@ pub fn (l: Locator).or(other: Locator) Locator {
     return l.then("or", written(other))
 }
 
+pub fn (l: Locator).and(other: Locator) Locator {
+    return l.then("and", written(other))
+}
+
 pub fn (l: Locator).first() Locator {
     return l.then("first", "")
 }
@@ -168,7 +172,54 @@ pub fn (l: Locator).drag_to(target: Locator, io: std::Io) !Failure {
     if try l.act("dragTo", written(target), io) == json::Value.Null {}
 }
 
+// Until it is `"visible"`, `"hidden"`, `"attached"` or `"detached"`.
+pub fn (l: Locator).wait_for(state: String, io: std::Io) !Failure {
+    if try l.act("waitFor", "{\"state\":${written(state)}}", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).dispatch_event(name: String, io: std::Io) !Failure {
+    if try l.act("dispatchEvent", written(name), io) == json::Value.Null {}
+}
+
+// As a PNG in this file.
+pub fn (l: Locator).screenshot(path: String, io: std::Io) !Failure {
+    if try l.act("screenshot", "{\"path\":${written(path)}}", io) == json::Value.Null {}
+}
+
 // ---- questions: these don't wait for a value, an expectation does -------------------------------
+
+pub struct Bounds implements serde::Deserialize {
+    pub x: f64 #key("x"),
+    pub y: f64 #key("y"),
+    pub width: f64 #key("width"),
+    pub height: f64 #key("height"),
+}
+
+// Null when it isn't visible.
+pub fn (l: Locator).bounding_box(io: std::Io) ?Bounds!Failure {
+    let found: json::Value = try l.act("boundingBox", "", io)
+    let box: Bounds!serde::DocumentError = json::deserialize<Bounds>(written(found))
+    if box.error != null {
+        return null
+    }
+    return box
+}
+
+pub fn (l: Locator).all_inner_texts(io: std::Io) List<String>!Failure {
+    return as_texts(try l.act("allInnerTexts", "", io))
+}
+
+pub fn (l: Locator).all_text_contents(io: std::Io) List<String>!Failure {
+    return as_texts(try l.act("allTextContents", "", io))
+}
+
+fn as_texts(value: json::Value) List<String> {
+    let texts: List<String>!serde::DocumentError = json::deserialize<List<String>>(written(value))
+    if texts.error != null {
+        return List<String>.new()
+    }
+    return texts
+}
 
 pub fn (l: Locator).count(io: std::Io) usize!Failure {
     return as_count(try l.act("count", "", io))

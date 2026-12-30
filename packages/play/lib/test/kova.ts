@@ -39,7 +39,8 @@ class Source {
     const text = N.text.decode(N.fs.readFile(file), 'utf8');
     this.file = file;
     this._lines = text.split('\n');
-    this._name = /\((\w+): blinkrun::Test\b/.exec(text)?.[1] ?? 't';
+    // Not that of a `begin` in the same file.
+    this._name = new RegExp(`^pub fn ${path.basename(file, '_spec.kova')}\\(\\s*(\\w+): blinkrun::Test\\b`, 'm').exec(text)?.[1] ?? 't';
     this.tests = this._find('it');
     this.steps = this._find('step');
     this._head = this._text(1, this.tests[0]?.line ?? Infinity);
@@ -147,9 +148,11 @@ class Runs {
 
   /** After a test and its hooks. The places that a failure passed come with the end of the program; the error is with the test already. */
   async explain(info: TestInfo) {
-    const program = programs.get(this.spec.program), failed = this._failed;
-    this._failed = undefined;
+    const program = programs.get(this.spec.program);
+    // A test that was ended from outside fails only now.
     await program?.settle();
+    const failed = this._failed;
+    this._failed = undefined;
     if (!failed || !info._isFailure()) return;
     const frames = program?.sites.has(failed.error) || !program?.fatal ? await program?.quit() : program.fatal.frames, given = serializeError(failed.error);
     if (!frames?.length) return;
@@ -201,6 +204,8 @@ class Program {
   _errors: any[] = [undefined];
   _handles: any[] = [undefined];
   _polls = new Map<number, Polled>();
+  _routes = new Map<number, ReturnType<typeof deferred<any>>>();
+  _routed = 0;
   _turn?: { number: number; turn: Turn; done: ReturnType<typeof deferred<void>> };
   _number = 0;
   _out = { rest: '', decoder: new StringDecoder('utf8') };
@@ -290,6 +295,7 @@ class Program {
   _take(message: any) {
     const now = this._turn;
     if (message.id !== undefined) { void this._answer(message); return; }
+    if (message.routed !== undefined) { this._routes.get(message.routed)?.resolve(message); return; }
     if ('saved' in message) { if (now && message.saved !== null) now.turn.runs.saved = JSON.stringify(message.saved); return; }
     if (!('done' in message) || !now) return;
     if (message.done) now.done.resolve(); else now.done.reject(this._errors[message.cause] ?? new Error(message.message));
@@ -316,11 +322,24 @@ class Program {
     if (message.on[0][0] === 'test') {
       if (call === 'step') return turn.step(args[0]);
       if (call === 'skip') return turn.call(site, () => turn.info.skip(...args));
+      if (call === 'testId') return turn.info.testId;
+      if (call === 'outputPath') return turn.info.outputPath(...args);
       return turn.info.setTimeout(args[0]);
     }
     const target = this._at(message.on, turn);
+    if (call === '$routeTo') return turn.call(site, () => target.route(args[0], (route: any) => this._route(message.id, route)));
     if (call[0] === '$') return turn.call(site, () => (special as any)[call](target, args, this));
     return turn.call(site, () => target[call](...args));
+  }
+  /** The program has the handler; it is known there by the number of the call that gave it. */
+  async _route(handler: number, route: any) {
+    const request = route.request(), number = ++this._routed, answer = deferred<any>();
+    this._routes.set(number, answer);
+    this._send({ do: 'route', handler, number, request: { url: request.url(), method: request.method(), body: request.postData() ?? '', headers: await request.allHeaders() } });
+    const said = await Promise.race([answer.promise, this._closed.promise]);
+    this._routes.delete(number);
+    if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${request.method()} ${request.url()}: ${said.failure}`);
+    return said?.answer ? route.fulfill(said.answer) : route.fallback();
   }
   _matchers(all: any, message: any) { return message.not ? all.not : all; }
   /** `[["page"],["getByRole","button"],["$name","Save"],["first"]]`: the calls that lead to something. */
@@ -344,7 +363,7 @@ class Program {
     if (Array.isArray(value)) return value.map(each => this._meant(each, turn));
     if ('$at' in value) return this._at(value.$at, turn);
     if ('$regex' in value) return new RegExp(value.$regex, value.flags);
-    if ('$script' in value) return value.$script;
+    if ('$script' in value) return scriptOf(value.$script);
     if ('$whole' in value) return BigInt(value.$whole);
     const out: any = {};
     for (const key of Object.keys(value)) out[key] = this._meant(value[key], turn);
@@ -360,6 +379,11 @@ class Program {
     }
     return value;
   }
+}
+/** In TypeScript a function goes to the page as its text. Here is only the text; an expression stays one. */
+function scriptOf(text: string): any {
+  if (!/^\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[\w$]+\s*=>|\(\s*[{[][\s\S]*?\)\s*=>)/.test(text)) return text;
+  return Object.defineProperty(() => {}, 'toString', { value: () => text });
 }
 /** A number of JSON is a double here: two ids of 64 bits that differ in the last digit would be equal. In what is expected they stay whole. */
 function parse(text: string): any {

@@ -53,6 +53,7 @@ worker process
 | `paint` | Stacking order, display list, painting of boxes, text, images, SVG, effects | `layout`, `css`, `dom`, `gfx` |
 | `web` | `Page`: the browser realm's bindings and behaviour (events, input, editing, fetch, storage, canvas, workers…) | all above |
 | `play` | Test runner, Playwright API, expect, fixtures, reporters, Node shims, screenshots and video | `web` |
+| `blinkrun` | What a spec in Kova imports: `Test`, `Page`, `Locator`, `Expect`, and the program's side of the line to the worker ([KOVA_TESTS.md](KOVA_TESTS.md)). Not part of the command | |
 | `android` | `blinkrun android`: the system out of the SDK's image, the device's sandbox, a round of an app's instrumented tests ([android/](../android/README.md)) | |
 | root `src/` | The `blinkrun` command | `play`, `android` |
 

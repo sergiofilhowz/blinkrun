@@ -107,6 +107,95 @@ pub fn (n: NextDialog).message(io: std::Io) String!Failure {
 
 // ---- routes -------------------------------------------------------------------------------------
 
+// A request that a route has caught.
+pub struct Request implements serde::Deserialize {
+    pub url: String #key("url"),
+    pub method: String #key("method"),
+    // Empty when it has none.
+    pub body: String #key("body"),
+    pub headers: Map<String, String> #key("headers"),
+}
+
+// What a route does with a request: an answer, or null to let it go on to the route before this
+// one, and to the server at last. It gets the text that the test gave to `route_to`, for a Kova
+// function of this kind takes nothing else along.
+struct Handler {
+    id: u64 = 0,
+    call: fn(Request, String, std::Io) ?Answer!Failure,
+    data: String,
+}
+
+struct Routed implements serde::Deserialize {
+    handler: u64 #key("handler"),
+    number: u32 #key("number"),
+    request: Request #key("request"),
+}
+
+// Runs the handlers, one after another, while the test waits for its calls.
+fn serve(
+    routed: own std::Receiver<Routed>,
+    handlers: own std::Receiver<Handler>,
+    line: Line,
+    io: std::Io,
+) {
+    var known = Map<u64, Handler>.new()
+    for let next = routed.receive(io) {
+        for !known.contains(next.handler) {
+            let more: ?Handler = handlers.receive(io)
+            if more == null {
+                return
+            }
+            known->put(more.id, Handler{ id: more.id, call: more.call, data: more.data.clone() })
+        }
+        let handler: ?Handler = known.get(next.handler)
+        if handler == null {
+            return
+        }
+        let call: fn(Request, String, std::Io) ?Answer!Failure = handler.call
+        let answer: ?Answer!Failure = call(next.request, handler.data, io.within(LONGEST_ANSWER))
+        if answer.error != null {
+            line.tell("\"routed\":${next.number},\"failure\":${written(answer.error.message)}", io)
+        } else if answer == null {
+            line.tell("\"routed\":${next.number}", io)
+        } else {
+            line.tell("\"routed\":${next.number},\"answer\":${written(answer)}", io)
+        }
+    }
+}
+
+const LONGEST_ANSWER: std::Duration = 30s
+
+// Answers with what a function of the spec's makes of each request:
+//
+//     fn session(request: blinkrun::Request, user: String, _: std::Io) ?blinkrun::Answer!blinkrun::Failure
+//
+//     try page.route_to("**/session", session, user, io)
+pub fn (p: Page).route_to(
+    url: serde::Serialize,
+    call: own fn(Request, String, std::Io) ?Answer!Failure,
+    data: String,
+    io: std::Io,
+) !Failure {
+    let what: String = on(p.at, "$routeTo", written(url))
+    if (
+        try p.line.ask_with(what, Handler{ call: call, data: data.clone(), .. }, io)
+        == json::Value.Null
+    ) {}
+}
+
+pub fn (c: Context).route_to(
+    url: serde::Serialize,
+    call: own fn(Request, String, std::Io) ?Answer!Failure,
+    data: String,
+    io: std::Io,
+) !Failure {
+    let what: String = on(c.at, "$routeTo", written(url))
+    if (
+        try c.line.ask_with(what, Handler{ call: call, data: data.clone(), .. }, io)
+        == json::Value.Null
+    ) {}
+}
+
 // Answers in place of the server, from now on.
 pub fn (p: Page).route(url: serde::Serialize, answer: Answer, io: std::Io) !Failure {
     if try p.act("$route", "${written(url)},${written(answer)}", io) == json::Value.Null {}

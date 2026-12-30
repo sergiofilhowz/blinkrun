@@ -32,6 +32,8 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 - Every call that can fail is tried. `t.expect(value)` takes a locator, a page or a plain value. It fails with both values and never ends the
   program: write no `panic` and no `testing::expect` in a spec.
 - For a value that takes time: `let rows = t.poll()`, then `for try rows.again(io) { try rows.expect(…).to_be(3, io) }`.
+- `page.route(url, answer)` gives a fixed answer. `page.route_to(url, function, text)` asks a function of the spec's, which gets the request and that text,
+  and returns an answer, or null to let the request go on. It gets nothing else, for a function in Kova takes nothing along.
 - What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `answer_next_dialog`.
 - `beforeAll` and `afterAll` are the third parameter: a type of yours that implements `blinkrun::Given` (`begin`, `end`) and can be written as JSON.
 
@@ -56,7 +58,7 @@ The compiler's formatter runs on the copy. A file it changed is written back, if
 | the time is over | calls in flight fail and sleeps end; then as after a failed `try` | as it is in memory |
 | … and the test goes on for 3 s | the program is killed; a new one runs `end` | as it was saved last |
 | a panic | the program is dead; a new one runs `end` | as it was saved last |
-| the worker is gone | the program sees its input end and runs `end` for each file it had begun, for 10 s at most | as it is in memory |
+| the worker is gone, killed or by Ctrl+C | the program sees its input end, its calls fail, and it runs `end` for each file it had begun, for 10 s at most | as it is in memory |
 
 The state is saved after `begin`, after each test, and where the spec says so with `t.save(given, io)`. Call it when something was made that has to be
 cleared away: what was made after the last `save` is what a panic leaves behind.
@@ -75,6 +77,22 @@ An error that leaves a test goes on through `main`, and Kova writes the places i
 line there and the line in the spec, as in TypeScript. That is known only for the call that failed. In a trace, a call that passed has the line of its step, or
 of its test: name the steps.
 
+## What it costs, measured
+
+2026-12-30, on 6 of the 16 CPUs of a busy machine (load 7 to 35), so processor time counts and the wall clock is an order of size. All processes together,
+the pages' server too; ranges of three rounds in turns, two workers.
+
+| The same eleven tests | in Kova | in TypeScript | in TypeScript, Playwright 1.58.2 and Chromium |
+| --- | --- | --- | --- |
+| ten times each, 110 tests: CPU | 2.3 to 2.5 s | 1.9 to 2.5 s | 52 to 60 s |
+| … memory, peak of all | 97 to 112 MB | 91 to 104 MB | 941 to 949 MB |
+| once, one worker: CPU | 0.35 to 0.47 s | 0.25 to 0.34 s | |
+| from an edited test to its result: CPU | 0.24 s | 0.16 s | |
+| the same in a folder that was never built | 0.25 to 0.27 s | 0.16 s | |
+
+A package of 126 specs, 401 tests, 28,600 lines and page objects of 10,100 lines more, all in one program: 1.7 s of CPU and 308 MB the first time, 0.4 to
+0.5 s after an edit in a spec or in a page object that others import, and as much with nothing changed. The program has 32 MB, that of the eleven tests 2 MB.
+
 ## The other way, not chosen
 
 Tests as `test "…"` blocks, `kova test` as the runner and the browser linked into the test program. It was built and measured: an edited test took
@@ -83,7 +101,8 @@ limits of time that leave the others alone, no tags and no reports, and the matc
 
 ## What it lacks
 
-- Routes whose answer is computed: `page.route` takes a fixed answer. A handler would be a named function that the program calls when the worker says so.
-- Downloads, the file chooser, the clock, WebSocket routes, CDP sessions, `request`, `toPass`, `toHaveScreenshot`, several `Promise.all` branches that act at once.
+- Downloads, the file chooser, the clock, WebSocket routes, CDP sessions, `request`, `toPass`, `toHaveScreenshot`, `expect.any` and its like.
 - The Kova library in the binary: now a package names its folder in `kova.toml`.
+- A line for the calls that passed: Kova has no way to ask where a function was called from.
+- A `stdout::print` in `end` after the worker was killed ends the program: Kova does that when nobody reads its output.
 - Two runs in one package at the same time share `kova-out/blinkrun`: the second may build while the first still starts its workers.

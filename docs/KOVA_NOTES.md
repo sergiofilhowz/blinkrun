@@ -111,3 +111,11 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
 - A child that asks to die with its parent (`PR_SET_PDEATHSIG`, `bwrap --die-with-parent`, `setpriv --pdeathsig`) dies with the *thread* that started
   it. `process::Child.open` starts it on a pool thread, and those end after 30 s without work, all but one: of three children at once two were
   killed after 30.0 s. Put a program between that lives as long as the child (`timeout`), as `packages/android/src/box.kova` does.
+- A program whose standard output nobody reads any more is ended by SIGPIPE at its next write, through `stdout::print` and `fs::FileWriter.stdout`
+  alike: nothing after that line runs. What has to be cleared away must come before a write, or without one (`packages/blinkrun/src/line.kova`).
+- Leaving a `taskgroup` by `try` or `return` cancels its tasks. Where they must end in order, keep the result in a `let` from before the block and
+  return it behind the block.
+- A task that is cancelled drops what it holds. A token that goes round in a channel is lost if its holder is stopped before it gives it back:
+  let one task hand out tokens that nobody has to give back. The seeds of `testing::World` find this, a run of the program doesn't.
+- When a receiver ends, what still stands in its channel is not dropped: who waits for an answer to it waits for ever. Receive to the end.
+- An error that leaves `main` in a dev build prints `error trace:` with each `try` it passed. A panic prints its stack. Both name files as seen from the package that was built.

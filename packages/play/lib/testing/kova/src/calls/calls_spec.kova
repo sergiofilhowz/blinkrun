@@ -1,0 +1,230 @@
+import blinkrun
+import std
+import std::json
+import std::serde
+
+// Every call of the library once: the worker has to know each by its name. No twin: the pilot is
+// `src/orders`.
+
+const PAGE: String = r"""
+    <!doctype html><title>Calls</title><style>b{color:red}</style><h1 id=top class=big>Top</h1>
+    <label>Name <input name=a placeholder=who title=tip value=Ada></label><input type=file><input type=checkbox aria-label=ok>
+    <select aria-label=kind><option>tea<option>coffee</select><button data-testid=go onclick="this.textContent+='!'" ondblclick="this.title='twice'">Go</button>
+    <button disabled>Off</button><p>one</p><p>two</p><p hidden>three</p><div id=from draggable=true>from</div><div id=to ondragover="event.preventDefault()" ondrop="this.textContent='dropped'">to</div>
+    <div id=empty></div><div style="height:3000px"></div><i>end</i>
+    """
+
+fn hello(request: blinkrun::Request, name: String, _: std::Io) ?blinkrun::Answer!blinkrun::Failure {
+    if request.method != "POST" {
+        return null
+    }
+    return blinkrun::Answer{
+        content_type: "text/plain",
+        body: "${name} got ${request.body} at ${request.headers.get("x-where") ?? "nowhere"}",
+        ..
+    }
+}
+
+fn ask(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
+    let said: json::Value = try p.evaluate(
+        "() => fetch('/hello', { method: 'POST', body: 'tea', headers: { 'x-where': 'home' } }).then(answer => answer.text())",
+        json::Value.Null,
+        io,
+    )
+    return (said.text() ?? "").clone()
+}
+
+// What the tests of a file share can stand in the file itself.
+pub struct Visits implements blinkrun::Given, serde::Serialize, serde::Deserialize {
+    who: String = "" #key("who"),
+}
+
+pub fn (v: mut Visits)->begin(_: blinkrun::Test, _: std::Io) !blinkrun::Failure {
+    v.who = "Ada"
+}
+
+pub fn (v: mut Visits)->end(_: blinkrun::Test, _: std::Io) !blinkrun::Failure {
+    v.who = ""
+}
+
+pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
+    let page: blinkrun::Page = t.page
+
+    if t.it("locators", io) {
+        try page.set_content(PAGE, io)
+        try t.expect(page.get_by_role("heading")).to_be_visible(io)
+        try (
+            t
+            .expect(page.get_by_role("button").named(blinkrun::regex_with("^go$", "i")))
+            .to_have_count(1, io)
+        )
+        try t.expect(page.get_by_text("one")).to_have_count(1, io)
+        try t.expect(page.get_by_label("Name")).to_have_value("Ada", io)
+        try t.expect(page.get_by_placeholder("who")).to_be_enabled(io)
+        try t.expect(page.get_by_title("tip")).to_be_editable(io)
+        try t.expect(page.get_by_test_id("go")).to_have_text("Go", io)
+        let all: blinkrun::Locator = page.locator("body")
+        try t.expect(all.get_by_role("heading").or(all.locator("b"))).to_have_id("top", io)
+        try t.expect(all.locator("p").and(all.get_by_text("two"))).to_have_text("two", io)
+        try t.expect(all.locator("p").having_text("two")).to_have_count(1, io)
+        try t.expect(all.locator("label").having(page.locator("input"))).to_have_count(1, io)
+        try t.expect(all.locator("p").nth(1)).to_have_text("two", io)
+        try t.expect(all.locator("p").last()).to_be_hidden(io)
+        try t.expect(all.locator("p").first()).to_be_in_viewport(io)
+        try t.expect(all.get_by_label("ok").exactly()).not().to_be_checked(io)
+        try t.expect(all.get_by_text("on").exactly()).to_have_count(0, io)
+        try t.expect(all.get_by_placeholder("who")).to_have_attribute("name", "a", io)
+        try t.expect(all.get_by_title("tip")).to_be_attached(io)
+        try t.expect(all.get_by_test_id("go")).to_have_accessible_name("Go", io)
+        try t.expect(all.locator("#empty")).to_be_empty(io)
+        try t.expect(all.locator("h1")).to_have_class("big", io)
+        try t.expect(all.locator("h1")).to_have_css("display", "block", io)
+        try t.expect(page).to_have_title("Calls", io)
+        try t.expect(page).to_have_url("about:blank", io)
+        try t.expect(all.get_by_role("button").named("Off")).to_be_disabled(io)
+    }
+
+    if t.it("actions and questions", io) {
+        try page.set_content(PAGE, io)
+        let name: blinkrun::Locator = page.get_by_label("Name")
+        try name.clear(io)
+        try name.press_sequentially("Gr", io)
+        try name.press("Backspace", io)
+        try page.keyboard().type_text("race", io)
+        try page.keyboard().down("Shift", io)
+        try page.keyboard().press("KeyA", io)
+        try page.keyboard().up("Shift", io)
+        try t.expect(try name.input_value(io)).to_be("GraceA", io)
+        try name.fill("Joan", io)
+        try name.blur(io)
+        try name.focus(io)
+        try t.expect(name).to_be_focused(io)
+        let go: blinkrun::Locator = page.get_by_test_id("go")
+        try go.hover(io)
+        try go.dblclick(io)
+        try t.expect(try go.get_attribute("title", io) ?? "").to_be("twice", io)
+        try t.expect(try go.text_content(io) ?? "").to_be("Go!!", io)
+        try go.dispatch_event("click", io)
+        try t.expect(try go.inner_text(io)).to_be("Go!!!", io)
+        let ok: blinkrun::Locator = page.get_by_label("ok")
+        try ok.check(io)
+        try t.expect(ok).to_be_checked(io)
+        try ok.uncheck(io)
+        try page.get_by_label("kind").select_option("coffee", io)
+        try t.expect(page.get_by_label("kind")).to_have_value("coffee", io)
+        try page.locator("#from").drag_to(page.locator("#to"), io)
+        try t.expect(page.locator("#to")).to_contain_text("dropped", io)
+        try page.locator("i").scroll_into_view_if_needed(io)
+        try page.locator("i").wait_for("visible", io)
+        try t.expect(try page.locator("p").count(io)).to_be(3, io)
+        try t.expect(try page.locator("p").last().is_visible(io)).to_be(false, io)
+        try t.expect(try page.locator("p").all_text_contents(io)).to_have_length(3, io)
+        try t.expect(try page.locator("p").all_inner_texts(io)).to_contain("two", io)
+        let place: ?blinkrun::Bounds = try page.locator("h1").bounding_box(io)
+        try t.expect(place != null && place.height > 10.0).to_be(true, io)
+        let tag: json::Value = try (
+            page
+            .locator("h1")
+            .evaluate("(e, more) => e.tagName + more", "!", io)
+        )
+        try t.expect(tag).to_equal(json::Value.Text{ value: "H1!" }, io)
+    }
+
+    if t.it("the page and its context", io) {
+        try page.add_init_script("window.word = 'before'", io)
+        try page.route(
+            "**/one",
+            blinkrun::Answer{
+                content_type: "text/html",
+                body: "<a href=two target=_blank>two</a>",
+                ..
+            },
+            io,
+        )
+        try (
+            page
+            .context()
+            .route("**/two", blinkrun::Answer{ content_type: "text/html", body: "second", .. }, io)
+        )
+        try page.goto("http://calls.test/one", io)
+        try (
+            t
+            .expect(try page.evaluate("() => window.word", json::Value.Null, io))
+            .to_equal(json::Value.Text{ value: "before" }, io)
+        )
+        try page.wait_for_url("**/one", io)
+        try page.wait_for_load_state("load", io)
+        try t.expect(try page.url(io)).to_match(blinkrun::regex("one$"), io)
+        let coming: blinkrun::NextPage = try page.next_popup(io)
+        try page.locator("a").click(io)
+        let second: blinkrun::Page = try coming.wait(io)
+        try t.expect(second.locator("body")).to_have_text("second", io)
+        try page.bring_to_front(io)
+        try second.close(io)
+        try page.goto("about:blank", io)
+        try page.go_back(io)
+        try page.go_forward(io)
+        try page.reload(io)
+        try page.set_viewport_size(blinkrun::Size{ width: 500, height: 400 }, io)
+        try t.expect((try page.viewport_size(io)).width).to_be(500, io)
+        try page.emulate_media(blinkrun::Options{ color_scheme: "dark", .. }, io)
+        try page.context().set_offline(true, io)
+        try page.context().set_offline(false, io)
+        try page.context().grant_permissions(["clipboard-read"], io)
+        try page.context().add_init_script("window.other = 1", io)
+        try page.mouse().move_to(5.0, 5.0, io)
+        try page.mouse().down(io)
+        try page.mouse().up(io)
+        try page.mouse().click(5.0, 5.0, io)
+        try page.mouse().wheel(0.0, 10.0, io)
+        try page.wait_for_timeout(1, io)
+        try page.screenshot(try t.output_path("page.png", io), io)
+        try t.expect((try t.id(io)).len()).to_be_greater_than(10, io)
+        try t.set_timeout(20000, io)
+        try t.expect(try page.title(io)).to_be("", io)
+    }
+
+    if t.it("a route asks a function", io) {
+        try page.route(
+            "**",
+            blinkrun::Answer{ content_type: "text/html", body: "from the first", .. },
+            io,
+        )
+        try page.route_to("**/hello", hello, given.who, io)
+        // This one lets a GET go on to the route before it.
+        try page.goto("http://calls.test/hello", io)
+        try t.expect(page.locator("body")).to_have_text("from the first", io)
+        let answer: blinkrun::NextResponse = try page.next_response("**/hello", io)
+        try t.expect(try ask(page, io)).to_be("Ada got tea at home", io)
+        try t.expect(try (try answer.wait(io)).text(io)).to_be("Ada got tea at home", io)
+        try page.unroute("**/hello", io)
+        try page.route_abort("**/hello", io)
+        try (
+            t
+            .expect(
+                try page.evaluate(
+                    "() => fetch('/hello').catch(() => 'gone')",
+                    json::Value.Null,
+                    io,
+                ),
+            )
+            .to_equal(json::Value.Text{ value: "gone" }, io)
+        )
+    }
+
+    if t.it("values", io) {
+        try t.expect(u32(3)).to_be_greater_than_or_equal(3, io)
+        try t.expect(u32(3)).to_be_less_than(4, io)
+        try t.expect(u32(3)).to_be_less_than_or_equal(3, io)
+        try t.expect("abc").to_match("b", io)
+        try t.expect("").to_be_falsy(io)
+        try t.expect("x").to_be_truthy(io)
+        try t.expect(json::Value.Null).to_be_null(io)
+        try t.expect(List<String>.from(["a"])).to_contain_equal("a", io)
+        try (
+            t
+            .expect(blinkrun::Size{ width: 1, height: 2 })
+            .to_match_object(blinkrun::Size{ width: 1, height: 2 }, io)
+        )
+    }
+}

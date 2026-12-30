@@ -30,9 +30,10 @@ struct Turn {
 // Every handle has one: a page, a locator.
 struct Line {
     turns: std::Receiver<Turn>,
+    handlers: std::Sender<Handler>,
 }
 
-const GONE: String = "The time of the test was over before this call was done"
+const GONE: String = "The test was over before this call was done"
 
 // Hands out the turns, one after another, until the worker is gone. The time of a test can end
 // while it has one: then it only drops it.
@@ -67,12 +68,23 @@ fn (_: own Turn).write(what: String, io: std::Io) bool {
 
 // Sends `{"id":…,<what>}` and waits for what comes back.
 fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
+    return try l.ask_with(what, null, io)
+}
+
+// The worker knows the handler by the number of this line.
+fn (l: Line).ask_with(what: String, handler: ?Handler, io: std::Io) json::Value!Failure {
     let turn: ?Turn = l.turns.receive(io)
     if turn == null {
         return Failure.new(GONE)
     }
     let back: std::Receiver<Reply> = turn.back.clone()
     let id: u64 = turn.id
+    if handler != null {
+        let mine = Handler{ id: id, call: handler.call, data: handler.data.clone() }
+        if l.handlers.send(own mine, io).error != null {
+            return Failure.new(GONE)
+        }
+    }
     if !(own turn).write("\"id\":${id},${what}", io) {
         return Failure.new(GONE)
     }

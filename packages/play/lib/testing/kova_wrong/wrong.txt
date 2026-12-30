@@ -32,19 +32,20 @@ end: clears 1 rows
   ✘ src/cases/dies_spec.kova:6:33 › tells its tests
   ✓ src/cases/plain.spec.ts:3:5 › a TypeScript spec goes on
   ✘ src/cases/twice_spec.kova:1:1 › has a name for each test
-  - src/cases/ways_spec.kova:8:8 › is left out
-  ✓ src/cases/ways_spec.kova:13:8 › has a page only if it asks for one
-  ✓ src/cases/ways_spec.kova:21:8 › a value that takes time
-  ✘ src/cases/ways_spec.kova:31:8 › a value that never comes
-  ✘ src/cases/ways_spec.kova:43:8 › one after the other › first
-  - src/cases/ways_spec.kova:49:8 › one after the other › second
+  - src/cases/ways_spec.kova:12:8 › is left out
+  ✓ src/cases/ways_spec.kova:17:8 › has a page only if it asks for one
+  ✓ src/cases/ways_spec.kova:25:8 › a value that takes time
+  ✘ src/cases/ways_spec.kova:35:8 › a value that never comes
+  ✘ src/cases/ways_spec.kova:44:8 › a route whose function fails
+  ✘ src/cases/ways_spec.kova:52:8 › one after the other › first
+  - src/cases/ways_spec.kova:58:8 › one after the other › second
 tries 10
-  ✓ src/cases/ways_spec.kova:58:12 › again › width 10 @slow
+  ✓ src/cases/ways_spec.kova:67:12 › again › width 10 @slow
 tries 20
-  ✘ src/cases/ways_spec.kova:58:12 › again › width 20 @slow
+  ✘ src/cases/ways_spec.kova:67:12 › again › width 20 @slow
 tries 20
-  ✘ src/cases/ways_spec.kova:58:12 › again › width 20 @slow (retry #1)
-  ✓ src/cases/ways_spec.kova:65:8 › again › numbers and lists @slow
+  ✘ src/cases/ways_spec.kova:67:12 › again › width 20 @slow (retry #1)
+  ✓ src/cases/ways_spec.kova:74:8 › again › numbers and lists @slow
     Error: This spec
     src/cases/broken_spec.kova:6:20: error[unknown-function]: `blinkrun::Page` has no function `clik`
     > 6 |         try t.page.clik(io)
@@ -63,11 +64,11 @@ tries 20
     > 30 |         try t.expect(10 / nothing).to_be(1, io)
         at cleanup (kova_wrong/src/cases/cleanup_spec.kova:30:25)
     Test timeout of 2000ms exceeded.
-    Error: The time of the test was over before this call was done
+    Error: The test was over before this call was done
     > 35 |         try t.page.wait_for_timeout(60000, io)
         at cleanup (kova_wrong/src/cases/cleanup_spec.kova:35:9)
     Test timeout of 2000ms exceeded.
-    Error: The time of the test was over before this call was done
+    Error: The test was over before this call was done
     > 41 |         try t.expect(u32(1)).to_be(1, io)
         at cleanup (kova_wrong/src/cases/cleanup_spec.kova:41:9)
     Test timeout of 2000ms exceeded.
@@ -79,24 +80,28 @@ tries 20
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: 3
     Received: 1
-    > 33 |         for try rounds.again(io) {
-        at ways (kova_wrong/src/cases/ways_spec.kova:33:13)
+    > 37 |         for try rounds.again(io) {
+        at ways (kova_wrong/src/cases/ways_spec.kova:37:13)
+    Error: The handler of a route failed for GET http://shop.test/rows: no answer today
+    Error: page.goto: Test ended.
+    > 46 |         try t.page.goto("http://shop.test/rows", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:46:9)
     Error: expect(locator).toHaveValue(expected) failed
     Expected: "b"
     Received: "a"
-    > 46 |         try t.expect(t.page.locator("input")).to_have_value("b", io)
-        at ways (kova_wrong/src/cases/ways_spec.kova:46:9)
+    > 55 |         try t.expect(t.page.locator("input")).to_have_value("b", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:55:9)
     Error: expect(locator).toHaveCSS(expected) failed
     Expected: "10px"
     Received: "20px"
-    > 61 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
-        at ways (kova_wrong/src/cases/ways_spec.kova:61:13)
+    > 70 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:70:13)
     Error: expect(locator).toHaveCSS(expected) failed
     Expected: "10px"
     Received: "20px"
-    > 61 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
-        at ways (kova_wrong/src/cases/ways_spec.kova:61:13)
-  12 failed
+    > 70 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:70:13)
+  13 failed
   1 skipped
   1 did not run
   8 passed

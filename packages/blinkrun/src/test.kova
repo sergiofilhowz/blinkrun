@@ -142,6 +142,16 @@ pub fn (t: Test).step(title: String, io: std::Io) !Failure {
     try t.act("step", written(title), io)
 }
 
+// Another one for each test and project, the same in each run: for names of what a test makes.
+pub fn (t: Test).id(io: std::Io) String!Failure {
+    return as_text(try t.line.ask(on("[\"test\"]", "testId", ""), io))
+}
+
+// A file of this test's own, in the folder of the results.
+pub fn (t: Test).output_path(name: String, io: std::Io) String!Failure {
+    return as_text(try t.line.ask(on("[\"test\"]", "outputPath", written(name)), io))
+}
+
 // Ends the test, which counts as skipped. `try` it.
 pub fn (t: Test).skip(why: String, io: std::Io) !Failure {
     try t.act("skip", "true,${written(why)}", io)

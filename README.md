@@ -58,6 +58,7 @@ One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | the parts and the contracts between them |
 | [docs/PLAY.md](docs/PLAY.md), [docs/PLAY_NATIVE.md](docs/PLAY_NATIVE.md) | the Playwright side |
+| [docs/KOVA_TESTS.md](docs/KOVA_TESTS.md) | specs written in Kova, beside those in TypeScript: a pilot |
 | [docs/WEB.md](docs/WEB.md) | the browser side |
 | [docs/KOVA_NOTES.md](docs/KOVA_NOTES.md) | what is easy to trip over in Kova |
 | [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |

@@ -92,7 +92,7 @@ pub fn (p: Page).set_viewport_size(size: Size, io: std::Io) !Failure {
 }
 
 pub fn (p: Page).wait_for_url(url: serde::Serialize, io: std::Io) !Failure {
-    if try p.act("waitForUrl", written(url), io) == json::Value.Null {}
+    if try p.act("waitForURL", written(url), io) == json::Value.Null {}
 }
 
 pub fn (p: Page).wait_for_load_state(state: String, io: std::Io) !Failure {
@@ -118,6 +118,16 @@ pub fn (p: Page).evaluate(
     io: std::Io,
 ) json::Value!Failure {
     return try p.act("evaluate", "{\"$script\":${written(script)}},${written(argument)}", io)
+}
+
+// As a PNG in this file.
+pub fn (p: Page).screenshot(path: String, io: std::Io) !Failure {
+    if try p.act("screenshot", "{\"path\":${written(path)}}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).viewport_size(io: std::Io) Size!Failure {
+    let size: json::Value = try p.act("viewportSize", "", io)
+    return Size{ width: u32(count_of(size, "width")), height: u32(count_of(size, "height")) }
 }
 
 pub fn (p: Page).context() Context {

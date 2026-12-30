@@ -23,7 +23,7 @@ cd "$D/kova_wrong" || exit 1
 timeout 170 "$BLINKRUN" test --output="$OUT/results" 2>&1 | plain > "$OUT/wrong"
 story() { sed -E -e 's/ \([0-9.]+m?s\)//' -e '/^  [✓✘-] /s/^(  .) +[0-9]+ /\1 /' | grep -E '^(begin|end|adds|tries)|^  [✓✘-] |^  [0-9]+ (passed|failed|skipped|did)|^    (Error:|Test timeout|Expected|Received|panic)|^    > |^        at \w+ \(|^    \S+\.kova:[0-9]+:[0-9]+: ' | sed -E -e "s#$D/##" -e 's/(Error: This spec).*/\1/'; }
 say 'what goes wrong' "$(cat wrong.txt)" "$(story < "$OUT/wrong")"
-say 'a line picks its test' '1 passed' "$(timeout 60 "$BLINKRUN" test --output="$OUT/results" src/cases/ways_spec.kova:13 2>&1 | plain | grep -oE '[0-9]+ passed')"
+say 'a line picks its test' '1 passed' "$(timeout 60 "$BLINKRUN" test --output="$OUT/results" src/cases/ways_spec.kova:17 2>&1 | plain | grep -oE '[0-9]+ passed')"
 say 'without a compiler' '  1 passed' "$(KOVA=/nowhere/kova timeout 60 "$BLINKRUN" test --output="$OUT/results" 2>&1 | plain | tee "$OUT/none" | grep -oE '^ +[0-9]+ passed')"
 grep -q "There is no compiler of Kova: \`/nowhere/kova\`" "$OUT/none" || say 'names the compiler' 1 0
 # The workers are killed while their tests run. `after` is what the shop's server still has.

@@ -280,6 +280,7 @@ All in `packages/play/lib/testing/`, on Node 24; each compares with the real thi
 | `PAGES=1 runner.test.sh pages` | The same with pages, screenshots, snapshots, archives, popups and what is said of wrong arguments (container). With the program: `oracle/library.sh pages pages` |
 | `trace/record.sh OUT` (`BLINKRUN=<program>`: the binary), `trace/compare.ts A B`, `trace/view.ts OUT trace.zip…` | Traces of the same specs by both programs (container): events, order, names, parameters, stacks, requests, trees; then Playwright's viewer with them in Chromium, every snapshot it can show, and those after `page.screenshot()` beside that picture |
 | `unit.test.ts` | What Node and Playwright can't show: functions whose text keeps its types, the dispatcher on a clock of its own (`simulate.ts`), and with `BLINKRUN=<program>` also on the binary: a worker's limit of memory, one that hangs, a mistake of the library, the journal of failed attempts, the order by earlier times |
+| `kova.test.sh` (`BLINKRUN=<program>`) | Specs in Kova ([KOVA_TESTS.md](KOVA_TESTS.md)) with their twins in TypeScript, on pages with planted mistakes; what comes of a spec that is wrong, and of a worker that is killed. `JUDGE=<folder with @playwright/test>`: the twins over Chromium too |
 | `host.ts test …` | Runs any project on Node, with pretended pages or (`STAND_IN=chromium`, in the container) real ones |
 
 `BLINKRUN_LIBRARY=<path of packages/play/lib>` makes the binary read the library from there. After a file was added, renamed or removed: `node packages/play/tools/embed.mjs`.

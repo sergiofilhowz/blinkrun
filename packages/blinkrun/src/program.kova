@@ -57,7 +57,9 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let orders = std::Channel<Order>.new(WAITING)
     let overs = std::Channel<u32>.new(WAITING)
     let turns = std::Channel<Turn>.new(0)
-    let line = Line{ turns: own turns.receiver }
+    let handlers = std::Channel<Handler>.new(WAITING)
+    let routed = std::Channel<Routed>.new(WAITING)
+    let line = Line{ turns: own turns.receiver, handlers: own handlers.sender }
     let ended = std::Stop.new()
     let quiet = std::Stop.new()
     let gone = std::Stop.new()
@@ -66,10 +68,12 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let done: !Failure
     taskgroup (io) {
         spawn hand_out(own turns.sender, own pending.sender, cpu)
+        spawn serve(own routed.receiver, own handlers.receiver, line, io_line)
         spawn listen(
             own pending.receiver,
             own orders.sender,
             own overs.sender,
+            own routed.sender,
             quiet,
             gone,
             io_line,
@@ -88,12 +92,13 @@ fn listen(
     pending: own std::Receiver<Pending>,
     orders: own std::Sender<Order>,
     overs: own std::Sender<u32>,
+    routed: own std::Sender<Routed>,
     quiet: std::Stop,
     gone: std::Stop,
     io: std::Io,
 ) {
     var waiting = Map<u64, std::Sender<Reply>>.new()
-    let is_gone: bool = take_lines(mut waiting, pending, orders, overs, io)
+    let is_gone: bool = take_lines(mut waiting, pending, orders, overs, routed, io)
     if is_gone {
         quiet.request()
     }
@@ -117,6 +122,7 @@ fn take_lines(
     pending: std::Receiver<Pending>,
     orders: std::Sender<Order>,
     overs: std::Sender<u32>,
+    routed: std::Sender<Routed>,
     io: std::Io,
 ) bool {
     var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
@@ -133,6 +139,11 @@ fn take_lines(
         if numbered == null {
             let order: Order!serde::DocumentError = json::deserialize<Order>(line.clone())
             if order.error != null {
+                continue
+            }
+            if order.what == "route" {
+                let request: Routed!serde::DocumentError = json::deserialize<Routed>(line.clone())
+                if request.error == null && routed.send(own request, io).error != null {}
                 continue
             }
             if order.what == "over" {
