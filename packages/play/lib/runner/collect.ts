@@ -80,7 +80,7 @@ function filesIn(top: string, respectGitIgnore: boolean): string[] {
   visit(top, [], 'included');
   return files;
 }
-const testFile = /\.(?:[cm]?[jt]sx?|md)$/;
+const testFile = /(?:\.(?:[cm]?[jt]sx?|md)|_spec\.kova)$/;
 
 interface Filter { file: (file: string) => boolean; line: number | null; column: number | null }
 function readArguments(args: string[]): Filter[] {
@@ -98,7 +98,7 @@ export function prune(suite: Suite, keep: (test: TestCase) => boolean): boolean 
 /** `file:line` of a describe takes all of it. */
 function pruneByLine(suite: Suite, filters: Filter[]) {
   const wanted = (at: any) => !!at && filters.some(f => f.file(at.file) && (f.line === null || f.line === at.line) && (f.column === null || f.column === at.column));
-  suite._entries = suite._entries.filter(entry => { if (!(entry instanceof Suite)) return wanted(entry.location); if (!wanted(entry.location)) pruneByLine(entry, filters); return true; });
+  suite._entries = suite._entries.filter(entry => { if (!(entry instanceof Suite)) return entry._always || wanted(entry.location); if (!wanted(entry.location)) pruneByLine(entry, filters); return true; });
 }
 /** `only` in a suite: without it, all stays. */
 function pruneToOnly(suite: Suite): boolean {
@@ -114,14 +114,19 @@ export async function collect(config: Config, selection: Selection, listOnly: bo
     let all = cache.get(key);
     if (!all) cache.set(key, (all = filesIn(p.project.testDir, p.respectGitIgnore)));
     const match = fileMatcher(p.project.testMatch), ignore = fileMatcher(p.project.testIgnore);
-    return all.filter(file => testFile.test(file) && !ignore(file) && match(file));
+    return all.filter(file => {
+      if (!testFile.test(file)) return false;
+      const names = file.endsWith('.kova') ? [file, file.replace(/_spec\.kova$/, '.spec.ts')] : [file];
+      return !names.some(ignore) && names.some(match);
+    });
   };
   const files = new Map<Project, string[]>();
   for (const p of chosen) files.set(p, filesOf(p).filter(file => !filters.length || filters.some(f => f.file(file))));
   for (const [p, level] of closure(chosen)) if (level === 'dependency') files.set(p, filesOf(p));
 
   // ---- load
-  const loaded = new Map<string, Suite>(), pools = new PoolBuilder(undefined, errors);
+  const loaded = new Map<string, Suite>(), pools = new PoolBuilder(undefined, errors), inKova = [...new Set([...files.values()].flat())].filter(file => file.endsWith('.kova'));
+  if (inKova.length) config.kova = N.requireModule('blinkrun:test/kova_build.ts').buildKova(inKova);
   for (const file of new Set([...files.values()].flat())) {
     const suite = await loadSpec(file, config, errors), titles = new Map<string, TestCase>();
     loaded.set(file, suite);
@@ -140,11 +145,11 @@ export async function collect(config: Config, selection: Selection, listOnly: bo
     const suite = new Suite(p.project.name, 'project');
     for (const file of list) suite._add(bindToProject(p, loaded.get(file)!));
     const own = titleMatcher(p.project.grep), not = p.project.grepInvert ? titleMatcher(p.project.grepInvert) : null;
-    prune(suite, test => { const title = test._grepTitle(); return own(title) && !not?.(title); });
+    prune(suite, test => { const title = test._grepTitle(); return test._always || (own(title) && !not?.(title)); });
     whole.set(p, suite);
     const mine = suite._clone();
     if (filters.length) pruneByLine(mine, filters);
-    prune(mine, test => { if (!grep && !grepInvert) return true; const title = test._grepTitle(); return !grepInvert?.(title) && (!grep || grep(title)); });
+    prune(mine, test => { if ((!grep && !grepInvert) || test._always) return true; const title = test._grepTitle(); return !grepInvert?.(title) && (!grep || grep(title)); });
     asked.set(p, mine);
   }
   if (!listOnly) {

@@ -1,0 +1,90 @@
+import blinkrun
+import std
+import std::env
+import std::http
+import std::json
+import std::serde
+
+// What the shop's server has, asked for without a page.
+
+pub struct NewOrder implements serde::Serialize {
+    pub customer: String #key("customer"),
+    pub kind: String = "tea" #key("kind"),
+    pub gift: bool = false #key("gift"),
+}
+
+pub struct Order implements serde::Deserialize {
+    pub id: u32 #key("id"),
+    pub customer: String #key("customer"),
+}
+
+// A shop of its own for the tests of a file, with two orders in it.
+pub struct Shop implements blinkrun::Given, serde::Serialize, serde::Deserialize {
+    pub id: String = "" #key("id"),
+}
+
+struct Made implements serde::Deserialize {
+    id: String #key("id"),
+}
+
+pub fn (s: mut Shop)->begin(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    let made: Made = try read<Made>(try ask(http::Method.Post, "", "{}", io))
+    s.id = made.id.clone()
+    t.save(s, io)
+    try s.add(NewOrder{ customer: "Ada", .. }, io)
+    try s.add(NewOrder{ customer: "Grace", kind: "coffee", .. }, io)
+}
+
+pub fn (s: mut Shop)->end(_: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    if s.id != "" && try ask(http::Method.Delete, "/${s.id}", "", io) == "" {}
+    s.id = ""
+}
+
+pub fn (s: Shop).address() String {
+    return "/?shop=${s.id}"
+}
+
+pub fn (s: Shop).add(order: NewOrder, io: std::Io) !blinkrun::Failure {
+    let text: String!serde::SerializeError = json::serialize(order)
+    if text.error != null {
+        return blinkrun::Failure.new("${text.error}")
+    }
+    if try ask(http::Method.Post, "/${s.id}/orders", text, io) == "" {}
+}
+
+pub fn (s: Shop).orders(io: std::Io) List<Order>!blinkrun::Failure {
+    return try read<List<Order>>(try ask(http::Method.Get, "/${s.id}/orders", "", io))
+}
+
+fn read<T: serde::Deserialize>(text: String) T!blinkrun::Failure {
+    let value: T!serde::DocumentError = json::deserialize<T>(text.clone())
+    if value.error != null {
+        return blinkrun::Failure.new("The shop answered ${text}: ${value.error}")
+    }
+    return value
+}
+
+fn ask(method: http::Method, path: String, body: String, io: std::Io) String!blinkrun::Failure {
+    let address: String = "${env::get("SHOP", io) ?? ""}/api/shops${path}"
+    let client: http::Client = http::Client.new(http::ClientConfig.standard())
+    let request: http::ClientRequest
+    if body == "" {
+        request = http::ClientRequest.new(method, address.clone())
+    } else {
+        request = http::ClientRequest.bytes(
+            method,
+            address.clone(),
+            "application/json",
+            body.bytes().clone(),
+        )
+    }
+    var answer: http::ClientResponse!std::IoError = client.send(request, io)
+    if answer.error != null {
+        return blinkrun::Failure.new("${address}: ${answer.error}")
+    }
+    let text: String!std::IoError = answer.body->read_all(1 << 20, io)
+    if text.error != null {
+        return blinkrun::Failure.new("${address}: ${text.error}")
+    }
+    return text
+}

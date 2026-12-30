@@ -1,0 +1,17 @@
+import std
+
+// Why a test can't go on. `try` hands it up to the runner, which reports it with the places it
+// passed.
+pub struct Failure implements std::Error, std::Format {
+    pub message: String,
+    // The worker's own error of this number, with its log; 0: made here.
+    cause: u32 = 0,
+}
+
+pub fn Failure.new(message: String) Failure {
+    return Failure{ message: message.clone(), .. }
+}
+
+pub fn (f: Failure).format(out: mut String) {
+    out->append(f.message)
+}

@@ -1,0 +1,35 @@
+import blinkrun
+import std
+
+pub struct OrdersPage {
+    pub page: blinkrun::Page,
+    pub customer: blinkrun::Locator,
+    pub save: blinkrun::Locator,
+    pub status: blinkrun::Locator,
+    pub rows: blinkrun::Locator,
+}
+
+pub fn OrdersPage.new(page: blinkrun::Page) OrdersPage {
+    return OrdersPage{
+        page: page.clone(),
+        customer: page.get_by_label("Customer"),
+        save: page.get_by_role("button").named("Save").exactly(),
+        status: page.get_by_role("status"),
+        rows: page.get_by_role("list").named("Orders").get_by_role("listitem"),
+    }
+}
+
+pub fn (o: OrdersPage).open(shop: Shop, io: std::Io) !blinkrun::Failure {
+    try o.page.goto(shop.address(), io)
+    try o.row("Ada").expect().to_be_visible(io)
+}
+
+pub fn (o: OrdersPage).row(customer: String) blinkrun::Locator {
+    return o.rows.having_text(customer)
+}
+
+pub fn (o: OrdersPage).order(customer: String, io: std::Io) !blinkrun::Failure {
+    try o.customer.fill(customer, io)
+    try o.save.click(io)
+    try o.status.expect().to_have_text("Saved the order of ${customer}", io)
+}

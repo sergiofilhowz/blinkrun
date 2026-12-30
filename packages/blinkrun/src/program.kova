@@ -1,0 +1,295 @@
+import std
+import std::fs
+import std::json
+import std::mem
+import std::serde
+import std::stderr
+
+// The program of a package's specs. `blinkrun test` writes its `main`, which calls `run`; a worker
+// starts it and tells it what to do.
+
+// Another number than the worker's: they don't understand each other.
+const PROTOCOL: u32 = 1
+const LONGEST_LINE: usize = 1 << 28
+
+const LONGEST_TEST: std::Duration = 24h
+// What a program without a worker may still take to clear away.
+const LAST_WORK: std::Duration = 10s
+
+// The functions of the specs, by file.
+pub interface Specs {
+    fn (s: mut Self)->play(file: String, t: Test, io: std::Io) !Failure
+    fn (s: mut Self)->begin(file: String, t: Test, io: std::Io) !Failure
+    fn (s: mut Self)->end(file: String, t: Test, io: std::Io) !Failure
+    fn (s: Self).saved(file: String) String
+    fn (s: mut Self)->load(file: String, saved: String) !Failure
+}
+
+struct Order implements serde::Deserialize {
+    what: String #key("do"),
+    file: String = "" #key("file"),
+    group: String = "" #key("group"),
+    title: String = "" #key("title"),
+    saved: String = "" #key("saved"),
+    number: u32 = 0 #key("number"),
+}
+
+// For the errors of `load` in what `blinkrun test` writes.
+pub fn read_given<T: serde::Deserialize>(saved: String) T!Failure {
+    let given: T!serde::DocumentError = json::deserialize<T>(saved.clone())
+    if given.error != null {
+        return Failure.new(
+            "What the tests share can't be read, each of its fields needs a default: ${given.error}",
+        )
+    }
+    return given
+}
+
+pub fn write_given(given: serde::Serialize) String {
+    return written(given)
+}
+
+pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
+    let pending = std::Channel<Pending>.new(WAITING)
+    let orders = std::Channel<Order>.new(WAITING)
+    let overs = std::Channel<u32>.new(WAITING)
+    let pen = std::Channel<Pen>.new(1)
+    if pen.sender.send(Pen{ last: 0, pending: own pending.sender }, io).error != null {}
+    let line = Line{ take: own pen.receiver, give: own pen.sender }
+    line.tell("\"protocol\":${PROTOCOL}", io)
+    let ended = std::Stop.new()
+    let io_line: std::Io = io.until(ended)
+    taskgroup (io_line) {
+        spawn listen(own pending.receiver, own orders.sender, own overs.sender, io_line)
+        try obey(mut specs, files, line, orders.receiver, overs.receiver, io)
+        ended.request()
+    }
+}
+
+// Takes the lines of the worker: answers go to who waits for them.
+fn listen(
+    pending: own std::Receiver<Pending>,
+    orders: own std::Sender<Order>,
+    overs: own std::Sender<u32>,
+    io: std::Io,
+) {
+    var input = std::BufferedReader<fs::FileReader>.new(fs::FileReader.stdin(io))
+    var waiting = Map<u64, std::Sender<Reply>>.new()
+    for {
+        let line: ?String!std::IoError = input->read_line(LONGEST_LINE, io)
+        if line.error != null || line == null {
+            return
+        }
+        let read: json::Value!serde::DocumentError = json::deserialize<json::Value>(line.clone())
+        if read.error != null {
+            continue
+        }
+        let numbered: ?json::Value = read.get("id")
+        if numbered == null {
+            let order: Order!serde::DocumentError = json::deserialize<Order>(line.clone())
+            if order.error != null {
+                continue
+            }
+            if order.what == "over" {
+                if overs.send(order.number, io).error != null {}
+            } else if orders.send(own order, io).error != null {
+                return
+            }
+            continue
+        }
+        let id: u64 = u64(as_count(numbered))
+        for !waiting.contains(id) {
+            let next: ?Pending = pending.receive(io)
+            if next == null {
+                return
+            }
+            waiting->put(next.id, next.back.clone())
+        }
+        let back: ?std::Sender<Reply> = waiting->remove(id)
+        if back != null && back.send(reply_of(read), io).error != null {}
+    }
+}
+
+fn reply_of(read: json::Value) Reply {
+    let failed: ?json::Value = read.get("failure")
+    if failed == null {
+        let value: ?json::Value = read.get("value")
+        if value == null {
+            return Reply{ value: json::Value.Null, failure: null }
+        }
+        return Reply{ value: value.clone(), failure: null }
+    }
+    return Reply{
+        value: json::Value.Null,
+        failure: Failure{
+            message: field_of(failed, "message"),
+            cause: u32(count_of(failed, "cause")),
+        },
+    }
+}
+
+// Requests the stop when the worker says that the time of this test is over.
+fn watch(overs: std::Receiver<u32>, number: u32, over: std::Stop, cpu: std::Cpu) {
+    for let which = overs.receive(cpu) {
+        if which == number {
+            over.request()
+            return
+        }
+    }
+}
+
+// An error goes out of `main` only if the worker has nothing more to ask after it: Kova writes the
+// places it passed then.
+fn obey(
+    specs: mut Specs,
+    files: []String,
+    line: Line,
+    orders: std::Receiver<Order>,
+    overs: std::Receiver<u32>,
+    io: std::Io,
+) !Failure {
+    var begun = List<String>.new()
+    var next: ?Order = null
+    for {
+        if next == null {
+            next = orders.receive(io)
+        }
+        let order: ?Order = mem::replace(mut next, null)
+        if order == null {
+            // The worker is gone. What was begun is ended all the same.
+            end_all(mut specs, begun, line, io)
+            return
+        }
+        if order.what == "quit" {
+            return
+        }
+        if order.what == "list" {
+            list(mut specs, files, line, io)
+            continue
+        }
+        let done: !Failure = play(mut specs, mut begun, order, line, overs, io)
+        line.tell_end(done.error, io)
+        if done.error == null {
+            continue
+        }
+        // Only the orders to end a file come between a failure and the end of the program.
+        for {
+            let received: ?Order = orders.receive(io)
+            if received == null {
+                end_all(mut specs, begun, line, io)
+                return done.error
+            }
+            if received.what == "quit" {
+                return done.error
+            }
+            if received.what != "end" {
+                next = own received
+                break
+            }
+            let after: !Failure = play(mut specs, mut begun, received, line, overs, io)
+            line.tell_end(after.error, io)
+        }
+    }
+}
+
+fn (line: Line).tell_end(failure: ?Failure, io: std::Io) {
+    if failure == null {
+        line.tell("\"done\":true", io)
+        return
+    }
+    line.tell(
+        "\"done\":false,\"message\":${written(failure.message)},\"cause\":${failure.cause}",
+        io,
+    )
+}
+
+fn end_all(specs: mut Specs, begun: []String, line: Line, io_whole: std::Io) {
+    let io: std::Io = io_whole.within(LAST_WORK)
+    for file in begun {
+        let t: Test = Test.new(
+            line,
+            Now{ is_list: false, group: "", wanted_group: "", wanted: "", .. },
+        )
+        let ended: !Failure = specs->end(file, t, io)
+        if ended.error != null {
+            stderr::print("${file}: ${ended.error}\n", io)
+        }
+    }
+}
+
+fn list(specs: mut Specs, files: []String, line: Line, io: std::Io) {
+    for file in files {
+        line.tell("\"file\":${written(file)}", io)
+        let t: Test = Test.new(
+            line,
+            Now{ is_list: true, group: "", wanted_group: "", wanted: "", .. },
+        )
+        let told: !Failure = specs->play(file, t, io)
+        if told.error != null {
+            line.tell("\"broken\":${written(told.error.message)}", io)
+        }
+    }
+    line.tell("\"listed\":true", io)
+}
+
+fn play(
+    specs: mut Specs,
+    begun: mut List<String>,
+    order: Order,
+    line: Line,
+    overs: std::Receiver<u32>,
+    io: std::Io,
+) !Failure {
+    let t: Test = Test.new(
+        line,
+        Now{
+            is_list: false,
+            group: "",
+            wanted_group: order.group.clone(),
+            wanted: order.title.clone(),
+            ..
+        },
+    )
+    if order.what == "end" && order.saved != "" {
+        try specs->load(order.file, order.saved)
+    }
+    let over = std::Stop.new()
+    let finished = std::Stop.new()
+    let cpu: std::Cpu = io.until(finished).cpu()
+    // The worker watches the time and says when it is over. Kova asks for a limit all the same
+    // before it waits on a network.
+    let io_test: std::Io = io.until(over).within(LONGEST_TEST)
+    taskgroup (cpu) {
+        spawn watch(overs, order.number, over, cpu)
+        let done: !Failure = carry_out(mut specs, mut begun, order, t, io_test)
+        finished.request()
+        if order.what != "end" {
+            line.tell("\"saved\":${specs.saved(order.file)}", io)
+        }
+        if done.error != null {
+            return done.error
+        }
+    }
+}
+
+fn carry_out(
+    specs: mut Specs,
+    begun: mut List<String>,
+    order: Order,
+    t: Test,
+    io: std::Io,
+) !Failure {
+    match order.what {
+        "begin" => {
+            begun->push(order.file.clone())
+            try specs->begin(order.file, t, io)
+        }
+        "end" => {
+            begun->keep_where(fn(file: String) bool {
+                return file != order.file
+            })
+            try specs->end(order.file, t, io)
+        }
+        _ => try specs->play(order.file, t, io)
+    }
+}

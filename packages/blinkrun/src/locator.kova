@@ -1,0 +1,204 @@
+import std
+import std::json
+import std::serde
+
+// A way to elements, looked up again by each call that uses it. Names are Playwright's: `getByRole`
+// is `get_by_role`. Where Playwright takes a text or a regular expression, so do these: `"Save"` or
+// `blinkrun::regex(r"^Save")`.
+pub struct Locator implements serde::Serialize {
+    // The calls that make it.
+    at: String,
+    line: Line,
+}
+
+// `{"$at":[…]}`: a locator, a page or a handle among the arguments of a call.
+fn write_place(s: mut serde::Serializer, at: String) !serde::SerializeError {
+    let place: json::Value!serde::DocumentError = json::deserialize<json::Value>("[${at}]")
+    if place.error != null {
+        return serde::SerializeError.UnsupportedValue
+    }
+    try s->begin_struct(1)
+    try serde::write_field(mut s, "$at", place)
+    try s->end_struct()
+}
+
+pub fn (l: Locator).serialize(s: mut serde::Serializer) !serde::SerializeError {
+    try write_place(mut s, l.at)
+}
+
+fn (l: Locator).then(name: String, arguments: String) Locator {
+    return Locator{ at: called(l.at, name, arguments), line: l.line.clone() }
+}
+
+fn (l: Locator).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try l.line.ask(on(l.at, name, arguments), io)
+}
+
+pub fn (l: Locator).expect() Expect<Locator> {
+    return Expect<Locator>.new(l.line, written(l))
+}
+
+// ---- narrower ways ------------------------------------------------------------------------------
+
+pub fn (l: Locator).get_by_role(role: String) Locator {
+    return l.then("getByRole", written(role))
+}
+
+pub fn (l: Locator).get_by_text(text: serde::Serialize) Locator {
+    return l.then("getByText", written(text))
+}
+
+pub fn (l: Locator).get_by_label(text: serde::Serialize) Locator {
+    return l.then("getByLabel", written(text))
+}
+
+pub fn (l: Locator).get_by_placeholder(text: serde::Serialize) Locator {
+    return l.then("getByPlaceholder", written(text))
+}
+
+pub fn (l: Locator).get_by_title(text: serde::Serialize) Locator {
+    return l.then("getByTitle", written(text))
+}
+
+pub fn (l: Locator).get_by_test_id(id: serde::Serialize) Locator {
+    return l.then("getByTestId", written(id))
+}
+
+pub fn (l: Locator).locator(selector: String) Locator {
+    return l.then("locator", written(selector))
+}
+
+// The accessible name of what `get_by_role` looks for: a part of it, in any case.
+pub fn (l: Locator).named(name: serde::Serialize) Locator {
+    return l.then("$name", written(name))
+}
+
+// The whole text, or the whole name, in the same case: `{ exact: true }`.
+pub fn (l: Locator).exactly() Locator {
+    return l.then("$exact", "true")
+}
+
+pub fn (l: Locator).having_text(text: serde::Serialize) Locator {
+    return l.then("filter", "{\"hasText\":${written(text)}}")
+}
+
+pub fn (l: Locator).having(inner: Locator) Locator {
+    return l.then("filter", "{\"has\":${written(inner)}}")
+}
+
+pub fn (l: Locator).or(other: Locator) Locator {
+    return l.then("or", written(other))
+}
+
+pub fn (l: Locator).first() Locator {
+    return l.then("first", "")
+}
+
+pub fn (l: Locator).last() Locator {
+    return l.then("last", "")
+}
+
+pub fn (l: Locator).nth(index: usize) Locator {
+    return l.then("nth", "${index}")
+}
+
+// ---- actions: each waits until the element can take it ------------------------------------------
+
+pub fn (l: Locator).click(io: std::Io) !Failure {
+    if try l.act("click", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).dblclick(io: std::Io) !Failure {
+    if try l.act("dblclick", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).tap(io: std::Io) !Failure {
+    if try l.act("tap", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).hover(io: std::Io) !Failure {
+    if try l.act("hover", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).focus(io: std::Io) !Failure {
+    if try l.act("focus", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).blur(io: std::Io) !Failure {
+    if try l.act("blur", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).clear(io: std::Io) !Failure {
+    if try l.act("clear", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).check(io: std::Io) !Failure {
+    if try l.act("check", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).uncheck(io: std::Io) !Failure {
+    if try l.act("uncheck", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).scroll_into_view_if_needed(io: std::Io) !Failure {
+    if try l.act("scrollIntoViewIfNeeded", "", io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).fill(text: String, io: std::Io) !Failure {
+    if try l.act("fill", written(text), io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).press(key: String, io: std::Io) !Failure {
+    if try l.act("press", written(key), io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).press_sequentially(text: String, io: std::Io) !Failure {
+    if try l.act("pressSequentially", written(text), io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).select_option(value: serde::Serialize, io: std::Io) !Failure {
+    if try l.act("selectOption", written(value), io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).set_input_files(paths: []String, io: std::Io) !Failure {
+    if try l.act("setInputFiles", written(paths.clone()), io) == json::Value.Null {}
+}
+
+pub fn (l: Locator).drag_to(target: Locator, io: std::Io) !Failure {
+    if try l.act("dragTo", written(target), io) == json::Value.Null {}
+}
+
+// ---- questions: these don't wait for a value, an expectation does -------------------------------
+
+pub fn (l: Locator).count(io: std::Io) usize!Failure {
+    return as_count(try l.act("count", "", io))
+}
+
+pub fn (l: Locator).is_visible(io: std::Io) bool!Failure {
+    return try l.act("isVisible", "", io) == json::Value.Bool{ value: true }
+}
+
+pub fn (l: Locator).text_content(io: std::Io) ?String!Failure {
+    return as_optional(try l.act("textContent", "", io))
+}
+
+pub fn (l: Locator).inner_text(io: std::Io) String!Failure {
+    return as_text(try l.act("innerText", "", io))
+}
+
+pub fn (l: Locator).input_value(io: std::Io) String!Failure {
+    return as_text(try l.act("inputValue", "", io))
+}
+
+pub fn (l: Locator).get_attribute(name: String, io: std::Io) ?String!Failure {
+    return as_optional(try l.act("getAttribute", written(name), io))
+}
+
+// Runs JavaScript in the page, `(element, argument) => …`.
+pub fn (l: Locator).evaluate(
+    script: String,
+    argument: serde::Serialize,
+    io: std::Io,
+) json::Value!Failure {
+    return try l.act("evaluate", "{\"$script\":${written(script)}},${written(argument)}", io)
+}

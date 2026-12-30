@@ -1,0 +1,44 @@
+import blinkrun
+import shop_tests::shop
+import std
+
+pub fn pages(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let screen: shop::OrdersPage = shop::OrdersPage.new(t.page)
+    t.describe("Pages", io)
+
+    if t.it("a dialog that is refused keeps the order", io) {
+        try screen.open(given, io)
+        let dialog: blinkrun::NextDialog = try t.page.answer_next_dialog(false, io)
+        try t.page.get_by_role("button").named("Remove Ada").click(io)
+        try t.expect(try dialog.message(io)).to_be("Remove the order of Ada?", io)
+        try t.page.reload(io)
+        try t.expect(screen.row("Ada")).to_be_visible(io)
+    }
+
+    if t.it("an order has a page of its own", io) {
+        try screen.open(given, io)
+        try t.page.get_by_role("link").named("Grace").click(io)
+        try t.expect(t.page).to_have_url(blinkrun::regex(r"/orders/\d+\?"), io)
+        try t.expect(t.page.get_by_text("For Grace")).to_be_visible(io)
+        try t.page.go_back(io)
+        try t.expect(screen.row("Grace")).to_be_visible(io)
+    }
+
+    if t.it("two people see the same list", io) {
+        let other: blinkrun::Context = try t.browser.new_context(blinkrun::Options{ .. }, io)
+        let theirs: shop::OrdersPage = shop::OrdersPage.new(try other.new_page(io))
+        try screen.open(given, io)
+        try theirs.open(given, io)
+        try theirs.order("Rosalind", io)
+        try t.expect(screen.row("Rosalind")).to_be_visible(io)
+        try other.close(io)
+    }
+
+    t.describe("On a phone", io)
+    t.with_options(blinkrun::Options{ viewport: blinkrun::Size{ width: 390, height: 844 }, .. }, io)
+
+    if t.it("the sections make room", io) {
+        try screen.open(given, io)
+        try t.expect(t.page.get_by_role("navigation")).to_be_hidden(io)
+    }
+}

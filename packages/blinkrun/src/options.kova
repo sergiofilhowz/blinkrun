@@ -1,0 +1,43 @@
+import std::serde
+
+// A regular expression, as JavaScript reads it.
+pub struct Regex implements serde::Serialize {
+    source: String #key("$regex"),
+    flags: String #key("flags"),
+}
+
+pub fn regex(source: String) Regex {
+    return Regex{ source: source.clone(), flags: "" }
+}
+
+pub fn regex_with(source: String, flags: String) Regex {
+    return Regex{ source: source.clone(), flags: flags.clone() }
+}
+
+pub struct Size implements serde::Serialize {
+    pub width: u32 #key("width"),
+    pub height: u32 #key("height"),
+}
+
+// What `use` in the configuration has too: for the tests of a file, or for one context.
+pub struct Options implements serde::Serialize {
+    pub viewport: ?Size = null #key("viewport", omit_null),
+    pub locale: ?String = null #key("locale", omit_null),
+    pub timezone_id: ?String = null #key("timezoneId", omit_null),
+    pub color_scheme: ?String = null #key("colorScheme", omit_null),
+    pub reduced_motion: ?String = null #key("reducedMotion", omit_null),
+    pub base_url: ?String = null #key("baseURL", omit_null),
+    pub user_agent: ?String = null #key("userAgent", omit_null),
+    pub device_scale_factor: ?f64 = null #key("deviceScaleFactor", omit_null),
+    pub is_mobile: ?bool = null #key("isMobile", omit_null),
+    pub has_touch: ?bool = null #key("hasTouch", omit_null),
+    pub offline: ?bool = null #key("offline", omit_null),
+}
+
+// What a route answers in place of the server.
+pub struct Answer implements serde::Serialize {
+    pub status: u16 = 200 #key("status"),
+    pub content_type: ?String = null #key("contentType", omit_null),
+    pub body: ?String = null #key("body", omit_null),
+    pub headers: ?Map<String, String> = null #key("headers", omit_null),
+}

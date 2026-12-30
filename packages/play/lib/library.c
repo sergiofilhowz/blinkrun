@@ -307,39 +307,45 @@ static const uint8_t f100[] = {
 #embed "test/info.ts"
 };
 static const uint8_t f101[] = {
-#embed "test/load.ts"
+#embed "test/kova.ts"
 };
 static const uint8_t f102[] = {
-#embed "test/suite.ts"
+#embed "test/kova_build.ts"
 };
 static const uint8_t f103[] = {
-#embed "test/timeouts.ts"
+#embed "test/load.ts"
 };
 static const uint8_t f104[] = {
-#embed "test/type.ts"
+#embed "test/suite.ts"
 };
 static const uint8_t f105[] = {
-#embed "test/util.ts"
+#embed "test/timeouts.ts"
 };
 static const uint8_t f106[] = {
-#embed "test/worker.ts"
+#embed "test/type.ts"
 };
 static const uint8_t f107[] = {
-#embed "trace/network.ts"
+#embed "test/util.ts"
 };
 static const uint8_t f108[] = {
-#embed "trace/protocol.ts"
+#embed "test/worker.ts"
 };
 static const uint8_t f109[] = {
-#embed "trace/recording.ts"
+#embed "trace/network.ts"
 };
 static const uint8_t f110[] = {
-#embed "trace/test.ts"
+#embed "trace/protocol.ts"
 };
 static const uint8_t f111[] = {
-#embed "trace/tracing.ts"
+#embed "trace/recording.ts"
 };
 static const uint8_t f112[] = {
+#embed "trace/test.ts"
+};
+static const uint8_t f113[] = {
+#embed "trace/tracing.ts"
+};
+static const uint8_t f114[] = {
 #embed "trace/zip.ts"
 };
 
@@ -449,18 +455,20 @@ static const struct {
     {"test/fixtures.ts", f98, sizeof f98},
     {"test/globals.ts", f99, sizeof f99},
     {"test/info.ts", f100, sizeof f100},
-    {"test/load.ts", f101, sizeof f101},
-    {"test/suite.ts", f102, sizeof f102},
-    {"test/timeouts.ts", f103, sizeof f103},
-    {"test/type.ts", f104, sizeof f104},
-    {"test/util.ts", f105, sizeof f105},
-    {"test/worker.ts", f106, sizeof f106},
-    {"trace/network.ts", f107, sizeof f107},
-    {"trace/protocol.ts", f108, sizeof f108},
-    {"trace/recording.ts", f109, sizeof f109},
-    {"trace/test.ts", f110, sizeof f110},
-    {"trace/tracing.ts", f111, sizeof f111},
-    {"trace/zip.ts", f112, sizeof f112},
+    {"test/kova.ts", f101, sizeof f101},
+    {"test/kova_build.ts", f102, sizeof f102},
+    {"test/load.ts", f103, sizeof f103},
+    {"test/suite.ts", f104, sizeof f104},
+    {"test/timeouts.ts", f105, sizeof f105},
+    {"test/type.ts", f106, sizeof f106},
+    {"test/util.ts", f107, sizeof f107},
+    {"test/worker.ts", f108, sizeof f108},
+    {"trace/network.ts", f109, sizeof f109},
+    {"trace/protocol.ts", f110, sizeof f110},
+    {"trace/recording.ts", f111, sizeof f111},
+    {"trace/test.ts", f112, sizeof f112},
+    {"trace/tracing.ts", f113, sizeof f113},
+    {"trace/zip.ts", f114, sizeof f114},
 };
 
 const uint8_t *kv_library_find(const char *path, size_t *length) {

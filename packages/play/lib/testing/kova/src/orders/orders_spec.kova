@@ -1,0 +1,67 @@
+import blinkrun
+import shop_tests::shop
+import std
+import std::ascii
+
+pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let screen: shop::OrdersPage = shop::OrdersPage.new(t.page)
+    t.describe("Orders", io)
+
+    if t.it("a person saves an order", io) {
+        try screen.open(given, io)
+        try t.step("fills in the form", io)
+        try t.expect(screen.save).to_be_disabled(io)
+        try screen.customer.fill("Edith", io)
+        try t.page.get_by_label("Kind").select_option("coffee", io)
+        try t.page.get_by_label("A gift").check(io)
+
+        try t.step("saves it", io)
+        let saved: blinkrun::NextResponse = try t.page.next_response_to("POST", "**/orders", io)
+        try screen.save.click(io)
+        let answer: blinkrun::Response = try saved.wait(io)
+        try t.expect(answer.status).to_be(201, io)
+        try t.expect(screen.status).to_have_text("Saved the order of Edith", io)
+        try t.expect(screen.row("Edith")).to_contain_text("coffee, a gift", io)
+    }
+
+    if t.it("Enter saves too", io) {
+        try screen.open(given, io)
+        try screen.customer.fill("Mary", io)
+        try t.page.keyboard().press("Enter", io)
+        try t.expect(screen.row("Mary")).to_be_visible(io)
+        try t.expect(screen.customer).to_have_value("", io)
+    }
+
+    if t.it("a list that comes late is waited for", io) {
+        try t.page.goto(given.address(), io)
+        try t.expect(screen.row("Ada")).to_have_count(1, io)
+        try t.expect(screen.rows.first()).to_contain_text(blinkrun::regex(r"^Ada, tea"), io)
+    }
+
+    for name in ["Ada", "Grace"] {
+        if t.it("a search finds ${name}", io) {
+            try screen.open(given, io)
+            try t.page.get_by_label("Search").fill(ascii::lower(name), io)
+            try t.expect(screen.rows).to_have_count(1, io)
+            try t.expect(screen.rows).to_contain_text(name, io)
+        }
+    }
+
+    if t.it("the server gets an order in time", io) {
+        try screen.open(given, io)
+        let before: usize = (try given.orders(io)).len()
+        try screen.order("Joan", io)
+        let count: blinkrun::Poll = t.poll()
+        for try count.again(io) {
+            try count.expect((try given.orders(io)).len()).to_be(before + 1, io)
+        }
+    }
+
+    if t.it("an order that isn't saved is told", io) {
+        try t.page.route("**/orders", blinkrun::Answer{ status: 500, body: "{}", .. }, io)
+        try t.page.goto(given.address(), io)
+        try screen.customer.fill("Nobody", io)
+        try screen.save.click(io)
+        try t.expect(screen.status).to_have_text("The order was not saved", io)
+    }
+}

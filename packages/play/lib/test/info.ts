@@ -165,7 +165,7 @@ export class TestInfo {
     this.workerIndex = worker.workerIndex;
     this.parallelIndex = worker.parallelIndex;
     this._timeouts = new Timeouts(this.project.timeout);
-    const file = path.relative(this.project.testDir, this._requireFile), spec = file.replace(/\.(spec|test)\.(js|ts|jsx|tsx|mjs|mts|cjs|cts)$/, '').replaceAll('/', '-');
+    const file = path.relative(this.project.testDir, this._requireFile), spec = file.replace(/\.((spec|test)\.(js|ts|jsx|tsx|mjs|mts|cjs|cts)|kova)$/, '').replaceAll('/', '-');
     this.outputDir = path.join(this.project.outputDir, trimLong(`${spec}-${sanitize(this.titlePath.slice(1).join(' '))}`, shortName) + (project.id ? '-' + sanitize(project.id) : '') + (retry ? '-retry' + retry : '') + (this.repeatEachIndex ? '-repeat' + this.repeatEachIndex : ''));
     this.snapshotDir = path.join(this.project.snapshotDir, file + '-snapshots');
     Object.defineProperty(this.attachments, 'push', { configurable: true, writable: true, enumerable: false, value: (...list: any[]) => { for (const each of list) this._attach(each, this._parentStep()); return this.attachments.length; } });

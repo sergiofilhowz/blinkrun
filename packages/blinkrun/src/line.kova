@@ -1,0 +1,124 @@
+import std
+import std::json
+import std::serde
+import std::stdout
+
+// The way to the worker, which has the browser: a line of JSON for each call and each answer, over
+// stdin and stdout. A line of ours begins with MARK; whatever else a test prints is its output.
+
+const MARK: String = "\u{1e}"
+// Of calls that wait for an answer at once: one for each task of a test.
+const WAITING: usize = 64
+
+struct Pending {
+    id: u64,
+    back: std::Sender<Reply>,
+}
+
+struct Reply {
+    value: json::Value,
+    failure: ?Failure,
+}
+
+// Who has it may write. There is one, in a channel, so that handles can share it.
+struct Pen {
+    last: u64,
+    pending: std::Sender<Pending>,
+}
+
+// Every handle has one: a page, a locator.
+struct Line {
+    take: std::Receiver<Pen>,
+    give: std::Sender<Pen>,
+}
+
+const GONE: String = "The test is over"
+
+// Sends `{"id":…,<what>}` and waits for what comes back.
+fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
+    let pen: ?Pen = l.take.receive(io)
+    if pen == null {
+        return Failure.new(GONE)
+    }
+    var mine: Pen = own pen
+    mine.last += 1
+    let id: u64 = mine.last
+    let back = std::Channel<Reply>.new(1)
+    let is_known: bool = (
+        mine.pending.send(Pending{ id: id, back: own back.sender }, io).error == null
+    )
+    let is_sent: bool = (
+        is_known && stdout::print("${MARK}{\"id\":${id},${what}}\n", io).error == null
+    )
+    if l.give.send(own mine, io).error != null || !is_sent {
+        return Failure.new(GONE)
+    }
+    let answer: ?Reply = back.receiver.receive(io)
+    if answer == null {
+        return Failure.new(GONE)
+    }
+    if answer.failure != null {
+        return answer.failure.clone()
+    }
+    return answer.value.clone()
+}
+
+// Nobody answers this one.
+fn (l: Line).tell(what: String, io: std::Io) {
+    let pen: ?Pen = l.take.receive(io)
+    if pen == null {
+        return
+    }
+    if stdout::print("${MARK}{${what}}\n", io).error != null {}
+    if l.give.send(own pen, io).error != null {}
+}
+
+// ---- JSON ---------------------------------------------------------------------------------------
+
+// A value as JSON. What JSON can't say (a number that is no number) is null.
+fn written(value: serde::Serialize) String {
+    let text: String!serde::SerializeError = json::serialize(value)
+    if text.error != null {
+        return "null"
+    }
+    return text
+}
+
+// `["name",arguments]`: one call on the way to an element.
+fn called(at: String, name: String, arguments: String) String {
+    let comma: String
+    if at == "" {
+        comma = ""
+    } else {
+        comma = ","
+    }
+    if arguments == "" {
+        return "${at}${comma}[\"${name}\"]"
+    }
+    return "${at}${comma}[\"${name}\",${arguments}]"
+}
+
+// A call on something, as the worker reads it.
+fn on(at: String, name: String, arguments: String) String {
+    return "\"on\":[${at}],\"call\":\"${name}\",\"args\":[${arguments}]"
+}
+
+fn as_text(value: json::Value) String {
+    return as_optional(value) ?? ""
+}
+
+fn as_optional(value: json::Value) ?String {
+    let text: ?String = value.text()
+    if text == null {
+        return null
+    }
+    return text.clone()
+}
+
+fn as_count(value: json::Value) usize {
+    let text: ?String = value.number()
+    if text == null {
+        return 0
+    }
+    return usize.parse(text) ?? 0
+}

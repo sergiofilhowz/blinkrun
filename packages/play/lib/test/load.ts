@@ -16,6 +16,11 @@ export async function loadSpec(file: string, config: Config, errors?: any[]): Pr
   suite._requireFile = file;
   suite.location = { file, line: 0, column: 0 };
   suite._tags = [...config.config.tags];
+  if (file.endsWith('.kova')) {
+    N.requireModule('blinkrun:test/kova.ts').kovaSuite(suite, N.requireModule('blinkrun:test/kova_build.ts').kovaSpec(file));
+    files.set(file, suite);
+    return suite;
+  }
   setLoadingSuite(suite);
   try {
     await N.importModule(pathToFileURL(file).href);

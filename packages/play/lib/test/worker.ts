@@ -25,6 +25,8 @@ export interface WorkerData {
   env: Record<string, string | null>;
   /** Does a reporter show steps while they run? */
   live: boolean;
+  /** Specs in Kova, which the main process has built. */
+  kova?: import('./kova_build.ts').KovaSpec[];
 }
 export interface RunMessage { method: 'run'; file: string; entries: { testId: string; retry: number }[] }
 export interface DoneMessage { fatalErrors: TestError[]; skipTestsDueToSetupFailure: string[]; fatalUnknownTestIds?: string[]; stoppedDueToUnhandledErrorInTestFail: boolean }
@@ -79,6 +81,7 @@ async function load() {
   (loaded as any).artifactsDir = data.artifactsDir;
   project = found;
   config = loaded;
+  if (data.kova) N.requireModule('blinkrun:test/kova_build.ts').setKovaSpecs(data.kova);
   pools = new PoolBuilder(project);
   fixtures.workerFixtureTimeout = project.project.timeout;
 }
@@ -197,6 +200,7 @@ async function runTest(test: TestCase, retry: number, next: TestCase | undefined
     });
   }
   keepJournal();
+  await test._after?.(info);
   const trace = info._trace;
   if (trace) await info._runWithTimeout({ type: 'test', slot: { timeout: project.project.timeout, elapsed: 0 } }, () => trace.finish()).catch(() => {});
   info.duration = (info._timeouts.test.elapsed + slot.elapsed) | 0;
