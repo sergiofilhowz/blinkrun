@@ -35,9 +35,9 @@ struct Line {
 
 const GONE: String = "The test was over before this call was done"
 
-// Hands out the turns, one after another, until the worker is gone. The time of a test can end
-// while it has one: then it only drops it. When there is none any more, `last` ends.
-fn hand_out(turns: own std::Sender<Turn>, last: own std::Sender<u8>, cpu: std::Cpu) {
+// Hands out the turns, one after another. The time of a test can end while it has one: then it only
+// drops it.
+fn hand_out(turns: own std::Sender<Turn>, cpu: std::Cpu) {
     var id: u64 = 0
     var is_on: bool = true
     for is_on {
@@ -46,12 +46,8 @@ fn hand_out(turns: own std::Sender<Turn>, last: own std::Sender<u8>, cpu: std::C
         is_on = turns.send(Turn{ id: id, over: own over.sender }, cpu).error == null
         if is_on && over.receiver.receive(cpu) != null {}
     }
-    (own turns).close()
-    (own last).close()
 }
 
-// Kova ends a program whose output nobody reads any more, and there may be something to clear away:
-// without a turn nothing is written.
 fn (_: own Turn).write(what: String, io: std::Io) bool {
     return stdout::print("${MARK}{${what}}\n", io).error == null
 }

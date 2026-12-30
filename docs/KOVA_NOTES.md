@@ -112,7 +112,8 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
   it. `process::Child.open` starts it on a pool thread, and those end after 30 s without work, all but one: of three children at once two were
   killed after 30.0 s. Put a program between that lives as long as the child (`timeout`), as `packages/android/src/box.kova` does.
 - A program whose standard output nobody reads any more is ended by SIGPIPE at its next write, through `stdout::print` and `fs::FileWriter.stdout`
-  alike: nothing after that line runs. What has to be cleared away must come before a write, or without one (`packages/blinkrun/src/line.kova`).
+  alike: nothing after that line runs. A program that has something to clear away opens `/proc/self/fd/1` and `/proc/self/fd/2` at its start: with an end of
+  its own the pipes never lose their last reader. It has to read there once nobody else does, or a full pipe stops it (`packages/blinkrun/src/program.kova`).
 - Leaving a `taskgroup` by `try` or `return` cancels its tasks. Where they must end in order, keep the result in a `let` from before the block and
   return it behind the block.
 - A task that is cancelled drops what it holds. A token that goes round in a channel is lost if its holder is stopped before it gives it back:

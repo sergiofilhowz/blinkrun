@@ -8,8 +8,6 @@ import std::stderr
 // The program of a package's specs. `blinkrun test` writes its `main`, which calls `run`; a worker
 // starts it and tells it what to do.
 
-// Another number than the worker's: they don't understand each other.
-const PROTOCOL: u32 = 1
 const LONGEST_LINE: usize = 1 << 28
 
 const LONGEST_TEST: std::Duration = 24h
@@ -58,28 +56,34 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let turns = std::Channel<Turn>.new(0)
     let handlers = std::Channel<Handler>.new(WAITING)
     let routed = std::Channel<Routed>.new(WAITING)
-    let last = std::Channel<u8>.new(1)
+    let unread = std::Channel<u8>.new(2)
     let line = Line{
         turns: own turns.receiver,
         pending: own pending.sender,
         handlers: own handlers.sender,
     }
     let ended = std::Stop.new()
-    let quiet = std::Stop.new()
     let gone = std::Stop.new()
     let io_line: std::Io = io.until(ended)
-    let cpu: std::Cpu = io_line.until(quiet).cpu()
+    let cpu: std::Cpu = io_line.cpu()
+    let own_output: fs::FileReader!std::IoError = fs::FileReader.open("/proc/self/fd/1", io)
+    let own_errors: fs::FileReader!std::IoError = fs::FileReader.open("/proc/self/fd/2", io)
     let done: !Failure
     taskgroup (io) {
-        spawn hand_out(own turns.sender, own last.sender, cpu)
+        spawn hand_out(own turns.sender, cpu)
+        if own_output.error == null {
+            spawn read_on(own own_output, unread.receiver, io_line)
+        }
+        if own_errors.error == null {
+            spawn read_on(own own_errors, unread.receiver, io_line)
+        }
         spawn serve(own routed.receiver, own handlers.receiver, line, io_line)
         spawn listen(
             own pending.receiver,
             own orders.sender,
             own overs.sender,
             own routed.sender,
-            own last.receiver,
-            quiet,
+            own unread.sender,
             gone,
             io_line,
         )
@@ -91,15 +95,29 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     }
 }
 
-// A worker that is gone reads nothing: a line would end the program before it has cleared away. So
-// first nobody gets a turn, and only then what waits for an answer fails.
+// Kova ends a program at its next write once nobody reads its output, and when the worker is gone
+// there may be something to clear away. So the program has its own end of each pipe from the start:
+// what it writes without a worker goes here.
+fn read_on(from: own fs::FileReader, unread: std::Receiver<u8>, io: std::Io) {
+    if unread.receive(io) == null {
+        return
+    }
+    var piece: List<u8> = List<u8>.filled(1 << 12, 0)
+    for {
+        let more: ?[]u8!std::IoError = from->read(mut piece, io)
+        if more.error != null || more == null {
+            return
+        }
+    }
+}
+
+// Once the worker is gone, what waits for an answer of it fails, now and later.
 fn listen(
     pending: own std::Receiver<Pending>,
     orders: own std::Sender<Order>,
     overs: own std::Sender<u32>,
     routed: own std::Sender<Routed>,
-    last_turn: own std::Receiver<u8>,
-    quiet: std::Stop,
+    unread: own std::Sender<u8>,
     gone: std::Stop,
     io: std::Io,
 ) {
@@ -108,8 +126,9 @@ fn listen(
     if !is_gone {
         return
     }
-    quiet.request()
-    if last_turn.receive(io) != null {}
+    for _ in 0..<2 {
+        if unread.send(0, io).error != null {}
+    }
     (own orders).close()
     waiting = Map<u64, std::Sender<Reply>>.new()
     gone.request()
@@ -212,7 +231,6 @@ fn obey(
     gone: std::Stop,
     io: std::Io,
 ) !Failure {
-    line.tell("\"protocol\":${PROTOCOL}", io)
     var begun = List<String>.new()
     var next: ?Order = null
     for {

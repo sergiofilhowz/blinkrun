@@ -4,7 +4,7 @@ import std::stderr
 import std::testing
 
 // The program as a worker sees it: orders and answers go in, lines come out. Every line has a
-// number, from 1 for the protocol, so the answers can stand there before.
+// number, from 1, so the answers can stand there before.
 
 struct Counter implements Given, serde::Serialize, serde::Deserialize {
     count: u32 = 0 #key("count"),
@@ -69,7 +69,7 @@ fn said(sim: testing::World, lines: []String) String {
     sim.set_stdin(text)
     var specs = TwoSpecs{ given: Counter{ .. } }
     let ended: !Failure = run(mut specs, ["a", "b"], sim.io())
-    let out: String = sim.stdout().replace_all(MARK, "").replace_all("{\"protocol\":1}\n", "")
+    let out: String = sim.stdout().replace_all(MARK, "")
     if ended.error == null {
         return out
     }
@@ -97,7 +97,7 @@ test "plays the test that is asked for" (sim: testing::World) {
         sim,
         [
             "{\"do\":\"play\",\"file\":\"b\",\"group\":\"rows\",\"title\":\"only one\",\"number\":1}",
-            "{\"id\":2,\"value\":null}",
+            "{\"id\":1,\"value\":null}",
             "{\"do\":\"quit\"}",
         ],
     )
@@ -118,7 +118,7 @@ test "a failure is told, the file is ended, and the error leaves the program" (
             "{\"do\":\"begin\",\"file\":\"a\",\"number\":1}",
             "{\"do\":\"play\",\"file\":\"a\",\"title\":\"counts\",\"number\":2}",
             "{\"do\":\"play\",\"file\":\"a\",\"title\":\"fails\",\"number\":3}",
-            "{\"id\":6,\"failure\":{\"message\":\"2 isn't 5\",\"cause\":7}}",
+            "{\"id\":5,\"failure\":{\"message\":\"2 isn't 5\",\"cause\":7}}",
             "{\"do\":\"end\",\"file\":\"a\",\"number\":4}",
             "{\"do\":\"quit\"}",
         ],
