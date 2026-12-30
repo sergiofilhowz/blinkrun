@@ -1153,9 +1153,9 @@ pub fn (d: mut Dom)->replace_data(node: NodeId, offset: u32, count: u32, text: S
     )
 }
 
-// Adds the parser's text to a text node. `tells`: the node was there before the parser went on, so that
-// this leaves a record, whose `old` is empty: a long text that comes in many pieces isn't kept once
-// for each.
+// Adds the parser's text to a text node. `tells`: the node was there before the parser went on, so
+// that this leaves a record, whose `old` is empty: a long text that comes in many pieces isn't kept
+// once for each.
 pub fn (d: mut Dom)->extend_text(node: NodeId, text: String, tells: bool) {
     if tells {
         let there: Node = d.nodes[usize(node)]
