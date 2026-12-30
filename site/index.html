@@ -45,6 +45,7 @@ nav a{color:inherit;text-decoration:none;min-height:44px;display:inline-flex;ali
 .say h1{max-width:9.2em}.say .lead{max-width:27em;margin-top:24px;color:#d6dddf}
 .cmd{display:inline-flex;align-items:center;gap:28px;margin-top:32px;background:#ffffff14;backdrop-filter:blur(14px);border-radius:14px;padding:8px 8px 8px 22px;font-size:18px;box-shadow:inset 0 0 0 1px #ffffff26}
 .cmd.long{padding:14px 22px;font-size:clamp(13px,1.25vw,16px);max-width:100%}
+.get{font-size:clamp(13px,1.15vw,16px);gap:16px;max-width:100%}.get span{overflow-wrap:anywhere}.get button{flex:none}.say .then{margin-top:14px;max-width:none;color:#d6dddf}
 .cmd button{background:var(--iris);color:#04080a}.cmd button:hover{background:#fff}
 .eyes{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:26px}.eyes button{width:44px;height:44px;padding:4px;border-radius:50%;background:none}
 .eyes img{display:block;width:100%;height:100%;border-radius:50%;transition:transform .25s}.eyes button:hover img{transform:scale(1.12)}.eyes [aria-pressed=true]{box-shadow:0 0 0 2px var(--iris)}
@@ -123,7 +124,8 @@ footer a{color:var(--white);text-underline-offset:3px}footer a:hover{color:var(-
   <div class="say">
     <h1>Your Playwright tests, in the blink of an eye</h1>
     <p class="lead">blinkrun runs the suite you already have, with the browser built into the program. One 41 MB file. No Chromium to download.</p>
-    <div class="cmd mono"><span>blinkrun test</span><button id="copy" type="button">Copy</button></div>
+    <div class="cmd get mono"><span id="get">curl -fsSL https://sergiofilhowz.github.io/blinkrun/install.sh | sh</span><button id="copy" type="button">Copy</button></div>
+    <p class="small then">Then run <code>blinkrun test</code> in your project. Linux on x86-64, 12 MB to download.</p>
     <div class="eyes" id="eyes" role="group" aria-label="Colour of the eye"></div>
   </div>
   <div class="stage"><button class="eye" id="eye" type="button" aria-label="Blink, and change the colour of the eye">
@@ -193,7 +195,7 @@ footer a{color:var(--white);text-underline-offset:3px}footer a:hover{color:var(-
   <div class="head"><h2>What it can’t do yet</h2><p class="lead">Chromium stays the judge. A test that passes here and fails there is a bug of ours, so keep one run on Chromium, every night for example.</p></div>
   <ul class="limits">
     <li><h3>Other browsers</h3><p>It behaves as Chromium 145. Firefox and WebKit stay with Playwright.</p></li>
-    <li><h3>Other systems</h3><p>x86-64 Linux only, for now.</p></li>
+    <li><h3>Other systems</h3><p>x86-64 Linux only, for now, with glibc 2.34 or later: Ubuntu 22.04, Debian 12, RHEL 9.</p></li>
     <li><h3>WebGL and sound</h3><p>The calls answer, but a WebGL canvas stays empty and no sound is computed.</p></li>
     <li><h3><code>file://</code> pages</h3><p>They don’t open. Serve the folder over HTTP, as <code>webServer</code> does.</p></li>
     <li><h3>Hidden races</h3><p>It is faster, so it finds races that a slow browser hid. Some of your tests may have to wait better.</p></li>
@@ -203,7 +205,7 @@ footer a{color:var(--white);text-underline-offset:3px}footer a:hover{color:var(-
 
 <footer>
   <span class="word" aria-label="blinkrun"><span aria-hidden="true">bl<span class="dot">ı<img data-small src="img/glacier-small.webp" alt=""></span>nkrun</span></span>
-  <div class="foot small mute"><p>Version 0.1.0. There is no ready-made download yet: <a href="https://github.com/sergiofilhowz/blinkrun#build">build it from the source</a>. MIT licence, but for the <a href="https://github.com/sergiofilhowz/blinkrun/blob/main/THIRD_PARTY_NOTICES.md">code of others</a>, which keeps its own.</p><p>The name is about blinking. The engine is our own, written in Kova, and not Chromium’s Blink. Playwright is a trademark of Microsoft; Chromium and Android are trademarks of Google. blinkrun is independent of both.</p></div>
+  <div class="foot small mute"><p><a href="https://github.com/sergiofilhowz/blinkrun/releases">Version 0.1.0</a>. MIT licence, but for the <a href="https://github.com/sergiofilhowz/blinkrun/blob/main/THIRD_PARTY_NOTICES.md">code of others</a>, which keeps its own.</p><p>The name is about blinking. The engine is our own, written in Kova, and not Chromium’s Blink. Playwright is a trademark of Microsoft; Chromium and Android are trademarks of Google. blinkrun is independent of both.</p></div>
 </footer>
 
 <script>
@@ -236,7 +238,7 @@ Running 7 tests using 1 worker
 
   7 passed (8.1s)`).replace(/^\$.*/,'<b>$&</b>').replace(/✓/g,'<b>✓</b>').replace(/\(\d[^)]*\)/g,'<i>$&</i>')
 
-$('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText('blinkrun test');b.textContent='Copied'}catch{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1800)}
+$('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText($('get').textContent);b.textContent='Copied'}catch{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1800)}
 $('cut').oninput=e=>$('twice').style.setProperty('--x',e.target.value+'%')
 
 // The race. A worker owns a sector of the iris and lights its fibres one after another.

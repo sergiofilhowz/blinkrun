@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: site
-      - run: mkdir out && cp -r site/index.html site/img out/
+      - run: mkdir out && cp -r site/index.html site/install.sh site/img out/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: out

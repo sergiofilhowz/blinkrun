@@ -11,6 +11,19 @@ blinkrun test --help          # Playwright's options, and a few of our own (--se
 blinkrun android test APP.apk TESTS.apk    # an Android app's instrumented tests, without an emulator: android/README.md
 ```
 
+## Install
+
+```
+curl -fsSL https://sergiofilhowz.github.io/blinkrun/install.sh | sh
+```
+
+It takes the latest [release](https://github.com/sergiofilhowz/blinkrun/releases), checks its SHA-256 and puts the program in `~/.local/bin`; `BLINKRUN_BIN` names another folder and
+`BLINKRUN_VERSION` another version. [install.sh](site/install.sh) is short, if you want to read it first.
+
+- x86-64 Linux with glibc 2.34 or later: Ubuntu 22.04, Debian 12, RHEL 9, Amazon Linux 2023 and newer.
+- Pages need fonts, which a bare container doesn't have: `apt-get install fonts-liberation`, or `dnf install liberation-fonts`. For the pictures that Playwright's own
+  image gives, use that image.
+
 ## Build
 
 ```
@@ -18,7 +31,7 @@ kova build --release          # Kova 0.3.2 or 0.3.3; writes kova-out/release/bli
 tools/check.sh --test         # what is committed: every package checked and tested; wants what docs/SUITES.md names
 ```
 
-It runs on x86-64 Linux with glibc.
+The C compiler must know `#embed`: GCC 15 or Clang 19. `tools/dist.sh` makes what a release has, in a container, so that it runs on older systems too.
 
 ## What it costs, measured
 

@@ -624,6 +624,8 @@ export interface Native {
   /** Chromium's own, for `navigator.userAgent` and the APIRequestContext of a context. */
   readonly userAgent: string;
   readonly browserVersion: string;
+  /** Where fonts are looked for, with `:` between the folders. */
+  readonly fontFolders: string;
   newContext(options: ContextOptions): Id;
   /** Its pages send `close`, then the context. */
   /** Calls that still wait fail with a TargetClosedError; `reason`, if given, is its message. */

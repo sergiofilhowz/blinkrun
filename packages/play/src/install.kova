@@ -57,6 +57,7 @@ pub fn (h: mut Host)->install(vm: mut jsvm::Vm, start: Start) {
     let agent: String = chromium::Identity.headless().user_agent
     put_text(mut vm, n, "userAgent", agent)
     put_text(mut vm, n, "browserVersion", browser_version(agent))
+    put_text(mut vm, n, "fontFolders", h.font_folders.join(":"))
     let role: String
     match h.role {
         Role.Main => role = "main"

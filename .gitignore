@@ -8,3 +8,4 @@ test-results/
 node_modules/
 # A test of the runner has a dependency of its own.
 !/packages/play/lib/testing/projects/commonjs/node_modules/
+/dist/

@@ -9,6 +9,24 @@ import type { APIRequestContext } from './fetch.ts';
 
 const N = globalThis.__blinkrun;
 
+const DIRECTORY = 0o040000;
+const hasFont = (folder: string): boolean => {
+  let entries: [string, number][];
+  try { entries = N.fs.readdir(folder); } catch { return false; }
+  return entries.some(([name, type]) => type !== DIRECTORY && /\.(ttf|otf|ttc)$/.test(name)) || entries.some(([name, type]) => type === DIRECTORY && hasFont(`${folder}/${name}`));
+};
+let fontsSeen = false;
+/** Nothing can be laid out without a single font, and a bare container has none. */
+function checkFonts() {
+  fontsSeen ||= N.fontFolders.split(':').some(hasFont);
+  if (!fontsSeen) throw new Error(`There are no fonts on this machine, and a page needs at least one. Install some:
+
+    apt-get install fonts-liberation     # Debian, Ubuntu
+    dnf install liberation-fonts         # Fedora, RHEL
+
+Looked in ${N.fontFolders.replaceAll(':', ', ')}. BLINKRUN_FONTS names other folders.`);
+}
+
 export class Browser extends Emitter {
   _type: BrowserType;
   _contexts = new Set<BrowserContext>();
@@ -62,6 +80,7 @@ export class BrowserType {
     return api('browserType.launch', 'Launch browser', async () => {
       assert(!options.userDataDir, 'userDataDir option is not supported in `browserType.launch`. Use `browserType.launchPersistentContext` instead');
       this._check(options);
+      checkFonts();
       currentCall()!.params = options;
       const browser = new Browser(this, { ...playwright._launchOptions, ...options });
       browsers.add(browser);
