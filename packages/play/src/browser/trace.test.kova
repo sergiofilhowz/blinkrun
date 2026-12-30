@@ -124,3 +124,33 @@ test "a film that is too large has its oldest pictures painted, and shows the sa
     testing::expect(reel.picture(4, mut tab.page.shared.machine) == null)
     testing::expect(reel.picture(14, mut tab.page.shared.machine) == null)
 }
+
+fn (p: Page).marks_of(op: u32) List<Mark> {
+    let call: ?TracedCall = p.tracing.calls.get(op)
+    if call == null {
+        return List<Mark>.new()
+    }
+    return call.marks.clone()
+}
+
+test "the marks of what a call has found go with the document" {
+    let template: web::Tab = web::Tab.template(jslib::template())
+    var p: Page = Page.new(1, 1, template.open(web::TabOptions{ .. }), "data-testid", false)
+    let filler: String = "<p>x</p>".repeat(400)
+    p.tab->set_content(web::MAIN_FRAME, "${filler}<b>last</b>")
+    p->run_due(template)
+    p->start_tracing(TraceWish{ trace: 1, snapshots: true, pictures: false, ahead: 0 })
+    p->expect_call(7, TracedCall{ call: 3, snapshots: true, .. })
+    p->begin_call(7)
+    let last: u32 = u32(p.tab.page.dom.nodes.len()) - 2
+    testing::expect(p.tab.page.dom.is_element(last))
+    p->mark_found(7, web::MAIN_FRAME, [last])
+    if p.tab->navigate(web::MAIN_FRAME, "about:blank", "", web::NavigationKind.Push) == 0 {}
+    p->run_due(template)
+    testing::expect(p.tab.page.url == "about:blank" && usize(last) >= p.tab.page.dom.nodes.len())
+    // The number of an element of the new document, as the old one might have had it.
+    let root: u32 = p.tab.page.dom.document_element(p.tab.page.document)
+    p->mark_found(7, web::MAIN_FRAME, [root])
+    let marks: List<Mark> = p.marks_of(7)
+    testing::expect(marks.len() == 1 && marks[0].node == root)
+}
