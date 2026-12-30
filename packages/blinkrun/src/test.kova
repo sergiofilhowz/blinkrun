@@ -15,7 +15,7 @@ import std::serde
 // The function runs from its beginning for each test, and once to tell which tests there are. What
 // stands outside the blocks is run each time, so it may compute names, and nothing else.
 pub struct Test {
-    // Made by the first call that uses it.
+    // New for each test that uses it.
     pub page: Page,
     pub context: Context,
     pub browser: Browser,
@@ -31,6 +31,7 @@ struct Now {
     wanted_group: String,
     wanted: String,
     is_on: bool = false,
+    has_run: bool = false,
     polls: u32 = 0,
 }
 
@@ -54,11 +55,23 @@ pub fn (t: Test).it(title: String, io: std::Io) bool {
         is_list = t.now.is_list
         t.now.is_on = !is_list && t.now.wanted == title && t.now.wanted_group == t.now.group
         is_mine = t.now.is_on
+        t.now.has_run = t.now.has_run || is_mine
     }
     if is_list {
         t.line.tell("\"test\":${written(title)}", io)
     }
     return is_mine
+}
+
+// A test whose block didn't run has shown nothing: it must not pass.
+fn (t: Test).has_run() !Failure {
+    lock t.now {
+        if !t.now.has_run {
+            return Failure.new(
+                "There is no block called \"${t.now.wanted}\" any more: a test needs the same name each time its spec runs",
+            )
+        }
+    }
 }
 
 // The tests from here on belong together: `test.describe`, to the next one.

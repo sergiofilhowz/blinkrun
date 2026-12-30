@@ -135,7 +135,10 @@ class Runs {
   play(group: string, title: string, at: Location, fixtures: any, info: TestInfo) { return this._obey({ do: 'play', group, title }, at, fixtures, info); }
   begin(fixtures: any, info: TestInfo) { this.saved = undefined; return this._obey({ do: 'begin' }, { file: this.spec.file, line: 1, column: 1 }, fixtures, info); }
   async end(fixtures: any, info: TestInfo) {
-    await programs.get(this.spec.program)?.settle();
+    // Waiting for a test that doesn't stop is not of the time that clearing away may take.
+    const last = programs.get(this.spec.program);
+    if (last?.busy && info.timeout) info.setTimeout(info.timeout + GRACE);
+    await last?.settle();
     // A new program knows what the last one has said. With nothing said, there is nothing to clear away that anybody knows of.
     const isNew = !programs.get(this.spec.program) || programs.get(this.spec.program)!.gone;
     if (isNew && this.saved === undefined) return;
@@ -216,10 +219,13 @@ class Program {
     child.on('close', (code: number | null, signal: string | null) => this._end(this._last?.trim() || `the program ended (${signal ?? `exit ${code}`})`));
   }
 
+  get busy() { return !!this._turn && !this.gone; }
   async obey(order: any, turn: Turn) {
     await this.settle();
     if (this.gone) throw this._lost();
     const number = ++this._number, done = deferred();
+    // Each test counts its own from 1.
+    this._polls.clear();
     this._turn = { number, turn, done };
     this._send({ ...order, number });
     try { await done.promise; } catch (error) { await turn.close(error); throw error; } finally { if (this._turn?.number === number) this._turn = undefined; }
@@ -274,7 +280,7 @@ class Program {
     for (const line of lines) {
       const at = line.indexOf('\x1e');
       if (at) globalThis.process.stdout.write(at < 0 ? line + '\n' : line.slice(0, at));
-      if (at >= 0) this._take(JSON.parse(line.slice(at + 1)));
+      if (at >= 0) this._take(parse(line.slice(at + 1)));
     }
   }
   _complaint(text: string) {
@@ -339,6 +345,7 @@ class Program {
     if ('$at' in value) return this._at(value.$at, turn);
     if ('$regex' in value) return new RegExp(value.$regex, value.flags);
     if ('$script' in value) return value.$script;
+    if ('$whole' in value) return BigInt(value.$whole);
     const out: any = {};
     for (const key of Object.keys(value)) out[key] = this._meant(value[key], turn);
     return out;
@@ -353,6 +360,11 @@ class Program {
     }
     return value;
   }
+}
+/** A number of JSON is a double here: two ids of 64 bits that differ in the last digit would be equal. In what is expected they stay whole. */
+function parse(text: string): any {
+  if (!/\d{16}/.test(text) || !text.includes('"expect":')) return JSON.parse(text);
+  return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\d{16,}(?![\d.eE])/g, part => (part[0] === '"' ? part : `{"$whole":"${part}"}`)));
 }
 /** Something that stays here; the program knows it by its number. */
 class Kept { told: any; constructor(told: any) { this.told = told; } }
@@ -377,7 +389,8 @@ class Polled {
   _give?: (value: any) => void;
   _asked = deferred();
   _run?: Promise<any>;
-  again() { return !this._ended; }
+  /** Its time may be over between two rounds: then this fails, or the loop would end as if all were well. */
+  async again() { if (this._ended) await this._run; return !this._ended; }
   async check(value: any, start: (value: () => any) => Promise<any>) {
     this._asked = deferred();
     if (this._give) { this._give(value); this._give = undefined; } else {

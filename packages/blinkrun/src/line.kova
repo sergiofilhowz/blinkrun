@@ -32,7 +32,7 @@ struct Line {
     give: std::Sender<Pen>,
 }
 
-const GONE: String = "The test is over"
+const GONE: String = "The time of the test was over before this call was done"
 
 // Sends `{"id":…,<what>}` and waits for what comes back.
 fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {

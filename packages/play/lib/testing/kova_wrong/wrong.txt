@@ -1,0 +1,102 @@
+  ✘ src/cases/broken_spec.kova:6:20 › compiles
+begin
+adds second
+  ✓ src/cases/cleanup_spec.kova:6:8 › adds a row
+  ✓ src/cases/cleanup_spec.kova:11:8 › finds what the test before it left
+adds third
+end: clears 3 rows
+  ✘ src/cases/cleanup_spec.kova:15:8 › a try that fails
+begin
+adds other
+end: clears 2 rows
+  ✘ src/cases/cleanup_spec.kova:22:8 › a plain value that isn't it
+begin
+adds one more
+end: clears 2 rows
+  ✘ src/cases/cleanup_spec.kova:27:8 › a panic
+begin
+adds late
+end: clears 2 rows
+  ✘ src/cases/cleanup_spec.kova:33:8 › a wait that is longer than the test may take
+begin
+adds asleep
+end: clears 2 rows
+  ✘ src/cases/cleanup_spec.kova:38:8 › a sleep of its own
+begin
+adds round
+end: clears 2 rows
+  ✘ src/cases/cleanup_spec.kova:44:8 › a loop without an end
+begin
+end: clears 1 rows
+  ✓ src/cases/cleanup_spec.kova:53:8 › the last one passes
+  ✘ src/cases/dies_spec.kova:6:33 › tells its tests
+  ✓ src/cases/plain.spec.ts:3:5 › a TypeScript spec goes on
+  ✘ src/cases/twice_spec.kova:1:1 › has a name for each test
+  - src/cases/ways_spec.kova:8:8 › is left out
+  ✓ src/cases/ways_spec.kova:13:8 › has a page only if it asks for one
+  ✓ src/cases/ways_spec.kova:21:8 › a value that takes time
+  ✘ src/cases/ways_spec.kova:31:8 › a value that never comes
+  ✘ src/cases/ways_spec.kova:43:8 › one after the other › first
+  - src/cases/ways_spec.kova:49:8 › one after the other › second
+tries 10
+  ✓ src/cases/ways_spec.kova:58:12 › again › width 10 @slow
+tries 20
+  ✘ src/cases/ways_spec.kova:58:12 › again › width 20 @slow
+tries 20
+  ✘ src/cases/ways_spec.kova:58:12 › again › width 20 @slow (retry #1)
+  ✓ src/cases/ways_spec.kova:65:8 › again › numbers and lists @slow
+    Error: This spec
+    src/cases/broken_spec.kova:6:20: error[unknown-function]: `blinkrun::Page` has no function `clik`
+    > 6 |         try t.page.clik(io)
+    Error: expect(locator).toHaveText(expected) failed
+    Expected: "there"
+    Received: "here"
+    > 27 |     try page.locator("p").expect().to_have_text(text, io)
+        at sees (kova_wrong/src/cases/room.kova:27:5)
+        at cleanup (kova_wrong/src/cases/cleanup_spec.kova:19:9)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 7
+    Received: 2
+    > 24 |         try t.expect(given.rows.len()).to_be(7, io)
+        at cleanup (kova_wrong/src/cases/cleanup_spec.kova:24:9)
+    Error: The program of this test ended: division by zero at src/cases/cleanup_spec.kova:30:25
+    > 30 |         try t.expect(10 / nothing).to_be(1, io)
+        at cleanup (kova_wrong/src/cases/cleanup_spec.kova:30:25)
+    Test timeout of 2000ms exceeded.
+    Error: The time of the test was over before this call was done
+    > 35 |         try t.page.wait_for_timeout(60000, io)
+        at cleanup (kova_wrong/src/cases/cleanup_spec.kova:35:9)
+    Test timeout of 2000ms exceeded.
+    Error: The time of the test was over before this call was done
+    > 41 |         try t.expect(u32(1)).to_be(1, io)
+        at cleanup (kova_wrong/src/cases/cleanup_spec.kova:41:9)
+    Test timeout of 2000ms exceeded.
+    Error: The program of this test ended: The test went on 3000 ms after its time was over, and its program was ended: a loop without an end?
+    Error: The program ended while this spec told its tests:
+    panic: index 3 is out of range for a length of 0 at src/cases/dies_spec.kova:6:33
+    > 6 |     if t.it("the test of ${names[3]}", io) {
+    Error: Two tests are called "one name". A block is found by its name: each needs its own.
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 3
+    Received: 1
+    > 33 |         for try rounds.again(io) {
+        at ways (kova_wrong/src/cases/ways_spec.kova:33:13)
+    Error: expect(locator).toHaveValue(expected) failed
+    Expected: "b"
+    Received: "a"
+    > 46 |         try t.expect(t.page.locator("input")).to_have_value("b", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:46:9)
+    Error: expect(locator).toHaveCSS(expected) failed
+    Expected: "10px"
+    Received: "20px"
+    > 61 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:61:13)
+    Error: expect(locator).toHaveCSS(expected) failed
+    Expected: "10px"
+    Received: "20px"
+    > 61 |             try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
+        at ways (kova_wrong/src/cases/ways_spec.kova:61:13)
+  12 failed
+  1 skipped
+  1 did not run
+  8 passed

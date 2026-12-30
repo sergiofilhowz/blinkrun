@@ -164,7 +164,7 @@ fn obey(
             return
         }
         if order.what == "list" {
-            list(mut specs, files, line, io)
+            list(mut specs, files, order.file, line, io)
             continue
         }
         let done: !Failure = play(mut specs, mut begun, order, line, overs, io)
@@ -217,8 +217,14 @@ fn end_all(specs: mut Specs, begun: []String, line: Line, io_whole: std::Io) {
     }
 }
 
-fn list(specs: mut Specs, files: []String, line: Line, io: std::Io) {
+// Goes on after the file `after`, which ended the program before this one.
+fn list(specs: mut Specs, files: []String, after: String, line: Line, io: std::Io) {
+    var is_left: bool = after == ""
     for file in files {
+        if !is_left {
+            is_left = file == after
+            continue
+        }
         line.tell("\"file\":${written(file)}", io)
         let t: Test = Test.new(
             line,
@@ -290,6 +296,9 @@ fn carry_out(
             })
             try specs->end(order.file, t, io)
         }
-        _ => try specs->play(order.file, t, io)
+        _ => {
+            try specs->play(order.file, t, io)
+            try t.has_run()
+        }
     }
 }

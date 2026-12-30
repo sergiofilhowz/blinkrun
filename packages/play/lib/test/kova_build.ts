@@ -197,7 +197,9 @@ ${rows.map(row => `        ${row.file},\n`).join('')}    ])
       }
       if (whole) break;
       const why = String(result.stderr).trim() || (result.signal ? 'it took more than 10 seconds' : `exit ${result.status}`);
-      const broken = { title: 'tells its tests', message: `The program ended while this spec told its tests:\n\n${why}` };
+      // Of the places, those in the package.
+      const [first, ...places] = why.split('\n'), here = places.filter(place => /^\s+in .*\ssrc\//.test(place)), where = /(src\/\S+):(\d+):(\d+)$/.exec(here.find(place => at && place.includes(at.path)) ?? '');
+      const broken = { title: 'tells its tests', message: `The program ended while this spec told its tests:\n\n${[first, ...here].join('\n')}`, line: where ? +where[2] : undefined, column: where ? +where[3] : undefined };
       if (at) at.broken = broken; else { for (const spec of left.values()) spec.broken = broken; return; }
     }
     for (const spec of specs) if (!spec.broken) this.look(spec);

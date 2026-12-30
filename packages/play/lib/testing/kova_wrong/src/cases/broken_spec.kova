@@ -1,0 +1,8 @@
+import blinkrun
+import std
+
+pub fn broken(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    if t.it("has a call that isn't there", io) {
+        try t.page.clik(io)
+    }
+}

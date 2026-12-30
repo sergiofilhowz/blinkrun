@@ -1,0 +1,74 @@
+import blinkrun
+import std
+import std::stdout
+import std::time
+
+// What a file and a group can ask of the runner.
+pub fn ways(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    if t.it("is left out", io) {
+        try t.skip("there is no printer", io)
+        try t.expect(u32(1)).to_be(2, io)
+    }
+
+    if t.it("has a page only if it asks for one", io) {
+        try (
+            t
+            .expect(t.browser.new_context(blinkrun::Options{ .. }, io).error == null)
+            .to_be(true, io)
+        )
+    }
+
+    if t.it("a value that takes time", io) {
+        var i: u32 = 0
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            i += 1
+            try rounds.expect(i).to_be(2, io)
+        }
+        try t.expect(i).to_be(2, io)
+    }
+
+    if t.it("a value that never comes", io) {
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            try rounds.expect(u32(1)).to_be(3, io)
+            // Its time ends here, between two rounds.
+            if time::sleep(500ms, io).error != null {}
+        }
+    }
+
+    t.describe("one after the other", io)
+    t.serial(io)
+
+    if t.it("first", io) {
+        try t.page.set_content("<input>", io)
+        try t.page.locator("input").fill("a", io)
+        try t.expect(t.page.locator("input")).to_have_value("b", io)
+    }
+
+    if t.it("second", io) {
+        try t.page.reload(io)
+    }
+
+    t.describe("again", io)
+    t.retries(1, io)
+    t.tag("@slow", io)
+
+    for size in ["10", "20"] {
+        if t.it("width ${size}", io) {
+            if stdout::print("tries ${size}\n", io).error != null {}
+            try t.page.set_content("<p style='width:${size}px'>x</p>", io)
+            try t.expect(t.page.locator("p")).to_have_css("width", "10px", io)
+        }
+    }
+
+    if t.it("numbers and lists", io) {
+        try t.page.set_content("<ul><li>a<li>b</ul>", io)
+        try t.expect(t.page.locator("li")).to_have_texts(["a", "b"], io)
+        try t.expect(try t.page.title(io)).not().to_contain("x", io)
+        try t.expect(u64(9007199254740993)).to_be(9007199254740993, io)
+        try t.expect(List<String>.from(["a", "b"])).to_equal(List<String>.from(["a", "b"]), io)
+        try t.expect(u64(9007199254740993)).not().to_be(9007199254740992, io)
+        try t.expect(1.5).to_be_greater_than(1.0, io)
+    }
+}
