@@ -411,5 +411,6 @@ export async function addChromium(realm: Realm) {
   const version: string = require(root + '/browsers.json').browsers.find((b: any) => b.name === 'chromium').browserVersion;
   N.browserVersion = version;
   N.userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${version} Safari/537.36`;
+  N.fontFolders = '/usr/share/fonts';
   return { close: async () => { if (browser) await (await browser).close(); } };
 }
