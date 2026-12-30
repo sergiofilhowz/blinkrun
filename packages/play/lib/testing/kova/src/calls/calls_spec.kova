@@ -212,6 +212,15 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         )
     }
 
+    if t.it("lines without an answer", io) {
+        // More than the program lets wait for one.
+        for _ in 0..<200 {
+            t.save(given, io)
+        }
+        try t.expect(given.who).to_be("Ada", io)
+        try t.expect(given.who).within_ms(100).to_be("Ada", io)
+    }
+
     if t.it("values", io) {
         try t.expect(u32(3)).to_be_greater_than_or_equal(3, io)
         try t.expect(u32(3)).to_be_less_than(4, io)
@@ -226,5 +235,32 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
             .expect(blinkrun::Size{ width: 1, height: 2 })
             .to_match_object(blinkrun::Size{ width: 1, height: 2 }, io)
         )
+    }
+
+    t.describe("by touch", io)
+    t.parallel(io)
+    t.with_options(blinkrun::Options{ has_touch: true, .. }, io)
+
+    if t.it("a tap, a file and an answer in JSON", io) {
+        try page.route("**", blinkrun::Answer{ content_type: "text/html", body: PAGE, .. }, io)
+        try page.goto("http://calls.test/", io)
+        try page.get_by_test_id("go").tap(io)
+        try t.expect(page.get_by_test_id("go")).to_have_text("Go!", io)
+        try page.locator("input[type=file]").set_input_files(["kova.toml"], io)
+        try (
+            t
+            .expect(page.locator("input[type=file]"))
+            .to_have_value(blinkrun::regex("kova.toml$"), io)
+        )
+        try page.route(
+            "**/size",
+            blinkrun::Answer{ content_type: "application/json", body: "{\"width\":3}", .. },
+            io,
+        )
+        let coming: blinkrun::NextResponse = try page.next_response("**/size", io)
+        let sent: json::Value = try page.evaluate("() => void fetch('/size')", json::Value.Null, io)
+        try t.expect(sent).to_be_null(io)
+        let size: json::Value = try (try coming.wait(io)).json(io)
+        try t.expect(size.get("width") != null).to_be(true, io)
     }
 }

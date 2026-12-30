@@ -4,7 +4,6 @@ import std::json
 import std::mem
 import std::serde
 import std::stderr
-import std::time
 
 // The program of a package's specs. `blinkrun test` writes its `main`, which calls `run`; a worker
 // starts it and tells it what to do.
@@ -59,7 +58,12 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let turns = std::Channel<Turn>.new(0)
     let handlers = std::Channel<Handler>.new(WAITING)
     let routed = std::Channel<Routed>.new(WAITING)
-    let line = Line{ turns: own turns.receiver, handlers: own handlers.sender }
+    let last = std::Channel<u8>.new(1)
+    let line = Line{
+        turns: own turns.receiver,
+        pending: own pending.sender,
+        handlers: own handlers.sender,
+    }
     let ended = std::Stop.new()
     let quiet = std::Stop.new()
     let gone = std::Stop.new()
@@ -67,13 +71,14 @@ pub fn run(specs: mut Specs, files: []String, io: std::Io) !Failure {
     let cpu: std::Cpu = io_line.until(quiet).cpu()
     let done: !Failure
     taskgroup (io) {
-        spawn hand_out(own turns.sender, own pending.sender, cpu)
+        spawn hand_out(own turns.sender, own last.sender, cpu)
         spawn serve(own routed.receiver, own handlers.receiver, line, io_line)
         spawn listen(
             own pending.receiver,
             own orders.sender,
             own overs.sender,
             own routed.sender,
+            own last.receiver,
             quiet,
             gone,
             io_line,
@@ -93,25 +98,24 @@ fn listen(
     orders: own std::Sender<Order>,
     overs: own std::Sender<u32>,
     routed: own std::Sender<Routed>,
+    last_turn: own std::Receiver<u8>,
     quiet: std::Stop,
     gone: std::Stop,
     io: std::Io,
 ) {
     var waiting = Map<u64, std::Sender<Reply>>.new()
     let is_gone: bool = take_lines(mut waiting, pending, orders, overs, routed, io)
-    if is_gone {
-        quiet.request()
-    }
-    for let next = pending.receive(io) {
-        waiting->put(next.id, next.back.clone())
-    }
     if !is_gone {
         return
     }
+    quiet.request()
+    if last_turn.receive(io) != null {}
     (own orders).close()
     waiting = Map<u64, std::Sender<Reply>>.new()
     gone.request()
-    if time::sleep(LAST_CALLS, io).error == null {
+    let io_last: std::Io = io.within(LAST_CALLS)
+    for pending.receive(io_last) != null {}
+    if io_last.timed_out() {
         panic("the worker of this program is gone, and the test it played doesn't end")
     }
 }

@@ -23,41 +23,31 @@ struct Reply {
 // Who has it writes one line, and nobody else does until it is dropped.
 struct Turn {
     id: u64,
-    back: std::Receiver<Reply>,
     over: std::Sender<u8>,
 }
 
 // Every handle has one: a page, a locator.
 struct Line {
     turns: std::Receiver<Turn>,
+    pending: std::Sender<Pending>,
     handlers: std::Sender<Handler>,
 }
 
 const GONE: String = "The test was over before this call was done"
 
 // Hands out the turns, one after another, until the worker is gone. The time of a test can end
-// while it has one: then it only drops it.
-fn hand_out(turns: own std::Sender<Turn>, pending: own std::Sender<Pending>, cpu: std::Cpu) {
-    hand_out_each(turns, pending, cpu)
-    // Who waits on `pending` knows by its end that there is no turn any more.
-    (own turns).close()
-}
-
-fn hand_out_each(turns: std::Sender<Turn>, pending: std::Sender<Pending>, cpu: std::Cpu) {
-    var last: u64 = 0
-    for {
-        last += 1
-        let back = std::Channel<Reply>.new(1)
+// while it has one: then it only drops it. When there is none any more, `last` ends.
+fn hand_out(turns: own std::Sender<Turn>, last: own std::Sender<u8>, cpu: std::Cpu) {
+    var id: u64 = 0
+    var is_on: bool = true
+    for is_on {
+        id += 1
         let over = std::Channel<u8>.new(1)
-        let turn = Turn{ id: last, back: own back.receiver, over: own over.sender }
-        if (
-            pending.send(Pending{ id: last, back: own back.sender }, cpu).error != null
-            || turns.send(own turn, cpu).error != null
-        ) {
-            return
-        }
-        if over.receiver.receive(cpu) != null {}
+        is_on = turns.send(Turn{ id: id, over: own over.sender }, cpu).error == null
+        if is_on && over.receiver.receive(cpu) != null {}
     }
+    (own turns).close()
+    (own last).close()
 }
 
 // Kova ends a program whose output nobody reads any more, and there may be something to clear away:
@@ -77,8 +67,11 @@ fn (l: Line).ask_with(what: String, handler: ?Handler, io: std::Io) json::Value!
     if turn == null {
         return Failure.new(GONE)
     }
-    let back: std::Receiver<Reply> = turn.back.clone()
     let id: u64 = turn.id
+    let back = std::Channel<Reply>.new(1)
+    if l.pending.send(Pending{ id: id, back: own back.sender }, io).error != null {
+        return Failure.new(GONE)
+    }
     if handler != null {
         let mine = Handler{ id: id, call: handler.call, data: handler.data.clone() }
         if l.handlers.send(own mine, io).error != null {
@@ -88,7 +81,7 @@ fn (l: Line).ask_with(what: String, handler: ?Handler, io: std::Io) json::Value!
     if !(own turn).write("\"id\":${id},${what}", io) {
         return Failure.new(GONE)
     }
-    let answer: ?Reply = back.receive(io)
+    let answer: ?Reply = back.receiver.receive(io)
     if answer == null {
         return Failure.new(GONE)
     }
