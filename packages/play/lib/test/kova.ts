@@ -334,8 +334,8 @@ class Program {
   async _make(message: any, turn: Turn, site: Site): Promise<any> {
     const { call } = message, args = message.args.map((arg: any) => this._meant(arg, turn));
     if ('expect' in message) {
-      const received = this._meant(message.expect, turn), { timeout, poll } = message;
-      if (poll) { let polled = this._loops.get(poll) as Polled; if (!polled) this._loops.set(poll, (polled = new Polled())); return polled.check(received, value => turn.call(site, () => this._matchers(expect.poll(value, timeout ? { timeout } : undefined), message)[call](...args))); }
+      const received = this._meant(message.expect, turn), { timeout, poll, every } = message;
+      if (poll) { let polled = this._loops.get(poll) as Polled; if (!polled) this._loops.set(poll, (polled = new Polled())); return polled.check(received, value => turn.call(site, () => this._matchers(expect.poll(value, { ...(timeout && { timeout }), ...(every && { intervals: [every] }) }), message)[call](...args))); }
       return turn.call(site, () => this._matchers((timeout ? expect.configure({ timeout }) : expect)(received), message)[call](...args));
     }
     if (message.on[0][0] === 'test') {
@@ -357,9 +357,8 @@ class Program {
   }
   /** The program has the handler; it is known there by the number of the call that gave it. */
   async _route(handler: number, route: any) {
-    const request = route.request(), url = request.url(), method = request.method();
-    const said = await this._ask(handler, { request: { url, method, body: request.postData() ?? '', headers: await request.allHeaders() } });
-    if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${method} ${url}: ${said.failure}`);
+    const request = route.request(), said = await this._ask(handler, { request: toldOf(request, await request.allHeaders()) });
+    if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${request.method()} ${request.url()}: ${said.failure}`);
     return said?.answer ? route.fulfill(said.answer) : route.fallback();
   }
   /** Undefined when the program has ended. */
@@ -377,9 +376,7 @@ class Program {
       const [name, ...given] = way[i];
       if (name === '$handle') { at = this._handles[given[0]]; if (!at) throw new Error('What this call is on is not there any more'); continue; }
       if (!at) { at = turn.fixtures[name]; if (!at) throw new Error(`There is no ${name} here: \`begin\` and \`end\` have \`t.browser\` only`); continue; }
-      if (name === '$keyboard') { at = at.keyboard; continue; }
-      if (name === '$mouse') { at = at.mouse; continue; }
-      if (name === '$request') { at = at.request; continue; }
+      if (parts.includes(name)) { at = at[name.slice(1)]; continue; }
       const args = given.map((arg: any) => this._meant(arg, turn));
       let options: any;
       for (; way[i + 1]?.[0] === '$name' || way[i + 1]?.[0] === '$exact'; i++) (options ??= {})[way[i + 1][0].slice(1)] = this._meant(way[i + 1][1], turn);
@@ -433,11 +430,20 @@ function like(name: string, args: any[]): any {
 /** Something that stays here; the program knows it by its number. */
 class Kept { told: any; constructor(told: any) { this.told = told; } }
 
+/** What a page or a context has, and no call leads to. */
+const parts = ['$keyboard', '$mouse', '$touchscreen', '$request', '$clock'];
+const toldOf = (request: any, headers: any) => ({ url: request.url(), method: request.method(), body: request.postData() ?? '', headers });
+
 /** Calls whose shape in Kova is another one. */
 const special = {
   $nextResponse(page: any, [method, url]: any[], program: Program) {
     const base = page.context()._options.baseURL;
     return coming(program, page.waitForResponse(method ? (response: any) => response.request().method() === method && urlMatches(base, response.url(), url) : url));
+  },
+  $requests(page: any, [url]: any[], program: Program) {
+    const base = page.context()._options.baseURL, seen: any[] = [];
+    page.on('request', (request: any) => { if (urlMatches(base, request.url(), url)) seen.push(toldOf(request, request.headers())); });
+    return program.keep({ seen: () => seen });
   },
   $next: (page: any, [event]: any[], program: Program) => coming(program, page.waitForEvent(event)),
   $answerDialog: (page: any, [accept]: any[], program: Program) => coming(program, new Promise(resolve => { page.once('dialog', async (dialog: any) => { resolve(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); }); })),

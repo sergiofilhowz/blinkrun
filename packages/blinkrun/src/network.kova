@@ -65,6 +65,11 @@ fn field_of(value: json::Value, name: String) String {
     return as_text(field)
 }
 
+// A status from 200 to 299.
+pub fn (r: Response).ok() bool {
+    return r.status >= 200 && r.status < 300
+}
+
 pub fn (r: Response).text(io: std::Io) String!Failure {
     return as_text(try r.line.ask(on(r.at, "text", ""), io))
 }
@@ -85,6 +90,12 @@ fn (p: Page).next(event: String, io: std::Io) String!Failure {
 
 pub fn (p: Page).next_popup(io: std::Io) NextPage!Failure {
     return NextPage{ at: try p.next("popup", io), line: p.line.clone() }
+}
+
+// Whichever page opens it.
+pub fn (c: Context).next_page(io: std::Io) NextPage!Failure {
+    let coming: String = handle_of(try c.act("$next", written("page"), io))
+    return NextPage{ at: own coming, line: c.line.clone() }
 }
 
 pub fn (n: NextPage).wait(io: std::Io) Page!Failure {
@@ -110,10 +121,32 @@ pub fn (n: NextDialog).message(io: std::Io) String!Failure {
     return as_text(try n.line.ask(on(n.at, "$wait", ""), io))
 }
 
+// The requests that a page makes from now on, `page.on("request", …)`: they go their way.
+pub struct Requests {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).watch_requests(url: serde::Serialize, io: std::Io) Requests!Failure {
+    return Requests{ at: handle_of(try p.act("$requests", written(url), io)), line: p.line.clone() }
+}
+
+// Those that were made, in their order.
+pub fn (r: Requests).seen(io: std::Io) List<Request>!Failure {
+    let seen: String = written(try r.line.ask(on(r.at, "seen", ""), io))
+    let requests: List<Request>!serde::DocumentError = json::deserialize<List<Request>>(
+        seen.clone(),
+    )
+    if requests.error != null {
+        return Failure.new("${seen}: ${requests.error}")
+    }
+    return requests
+}
+
 // ---- routes -------------------------------------------------------------------------------------
 
-// A request that a route has caught.
-pub struct Request implements serde::Deserialize {
+// A request that a route has caught, or that was watched.
+pub struct Request implements serde::Serialize, serde::Deserialize {
     pub url: String #key("url"),
     pub method: String #key("method"),
     // Empty when it has none.

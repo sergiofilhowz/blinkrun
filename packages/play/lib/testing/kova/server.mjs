@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…11 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…20 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -80,6 +80,46 @@ connect();
 count.onclick = () => socket.send('count');
 </script>`);
 
+const counter = page(`
+<h1>Counter</h1>
+<p data-testid=hours></p>
+<button>Brew</button> <span role=timer>No tea</span>
+<p><label><input type=checkbox${fault === 20 ? '' : ' checked'}> The sign is out</label> <label>Note <input name=note></label> <button>Close</button></p>
+<p role=status></p>
+<style>.shelf{position:relative;width:300px;height:120px;background:#eee}.jar{position:absolute;top:20px;width:${fault === 18 ? 41.4 : 40.4}px;height:30px;border:0;padding:0;box-sizing:border-box;user-select:none}[role=menu]{position:fixed}</style>
+<section aria-label=Shelf class=shelf><button class=jar style="left:10px">Mint</button><button class=jar style="left:60px">Rose</button></section>
+<div role=menu hidden><button role=menuitem></button></div>
+<script>
+const shop = new URLSearchParams(location.search).get('shop'), [brew, close, ...jars] = document.querySelectorAll('button:not([role])'), shelf = document.querySelector('.shelf'), menu = document.querySelector('[role=menu]');
+const say = text => { document.querySelector('[role=status]').textContent = text; };
+document.querySelector('[data-testid=hours]').textContent = 'Open for ' + (${fault === 13 ? 17 : 18} - new Date().getHours()) + ' hours';
+brew.onclick = () => {
+  const ready = Date.now() + ${fault === 12 ? 4 : 3} * 60_000, timer = document.querySelector('[role=timer]');
+  const show = () => { const left = Math.ceil((ready - Date.now()) / 60_000); timer.textContent = left > 0 ? left + ' minutes' : 'Ready'; if (left <= 0) clearInterval(ticks); }, ticks = setInterval(show, 1000);
+  show();
+};
+// A letter that comes after a pause begins a draft.
+let last = -Infinity, drafts = 0;
+document.querySelector('[name=note]').oninput = event => { if (event.timeStamp - last > 50) say(++drafts + ' drafts'); last = event.timeStamp; };
+close.onclick = async () => { for (let i = 0; i < ${fault === 19 ? 2 : 1}; i++) await fetch('/api/shops/' + shop + '/counter', { method: 'POST', body: 'closed' }); say('Closed'); };
+const at = event => { const box = shelf.getBoundingClientRect(); return Math.round(event.clientX - box.left) + ', ' + Math.round(event.clientY - box.top); };
+shelf.onclick = event => { if (event.target === shelf) say((event.pointerType === 'touch' ? 'Touched' : 'Marked') + ' at ' + at(event)); };
+for (const jar of jars) {
+  let from, down;
+  jar.setAttribute('aria-pressed', 'false');
+  jar.onclick = event => {
+    if (event.timeStamp - down > 300) return say(jar.textContent + ' was held');
+    if (!${fault === 15 ? 'false' : '(event.ctrlKey || event.metaKey)'}) for (const other of jars) other.setAttribute('aria-pressed', 'false');
+    jar.setAttribute('aria-pressed', 'true');
+  };
+  jar.oncontextmenu = event => { event.preventDefault(); menu.firstChild.textContent = 'Take down ' + ${fault === 14 ? "'the jar'" : 'jar.textContent'}; menu.style.left = event.clientX + 'px'; menu.style.top = event.clientY + 'px'; menu.hidden = false; };
+  jar.onpointerdown = event => { down = event.timeStamp; from = { x: event.clientX, left: jar.offsetLeft, moves: 0 }; jar.setPointerCapture(event.pointerId); };
+  // It takes one move to lift a jar; those after that carry it.
+  jar.onpointermove = event => { if (from && from.moves++ > ${fault === 16 ? 3 : 0}) jar.style.left = from.left + event.clientX - from.x + 'px'; };
+  jar.onpointerup = () => { from = undefined; };
+}
+</script>`);
+
 const body = async request => { let text = ''; for await (const chunk of request) text += chunk; return text ? JSON.parse(text) : {}; };
 const tell = shop => { if (fault !== 5) for (const listener of shop.listeners) listener.write('data: changed\n\n'); };
 const server = createServer(async (request, response) => {
@@ -88,6 +128,7 @@ const server = createServer(async (request, response) => {
   const html = (text, status = 200) => { response.writeHead(status, { 'content-type': 'text/html' }); response.end(text); };
   if (url.pathname === '/') return html(orders);
   if (url.pathname === '/desk') return html(desk);
+  if (url.pathname === '/counter') return html(counter);
   if (url.pathname === '/echo') {
     let text = '';
     for await (const part of request) text += part;
@@ -114,6 +155,7 @@ const server = createServer(async (request, response) => {
   const shop = shops.get(way[2]);
   if (!shop) return json({ error: 'no such shop' }, 404);
   if (!way[3]) { shops.delete(way[2]); for (const listener of shop.listeners) listener.end(); return json({}); }
+  if (way[3] === 'counter') return json({ said: fault === 17 ? 'no' : 'yes' }, fault === 17 ? 500 : 200);
   if (way[3] === 'export') {
     response.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="orders.csv"' });
     return response.end(shop.orders.map(order => `${order.customer}${fault === 7 ? '' : `,${order.kind}`}\n`).join(''));

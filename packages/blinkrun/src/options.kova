@@ -34,6 +34,36 @@ pub struct Options implements serde::Serialize {
     pub offline: ?bool = null #key("offline", omit_null),
 }
 
+// A place in an element, from its corner.
+pub struct Point implements serde::Serialize {
+    pub x: f64 #key("x"),
+    pub y: f64 #key("y"),
+}
+
+// A click that is more than one with the left button in the middle:
+//
+//     try row.click_with(blinkrun::Click{ button: "right", .. }, io)
+pub struct Click implements serde::Serialize {
+    // `"left"`, `"right"` or `"middle"`.
+    pub button: ?String = null #key("button", omit_null),
+    // Held meanwhile: `"Shift"`, `"Alt"`, `"ControlOrMeta"`.
+    pub modifiers: ?List<String> = null #key("modifiers", omit_null),
+    // Not for a click of the mouse, which has its place.
+    pub position: ?Point = null #key("position", omit_null),
+    pub click_count: ?u32 = null #key("clickCount", omit_null),
+    // From down to up, in ms.
+    pub delay: ?u32 = null #key("delay", omit_null),
+}
+
+// A screenshot that is more than what is seen now.
+pub struct Picture implements serde::Serialize {
+    pub path: String #key("path"),
+    pub full_page: ?bool = null #key("fullPage", omit_null),
+    pub clip: ?Bounds = null #key("clip", omit_null),
+    // `"disabled"` ends them first.
+    pub animations: ?String = null #key("animations", omit_null),
+}
+
 // What a route answers in place of the server.
 pub struct Answer implements serde::Serialize {
     pub status: u16 = 200 #key("status"),

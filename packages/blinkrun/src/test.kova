@@ -168,7 +168,7 @@ pub fn (t: Test).expect<T: serde::Serialize>(received: T) Expect<T> {
 
 // For a value that takes time.
 pub fn (t: Test).poll() Poll {
-    return Poll{ line: t.line.clone(), number: t.next_loop() }
+    return Poll{ line: t.line.clone(), number: t.next_loop(), .. }
 }
 
 // For steps that have to be done again until they hold.

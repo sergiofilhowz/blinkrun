@@ -11,8 +11,9 @@ pub struct Expect<T: serde::Serialize> {
     received: String,
     is_not: bool = false,
     timeout_ms: ?u32 = null,
-    // Of a value that is asked for again and again: the number of its `Poll`.
+    // Of a value that is asked for again and again: the number of its `Poll`, and its pauses.
     poll: u32 = 0,
+    pause_ms: u32 = 0,
 }
 
 fn Expect<T>.new(line: Line, received: String) Expect<T> {
@@ -39,7 +40,8 @@ fn (e: Expect<T>).check(matcher: String, arguments: String, io: std::Io) !Failur
     } else {
         timeout = "${e.timeout_ms}"
     }
-    let asked = "\"expect\":${e.received},\"not\":${e.is_not},\"timeout\":${timeout},\"poll\":${e.poll}"
+    let how = "\"timeout\":${timeout},\"poll\":${e.poll},\"every\":${e.pause_ms}"
+    let asked = "\"expect\":${e.received},\"not\":${e.is_not},${how}"
     if (
         try e.line.ask("${asked},\"call\":\"${matcher}\",\"args\":[${arguments}]", io)
         == json::Value.Null
@@ -76,6 +78,11 @@ pub fn (e: Expect<T>).to_be_attached(io: std::Io) !Failure {
 
 pub fn (e: Expect<T>).to_be_in_viewport(io: std::Io) !Failure {
     try e.check("toBeInViewport", "", io)
+}
+
+// With at least this part of it, 1 for the whole.
+pub fn (e: Expect<T>).to_be_in_viewport_by(ratio: f64, io: std::Io) !Failure {
+    try e.check("toBeInViewport", "{\"ratio\":${ratio}}", io)
 }
 
 pub fn (e: Expect<T>).to_be_empty(io: std::Io) !Failure {
@@ -120,6 +127,13 @@ pub fn (e: Expect<T>).to_have_title(expected: serde::Serialize, io: std::Io) !Fa
 
 pub fn (e: Expect<T>).to_have_accessible_name(expected: serde::Serialize, io: std::Io) !Failure {
     try e.check("toHaveAccessibleName", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_accessible_description(
+    expected: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    try e.check("toHaveAccessibleDescription", written(expected), io)
 }
 
 pub fn (e: Expect<T>).to_have_class(expected: serde::Serialize, io: std::Io) !Failure {
@@ -171,6 +185,11 @@ pub fn (e: Expect<T>).to_be_less_than_or_equal(expected: T, io: std::Io) !Failur
     try e.check("toBeLessThanOrEqual", written(expected), io)
 }
 
+// To so many digits after the point: with 0, less than half of one off.
+pub fn (e: Expect<T>).to_be_close_to(expected: T, digits: u32, io: std::Io) !Failure {
+    try e.check("toBeCloseTo", "${written(expected)},${digits}", io)
+}
+
 pub fn (e: Expect<T>).to_have_count(count: usize, io: std::Io) !Failure {
     try e.check("toHaveCount", "${count}", io)
 }
@@ -192,6 +211,19 @@ pub fn (e: Expect<T>).to_have_attribute(
     try e.check("toHaveAttribute", "${written(name)},${written(expected)}", io)
 }
 
+// Whatever it says.
+pub fn (e: Expect<T>).to_have_attribute_named(name: String, io: std::Io) !Failure {
+    try e.check("toHaveAttribute", written(name), io)
+}
+
+pub fn (e: Expect<T>).to_have_js_property(
+    name: String,
+    expected: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    try e.check("toHaveJSProperty", "${written(name)},${written(expected)}", io)
+}
+
 pub fn (e: Expect<T>).to_have_css(name: String, expected: serde::Serialize, io: std::Io) !Failure {
     try e.check("toHaveCSS", "${written(name)},${written(expected)}", io)
 }
@@ -209,6 +241,12 @@ pub fn (e: Expect<T>).to_have_css(name: String, expected: serde::Serialize, io: 
 pub struct Poll {
     line: Line,
     number: u32,
+    pause_ms: u32 = 0,
+}
+
+// With this pause between two rounds, `intervals` in TypeScript.
+pub fn (p: Poll).every_ms(pause: u32) Poll {
+    return Poll{ line: p.line.clone(), number: p.number, pause_ms: pause }
 }
 
 pub fn (p: Poll).again(io: std::Io) bool!Failure {
@@ -218,6 +256,7 @@ pub fn (p: Poll).again(io: std::Io) bool!Failure {
 pub fn (p: Poll).expect<T: serde::Serialize>(value: T) Expect<T> {
     var out: Expect<T> = Expect<T>.new(p.line, written(value))
     out.poll = p.number
+    out.pause_ms = p.pause_ms
     return out
 }
 

@@ -1,0 +1,59 @@
+import std
+import std::json
+import std::serde
+
+// The clock that the pages of a context see: `Date`, timers, animation frames. A time is a text,
+// `"2026-10-08T12:00:00"`, or a number of ms since 1970. A stretch of time is `"02:00"` or ms.
+pub struct Clock {
+    at: String,
+    line: Line,
+}
+
+fn (c: Clock).act(name: String, arguments: String, io: std::Io) !Failure {
+    if try c.line.ask(on(c.at, name, arguments), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).clock() Clock {
+    return Clock{ at: called(p.at, "$clock", ""), line: p.line.clone() }
+}
+
+pub fn (c: Context).clock() Clock {
+    return Clock{ at: called(c.at, "$clock", ""), line: c.line.clone() }
+}
+
+// From now on time goes on as ever, until one of the calls below says otherwise. Before `goto`.
+pub fn (c: Clock).install(io: std::Io) !Failure {
+    try c.act("install", "", io)
+}
+
+// The same, as if it were this time.
+pub fn (c: Clock).install_at(time: serde::Serialize, io: std::Io) !Failure {
+    try c.act("install", "{\"time\":${written(time)}}", io)
+}
+
+// It is always this time, and timers go on.
+pub fn (c: Clock).set_fixed_time(time: serde::Serialize, io: std::Io) !Failure {
+    try c.act("setFixedTime", written(time), io)
+}
+
+pub fn (c: Clock).set_system_time(time: serde::Serialize, io: std::Io) !Failure {
+    try c.act("setSystemTime", written(time), io)
+}
+
+// As a lid that was closed for so long: each timer that is due runs once.
+pub fn (c: Clock).fast_forward(stretch: serde::Serialize, io: std::Io) !Failure {
+    try c.act("fastForward", written(stretch), io)
+}
+
+// Each timer runs as often as it would have.
+pub fn (c: Clock).run_for(stretch: serde::Serialize, io: std::Io) !Failure {
+    try c.act("runFor", written(stretch), io)
+}
+
+pub fn (c: Clock).pause_at(time: serde::Serialize, io: std::Io) !Failure {
+    try c.act("pauseAt", written(time), io)
+}
+
+pub fn (c: Clock).resume(io: std::Io) !Failure {
+    try c.act("resume", "", io)
+}

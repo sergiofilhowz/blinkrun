@@ -107,6 +107,11 @@ pub fn (p: Page).url(io: std::Io) String!Failure {
     return as_text(try p.act("url", "", io))
 }
 
+// Its HTML as it is now.
+pub fn (p: Page).content(io: std::Io) String!Failure {
+    return as_text(try p.act("content", "", io))
+}
+
 pub fn (p: Page).title(io: std::Io) String!Failure {
     return as_text(try p.act("title", "", io))
 }
@@ -123,6 +128,10 @@ pub fn (p: Page).evaluate(
 // As a PNG in this file.
 pub fn (p: Page).screenshot(path: String, io: std::Io) !Failure {
     if try p.act("screenshot", "{\"path\":${written(path)}}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).screenshot_with(picture: Picture, io: std::Io) !Failure {
+    if try p.act("screenshot", written(picture), io) == json::Value.Null {}
 }
 
 pub fn (p: Page).viewport_size(io: std::Io) Size!Failure {
@@ -142,7 +151,11 @@ pub fn (p: Page).mouse() Mouse {
     return Mouse{ at: called(p.at, "$mouse", ""), line: p.line.clone() }
 }
 
-// ---- keyboard and mouse -------------------------------------------------------------------------
+pub fn (p: Page).touchscreen() Touchscreen {
+    return Touchscreen{ at: called(p.at, "$touchscreen", ""), line: p.line.clone() }
+}
+
+// ---- keyboard, mouse and finger -----------------------------------------------------------------
 
 pub struct Keyboard {
     at: String,
@@ -159,6 +172,11 @@ pub fn (k: Keyboard).press(key: String, io: std::Io) !Failure {
 
 pub fn (k: Keyboard).type_text(text: String, io: std::Io) !Failure {
     if try k.act("type", written(text), io) == json::Value.Null {}
+}
+
+// With this many ms after each key.
+pub fn (k: Keyboard).type_text_with_delay(text: String, ms: u32, io: std::Io) !Failure {
+    if try k.act("type", "${written(text)},{\"delay\":${ms}}", io) == json::Value.Null {}
 }
 
 pub fn (k: Keyboard).down(key: String, io: std::Io) !Failure {
@@ -182,6 +200,11 @@ pub fn (m: Mouse).move_to(x: f64, y: f64, io: std::Io) !Failure {
     if try m.act("move", "${x},${y}", io) == json::Value.Null {}
 }
 
+// With so many moves on the way: what is dragged wants to see it coming.
+pub fn (m: Mouse).move_in_steps(x: f64, y: f64, steps: u32, io: std::Io) !Failure {
+    if try m.act("move", "${x},${y},{\"steps\":${steps}}", io) == json::Value.Null {}
+}
+
 pub fn (m: Mouse).down(io: std::Io) !Failure {
     if try m.act("down", "", io) == json::Value.Null {}
 }
@@ -194,6 +217,24 @@ pub fn (m: Mouse).click(x: f64, y: f64, io: std::Io) !Failure {
     if try m.act("click", "${x},${y}", io) == json::Value.Null {}
 }
 
+pub fn (m: Mouse).click_with(x: f64, y: f64, how: Click, io: std::Io) !Failure {
+    if try m.act("click", "${x},${y},${written(how)}", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).dblclick(x: f64, y: f64, io: std::Io) !Failure {
+    if try m.act("dblclick", "${x},${y}", io) == json::Value.Null {}
+}
+
 pub fn (m: Mouse).wheel(x: f64, y: f64, io: std::Io) !Failure {
     if try m.act("wheel", "${x},${y}", io) == json::Value.Null {}
+}
+
+// Its context needs `has_touch`.
+pub struct Touchscreen {
+    at: String,
+    line: Line,
+}
+
+pub fn (f: Touchscreen).tap(x: f64, y: f64, io: std::Io) !Failure {
+    if try f.line.ask(on(f.at, "tap", "${x},${y}"), io) == json::Value.Null {}
 }

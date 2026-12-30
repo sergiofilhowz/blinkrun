@@ -17,7 +17,7 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 }
 ```
 
-`packages/play/lib/testing/kova` has eleven tests with their twins in TypeScript.
+`packages/play/lib/testing/kova` has 25 tests with their twins in TypeScript, and a server that can make twenty mistakes for both to find.
 
 ## The library
 
@@ -67,6 +67,11 @@ it from the checkout, as it does with the library in TypeScript.
   `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, and `messages` that were seen.
 - What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `next_download`, `next_file_chooser`,
   `answer_next_dialog`.
+- What takes options in TypeScript has a second function here: `click_with(blinkrun::Click{ button: "right", .. }, io)`, `screenshot_with(…)`,
+  `mouse().move_in_steps(x, y, 4, io)`, `type_text_with_delay(text, 40, io)`, `to_be_in_viewport_by(1.0, io)`.
+- `page.clock()` is the time that the pages of its context see: `install`, `set_fixed_time("2026-10-08T12:00:00", io)`, `fast_forward("30:00", io)`,
+  `run_for`, `pause_at`, `resume`.
+- For `page.on("request", …)`: `let asked = try page.watch_requests("**/orders", io)`, and later `asked.seen(io)`, those that were made since.
 - A file is a path from the package, or `blinkrun::file_of(name, type, text)`, or a list of either.
 - `beforeAll` and `afterAll` are the third parameter: a type of yours that implements `blinkrun::Given` (`begin`, `end`) and can be written as JSON.
 
@@ -139,6 +144,6 @@ limits of time that leave the others alone, no tags and no reports, and the matc
 
 ## What it lacks
 
-- The clock, CDP sessions, `toHaveScreenshot`, `intervals` of `toPass` and `expect.poll`, `not` and `closeTo` of `expect.any` and its like, forms and files in
-  the body of a request, WebSocket messages that are no text, and those of the server: they pass.
+- CDP sessions, `toHaveScreenshot`, frames, `evaluateHandle`, `intervals` of `toPass` and more than one of `expect.poll`, `not` and `closeTo` of
+  `expect.any` and its like, forms and files in the body of a request, WebSocket messages that are no text, and those of the server: they pass.
 - A line for the calls that passed: Kova has no way to ask where a function was called from.

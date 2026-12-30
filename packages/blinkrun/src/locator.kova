@@ -112,6 +112,10 @@ pub fn (l: Locator).click(io: std::Io) !Failure {
     if try l.act("click", "", io) == json::Value.Null {}
 }
 
+pub fn (l: Locator).click_with(how: Click, io: std::Io) !Failure {
+    if try l.act("click", written(how), io) == json::Value.Null {}
+}
+
 pub fn (l: Locator).dblclick(io: std::Io) !Failure {
     if try l.act("dblclick", "", io) == json::Value.Null {}
 }
@@ -160,6 +164,13 @@ pub fn (l: Locator).press_sequentially(text: String, io: std::Io) !Failure {
     if try l.act("pressSequentially", written(text), io) == json::Value.Null {}
 }
 
+// With this many ms after each key.
+pub fn (l: Locator).press_sequentially_with_delay(text: String, ms: u32, io: std::Io) !Failure {
+    if (
+        try l.act("pressSequentially", "${written(text)},{\"delay\":${ms}}", io) == json::Value.Null
+    ) {}
+}
+
 pub fn (l: Locator).select_option(value: serde::Serialize, io: std::Io) !Failure {
     if try l.act("selectOption", written(value), io) == json::Value.Null {}
 }
@@ -182,14 +193,27 @@ pub fn (l: Locator).dispatch_event(name: String, io: std::Io) !Failure {
     if try l.act("dispatchEvent", written(name), io) == json::Value.Null {}
 }
 
+// `init` is what the event gets: `blinkrun::object().with("pointerType", "touch")`.
+pub fn (l: Locator).dispatch_event_with(
+    name: String,
+    init: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    if try l.act("dispatchEvent", "${written(name)},${written(init)}", io) == json::Value.Null {}
+}
+
 // As a PNG in this file.
 pub fn (l: Locator).screenshot(path: String, io: std::Io) !Failure {
     if try l.act("screenshot", "{\"path\":${written(path)}}", io) == json::Value.Null {}
 }
 
+pub fn (l: Locator).screenshot_with(picture: Picture, io: std::Io) !Failure {
+    if try l.act("screenshot", written(picture), io) == json::Value.Null {}
+}
+
 // ---- questions: these don't wait for a value, an expectation does -------------------------------
 
-pub struct Bounds implements serde::Deserialize {
+pub struct Bounds implements serde::Serialize, serde::Deserialize {
     pub x: f64 #key("x"),
     pub y: f64 #key("y"),
     pub width: f64 #key("width"),
@@ -228,6 +252,10 @@ pub fn (l: Locator).count(io: std::Io) usize!Failure {
 
 pub fn (l: Locator).is_visible(io: std::Io) bool!Failure {
     return try l.act("isVisible", "", io) == json::Value.Bool{ value: true }
+}
+
+pub fn (l: Locator).is_checked(io: std::Io) bool!Failure {
+    return try l.act("isChecked", "", io) == json::Value.Bool{ value: true }
 }
 
 pub fn (l: Locator).text_content(io: std::Io) ?String!Failure {
