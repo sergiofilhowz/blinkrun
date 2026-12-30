@@ -33,6 +33,8 @@ class Source {
   steps: Place[];
   /** Before the first test. */
   _head: string;
+  /** A function for `before_each` gets all of `t`. */
+  _before: boolean;
   _lines: string[];
   _name: string;
   constructor(file: string) {
@@ -44,6 +46,7 @@ class Source {
     this.tests = this._find('it');
     this.steps = this._find('step');
     this._head = this._text(1, this.tests[0]?.line ?? Infinity);
+    this._before = new RegExp(`\\b${this._name}\\.before_each\\(`).test(text);
   }
   _text(from: number, to: number) { return this._lines.slice(from - 1, to - 1).join('\n'); }
   _find(call: string): Place[] {
@@ -65,6 +68,7 @@ class Source {
   step(test: number, title: string): Location | undefined { const end = this._end(test), found = this.steps.find(place => place.line >= test && place.line < end && place.words.test(title)); return found && { file: found.file, line: found.line, column: found.column }; }
   /** Fixtures are made before the test begins. Only a block that uses nothing of `t` but what needs no page of its own goes without one. */
   fixtures(line: number): string[] {
+    if (this._before) return ['browser', 'context', 'page', 'request'];
     const text = `${this._head}\n${this._text(line, this._end(line))}`.replace(new RegExp(`\\b${this._name}: blinkrun::Test\\b`), '');
     const page = new RegExp(`(?<!')\\b${this._name}\\b(?!\\.(it|describe|browser|request|expect|poll|tries|step|skip|save|with_options|serial|parallel|retries|tag|set_timeout)\\b)`).test(text);
     // A function that gets `t` may ask for anything.
@@ -137,7 +141,10 @@ class Runs {
     try { await program.obey({ ...order, file: this.spec.path }, new Turn(this, at, fixtures, info)); } catch (error) { this._failed ??= { error, site: program.sites.get(error) }; throw error; }
   }
   play(group: string, title: string, at: Location, fixtures: any, info: TestInfo) { return this._obey({ do: 'play', group, title }, at, fixtures, info); }
-  begin(fixtures: any, info: TestInfo) { this.saved = undefined; return this._obey({ do: 'begin' }, { file: this.spec.file, line: 1, column: 1 }, fixtures, info); }
+  async begin(fixtures: any, info: TestInfo) {
+    this.saved = undefined;
+    try { await this._obey({ do: 'begin' }, { file: this.spec.file, line: 1, column: 1 }, fixtures, info); } finally { await programs.get(this.spec.program)?.clear(); }
+  }
   async end(fixtures: any, info: TestInfo) {
     // Waiting for a test that doesn't stop is not of the time that clearing away may take.
     const last = programs.get(this.spec.program);
@@ -156,6 +163,7 @@ class Runs {
     await program?.settle();
     const failed = this._failed;
     this._failed = undefined;
+    await program?.clear();
     if (!failed || !info._isFailure()) return;
     const frames = program?.sites.has(failed.error) || !program?.fatal ? await program?.quit() : program.fatal.frames, given = serializeError(failed.error);
     if (!frames?.length) return;
@@ -208,6 +216,8 @@ class Program {
   _child: any;
   _errors: any[] = [undefined];
   _handles: any[] = [undefined];
+  /** The contexts that a test opened beside its own. */
+  _contexts: any[] = [];
   /** The loops of a test, by their number in it. */
   _loops = new Map<number, Polled | Tries>();
   _routes = new Map<number, ReturnType<typeof deferred<any>>>();
@@ -258,6 +268,13 @@ class Program {
     this._last ??= `The test went on ${GRACE} ms after its time was over, and its program was ended: a loop without an end?`;
     this._child.kill('SIGKILL');
     await this._closed.promise;
+  }
+  /** After a test, when its pictures and its trace are there: what it opened is closed, and what it held is let go. */
+  async clear() {
+    const open = this._contexts;
+    this._contexts = [];
+    this._handles = [undefined];
+    await Promise.all(open.map(context => context.close().catch(() => {})));
   }
   /** Ends it, and gives the places that the last failure passed, the innermost first. */
   async quit(): Promise<Frame[]> {
@@ -334,7 +351,8 @@ class Program {
   async _make(message: any, turn: Turn, site: Site): Promise<any> {
     const { call } = message, args = message.args.map((arg: any) => this._meant(arg, turn));
     if ('expect' in message) {
-      const received = this._meant(message.expect, turn), { timeout, poll, every } = message;
+      const received = this._meant(message.expect, turn), { timeout, poll, every, inner } = message;
+      if (inner) args.push({ useInnerText: true });
       if (poll) { let polled = this._loops.get(poll) as Polled; if (!polled) this._loops.set(poll, (polled = new Polled())); return polled.check(received, value => turn.call(site, () => this._matchers(expect.poll(value, { ...(timeout && { timeout }), ...(every && { intervals: [every] }) }), message)[call](...args))); }
       return turn.call(site, () => this._matchers((timeout ? expect.configure({ timeout }) : expect)(received), message)[call](...args));
     }
@@ -406,7 +424,8 @@ class Program {
       case 'APIResponse': return this.keep(value, { url: value.url(), status: value.status(), headers: value.headers() }).told;
       case 'Download': return this.keep(value, { url: value.url(), suggestedFilename: value.suggestedFilename() }).told;
       case 'FileChooser': return this.keep(value, { multiple: value.isMultiple() }).told;
-      case 'Page': case 'BrowserContext': return this.keep(value).told;
+      case 'BrowserContext': this._contexts.push(value); return this.keep(value).told;
+      case 'Page': return this.keep(value).told;
     }
     return value;
   }
@@ -438,7 +457,7 @@ const toldOf = (request: any, headers: any) => ({ url: request.url(), method: re
 const special = {
   $nextResponse(page: any, [method, url]: any[], program: Program) {
     const base = page.context()._options.baseURL;
-    return coming(program, page.waitForResponse(method ? (response: any) => response.request().method() === method && urlMatches(base, response.url(), url) : url));
+    return coming(program, page.waitForResponse(method ? (response: any) => (method instanceof RegExp ? method.test(response.request().method()) : response.request().method() === method) && urlMatches(base, response.url(), url) : url));
   },
   $requests(page: any, [url]: any[], program: Program) {
     const base = page.context()._options.baseURL, seen: any[] = [];

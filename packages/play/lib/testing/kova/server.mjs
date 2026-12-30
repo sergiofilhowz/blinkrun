@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…20 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…22 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -33,9 +33,10 @@ function show() {
   }));
 }
 async function load() { all = await (await fetch(api)).json(); show(); }
-// The list comes late, as from a slow server.
-setTimeout(load, 300);
-new EventSource(api + '/events').onmessage = load;
+// The page listens before it asks for the list: an order that is saved in between isn't missed. The list comes late, as from a slow server.
+const changes = new EventSource(api + '/events');
+changes.onmessage = load;
+changes.onopen = () => setTimeout(load, 300);
 document.querySelector('[type=search]').oninput = show;
 form.oninput = () => { form.elements[3].disabled = !form.customer.value; };
 form.onsubmit = async event => {
@@ -92,7 +93,8 @@ const counter = page(`
 <script>
 const shop = new URLSearchParams(location.search).get('shop'), [brew, close, ...jars] = document.querySelectorAll('button:not([role])'), shelf = document.querySelector('.shelf'), menu = document.querySelector('[role=menu]');
 const say = text => { document.querySelector('[role=status]').textContent = text; };
-document.querySelector('[data-testid=hours]').textContent = 'Open for ' + (${fault === 13 ? 17 : 18} - new Date().getHours()) + ' hours';
+const hours = ${fault === 13 ? 17 : 18} - new Date().getHours();
+document.querySelector('[data-testid=hours]').textContent = ${fault === 21 ? 'true' : 'hours > 0'} ? 'Open for ' + hours + ' hours' : 'Closed for today';
 brew.onclick = () => {
   const ready = Date.now() + ${fault === 12 ? 4 : 3} * 60_000, timer = document.querySelector('[role=timer]');
   const show = () => { const left = Math.ceil((ready - Date.now()) / 60_000); timer.textContent = left > 0 ? left + ' minutes' : 'Ready'; if (left <= 0) clearInterval(ticks); }, ticks = setInterval(show, 1000);
@@ -155,6 +157,7 @@ const server = createServer(async (request, response) => {
   const shop = shops.get(way[2]);
   if (!shop) return json({ error: 'no such shop' }, 404);
   if (!way[3]) { shops.delete(way[2]); for (const listener of shop.listeners) listener.end(); return json({}); }
+  if (way[3] === 'visitors') return json(shop.listeners.size);
   if (way[3] === 'counter') return json({ said: fault === 17 ? 'no' : 'yes' }, fault === 17 ? 500 : 200);
   if (way[3] === 'export') {
     response.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="orders.csv"' });
@@ -164,7 +167,7 @@ const server = createServer(async (request, response) => {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     response.write(': here\n\n');
     shop.listeners.add(response);
-    return request.on('close', () => shop.listeners.delete(response));
+    return fault === 22 ? undefined : request.on('close', () => shop.listeners.delete(response));
   }
   if (request.method === 'POST') {
     const order = { id: ++lastOrder, ...await body(request) };

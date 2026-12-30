@@ -56,6 +56,11 @@ pub fn (s: Shop).orders(io: std::Io) List<Order>!blinkrun::Failure {
     return try read<List<Order>>(try ask(http::Method.Get, "/${s.id}/orders", "", io))
 }
 
+// How many pages show its orders now.
+pub fn (s: Shop).visitors(io: std::Io) u32!blinkrun::Failure {
+    return try read<u32>(try ask(http::Method.Get, "/${s.id}/visitors", "", io))
+}
+
 fn read<T: serde::Deserialize>(text: String) T!blinkrun::Failure {
     let value: T!serde::DocumentError = json::deserialize<T>(text.clone())
     if value.error != null {

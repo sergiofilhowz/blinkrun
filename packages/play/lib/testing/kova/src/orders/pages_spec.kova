@@ -31,7 +31,16 @@ pub fn pages(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failu
         try theirs.open(given, io)
         try theirs.order("Rosalind", io)
         try t.expect(screen.row("Rosalind")).to_be_visible(io)
-        try other.close(io)
+        // `other` is left open: its page closes with the test.
+    }
+
+    if t.it("nobody stays at the list", io) {
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            try rounds.expect(try given.visitors(io)).to_be(0, io)
+        }
+        try screen.open(given, io)
+        try t.expect(try given.visitors(io)).to_be(1, io)
     }
 
     t.describe("On a phone", io)

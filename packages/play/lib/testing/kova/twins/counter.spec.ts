@@ -75,6 +75,15 @@ test.describe('Counter', () => {
   });
 });
 
+test.describe('Counter in the evening', () => {
+  test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2026-10-08T22:00:00')));
+
+  test('is closed', async ({ page }) => {
+    await page.goto(address());
+    await expect(page.getByTestId('hours')).toHaveText('Closed for today');
+  });
+});
+
 test.describe('Counter by touch', () => {
   test.use({ hasTouch: true });
 

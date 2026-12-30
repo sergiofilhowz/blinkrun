@@ -5,7 +5,8 @@ pub struct Browser {
     line: Line,
 }
 
-// One more context, beside the one that the test's page is in.
+// One more context, beside the one that the test's page is in. It is closed after the test, if the
+// test hasn't done it.
 pub fn (b: Browser).new_context(options: Options, io: std::Io) Context!Failure {
     let made: json::Value = try b.line.ask(on("[\"browser\"]", "newContext", written(options)), io)
     return Context{ at: handle_of(made), line: b.line.clone() }

@@ -74,8 +74,27 @@ pub fn (v: mut Visits)->end(_: blinkrun::Test, _: std::Io) !blinkrun::Failure {
     v.who = ""
 }
 
+fn of_file(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    try t.context.add_init_script("window.before = ['file']", io)
+}
+
+fn of_group(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    try t.context.add_init_script("window.before.push('group')", io)
+}
+
+// What ran before this test, in its order.
+fn ran(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
+    try p.goto("data:text/html,<p>before</p>", io)
+    return blinkrun::written(try p.evaluate("() => window.before", json::Value.Null, io))
+}
+
 pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
     let page: blinkrun::Page = t.page
+    t.before_each(of_file)
+
+    if t.it("before each test of the file", io) {
+        try t.expect(try ran(page, io)).to_be(r#"["file"]"#, io)
+    }
 
     if t.it("locators", io) {
         try page.set_content(PAGE, io)
@@ -165,6 +184,13 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         try t.expect(tag).to_equal(json::Value.Text{ value: "H1!" }, io)
     }
 
+    if t.it("a text as a person sees it", io) {
+        try page.set_content("<p><span hidden>All of it: </span>Tea</p>", io)
+        try t.expect(page.locator("p")).to_have_text("All of it: Tea", io)
+        try t.expect(page.locator("p")).by_inner_text().to_have_text("Tea", io)
+        try t.expect(page.locator("p")).not().by_inner_text().to_contain_text("All", io)
+    }
+
     if t.it("the page and its context", io) {
         try page.add_init_script("window.word = 'before'", io)
         try page.route(
@@ -248,6 +274,10 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         let answer: blinkrun::NextResponse = try page.next_response("**/hello", io)
         try t.expect(try ask(page, io)).to_be("Ada got tea at home", io)
         try t.expect(try (try answer.wait(io)).text(io)).to_be("Ada got tea at home", io)
+        let either: blinkrun::Regex = blinkrun::regex("^(PUT|POST)$")
+        let same: blinkrun::NextResponse = try page.next_response_to(either, "**/hello", io)
+        try t.expect(try ask(page, io)).to_be("Ada got tea at home", io)
+        try t.expect((try same.wait(io)).ok()).to_be(true, io)
         try page.unroute("**/hello", io)
         try page.route_abort("**/hello", io)
         try (
@@ -366,9 +396,20 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         try line.close(3001, io)
     }
 
+    t.describe("before each", io)
+    t.before_each(of_group)
+
+    if t.it("test of a group, after those of the file", io) {
+        try t.expect(try ran(page, io)).to_be(r#"["file","group"]"#, io)
+    }
+
     t.describe("by touch", io)
     t.parallel(io)
     t.with_options(blinkrun::Options{ has_touch: true, .. }, io)
+
+    if t.it("nothing of the group before", io) {
+        try t.expect(try ran(page, io)).to_be(r#"["file"]"#, io)
+    }
 
     if t.it("a tap, a file and an answer in JSON", io) {
         try page.route("**", blinkrun::Answer{ content_type: "text/html", body: PAGE, .. }, io)

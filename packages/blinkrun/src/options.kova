@@ -35,7 +35,7 @@ pub struct Options implements serde::Serialize {
 }
 
 // A place in an element, from its corner.
-pub struct Point implements serde::Serialize {
+pub struct Point implements serde::Serialize, serde::Deserialize {
     pub x: f64 #key("x"),
     pub y: f64 #key("y"),
 }

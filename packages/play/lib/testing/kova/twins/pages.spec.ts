@@ -36,6 +36,12 @@ test.describe('Pages', () => {
     await expect(screen.row('Rosalind')).toBeVisible();
     await other.close();
   });
+
+  test('nobody stays at the list', async ({ page }) => {
+    await expect.poll(() => shop.visitors()).toBe(0);
+    await new OrdersPage(page).open(shop);
+    expect(await shop.visitors()).toBe(1);
+  });
 });
 
 test.describe('On a phone', () => {

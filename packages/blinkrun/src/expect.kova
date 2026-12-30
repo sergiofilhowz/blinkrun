@@ -14,6 +14,7 @@ pub struct Expect<T: serde::Serialize> {
     // Of a value that is asked for again and again: the number of its `Poll`, and its pauses.
     poll: u32 = 0,
     pause_ms: u32 = 0,
+    is_inner: bool = false,
 }
 
 fn Expect<T>.new(line: Line, received: String) Expect<T> {
@@ -33,6 +34,13 @@ pub fn (e: Expect<T>).within_ms(timeout: u32) Expect<T> {
     return out
 }
 
+// Of a text, only what a person sees: `useInnerText`, for `to_have_text` and `to_contain_text`.
+pub fn (e: Expect<T>).by_inner_text() Expect<T> {
+    var out: Expect<T> = e.clone()
+    out.is_inner = true
+    return out
+}
+
 fn (e: Expect<T>).check(matcher: String, arguments: String, io: std::Io) !Failure {
     let timeout: String
     if e.timeout_ms == null {
@@ -40,7 +48,7 @@ fn (e: Expect<T>).check(matcher: String, arguments: String, io: std::Io) !Failur
     } else {
         timeout = "${e.timeout_ms}"
     }
-    let how = "\"timeout\":${timeout},\"poll\":${e.poll},\"every\":${e.pause_ms}"
+    let how = "\"timeout\":${timeout},\"poll\":${e.poll},\"every\":${e.pause_ms},\"inner\":${e.is_inner}"
     let asked = "\"expect\":${e.received},\"not\":${e.is_not},${how}"
     if (
         try e.line.ask("${asked},\"call\":\"${matcher}\",\"args\":[${arguments}]", io)

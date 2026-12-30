@@ -28,9 +28,9 @@ pub fn (p: Page).next_response(url: serde::Serialize, io: std::Io) NextResponse!
     return NextResponse{ at: handle_of(coming), line: p.line.clone() }
 }
 
-// Of a request with this method: `"POST"`.
+// Of a request with this method: `"POST"`, or `blinkrun::regex("POST|PATCH")`.
 pub fn (p: Page).next_response_to(
-    method: String,
+    method: serde::Serialize,
     url: serde::Serialize,
     io: std::Io,
 ) NextResponse!Failure {

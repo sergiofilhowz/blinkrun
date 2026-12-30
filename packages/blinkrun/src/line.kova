@@ -97,7 +97,7 @@ fn (l: Line).tell(what: String, io: std::Io) {
 // ---- JSON ---------------------------------------------------------------------------------------
 
 // A value as JSON. What JSON can't say (a number that is no number) is null.
-fn written(value: serde::Serialize) String {
+pub fn written(value: serde::Serialize) String {
     let text: String!serde::SerializeError = json::serialize(value)
     if text.error != null {
         return "null"

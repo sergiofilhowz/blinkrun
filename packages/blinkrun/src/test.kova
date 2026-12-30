@@ -1,5 +1,6 @@
 import std
 import std::json
+import std::mem
 import std::serde
 
 // The test that runs. A spec is a file `<name>_spec.kova` with a function `<name>`, whose tests are
@@ -35,6 +36,15 @@ struct Now {
     is_on: bool = false,
     has_run: bool = false,
     loops: u32 = 0,
+    // What `before_each` was given, and why one of them failed.
+    before: List<Before> = List<Before>.new(),
+    failure: ?Failure = null,
+}
+
+struct Before {
+    // Where it stands: "" is the file itself, before the first group.
+    group: String,
+    call: fn(Test, std::Io) !Failure,
 }
 
 fn Test.new(line: Line, now: own Now) Test {
@@ -54,21 +64,54 @@ fn Test.new(line: Line, now: own Now) Test {
 pub fn (t: Test).it(title: String, io: std::Io) bool {
     var is_list: bool = false
     var is_mine: bool = false
+    var before = List<Before>.new()
+    var group: String = ""
     lock mut t.now {
         is_list = t.now.is_list
         t.now.is_on = !is_list && t.now.wanted == title && t.now.wanted_group == t.now.group
         is_mine = t.now.is_on
         t.now.has_run = t.now.has_run || is_mine
+        if is_mine {
+            before = mem::replace(mut t.now.before, List<Before>.new())
+        }
+        group = t.now.group.clone()
     }
     if is_list {
         t.line.tell("\"test\":${written(title)}", io)
     }
+    for one in before {
+        if one.group != "" && one.group != group {
+            continue
+        }
+        let call: fn(Test, std::Io) !Failure = one.call
+        let done: !Failure = call(t, io)
+        if done.error != null {
+            lock mut t.now {
+                t.now.failure = done.error.clone()
+            }
+            return false
+        }
+    }
     return is_mine
+}
+
+// Runs before each test below it, of the group it stands in or of the file, in the test's own time:
+// `test.beforeEach`. What several specs begin with is a function of their package. When it fails,
+// so does the test.
+pub fn (t: Test).before_each(call: own fn(Test, std::Io) !Failure) {
+    lock mut t.now {
+        if !t.now.is_list {
+            t.now.before->push(Before{ group: t.now.group.clone(), call: call })
+        }
+    }
 }
 
 // A test whose block didn't run has shown nothing: it must not pass.
 fn (t: Test).has_run() !Failure {
     lock t.now {
+        if t.now.failure != null {
+            return t.now.failure.clone()
+        }
         if !t.now.has_run {
             return Failure.new(
                 "There is no block called \"${t.now.wanted}\" any more: a test needs the same name each time its spec runs",

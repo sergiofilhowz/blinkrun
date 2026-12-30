@@ -11,6 +11,10 @@ fn place_of(what: blinkrun::Locator, io: std::Io) blinkrun::Bounds!blinkrun::Fai
     return place
 }
 
+fn at_ten(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    try t.page.clock().set_fixed_time("2026-10-08T22:00:00", io)
+}
+
 pub fn counter(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
     let address: String = "/counter?shop=${given.id}"
     let timer: blinkrun::Locator = t.page.get_by_role("timer")
@@ -89,6 +93,14 @@ pub fn counter(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fai
             lines->push("${request.method} ${request.body}")
         }
         try t.expect(lines).to_equal(List<String>.from(["POST closed"]), io)
+    }
+
+    t.describe("Counter in the evening", io)
+    t.before_each(at_ten)
+
+    if t.it("is closed", io) {
+        try t.page.goto(address, io)
+        try t.expect(t.page.get_by_test_id("hours")).to_have_text("Closed for today", io)
     }
 
     t.describe("Counter by touch", io)

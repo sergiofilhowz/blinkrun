@@ -17,7 +17,7 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 }
 ```
 
-`packages/play/lib/testing/kova` has 25 tests with their twins in TypeScript, and a server that can make twenty mistakes for both to find.
+`packages/play/lib/testing/kova` has 27 tests with their twins in TypeScript, and a server that can make 22 mistakes for both to find.
 
 ## The library
 
@@ -43,6 +43,8 @@ it from the checkout, as it does with the library in TypeScript.
   of a group need two names, and a name has to be the same each time.
 - `t.describe("…", io)` holds until the next one. `t.with_options`, `t.serial`, `t.parallel`, `t.retries`, `t.tag` and `t.set_timeout` hold for the group
   they stand in.
+- `t.before_each(function)` runs a function of `t` and `io` before each test that stands below it, in the group or in the file. A context that a test
+  opened, `t.browser.new_context`, is closed after it, also when it failed.
 - `t.step("…", io)` holds until the next one or the end of the test.
 - Every call that can fail is tried. `t.expect(value)` takes a locator, a page or a plain value. It fails with both values and never ends the
   program: write no `panic` and no `testing::expect` in a spec.
@@ -68,7 +70,8 @@ it from the checkout, as it does with the library in TypeScript.
 - What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `next_download`, `next_file_chooser`,
   `answer_next_dialog`.
 - What takes options in TypeScript has a second function here: `click_with(blinkrun::Click{ button: "right", .. }, io)`, `screenshot_with(…)`,
-  `mouse().move_in_steps(x, y, 4, io)`, `type_text_with_delay(text, 40, io)`, `to_be_in_viewport_by(1.0, io)`.
+  `mouse().move_in_steps(x, y, 4, io)`, `type_text_with_delay(text, 40, io)`, `to_be_in_viewport_by(1.0, io)`,
+  `t.expect(field).by_inner_text().to_have_text("Tea", io)`.
 - `page.clock()` is the time that the pages of its context see: `install`, `set_fixed_time("2026-10-08T12:00:00", io)`, `fast_forward("30:00", io)`,
   `run_for`, `pause_at`, `resume`.
 - For `page.on("request", …)`: `let asked = try page.watch_requests("**/orders", io)`, and later `asked.seen(io)`, those that were made since.
