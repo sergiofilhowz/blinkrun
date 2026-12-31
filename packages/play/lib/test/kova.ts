@@ -447,10 +447,10 @@ function scriptOf(text: string): any {
   if (!/^\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[\w$]+\s*=>|\(\s*[{[][\s\S]*?\)\s*=>)/.test(text)) return text;
   return Object.defineProperty(() => {}, 'toString', { value: () => text });
 }
-/** A number of JSON is a double here: two ids of 64 bits that differ in the last digit would be equal. In what is expected they stay whole. */
+/** A number of JSON is a double here: two ids of 64 bits that differ in the last digit would be equal. In what is expected they stay whole. The digits of a fraction or of an exponent are none. */
 function parse(text: string): any {
   if (!/\d{16}/.test(text) || !text.includes('"expect":')) return JSON.parse(text);
-  return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|-?\d{16,}(?![\d.eE])/g, part => (part[0] === '"' ? part : `{"$whole":"${part}"}`)));
+  return JSON.parse(text.replace(/"(?:[^"\\]|\\.)*"|(?<![\d.eE+-])-?\d{16,}(?![\d.eE])/g, part => (part[0] === '"' ? part : `{"$whole":"${part}"}`)));
 }
 const kinds: Record<string, any> = { string: String, number: Number, boolean: Boolean, object: Object, array: Array };
 function like(name: string, args: any[]): any {

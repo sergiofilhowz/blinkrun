@@ -109,6 +109,14 @@ fn ran(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
     return blinkrun::written(try p.evaluate("() => window.before", json::Value.Null, io))
 }
 
+fn value_of(text: String) json::Value!blinkrun::Failure {
+    let value: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if value.error != null {
+        return blinkrun::Failure.new("${text}: ${value.error}")
+    }
+    return value
+}
+
 pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
     let page: blinkrun::Page = t.page
     t.before_each(of_file)
@@ -394,6 +402,27 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
             .expect(blinkrun::Size{ width: 1, height: 2 })
             .to_match_object(blinkrun::Size{ width: 1, height: 2 }, io)
         )
+    }
+
+    if t.it("a long fraction is no long whole number", io) {
+        let sum: f64 = f64(0.1) + 0.2
+        try t.expect(sum).to_be(0.30000000000000004, io)
+        try t.expect(sum).not().to_be(0.3, io)
+        try t.expect(sum).to_be_less_than(24, io)
+        try t.expect(f64(24)).to_be_greater_than(sum, io)
+        try t.expect(-sum).to_be_less_than(-0.3, io)
+        try t.expect(f64(1.2345678901234567e-7)).to_be(0.00000012345678901234567, io)
+        let numbers: json::Value = try value_of(
+            "[9007199254740993, 0.30000000000000004, -9007199254740993, 1.2345678901234567e-7]",
+        )
+        let same: json::Value = numbers.clone()
+        try t.expect(numbers).to_equal(same, io)
+        let others: json::Value = try value_of(
+            "[9007199254740992, 0.30000000000000004, -9007199254740993, 1.2345678901234567e-7]",
+        )
+        try t.expect(numbers).not().to_equal(others, io)
+        let text: String = "9007199254740993, 0.30000000000000004"
+        try t.expect(text).to_be("9007199254740993, 0.30000000000000004", io)
     }
 
     if t.it("requests, with and without a page", io) {
