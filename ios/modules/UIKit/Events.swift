@@ -158,7 +158,14 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
 
     // MARK: What VoiceOver hears of it
     open var accessibilityTextualContext: UIAccessibilityTextualContext?
-    open var isAccessibilityElement = false, accessibilityLabel: String?, accessibilityHint: String?, accessibilityValue: String?, accessibilityTraits: UIAccessibilityTraits = [], accessibilityIdentifier: String?
+    open var accessibilityHint: String?, accessibilityIdentifier: String?
+    /// A label, a field and a button are read without being asked to: what they say, until somebody says something else for them.
+    var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
+    private var given: (read: Bool?, label: String?, value: String?, traits: UIAccessibilityTraits?) = (nil, nil, nil, nil)
+    open var isAccessibilityElement: Bool { get { given.read ?? (speech != nil) } set { given.read = newValue } }
+    open var accessibilityLabel: String? { get { given.label ?? speech?.label } set { given.label = newValue } }
+    open var accessibilityValue: String? { get { given.value ?? speech?.value } set { given.value = newValue } }
+    open var accessibilityTraits: UIAccessibilityTraits { get { given.traits ?? speech?.traits ?? [] } set { given.traits = newValue } }
     open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
     open var accessibilityFrame = CGRect.zero, accessibilityPath: UIBezierPath?, accessibilityContainerType = UIAccessibilityContainerType.none, accessibilityLanguage: String?, accessibilityUserInputLabels: [String]!, accessibilityRespondsToUserInteraction = true
     open var accessibilityAttributedLabel: NSAttributedString? { get { accessibilityLabel.map { NSAttributedString(string: $0) } } set { accessibilityLabel = newValue?.string } }

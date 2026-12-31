@@ -100,8 +100,8 @@ public struct GeometryProxy: Sendable {
     public subscript<T>(a: Anchor<T>) -> T {
         let own = own
         return MainActor.assumeIsolated {
-            guard let me = own.box, let it = a.spot.box else { unready("where an anchor of a view that is gone is") }
-            let r = it.converted(to: me)
+            // Of a view that was made anew meanwhile: where it last was. Who asks is asked again once the new one is in its place.
+            let r = own.box.map { me in a.spot.box?.converted(to: me) ?? { a.at.offsetBy(dx: -$0.minX, dy: -$0.minY) }(me.frame(in: .global)) } ?? a.at
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
             let v = a.source.values
             return UnsafeGiven(v: a.source.name == "bounds" ? r as! T : a.source.name == "rect" ? (v[0] as! CGRect).offsetBy(dx: r.minX, dy: r.minY) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * r.width, (v[0] as! UnitPoint).y * r.height) as! T)

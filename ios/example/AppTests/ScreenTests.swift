@@ -442,6 +442,7 @@ import XCTest
         XCTAssertEqual(group.accessibilityLabel, "The call")
         XCTAssertEqual(names(show(Panel())), ["Its versions", "Stop", "Restart"])
         XCTAssertEqual(names(show(ScrollView { Fits() })), ["Stop", "Restart"])
+        XCTAssertEqual(names(show(GeometryReader { g in Button("\(Int(g.size.width)) wide") {} })), ["400 wide"])
     }
 
     /// Told to scroll with an animation it is on its way for a while, and the end is told once it is there.

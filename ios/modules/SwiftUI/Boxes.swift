@@ -33,10 +33,11 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
     final private(set) weak var over: Box?
     final private(set) weak var canvas: Board?
     private var sizes: [(p: ProposedViewSize, size: CGSize)] = []
+    private var lines: [(id: any AlignmentID.Type, p: ProposedViewSize, at: CGFloat?)] = []
     final var voiced: Voiced?
     init(_ node: Node) { self.node = node }
 
-    func forget() { sizes = [] }
+    func forget() { sizes = []; lines = [] }
     final func size(_ p: ProposedViewSize) -> CGSize {
         if let known = sizes.first(where: { $0.p == p }) { return known.size }
         Node.asks()
@@ -61,6 +62,14 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
     var inside: [Box] { [] }
     /// A guide that something in it says for itself, when it is offered `p`.
     func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
+    /// The same, remembered as the size is: every stack asks all that is in it.
+    final func line(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        if let known = lines.first(where: { $0.id == id && $0.p == p }) { return known.at }
+        let at = guide(id, p)
+        if lines.count > 15 { lines.removeFirst() }
+        lines.append((id, p, at))
+        return at
+    }
     var priority: Double { 0 }
     var depth: Double { 0 }
     var isSpacer: Bool { false }
@@ -72,7 +81,7 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
 
     final func dimensions(_ p: ProposedViewSize) -> ViewDimensions {
         let s = size(p)
-        return ViewDimensions(width: s.width, height: s.height, own: { [weak self] in self?.guide($0, p) })
+        return ViewDimensions(width: s.width, height: s.height, own: { [weak self] in self?.line($0, p) })
     }
     /// Whether it is laid out from the right.
     final var turned: Bool { EnvironmentValues.everTurned && env.layoutDirection == .rightToLeft }
@@ -91,7 +100,7 @@ class Around: Box {
     override func value(_ key: ObjectIdentifier) -> Any? { own.value(key) }
     override var section: SectionBox? { own.section }
     override func measure(_ p: ProposedViewSize) -> CGSize { own.size(p) }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, p) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.line(id, p) }
     override func place(_ g: Ground) { own.put(frame.origin, proposal, g, by: self) }
 }
 
@@ -136,7 +145,7 @@ class Arranged: Box {
     override func measure(_ p: ProposedViewSize) -> CGSize { arranged(p).size }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         let across = isAcross(id)
-        return together(id, zip(all, arranged(p).spots).compactMap { box, spot in box.guide(id, spot.p).map { $0 + (across ? spot.at.x : spot.at.y) } })
+        return together(id, zip(all, arranged(p).spots).compactMap { box, spot in box.line(id, spot.p).map { $0 + (across ? spot.at.x : spot.at.y) } })
     }
     override func place(_ g: Ground) {
         let spots = arranged(proposal).spots
@@ -368,7 +377,7 @@ final class Fixed: Around {
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: w ?? p.width, height: h ?? p.height) }
     override var isSpacer: Bool { false }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = w != nil && h != nil ? .zero : own.size(inner(p)); return CGSize(width: w ?? s.width, height: h ?? s.height) }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p); return own.guide(id, q).map { $0 + (isAcross(id) ? shift(q, size(p)).x : shift(q, size(p)).y) } }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p); return own.line(id, q).map { $0 + (isAcross(id) ? shift(q, size(p)).x : shift(q, size(p)).y) } }
     private func shift(_ q: ProposedViewSize, _ s: CGSize) -> CGPoint { aligned(own.dimensions(q), s, alignment) }
     override func place(_ g: Ground) { let q = inner(proposal), d = shift(q, frame.size); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
 }
@@ -392,7 +401,7 @@ final class Flexible: Around {
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: offer(p.width, x), height: offer(p.height, y)) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: result(s.width, p.width, x), height: result(s.height, p.height, y)) }
     /// What is inside is offered the room there turned out to be.
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p), d = aligned(own.dimensions(q), size(p), alignment); return own.guide(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p), d = aligned(own.dimensions(q), size(p), alignment); return own.line(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
     override func place(_ g: Ground) { let q = inner(proposal), d = aligned(own.dimensions(q), frame.size, alignment); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
 }
 final class Padded: Around {
@@ -403,7 +412,7 @@ final class Padded: Around {
     private var y: CGFloat { by.top + by.bottom }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: p.width.map { max(0, $0 - x) }, height: p.height.map { max(0, $0 - y) }) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: max(0, s.width + x), height: max(0, s.height + y)) }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)).map { $0 + (isAcross(id) ? by.leading : by.top) } }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.line(id, inner(p)).map { $0 + (isAcross(id) ? by.leading : by.top) } }
     override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + by.leading, y: frame.minY + by.top), inner(proposal), g, by: self) }
 }
 /// Another view behind or before one, which alone says the size.
@@ -486,7 +495,7 @@ final class FixedSize: Around {
     init(_ x: Bool, _ y: Bool, _ own: Box, _ n: Node) { (self.x, self.y) = (x, y); super.init(own, n) }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: x ? nil : p.width, height: y ? nil : p.height) }
     override func measure(_ p: ProposedViewSize) -> CGSize { own.size(inner(p)) }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.line(id, inner(p)) }
     override func place(_ g: Ground) { own.put(frame.origin, inner(proposal), g, by: self) }
 }
 final class Aspect: Around {
@@ -506,7 +515,7 @@ final class Aspect: Around {
         return (s.width / r <= s.height) != fill ? ProposedViewSize(width: s.width, height: s.width / r) : ProposedViewSize(width: s.height * r, height: s.height)
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { own.size(inner(p)) }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.line(id, inner(p)) }
     override func place(_ g: Ground) { own.put(frame.origin, inner(proposal), g, by: self) }
 }
 /// Seen somewhere else than where its room is.
@@ -529,8 +538,8 @@ final class Said: Around {
     override var depth: Double { over_ ?? own.depth }
     override func value(_ key: ObjectIdentifier) -> Any? { values[key] ?? own.value(key) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
-        if let g = guides.first(where: { $0.id == id }) { let s = own.size(p); return g.of(ViewDimensions(width: s.width, height: s.height, own: { [own] in own.guide($0, p) })) }
-        return own.guide(id, p)
+        if let g = guides.first(where: { $0.id == id }) { let s = own.size(p); return g.of(ViewDimensions(width: s.width, height: s.height, own: { [own] in own.line($0, p) })) }
+        return own.line(id, p)
     }
 }
 /// The first of several that fits.
@@ -543,7 +552,7 @@ final class Fitting: Box {
     private weak var shown: Box?
     override var inside: [Box] { shown.map { [$0] } ?? [] }
     override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
-    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.guide(id, p) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.line(id, p) }
     override func place(_ g: Ground) { shown = pick(proposal); shown?.put(frame.origin, proposal, g, by: self) }
 }
 

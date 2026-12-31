@@ -191,9 +191,10 @@ extension UIScrollViewDelegate {
     open func setTitleColor(_ c: UIColor?, for s: State) { colors[s] = c }
     open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
     open var currentTitle: String? { title(for: state) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle, nil, isEnabled ? .button : [.button, .notEnabled]) }
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
-@MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on } }
+@MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on }; override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) } }
 
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }

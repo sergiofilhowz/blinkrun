@@ -180,7 +180,9 @@ extension CTFont {
         guard let file, file.axes.contains(where: { $0.tag == wght }) else { return self }
         let all: [(CGFloat, CGFloat)] = [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)], i = max(1, all.firstIndex { $0.0 >= w - 0.001 } ?? all.count - 1), (a, b) = (all[i - 1], all[i])
         let css = a.1 + (b.1 - a.1) * max(0, min(1, (w - a.0) / (b.0 - a.0)))
-        var v = descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any] ?? [:]
+        // An axis is named by an `NSNumber` or by a number of Swift's: they are equal, and don't always hash alike.
+        var v: [AnyHashable: Any] = [:]
+        for (k, x) in descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any] ?? [:] { v[(k.base as? NSNumber).map { AnyHashable($0.intValue) } ?? k] = x }
         v[AnyHashable(Int(wght))] = css
         return CTFont(descriptor.adding([kCTFontVariationAttribute: v]), size: size, matrix: matrix)
     }

@@ -254,7 +254,7 @@ final class LazyStack: Box {
         let q = inner(proposal), across = own.axis.other, d = own.dimensions(q)
         var at = frame.origin
         let room = ViewDimensions(width: frame.width, height: frame.height, own: { _ in nil })
-        at[across] += max(0, room[own.guide_] - (own.guide(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
+        at[across] += max(0, room[own.guide_] - (own.line(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
         own.put(at, q, g, by: self)
     }
 }
@@ -292,7 +292,8 @@ final class GeometryNode<Content: View>: OneNode, Settling {
             let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: 0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: 0)
             let at = box.frame(in: .global)
             if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
-            for one in inner { let q = ProposedViewSize(box.frame.size); one.put(box.frame.origin, q, g, by: box) }
+            box.has = inner
+            for one in box.has { let q = ProposedViewSize(box.frame.size); one.put(box.frame.origin, q, g, by: box) }
         }
         return [box]
     }
@@ -311,7 +312,8 @@ final class GeometryNode<Content: View>: OneNode, Settling {
     func settle(_ h: Host) { if asksWhere, let was, let box, box.canvas != nil, box.frame(in: .global).origin != was.2.origin { h.unplaced() } }
 }
 final class RoomBox: Box {
-    var fill: ((Ground) -> Void)?
+    var fill: ((Ground) -> Void)?, has: [Box] = []
+    override var inside: [Box] { has }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func place(_ g: Ground) { fill?(g) }
 }

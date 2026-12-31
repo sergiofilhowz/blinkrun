@@ -188,6 +188,7 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
     public init(frame: CGRect, textContainer given: NSTextContainer?) {
         textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
         layoutManager = textContainer.layoutManager ?? NSLayoutManager()
@@ -410,6 +411,7 @@ extension UITextFieldDelegate {
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder ?? attributedPlaceholder?.string : words, []) }
     private func move(to r: NSRange) { guard r != picked else { return }; picked = r; delegate?.textFieldDidChangeSelection(self) }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {

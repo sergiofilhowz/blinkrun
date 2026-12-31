@@ -314,6 +314,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 @MainActor @preconcurrency open class UILabel: UIView {
     open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (attributedText?.string ?? text, nil, .staticText) }
     private func words(_ width: CGFloat) -> CGSize {
         let all = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         if all.length == 0 { return .zero }

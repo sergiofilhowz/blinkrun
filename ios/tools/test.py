@@ -36,6 +36,29 @@ OPEN = 'blinkrun: the app is open'
 FATAL = re.compile(r'(?:Fatal error|fatal error|Precondition failed)[^\n]*|[^\n]*: Fatal error[^\n]*')
 
 
+FELL = re.compile(r'Program crashed: |^Thread \d+.* crashed:$|^Simultaneous accesses|[Ff]atal error|^Precondition failed')
+
+
+class Tail(collections.deque):
+    """The last lines a process said, and where it was when it crashed: that comes first, and a deep stack pushes it out."""
+
+    def __init__(self):
+        super().__init__(maxlen=60)
+        self.fall = []
+
+    def append(self, line):
+        super().append(line)
+        if FELL.search(line) or self.fall and len(self.fall) < 6 and line.strip():
+            self.fall.append(' '.join(line.split()))
+
+    def clear(self):
+        super().clear()
+        self.fall = []
+
+    def end(self):
+        return ' | '.join(self.fall or list(self)[-2:])
+
+
 class Runner:
     def __init__(self, own, most):
         self.own, self.most = own, most
@@ -64,10 +87,10 @@ class Runner:
 
     def fell(self, one, code, late, tail):
         """The process ended with this test on."""
-        said = '\n'.join(tail)
+        said = '\n'.join([*tail.fall, *tail])
         asked, fatal = UNREADY.findall(said), FATAL.search(said)
         how = 'late' if late else 'unready' if code == 86 else 'crashed'
-        self.says(one, how, [asked[-1] if asked else f'over {self.most:.0f} s' if late else fatal[0].strip() if fatal else f'exit {code}: ' + ' | '.join(list(tail)[-2:])])
+        self.says(one, how, [asked[-1] if asked else f'over {self.most:.0f} s' if late else fatal[0].strip() if fatal else f'exit {code}: ' + tail.end()])
 
     def run(self, tests):
         """Runs these, and gives back those that a test which ended the process left without a turn."""
@@ -95,7 +118,7 @@ class Runner:
         with open(home + '/tests', 'w', encoding='utf-8') as f:
             f.write('\n'.join(tests))
         process = self.begin(home, ['@' + home + '/tests'])
-        on, tail, wrong = [(None, 0)], collections.deque(maxlen=60), []
+        on, tail, wrong = [(None, 0)], Tail(), []
         late = self.watched(process, on)
         opened = False
         for line in process.stdout:
@@ -120,7 +143,7 @@ class Runner:
         events = home + '/events'
         os.mkfifo(events)
         process = self.begin(home, ['--testing-library', 'swift-testing', '--no-parallel', '--event-stream-version', '0', '--event-stream-output-path', events, '--filter', '^(?:' + '|'.join(re.escape(one).replace('/', '\\/') for one in tests) + ')(/|$)'])
-        on, tail, wrong, own = [(None, 0)], collections.deque(maxlen=60), collections.defaultdict(list), set(tests)
+        on, tail, wrong, own = [(None, 0)], Tail(), collections.defaultdict(list), set(tests)
         late = self.watched(process, on)
 
         def heard():
@@ -163,9 +186,9 @@ class Runner:
         code, one = process.wait(), on[0][0]
         shutil.rmtree(home, ignore_errors=True)
         if not opened and not self.shut:
-            said = '\n'.join(tail)
+            said = '\n'.join([*tail.fall, *tail])
             asked, fatal = UNREADY.findall(said), FATAL.search(said)
-            self.shut = asked[-1] if asked else fatal[0].strip() if fatal else f'exit {code}: ' + ' | '.join(list(tail)[-2:])
+            self.shut = asked[-1] if asked else fatal[0].strip() if fatal else f'exit {code}: ' + tail.end()
             return tests
         left = [t for t in tests if t not in self.done and t != one]
         # It ended between two tests, or never began one: the first is the one to answer for it.

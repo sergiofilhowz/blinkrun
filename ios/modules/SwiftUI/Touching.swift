@@ -232,9 +232,11 @@ extension Box {
     init(_ box: Box, _ p: CGPoint, _ h: Host) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
+        // A button that is off keeps what comes down on it from the button that holds it.
+        var kept = false
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
-            if let q = b as? PressBox, let n = q.pressed, !n.isOff { usual.append(Rival(press: n, q)) }
+            if let q = b as? PressBox, let n = q.pressed { if !q.env.isEnabled { kept = true } else if !kept, !n.isOff { usual.append(Rival(press: n, q)) } }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
