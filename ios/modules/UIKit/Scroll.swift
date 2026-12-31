@@ -170,6 +170,15 @@ extension UIScrollViewDelegate {
     public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
     open var date = Date(), minimumDate: Date?, maximumDate: Date?, calendar: Calendar! = .current, locale: Locale?, timeZone: TimeZone?, datePickerMode = Mode.dateAndTime, preferredDatePickerStyle = UIDatePickerStyle.automatic, minuteInterval = 1, countDownDuration: TimeInterval = 0, roundsToMinuteInterval = true
     open func setDate(_ d: Date, animated: Bool) { date = d }
+    /// Wheels are as large as they always were.
+    open override var intrinsicContentSize: CGSize {
+        switch preferredDatePickerStyle {
+        case .wheels: return CGSize(width: 320, height: 216)
+        case .inline: unready("the size of a calendar to pick from")
+        default: return datePickerMode == .countDownTimer ? CGSize(width: 320, height: 216) : CGSize(width: datePickerMode == .time ? 87 : datePickerMode == .date ? 122 : 217, height: 34.333)
+        }
+    }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 }
 public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }
 

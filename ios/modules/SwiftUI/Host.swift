@@ -191,6 +191,8 @@ extension UIHostingConfiguration: Showing { var shown: any View { ZStack { under
 
 extension State: Kept__ {}
 extension State: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = own.fresh; slot = own } } }
+extension LateState: Kept__ {}
+extension LateState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = own.fresh; slot = own } } }
 extension SceneStorage: Kept__ {}
 extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension FocusState: Kept__ {}

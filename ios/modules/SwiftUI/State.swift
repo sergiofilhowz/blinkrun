@@ -8,12 +8,20 @@ final class Box_<T> { var value: T; init(_ v: T) { value = v } }
 
 @propertyWrapper public struct State<Value>: DynamicProperty {
     var own: Cell<Value>
-    /// Made once, when the view is first shown, however often the view itself is.
-    public init(wrappedValue: @autoclosure @escaping () -> Value) { own = Cell(later: wrappedValue) }
+    public init(wrappedValue: Value) { own = Cell(wrappedValue) }
     public init(initialValue: Value) { own = Cell(initialValue) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }
+/// A state whose first value is made once, when the view is first shown, however often the view itself is made. A `@State` of
+/// SwiftUI's is that today; adapt.py makes this of those that nobody else gives a value to.
+@propertyWrapper public struct LateState<Value>: DynamicProperty {
+    var own: Cell<Value>
+    public init(wrappedValue: @autoclosure @escaping () -> Value) { own = Cell(later: wrappedValue) }
+    public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
+}
+extension LateState: @unchecked Sendable where Value: Sendable {}
 extension State where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) } }
 extension State: @unchecked Sendable where Value: Sendable {}
 

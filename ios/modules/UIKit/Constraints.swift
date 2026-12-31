@@ -80,17 +80,44 @@ extension UIView {
     public func addConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.activate(c) }
 
     /// Places the views in this one that go by constraints. Those that wait for another go after it.
-    func placeByConstraints() {
+    func placeByConstraints(loose: Set<NSLayoutAttribute> = []) {
         var waiting = subviews.filter { !$0.translatesAutoresizingMaskIntoConstraints }
         guard !waiting.isEmpty else { return }
         while !waiting.isEmpty {
-            let left = waiting.filter { one in !one.place(in: self, waiting: waiting) }
+            // One that is tied to another that waits, too, goes by what it says of its own size when nobody can go before it.
+            var left = waiting.filter { one in !one.place(in: self, waiting: waiting, loose: loose, sure: true) }
+            if left.count == waiting.count, let i = left.firstIndex(where: { $0.place(in: self, waiting: waiting, loose: loose, sure: false) }) { left.remove(at: i) }
             if left.count == waiting.count { unready("placing \(type(of: left[0])) by its constraints") as Void }
             waiting = left
         }
     }
-    private func place(in above: UIView, waiting: [UIView]) -> Bool {
-        var known: [NSLayoutAttribute: CGFloat] = [:]
+    /// The smallest it can be around the views in it that go by constraints: each tells how far the edges it is tied to are from
+    /// where it ends when it begins at the other one.
+    func tightened(_ size: CGSize, _ wide: Bool, _ tall: Bool) -> CGSize {
+        let was = bounds.size
+        defer { bounds.size = was; setNeedsLayout() }
+        var out = CGSize(width: wide ? size.width : 0, height: tall ? size.height : 0)
+        // Twice: how tall a text is depends on how wide it may be.
+        for across in [true, false] where !(across ? wide : tall) {
+            bounds.size = CGSize(width: across ? 10_000 : out.width, height: 10_000)
+            placeByConstraints(loose: across ? [.trailing, .right] : [.bottom])
+            var most: CGFloat = 0
+            for v in subviews where !v.translatesAutoresizingMaskIntoConstraints {
+                for c in v.held + held where c.relation != .lessThanOrEqual || c.secondItem === self {
+                    let (mine, its, k) = c.firstItem === v ? (c.firstAttribute, c.secondAttribute, -c.constant) : (c.secondAttribute, c.firstAttribute, c.constant)
+                    let guide = (c.firstItem === v ? c.secondItem : c.firstItem) as? UILayoutGuide
+                    guard c.firstItem === v && c.secondItem === self || c.secondItem === v && c.firstItem === self || guide?.owningView === self, mine == its else { continue }
+                    let end: Set<NSLayoutAttribute> = across ? [.trailing, .right] : [.bottom]
+                    let more = guide.map { g in across ? bounds.maxX - g.layoutFrame.maxX : bounds.maxY - g.layoutFrame.maxY } ?? 0
+                    if end.contains(mine) { most = max(most, (across ? v.frame.maxX : v.frame.maxY) + k + more) }
+                }
+            }
+            if across { out.width = most.rounded(.up) } else { out.height = most }
+        }
+        return out
+    }
+    private func place(in above: UIView, waiting: [UIView], loose: Set<NSLayoutAttribute>, sure: Bool) -> Bool {
+        var known: [NSLayoutAttribute: CGFloat] = [:], blocked = false
         let rtl = above.effectiveUserInterfaceLayoutDirection == .rightToLeft
         func side(_ a: NSLayoutAttribute) -> NSLayoutAttribute { a == .leading ? rtl ? .right : .left : a == .trailing ? rtl ? .left : .right : a }
         func value(_ a: NSLayoutAttribute, _ r: CGRect) -> CGFloat { switch side(a) { case .left: r.minX; case .right: r.maxX; case .top: r.minY; case .bottom: r.maxY; case .width: r.width; case .height: r.height; case .centerX: r.midX; default: r.midY } }
@@ -99,19 +126,20 @@ extension UIView {
         for (c, turned) in own.sorted(by: { $0.0.priority.rawValue > $1.0.priority.rawValue }) where c.relation == .equal {
             let (mine, its, to) = turned ? (c.secondAttribute, c.firstAttribute, c.firstItem) : (c.firstAttribute, c.secondAttribute, c.secondItem)
             guard known[side(mine)] == nil else { continue }
+            if loose.contains(mine), to === above || (to as? UILayoutGuide)?.owningView === above { continue }
             var at: CGFloat = 0
             if let to {
                 if to === self { continue }
                 let sizes = its == .width || its == .height
-                if to === above { at = value(its, above.bounds) } else if let g = to as? UILayoutGuide, let v = g.owningView { if waiting.contains(v) { return false }; at = value(its, sizes ? g.layoutFrame : above.convert(g.layoutFrame, from: v)) }
-                else if let v = to as? UIView { if waiting.contains(v) { return false }; at = value(its, sizes ? v.bounds : above.convert(v.bounds, from: v)) }
+                if to === above { at = value(its, above.bounds) } else if let g = to as? UILayoutGuide, let v = g.owningView { if waiting.contains(v) { blocked = true; continue }; at = value(its, sizes ? g.layoutFrame : above.convert(g.layoutFrame, from: v)) }
+                else if let v = to as? UIView { if waiting.contains(v) { blocked = true; continue }; at = value(its, sizes ? v.bounds : above.convert(v.bounds, from: v)) }
             }
             known[side(mine)] = turned ? (at - c.constant) / (c.multiplier == 0 ? 1 : c.multiplier) : at * c.multiplier + c.constant
         }
         let natural = intrinsicContentSize
         func line(_ a: NSLayoutAttribute, _ b: NSLayoutAttribute, _ mid: NSLayoutAttribute, _ size: NSLayoutAttribute, _ own: CGFloat) -> (CGFloat, CGFloat)? {
             if let x = known[a], let y = known[b] { return (x, max(0, y - x)) }
-            guard let n = known[size] ?? (own >= 0 ? own : nil) else { return nil }
+            guard let n = known[size] ?? (own >= 0 && !(sure && blocked) ? own : nil) else { return nil }
             if let x = known[a] { return (x, n) }
             if let y = known[b] { return (y - n, n) }
             return known[mid].map { ($0 - n / 2, n) }

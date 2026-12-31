@@ -165,8 +165,16 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout() }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
-    open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { unready("the size of a view by its constraints") }
-    open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize { unready("the size of a view by its constraints") }
+    open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { systemLayoutSizeFitting(size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
+    open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize {
+        guard !subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) else { return tightened(size, withHorizontalFittingPriority == .required, verticalFittingPriority == .required) }
+        // Without constraints inside, it is what it says of itself: as wide as it is told, or as it likes best.
+        var own = intrinsicContentSize
+        if withHorizontalFittingPriority == .required { let tall = sizeThatFits(CGSize(width: size.width, height: .greatestFiniteMagnitude)).height; own = CGSize(width: size.width, height: own.height >= 0 ? max(own.height, self is UILabel ? tall : 0) : 0) }
+        if verticalFittingPriority == .required { own.height = size.height }
+        for c in held where c.secondItem == nil && c.relation == .equal { if c.firstAttribute == .width { own.width = c.constant } else if c.firstAttribute == .height { own.height = c.constant } }
+        return CGSize(width: max(0, own.width), height: max(0, own.height))
+    }
     private var hugs: [NSLayoutAxis: UILayoutPriority] = [:], resists: [NSLayoutAxis: UILayoutPriority] = [:]
     open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { hugs[axis] = p }
     open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { resists[axis] = p }

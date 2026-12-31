@@ -418,6 +418,8 @@ def adapt(text, path, known):
     # An object of a class whose `init()` isn't `required` is only made where the class has its name.
     text = re.sub(r'@UIApplicationDelegateAdaptor\(\s*(\w+)\.self\s*\)', r'@UIApplicationDelegateAdaptor(\1.self, make: { \1() })', text)
     text = re.sub(r'@UIApplicationDelegateAdaptor(\s+(?:\w+(?:\(set\))?\s+)*var\s+\w+\s*:\s*(\w+))', r'@UIApplicationDelegateAdaptor(\2.self, make: { \2() })\1', text)
+    # The first value of a state of the view's own is made when the view shows, and not each time that the view is made.
+    text = re.sub(r'@(?:SwiftUI\.)?State(\s+private\s+var\s+(\w+)\b[^=\n{]*=(?!=))', lambda m: m[0] if re.search(rf'\b_{m[2]}\b', text) else '@LateState' + m[1], text)
     if m := re.search(r'^[ \t]*@(?:main|UIApplicationMain)\s+(?:@\w+\s+|\w+\s+)*?class\s+(\w+)', text, re.M):
         text = re.sub(r'^([ \t]*)@UIApplicationMain\b', r'\1@main', text, flags=re.M) + f'\nextension {m[1]} {{ @MainActor static func main() {{ UIApplication.open({m[1]}()) }} }}\n'
     return gather(text, path)
