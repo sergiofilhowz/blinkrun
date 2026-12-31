@@ -20,6 +20,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
         // What comes here is made of parts that are fine already.
         if let (text, parts) = URLParts.read(text, encoding: true) { held = Held(text, parts, base) } else { held = Held("", withBytes("") { URLParts($0)! }, base) }
     }
+    fileprivate static var nothing: URL { URL("", nil) }
     public init?(string: String) { self.init(string: string, encodingInvalidCharacters: true) }
     public init?(string: String, encodingInvalidCharacters e: Bool) {
         guard !string.isEmpty, let (text, parts) = URLParts.read(string, encoding: e) else { return nil }
@@ -165,7 +166,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     public func appendingPathComponent(_ s: String, isDirectory: Bool) -> URL { appending(path: s, directoryHint: isDirectory ? .isDirectory : .notDirectory) }
     public func appending<S: StringProtocol>(path s: S, directoryHint hint: DirectoryHint = .inferFromPath) -> URL {
         let s = String(s)
-        return adding(URLParts.escaped(s, 4), hint == .isDirectory ? true : hint == .notDirectory ? false : hint == .checkFileSystem && hasFolder(s) ? true : nil)
+        return adding(URLParts.escaped(s, 4), hint == .isDirectory ? true : hint == .checkFileSystem && hasFolder(s) ? true : nil)
     }
     public func appending<S: StringProtocol>(component s: S, directoryHint hint: DirectoryHint = .inferFromPath) -> URL {
         if isFileURL { return appending(path: s, directoryHint: hint) }
@@ -197,12 +198,13 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
         if last == ".." || last == "." && path.utf8.count < 3 { return with(path: Paths.trimmed(path) + "/../") }
         let trimmed = Paths.trimmed(path)
         guard let slash = trimmed.utf8.lastIndex(of: 47) else { return with(path: parts.scheme != nil && parts.host == nil ? "" : "./") }
-        return with(path: String(trimmed[...slash]))
+        let up = Paths.trimmed(String(trimmed[..<slash]))
+        return with(path: up.isEmpty || up == "/" ? "/" : up + "/")
     }
     public func appendingPathExtension(_ ext: String) -> URL {
         let path = ownPath
-        guard !ext.isEmpty, !ext.contains("/"), !ext.contains(" "), !path.isEmpty, path != "/" else { return self }
-        let folder = path.utf8.last == 47
+        guard !ext.isEmpty, !ext.contains("/"), !path.isEmpty else { return self }
+        let folder = path != "/" && path.utf8.last == 47
         return with(path: Paths.trimmed(path) + "." + URLParts.escaped(ext, 4) + (folder ? "/" : ""))
     }
     public func deletingPathExtension() -> URL {
@@ -213,7 +215,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     public mutating func deleteLastPathComponent() { self = deletingLastPathComponent() }
     public mutating func deletePathExtension() { self = deletingPathExtension() }
     public mutating func appendPathExtension(_ ext: String) { self = appendingPathExtension(ext) }
-    public var standardized: URL { let u = absoluteURL, path = u.ownPath; return path.utf8.first == 47 || path.isEmpty ? u.with(path: URLParts.withoutDots(path)) : u }
+    public var standardized: URL { let u = absoluteURL, path = u.ownPath; if path.isEmpty, u.held.at(u.parts.host)?.isEmpty == true { return u.with(path: "/") }; return path.utf8.first == 47 || path.isEmpty ? u.with(path: URLParts.withoutDots(path)) : u }
     public mutating func standardize() { self = standardized }
     public var standardizedFileURL: URL { isFileURL ? URL(filePath: Paths.standard(path), directoryHint: hasDirectoryPath ? .isDirectory : .notDirectory) : self }
     public func resolvingSymlinksInPath() -> URL {
@@ -255,14 +257,14 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
     // All of it as it is written in a URL.
     public var percentEncodedUser: String?, percentEncodedPassword: String?, encodedHost: String?, port: Int?
     public var percentEncodedPath = "", percentEncodedQuery: String?, percentEncodedFragment: String?
+    /// `http://a:/` has a port that doesn't say which.
+    private var bare = false
 
     public init() {}
     public init?(string: String) { self.init(string: string, encodingInvalidCharacters: true) }
     public init?(string: String, encodingInvalidCharacters e: Bool) {
-        guard let (text, parts) = URLParts.read(string, encoding: e, wholePercent: true) else { return nil }
+        guard let (text, parts) = URLParts.read(string, encoding: e) else { return nil }
         self.init(URL.Held(text, parts, nil))
-        // The first name of a path can't have a colon, which would make a scheme of it.
-        if scheme == nil, encodedHost == nil, let i = percentEncodedPath.utf8.prefix(while: { $0 != 47 }).firstIndex(of: 58), i != percentEncodedPath.startIndex { return nil }
     }
     public init?(url: URL, resolvingAgainstBaseURL resolve: Bool) { self.init((resolve ? url.absoluteURL : url).held) }
     private init(_ h: URL.Held) {
@@ -270,6 +272,7 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
         (scheme, percentEncodedUser, percentEncodedPassword, encodedHost) = (h.at(p.scheme), h.at(p.user), h.at(p.password), h.at(p.host))
         (percentEncodedPath, percentEncodedQuery, percentEncodedFragment) = (h.at(p.path)!, h.at(p.query), h.at(p.fragment))
         port = h.at(p.port).flatMap { Int($0) }
+        bare = p.port?.isEmpty == true
         if p.scheme?.isEmpty == true { scheme = nil; percentEncodedPath = ":" + percentEncodedPath }
     }
     public var string: String? {
@@ -280,14 +283,14 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
             out += "//"
             if percentEncodedUser != nil || percentEncodedPassword != nil { out += percentEncodedUser ?? ""; if let w = percentEncodedPassword { out += ":" + w }; out += "@" }
             out += encodedHost ?? ""
-            if let port { out += ":\(port)" }
+            if let port { out += ":\(port)" } else if bare { out += ":" }
         }
         out += percentEncodedPath
         if let q = percentEncodedQuery { out += "?" + q }
         if let f = percentEncodedFragment { out += "#" + f }
         return out
     }
-    public var url: URL? { string.flatMap { URL(string: $0) } }
+    public var url: URL? { string.flatMap { $0.isEmpty ? URL.nothing : URL(string: $0) } }
     public func url(relativeTo base: URL?) -> URL? { string.flatMap { URL(string: $0, relativeTo: base) } }
 
     public var user: String? { get { percentEncodedUser?.removingPercentEncoding } set { percentEncodedUser = newValue.map { URLParts.escaped($0, 1) } } }
@@ -309,7 +312,7 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
                 return URLQueryItem(name: String(Substring(one[..<e])), value: String(Substring(one[one.index(after: e)...])))
             }
         }
-        set { percentEncodedQuery = newValue.map { $0.map(\.description).joined(separator: "&") } }
+        set { percentEncodedQuery = newValue.map { $0.map(\.description).joined(separator: "&") }; bare = false }
     }
     public var queryItems: [URLQueryItem]? {
         get { percentEncodedQueryItems?.map { URLQueryItem(name: $0.name.removingPercentEncoding ?? "", value: $0.value.map { $0.removingPercentEncoding ?? "" }) } }
@@ -332,7 +335,12 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
     public var rangeOfQuery: Range<String.Index>? { place { $0.query } }
     public var rangeOfFragment: Range<String.Index>? { place { $0.fragment } }
 
-    public var description: String { url?.description ?? "" }
+    public var description: String {
+        if let string { return string }
+        // What can't be a URL is said by its parts.
+        let all: [(String, String?)] = [("scheme", scheme), ("user", user), ("password", password), ("host", host), ("port", port.map { "\($0)" }), ("path", path), ("queryItems", queryItems.map { "\($0)" }), ("fragment", fragment)]
+        return all.map { name, value in value.map { "\(name): \($0) " } ?? "" }.joined()
+    }
     public var debugDescription: String { description }
     private enum Keys: String, CodingKey { case scheme, user, password, host, port, path, query, fragment }
     public init(from decoder: any Decoder) throws {

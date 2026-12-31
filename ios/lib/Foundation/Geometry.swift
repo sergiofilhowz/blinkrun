@@ -83,11 +83,7 @@ public struct CGFloat: BinaryFloatingPoint, Hashable, Codable, CustomStringConve
     public func advanced(by n: CGFloat) -> CGFloat { CGFloat(native + n.native) }
     public func hash(into h: inout Hasher) { h.combine(native) }
 
-    public static func == (a: CGFloat, b: CGFloat) -> Bool { a.native == b.native }
-    public static func < (a: CGFloat, b: CGFloat) -> Bool { a.native < b.native }
-    public static func <= (a: CGFloat, b: CGFloat) -> Bool { a.native <= b.native }
-    public static func > (a: CGFloat, b: CGFloat) -> Bool { a.native > b.native }
-    public static func >= (a: CGFloat, b: CGFloat) -> Bool { a.native >= b.native }
+    // Its comparisons are those of every FloatingPoint: with some of its own, Swift would take a `Double` closure for one of `CGFloat`.
     public static func + (a: CGFloat, b: CGFloat) -> CGFloat { CGFloat(a.native + b.native) }
     public static func - (a: CGFloat, b: CGFloat) -> CGFloat { CGFloat(a.native - b.native) }
     public static func * (a: CGFloat, b: CGFloat) -> CGFloat { CGFloat(a.native * b.native) }

@@ -1,5 +1,6 @@
 import Foundation
 #if canImport(Glibc)
+import FoundationNetworking
 import Glibc
 #endif
 // Each case prints one line. The same source runs with Apple's Foundation, with Linux's and with ours.

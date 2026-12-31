@@ -285,7 +285,12 @@ extension Date {
         public func parse(_ s: String) throws -> Date { guard let d = HTTPFormatStyle.pattern.read(s, calendar, Locale(identifier: "en_US_POSIX")) else { throw unformatted(s, format(.now)) }; return d }
     }
 }
-extension FormatStyle where Self == Date.ISO8601FormatStyle { public static var iso8601: Self { Self() } }
+extension FormatStyle where Self == Date.ISO8601FormatStyle {
+    public static var iso8601: Self { Self() }
+    public static func iso8601(timeZone: TimeZone, includingFractionalSeconds: Bool = false, dateSeparator: Self.DateSeparator = .dash, dateTimeSeparator: Self.DateTimeSeparator = .standard, timeSeparator: Self.TimeSeparator = .colon) -> Self {
+        Self(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeSeparator: timeSeparator, includingFractionalSeconds: includingFractionalSeconds, timeZone: timeZone)
+    }
+}
 extension ParseStrategy where Self == Date.ISO8601FormatStyle { public static var iso8601: Self { Self() } }
 extension FormatStyle where Self == Date.HTTPFormatStyle { public static var http: Self { Self() } }
 extension ParseStrategy where Self == Date.HTTPFormatStyle { public static var http: Self { Self() } }

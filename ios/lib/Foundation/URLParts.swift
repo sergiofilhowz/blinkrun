@@ -62,9 +62,11 @@ struct URLParts {
         return true
     }
     /// The text as a URL can be, and where its parts are. What can't be in one is written as %41 when that is asked for.
-    static func read(_ text: String, encoding: Bool, wholePercent: Bool = false) -> (String, URLParts)? {
+    static func read(_ text: String, encoding: Bool) -> (String, URLParts)? {
         let first: (URLParts, Bool)? = withBytes(text) { b in
             guard let p = URLParts(b) else { return nil }
+            // The first name of a path can't have a colon, which would make a scheme of it.
+            if p.scheme == nil, p.host == nil, let i = b[p.path].firstIndex(where: { $0 == 47 || $0 == 58 }), b[i] == 58, i != p.path.lowerBound { return nil }
             let literal = p.host.map { !$0.isEmpty && b[$0.lowerBound] == 91 } ?? false
             return (p, fine(b, p.user, 1) && fine(b, p.password, 32) && (literal || fine(b, p.host, 2)) && fine(b, p.path, 4) && fine(b, p.query, 8) && fine(b, p.fragment, 8))
         }
@@ -73,7 +75,7 @@ struct URLParts {
         guard encoding else { return nil }
         let bytes = Array(text.utf8)
         var out: [UInt8] = []
-        func add(_ r: Range<Int>, _ kind: UInt8) { escape(bytes[r], kind, &out, percent: wholePercent && !bytes.withUnsafeBufferPointer { percentsAreFine($0, r) }) }
+        func add(_ r: Range<Int>, _ kind: UInt8) { escape(bytes[r], kind, &out, percent: !bytes.withUnsafeBufferPointer { percentsAreFine($0, r) }) }
         if let s = p.scheme { out += bytes[s] + [58] }
         if let host = p.host {
             out += [47, 47]

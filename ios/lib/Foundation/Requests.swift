@@ -44,7 +44,7 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public var allHTTPHeaderFields: [String: String]? { get { fields } set { fields = nil; for (k, v) in (newValue ?? [:]).sorted(by: { $0.key < $1.key }) { setValue(v, forHTTPHeaderField: k) } } }
     private func key(_ f: String) -> String { let l = f.lowercased(); return fields?.keys.first { $0.lowercased() == l } ?? f }
     public func value(forHTTPHeaderField f: String) -> String? { fields?[key(f)] }
-    public mutating func setValue(_ v: String?, forHTTPHeaderField f: String) { let k = key(f); if v == nil, fields == nil { return }; if fields == nil { fields = [:] }; fields![k] = v }
+    public mutating func setValue(_ v: String?, forHTTPHeaderField f: String) { if v == nil, fields == nil { return }; if fields == nil { fields = [:] }; fields![key(f)] = nil; if let v { fields![f] = v } }
     public mutating func addValue(_ v: String, forHTTPHeaderField f: String) { setValue(value(forHTTPHeaderField: f).map { $0 + "," + v } ?? v, forHTTPHeaderField: f) }
     public static func == (a: Self, b: Self) -> Bool { a.url == b.url && a.method == b.method && a.fields == b.fields && a.httpBody == b.httpBody && a.cachePolicy == b.cachePolicy && a.timeoutInterval == b.timeoutInterval && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.networkServiceType == b.networkServiceType }
     public func hash(into h: inout Hasher) { h.combine(url); h.combine(method) }

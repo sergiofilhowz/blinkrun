@@ -9,7 +9,9 @@ lib=$here/..
 own() { # the module, again only when a source is newer
     [ -e "$out/libFoundation.a" ] && [ -z "$(find "$lib" -name '*.swift' -newer "$out/libFoundation.a" -not -path '*/Tests/*' | head -1)" ] && return
     (cd "$out" && swiftc -swift-version 5 -parse-as-library -module-name Native -emit-module -emit-module-path "$out/Native.swiftmodule" -O -wmo -suppress-warnings -c "$lib/Native/Linux.swift" "$lib/Native/Unready.swift" -o "$out/Native.o" &&
-    swiftc -swift-version 5 -parse-as-library -module-name Foundation -emit-module -emit-module-path "$out/Foundation.swiftmodule" ${OPT:--Onone} -wmo -num-threads 4 -suppress-warnings -I "$out" -emit-library -static -o "$out/libFoundation.a" "$out/Native.o" "$here"/*.swift)
+    swiftc -swift-version 5 -parse-as-library -module-name Foundation -emit-module -emit-module-path "$out/Foundation.swiftmodule" ${OPT:--Onone} -wmo -num-threads 4 -suppress-warnings -I "$out" -emit-library -static -o "$out/libFoundation.a" "$out/Native.o" "$here"/*.swift &&
+    # Linux keeps the requests in a module of their own; here it is one that gives this one.
+    echo '@_exported import Foundation' > "$out/FoundationNetworking.swift" && swiftc -parse-as-library -module-name FoundationNetworking -emit-module -emit-module-path "$out/FoundationNetworking.swiftmodule" -suppress-warnings -I "$out" "$out/FoundationNetworking.swift")
 }
 # Native.swift is what the compiler reads and Linux.swift what swiftc does: both have to say the same.
 names() { grep -hoE '^public func _native_[^{]*' "$1" | sed 's/ *$//' | sort; }

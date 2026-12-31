@@ -138,7 +138,6 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     }
     public func subdata(in r: Range<Int>) -> Data { Data(whole: self[r].array) }
     public func advanced(by n: Int) -> Data { precondition(n >= 0 && n <= count, "Range out of bounds"); return Data(whole: self[startIndex + n..<endIndex].array) }
-    public static func + (a: Data, b: Data) -> Data { var c = a; c.append(b); return c }
 
     // MARK: The bytes as memory
 
@@ -354,10 +353,10 @@ extension UnsafeBufferPointer: ContiguousBytes where Element == UInt8 { public f
 extension UnsafeMutableBufferPointer: ContiguousBytes where Element == UInt8 { public func withUnsafeBytes<R>(_ f: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { try f(UnsafeRawBufferPointer(self)) } }
 extension CollectionOfOne: ContiguousBytes where Element == UInt8 { public func withUnsafeBytes<R>(_ f: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { try Swift.withUnsafeBytes(of: self[0], f) } }
 extension EmptyCollection: ContiguousBytes where Element == UInt8 { public func withUnsafeBytes<R>(_ f: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { try f(UnsafeRawBufferPointer(start: nil, count: 0)) } }
-extension Slice: ContiguousBytes where Base: ContiguousBytes, Base.Index == Int {
+extension Slice: ContiguousBytes where Base: ContiguousBytes {
     public func withUnsafeBytes<R>(_ f: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
-        let from = base.startIndex
-        return try base.withUnsafeBytes { try f(UnsafeRawBufferPointer(rebasing: $0[startIndex - from..<endIndex - from])) }
+        let from = base.distance(from: base.startIndex, to: startIndex), n = count
+        return try base.withUnsafeBytes { try f(UnsafeRawBufferPointer(rebasing: $0[from..<from + n])) }
     }
 }
 
@@ -414,7 +413,19 @@ extension ArraySlice: DataProtocol where Element == UInt8 { public var regions: 
 extension ContiguousArray: DataProtocol where Element == UInt8 { public var regions: CollectionOfOne<ContiguousArray<UInt8>> { CollectionOfOne(self) } }
 extension CollectionOfOne: DataProtocol where Element == UInt8 { public var regions: CollectionOfOne<CollectionOfOne<UInt8>> { CollectionOfOne<CollectionOfOne<UInt8>>(self) } }
 extension EmptyCollection: DataProtocol where Element == UInt8 { public var regions: EmptyCollection<EmptyCollection<UInt8>> { EmptyCollection<EmptyCollection<UInt8>>() } }
-extension Slice: DataProtocol where Base: DataProtocol & ContiguousBytes, Base.Index == Int { public var regions: CollectionOfOne<Slice<Base>> { CollectionOfOne(self) } }
+extension Slice: DataProtocol where Base: DataProtocol {
+    public var regions: [Base.Regions.Element.SubSequence] {
+        var left = base.distance(from: base.startIndex, to: startIndex), n = count, out: [Base.Regions.Element.SubSequence] = []
+        for region in base.regions where n > 0 {
+            let here = region.count
+            if left >= here { left -= here; continue }
+            let take = Swift.min(n, here - left), from = region.index(region.startIndex, offsetBy: left)
+            out.append(region[from..<region.index(from, offsetBy: take)])
+            (left, n) = (0, n - take)
+        }
+        return out
+    }
+}
 extension UnsafeRawBufferPointer: DataProtocol { public var regions: CollectionOfOne<UnsafeRawBufferPointer> { CollectionOfOne(self) } }
 extension UnsafeBufferPointer: DataProtocol where Element == UInt8 { public var regions: CollectionOfOne<UnsafeBufferPointer<UInt8>> { CollectionOfOne(self) } }
 extension Array: MutableDataProtocol where Element == UInt8 {}

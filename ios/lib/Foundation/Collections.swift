@@ -45,6 +45,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     fileprivate(set) var held: [Any]
     public override init() { held = [] }
     public init(array: [Any]) { held = array }
+    public convenience init(objects: UnsafePointer<AnyObject>?, count: Int) { self.init(array: Array(UnsafeBufferPointer(start: objects, count: objects == nil ? 0 : count))) }
     public convenience init(object: Any) { self.init(array: [object]) }
     public convenience init(objects: Any...) { self.init(array: objects) }
     public required convenience init(arrayLiteral all: Any...) { self.init(array: all) }
