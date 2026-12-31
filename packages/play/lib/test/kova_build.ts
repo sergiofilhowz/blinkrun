@@ -3,6 +3,7 @@
 import { spawnSync } from '../node/child_process.ts';
 import * as path from '../node/path.ts';
 import { libraryProblem, packageOf } from './kova_library.ts';
+import { marked, surroundings, writeMark } from './kova_mark.ts';
 import { exists, makeFolder, relativeFile, writeFile } from './util.ts';
 
 const N = globalThis.__blinkrun;
@@ -67,6 +68,8 @@ class Package {
   name = '';
   /** What the compiler was given, by path: it may have formatted it. */
   given = new Map<string, string>();
+  /** The program that was built, or that is still the one of these sources. */
+  built?: Uint8Array;
   constructor(root: string) { this.root = root; this.copy = path.join(root, 'kova-out', 'blinkrun'); this.program = path.join(this.copy, 'programs', String(globalThis.process.pid)); }
 
   async specs(files: string[]): Promise<KovaSpec[]> {
@@ -109,7 +112,8 @@ class Package {
     const folder = path.dirname(this.program);
     makeFolder(folder);
     for (const [name] of N.fs.readdir(folder)) if (!isRunning(+name)) N.fs.remove(path.join(folder, name));
-    N.fs.copyFile(path.join(this.copy, 'kova-out', 'dev', 'specs'), this.program);
+    N.fs.writeFile(this.program, this.built!, 'w', 0o777);
+    this.built = undefined;
     programs.push(this.program);
   }
 
@@ -127,11 +131,24 @@ class Package {
 
   /** Undefined when all is well. */
   build(entries: Entry[], out: Set<string>): Problem[] | undefined {
-    this.write(entries, out);
+    this.gather(entries, out);
+    const manifest = read(path.join(this.root, 'kova.toml')), around = surroundings(this.root, manifest, compiler());
+    const mark = path.join(this.copy, 'built'), program = path.join(this.copy, 'kova-out', 'dev', 'specs');
+    this.built = around ? marked(mark, program, around, this.given) : undefined;
+    if (this.built) return undefined;
+    // From here on until all is done there is none: a run may be cut short anywhere.
+    N.fs.remove(mark);
+    this.write();
     const result = spawnSync(compiler(), ['build', this.copy], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     if (result.error) return [{ file: '', line: 0, column: 0, text: result.error.code === 'ENOENT' ? `There is no compiler of Kova: \`${compiler()}\` isn't on the PATH. The variable KOVA can name it.` : String(result.error.message) }];
     this.takeFormatted();
-    if (result.status === 0) return undefined;
+    if (result.status === 0) {
+      this.built = N.fs.readFile(program);
+      // What was changed around it meanwhile may be in the program or not.
+      const now = around && surroundings(this.root, manifest, compiler());
+      if (now && now.name === around.name && now.times === around.times) writeMark(mark, this.built, around, this.given);
+      return undefined;
+    }
     const blocks = `${result.stdout}\n${result.stderr}`.split(/\n(?=\S)/).map(block => block.trimEnd()), found: Problem[] = [];
     for (const block of blocks) {
       const at = /^(\S+?):(\d+):(\d+): error\[/.exec(block);
@@ -142,7 +159,7 @@ class Package {
     }
     return found.length ? found : [{ file: '', line: 0, column: 0, text: blocks.join('\n').trim() }];
   }
-  write(entries: Entry[], out: Set<string>) {
+  gather(entries: Entry[], out: Set<string>) {
     const wanted = new Map<string, string>(), folders = new Set<string>();
     const walk = (folder: string) => {
       for (const [name, type] of N.fs.readdir(path.join(this.root, folder))) {
@@ -165,6 +182,9 @@ class Package {
       const own = `src/${(givenModule ?? module).replace(`${this.name}::`, '').replaceAll('::', '/')}/`;
       spec.asks = [...wanted].some(([at, text]) => at.startsWith(own) && !at.slice(own.length).includes('/') && /\.request\b(?!\()/.test(text));
     }
+  }
+  write() {
+    const wanted = this.given;
     const stale = (folder: string) => {
       if (!exists(path.join(this.copy, folder))) return;
       for (const [name, type] of N.fs.readdir(path.join(this.copy, folder))) { const at = `${folder}/${name}`; if (type === 0o040000) stale(at); else if (!wanted.has(at)) N.fs.remove(path.join(this.copy, at)); }
@@ -179,6 +199,7 @@ class Package {
       const now = read(path.join(this.copy, at)), own = path.join(this.root, at);
       if (now === text || read(own) !== text) continue;
       writeFile(own, now);
+      this.given.set(at, now);
       globalThis.process.stdout.write(`formatted  ${relativeFile(own)}\n`);
     }
   }

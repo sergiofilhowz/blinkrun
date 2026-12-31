@@ -99,6 +99,26 @@ matchers, messages, steps, pictures and traces are not written twice, and can't 
 
 The compiler's formatter runs on the copy. A file it changed is written back, if nobody has changed it since.
 
+### When it is built
+
+**The program is made of the texts of its packages, the compiler with its settings, and the version of Blinkrun; it is built again when one of these
+isn't what it was at the last build, or can't be known to be.** `KOVA_CACHE=0 blinkrun test …` builds it in any case, and so does the first run after
+`kova-out/blinkrun` was taken away.
+
+A mark says what it was made of (`test/kova_mark.ts`). The compiler finds out by itself that nothing has, but it reads, checks and links
+all the same: in a package of 52 files with eight more packages behind it, `blinkrun test --list` took 0.72 s of a processor and 147 MB each time. With the
+mark it takes 0.06 s and 34 MB. The mark is `kova-out/blinkrun/built`. It names
+
+- the text of the package's sources, of its `kova.toml` and of the `main` that was written for these specs: another choice of files is another program;
+- the same of each package that `kova.toml` names by its folder, and of those that they name. The hash of a file counts, never its time;
+- the compiler (what `kova version` says, its file, its runtime), the variables that begin with `KOVA`, the version of Blinkrun, the machine's kind;
+- the program itself, by its hash.
+
+It is taken away before a build and written after it, when nothing around the package has changed meanwhile. So a run that was cut short leaves none.
+
+There is no mark, and each run builds, when a package that is used comes from a repository or has C or JavaScript in it (`c.h`, `[c]`, `js.js`, `js/`),
+has a link among its sources, or has a `kova.toml` with anything else that isn't known here; when `KOVA` names a script; and with `KOVA_CACHE=0`.
+
 ### Clearing away
 
 | What happened | What runs | With which state |
