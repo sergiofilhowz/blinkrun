@@ -175,10 +175,11 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
         }
         if numberStyle == .ordinal { return ordinal(String(decoding: out, as: UTF8.self), d, l) }
-        let money = numberStyle == .currencyISOCode || (said.positive?.contains("¤¤") ?? false) ? currencyCode! : currencySymbol!, minus = d.minus
+        let minus = d.minus
         var before = minus ? p.minusPrefix ?? "-" + p.prefix : p.prefix, after = minus ? p.minusSuffix ?? p.suffix : p.suffix
         if before.contains("¤¤") { before = before.replacingOccurrences(of: "¤¤", with: "¤") }
         if after.contains("¤¤") { after = after.replacingOccurrences(of: "¤¤", with: "¤") }
+        let money = !before.contains("¤") && !after.contains("¤") ? "" : numberStyle == .currencyISOCode || (said.positive?.contains("¤¤") ?? false) ? currencyCode! : currencySymbol!
         // What is said in full is itself; the rest is the pattern's.
         let own = (said.texts[minus ? "np" : "pp"], said.texts[minus ? "ns" : "ps"])
         var s = l.around(own.0 == nil ? before : "", own.1 == nil ? after : "", out, money: money, percent: percentSymbol, minus: minusSign, plus: plusSign)

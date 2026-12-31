@@ -1858,13 +1858,13 @@ enum LocaleTables {
         rnquarter=-1~trim. scorso|0~questo trim.|1~trim. prossimo|+one~tra {0} trim.|+other~tra {0} trim.|-one~{0} trim. fa|-other~{0} trim. fa
         uwyear=one~{0} anno|other~{0} anni
         usyear=one~{0} anno|other~{0} anni
-        unyear=one~{0}anno|other~{0}anni
+        unyear=one~{0} anno|other~{0} anni
         uwmonth=one~{0} mese|other~{0} mesi
         usmonth=one~{0} mese|other~{0} mesi
         unmonth=one~{0} mese|other~{0} mesi
         uwweek=one~{0} settimana|other~{0} settimane
         usweek={0} sett.
-        unweek={0}sett.
+        unweek={0} sett.
         uwday=one~{0} giorno|other~{0} giorni
         usday=one~{0} giorno|other~{0} giorni
         unday={0} g

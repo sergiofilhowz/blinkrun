@@ -5,13 +5,13 @@ struct RegexStep {
     var kind: Kind, a = 0, b = 0, c = 0
 }
 
-final class RegexProgram: @unchecked Sendable {
+public final class RegexProgram: @unchecked Sendable {
     private(set) var steps: [RegexStep] = [], sets: [RegexSet] = [], bytes: [UInt8] = [], slots = 0
-    let groups: Int, names: [(String, Int)], options: RegexOptions
+    public let groups: Int, names: [(String, Int)], options: RegexOptions
     /// Which bytes a match may begin with, when it can't be empty; the last bit is for all above 127.
     private(set) var firstLow: UInt64 = .max, firstHigh: UInt64 = .max, firstWide = true, fromStart = false
 
-    init(_ pattern: String, _ o: RegexOptions = []) throws {
+    public init(_ pattern: String, _ o: RegexOptions = []) throws {
         var p = RegexParser(pattern, o)
         let n = try p.parse()
         (groups, names, options) = (p.groups, p.names, o)
@@ -19,7 +19,10 @@ final class RegexProgram: @unchecked Sendable {
         emit(n)
         steps.append(RegexStep(kind: .end))
         var first = First()
-        if first.add(n, self) { (firstLow, firstHigh, firstWide) = (first.low, first.high, first.wide) }
+        if first.add(n, self) {
+            // An accented letter may be written as a plain one with its accent, and a line may end in two.
+            if o.contains(.characters), first.wide { first.low |= 1 << 13; first.high |= 0x07fffffe07fffffe }
+             (firstLow, firstHigh, firstWide) = (first.low, first.high, first.wide) }
         if case let .sequence(all) = n, case .at(.start)? = all.first { fromStart = true } else if case .at(.start) = n { fromStart = true }
     }
 
@@ -131,33 +134,37 @@ final class RegexProgram: @unchecked Sendable {
 }
 
 /// One text being looked through. Places are in bytes of UTF-8.
-struct RegexMatcher {
+public struct RegexMatcher {
     private struct Frame { var step: Int, at: Int, low: Int }
     private let p: RegexProgram, b: UnsafeBufferPointer<UInt8>, characters: Bool, unix: Bool
     /// What is looked through, and what is looked at around it: `edges` says that its ends are the ends of the text.
-    let from: Int, to: Int
+    public let from: Int, to: Int
     private let edges: Bool, seen: Bool
     private(set) var slots: [Int]
     private var frames: [Frame] = []
     private var searchedFrom = 0
     static let most = 2_000_000
 
-    init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false) {
+    public init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false) {
         (self.p, self.b, self.from, self.to, self.edges, self.seen) = (p, b, from, to, edges, seen)
         characters = p.options.contains(.characters)
         unix = p.options.contains(.unixLines)
         slots = [Int](repeating: -1, count: p.slots)
     }
     /// Where group `i` is, or nil when it took no part.
-    func group(_ i: Int) -> Range<Int>? { let a = slots[2 * i], z = slots[2 * i + 1]; return a < 0 || z < a ? nil : a..<z }
+    public func group(_ i: Int) -> Range<Int>? { let a = slots[2 * i], z = slots[2 * i + 1]; return a < 0 || z < a ? nil : a..<z }
 
     /// The first match from a place on.
-    mutating func find(_ start: Int, anchored: Bool = false, whole: Bool = false) -> Bool {
+    public mutating func find(_ start: Int, anchored: Bool = false, whole: Bool = false) -> Bool {
         var at = start
         searchedFrom = start
         while at <= to {
             if !anchored {
-                while at < to { let c = b[at]; if c < 64 ? p.firstLow >> UInt64(c) & 1 == 1 : c < 128 ? p.firstHigh >> UInt64(c - 64) & 1 == 1 : c >= 0xc0 && p.firstWide { break }; at += 1 }
+                while at < to {
+                    let c = b[at]
+                    if c < 64 ? p.firstLow >> UInt64(c) & 1 == 1 : c < 128 ? p.firstHigh >> UInt64(c - 64) & 1 == 1 : c >= 0xc0 && p.firstWide { break }
+                    at = characters ? nextCharacter(at) : at + 1
+                }
                 if at == to, !(p.firstLow == .max && p.firstHigh == .max && p.firstWide) { return false }
             }
             if attempt(at, whole) { return true }
@@ -208,12 +215,14 @@ struct RegexMatcher {
         if characters {
             let end = nextCharacter(at)
             if end != next(at) {
+                // The two that end a line are neither of them, and have the kinds that any end of a line has.
+                if c == 13 { return s.kind == .any || s.kind == .set && p.sets[s.a].contains(0x85) ? end : -1 }
                 // Several scalars as one: a set or a letter doesn't take it, unless they are one letter with its accent.
                 switch s.kind {
                 case .any: return end
                 case .anyLine: return isNewline(c) ? -1 : end
-                case .set: if c == 13 { return p.sets[s.a].contains(10) ? end : -1 }; let one = composed(at, end); return p.sets[s.a].contains(one ?? c) ? end : -1
-                case .char: return c == 13 && s.a == 10 || composed(at, end) == UInt32(s.a) ? end : -1
+                case .set: return (composed(at, end).map { p.sets[s.a].contains($0) } ?? RegexSet.has(c, p.sets[s.a].rule, many: true)) ? end : -1
+                case .char: return composed(at, end) == UInt32(s.a) ? end : -1
                 default: return composed(at, end).map(RegexSet.fold) == UInt32(s.a) ? end : -1
                 }
             }
@@ -228,12 +237,7 @@ struct RegexMatcher {
         }
         return yes ? next(at) : -1
     }
-    private func composed(_ a: Int, _ z: Int) -> UInt32? {
-        let s = String(decoding: UnsafeBufferPointer(rebasing: b[a..<z]), as: UTF8.self)
-        let first = s.unicodeScalars.first!
-        for c in 0xc0...0x24f as ClosedRange<UInt32> where String(Unicode.Scalar(c)!) == s { return c }
-        return s.unicodeScalars.count == 1 ? first.value : nil
-    }
+    private func composed(_ a: Int, _ z: Int) -> UInt32? { RegexSet.composed(String(decoding: UnsafeBufferPointer(rebasing: b[a..<z]), as: UTF8.self)) }
     private func isWord(_ i: Int) -> Bool { RegexSet.has(scalar(i), .word) }
 
     private func isKept(_ i: Int) -> Bool { let c = scalar(i); return Unicode.Scalar(c)?.properties.isGraphemeExtend ?? false || RegexSet.category(c) == 26 }
@@ -252,8 +256,9 @@ struct RegexMatcher {
             return n == end && !(c == 10 && at > start && b[at - 1] == 13 && place == .last) || c == 13 && n + 1 == end && b[n] == 10
         case .lineStart:
             if at == start { return true }
-            if at >= end { return false }
+            if at >= end, at > end || !p.options.contains(.swift) { return false }
             let k = before(at)
+            if at == end { return isNewline(scalar(k)) }
             return isNewline(scalar(k)) && !(b[k] == 13 && b[at] == 10)
         case .lineEnd: return at == end || isNewline(scalar(at)) && (unix || !(b[at] == 10 && at > start && b[at - 1] == 13))
         case .from: return at == searchedFrom
@@ -264,6 +269,7 @@ struct RegexMatcher {
             var k = at, was = false
             while k > low { k = before(k); if b[k] < 0xC2 || !isKept(k) { was = isWord(k); break } }
             return (was != (at < high && isWord(at))) == (place == .word)
+        case .edge, .notEdge: return (at == from || at == to || nextCharacter(beforeCharacter(at)) == at) == (place == .edge)
         case .wideWord, .notWideWord: return wide(at) == (place == .wideWord)
         }
     }
@@ -273,7 +279,13 @@ struct RegexMatcher {
         if b[at] >= 0xC2, isKept(at), b[before(at)] != 10, b[before(at)] != 13 { return false }
         if scalar(before(at)) == 0x200d, Unicode.Scalar(scalar(at))?.properties.isEmoji ?? false { return false }
         let a = scalar(before(at)), c = scalar(at), aw = RegexSet.has(a, .word), cw = RegexSet.has(c, .word)
-        if aw && cw { return false }
+        if aw && cw {
+            guard p.options.contains(.swift), a >= 0x3040 || c >= 0x3040 else { return false }
+            // Nothing here knows the words of Chinese and Japanese: each letter of theirs is one, but for those of katakana.
+            func alone(_ x: UInt32) -> Bool { x >= 0x3400 && x <= 0x9fff || x >= 0x3040 && x <= 0x309f || x >= 0xf900 && x <= 0xfaff || x >= 0x20000 && x <= 0x3ffff }
+            func katakana(_ x: UInt32) -> Bool { x >= 0x30a0 && x <= 0x30ff || x >= 0x31f0 && x <= 0x31ff || x >= 0xff66 && x <= 0xff9f }
+            return alone(a) || alone(c) || katakana(a) != katakana(c)
+        }
         func joins(_ x: UInt32, digits: Bool) -> Bool { x == 46 || x == 39 || x == 0x2019 || (digits ? x == 44 || x == 59 : x == 58 || x == 0xb7) }
         func isDigit(_ i: Int) -> Bool { RegexSet.category(scalar(i)) == 8 }
         if aw, next(at) < to, isWord(next(at)), joins(c, digits: isDigit(before(at))), isDigit(before(at)) == isDigit(next(at)) { return false }

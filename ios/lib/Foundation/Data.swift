@@ -248,6 +248,14 @@ extension Data {
             withUnsafeBytes { x in
                 var i = 0, o = 0, left = size.line
                 let n = x.count
+                if size.line == 0 {
+                    // Whole groups in one go: most of any text is this.
+                    while i + 2 < n {
+                        let v = Int(x[i]) << 16 | Int(x[i + 1]) << 8 | Int(x[i + 2])
+                        out[o] = digits[v >> 18]; out[o + 1] = digits[v >> 12 & 63]; out[o + 2] = digits[v >> 6 & 63]; out[o + 3] = digits[v & 63]
+                        i += 3; o += 4
+                    }
+                }
                 while i < n {
                     if size.line > 0 { if left == 0 { for c in size.end { out[o] = c; o += 1 }; left = size.line }; left -= 4 }
                     let a = Int(x[i]), b = i + 1 < n ? Int(x[i + 1]) : 0, c = i + 2 < n ? Int(x[i + 2]) : 0
