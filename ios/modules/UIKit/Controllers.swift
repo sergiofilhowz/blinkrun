@@ -32,7 +32,17 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open func updateViewConstraints() {}
     open func didReceiveMemoryWarning() {}
     private var seen = false
-    func appear(_ moves: Bool = false) { guard !seen else { return }; seen = true; _ = view; viewWillAppear(moves); viewIsAppearing(moves); viewDidAppear(moves); for one in children where one.viewIfLoaded?.window != nil { one.appear() } }
+    /// `lasts`: how long it takes to get there.
+    func appear(_ moves: Bool = false, _ lasts: Double = 0) {
+        guard !seen else { return }
+        seen = true
+        _ = view
+        viewWillAppear(moves)
+        viewIsAppearing(moves)
+        // One that is gone again before that never says that it is there.
+        if lasts > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
+        for one in children where one.viewIfLoaded?.window != nil { one.appear(moves, lasts) }
+    }
     /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.
     func moved(in there: Bool) {
         guard let parent, parent.seen else { return }
@@ -41,7 +51,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     }
     func disappear() { parts(false)() }
     /// Says that it goes; and what is to be called once it is away.
-    private func parts(_ moves: Bool) -> () -> Void {
+    func parts(_ moves: Bool) -> () -> Void {
         guard seen else { return {} }
         seen = false
         viewWillDisappear(moves)
@@ -78,7 +88,7 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
                 if moves { swing = .sheet; c.cover(swing!, goes: false) }
             }
         }
-        c.appear(moves)
+        c.appear(moves, swing?.lasts ?? 0)
         if let completion { if let swing { swing.after(completion) } else { DispatchQueue.main.async { completion() } } }
     }
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {

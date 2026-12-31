@@ -6,7 +6,7 @@ import SwiftUI
 
 // The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
 // `NAME:step,step` does something first: a step is the label of what a finger taps, `hold=label` a long press, `press=label` a finger that
-// is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, `at=XxY` a tap there, and `wait` nothing
+// is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, and `XxY` instead of a label is a place, and `wait` nothing
 // for a moment. `NAME:film=SECONDS` makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
 
 @MainActor func wait(_ s: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
@@ -27,7 +27,7 @@ import SwiftUI
 @MainActor func step(_ s: String, in window: UIWindow) -> Finger? {
     let parts = s.split(separator: "=", maxSplits: 1).map(String.init), kind = parts.count > 1 ? parts[0] : "tap", what = parts.last!.replacingOccurrences(of: "_", with: " ")
     if what == "wait" { wait(0.3); return nil }
-    let at = kind == "at" ? CGPoint(x: Double(what.split(separator: "x")[0])!, y: Double(what.split(separator: "x")[1])!) : place(of: what, in: window)
+    let two = what.split(separator: "x").compactMap { Double($0) }, at = two.count == 2 ? CGPoint(x: two[0], y: two[1]) : place(of: what, in: window)
     guard let at else { print("nothing is called \(what)"); return nil }
     let on = windows(window).last { !$0.isHidden && $0.hitTest($0.convert(at, from: nil), with: nil) != nil } ?? window
     let f = Finger(at, in: on)
@@ -57,7 +57,7 @@ import SwiftUI
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)
         window.backgroundColor = .systemBackground
         window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))
-        window.isHidden = false
+        window.makeKeyAndVisible()
         window.layoutIfNeeded()
         // What a screen does as it appears is done by then.
         wait(0.05)

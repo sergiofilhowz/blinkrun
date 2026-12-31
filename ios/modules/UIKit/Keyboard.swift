@@ -29,13 +29,15 @@ import CoreGraphics
         let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
         guard again || first !== holder || first != nil else { return }
         holder = first
-        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first }, takes = first as? any UIKeyInput
+        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first }
+        // Text that is only read can be chosen, and asks for no keys.
+        let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
         stand.keys.ask(isOn && own == nil ? takes : nil)
         stand.fill(own: own, over: over)
-        let w = window ?? { let w = UIWindow(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
@@ -72,6 +74,10 @@ import CoreGraphics
             tell(r == nil ? UIResponder.keyboardDidHideNotification : UIResponder.keyboardDidShowNotification)
         }
     }
+}
+/// Over all the others, and only there for a finger where the keys are.
+private final class Glass: UIWindow {
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {

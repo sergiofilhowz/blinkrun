@@ -358,10 +358,32 @@ struct OverUIKit: UIViewControllerRepresentable {
                 for (t, s) in [("Sign in", UIAlertAction.Style.default), ("Cancel", .cancel)] { a.addAction(UIAlertAction(title: t, style: s)) }
                 a.preferredAction = a.actions[0]
                 present(a, animated: false)
-            case 2, 5:
+            case 7:
+                let words = "The quick brown fox jumps over the lazy dog, and then it sleeps in the shade of an old tree.\nA second paragraph."
+                for (i, y) in [80, 230].enumerated() {
+                    let t = UITextView(frame: CGRect(x: 16, y: y, width: 370, height: 130 - 40 * i))
+                    (t.text, t.font, t.isEditable) = (words, .systemFont(ofSize: 17), i == 0)
+                    t.backgroundColor = .secondarySystemBackground
+                    t.autocorrectionType = .no
+                    view.addSubview(t)
+                }
+                let f = UITextField(frame: CGRect(x: 16, y: 340, width: 370, height: 34))
+                (f.borderStyle, f.text, f.autocorrectionType) = (.roundedRect, "Some words in a field", .no)
+                view.addSubview(f)
+            case 8:
+                let first = UIViewController(), second = UIViewController(), n = UINavigationController(rootViewController: first)
+                (first.title, second.title) = ("First", "Second")
+                (first.view.backgroundColor, second.view.backgroundColor) = (.systemYellow, .systemTeal)
+                first.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Next", primaryAction: UIAction { _ in n.pushViewController(second, animated: true) })
+                second.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", style: .plain, target: nil, action: nil)
+                addChild(n)
+                n.view.frame = view.bounds
+                view.addSubview(n.view)
+                n.didMove(toParent: self)
+            case 2, 5, 9, 10:
                 let i = UIEditMenuInteraction(delegate: self)
                 view.addInteraction(i)
-                i.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: 400)))
+                i.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: kind == 10 ? 600 : 400)))
             case 3:
                 let f = UITextField(frame: CGRect(x: 20, y: 80, width: 362, height: 34)), bar = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 44))
                 f.borderStyle = .roundedRect
@@ -379,7 +401,7 @@ struct OverUIKit: UIViewControllerRepresentable {
                 t.contentOffset = CGPoint(x: 0, y: -t.adjustedContentInset.top)
             }
         }
-        func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { kind == 5 ? CGRect(x: 120, y: 500, width: 100, height: 30) : .null }
+        func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { kind == 5 ? CGRect(x: 120, y: 500, width: 100, height: 30) : kind == 9 ? CGRect(x: 40, y: 330, width: 100, height: 30) : .null }
         func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? { UIMenu(children: [UIAction(title: "Copy") { _ in }, UIAction(title: "Paste") { _ in }, UIAction(title: "Look at it") { _ in }]) }
     }
     func makeUIViewController(context: Context) -> Own { let c = Own(); c.kind = kind; return c }

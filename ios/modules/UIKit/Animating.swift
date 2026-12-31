@@ -43,6 +43,35 @@ import CoreGraphics
     func after(_ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + lasts, execute: f) }
 }
 
+/// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
+@_spi(Modules) @MainActor public struct PageTurn {
+    public typealias Buttons = [(at: CGRect, list: DisplayList)]
+    public let page: DisplayList, buttons: Buttons, back: Bool, swing = Swing.page
+    public init(page: DisplayList, buttons: Buttons, back: Bool) { (self.page, self.buttons, self.back) = (page, buttons, back) }
+    /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
+    public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
+        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let part = swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
+        list.save()
+        list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
+        if back { page() } else { list.append(self.page) }
+        list.restore()
+        list.fill(.rect(CGRect(x: whole.minX, y: whole.minY, width: x + 62 - whole.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.115 * (1 - far))))
+        let edge = Outline.rounded(room, 62)
+        list.shadow(edge, .zero, sigma: 10, CGColor(gray: 0, alpha: 0.04), hollow: true)
+        list.save()
+        list.clip(edge)
+        list.fill(.rect(room), .color(ground))
+        list.transform(CGAffineTransform(translationX: x - whole.minX, y: 0))
+        if back { list.append(self.page) } else { page() }
+        list.restore()
+        // Their buttons stay where they are, and become those of the other.
+        func faint(_ share: CGFloat, _ one: DisplayList) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; list.append(one); if share < 1 { list.restore() } }
+        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - swing.part(from: 0.04, to: 0.19), b.list) }
+        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : swing.part(from: 0.09, to: 0.28), b.list) }
+    }
+}
+
 /// What UIView.animate has said of the changes that are made in it: every layer that is asked to change takes its animation from here.
 @MainActor final class Motion {
     static var now: Motion?

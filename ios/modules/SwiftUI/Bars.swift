@@ -136,8 +136,6 @@ public struct NavigationStack<Content: View>: Basic {
 }
 extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) } }
 
-/// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
-struct PageTurn { let page: DisplayList, buttons: [(at: CGRect, list: DisplayList)], back: Bool, swing: Swing }
 @MainActor protocol Turns: Node { var turn: PageTurn? { get } }
 
 final class StackNode<C: View>: Node, Navigates, Covers, Turns {
@@ -149,7 +147,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
         var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
-        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count, swing: .page)
+        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count)
     }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
@@ -402,31 +400,14 @@ final class ScreenBox: Box, Drawn {
     }
     /// The screen without its buttons, and each piece of those.
     func picture(_ scale: CGFloat) -> (DisplayList, [(at: CGRect, list: DisplayList)]) {
-        func drawn(_ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
-        return (drawn { page($0) }, pieces.map { p in (p.frame, drawn { buttons([p], $0) }) })
+        (drawn(scale) { page($0) }, pieces.map { p in (p.frame, drawn(scale) { buttons([p], $0) }) })
     }
     func look(_ pen: Pen) {
         guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return buttons(pieces, pen) }
-        // The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
-        let list = pen.list, part = t.swing.part, far = t.back ? part : 1 - part, wide = frame.width, x = pen.snap(frame.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
-        list.save()
-        list.transform(CGAffineTransform(translationX: pen.snap(-0.3 * wide * (1 - far)), y: 0))
-        if t.back { page(pen) } else { list.append(t.page) }
-        list.restore()
-        list.fill(.rect(CGRect(x: frame.minX, y: whole.minY, width: x + 62 - frame.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.115 * (1 - far))))
-        let edge = Outline.rounded(room, 62)
-        list.shadow(edge, .zero, sigma: 10, CGColor(gray: 0, alpha: 0.04), hollow: true)
-        list.save()
-        list.clip(edge)
-        list.fill(.rect(room), .color(Looks.ink(.systemBackground, env.traits)))
-        list.transform(CGAffineTransform(translationX: x - frame.minX, y: 0))
-        if t.back { list.append(t.page) } else { page(pen) }
-        list.restore()
-        // Their buttons stay where they are, and become those of the other.
-        func faint(_ share: CGFloat, _ f: () -> Void) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; f(); if share < 1 { list.restore() } }
-        for b in t.buttons where !pieces.contains(where: { $0.frame == b.at }) { faint(1 - t.swing.part(from: 0.04, to: 0.19)) { list.append(b.list) } }
-        for p in pieces { faint(t.buttons.contains { $0.at == p.frame } ? 1 : t.swing.part(from: 0.09, to: 0.28)) { buttons([p], pen) } }
+        let now = pieces.map { p in (at: p.frame, list: drawn(pen.scale) { buttons([p], $0) }) }
+        t.look(into: pen.list, CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: whole.height), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: now) { page(pen) }
     }
+    private func drawn(_ scale: CGFloat, _ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
     private func page(_ pen: Pen) {
         for one in own { one.write(pen) }
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, edge = frame.minY + over_ + Self.high

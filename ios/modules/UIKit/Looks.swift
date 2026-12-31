@@ -28,13 +28,14 @@ import CoreGraphics
     /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
     /// what is below and next to it, and has a wider shadow.
     public enum Glazing { case bar, sheet, question, balloon, menu }
-    /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, dark: Bool) {
+    /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, open: Bool = false, dark: Bool) {
         if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
         else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
             : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
             : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
+        g.open = open
         if what != .bar {
             g.tone = dark ? ListTone(1.08, [what == .sheet ? 0.1255 : 0.1275, 0.733, 0, 0]) : ListTone(0.96, [what == .sheet ? 0.457 : 0.48, 0.751, -0.237, 0])
             (g.wide, g.narrow, g.share, g.open, g.line, g.glow) = (what == .balloon ? 70 : 59, 10, 0.5, true, 0.12, 0)
@@ -53,6 +54,12 @@ import CoreGraphics
         list.glass(g, in: s)
     }
 
+    /// The glass of a loupe, over what it makes larger.
+    static func lens(into list: DisplayList, _ s: Outline, dark: Bool) {
+        var g = ListGlass(wide: 0, narrow: 0, share: 1, tone: dark ? ListTone(1, [0.063, 0.937, 0, 0]) : ListTone(1, [0.03, 0.965, 0, 0]), line: 0.18, glow: 0.05, side: 0.3, cap: 0)
+        (g.reach, g.bend) = (13.5, 22)
+        list.glass(g, in: s)
+    }
     /// A piece of glass that a finger may be on: it is larger then, always by as much, and bright around the finger.
     @MainActor public final class Lift {
         public init() {}
@@ -143,7 +150,14 @@ import CoreGraphics
         list.stroke(.rounded(r.insetBy(dx: px / 2, dy: px / 2), 5 - px / 2), .color(CGColor(gray: dark ? 1 : 0, alpha: enabled ? 0.2 : 0.17)), ListLine(px))
     }
     /// The tint that the app gave, or the system's own for this, which isn't that of its buttons.
-    static func caretInk(_ v: UIView) -> CGColor { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor ? CGColor(red: 66.0 / 255, green: 107.0 / 255, blue: 242.0 / 255, alpha: 1) : c }
+    static func caretInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(red: 66.0 / 255, green: 107.0 / 255, blue: 242.0 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
+    /// The ground of what is chosen, and the ink of its two handles. Those of the system's blue are darker than it.
+    static func choice(_ v: UIView) -> CGColor {
+        let dark = v.traitCollection.userInterfaceStyle == .dark
+        return isBlue(v) ? CGColor(srgbRed: 0, green: 0.345, blue: 0.69, alpha: dark ? 0.33 : 0.2) : ink(v.tintColor, v.traitCollection, dark ? 0.33 : 0.2)
+    }
+    static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
+    private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
     /// The line where the next letter goes. A real one comes and goes; this one is there.
     public static func caret(into list: DisplayList, in r: CGRect, _ color: CGColor) { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(color)) }
     public static let stepperSize = CGSize(width: 94, height: 32)

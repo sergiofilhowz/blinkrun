@@ -190,7 +190,18 @@ final class BarButton: UIControl {
         guard let v = stack?.topViewController?.viewIfLoaded, let s = first(v) else { return 0 }
         return s.contentOffset.y + s.adjustedContentInset.top
     }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { paint(into: list, scale: scale, buttons: true) }
+    /// Each piece of its buttons, where it is in the bar's superview.
+    func buttons(_ scale: CGFloat) -> PageTurn.Buttons {
+        (lead + trail).map { p in
+            let l = DisplayList()
+            l.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
+            if p.cells.first?.item.customView == nil { p.paint(self, into: l) }
+            for c in p.cells { l.save(); l.transform(CGAffineTransform(translationX: c.frame.minX, y: c.frame.minY)); c.layer.writeOwn(into: l, scale: scale); l.restore() }
+            return (p.frame, l)
+        }
+    }
+    func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
         let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + Self.high)
         let share = max(0, min(1, (gone - (large ? 36 : 0)) / 16)), look = share > 0 ? standardAppearance : scrollEdgeAppearance ?? standardAppearance
         if look.ground == .solid || look.backgroundColor != nil { list.fill(.rect(r), .color(Looks.ink(look.backgroundColor ?? .systemBackground, traitCollection))) }
@@ -203,7 +214,8 @@ final class BarButton: UIControl {
             s.write(l, at: CGPoint(x: 16, y: Self.high + 3.67 - gone), font: f, color: ink, into: list)
             list.restore()
         }
-        for p in lead + trail where p.cells.first?.item.customView == nil { p.paint(self, into: list) }
+        if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
+        if buttons { for p in lead + trail where p.cells.first?.item.customView == nil { p.paint(self, into: list) } }
         if let at, let (s, l, f) = words(bounds.width - 32) {
             let share = large ? max(0, min(1, (gone - 36) / 16)) : 1
             if share > 0 { list.layer(opacity: share); s.write(l, at: CGPoint(x: (at.x * scale).rounded() / scale, y: (at.y * scale).rounded() / scale), font: f, color: ink, into: list); list.restore() }
@@ -255,7 +267,7 @@ extension UINavigationControllerDelegate {
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
     private var all: [UIViewController] = [] { didSet { for c in oldValue where !all.contains(c) { c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent() }; for c in all where c.parent !== self { addChild(c) }; show() } }
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
-    open func setViewControllers(_ c: [UIViewController], animated: Bool) { all = c }
+    open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? topViewController }
@@ -269,10 +281,17 @@ extension UINavigationControllerDelegate {
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override func loadView() { navigationBar.stack = self; view = Screens(self) }
-    open func pushViewController(_ c: UIViewController, animated: Bool) { all.append(c) }
-    @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; return all.removeLast() }
-    @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); all = [all[0]]; return gone }
-    @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); all = Array(all.prefix(i + 1)); return gone }
+    open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
+    /// Keeps how it looks before another controller comes.
+    private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
+        let v = viewIfLoaded as? Screens
+        if animated { v?.keep(back: back) }
+        change()
+        v?.kept = nil
+    }
+    @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
+    @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
+    @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
     open override func viewDidLoad() { super.viewDidLoad(); show() }
     private func show() { guard let v = viewIfLoaded as? Screens else { return }; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
 
@@ -283,20 +302,58 @@ extension UINavigationControllerDelegate {
         private weak var shown: UIViewController?
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar) }
         required init?(coder: NSCoder) { unready() }
+        /// How it looked until now; and while one screen makes room for the other.
+        var kept: PageTurn?
+        private var turn: PageTurn?
+        func keep(back: Bool) {
+            guard shown != nil, window != nil, UIView.areAnimationsEnabled else { return }
+            layoutIfNeeded()
+            let k = traitCollection.displayScale
+            seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back) }
+        }
+        private func page(_ scale: CGFloat) -> DisplayList {
+            let list = DisplayList(), bar = own.navigationBar
+            room.layer.writeOwn(into: list, scale: scale)
+            if !bar.isHidden { list.transform(CGAffineTransform(translationX: 0, y: bar.frame.minY)); bar.paint(into: list, scale: scale, buttons: false) }
+            return list
+        }
+        override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+            guard let turn else { return }
+            // The time is over, and the word of it is yet to come.
+            guard turn.swing.isMoving else {
+                list.append(page(scale))
+                if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.list) } }
+                return
+            }
+            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
+        }
         func show(_ c: UIViewController?) {
             guard shown !== c else { return }
-            if let c { own.delegate?.navigationController(own, willShow: c, animated: false) }
-            shown?.disappear()
+            let turn = kept, moves = turn != nil
+            (kept, self.turn) = (nil, turn)
+            if let c { own.delegate?.navigationController(own, willShow: c, animated: moves) }
+            let left = shown?.parts(moves)
             shown?.viewIfLoaded?.removeFromSuperview()
             shown = c
+            if let turn { turn.swing.after { left?() } } else { left?() }
             setNeedsLayout()
             guard let c else { return }
             c.view.frame = bounds
             c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             layoutIfNeeded()
             room.addSubview(c.view)
-            if window != nil { c.appear() }
-            own.delegate?.navigationController(own, didShow: c, animated: false)
+            if window != nil { c.appear(moves, turn?.swing.lasts ?? 0) }
+            guard let turn else { own.delegate?.navigationController(own, didShow: c, animated: false); return }
+            (room.layer.away, own.navigationBar.layer.away) = (true, true)
+            setNeedsDisplay()
+            turn.swing.after { [weak self] in
+                guard let self else { return }
+                own.delegate?.navigationController(own, didShow: c, animated: true)
+                guard self.turn?.swing.from == turn.swing.from else { return }
+                self.turn = nil
+                (room.layer.away, own.navigationBar.layer.away) = (false, false)
+                setNeedsDisplay()
+            }
         }
         override func layoutSubviews() {
             super.layoutSubviews()

@@ -202,7 +202,9 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
         textContainer.widthTracksTextView = true
         if textContainer.layoutManager == nil { layoutManager.addTextContainer(textContainer) }
         if layoutManager.textStorage == nil { textStorage.addLayoutManager(layoutManager) }
+        choosing = Choosing(self)
     }
+    private var choosing: Choosing!
     public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
     public convenience init(usingTextLayoutManager: Bool) { self.init(frame: .zero, textContainer: nil) }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
@@ -229,7 +231,7 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var selectedRange: NSRange { get { picked } set { let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
-    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); told?.textViewDidChangeSelection(self) }
+    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows(); told?.textViewDidChangeSelection(self) }
     /// The lines go by the view's width, and its content is as tall as they are.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -250,7 +252,12 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit(bounds.width)
-        if isFirstResponder, picked.length > 0 { for r in pieces(Span(picked)) { list.fill(.rect(r), .color(Looks.ink(tintColor, traitCollection, 0.2))) } }
+        if isFirstResponder, picked.length > 0 {
+            // One shape, since the pieces of two lines touch.
+            let p = CGMutablePath()
+            for r in parts(picked) { p.addRect(r) }
+            list.fill(.path(p), .color(Looks.choice(self)))
+        }
         let all = layoutManager.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
@@ -263,7 +270,7 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
             }
             ctx.write(into: list)
         }
-        if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: caretRect(for: Place(picked.location)), Looks.ink(tintColor, traitCollection)) }
+        if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), Looks.caretInk(self)) }
     }
     open func scrollRangeToVisible(_ r: NSRange) {
         layoutIfNeeded()
@@ -279,6 +286,7 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
         if isFirstResponder { return true }
         if isEditable, told?.textViewShouldBeginEditing(self) == false { return false }
         guard super.becomeFirstResponder() else { return false }
+        choosing.comes()
         if isEditable { told?.textViewDidBeginEditing(self); NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: self) }
         return true
     }
@@ -286,6 +294,7 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
         guard isFirstResponder else { return true }
         if isEditable, told?.textViewShouldEndEditing(self) == false { return false }
         guard super.resignFirstResponder() else { return false }
+        choosing.goes()
         if isEditable { told?.textViewDidEndEditing(self); NotificationCenter.default.post(name: UITextView.textDidEndEditingNotification, object: self) }
         return true
     }
@@ -333,8 +342,9 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
     open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
-    open override func selectAll(_ sender: Any?) { selectedRange = NSRange(location: 0, length: textStorage.length) }
-    open override func select(_ sender: Any?) { unready("choosing the word at the caret") as Void }
+    // Chosen in the menu, that one comes back.
+    open override func selectAll(_ sender: Any?) { selectedRange = NSRange(location: 0, length: textStorage.length); if sender is UICommand { choosing.open() } }
+    open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
 
     // MARK: As the keyboard sees it
     open weak var inputDelegate: (any UITextInputDelegate)?
@@ -434,11 +444,15 @@ extension UITextFieldDelegate {
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder ?? attributedPlaceholder?.string : words, []) }
-    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); delegate?.textFieldDidChangeSelection(self) }
+    private lazy var choosing = Choosing(self)
+    /// Fingers are listened to from the moment it is seen.
+    open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
+    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows(); delegate?.textFieldDidChangeSelection(self) }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        choosing.comes()
         delegate?.textFieldDidBeginEditing(self)
         sendActions(for: .editingDidBegin)
         return true
@@ -446,6 +460,7 @@ extension UITextFieldDelegate {
     @discardableResult open override func resignFirstResponder() -> Bool {
         guard isFirstResponder else { return true }
         guard delegate?.textFieldShouldEndEditing(self) != false, super.resignFirstResponder() else { return false }
+        choosing.goes()
         delegate?.textFieldDidEndEditing(self)
         sendActions(for: .editingDidEnd)
         return true
@@ -478,13 +493,15 @@ extension UITextFieldDelegate {
         case "cut:" where picked.length > 0 && !isSecureTextEntry: { [unowned self] in cut($0) }
         case "paste:" where UIPasteboard.general.hasStrings: { [unowned self] in paste($0) }
         case "selectAll:" where hasText && picked.length < words.utf16.count: { [unowned self] in selectAll($0) }
+        case "select:" where hasText && picked.length == 0: { [unowned self] in select($0) }
         default: super.method(named: n)
         }
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (words as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
     open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
-    open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)) }
+    open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)); if sender is UICommand { choosing.open() } }
+    open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
 
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
@@ -582,7 +599,7 @@ extension UITextFieldDelegate {
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
         defer { list.restore() }
-        if isEditing, picked.length > 0 { list.fill(.rect(rect(picked.location, NSMaxRange(picked))), .color(ink(tintColor, 0.2))) }
+        if isEditing, picked.length > 0 { for r in parts(picked) { list.fill(.rect(r), .color(Looks.choice(self))) } }
         let shown: NSAttributedString = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: words.count) : words, attributes: [.font: font])
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
@@ -606,6 +623,30 @@ extension UITextFieldDelegate {
     open var textDropInteraction: UIDropInteraction? { nil }
     open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
+}
+
+extension UITextView: Choosable {
+    var whole: NSString { textStorage.string as NSString }
+    var chosen: NSRange { get { picked } set { move(to: newValue) } }
+    var takesCaret: Bool { isEditable }
+    var takesChoice: Bool { isSelectable || isEditable }
+    func edge(_ i: Int) -> CGRect { tall(caretRect(for: Place(i))) }
+    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? pieces(Span(r)).map(tall) : [] }
+    /// What is seen of a line's caret and ground goes a little over it and under it: a twentieth of the letters' size.
+    private func tall(_ r: CGRect) -> CGRect {
+        let k = max(1, traitCollection.displayScale), more = 0.0504 * (font?.pointSize ?? 17), top = ((r.minY - more) * k).rounded() / k
+        return CGRect(x: r.minX, y: top, width: r.width, height: ((r.maxY + more) * k).rounded() / k - top)
+    }
+    func menu(_ usual: [UIMenuElement]) -> UIMenu? { told?.textView(self, editMenuForTextIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
+}
+extension UITextField: Choosable {
+    var whole: NSString { words as NSString }
+    var chosen: NSRange { get { picked } set { move(to: newValue) } }
+    var takesCaret: Bool { true }
+    var takesChoice: Bool { isEnabled }
+    func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
+    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? [rect(r.location, NSMaxRange(r)).offsetBy(dx: 1, dy: 0)] : [] }
+    func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
 }
 
 /// The caret, as whoever draws it.
