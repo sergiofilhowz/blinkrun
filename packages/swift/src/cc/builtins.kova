@@ -1,0 +1,556 @@
+import std
+import std::math
+
+// What the compiler knows by itself: `__builtin_…`, `__atomic_…` and `__sync_…`. One thread of the
+// system runs all of the program, so what is atomic is done as anything else.
+
+enum Bk implements std::Equality {
+    None,
+    Expect,
+    IsConstant,
+    Unreachable,
+    Trap,
+    Alloca,
+    FrameAddress,
+    VaStart,
+    VaEnd,
+    VaCopy,
+    // It stands for 1, once its arguments were read.
+    One,
+    ObjectSize,
+    // Its first argument
+    First,
+    Nothing,
+    Clz,
+    ClzLong,
+    Ctz,
+    CtzLong,
+    Ffs,
+    FfsLong,
+    Popcount,
+    PopcountLong,
+    Parity,
+    ParityLong,
+    Swap16,
+    Swap32,
+    Swap64,
+    AddOver,
+    SubtractOver,
+    MultiplyOver,
+    Fabs,
+    FabsSingle,
+    Sqrt,
+    SqrtSingle,
+    Floor,
+    FloorSingle,
+    Ceil,
+    CeilSingle,
+    Trunc,
+    TruncSingle,
+    Rint,
+    RintSingle,
+    RintLong,
+    IsNan,
+    IsInfinite,
+    IsFinite,
+    Signbit,
+    IsUnordered,
+    IsLess,
+    IsLessEqual,
+    IsGreater,
+    IsGreaterEqual,
+    Infinity,
+    InfinitySingle,
+    Nan,
+    NanSingle,
+    Load,
+    LoadTo,
+    Store,
+    StoreFrom,
+    Exchange,
+    ExchangeTo,
+    // (address, address of the expected, new, …)
+    CompareExchange,
+    // The same with the address of the new
+    CompareExchangeFrom,
+    // (address, expected, new): whether, or what was there
+    SwapIfBool,
+    SwapIfValue,
+    FetchAdd,
+    FetchSubtract,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+    FetchNand,
+    AddFetch,
+    SubtractFetch,
+    AndFetch,
+    OrFetch,
+    XorFetch,
+    NandFetch,
+    TestAndSet,
+    Release,
+}
+
+fn builtin_named(name: String) Bk {
+    if !name.starts_with("__") {
+        return Bk.None
+    }
+    match name {
+        "__builtin_expect", "__builtin_expect_with_probability" => return Bk.Expect
+        "__builtin_constant_p" => return Bk.IsConstant
+        "__builtin_unreachable" => return Bk.Unreachable
+        "__builtin_trap", "__builtin_debugtrap", "__builtin_abort" => return Bk.Trap
+        "__builtin_alloca" => return Bk.Alloca
+        "__builtin_frame_address" => return Bk.FrameAddress
+        "__builtin_va_start" => return Bk.VaStart
+        "__builtin_va_end" => return Bk.VaEnd
+        "__builtin_va_copy" => return Bk.VaCopy
+        "__builtin_available", "__atomic_always_lock_free", "__atomic_is_lock_free" => return Bk.One
+        "__c11_atomic_is_lock_free" => return Bk.One
+        "__builtin_object_size", "__builtin_dynamic_object_size" => return Bk.ObjectSize
+        "__builtin_assume_aligned", "__builtin_launder" => return Bk.First
+        "__builtin_prefetch", "__builtin_assume", "__sync_synchronize" => return Bk.Nothing
+        "__atomic_thread_fence", "__atomic_signal_fence" => return Bk.Nothing
+        "__c11_atomic_thread_fence", "__c11_atomic_signal_fence" => return Bk.Nothing
+        "__builtin_clz" => return Bk.Clz
+        "__builtin_clzl", "__builtin_clzll" => return Bk.ClzLong
+        "__builtin_ctz" => return Bk.Ctz
+        "__builtin_ctzl", "__builtin_ctzll" => return Bk.CtzLong
+        "__builtin_ffs" => return Bk.Ffs
+        "__builtin_ffsl", "__builtin_ffsll" => return Bk.FfsLong
+        "__builtin_popcount" => return Bk.Popcount
+        "__builtin_popcountl", "__builtin_popcountll" => return Bk.PopcountLong
+        "__builtin_parity" => return Bk.Parity
+        "__builtin_parityl", "__builtin_parityll" => return Bk.ParityLong
+        "__builtin_bswap16" => return Bk.Swap16
+        "__builtin_bswap32" => return Bk.Swap32
+        "__builtin_bswap64" => return Bk.Swap64
+        "__builtin_add_overflow",
+        "__builtin_sadd_overflow",
+        "__builtin_saddl_overflow",
+        "__builtin_saddll_overflow",
+        "__builtin_uadd_overflow",
+        "__builtin_uaddl_overflow",
+        "__builtin_uaddll_overflow" => return Bk.AddOver
+        "__builtin_sub_overflow",
+        "__builtin_ssub_overflow",
+        "__builtin_ssubl_overflow",
+        "__builtin_ssubll_overflow",
+        "__builtin_usub_overflow",
+        "__builtin_usubl_overflow",
+        "__builtin_usubll_overflow" => return Bk.SubtractOver
+        "__builtin_mul_overflow",
+        "__builtin_smul_overflow",
+        "__builtin_smull_overflow",
+        "__builtin_smulll_overflow",
+        "__builtin_umul_overflow",
+        "__builtin_umull_overflow",
+        "__builtin_umulll_overflow" => return Bk.MultiplyOver
+        "__builtin_isnan", "__builtin_isnanf" => return Bk.IsNan
+        "__builtin_isinf", "__builtin_isinff" => return Bk.IsInfinite
+        "__builtin_isfinite" => return Bk.IsFinite
+        "__builtin_signbit", "__builtin_signbitf", "__builtin_signbitl" => return Bk.Signbit
+        "__builtin_isunordered" => return Bk.IsUnordered
+        "__builtin_isless" => return Bk.IsLess
+        "__builtin_islessequal" => return Bk.IsLessEqual
+        "__builtin_isgreater" => return Bk.IsGreater
+        "__builtin_isgreaterequal" => return Bk.IsGreaterEqual
+        "__builtin_inf", "__builtin_huge_val", "__builtin_infl" => return Bk.Infinity
+        "__builtin_inff", "__builtin_huge_valf" => return Bk.InfinitySingle
+        "__builtin_nan" => return Bk.Nan
+        "__builtin_nanf" => return Bk.NanSingle
+        "__atomic_load_n", "__c11_atomic_load" => return Bk.Load
+        "__atomic_load" => return Bk.LoadTo
+        "__atomic_store_n", "__c11_atomic_store", "__c11_atomic_init" => return Bk.Store
+        "__atomic_store" => return Bk.StoreFrom
+        "__atomic_exchange_n", "__c11_atomic_exchange", "__sync_lock_test_and_set" => {
+            return Bk.Exchange
+        }
+        "__atomic_exchange" => return Bk.ExchangeTo
+        "__atomic_compare_exchange_n",
+        "__c11_atomic_compare_exchange_strong",
+        "__c11_atomic_compare_exchange_weak" => return Bk.CompareExchange
+        "__atomic_compare_exchange" => return Bk.CompareExchangeFrom
+        "__sync_bool_compare_and_swap" => return Bk.SwapIfBool
+        "__sync_val_compare_and_swap" => return Bk.SwapIfValue
+        "__atomic_fetch_add", "__c11_atomic_fetch_add", "__sync_fetch_and_add" => return Bk.FetchAdd
+        "__atomic_fetch_sub", "__c11_atomic_fetch_sub", "__sync_fetch_and_sub" => {
+            return Bk.FetchSubtract
+        }
+        "__atomic_fetch_and", "__c11_atomic_fetch_and", "__sync_fetch_and_and" => return Bk.FetchAnd
+        "__atomic_fetch_or", "__c11_atomic_fetch_or", "__sync_fetch_and_or" => return Bk.FetchOr
+        "__atomic_fetch_xor", "__c11_atomic_fetch_xor", "__sync_fetch_and_xor" => return Bk.FetchXor
+        "__atomic_fetch_nand", "__sync_fetch_and_nand" => return Bk.FetchNand
+        "__atomic_add_fetch", "__sync_add_and_fetch" => return Bk.AddFetch
+        "__atomic_sub_fetch", "__sync_sub_and_fetch" => return Bk.SubtractFetch
+        "__atomic_and_fetch", "__sync_and_and_fetch" => return Bk.AndFetch
+        "__atomic_or_fetch", "__sync_or_and_fetch" => return Bk.OrFetch
+        "__atomic_xor_fetch", "__sync_xor_and_fetch" => return Bk.XorFetch
+        "__atomic_nand_fetch", "__sync_nand_and_fetch" => return Bk.NandFetch
+        "__atomic_test_and_set" => return Bk.TestAndSet
+        "__atomic_clear", "__sync_lock_release" => return Bk.Release
+        _ => {
+            if name.starts_with("__builtin_") {
+                return library_builtin(name[10..])
+            }
+            return Bk.None
+        }
+    }
+}
+
+// Functions of the library that are one instruction, by the names that they have there
+fn library_builtin(name: String) Bk {
+    match name {
+        "fabs", "fabsl" => return Bk.Fabs
+        "fabsf" => return Bk.FabsSingle
+        "sqrt", "sqrtl" => return Bk.Sqrt
+        "sqrtf" => return Bk.SqrtSingle
+        "floor", "floorl" => return Bk.Floor
+        "floorf" => return Bk.FloorSingle
+        "ceil", "ceill" => return Bk.Ceil
+        "ceilf" => return Bk.CeilSingle
+        "trunc", "truncl" => return Bk.Trunc
+        "truncf" => return Bk.TruncSingle
+        "rint", "nearbyint", "rintl" => return Bk.Rint
+        "rintf", "nearbyintf" => return Bk.RintSingle
+        "lrint", "llrint" => return Bk.RintLong
+        "alloca" => return Bk.Alloca
+        _ => return Bk.None
+    }
+}
+
+// At its `(`
+fn (w: mut World)->builtin(bk: Bk) u32 {
+    let at: u32 = w.r.place
+    w->needs(Tk.LeftParen, "`(`")
+    match bk {
+        Bk.IsConstant => {
+            let n: u32 = w->value(w->expression())
+            w->needs(Tk.RightParen, "`)`")
+            let op: Nk = w.at(n).op
+            return w->number(i64(op == Nk.Num || op == Nk.Real), T_INT)
+        }
+        Bk.One, Bk.ObjectSize => {
+            // `__builtin_available(iOS 13, *)` has no values between its brackets.
+            var depth: usize = 1
+            for depth > 0 && !w.is(Tk.End) {
+                if w.is(Tk.LeftParen) {
+                    depth += 1
+                } else if w.is(Tk.RightParen) {
+                    depth -= 1
+                }
+                w.r->next()
+            }
+            if bk == Bk.One {
+                return w->number(1, T_INT)
+            }
+            return w->number(-1, T_ULONG)
+        }
+        _ => {}
+    }
+    var given = List<u32>.new()
+    w->arguments(mut given)
+    if w.failed() {
+        return 0
+    }
+    if given.len() < bk.least() {
+        w->fail_at(at, "this takes ${bk.least()} arguments")
+        return 0
+    }
+    let n: u32 = w->builtin_with(bk, given)
+    w.nodes[usize(n)].at = at
+    return n
+}
+
+fn (bk: Bk).least() usize {
+    match bk {
+        Bk.None,
+        Bk.Unreachable,
+        Bk.Trap,
+        Bk.Nothing,
+        Bk.Infinity,
+        Bk.InfinitySingle,
+        Bk.Nan,
+        Bk.NanSingle,
+        Bk.FrameAddress => return 0
+        Bk.AddOver, Bk.SubtractOver, Bk.MultiplyOver => return 3
+        Bk.CompareExchange, Bk.CompareExchangeFrom, Bk.SwapIfBool, Bk.SwapIfValue => return 3
+        Bk.ExchangeTo => return 3
+        Bk.Store, Bk.StoreFrom, Bk.LoadTo, Bk.Exchange, Bk.VaCopy => return 2
+        Bk.FetchAdd, Bk.FetchSubtract, Bk.FetchAnd, Bk.FetchOr, Bk.FetchXor => return 2
+        Bk.FetchNand, Bk.AddFetch, Bk.SubtractFetch, Bk.AndFetch, Bk.OrFetch => return 2
+        Bk.XorFetch, Bk.NandFetch => return 2
+        Bk.IsUnordered, Bk.IsLess, Bk.IsLessEqual, Bk.IsGreater, Bk.IsGreaterEqual => return 2
+        _ => return 1
+    }
+}
+
+fn (w: mut World)->builtin_with(bk: Bk, given: List<u32>) u32 {
+    var a: u32 = 0
+    var b: u32 = 0
+    if given.len() > 0 {
+        a = given[0]
+    }
+    if given.len() > 1 {
+        b = given[1]
+    }
+    match bk {
+        Bk.Expect => return w->convert(a, T_LONG)
+        Bk.First => return a
+        Bk.Nothing, Bk.VaEnd => return w->number(0, T_INT)
+        Bk.Unreachable, Bk.Trap => return w->node(Nk.Stop, T_VOID, 0, 0)
+        Bk.Alloca => return w->node(Nk.Reserve, w.t->pointer(T_VOID), w->convert(a, T_ULONG), 0)
+        Bk.FrameAddress => return w->node(Nk.FrameAddress, w.t->pointer(T_VOID), 0, 0)
+        Bk.VaStart => return w->node(Nk.FirstArgument, T_VOID, a, 0)
+        Bk.VaCopy => return w->assign(a, b)
+        Bk.Clz => return w->bits_of(Nk.LeadingZeros, a, T_UINT, 32)
+        Bk.ClzLong => return w->bits_of(Nk.LeadingZeros, a, T_ULONG, 0)
+        Bk.Ctz => return w->bits_of(Nk.TrailingZeros, a, T_UINT, 0)
+        Bk.CtzLong => return w->bits_of(Nk.TrailingZeros, a, T_ULONG, 0)
+        Bk.Popcount => return w->bits_of(Nk.CountOnes, a, T_UINT, 0)
+        Bk.PopcountLong => return w->bits_of(Nk.CountOnes, a, T_ULONG, 0)
+        Bk.Parity, Bk.ParityLong => {
+            let n: u32 = w->bits_of(Nk.CountOnes, a, T_ULONG, 0)
+            return w->binary(Nk.And, n, w->number(1, T_INT))
+        }
+        Bk.Ffs, Bk.FfsLong => {
+            // The lowest bit that is set, from 1 on: what is below it, counted
+            var type: u32 = T_ULONG
+            if bk == Bk.Ffs {
+                type = T_UINT
+            }
+            let held: u32 = w->hidden_local(type)
+            let set: u32 = w->assign(held, a)
+            let one: u32 = w->number(1, T_INT)
+            let n: u32 = w->binary(Nk.Add, w->bits_of(Nk.TrailingZeros, held, type, 0), one)
+            let or: u32 = w->node_with(Nk.Choose, T_INT, held, n, w->number(0, T_INT), 0)
+            return w->node(Nk.Comma, T_INT, set, or)
+        }
+        Bk.Swap16 => {
+            // The two bytes come out on top.
+            let n: u32 = w->swapped(w->convert(a, T_USHORT), T_ULONG)
+            return w->convert(w->binary(Nk.ShiftRight, n, w->number(48, T_INT)), T_USHORT)
+        }
+        Bk.Swap32 => {
+            let n: u32 = w->swapped(w->convert(a, T_UINT), T_ULONG)
+            return w->convert(w->binary(Nk.ShiftRight, n, w->number(32, T_INT)), T_UINT)
+        }
+        Bk.Swap64 => return w->swapped(w->convert(a, T_ULONG), T_ULONG)
+        Bk.AddOver => return w->overflowing(Nk.AddOver, given)
+        Bk.SubtractOver => return w->overflowing(Nk.SubtractOver, given)
+        Bk.MultiplyOver => return w->overflowing(Nk.MultiplyOver, given)
+        Bk.Fabs => return w->node(Nk.Absolute, T_DOUBLE, w->convert(a, T_DOUBLE), 0)
+        Bk.FabsSingle => return w->node(Nk.Absolute, T_FLOAT, w->convert(a, T_FLOAT), 0)
+        Bk.Sqrt => return w->node(Nk.SquareRoot, T_DOUBLE, w->convert(a, T_DOUBLE), 0)
+        Bk.SqrtSingle => return w->node(Nk.SquareRoot, T_FLOAT, w->convert(a, T_FLOAT), 0)
+        Bk.Rint => return w->rounded(a, T_DOUBLE, 0)
+        Bk.RintSingle => return w->rounded(a, T_FLOAT, 0)
+        Bk.RintLong => return w->convert(w->rounded(a, T_DOUBLE, 0), T_LONG)
+        Bk.Floor => return w->rounded(a, T_DOUBLE, 1)
+        Bk.FloorSingle => return w->rounded(a, T_FLOAT, 1)
+        Bk.Ceil => return w->rounded(a, T_DOUBLE, 2)
+        Bk.CeilSingle => return w->rounded(a, T_FLOAT, 2)
+        Bk.Trunc => return w->rounded(a, T_DOUBLE, 3)
+        Bk.TruncSingle => return w->rounded(a, T_FLOAT, 3)
+        Bk.IsLess => return w->binary(Nk.Less, a, b)
+        Bk.IsLessEqual => return w->binary(Nk.LessEqual, a, b)
+        Bk.IsGreater => return w->binary(Nk.Greater, a, b)
+        Bk.IsGreaterEqual => return w->binary(Nk.GreaterEqual, a, b)
+        Bk.IsNan, Bk.IsInfinite, Bk.IsFinite, Bk.Signbit, Bk.IsUnordered => {
+            return w->about_real(bk, a, b)
+        }
+        Bk.Infinity => return w->real(f64.INF, T_DOUBLE)
+        Bk.InfinitySingle => return w->real(f64.INF, T_FLOAT)
+        Bk.Nan => return w->node_with(Nk.Real, T_DOUBLE, 0, 0, 0, 0x7FF8000000000000)
+        Bk.NanSingle => return w->node_with(Nk.Real, T_FLOAT, 0, 0, 0, 0x7FF8000000000000)
+        _ => return w->shared(bk, given)
+    }
+}
+
+// A variable that has no name
+fn (w: mut World)->hidden_local(type: u32) u32 {
+    let id: u32 = u32(w.decls.len())
+    w.decls->push(Decl.blank(Dk.Local, 0, w.t.bare(type), w.r.place))
+    w.locals->push(id)
+    return w->node(Nk.Local, w.t.bare(type), id, 0)
+}
+
+// `less`: how many bits of the 64 aren't its own
+fn (w: mut World)->bits_of(op: Nk, n: u32, type: u32, less: i64) u32 {
+    let of: u32 = w->convert(n, type)
+    let one: Node = w.at(of)
+    if one.op == Nk.Num && one.v != 0 {
+        var value: u32 = 0
+        let x: u64 = u64.wrap(one.v)
+        match op {
+            Nk.LeadingZeros => value = u32(math::leading_zeros(x))
+            Nk.TrailingZeros => value = u32(math::trailing_zeros(x))
+            _ => value = u32(math::count_ones(x))
+        }
+        return w->number(i64(value) - less, T_INT)
+    }
+    let count: u32 = w->node(op, T_INT, of, 0)
+    if less == 0 {
+        return count
+    }
+    return w->binary(Nk.Subtract, count, w->number(less, T_INT))
+}
+
+fn (w: mut World)->swapped(n: u32, type: u32) u32 {
+    return w->node(Nk.SwapBytes, type, n, 0)
+}
+
+fn (w: mut World)->rounded(n: u32, type: u32, how: i64) u32 {
+    return w->node_with(Nk.Round, type, w->convert(n, type), 0, 0, how)
+}
+
+fn (w: mut World)->overflowing(op: Nk, given: List<u32>) u32 {
+    let out: u32 = given[2]
+    let to: Ty = w.t.at(w.type_of(out))
+    if to.kind != Kd.Pointer || !w.t.kind(to.a).is_whole() {
+        w->fail("the address of a number is missing here")
+        return out
+    }
+    return w->node_with(op, T_BOOL, given[0], given[1], out, 0)
+}
+
+fn (w: mut World)->about_real(bk: Bk, x: u32, y: u32) u32 {
+    // Of a value that is computed once
+    var type: u32 = T_DOUBLE
+    if w.t.bare(w.type_of(x)) == T_FLOAT {
+        type = T_FLOAT
+    }
+    let held: u32 = w->hidden_local(type)
+    let set: u32 = w->assign(held, x)
+    var out: u32 = 0
+    match bk {
+        Bk.IsNan => out = w->node(Nk.NotEqual, T_INT, held, held)
+        Bk.IsUnordered => {
+            let other: u32 = w->hidden_local(T_DOUBLE)
+            let also: u32 = w->assign(other, y)
+            let a: u32 = w->node(Nk.NotEqual, T_INT, held, held)
+            let b: u32 = w->node(Nk.NotEqual, T_INT, other, other)
+            out = w->node(Nk.Comma, T_INT, also, w->binary(Nk.Or, a, b))
+        }
+        Bk.IsInfinite => {
+            let size: u32 = w->node(Nk.Absolute, type, held, 0)
+            out = w->node(Nk.Equal, T_INT, size, w->real(f64.INF, type))
+        }
+        Bk.IsFinite => {
+            let size: u32 = w->node(Nk.Absolute, type, held, 0)
+            out = w->node(Nk.Less, T_INT, size, w->real(f64.INF, type))
+        }
+        _ => {
+            // By the bits: -0 has one, too.
+            var into: u32 = T_LONG
+            if type == T_FLOAT {
+                into = T_INT
+            }
+            w->keep_in_memory(held)
+            let at: u32 = w->address_as(held, w.t->pointer(into))
+            out = w->binary(Nk.Less, w->deref(at), w->number(0, T_INT))
+        }
+    }
+    return w->node(Nk.Comma, T_INT, set, out)
+}
+
+// What several threads could do to one place at once
+fn (w: mut World)->shared(bk: Bk, given: List<u32>) u32 {
+    let to: Ty = w.t.at(w.type_of(given[0]))
+    if to.kind != Kd.Pointer {
+        w->fail("an address is missing here")
+        return given[0]
+    }
+    let type: u32 = w.t.bare(to.a)
+    let place: u32 = w->deref(given[0])
+    match bk {
+        Bk.Load => return w->node(Nk.Cast, type, place, 0)
+        Bk.LoadTo => return w->assign(w->deref(given[1]), place)
+        Bk.Store => return w->convert(w->assign(place, given[1]), T_VOID)
+        Bk.StoreFrom => return w->convert(w->assign(place, w->deref(given[1])), T_VOID)
+        Bk.Exchange => {
+            let n: u32 = w->convert(given[1], type)
+            return w->node_with(Nk.WithBefore, type, place, n, Nk.Assign.with(), i64(type))
+        }
+        Bk.ExchangeTo => {
+            let n: u32 = w->convert(w->deref(given[1]), type)
+            let was: u32 = w->node_with(Nk.WithBefore, type, place, n, Nk.Assign.with(), i64(type))
+            return w->convert(w->assign(w->deref(given[2]), was), T_VOID)
+        }
+        Bk.CompareExchange => {
+            let new: u32 = w->convert(given[2], type)
+            return w->node_with(Nk.CompareSwap, T_BOOL, given[0], given[1], new, i64(type))
+        }
+        Bk.CompareExchangeFrom => {
+            let new: u32 = w->deref(given[2])
+            return w->node_with(Nk.CompareSwap, T_BOOL, given[0], given[1], new, i64(type))
+        }
+        Bk.SwapIfBool, Bk.SwapIfValue => {
+            let held: u32 = w->hidden_local(type)
+            w->keep_in_memory(held)
+            let set: u32 = w->assign(held, given[1])
+            let at: u32 = w->address_as(held, w.t->pointer(type))
+            let new: u32 = w->convert(given[2], type)
+            let n: u32 = w->node_with(Nk.CompareSwap, T_BOOL, given[0], at, new, i64(type))
+            if bk == Bk.SwapIfBool {
+                return w->node(Nk.Comma, T_BOOL, set, n)
+            }
+            return w->node(Nk.Comma, type, set, w->node(Nk.Comma, type, n, held))
+        }
+        Bk.TestAndSet => {
+            let one: u32 = w->number(1, type)
+            let was: u32 = w->node_with(
+                Nk.WithBefore,
+                type,
+                place,
+                one,
+                Nk.Assign.with(),
+                i64(type),
+            )
+            return w->convert(was, T_BOOL)
+        }
+        Bk.Release => return w->convert(w->assign(place, w->number(0, type)), T_VOID)
+        Bk.FetchAdd => return w->fetch(Nk.Add, place, given[1], true)
+        Bk.FetchSubtract => return w->fetch(Nk.Subtract, place, given[1], true)
+        Bk.FetchAnd => return w->fetch(Nk.And, place, given[1], true)
+        Bk.FetchOr => return w->fetch(Nk.Or, place, given[1], true)
+        Bk.FetchXor => return w->fetch(Nk.Xor, place, given[1], true)
+        Bk.FetchNand => return w->fetch(Nk.Invert, place, given[1], true)
+        Bk.AddFetch => return w->fetch(Nk.Add, place, given[1], false)
+        Bk.SubtractFetch => return w->fetch(Nk.Subtract, place, given[1], false)
+        Bk.AndFetch => return w->fetch(Nk.And, place, given[1], false)
+        Bk.OrFetch => return w->fetch(Nk.Or, place, given[1], false)
+        Bk.XorFetch => return w->fetch(Nk.Xor, place, given[1], false)
+        _ => return w->fetch(Nk.Invert, place, given[1], false)
+    }
+}
+
+fn (w: mut World)->fetch(op: Nk, place: u32, by: u32, before: bool) u32 {
+    let type: u32 = w.type_of(place)
+    var n: u32 = 0
+    if w.t.kind(type) == Kd.Pointer {
+        // These count bytes, unless they come from `stdatomic.h`, which multiplies before.
+        var steps: u32 = w->convert(by, T_LONG)
+        if op == Nk.Subtract {
+            steps = w->negate(steps)
+        }
+        n = w->node_with(Nk.AssignWith, w.t.bare(type), place, steps, Nk.Step.with(), 1)
+    } else if op == Nk.Invert {
+        let into: u32 = w.promoted(place)
+        n = w->node_with(
+            Nk.AssignWith,
+            w.t.bare(type),
+            place,
+            w->convert(by, into),
+            Nk.Invert.with(),
+            i64(into),
+        )
+    } else {
+        n = w->assign_with(op, place, by)
+    }
+    if before {
+        w.nodes[usize(n)].op = Nk.WithBefore
+    }
+    return n
+}

@@ -1,0 +1,318 @@
+import std::math
+import swiftc::code
+
+// Statements as instructions.
+
+fn (w: mut World)->run(n: u32) {
+    let one: Node = w.at(n)
+    if one.at != 0 {
+        w.m.c->place(one.at)
+        w.r.place = one.at
+    }
+    match one.op {
+        Nk.Nothing => {}
+        Nk.Expression => w->run_value(one.a)
+        Nk.Block => {
+            if one.b != 0 {
+                for i in 0..<w.items(one.b).len() {
+                    w->run(w.items(one.b)[i])
+                }
+            }
+        }
+        Nk.Declare => w->declare_now(one)
+        Nk.Measure => {
+            let v: u32 = w->word(one.b)
+            let s: Spot = w->local_spot(one.a, T_ULONG)
+            w->write(s, word_val(v))
+        }
+        Nk.If => {
+            let yes: u32 = w.m.c->label()
+            let no: u32 = w.m.c->label()
+            w->decide(one.a, yes, no)
+            w.m.c->put(yes)
+            w->run(one.b)
+            if one.c != 0 {
+                let end: u32 = w.m.c->label()
+                w.m.c->jump(end)
+                w.m.c->put(no)
+                w->run(one.c)
+                w.m.c->put(end)
+            } else {
+                w.m.c->put(no)
+            }
+        }
+        Nk.While => w->loop_over(one.a, one.b, 0, true)
+        Nk.Do => w->loop_over(one.b, one.a, 0, false)
+        Nk.For => {
+            w->run(one.a)
+            w->loop_over(one.b, u32(one.v), one.c, true)
+        }
+        Nk.Switch => w->switch_over(one)
+        Nk.Label => w.m.c->put(w.labels[usize(one.a)].label)
+        Nk.Goto => w->leave_for(w.labels[usize(one.a)].label)
+        Nk.GotoTo => {
+            let v: u32 = w->word(one.a)
+            var i: code::Ins = code::Op.JumpTo.blank()
+            i.a = v
+            i.c = w.m.c->list(w.m.targets)
+            w.m.c->push(i)
+        }
+        Nk.Break => w->leave_for(w.m.out_of)
+        Nk.Continue => w->leave_for(w.m.on_with)
+        Nk.Return => w->give_back(one)
+        _ => w->run_value(n)
+    }
+}
+
+fn (w: mut World)->leave_for(label: u32) {
+    if label == 0 {
+        w->not_ready("`break` or `continue` outside of a loop")
+        return
+    }
+    w.m.c->jump(label)
+}
+
+fn (w: mut World)->loop_over(cond: u32, body: u32, after: u32, asks_first: bool) {
+    let top: u32 = w.m.c->label()
+    let next: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    let out_of: u32 = w.m.out_of
+    let on_with: u32 = w.m.on_with
+    w.m.out_of = end
+    w.m.on_with = next
+    // The condition stands at the end, so that each round has one jump.
+    let asked: u32 = w.m.c->label()
+    let always: bool = cond == 0 || (w.at(cond).op == Nk.Num && w.at(cond).v != 0)
+    if asks_first && !always {
+        w.m.c->jump(asked)
+    }
+    w.m.c.depth += 1
+    w.m.c->put(top)
+    w->run(body)
+    w.m.c->put(next)
+    if after != 0 {
+        w->run_value(after)
+    }
+    w.m.c->put(asked)
+    if always {
+        w.m.c->jump(top)
+    } else {
+        w->decide(cond, top, end)
+    }
+    w.m.c.depth -= 1
+    w.m.c->put(end)
+    w.m.out_of = out_of
+    w.m.on_with = on_with
+}
+
+fn (w: mut World)->give_back(one: Node) {
+    if one.a == 0 {
+        if w.m.result != 0 {
+            w.m.c->give([w.m.result])
+        } else {
+            w.m.c->give([])
+        }
+        return
+    }
+    let gives: u32 = w.t.at(w.decls[usize(w.m.is)].type).a
+    let v: Val = w->value_of(one.a)
+    if w.t.kind(gives) == Kd.Void {
+        w.m.c->give([])
+        return
+    }
+    if v.count == MANY {
+        let from: u32 = w->start_of(Where{ base: v.base, at: v.at })
+        w.m.c->copy_bytes(w.m.result, from, i64.wrap(w.t.size(gives)))
+        w.m.c->give([w.m.result])
+        return
+    }
+    w.m.c->give(v.v[..<usize(v.count)])
+}
+
+// ---- `switch` ----
+
+fn (w: mut World)->switch_over(one: Node) {
+    let v: u32 = w->word(one.a)
+    let end: u32 = w.m.c->label()
+    let out_of: u32 = w.m.out_of
+    w.m.out_of = end
+    var other: u32 = end
+    var list = List<Case>.new()
+    for i in one.c..<u32(one.v) {
+        let c: Case = w.cases[usize(i)]
+        if c.other {
+            other = w.labels[usize(c.label)].label
+        } else {
+            list->push(
+                Case{ from: c.from, to: c.to, label: w.labels[usize(c.label)].label, other: false },
+            )
+        }
+    }
+    let signed: bool = w.t.base(w.type_of(one.a)).is_signed()
+    list->sort_by(fn(a: Case, b: Case) bool {
+        return a.from < b.from
+    })
+    if !signed {
+        // Of 64 bits without a sign, those above the middle look as if they were below 0.
+        list->sort_by(fn(a: Case, b: Case) bool {
+            return u64.wrap(a.from) < u64.wrap(b.from)
+        })
+    }
+    w->choose_case(v, list, 0, list.len(), other, signed)
+    w->run(one.b)
+    w.m.c->put(end)
+    w.m.out_of = out_of
+}
+
+fn (w: mut World)->choose_case(
+    v: u32,
+    list: List<Case>,
+    from: usize,
+    to: usize,
+    other: u32,
+    signed: bool,
+) {
+    if from == to {
+        w.m.c->jump(other)
+        return
+    }
+    let first: i64 = list[from].from
+    let width: u64 = u64.wrap(list[to - 1].to -% first)
+    let count: usize = to - from
+    if count >= 4 && width < u64(count) * 5 + 8 {
+        // A table, from the first one on
+        var labels = List<u32>.new()
+        for i in from..<to {
+            let c: Case = list[i]
+            let at: usize = usize(u64.wrap(c.from -% first))
+            for labels.len() < at {
+                labels->push(other)
+            }
+            for _ in 0..=u64.wrap(c.to -% c.from) {
+                labels->push(c.label)
+            }
+        }
+        var i: code::Ins = code::Op.Switch.blank()
+        i.a = w.m.c->add_number(v, 0 -% first)
+        i.b = w.m.c->list(labels)
+        i.c = other
+        w.m.c->push(i)
+        return
+    }
+    if count <= 3 {
+        for i in from..<to {
+            let c: Case = list[i]
+            let next: u32 = w.m.c->label()
+            if c.from == c.to {
+                w.m.c->branch(code::EQUAL, v, w.m.c->number(c.from), c.label, next)
+            } else {
+                let less: u32 = w->op64(code::Op.Sub, v, w.m.c->number(c.from))
+                let most: u32 = w.m.c->number(c.to -% c.from)
+                w.m.c->branch(code::NOT_ABOVE, less, most, c.label, next)
+            }
+            w.m.c->put(next)
+        }
+        w.m.c->jump(other)
+        return
+    }
+    let mid: usize = (from + to) / 2
+    let low: u32 = w.m.c->label()
+    let high: u32 = w.m.c->label()
+    var cc: u8 = code::BELOW
+    if signed {
+        cc = code::LESS
+    }
+    w.m.c->branch(cc, v, w.m.c->number(list[mid].from), low, high)
+    w.m.c->put(low)
+    w->choose_case(v, list, from, mid, other, signed)
+    w.m.c->put(high)
+    w->choose_case(v, list, mid, to, other, signed)
+}
+
+// ---- first values ----
+
+fn (w: mut World)->declare_now(one: Node) {
+    let d: u32 = one.a
+    let type: u32 = w.decls[usize(d)].type
+    w->settle_local(d)
+    if w.t.kind(type) == Kd.Vla {
+        let size: Spot = w->local_spot(u32(w.t.at(type).n), T_ULONG)
+        let bytes: u32 = w->read(size).v[0]
+        let at: u32 = w.m.c->unary(code::Op.Reserve, code::AS_64, 0, bytes, code::AS_64)
+        let home: usize = usize(w.decls[usize(d)].value)
+        w.m.c->copy_to(w.m.homes[home].base, at)
+        return
+    }
+    if one.b != 0 {
+        w->set_first(d, one.b)
+    }
+}
+
+// Sets a local to its first value.
+fn (w: mut World)->set_first(d: u32, value: u32) {
+    let type: u32 = w.decls[usize(d)].type
+    let s: Spot = w->local_spot(d, type)
+    let one: Node = w.at(value)
+    if one.op != Nk.Init {
+        w->write(s, w->value_of(value))
+        return
+    }
+    if s.home != 0 {
+        let h: Home = w.m.homes[usize(s.home)]
+        if !w.fills(one, h.leaves) {
+            for i in 0..<usize(h.leaves.count) {
+                w.m.c->copy_to(h.v[i], w->zero_of(h.leaves.leaf[i].w))
+            }
+        }
+    } else if !w.covers(one, w.t.size(type)) {
+        w.m.c->clear(s.base, i64.wrap(w.t.size(type)))
+    }
+    for i in one.a..<one.b {
+        let x: Init = w.inits[usize(i)]
+        let part = Spot{
+            home: s.home,
+            base: s.base,
+            at: s.at + i64.wrap(x.at),
+            type: x.type,
+            field: x.field,
+        }
+        if w.at(x.node).op == Nk.Text && w.t.kind(x.type) == Kd.Array {
+            let from: i64 = i64.wrap(w->address_of_text(w.at(x.node).a))
+            let to: u32 = w->start_of(Where{ base: part.base, at: part.at })
+            w.m.c->copy_bytes(to, w.m.c->number(from), i64.wrap(w.t.size(x.type)))
+            continue
+        }
+        w->write(part, w->value_of(x.node))
+    }
+}
+
+// Whether each word of a local gets a value of its own.
+fn (w: World).fills(one: Node, l: Leaves) bool {
+    if one.b - one.a != u32(l.count) {
+        return false
+    }
+    for i in one.a..<one.b {
+        let x: Init = w.inits[usize(i)]
+        let leaf: Leaf = l.leaf[usize(i - one.a)]
+        if x.field != 0 || x.at != u64(leaf.at) || !w.t.is_scalar(x.type) {
+            return false
+        }
+        if !is_same_word(w.t.width(x.type), leaf.w) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether all bytes are written, one after the other.
+fn (w: World).covers(one: Node, size: u64) bool {
+    var at: u64 = 0
+    for i in one.a..<one.b {
+        let x: Init = w.inits[usize(i)]
+        if x.field != 0 || x.at != at {
+            return false
+        }
+        at += w.t.size(x.type)
+    }
+    return at >= size
+}

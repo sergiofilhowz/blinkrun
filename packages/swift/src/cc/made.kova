@@ -1,0 +1,421 @@
+import std::math
+import swiftc::code
+import swiftc::raw
+
+// From a function's tree to its machine code.
+//
+// Calls are those of `swiftc::make`: whole numbers and addresses in rdi, rsi, rdx, rcx, r8, r9 and
+// then on the stack, real ones in xmm0 to xmm7, what is given back in rax, rdx, rcx, r8 and xmm0 to
+// xmm3. A struct goes in its words, each as if it were given by itself, if they are four or fewer.
+// A larger one goes by its address, and who is called copies it; to give one back, its address is
+// the first of the whole numbers. Of a function that takes more than it names (`...`), the rest
+// stands in memory, each in as many words of 8 bytes as it needs, and their address comes last,
+// after what is named. `va_list` is the address of the next one.
+
+// Where the program's functions and variables are
+pub struct Room {
+    // Where function number n is called: at `doors + 16 * n`
+    pub doors: u64,
+    // Memory for variables, near to the code, and full of zeros
+    pub data: u64,
+    pub data_end: u64,
+}
+
+struct Made {
+    room: Room,
+    // Functions that have a number: their declarations
+    functions: List<u32>,
+    natives: Map<u32, u64>,
+    c: code::Code,
+    e: code::Emitter,
+    homes: List<Home>,
+    // Variables that have an address and wait for their first value
+    waiting: List<u32>,
+    // Where `break` and `continue` go
+    out_of: u32,
+    on_with: u32,
+    // Where a large struct is to go that the function gives back
+    result: u32,
+    // The address of the arguments that aren't named
+    more: u32,
+    // The slot in which calls hand such arguments over, and how large it has to be
+    block: u32,
+    block_size: u32,
+    // Labels that somebody has the address of
+    targets: List<u32>,
+    // The declaration that stands for the function, for messages
+    is: u32,
+}
+
+// Where a local is
+struct Home {
+    // In variables of the instructions, one for each of its words
+    held: bool,
+    leaves: Leaves,
+    v: [4]u32,
+    // Else in this slot, or at the address that this variable holds
+    base: u32,
+}
+
+fn Made.new() Made {
+    return Made{
+        room: Room{ doors: 0, data: 0, data_end: 0 },
+        functions: List<u32>.new(),
+        natives: Map<u32, u64>.new(),
+        c: code::Code.new(),
+        e: code::Emitter.new(code::Stubs{ trap: 0, release: 0, dispatch: 0 }),
+        homes: List<Home>.new(),
+        waiting: List<u32>.new(),
+        out_of: 0,
+        on_with: 0,
+        result: 0,
+        more: 0,
+        block: 0,
+        block_size: 0,
+        targets: List<u32>.new(),
+        is: 0,
+    }
+}
+
+// Says where the program is to be, before the first of its functions is made. `trap` is called with
+// four bytes after the call that say what went wrong.
+pub fn (w: mut World)->be_at(room: Room, trap: u64) {
+    w.m.room = room
+    w.m.e = code::Emitter.new(code::Stubs{ trap: trap, release: 0, dispatch: 0 })
+}
+
+// A function that isn't in C: what it takes and gives are words.
+pub fn (w: mut World)->give_native(name: String, at: u64) {
+    w.m.natives->put(w.r.names->intern(name), at)
+}
+
+// ---- names of the whole program ----
+
+// The declaration that says what a name is: the one with the body, if any file has it
+fn (w: World).meant(id: u32) u32 {
+    let d: Decl = w.decls[usize(id)]
+    if (d.flags & (D_DEFINED | D_STATIC)) != 0 {
+        return id
+    }
+    return w.symbols.get(d.name) ?? id
+}
+
+// The number of a function, by which it is called; it is made when that first happens.
+pub fn (w: mut World)->number_of(id: u32) u32 {
+    let d: usize = usize(w.meant(id))
+    if w.decls[d].value == 0 {
+        w.m.functions->push(u32(d))
+        w.decls[d].value = i64(w.m.functions.len())
+    }
+    return u32(w.decls[d].value) - 1
+}
+
+fn (w: mut World)->door_of(id: u32) u64 {
+    let d: u32 = w.meant(id)
+    if (w.decls[usize(d)].flags & D_DEFINED) == 0 {
+        let native: ?u64 = w.m.natives.get(w.decls[usize(d)].name)
+        if native != null {
+            return native
+        }
+    }
+    return w.m.room.doors + 16 * u64(w->number_of(id))
+}
+
+// How many functions have a number
+pub fn (w: World).function_count() u32 {
+    return u32(w.m.functions.len())
+}
+
+pub fn (w: World).function_name(number: u32) String {
+    let id: u32 = w.m.functions[usize(number)]
+    let name: u32 = w.decls[usize(id)].name
+    return w.r.names.name(name).clone()
+}
+
+// The number of the function that other files know by a name
+pub fn (w: mut World)->function_named(name: String) ?u32 {
+    let id: ?u32 = w.symbols.get(w.r.names->intern(name))
+    if id == null || w.decls[usize(id)].kind != Dk.Function {
+        return null
+    }
+    return w->number_of(id)
+}
+
+fn (w: mut World)->room_for(bytes: u64, align: u64) u64 {
+    let at: u64 = align_up(w.m.room.data, math::max(align, 1))
+    w.m.room.data = at + math::max(bytes, 1)
+    if w.m.room.data > w.m.room.data_end {
+        panic("the variables of the program need more room")
+    }
+    return at
+}
+
+// The address of a variable that stays. It gets its first value before anything runs that may see
+// it.
+fn (w: mut World)->address_of_global(id: u32) u64 {
+    let d: usize = usize(w.meant(id))
+    if w.decls[d].value != 0 {
+        return u64.wrap(w.decls[d].value)
+    }
+    let flags: u32 = w.decls[d].flags
+    if (flags & D_DEFINED) == 0 {
+        w->not_ready("the variable `${w.r.names.name(w.decls[d].name)}`")
+        return 0
+    }
+    if w.t.at(w.decls[d].type).open {
+        w->complete(u32(d))
+    }
+    let type: u32 = w.decls[d].type
+    if !w.t.is_complete(type) && !w.t.at(type).open {
+        w->not_ready("a variable of a type that isn't complete")
+        return 0
+    }
+    let size: u64 = w.t.size(type)
+    var align: u64 = math::max(u64(w.t.align(type)), u64(w.decls[d].align))
+    if size >= 16 {
+        align = math::max(align, 16)
+    }
+    if (flags & D_VALUE) != 0 && (flags & D_INSIDE) == 0 {
+        w.m.waiting->push(u32(d))
+        w.decls[d].value = i64.wrap(w->room_for(size + w->overhang(u32(d)), align))
+    } else {
+        w.decls[d].value = i64.wrap(w->room_for(size, align))
+    }
+    return u64.wrap(w.decls[d].value)
+}
+
+// What a struct is longer by whose last field is an array without a length, by its first value
+fn (w: mut World)->overhang(id: u32) u64 {
+    let type: Ty = w.t.at(w.decls[usize(id)].type)
+    if type.kind != Kd.Record || !w.t.records[usize(type.a)].flexible {
+        return 0
+    }
+    let nodes: usize = w.nodes.len()
+    let lists: usize = w.lists.len()
+    let inits: usize = w.inits.len()
+    let first: First = w->read_value(id)
+    let more: u64 = w.beyond(first.node, w.t.size(w.decls[usize(id)].type))
+    w.nodes->keep_first(nodes)
+    w.lists->keep_first(lists)
+    w.inits->keep_first(inits)
+    return more
+}
+
+fn (w: World).beyond(node: u32, size: u64) u64 {
+    let one: Node = w.at(node)
+    if one.op != Nk.Init {
+        return 0
+    }
+    var most: u64 = size
+    for i in one.a..<one.b {
+        let x: Init = w.inits[usize(i)]
+        most = math::max(most, x.at + w.t.size(x.type))
+    }
+    return most - size
+}
+
+fn (w: mut World)->address_of_text(id: u32) u64 {
+    let i: usize = usize(id)
+    for w.text_at.len() <= i {
+        w.text_at->push(0)
+    }
+    if w.text_at[i] == 0 {
+        let t: [4]u32 = w.texts[i]
+        let at: u64 = w->room_for(u64(t[1] - t[0]), u64(t[2]))
+        raw::put(at, w.bytes[usize(t[0])..<usize(t[1])])
+        w.text_at[i] = at
+    }
+    return w.text_at[i]
+}
+
+fn (w: mut World)->not_ready(what: String) {
+    w.r->fail(w.r.place, "not ready: ${what}")
+}
+
+// ---- one function ----
+
+// Makes the machine code of function `number`, which will stand at `at`: it is in `code_made()`
+// then. If that can't be, `null`-less: says why.
+pub fn (w: mut World)->make(number: u32, at: u64) ?String {
+    let id: u32 = w.m.functions[usize(number)]
+    let name: String = w.r.names.name(w.decls[usize(id)].name).clone()
+    if (w.decls[usize(id)].flags & D_DEFINED) == 0 {
+        return "not ready: the function `${name}` of the C library"
+    }
+    let decls: usize = w.decls.len()
+    w->reset_tree()
+    w.given->clear()
+    let statics: usize = w.inside.len()
+    let body: u32 = w->read_body(id)
+    if w.r.failure == null {
+        w->lower_function(id, body)
+    }
+    if w.r.failure == null {
+        w.m.e->emit(mut w.m.c, at, [])
+        w->set_statics()
+        w->set_globals()
+    }
+    if w.r.failure != null {
+        let f: Failure = w.r.failure
+        let said: String = "${w.r.place_of(f.at)}: ${f.text} (in `${name}`)"
+        w.r.failure = null
+        return said
+    }
+    if w.inside.len() == statics {
+        w.decls->keep_first(decls)
+    }
+    return null
+}
+
+pub fn (w: World).code_made() []u8 in w {
+    return w.m.e.asm.bytes
+}
+
+// Which place in the source each part of it is of
+pub fn (w: World).places_made() []code::Mark in w {
+    return w.m.e.places
+}
+
+pub fn (w: World).show_made() String {
+    return w.m.c.show()
+}
+
+fn (w: mut World)->lower_function(id: u32, body: u32) {
+    w.m.c->reset()
+    w.m.homes->clear()
+    w.m.homes->push(NO_HOME)
+    w.m.out_of = 0
+    w.m.on_with = 0
+    w.m.result = 0
+    w.m.more = 0
+    w.m.block = 0
+    w.m.block_size = 0
+    w.m.targets->clear()
+    w.m.is = id
+    for i in 0..<w.labels.len() {
+        w.labels[i].label = w.m.c->label()
+        if w.labels[i].addressed {
+            w.m.targets->push(w.labels[i].label)
+        }
+    }
+    w->take_arguments(id)
+    w->run(body)
+    let gives: u32 = w.t.at(w.decls[usize(id)].type).a
+    if !w.m.c.ended() {
+        // Who reads what a function gives that gives nothing gets anything. `main` gives 0.
+        var none = List<u32>.new()
+        let l: Leaves = w.t->leaves(gives)
+        if l.count != MANY {
+            for i in 0..<usize(l.count) {
+                none->push(w->zero_of(l.leaf[i].w))
+            }
+        } else {
+            none->push(w.m.result)
+        }
+        w.m.c->give(none)
+    }
+    if w.m.block != 0 {
+        w.m.c.slots[usize(w.m.block & ~code::SLOT)].size = w.m.block_size
+    }
+}
+
+fn (w: mut World)->zero_of(width: u8) u32 {
+    if width >= code::AS_F64 {
+        return w.m.c->real(0, width)
+    }
+    return w.m.c->number(0)
+}
+
+fn (w: mut World)->variable_of(width: u8) u32 {
+    if width >= code::AS_F64 {
+        return w.m.c->variable(width)
+    }
+    return w.m.c->variable(code::AS_64)
+}
+
+// What the function is given, to where its parameters are
+fn (w: mut World)->take_arguments(id: u32) {
+    let type: Ty = w.t.at(w.decls[usize(id)].type)
+    var list = List<u32>.new()
+    if w.t->leaves(type.a).count == MANY {
+        w.m.result = w.m.c->variable(code::AS_64)
+        list->push(w.m.result)
+    }
+    let count: usize = w.t.parts_of(w.decls[usize(id)].type).len()
+    var got = List<[4]u32>.new()
+    for i in 0..<count {
+        let l: Leaves = w.t->leaves(w.decls[usize(w.locals[i])].type)
+        var v: [4]u32 = [0, 0, 0, 0]
+        if l.count == MANY {
+            v[0] = w.m.c->variable(code::AS_64)
+            list->push(v[0])
+        } else {
+            for k in 0..<usize(l.count) {
+                v[k] = w->variable_of(l.leaf[k].w)
+                list->push(v[k])
+            }
+        }
+        got->push(v)
+    }
+    if type.open {
+        w.m.more = w.m.c->variable(code::AS_64)
+        list->push(w.m.more)
+    }
+    var entry: code::Ins = code::Op.Entry.blank()
+    entry.c = w.m.c->list(list)
+    w.m.c->push(entry)
+    for i in 0..<count {
+        let d: u32 = w.locals[i]
+        let l: Leaves = w.t->leaves(w.decls[usize(d)].type)
+        let v: [4]u32 = got[i]
+        w->settle_local(d)
+        let h: usize = usize(w.decls[usize(d)].value)
+        if w.m.homes[h].held {
+            w.m.homes[h].v = v
+            continue
+        }
+        let base: u32 = w.m.homes[h].base
+        if l.count == MANY {
+            w.m.c->copy_bytes(base, v[0], i64.wrap(w.t.size(w.decls[usize(d)].type)))
+            continue
+        }
+        for k in 0..<usize(l.count) {
+            w.m.c->store(l.leaf[k].w, base, i64(l.leaf[k].at), v[k])
+        }
+    }
+}
+
+const NO_HOME: Home = Home{ held: true, leaves: NO_LEAVES, v: [0, 0, 0, 0], base: 0 }
+
+// Decides where a local is, once.
+fn (w: mut World)->settle_local(d: u32) {
+    let one: Decl = w.decls[usize(d)]
+    if one.value != 0 {
+        return
+    }
+    var h: Home = NO_HOME
+    let l: Leaves = w.t->leaves(one.type)
+    let kind: Kd = w.t.kind(one.type)
+    h.leaves = l
+    if (
+        l.count == MANY
+        || (one.flags & D_ADDRESSED) != 0
+        || (one.type & Q_VOLATILE) != 0
+        || kind == Kd.Array
+    ) {
+        h.held = false
+        h.base = w.m.c->slot(
+            u32(math::min(w.t.size(one.type), 0x7FFFFFF0)),
+            math::max(w.t.align(one.type), one.align),
+        )
+    } else if kind == Kd.Vla {
+        h.held = false
+        h.base = w.m.c->variable(code::AS_64)
+    } else {
+        for k in 0..<usize(l.count) {
+            h.v[k] = w->variable_of(l.leaf[k].w)
+        }
+    }
+    w.decls[usize(d)].value = i64(w.m.homes.len())
+    w.m.homes->push(h)
+}

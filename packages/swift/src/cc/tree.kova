@@ -1,0 +1,570 @@
+import std
+import swiftc::code
+
+// What is known of a program in C: its declarations, which stay, and the tree of the one body or
+// initial value that is being made, which goes when it is done.
+
+pub enum Dk implements std::Equality {
+    None,
+    Typedef,
+    Function,
+    // A variable that is there for as long as the program
+    Var,
+    // Of an enum
+    Constant,
+    Local,
+}
+
+pub const D_STATIC: u32 = 1
+
+pub const D_EXTERN: u32 = 2
+
+pub const D_INLINE: u32 = 4
+
+// It has a body, or is a variable that isn't only said to be somewhere.
+pub const D_DEFINED: u32 = 8
+
+// It has a first value.
+pub const D_VALUE: u32 = 16
+
+// Somebody takes its address: it has to be in memory.
+const D_ADDRESSED: u32 = 32
+
+pub const D_NORETURN: u32 = 64
+
+const D_NOINLINE: u32 = 128
+
+const D_ALWAYS_INLINE: u32 = 256
+
+// Nobody but its function sees it.
+const D_INSIDE: u32 = 512
+
+// A parameter
+const D_PARAM: u32 = 1024
+
+pub const D_THREAD: u32 = 2048
+
+pub const D_UNAVAILABLE: u32 = 8192
+
+pub const D_WEAK: u32 = 16384
+
+pub struct Decl {
+    pub kind: Dk,
+    pub flags: u32,
+    pub name: u32,
+    pub type: u32,
+    pub at: u32,
+    // Its body or its first value, left for later
+    pub later: Later,
+    // Of a function: its parameters' names, from here in `param_names`
+    pub params: u32,
+    pub align: u32,
+    // Of a constant its value, of a variable the address it was given, or 0
+    pub value: i64,
+    // What `swift_name` says, a text in `lists` of the reader: from .. to
+    pub swift: u32,
+    pub swift_to: u32,
+}
+
+pub enum Nk implements std::Equality {
+    // v
+    Num,
+    // v: the bits of an f64
+    Real,
+    // a: a text in `texts`
+    Text,
+    // a: a declaration
+    Local,
+    Global,
+    Function,
+    // What is at the address a
+    Deref,
+    // A field of a; v: where it is, b: the field + 1 if it has some bits only
+    Member,
+    AddressOf,
+    Cast,
+    Negate,
+    Invert,
+    Not,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    And,
+    Or,
+    Xor,
+    ShiftLeft,
+    ShiftRight,
+    // Address a and number b of things of v bytes, or of as many as the local c holds
+    Step,
+    // How many things of v bytes are between a and b
+    Distance,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    BothTrue,
+    EitherTrue,
+    // a ? b : c
+    Choose,
+    // `a ?: b`
+    Unless,
+    Comma,
+    Assign,
+    // a = a op b; c: which, by its place in `WITH`; v: the bytes of a step, or the type in which it
+    // is computed
+    AssignWith,
+    // The same, but its value is what a was
+    WithBefore,
+    // a: what is called, b: list of arguments, c: list of those that nobody named; v: 1 if it
+    // doesn't come back
+    Call,
+    // ({ … }) b: list of statements, a: the expression whose value it is
+    Statements,
+    // (T){ … } a: a local, b: what it is set to
+    Compound,
+    // va_arg(a, type)
+    NextArgument,
+    // va_start(a)
+    FirstArgument,
+    // &&label
+    LabelOf,
+    // What a variable is set to: `inits[a ..< b]`, and all else is 0
+    Init,
+    // ---- what the machine does ----
+    CountOnes,
+    LeadingZeros,
+    TrailingZeros,
+    SwapBytes,
+    // a op b to c; its value says that it doesn't fit
+    AddOver,
+    SubtractOver,
+    MultiplyOver,
+    Absolute,
+    SquareRoot,
+    // v: 0 to the nearest, 1 down, 2 up, 3 to zero
+    Round,
+    // Memory that is there until the function ends: a bytes
+    Reserve,
+    FrameAddress,
+    // If at a is what is at b, puts c there; else what is there goes to b
+    CompareSwap,
+    // v bytes from b to a, whose value it is
+    CopyBytes,
+    Stop,
+    // ---- statements ----
+    Nothing,
+    Expression,
+    Block,
+    // a: local, b: its first value or 0
+    Declare,
+    // a: local that holds the size of an array, b: the size
+    Measure,
+    If,
+    While,
+    // a: body, b: condition
+    Do,
+    // a: before, b: condition, c: after each, v: body
+    For,
+    // a: number, b: body, c: `cases` from, v: to; the label for all others is in `cases` too
+    Switch,
+    // a: label
+    Label,
+    Goto,
+    // To the label whose address a is
+    GotoTo,
+    Break,
+    Continue,
+    Return,
+}
+
+// What `AssignWith` does
+const WITH: [13]Nk = [
+    Nk.Add,
+    Nk.Subtract,
+    Nk.Multiply,
+    Nk.Divide,
+    Nk.Remainder,
+    Nk.And,
+    Nk.Or,
+    Nk.Xor,
+    Nk.ShiftLeft,
+    Nk.ShiftRight,
+    Nk.Step,
+    // The new one takes its place.
+    Nk.Assign,
+    // Not both
+    Nk.Invert,
+]
+
+fn (op: Nk).with() u32 {
+    for i, one in WITH {
+        if one == op {
+            return u32(i)
+        }
+    }
+    return 0
+}
+
+pub struct Node {
+    pub op: Nk,
+    pub type: u32,
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
+    pub at: u32,
+    pub v: i64,
+}
+
+// One piece of what a variable is set to
+struct Init {
+    at: u64,
+    type: u32,
+    // A bit field, + 1
+    field: u32,
+    node: u32,
+}
+
+struct Case {
+    from: i64,
+    to: i64,
+    label: u32,
+    // `default`
+    other: bool,
+}
+
+struct Label {
+    name: u32,
+    at: u32,
+    // Its number in the instructions
+    label: u32,
+    placed: bool,
+    // Somebody asks for its address.
+    addressed: bool,
+}
+
+// A local name that hides another until its block ends
+struct Shadow {
+    name: u32,
+    before: u32,
+    tag: bool,
+}
+
+pub struct World {
+    pub r: Reader,
+    pub t: Types,
+    pub decls: List<Decl>,
+    pub nodes: List<Node>,
+    pub lists: List<u32>,
+    // Texts of the program: from .. to in `bytes`, how large a character is, the address or 0
+    texts: List<[4]u32>,
+    text_at: List<u64>,
+    bytes: List<u8>,
+    text_known: Map<u32, u32>,
+    inits: List<Init>,
+    cases: List<Case>,
+    pub problems: List<Failure>,
+    // Units whose files aren't read yet
+    unread: List<u32>,
+    // Names that are the same everywhere: their number is that of the name
+    symbols: Map<u32, u32>,
+    // Variables in functions that stay, by the place they are declared at
+    inside: Map<u64, u32>,
+    // What they are set to, of the function that is read: which, and the node
+    given: List<[2]u32>,
+    // Of functions that have a body, one after the other
+    param_names: List<u32>,
+    keeps_names: bool,
+    // ---- the function that is read ----
+    shadows: List<Shadow>,
+    depth: u32,
+    locals: List<u32>,
+    labels: List<Label>,
+    // The cases of the switches around, those of the innermost last
+    waiting: List<Case>,
+    // Where those begin, + 1, or 0 outside of a switch
+    switch_from: usize,
+    switch_type: u32,
+    gives: u32,
+    function: u32,
+    // Sizes of arrays that are to be asked for before what is declared
+    measures: List<u32>,
+    // Names in functions don't count: what is read stands outside of them.
+    hidden: bool,
+    // Parameters that were read, in lists one after the other
+    params: List<Param>,
+    // Nothing of what is read is carried out: `sizeof f()`
+    silent: bool,
+    m: Made,
+}
+
+struct Param {
+    name: u32,
+    type: u32,
+    at: u32,
+    flags: u32,
+}
+
+pub fn World.new() World {
+    var w = World{
+        r: Reader.new(),
+        t: Types.new(),
+        decls: List<Decl>.new(),
+        nodes: List<Node>.new(),
+        lists: List<u32>.new(),
+        texts: List<[4]u32>.new(),
+        text_at: List<u64>.new(),
+        bytes: List<u8>.new(),
+        text_known: Map<u32, u32>.new(),
+        inits: List<Init>.new(),
+        cases: List<Case>.new(),
+        problems: List<Failure>.new(),
+        unread: List<u32>.new(),
+        symbols: Map<u32, u32>.new(),
+        inside: Map<u64, u32>.new(),
+        given: List<[2]u32>.new(),
+        param_names: List<u32>.new(),
+        keeps_names: false,
+        shadows: List<Shadow>.new(),
+        depth: 0,
+        locals: List<u32>.new(),
+        labels: List<Label>.new(),
+        waiting: List<Case>.new(),
+        switch_from: 0,
+        switch_type: 0,
+        gives: T_VOID,
+        function: 0,
+        measures: List<u32>.new(),
+        hidden: false,
+        params: List<Param>.new(),
+        silent: false,
+        m: Made.new(),
+    }
+    w.lists->push(0)
+    w.decls->push(Decl.blank(Dk.None, 0, 0, 0))
+    w->reset_tree()
+    return w
+}
+
+fn Decl.blank(kind: Dk, name: u32, type: u32, at: u32) Decl {
+    return Decl{
+        kind: kind,
+        flags: 0,
+        name: name,
+        type: type,
+        at: at,
+        later: NO_LATER,
+        params: 0,
+        align: 0,
+        value: 0,
+        swift: 0,
+        swift_to: 0,
+    }
+}
+
+const NO_NODE: Node = Node{ op: Nk.Nothing, type: 0, a: 0, b: 0, c: 0, at: 0, v: 0 }
+
+fn (w: mut World)->reset_tree() {
+    w.nodes->clear()
+    w.nodes->push(NO_NODE)
+    w.lists->keep_first(1)
+    w.inits->clear()
+    w.cases->clear()
+}
+
+// ---- nodes ----
+
+fn (w: mut World)->node(op: Nk, type: u32, a: u32, b: u32) u32 {
+    w.nodes->push(Node{ op: op, type: type, a: a, b: b, c: 0, at: w.r.place, v: 0 })
+    return u32(w.nodes.len()) - 1
+}
+
+fn (w: mut World)->node_with(op: Nk, type: u32, a: u32, b: u32, c: u32, v: i64) u32 {
+    w.nodes->push(Node{ op: op, type: type, a: a, b: b, c: c, at: w.r.place, v: v })
+    return u32(w.nodes.len()) - 1
+}
+
+fn (w: mut World)->number(value: i64, type: u32) u32 {
+    return w->node_with(Nk.Num, type, 0, 0, 0, w.t.cut(value, type))
+}
+
+fn (w: mut World)->real(value: f64, type: u32) u32 {
+    return w->node_with(Nk.Real, type, 0, 0, 0, i64.wrap(f64.to_bits(value)))
+}
+
+fn (w: mut World)->list(items: []u32) u32 {
+    if items.len() == 0 {
+        return 0
+    }
+    let at: u32 = u32(w.lists.len())
+    w.lists->push(u32(items.len()))
+    w.lists->append(items)
+    return at
+}
+
+fn (w: World).items(list: u32) []u32 in w {
+    let from: usize = usize(list) + 1
+    return w.lists[from..<(from + usize(w.lists[usize(list)]))]
+}
+
+fn (w: World).at(n: u32) Node {
+    return w.nodes[usize(n)]
+}
+
+fn (w: World).type_of(n: u32) u32 {
+    return w.nodes[usize(n)].type
+}
+
+// A whole number as its type has it
+fn (t: Types).cut(value: i64, type: u32) i64 {
+    match t.base(type) {
+        Kd.Bool => return i64(value != 0)
+        Kd.Char, Kd.SignedChar => return i64(i8.wrap(value))
+        Kd.UnsignedChar => return i64(u8.wrap(value))
+        Kd.Short => return i64(i16.wrap(value))
+        Kd.UnsignedShort => return i64(u16.wrap(value))
+        Kd.Int => return i64(i32.wrap(value))
+        Kd.UnsignedInt => return i64(u32.wrap(value))
+        _ => return value
+    }
+}
+
+// ---- names ----
+
+fn (w: mut World)->find_outside(name: u32) u32 {
+    return w.r->said_of(name, Ak.Decl)
+}
+
+fn (w: mut World)->find(name: u32) u32 {
+    let local: u32 = w.r.names.locals[usize(name)]
+    if local != 0 && !w.hidden {
+        return local
+    }
+    return w->find_outside(name)
+}
+
+fn (w: mut World)->find_tag(name: u32) u32 {
+    let local: u32 = w.r.names.local_tags[usize(name)]
+    if local != 0 && !w.hidden {
+        return local
+    }
+    return w.r->said_of(name, Ak.Tag)
+}
+
+fn (w: mut World)->declare_tag(name: u32, type: u32) {
+    if w.depth == 0 {
+        w.r->say(name, Ak.Tag, type)
+        return
+    }
+    w.shadows->push(Shadow{ name: name, before: w.r.names.local_tags[usize(name)], tag: true })
+    w.r.names.local_tags[usize(name)] = type
+}
+
+// A name outside of functions
+fn (w: mut World)->declare_outside(d: Decl) u32 {
+    let id: u32 = u32(w.decls.len())
+    w.decls->push(d)
+    w.r->say(d.name, Ak.Decl, id)
+    return id
+}
+
+// A name in a function, until its block ends
+fn (w: mut World)->declare_inside(d: Decl) u32 {
+    let id: u32 = u32(w.decls.len())
+    w.decls->push(d)
+    w->show_inside(d.name, id)
+    return id
+}
+
+fn (w: mut World)->show_inside(name: u32, id: u32) {
+    if name != 0 {
+        w.shadows->push(Shadow{ name: name, before: w.r.names.locals[usize(name)], tag: false })
+        w.r.names.locals[usize(name)] = id
+    }
+}
+
+fn (w: mut World)->close_scope(mark: usize) {
+    for w.shadows.len() > mark {
+        let s: Shadow = w.shadows->pop() ?? Shadow{ name: 0, before: 0, tag: false }
+        if s.tag {
+            w.r.names.local_tags[usize(s.name)] = s.before
+        } else {
+            w.r.names.locals[usize(s.name)] = s.before
+        }
+    }
+}
+
+// ---- what is wrong ----
+
+// Notes what is wrong here; what is read goes to its end, so the first is what counts.
+fn (w: mut World)->fail(text: String) {
+    w->fail_at(w.r.place, text)
+}
+
+fn (w: mut World)->fail_at(at: u32, text: String) {
+    w.r->fail(at, text)
+    w.r.tok = NO_TOKEN
+    w.r.has_ahead = false
+}
+
+fn (w: World).failed() bool {
+    return w.r.failure != null
+}
+
+// ---- tokens ----
+
+fn (w: World).is(kind: Tk) bool {
+    return w.r.tok.kind == kind
+}
+
+fn (w: mut World)->takes(kind: Tk) bool {
+    if w.r.tok.kind == kind {
+        w.r->next()
+        return true
+    }
+    return false
+}
+
+fn (w: mut World)->needs(kind: Tk, what: String) {
+    if w.r.tok.kind == kind {
+        w.r->next()
+        return
+    }
+    let found: String = w.shown_token()
+    w->fail("${what} is missing before ${found}")
+}
+
+fn (w: World).shown_token() String {
+    match w.r.tok.kind {
+        Tk.End => return "the end of the file"
+        _ => return "`${String.over(w.r.text_of(w.r.tok))}`"
+    }
+}
+
+// The keyword that the token is, or 0
+fn (w: World).keyword() u32 {
+    if w.r.tok.kind == Tk.Name && w.r.tok.name <= LAST_KEYWORD {
+        return u32(SAME[usize(w.r.tok.name)])
+    }
+    return 0
+}
+
+fn (w: mut World)->takes_word(word: u32) bool {
+    if w.keyword() == word {
+        w.r->next()
+        return true
+    }
+    return false
+}
+
+// Which width the instructions have for a type
+fn (w: World).width(type: u32) u8 {
+    return w.t.width(type)
+}
+
+fn is_float(width: u8) bool {
+    return width >= code::AS_F64
+}

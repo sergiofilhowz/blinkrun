@@ -1,0 +1,468 @@
+import std::math
+import swiftc::code
+
+// Where things are while a function runs, and how they are read and written.
+
+// A value: its words, or if they are too many, where it is in memory
+struct Val {
+    count: u8,
+    v: [4]u32,
+    base: u32,
+    at: i64,
+}
+
+const NO_VAL: Val = Val{ count: 0, v: [0, 0, 0, 0], base: 0, at: 0 }
+
+struct Spot {
+    // In a local that is held in variables: `at` bytes into it. Else in memory, `at` from `base`,
+    // which is a variable, a slot, or 0 where `at` is the address
+    home: u32,
+    base: u32,
+    at: i64,
+    type: u32,
+    // A bit field, + 1
+    field: u32,
+}
+
+struct Where {
+    base: u32,
+    at: i64,
+}
+
+fn word_val(v: u32) Val {
+    return Val{ count: 1, v: [v, 0, 0, 0], base: 0, at: 0 }
+}
+
+fn (w: mut World)->place(n: u32) Spot {
+    let one: Node = w.at(n)
+    var s = Spot{ home: 0, base: 0, at: 0, type: one.type, field: 0 }
+    match one.op {
+        Nk.Local => return w->local_spot(one.a, one.type)
+        Nk.Global => {
+            s.at = i64.wrap(w->address_of_global(one.a))
+            return s
+        }
+        Nk.Text => {
+            s.at = i64.wrap(w->address_of_text(one.a))
+            return s
+        }
+        Nk.Deref => {
+            let x: Where = w->address(one.a)
+            s.base = x.base
+            s.at = x.at
+            return s
+        }
+        Nk.Member => {
+            s = w->place(one.a)
+            s.at += one.v
+            s.type = one.type
+            s.field = one.b
+            return s
+        }
+        Nk.Compound => {
+            w->set_first(one.a, one.b)
+            return w->local_spot(one.a, one.type)
+        }
+        _ => {}
+    }
+    // A value that is nowhere yet, as what a function gives
+    let v: Val = w->value_of(n)
+    if v.count == MANY {
+        s.base = v.base
+        s.at = v.at
+        return s
+    }
+    var h: Home = NO_HOME
+    h.leaves = w.t->leaves(one.type)
+    h.v = v.v
+    s.home = u32(w.m.homes.len())
+    w.m.homes->push(h)
+    return s
+}
+
+fn (w: mut World)->local_spot(d: u32, type: u32) Spot {
+    w->settle_local(d)
+    let h: u32 = u32(w.decls[usize(d)].value)
+    var s = Spot{ home: 0, base: 0, at: 0, type: type, field: 0 }
+    if w.m.homes[usize(h)].held {
+        s.home = h
+    } else {
+        s.base = w.m.homes[usize(h)].base
+    }
+    return s
+}
+
+// Whether an address is one that an instruction can hold by itself: near to the code
+fn (w: World).is_near(at: i64) bool {
+    let room: Room = w.m.room
+    let x: u64 = u64.wrap(at)
+    return x >= room.doors && x < room.data_end
+}
+
+// An address as a variable or slot and what is added to it
+fn (w: mut World)->address(n: u32) Where {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.AddressOf => {
+            let s: Spot = w->place(one.a)
+            if s.home != 0 {
+                // A value that nobody else sees
+                return w->spill(s)
+            }
+            return Where{ base: s.base, at: s.at }
+        }
+        Nk.Cast => {
+            let from: Kd = w.t.kind(w.type_of(one.a))
+            if from == Kd.Pointer || from == Kd.VaList {
+                return w->address(one.a)
+            }
+        }
+        Nk.Step => {
+            if one.c == 0 {
+                let base: Where = w->address(one.a)
+                let by: Node = w.at(one.b)
+                if by.op == Nk.Num {
+                    let at: i64 = base.at +% by.v *% one.v
+                    if base.base != 0 || w.is_near(at) {
+                        if fits_half(at) || base.base == 0 {
+                            return Where{ base: base.base, at: at }
+                        }
+                    }
+                }
+                let i: u32 = w->word(one.b)
+                let bytes: u32 = w->times(i, one.v)
+                let from: u32 = w->plain_base(base)
+                return Where{
+                    base: w.m.c->operate(code::Op.Add, code::AS_64, from, bytes, 0),
+                    at: base.rest(),
+                }
+            }
+        }
+        _ => {}
+    }
+    return Where{ base: w->word(n), at: 0 }
+}
+
+fn fits_half(x: i64) bool {
+    return x >= -0x40000000 && x < 0x40000000
+}
+
+// The variable that something can be added to, and what is left to add at the end
+fn (w: mut World)->plain_base(x: Where) u32 {
+    if x.base == 0 || (x.base & code::SLOT) != 0 {
+        return w->address_var(x)
+    }
+    return x.base
+}
+
+fn (x: Where).rest() i64 {
+    if x.base == 0 || (x.base & code::SLOT) != 0 {
+        return 0
+    }
+    return x.at
+}
+
+fn (w: mut World)->times(i: u32, size: i64) u32 {
+    return w.m.c->operate(code::Op.Mul, code::AS_64, i, w.m.c->number(size), 0)
+}
+
+// An address in one variable
+fn (w: mut World)->address_var(x: Where) u32 {
+    if x.base == 0 {
+        return w.m.c->number(x.at)
+    }
+    if (x.base & code::SLOT) != 0 {
+        return w.m.c->address(x.base, x.at)
+    }
+    return w.m.c->add_number(x.base, x.at)
+}
+
+// Something that `Copy` and `Clear` take: a slot or a variable
+fn (w: mut World)->start_of(x: Where) u32 {
+    if (x.base & code::SLOT) != 0 && x.at == 0 {
+        return x.base
+    }
+    return w->address_var(x)
+}
+
+// Puts what is held in variables into memory of its own.
+fn (w: mut World)->spill(s: Spot) Where {
+    let h: Home = w.m.homes[usize(s.home)]
+    let slot: u32 = w.m.c->slot(40, 16)
+    for i in 0..<usize(h.leaves.count) {
+        w.m.c->store(h.leaves.leaf[i].w, slot, i64(h.leaves.leaf[i].at), h.v[i])
+    }
+    return Where{ base: slot, at: s.at }
+}
+
+// ---- reading and writing ----
+
+fn (w: mut World)->read(s: Spot) Val {
+    if s.field != 0 {
+        return word_val(w->read_bits(s))
+    }
+    let l: Leaves = w.t->leaves(s.type)
+    if l.count == MANY {
+        return Val{ count: MANY, v: [0, 0, 0, 0], base: s.base, at: s.at }
+    }
+    var out: Val = NO_VAL
+    out.count = l.count
+    for i in 0..<usize(l.count) {
+        let at: i64 = s.at + i64(l.leaf[i].at)
+        if s.home != 0 {
+            out.v[i] = w->piece(s.home, u32(at), l.leaf[i].w)
+        } else {
+            out.v[i] = w->load_at(l.leaf[i].w, s.base, at)
+        }
+    }
+    return out
+}
+
+fn (w: mut World)->load_at(width: u8, base: u32, at: i64) u32 {
+    if base == 0 && !w.is_near(at) {
+        return w.m.c->load(width, w.m.c->number(at), 0)
+    }
+    return w.m.c->load(width, base, at)
+}
+
+fn (w: mut World)->store_at(width: u8, base: u32, at: i64, v: u32) {
+    if base == 0 && !w.is_near(at) {
+        w.m.c->store(width, w.m.c->number(at), 0, v)
+        return
+    }
+    w.m.c->store(width, base, at, v)
+}
+
+fn (w: mut World)->write(s: Spot, v: Val) {
+    if s.field != 0 {
+        w->write_bits(s, v.v[0])
+        return
+    }
+    let l: Leaves = w.t->leaves(s.type)
+    if l.count == MANY {
+        let to: u32 = w->start_of(Where{ base: s.base, at: s.at })
+        let from: u32 = w->start_of(Where{ base: v.base, at: v.at })
+        w.m.c->copy_bytes(to, from, i64.wrap(w.t.size(s.type)))
+        return
+    }
+    if s.home != 0 && l.count > 1 {
+        // What is written may be read from the same variables.
+        var kept: [4]u32 = v.v
+        for i in 0..<usize(l.count) {
+            let t: u32 = w->variable_of(l.leaf[i].w)
+            w.m.c->copy_to(t, v.v[i])
+            kept[i] = t
+        }
+        for i in 0..<usize(l.count) {
+            w->put_piece(s.home, u32(s.at) + l.leaf[i].at, l.leaf[i].w, kept[i])
+        }
+        return
+    }
+    for i in 0..<usize(l.count) {
+        let at: i64 = s.at + i64(l.leaf[i].at)
+        if s.home != 0 {
+            w->put_piece(s.home, u32(at), l.leaf[i].w, v.v[i])
+        } else {
+            w->store_at(l.leaf[i].w, s.base, at, v.v[i])
+        }
+    }
+}
+
+fn unsigned_width(width: u8) u8 {
+    match width {
+        code::AS_F64, code::AS_S64 => return code::AS_64
+        code::AS_F32 => return code::AS_U32
+        _ => return width & 3
+    }
+}
+
+fn size_of(width: u8) u32 {
+    return code::size_of(width)
+}
+
+fn is_same_word(a: u8, b: u8) bool {
+    return a == b || ((a & ~u8(4)) == 3 && (b & ~u8(4)) == 3)
+}
+
+// The bits of a word that is held, as an unsigned number
+fn (w: mut World)->bits_in(v: u32, width: u8) u32 {
+    if width >= code::AS_F64 {
+        return w.m.c->unary(code::Op.FloatToBits, width, 0, v, code::AS_64)
+    }
+    if (width & 4) != 0 {
+        return w.m.c->extend(v, width & 3)
+    }
+    return v
+}
+
+// The other way: a word of width `width` out of its bits, of which those above don't count
+fn (w: mut World)->from_bits(v: u32, width: u8) u32 {
+    if width >= code::AS_F64 {
+        return w.m.c->unary(code::Op.BitsToFloat, width, 0, v, width)
+    }
+    return w.m.c->extend(v, width)
+}
+
+// Reads `width` at `at` out of a local that is held in variables.
+fn (w: mut World)->piece(home: u32, at: u32, width: u8) u32 {
+    let h: Home = w.m.homes[usize(home)]
+    for i in 0..<usize(h.leaves.count) {
+        let l: Leaf = h.leaves.leaf[i]
+        if l.at == at && is_same_word(l.w, width) {
+            return h.v[i]
+        }
+    }
+    return w->from_bits(w->held_bits(home, at * 8, size_of(width) * 8), width)
+}
+
+fn (w: mut World)->shifted(op: code::Op, v: u32, by: u32) u32 {
+    if by == 0 {
+        return v
+    }
+    return w.m.c->operate(op, code::AS_64, v, w.m.c->number(i64(by)), 0)
+}
+
+fn mask_of(bits: u32) i64 {
+    if bits >= 64 {
+        return -1
+    }
+    return (i64(1) << i64(bits)) - 1
+}
+
+fn (w: mut World)->masked(v: u32, mask: i64) u32 {
+    if mask == -1 {
+        return v
+    }
+    if mask == 0xFFFFFFFF {
+        return w.m.c->extend(v, code::AS_U32)
+    }
+    return w.m.c->operate(code::Op.And, code::AS_64, v, w.m.c->number(mask), 0)
+}
+
+// `count` bits from bit `from` on, out of whichever words have them
+fn (w: mut World)->held_bits(home: u32, from: u32, count: u32) u32 {
+    let h: Home = w.m.homes[usize(home)]
+    var out: u32 = 0
+    for i in 0..<usize(h.leaves.count) {
+        let l: Leaf = h.leaves.leaf[i]
+        let begins: u32 = l.at * 8
+        let ends: u32 = begins + size_of(l.w) * 8
+        if ends <= from || begins >= from + count {
+            continue
+        }
+        var v: u32 = w->bits_in(h.v[i], l.w)
+        if begins < from {
+            v = w->shifted(code::Op.Shr, v, from - begins)
+        }
+        if ends > from + count {
+            v = w->masked(v, mask_of(from + count - math::max(begins, from)))
+        }
+        if begins > from {
+            v = w->shifted(code::Op.Shl, v, begins - from)
+        }
+        if out == 0 {
+            out = v
+        } else {
+            out = w.m.c->operate(code::Op.Or, code::AS_64, out, v, 0)
+        }
+    }
+    if out == 0 {
+        return w.m.c->number(0)
+    }
+    return out
+}
+
+fn (w: mut World)->put_piece(home: u32, at: u32, width: u8, v: u32) {
+    let h: Home = w.m.homes[usize(home)]
+    for i in 0..<usize(h.leaves.count) {
+        let l: Leaf = h.leaves.leaf[i]
+        if l.at == at && is_same_word(l.w, width) {
+            w.m.c->copy_to(h.v[i], v)
+            return
+        }
+    }
+    w->put_held_bits(home, at * 8, size_of(width) * 8, w->bits_in(v, width))
+}
+
+// The other way; `v` has no bits above the `count` that are written.
+fn (w: mut World)->put_held_bits(home: u32, from: u32, count: u32, v: u32) {
+    let h: Home = w.m.homes[usize(home)]
+    for i in 0..<usize(h.leaves.count) {
+        let l: Leaf = h.leaves.leaf[i]
+        let begins: u32 = l.at * 8
+        let ends: u32 = begins + size_of(l.w) * 8
+        if ends <= from || begins >= from + count {
+            continue
+        }
+        var part: u32 = v
+        if begins > from {
+            part = w->shifted(code::Op.Shr, part, begins - from)
+        }
+        if ends < from + count {
+            part = w->masked(part, mask_of(ends - begins))
+        }
+        if begins >= from && ends <= from + count {
+            w.m.c->copy_to(h.v[i], w->from_bits(part, l.w))
+            continue
+        }
+        // Some of the word stays.
+        let low: u32 = math::max(from, begins) - begins
+        let high: u32 = math::min(from + count, ends) - begins
+        part = w->shifted(code::Op.Shl, part, low)
+        let gone: i64 = mask_of(high) & ~mask_of(low)
+        let kept: u32 = w->masked(w->bits_in(h.v[i], l.w), ~gone)
+        let both: u32 = w.m.c->operate(code::Op.Or, code::AS_64, kept, part, 0)
+        w.m.c->copy_to(h.v[i], w->from_bits(both, l.w))
+    }
+}
+
+// ---- bit fields ----
+
+// The lowest bits of a word, as a field's type has them
+fn (w: mut World)->as_field(v: u32, f: Field) u32 {
+    let bits: u32 = u32(f.bits)
+    if !w.t.base(f.type).is_signed() {
+        return w->masked(v, mask_of(bits))
+    }
+    let up: u32 = w->shifted(code::Op.Shl, v, 64 - bits)
+    if bits == 64 {
+        return v
+    }
+    return w.m.c->operate(code::Op.Shr, code::AS_S64, up, w.m.c->number(i64(64 - bits)), 0)
+}
+
+fn (w: mut World)->read_bits(s: Spot) u32 {
+    let f: Field = w.t.fields[usize(s.field) - 1]
+    if s.home != 0 {
+        let v: u32 = w->held_bits(s.home, u32(s.at) * 8 + u32(f.bit), u32(f.bits))
+        return w->as_field(v, f)
+    }
+    let width: u8 = w.unit_of(f)
+    let v: u32 = w->load_at(width, s.base, s.at)
+    return w->as_field(w->shifted(code::Op.Shr, v, u32(f.bit)), f)
+}
+
+// The word that a bit field is in, in memory
+fn (w: World).unit_of(f: Field) u8 {
+    return unsigned_width(w.t.width(f.type))
+}
+
+fn (w: mut World)->write_bits(s: Spot, v: u32) {
+    let f: Field = w.t.fields[usize(s.field) - 1]
+    let bits: u32 = w->masked(v, mask_of(u32(f.bits)))
+    if s.home != 0 {
+        w->put_held_bits(s.home, u32(s.at) * 8 + u32(f.bit), u32(f.bits), bits)
+        return
+    }
+    let width: u8 = w.unit_of(f)
+    if u32(f.bit) + u32(f.bits) > size_of(width) * 8 {
+        w->not_ready("a packed bit field over the end of its type")
+        return
+    }
+    let gone: i64 = mask_of(u32(f.bits)) << i64(f.bit)
+    let was: u32 = w->load_at(width, s.base, s.at)
+    let kept: u32 = w->masked(was, ~gone)
+    let new: u32 = w->shifted(code::Op.Shl, bits, u32(f.bit))
+    let both: u32 = w.m.c->operate(code::Op.Or, code::AS_64, kept, new, 0)
+    w->store_at(width, s.base, s.at, both)
+}

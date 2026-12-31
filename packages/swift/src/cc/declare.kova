@@ -1,0 +1,952 @@
+import std
+import std::math
+
+// Declarations: what stands before a name, what is around it, and what is done with it. Outside of
+// functions only that is read; bodies and first values are passed over, and read when asked for.
+
+struct Spec {
+    type: u32,
+    flags: u32,
+    typedef: bool,
+    // `__auto_type`: the type of its first value
+    auto: bool,
+    // What attributes said
+    attr: Attr,
+}
+
+struct Attr implements std::Equality {
+    flags: u32,
+    align: u32,
+    tight: bool,
+    // The text of `swift_name`, where it stands in the source
+    swift: u32,
+    swift_to: u32,
+}
+
+const NO_ATTR: Attr = Attr{ flags: 0, align: 0, tight: false, swift: 0, swift_to: 0 }
+
+fn (a: mut Attr)->join(b: Attr) {
+    a.flags |= b.flags
+    a.align = math::max(a.align, b.align)
+    a.tight = a.tight || b.tight
+    if b.swift != 0 {
+        a.swift = b.swift
+        a.swift_to = b.swift_to
+    }
+}
+
+enum Sk implements std::Equality {
+    Pointer,
+    Array,
+    Function,
+}
+
+// What stands around a name: the type before it becomes a pointer to it, an array of it, …
+struct Shape {
+    kind: Sk,
+    quals: u32,
+    // Of an array: its length, or the node that says it
+    n: u64,
+    open: bool,
+    node: u32,
+    // Of a function: its parameters in `World.params`
+    from: u32,
+    to: u32,
+    bare: bool,
+}
+
+struct Named {
+    name: u32,
+    at: u32,
+    type: u32,
+    // The parameters, if it is a function
+    from: u32,
+    to: u32,
+    attr: Attr,
+}
+
+// ---- what stands before ----
+
+// Whether what comes next is a type, or something else that a declaration begins with
+fn (w: mut World)->begins_type() bool {
+    let t: Token = w.r.tok
+    return w->is_type(t.kind, t.name)
+}
+
+// The same of the token after this one
+fn (w: mut World)->begins_type_next() bool {
+    w.r->peek()
+    let t: Token = w.r.ahead
+    return w->is_type(t.kind, t.name)
+}
+
+fn (w: mut World)->is_type(kind: Tk, name: u32) bool {
+    if kind != Tk.Name {
+        return false
+    }
+    if name > LAST_KEYWORD {
+        let d: u32 = w->find(name)
+        return w.decls[usize(d)].kind == Dk.Typedef
+    }
+    match u32(SAME[usize(name)]) {
+        K_VOID, K_CHAR, K_SHORT, K_INT, K_LONG, K_FLOAT, K_DOUBLE, K_SIGNED, K_UNSIGNED => {
+            return true
+        }
+        K_X_BOOL, K_X_COMPLEX, K_STRUCT, K_UNION, K_ENUM, K_TYPEOF, K_U_INT128 => return true
+        K_U_UINT128_T, K_U_AUTO_TYPE, K_U_BUILTIN_VA_LIST, K_X_ATOMIC => return true
+        K_CONST, K_VOLATILE, K_RESTRICT, K_U_ATTRIBUTE, K_X_ALIGNAS => return true
+        K_TYPEDEF, K_EXTERN, K_STATIC, K_INLINE, K_REGISTER, K_AUTO => return true
+        K_X_NORETURN, K_X_THREAD_LOCAL => return true
+        K_X_NONNULL, K_X_NULLABLE, K_X_NULL_UNSPECIFIED => return true
+        _ => return false
+    }
+}
+
+fn (w: mut World)->specifiers() Spec {
+    var s = Spec{ type: 0, flags: 0, typedef: false, auto: false, attr: NO_ATTR }
+    var quals: u32 = 0
+    var signed = false
+    var unsigned = false
+    var short = false
+    var long: u32 = 0
+    var base: Kd = Kd.None
+    for w.is(Tk.Name) {
+        match w.keyword() {
+            0 => {
+                if s.type != 0 || base != Kd.None || signed || unsigned || short || long > 0 {
+                    break
+                }
+                let d: u32 = w->find(w.r.tok.name)
+                if w.decls[usize(d)].kind != Dk.Typedef {
+                    break
+                }
+                s.type = w.decls[usize(d)].type
+                if w.keeps_names {
+                    s.type = w.t->named(d, s.type) | (s.type & Q_ALL)
+                }
+                w.r->next()
+                continue
+            }
+            K_TYPEDEF => s.typedef = true
+            K_EXTERN => s.flags |= D_EXTERN
+            K_STATIC => s.flags |= D_STATIC
+            K_INLINE => s.flags |= D_INLINE
+            K_X_NORETURN => s.flags |= D_NORETURN
+            K_X_THREAD_LOCAL => s.flags |= D_THREAD
+            K_REGISTER, K_AUTO, K_RESTRICT, K_U_EXTENSION => {}
+            K_CONST => quals |= Q_CONST
+            K_VOLATILE => quals |= Q_VOLATILE
+            K_X_NONNULL => quals |= Q_NONNULL
+            K_X_NULLABLE => quals |= Q_NULLABLE
+            K_X_NULL_UNSPECIFIED => {}
+            K_U_ATTRIBUTE => {
+                s.attr->join(w->attributes())
+                continue
+            }
+            K_X_ALIGNAS => {
+                w.r->next()
+                w->needs(Tk.LeftParen, "`(`")
+                if w->begins_type() {
+                    let type: u32 = w->type_name()
+                    s.attr.align = math::max(s.attr.align, w.t.align(type))
+                } else {
+                    s.attr.align = math::max(s.attr.align, u32.wrap(w->constant_number()))
+                }
+                w->needs(Tk.RightParen, "`)`")
+                continue
+            }
+            K_X_ATOMIC => {
+                w.r->next()
+                quals |= Q_ATOMIC
+                if w.is(Tk.LeftParen) {
+                    w.r->next()
+                    s.type = w->type_name()
+                    w->needs(Tk.RightParen, "`)`")
+                }
+                continue
+            }
+            K_VOID => base = Kd.Void
+            K_CHAR => base = Kd.Char
+            K_SHORT => short = true
+            K_INT => {
+                if base == Kd.None {
+                    base = Kd.Int
+                }
+            }
+            K_LONG => long += 1
+            K_FLOAT => base = Kd.Float
+            K_DOUBLE => base = Kd.Double
+            K_SIGNED => signed = true
+            K_UNSIGNED => unsigned = true
+            K_X_BOOL => base = Kd.Bool
+            K_U_INT128 => base = Kd.Int128
+            K_U_UINT128_T => base = Kd.UnsignedInt128
+            K_U_BUILTIN_VA_LIST => base = Kd.VaList
+            K_X_COMPLEX => {
+                w->fail("not ready: complex numbers")
+                break
+            }
+            K_U_AUTO_TYPE => {
+                s.auto = true
+                s.type = T_INT
+            }
+            K_STRUCT, K_UNION => {
+                s.type = w->record_type(w.keyword() == K_UNION)
+                continue
+            }
+            K_ENUM => {
+                s.type = w->enum_type()
+                continue
+            }
+            K_TYPEOF => {
+                w.r->next()
+                w->needs(Tk.LeftParen, "`(`")
+                if w->begins_type() {
+                    s.type = w->type_name()
+                } else {
+                    let silent: bool = w.silent
+                    w.silent = true
+                    let n: u32 = w->expression()
+                    s.type = w.type_of(n)
+                    w.silent = silent
+                }
+                w->needs(Tk.RightParen, "`)`")
+                continue
+            }
+            _ => break
+        }
+        w.r->next()
+    }
+    if s.type == 0 {
+        s.type = base.plain_type(signed, unsigned, short, long)
+        if s.type == 0 {
+            if w.failed() {
+                s.type = T_INT
+                return s
+            }
+            if quals == 0 && s.flags == 0 && !s.typedef && s.attr == NO_ATTR {
+                w->fail("a type is missing before ${w.shown_token()}")
+            }
+            s.type = T_INT
+        }
+    }
+    s.type |= quals
+    s.flags |= s.attr.flags
+    return s
+}
+
+fn (base: Kd).plain_type(signed: bool, unsigned: bool, short: bool, long: u32) u32 {
+    match base {
+        Kd.Char => {
+            if signed {
+                return T_SCHAR
+            }
+            if unsigned {
+                return T_UCHAR
+            }
+            return T_CHAR
+        }
+        Kd.Double => {
+            if long > 0 {
+                return T_LONG_DOUBLE
+            }
+            return T_DOUBLE
+        }
+        Kd.Int128 => {
+            if unsigned {
+                return T_UINT128
+            }
+            return T_INT128
+        }
+        Kd.None, Kd.Int => {
+            if base == Kd.None && !signed && !unsigned && !short && long == 0 {
+                return 0
+            }
+            var type: u32 = T_INT
+            if short {
+                type = T_SHORT
+            } else if long == 1 {
+                type = T_LONG
+            } else if long > 1 {
+                type = T_LONG_LONG
+            }
+            // The unsigned one comes right after it.
+            return type + u32(unsigned)
+        }
+        _ => return base.index()
+    }
+}
+
+// `__attribute__((…))`, as many as there are
+fn (w: mut World)->attributes() Attr {
+    var out: Attr = NO_ATTR
+    for {
+        if w.keyword() == K_ASM {
+            // The name that the linker would know it by
+            w.r->next()
+            w->pass_parens()
+            continue
+        }
+        if w.keyword() != K_U_ATTRIBUTE {
+            return out
+        }
+        w.r->next()
+        w->needs(Tk.LeftParen, "`(`")
+        w->needs(Tk.LeftParen, "`(`")
+        for !w.is(Tk.RightParen) && !w.failed() {
+            if w.is(Tk.Name) {
+                let name: String = w.r.names.name(w.r.tok.name)
+                w.r->next()
+                w->attribute(bare_name(name), mut out)
+            }
+            if !w->takes(Tk.Comma) && !w.is(Tk.RightParen) {
+                w->fail("an attribute isn't understood")
+            }
+        }
+        w->needs(Tk.RightParen, "`)`")
+        w->needs(Tk.RightParen, "`)`")
+    }
+}
+
+fn (w: mut World)->pass_parens() {
+    if !w->takes(Tk.LeftParen) {
+        return
+    }
+    var depth: usize = 1
+    for depth > 0 && !w.is(Tk.End) {
+        if w.is(Tk.LeftParen) {
+            depth += 1
+        } else if w.is(Tk.RightParen) {
+            depth -= 1
+        }
+        w.r->next()
+    }
+}
+
+fn (w: mut World)->attribute(name: String, out: mut Attr) {
+    match name {
+        "packed" => out.tight = true
+        "noreturn" => out.flags |= D_NORETURN
+        "noinline" => out.flags |= D_NOINLINE
+        "always_inline" => out.flags |= D_ALWAYS_INLINE
+        "unavailable" => out.flags |= D_UNAVAILABLE
+        "weak" => out.flags |= D_WEAK
+        "aligned" => {
+            if w->takes(Tk.LeftParen) {
+                out.align = math::max(out.align, u32.wrap(w->constant_number()))
+                w->needs(Tk.RightParen, "`)`")
+            } else {
+                out.align = 16
+            }
+            return
+        }
+        "swift_name" => {
+            if w->takes(Tk.LeftParen) {
+                out.swift = w.r.tok.at + 1
+                out.swift_to = w.r.tok.end - 1
+                w.r->next()
+                w->needs(Tk.RightParen, "`)`")
+            }
+            return
+        }
+        "vector_size", "mode", "ms_struct", "cleanup", "constructor", "destructor" => {
+            w->fail("not ready: the attribute `${name}`")
+        }
+        _ => {}
+    }
+    w->pass_parens()
+}
+
+// ---- structs, unions, enums ----
+
+fn (w: mut World)->record_type(union: bool) u32 {
+    w.r->next()
+    var attr: Attr = w->attributes()
+    var name: u32 = 0
+    let at: u32 = w.r.place
+    if w.is(Tk.Name) && w.keyword() == 0 {
+        name = w.r.tok.name
+        w.r->next()
+    }
+    var type: u32 = 0
+    if name != 0 {
+        type = w->find_tag(name)
+    }
+    if !w.is(Tk.LeftBrace) {
+        if type == 0 {
+            type = w.t->record(name, union, at)
+            if name != 0 {
+                w->declare_tag(name, type)
+            }
+        }
+        return type
+    }
+    if type == 0 || w.t.kind(type) != Kd.Record || w.t.records[usize(w.t.at(type).a)].complete {
+        type = w.t->record(name, union, at)
+        if name != 0 {
+            w->declare_tag(name, type)
+        }
+    }
+    let id: u32 = w.t.at(type).a
+    w.t.records[usize(id)].at = at
+    w.r->next()
+    var parts = List<Part>.new()
+    for !w.is(Tk.RightBrace) && !w.failed() {
+        w->field_line(mut parts)
+    }
+    let most: u32 = w.r.pack
+    w->needs(Tk.RightBrace, "`}`")
+    attr->join(w->attributes())
+    w.t->lay(id, parts, attr.tight, most, attr.align)
+    return type
+}
+
+fn (w: mut World)->field_line(parts: mut List<Part>) {
+    if w->takes(Tk.Semi) {
+        return
+    }
+    if w.keyword() == K_X_STATIC_ASSERT {
+        w->static_assert()
+        return
+    }
+    let s: Spec = w->specifiers()
+    if w->takes(Tk.Semi) {
+        if w.t.kind(s.type) == Kd.Record {
+            // Its fields are as if they were of the one around it.
+            parts->push(Part{ name: 0, type: s.type, align: s.attr.align, bits: 0, is_bits: false })
+        }
+        return
+    }
+    for {
+        var n = Named{ name: 0, at: w.r.place, type: s.type, from: 0, to: 0, attr: NO_ATTR }
+        if !w.is(Tk.Colon) {
+            n = w->declarator(s.type)
+        }
+        var part = Part{ name: n.name, type: n.type, align: 0, bits: 0, is_bits: false }
+        if w->takes(Tk.Colon) {
+            part.is_bits = true
+            part.bits = u8.wrap(w->constant_number())
+        }
+        n.attr->join(w->attributes())
+        part.align = math::max(s.attr.align, n.attr.align)
+        if (n.attr.tight || s.attr.tight) && part.align == 0 && !part.is_bits {
+            // A field that is packed by itself: as bytes are
+            w->fail("not ready: `packed` on a field")
+        }
+        if !w.t.is_complete(n.type) && w.t.kind(n.type) != Kd.Array && !w.failed() {
+            w->fail_at(n.at, "the field `${w.r.names.name(n.name)}` has a type that isn't complete")
+        }
+        parts->push(part)
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->needs(Tk.Semi, "`;`")
+}
+
+fn (w: mut World)->enum_type() u32 {
+    w.r->next()
+    w->attributes()
+    var name: u32 = 0
+    let at: u32 = w.r.place
+    if w.is(Tk.Name) && w.keyword() == 0 {
+        name = w.r.tok.name
+        w.r->next()
+    }
+    var type: u32 = 0
+    if name != 0 {
+        type = w->find_tag(name)
+    }
+    var kept: u32 = 0
+    if w.is(Tk.Colon) {
+        // `enum x : uint8_t`
+        w.r->next()
+        kept = w->specifiers().type
+    }
+    if type == 0 || (w.is(Tk.LeftBrace) && w.is_whole_enum(type)) {
+        type = w.t->enumeration(name, at)
+        if name != 0 {
+            w->declare_tag(name, type)
+        }
+    }
+    let id: usize = usize(w.t.at(type).a)
+    if kept != 0 {
+        w.t.enums[id].type = kept
+    }
+    if !w->takes(Tk.LeftBrace) {
+        return type
+    }
+    w.t.enums[id].at = at
+    w.t.enums[id].from = u32(w.decls.len())
+    var next: i64 = 0
+    var least: i64 = 0
+    var most: i64 = 0
+    for !w.is(Tk.RightBrace) && !w.failed() {
+        if !w.is(Tk.Name) {
+            w->fail("the name of a constant is missing before ${w.shown_token()}")
+            break
+        }
+        var d: Decl = Decl.blank(Dk.Constant, w.r.tok.name, T_INT, w.r.place)
+        w.r->next()
+        let attr: Attr = w->attributes()
+        d.swift = attr.swift
+        d.swift_to = attr.swift_to
+        if w->takes(Tk.Assign) {
+            next = w->constant_number()
+        }
+        d.value = next
+        if next > 0x7FFFFFFF || next < -0x80000000 {
+            d.type = T_LONG
+            if next > 0 && next <= 0xFFFFFFFF {
+                d.type = T_UINT
+            }
+        }
+        least = math::min(least, next)
+        most = math::max(most, next)
+        if w.depth > 0 {
+            w->declare_inside(d)
+        } else {
+            w->declare_outside(d)
+        }
+        next = next +% 1
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->needs(Tk.RightBrace, "`}`")
+    let attr: Attr = w->attributes()
+    w.t.enums[id].to = u32(w.decls.len())
+    w.t.enums[id].complete = true
+    if kept == 0 {
+        if least < -0x80000000 || (least < 0 && most > 0x7FFFFFFF) {
+            w.t.enums[id].type = T_LONG
+        } else if least < 0 {
+            w.t.enums[id].type = T_INT
+        } else if most > 0xFFFFFFFF {
+            w.t.enums[id].type = T_ULONG
+        } else if attr.tight {
+            w.t.enums[id].type = T_UCHAR
+        }
+    }
+    return type
+}
+
+fn (w: World).is_whole_enum(type: u32) bool {
+    let one: Ty = w.t.at(type)
+    return one.kind == Kd.Enum && w.t.enums[usize(one.a)].complete
+}
+
+fn (w: mut World)->static_assert() {
+    let at: u32 = w.r.place
+    w.r->next()
+    w->needs(Tk.LeftParen, "`(`")
+    let v: i64 = w->constant_number()
+    var said = ""
+    if w->takes(Tk.Comma) {
+        said = String.over(w.r.text_of(w.r.tok)).clone()
+        w.r->next()
+    }
+    if v == 0 && !w.failed() {
+        w->fail_at(at, "what `_Static_assert` says isn't so: ${said}")
+    }
+    w->needs(Tk.RightParen, "`)`")
+    w->needs(Tk.Semi, "`;`")
+}
+
+// ---- what stands around a name ----
+
+// `*const name[3]`, for a type that stands before it
+fn (w: mut World)->declarator(type: u32) Named {
+    var shapes = List<Shape>.new()
+    var n = Named{ name: 0, at: w.r.place, type: type, from: 0, to: 0, attr: NO_ATTR }
+    if w.is(Tk.Name) && w.keyword() == 0 && w.r->peek() != Tk.LeftParen {
+        // Nothing around it, mostly
+        n.name = w.r.tok.name
+        w.r->next()
+        if !w.is(Tk.LeftBracket) {
+            return n
+        }
+        w->suffixes(mut shapes)
+        shapes->reverse()
+    } else {
+        w->shape(mut shapes, mut n)
+    }
+    for s in shapes {
+        n.type = w->shaped(n.type, s)
+        n.from = 0
+        n.to = 0
+        if s.kind == Sk.Function {
+            n.from = s.from
+            n.to = s.to
+        }
+    }
+    return n
+}
+
+fn (w: mut World)->shaped(type: u32, s: Shape) u32 {
+    match s.kind {
+        Sk.Pointer => return w.t->pointer(type) | s.quals
+        Sk.Array => {
+            if s.node != 0 {
+                return w->measured(type, s.node)
+            }
+            if w.t.kind(type) == Kd.Vla {
+                return w->measured(type, w->number(i64.wrap(s.n), T_ULONG))
+            }
+            return w.t->array(type, s.n, s.open)
+        }
+        Sk.Function => {
+            var list = List<u32>.new()
+            for i in s.from..<s.to {
+                list->push(w.params[usize(i)].type)
+            }
+            return w.t->function(type, list, s.open, s.bare)
+        }
+    }
+}
+
+// An array of as many as a node says, which is asked when the program comes there
+fn (w: mut World)->measured(of: u32, count: u32) u32 {
+    if w.depth == 0 {
+        w->fail("the length of an array isn't a constant")
+        return w.t->pointer(of)
+    }
+    let size: u32 = w->binary(Nk.Multiply, w->convert(count, T_ULONG), w->size_node(of))
+    let held: u32 = w->declare_inside(Decl.blank(Dk.Local, 0, T_ULONG, w.r.place))
+    w.locals->push(held)
+    w.measures->push(w->node(Nk.Measure, T_VOID, held, size))
+    return w.t->vla(of, held)
+}
+
+// How many bytes a type takes, as a node
+fn (w: mut World)->size_node(type: u32) u32 {
+    let one: Ty = w.t.at(type)
+    if one.kind == Kd.Vla {
+        return w->node(Nk.Local, T_ULONG, u32(one.n), 0)
+    }
+    return w->number(i64.wrap(w.t.size(type)), T_ULONG)
+}
+
+// The shapes go in the order in which they make the type: first what is farthest from the name.
+fn (w: mut World)->shape(out: mut List<Shape>, n: mut Named) {
+    for {
+        if w.keyword() == K_U_ATTRIBUTE || w.keyword() == K_ASM {
+            n.attr->join(w->attributes())
+        }
+        if !w->takes(Tk.Star) {
+            break
+        }
+        var quals: u32 = 0
+        for {
+            match w.keyword() {
+                K_CONST => quals |= Q_CONST
+                K_VOLATILE => quals |= Q_VOLATILE
+                K_X_ATOMIC => quals |= Q_ATOMIC
+                K_X_NONNULL => quals |= Q_NONNULL
+                K_X_NULLABLE => quals |= Q_NULLABLE
+                K_RESTRICT, K_X_NULL_UNSPECIFIED => {}
+                _ => break
+            }
+            w.r->next()
+        }
+        out->push(
+            Shape{
+                kind: Sk.Pointer,
+                quals: quals,
+                n: 0,
+                open: false,
+                node: 0,
+                from: 0,
+                to: 0,
+                bare: false,
+            },
+        )
+    }
+    var inner = List<Shape>.new()
+    if w.is(Tk.LeftParen) && w->is_nested() {
+        w.r->next()
+        w->shape(mut inner, mut n)
+        w->needs(Tk.RightParen, "`)`")
+    } else if w.is(Tk.Name) && w.keyword() == 0 {
+        n.name = w.r.tok.name
+        n.at = w.r.place
+        w.r->next()
+    }
+    var after = List<Shape>.new()
+    w->suffixes(mut after)
+    for i in 0..<after.len() {
+        out->push(after[after.len() - 1 - i])
+    }
+    out->append(own inner)
+}
+
+// Whether a `(` holds the rest of a declarator, and not parameters
+fn (w: mut World)->is_nested() bool {
+    match w.r->peek() {
+        Tk.Star, Tk.LeftParen, Tk.LeftBracket, Tk.Caret => return true
+        Tk.Name => {}
+        _ => return false
+    }
+    let name: u32 = w.r.ahead.name
+    if name <= LAST_KEYWORD {
+        return u32(SAME[usize(name)]) == K_U_ATTRIBUTE
+    }
+    let d: u32 = w->find(name)
+    return w.decls[usize(d)].kind != Dk.Typedef
+}
+
+fn (w: mut World)->suffixes(out: mut List<Shape>) {
+    for !w.failed() {
+        var s = Shape{
+            kind: Sk.Array,
+            quals: 0,
+            n: 0,
+            open: false,
+            node: 0,
+            from: 0,
+            to: 0,
+            bare: false,
+        }
+        if w->takes(Tk.LeftBracket) {
+            for w.keyword() == K_STATIC || w.keyword() == K_CONST || w.keyword() == K_RESTRICT {
+                w.r->next()
+            }
+            if w.is(Tk.RightBracket) {
+                s.open = true
+            } else if w.is(Tk.Star) && w.r->peek() == Tk.RightBracket {
+                w.r->next()
+                s.open = true
+            } else {
+                let n: u32 = w->assignment()
+                if w.at(n).op == Nk.Num {
+                    s.n = u64.wrap(w.at(n).v)
+                } else {
+                    s.node = n
+                }
+            }
+            w->needs(Tk.RightBracket, "`]`")
+            out->push(s)
+        } else if w.is(Tk.LeftParen) {
+            w.r->next()
+            s.kind = Sk.Function
+            w->parameters(mut s)
+            out->push(s)
+        } else {
+            return
+        }
+    }
+}
+
+fn (w: mut World)->parameters(s: mut Shape) {
+    var list = List<Param>.new()
+    if w->takes(Tk.RightParen) {
+        s.bare = true
+        return
+    }
+    if w.keyword() == K_VOID && w.r->peek() == Tk.RightParen {
+        w.r->next()
+        w.r->next()
+        return
+    }
+    let mark: usize = w.shadows.len()
+    let depth: u32 = w.depth
+    w.depth = depth + 1
+    for !w.failed() {
+        if w->takes(Tk.Ellipsis) {
+            s.open = true
+            break
+        }
+        let spec: Spec = w->specifiers()
+        let measures: usize = w.measures.len()
+        var n: Named = w->declarator(spec.type)
+        n.attr->join(w->attributes())
+        w.measures->keep_first(measures)
+        let one: Ty = w.t.at(n.type)
+        match one.kind {
+            Kd.Array, Kd.Vla => n.type = w.t->pointer(one.a) | (n.type & (Q_NONNULL | Q_NULLABLE))
+            Kd.Function => n.type = w.t->pointer(n.type)
+            _ => {}
+        }
+        list->push(Param{ name: n.name, type: n.type, at: n.at, flags: spec.flags })
+        // Later ones may name it.
+        w->declare_inside(Decl.blank(Dk.Local, n.name, n.type, n.at))
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->close_scope(mark)
+    w.depth = depth
+    w->needs(Tk.RightParen, "`)`")
+    s.from = u32(w.params.len())
+    w.params->append(own list)
+    s.to = u32(w.params.len())
+}
+
+// A type by itself: `const char *[4]`
+fn (w: mut World)->type_name() u32 {
+    let s: Spec = w->specifiers()
+    return w->declarator(s.type).type
+}
+
+// ---- outside of functions ----
+
+// Goes on to what comes after a declaration.
+fn (w: mut World)->next_outside() {
+    w.r.outside = true
+    w.r->next()
+    w.r.outside = false
+}
+
+fn (w: mut World)->outside() {
+    for !w.is(Tk.End) && !w.failed() {
+        let nodes: usize = w.nodes.len()
+        let lists: usize = w.lists.len()
+        w.params->clear()
+        w->item_outside()
+        w.nodes->keep_first(nodes)
+        w.lists->keep_first(lists)
+    }
+}
+
+fn (w: mut World)->end_outside() {
+    if w.is(Tk.Semi) {
+        w->next_outside()
+        return
+    }
+    w->needs(Tk.Semi, "`;`")
+}
+
+fn (w: mut World)->item_outside() {
+    if w.is(Tk.Semi) {
+        w->next_outside()
+        return
+    }
+    match w.keyword() {
+        K_X_STATIC_ASSERT => {
+            w->static_assert()
+            return
+        }
+        K_ASM => {
+            w.r->next()
+            w->pass_parens()
+            w->end_outside()
+            return
+        }
+        _ => {}
+    }
+    let s: Spec = w->specifiers()
+    if w.is(Tk.Semi) {
+        w->next_outside()
+        return
+    }
+    for !w.failed() {
+        var n: Named = w->declarator(s.type)
+        n.attr->join(w->attributes())
+        n.attr->join(s.attr)
+        if n.name == 0 {
+            w->fail("a name is missing before ${w.shown_token()}")
+            return
+        }
+        if s.typedef {
+            var d: Decl = Decl.blank(Dk.Typedef, n.name, n.type, n.at)
+            d.swift = n.attr.swift
+            d.swift_to = n.attr.swift_to
+            d.align = n.attr.align
+            w->declare_outside(d)
+        } else if w.t.kind(n.type) == Kd.Function {
+            let id: u32 = w->function_outside(s, n)
+            if w.is(Tk.LeftBrace) {
+                w.decls[usize(id)].type = n.type
+                w.decls[usize(id)].params = u32(w.param_names.len())
+                for i in n.from..<n.to {
+                    w.param_names->push(w.params[usize(i)].name)
+                }
+                w->leave_body(id)
+                return
+            }
+        } else {
+            w->variable_outside(s, n)
+        }
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->end_outside()
+}
+
+// What is known of a name is joined with what is said now.
+fn (w: mut World)->function_outside(s: Spec, n: Named) u32 {
+    let flags: u32 = s.flags | n.attr.flags
+    var id: u32 = w->find_outside(n.name)
+    if id == 0 || w.decls[usize(id)].kind != Dk.Function {
+        id = w->declare_outside(Decl.blank(Dk.Function, n.name, n.type, n.at))
+    } else if w.t.at(w.decls[usize(id)].type).bare {
+        w.decls[usize(id)].type = n.type
+    }
+    if (flags & D_STATIC) != 0 && (flags & D_INLINE) == 0 && !w.is(Tk.LeftBrace) {
+        // Its body comes in the unit: nobody else may have it.
+        w->stand_alone()
+    }
+    let d: usize = usize(id)
+    w.decls[d].flags |= flags
+    if n.attr.swift != 0 {
+        w.decls[d].swift = n.attr.swift
+        w.decls[d].swift_to = n.attr.swift_to
+    }
+    return id
+}
+
+// What is read now can't be shared with other units.
+fn (w: mut World)->stand_alone() {
+    for i in 0..<w.r.open.len() {
+        w.r.chunks[usize(w.r.open[i].chunk)].alone = true
+    }
+}
+
+// Notes where a body begins and goes past it.
+fn (w: mut World)->leave_body(id: u32) {
+    let d: usize = usize(id)
+    if (w.decls[d].flags & D_DEFINED) != 0 {
+        w->fail_at(w.decls[d].at, "`${w.r.names.name(w.decls[d].name)}` has a body already")
+        return
+    }
+    w.decls[d].flags |= D_DEFINED
+    w.decls[d].at = w.r.place
+    w.decls[d].later = w.r->pass_later(false)
+    if (w.decls[d].flags & D_STATIC) == 0 {
+        let name: u32 = w.decls[d].name
+        if (w.decls[d].flags & (D_INLINE | D_WEAK)) == 0 || !w.symbols.contains(name) {
+            w.symbols->put(name, id)
+        }
+    }
+    w->next_outside()
+}
+
+fn (w: mut World)->variable_outside(s: Spec, n: Named) {
+    var id: u32 = w->find_outside(n.name)
+    if id == 0 || w.decls[usize(id)].kind != Dk.Var {
+        id = w->declare_outside(Decl.blank(Dk.Var, n.name, n.type, n.at))
+    }
+    let d: usize = usize(id)
+    if w.t.at(w.decls[d].type).open && !w.t.at(n.type).open {
+        w.decls[d].type = n.type
+    }
+    w.decls[d].flags |= s.flags | n.attr.flags
+    w.decls[d].align = math::max(w.decls[d].align, n.attr.align)
+    if (s.flags & D_STATIC) != 0 && (n.type & Q_CONST) == 0 {
+        w->stand_alone()
+    }
+    if w.is(Tk.Assign) {
+        w.decls[d].flags |= D_DEFINED | D_VALUE
+        w.decls[d].later = w.r->pass_later(true)
+        w.r->next()
+    } else if (s.flags & D_EXTERN) == 0 {
+        w.decls[d].flags |= D_DEFINED
+    }
+    if (w.decls[d].flags & (D_STATIC | D_DEFINED)) == D_DEFINED {
+        let known: u32 = w.symbols.get(n.name) ?? 0
+        if known == 0 || (w.decls[usize(known)].flags & D_VALUE) == 0 {
+            w.symbols->put(n.name, id)
+        }
+    }
+}

@@ -1,0 +1,577 @@
+import std
+import swiftc::raw
+
+// Bytes to tokens, for the preprocessor and by way of it for the parser. All files that a program
+// reads stand one after the other in one text, so a place is one number and needs no file with it.
+
+pub enum Tk implements std::Equality {
+    End,
+    // The end of a directive's line
+    Line,
+    Name,
+    Number,
+    Char,
+    Str,
+    LeftParen,
+    RightParen,
+    LeftBrace,
+    RightBrace,
+    LeftBracket,
+    RightBracket,
+    Semi,
+    Comma,
+    Dot,
+    Ellipsis,
+    Arrow,
+    Plus,
+    PlusPlus,
+    PlusAssign,
+    Minus,
+    MinusMinus,
+    MinusAssign,
+    Star,
+    StarAssign,
+    Slash,
+    SlashAssign,
+    Percent,
+    PercentAssign,
+    Less,
+    LessEqual,
+    LessLess,
+    LessLessAssign,
+    Greater,
+    GreaterEqual,
+    GreaterGreater,
+    GreaterGreaterAssign,
+    Assign,
+    Equal,
+    Bang,
+    BangEqual,
+    Amp,
+    AmpAmp,
+    AmpAssign,
+    Bar,
+    BarBar,
+    BarAssign,
+    Caret,
+    CaretAssign,
+    Tilde,
+    Question,
+    Colon,
+    Hash,
+    HashHash,
+    Other,
+    // In what a macro stands for: its parameter number `name`
+    Param,
+    // What is left of a paste of nothing with nothing
+    Nothing,
+}
+
+// The first of its line
+pub const FRESH: u8 = 1
+
+// Something blank stands before it.
+pub const SPACED: u8 = 2
+
+// It is the name of a macro and stays that name: it came out of the macro itself.
+const PLAIN: u8 = 4
+
+pub struct Token {
+    pub kind: Tk,
+    pub flags: u8,
+    pub at: u32,
+    pub end: u32,
+    // The number of its name
+    pub name: u32,
+}
+
+const NO_TOKEN: Token = Token{ kind: Tk.End, flags: 0, at: 0, end: 0, name: 0 }
+
+pub struct File {
+    pub path: String,
+    pub from: u32,
+    pub to: u32,
+}
+
+// A file that is being read, and where to go on in it.
+struct Frame {
+    at: usize,
+    limit: usize,
+    file: u32,
+    // How many `#if` were open when it began
+    conds: usize,
+    // The chunk that its names belong to, + 1 where it began one
+    chunk: u32,
+}
+
+pub fn is_name_byte(b: u8) bool {
+    match b {
+        'a'..='z', 'A'..='Z', '_', '0'..='9', '$', 128..=255 => return true
+        _ => return false
+    }
+}
+
+fn (r: Reader).byte(i: usize) u8 {
+    if i < r.src.len() {
+        return r.src[i]
+    }
+    return 0
+}
+
+// ---- files ----
+
+const NO_FILE: u32 = 0xFFFFFFFF
+
+// The number of the file at a path, read now if it wasn't before; `NO_FILE` if there is none.
+fn (r: mut Reader)->file_at(path: String) u32 {
+    let known: ?u32 = r.known.get(path)
+    if known != null {
+        return known
+    }
+    let from: u32 = u32(r.src.len())
+    var id: u32 = NO_FILE
+    if r.from_disk && read_file(path, mut r.src) {
+        id = r->close_file(path, from)
+    }
+    r.known->put(path.clone(), id)
+    return id
+}
+
+fn (r: mut Reader)->close_file(path: String, from: u32) u32 {
+    // Nothing of a file is right before the next one.
+    r.src->push('\n')
+    r.files->push(File{ path: path.clone(), from: from, to: u32(r.src.len()) })
+    return u32(r.files.len()) - 1
+}
+
+// A file that is there without being on a disk.
+pub fn (r: mut Reader)->give_file(path: String, text: []u8) u32 {
+    let from: u32 = u32(r.src.len())
+    r.src->append(text)
+    let id: u32 = r->close_file(path, from)
+    r.known->put(path.clone(), id)
+    return id
+}
+
+const SYS_OPEN: u64 = 2
+
+const SYS_CLOSE: u64 = 3
+
+const SYS_LSEEK: u64 = 8
+
+const SYS_MMAP: u64 = 9
+
+// The bytes of a file after those of `out`; false if it can't be read.
+fn read_file(path: String, out: mut List<u8>) bool {
+    let room: u64 = raw::pages(4096, false)
+    if path.len() >= 4096 {
+        return false
+    }
+    raw::put(room, path)
+    let fd: u64 = raw::system(SYS_OPEN, room, 0, 0, 0, 0, 0)
+    raw::give_pages(room, 4096)
+    if i64.wrap(fd) < 0 {
+        return false
+    }
+    let size: u64 = raw::system(SYS_LSEEK, fd, 0, 2, 0, 0, 0)
+    var done: bool = size == 0
+    if i64.wrap(size) > 0 && size < (1 << 30) {
+        let at: u64 = raw::system(SYS_MMAP, 0, size, 1, 2, fd, 0)
+        if i64.wrap(at) > 0 {
+            raw::take(at, size, mut out)
+            raw::give_pages(at, size)
+            done = true
+        }
+    }
+    raw::system(SYS_CLOSE, fd, 0, 0, 0, 0, 0)
+    return done
+}
+
+pub fn (r: Reader).file_of(at: u32) u32 {
+    var low: usize = 0
+    var high: usize = r.files.len()
+    for low < high {
+        let mid: usize = (low + high) / 2
+        if r.files[mid].from <= at {
+            low = mid + 1
+        } else {
+            high = mid
+        }
+    }
+    if low == 0 || at >= r.files[low - 1].to {
+        return NO_FILE
+    }
+    return u32(low) - 1
+}
+
+pub fn (r: Reader).line_of(at: u32) u32 {
+    let file: u32 = r.file_of(at)
+    if file == NO_FILE {
+        return 0
+    }
+    var line: u32 = 1
+    for i in r.files[usize(file)].from..<at {
+        if r.src[usize(i)] == '\n' {
+            line += 1
+        }
+    }
+    return line
+}
+
+// `path:line:column`
+pub fn (r: Reader).place_of(at: u32) String {
+    let file: u32 = r.file_of(at)
+    if file == NO_FILE {
+        return "?"
+    }
+    var from: usize = usize(at)
+    for from > usize(r.files[usize(file)].from) && r.src[from - 1] != '\n' {
+        from -= 1
+    }
+    return "${r.files[usize(file)].path}:${r.line_of(at)}:${usize(at) - from + 1}"
+}
+
+pub fn (r: Reader).text_of(t: Token) []u8 in r {
+    return r.src[usize(t.at)..<usize(t.end)]
+}
+
+// ---- tokens ----
+
+// Past the comment that begins at `i`: what stands between `/*` and `*/`.
+fn (r: Reader).past_comment(i: usize) usize {
+    var at: usize = i + 2
+    for at + 1 < r.src.len() {
+        if r.src[at] == '*' && r.src[at + 1] == '/' {
+            return at + 2
+        }
+        at += 1
+    }
+    return r.src.len()
+}
+
+// To the end of the line, over those that a backslash joins to it.
+fn (r: Reader).line_end(i: usize) usize {
+    var at: usize = i
+    for at < r.src.len() && r.src[at] != '\n' {
+        if r.src[at] == '\\' {
+            at = r.past_splice(at + 1, at + 1)
+        } else {
+            at += 1
+        }
+    }
+    return at
+}
+
+// Past the end of the line that begins at `i`, if nothing else stands there; `other` if it does.
+fn (r: Reader).past_splice(i: usize, other: usize) usize {
+    var at: usize = i
+    if r.byte(at) == '\r' {
+        at += 1
+    }
+    if r.byte(at) == '\n' {
+        return at + 1
+    }
+    return other
+}
+
+// Past the text or character that begins at `i` with its quote.
+fn (r: Reader).past_quote(i: usize) usize {
+    let quote: u8 = r.src[i]
+    var at: usize = i + 1
+    for at < r.src.len() {
+        let b: u8 = r.src[at]
+        if b == quote {
+            return at + 1
+        }
+        if b == '\n' {
+            return at
+        }
+        if b == '\\' {
+            if r.byte(at + 1) == '\r' && r.byte(at + 2) == '\n' {
+                at += 1
+            }
+            at += 1
+        }
+        at += 1
+    }
+    return at
+}
+
+fn (r: mut Reader)->make(kind: Tk, flags: u8, from: usize, size: usize) Token {
+    r.at = from + size
+    return Token{ kind: kind, flags: flags, at: u32(from), end: u32(from + size), name: 0 }
+}
+
+// `x`, `x=`
+fn (r: mut Reader)->one_or_assign(one: Tk, two: Tk, flags: u8, at: usize) Token {
+    if r.byte(at + 1) == '=' {
+        return r->make(two, flags, at, 2)
+    }
+    return r->make(one, flags, at, 1)
+}
+
+// `x`, `xx`, `x=`
+fn (r: mut Reader)->one_or_two(one: Tk, two: Tk, assign: Tk, flags: u8, at: usize) Token {
+    let next: u8 = r.byte(at + 1)
+    if next == r.src[at] {
+        return r->make(two, flags, at, 2)
+    }
+    if next == '=' {
+        return r->make(assign, flags, at, 2)
+    }
+    return r->make(one, flags, at, 1)
+}
+
+// The next token of the file, as it stands there
+fn (r: mut Reader)->lex() Token {
+    var flags: u8 = r.fresh
+    r.fresh = 0
+    var at: usize = r.at
+    for {
+        if at >= r.limit {
+            r.at = at
+            r.fresh = FRESH
+            return Token{ kind: Tk.End, flags: flags, at: u32(at), end: u32(at), name: 0 }
+        }
+        let b: u8 = r.src[at]
+        match b {
+            ' ', '\t', '\r', 11, 12 => {
+                at += 1
+                flags |= SPACED
+            }
+            '\n' => {
+                if r.in_line {
+                    r.at = at
+                    return Token{ kind: Tk.Line, flags: flags, at: u32(at), end: u32(at), name: 0 }
+                }
+                at += 1
+                flags = FRESH | SPACED
+            }
+            '\\' => {
+                let past: usize = r.past_splice(at + 1, at)
+                if past == at {
+                    return r->make(Tk.Other, flags, at, 1)
+                }
+                at = past
+                flags |= SPACED
+            }
+            'a'..='z', 'A'..='Z', '_', '$', 128..=255 => {
+                var h: u32 = 0x811c9dc5
+                var end: usize = at
+                for {
+                    let c: u8 = r.src[end]
+                    if !is_name_byte(c) {
+                        break
+                    }
+                    h = (h ^ u32(c)) *% 0x01000193
+                    end += 1
+                }
+                let next: u8 = r.src[end]
+                if (next == '"' || next == '\'') && end - at < 3 && r.is_prefix(at, end) {
+                    let past: usize = r.past_quote(end)
+                    var kind: Tk = Tk.Str
+                    if next == '\'' {
+                        kind = Tk.Char
+                    }
+                    return r->make(kind, flags, at, past - at)
+                }
+                r.at = end
+                let name: u32 = r.names->intern_hashed(r.src[at..<end], h)
+                return Token{ kind: Tk.Name, flags: flags, at: u32(at), end: u32(end), name: name }
+            }
+            '0'..='9' => return r->number(flags, at)
+            '"' => return r->make(Tk.Str, flags, at, r.past_quote(at) - at)
+            '\'' => return r->make(Tk.Char, flags, at, r.past_quote(at) - at)
+            '/' => {
+                let next: u8 = r.byte(at + 1)
+                if next == '/' {
+                    at = r.line_end(at)
+                    flags |= SPACED
+                } else if next == '*' {
+                    at = r.past_comment(at)
+                    flags |= SPACED
+                } else {
+                    return r->one_or_assign(Tk.Slash, Tk.SlashAssign, flags, at)
+                }
+            }
+            '(' => return r->make(Tk.LeftParen, flags, at, 1)
+            ')' => return r->make(Tk.RightParen, flags, at, 1)
+            '{' => return r->make(Tk.LeftBrace, flags, at, 1)
+            '}' => return r->make(Tk.RightBrace, flags, at, 1)
+            '[' => return r->make(Tk.LeftBracket, flags, at, 1)
+            ']' => return r->make(Tk.RightBracket, flags, at, 1)
+            ';' => return r->make(Tk.Semi, flags, at, 1)
+            ',' => return r->make(Tk.Comma, flags, at, 1)
+            '~' => return r->make(Tk.Tilde, flags, at, 1)
+            '?' => return r->make(Tk.Question, flags, at, 1)
+            ':' => return r->make(Tk.Colon, flags, at, 1)
+            '.' => {
+                match r.byte(at + 1) {
+                    '0'..='9' => return r->number(flags, at)
+                    '.' => {
+                        if r.byte(at + 2) == '.' {
+                            return r->make(Tk.Ellipsis, flags, at, 3)
+                        }
+                    }
+                    _ => {}
+                }
+                return r->make(Tk.Dot, flags, at, 1)
+            }
+            '-' => {
+                if r.byte(at + 1) == '>' {
+                    return r->make(Tk.Arrow, flags, at, 2)
+                }
+                return r->one_or_two(Tk.Minus, Tk.MinusMinus, Tk.MinusAssign, flags, at)
+            }
+            '+' => return r->one_or_two(Tk.Plus, Tk.PlusPlus, Tk.PlusAssign, flags, at)
+            '&' => return r->one_or_two(Tk.Amp, Tk.AmpAmp, Tk.AmpAssign, flags, at)
+            '|' => return r->one_or_two(Tk.Bar, Tk.BarBar, Tk.BarAssign, flags, at)
+            '#' => return r->one_or_two(Tk.Hash, Tk.HashHash, Tk.Hash, flags, at)
+            '*' => return r->one_or_assign(Tk.Star, Tk.StarAssign, flags, at)
+            '%' => return r->one_or_assign(Tk.Percent, Tk.PercentAssign, flags, at)
+            '^' => return r->one_or_assign(Tk.Caret, Tk.CaretAssign, flags, at)
+            '=' => return r->one_or_assign(Tk.Assign, Tk.Equal, flags, at)
+            '!' => return r->one_or_assign(Tk.Bang, Tk.BangEqual, flags, at)
+            '<' => {
+                if r.byte(at + 1) == '<' {
+                    if r.byte(at + 2) == '=' {
+                        return r->make(Tk.LessLessAssign, flags, at, 3)
+                    }
+                    return r->make(Tk.LessLess, flags, at, 2)
+                }
+                return r->one_or_assign(Tk.Less, Tk.LessEqual, flags, at)
+            }
+            '>' => {
+                if r.byte(at + 1) == '>' {
+                    if r.byte(at + 2) == '=' {
+                        return r->make(Tk.GreaterGreaterAssign, flags, at, 3)
+                    }
+                    return r->make(Tk.GreaterGreater, flags, at, 2)
+                }
+                return r->one_or_assign(Tk.Greater, Tk.GreaterEqual, flags, at)
+            }
+            _ => return r->make(Tk.Other, flags, at, 1)
+        }
+    }
+}
+
+// `L`, `u`, `U` and `u8` before a quote
+fn (r: Reader).is_prefix(at: usize, end: usize) bool {
+    match r.src[at] {
+        'L', 'U' => return end - at == 1
+        'u' => return end - at == 1 || r.src[at + 1] == '8'
+        _ => return false
+    }
+}
+
+// Whatever begins like a number: `0x1p-3`, `12uLL`, `1.5e+7f`
+fn (r: mut Reader)->number(flags: u8, at: usize) Token {
+    var end: usize = at + 1
+    for {
+        match r.byte(end) {
+            'e', 'E', 'p', 'P' => {
+                end += 1
+                let sign: u8 = r.byte(end)
+                if sign == '+' || sign == '-' {
+                    // Of `0xE+1` the sign isn't a part, but nobody may write that.
+                    end += 1
+                }
+            }
+            'a'..='d',
+            'f'..='o',
+            'q'..='z',
+            'A'..='D',
+            'F'..='O',
+            'Q'..='Z',
+            '_',
+            '0'..='9',
+            '.' => end += 1
+            _ => return r->make(Tk.Number, flags, at, end - at)
+        }
+    }
+}
+
+// ---- passing over ----
+
+// A function's body, which is read when it is called: where it begins, after its brace, and what
+// the names of macros stood for there.
+pub struct Later {
+    pub at: u32,
+    pub chunk: u32,
+    // The place in the chunk's order of names
+    pub time: u32,
+    // It came out of a macro: `at ..< end` of `saved`
+    pub end: u32,
+}
+
+const NO_LATER: Later = Later{ at: 0, chunk: 0, time: 0, end: 0 }
+
+// Goes past what is between brackets, as fast as bytes can be looked at: directives count, as they
+// may define names. With `list`, stops at a comma or semicolon outside of all brackets, else after
+// the brace that closes the one before.
+fn (r: mut Reader)->pass(list: bool) {
+    var at: usize = r.at
+    var depth: usize = 1
+    if list {
+        depth = 0
+    }
+    for {
+        if at >= r.limit {
+            r.at = at
+            if r.frames.len() == 0 {
+                return
+            }
+            r->close_frame()
+            at = r.at
+            continue
+        }
+        match r.src[at] {
+            '{', '(', '[' => {
+                depth += 1
+                at += 1
+            }
+            '}', ')', ']' => {
+                if depth == 0 {
+                    r.at = at
+                    return
+                }
+                depth -= 1
+                at += 1
+                if depth == 0 && !list {
+                    r.at = at
+                    return
+                }
+            }
+            ',', ';' => {
+                if depth == 0 {
+                    r.at = at
+                    return
+                }
+                at += 1
+            }
+            '"', '\'' => at = r.past_quote(at)
+            '/' => {
+                let next: u8 = r.byte(at + 1)
+                if next == '/' {
+                    at = r.line_end(at)
+                } else if next == '*' {
+                    at = r.past_comment(at)
+                } else {
+                    at += 1
+                }
+            }
+            '\n' => {
+                at += 1
+                for r.byte(at) == ' ' || r.byte(at) == '\t' {
+                    at += 1
+                }
+                if r.byte(at) == '#' {
+                    r.at = at + 1
+                    r->directive()
+                    at = r.at
+                }
+            }
+            _ => at += 1
+        }
+    }
+}

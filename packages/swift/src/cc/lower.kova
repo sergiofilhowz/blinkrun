@@ -1,0 +1,849 @@
+import std::math
+import swiftc::code
+
+// Expressions as instructions.
+
+// A value in one variable
+fn (w: mut World)->word(n: u32) u32 {
+    let v: Val = w->value_of(n)
+    if v.count == 0 {
+        // Of something wrong, or of nothing
+        return w.m.c->number(0)
+    }
+    return v.v[0]
+}
+
+fn (w: mut World)->run_value(n: u32) {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Num, Nk.Real, Nk.Text, Nk.Function => {}
+        Nk.Comma => {
+            w->run_value(one.a)
+            w->run_value(one.b)
+        }
+        _ => {
+            if w.is_place(n) && (one.type & Q_VOLATILE) == 0 && one.op != Nk.Compound {
+                // Nobody wants what is there, only what happens on the way.
+                w->run_place(n)
+                return
+            }
+            w->value_of(n)
+        }
+    }
+}
+
+fn (w: mut World)->run_place(n: u32) {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Deref => w->run_value(one.a)
+        Nk.Member => {
+            if w.is_place(one.a) {
+                w->run_place(one.a)
+            } else {
+                w->run_value(one.a)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (w: mut World)->value_of(n: u32) Val {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Num => {
+            if w.t.base(one.type).is_wide() {
+                return w->wide_number(one.v)
+            }
+            return word_val(w.m.c->number(one.v))
+        }
+        Nk.Real => {
+            let width: u8 = w.t.width(one.type)
+            var bits: i64 = one.v
+            if width == code::AS_F32 {
+                bits = i64(single_bits(f64.from_bits(u64.wrap(one.v))))
+            }
+            return word_val(w.m.c->real(bits, width))
+        }
+        Nk.Local, Nk.Global, Nk.Deref, Nk.Member, Nk.Compound, Nk.Text => {
+            let s: Spot = w->place(n)
+            return w->read(s)
+        }
+        Nk.Function => return word_val(w.m.c->number(i64.wrap(w->door_of(one.a))))
+        Nk.AddressOf, Nk.Step => return word_val(w->address_var(w->address(n)))
+        Nk.Cast => return w->cast_value(one)
+        Nk.Negate => {
+            let width: u8 = w.t.width(one.type)
+            if w.t.base(one.type).is_wide() {
+                return w->wide_negate(w->value_of(one.a))
+            }
+            let v: u32 = w->word(one.a)
+            if width >= code::AS_F64 {
+                return word_val(w.m.c->unary(code::Op.FloatNeg, width, 0, v, width))
+            }
+            return word_val(w.m.c->operate(code::Op.Sub, width, w.m.c->number(0), v, 0))
+        }
+        Nk.Invert => {
+            if w.t.base(one.type).is_wide() {
+                return w->wide_invert(w->value_of(one.a))
+            }
+            let v: u32 = w->word(one.a)
+            let all: u32 = w.m.c->number(-1)
+            let out: u32 = w.m.c->operate(code::Op.Xor, code::AS_64, v, all, 0)
+            return word_val(w.m.c->extend(out, w.t.width(one.type)))
+        }
+        Nk.Not => {
+            let of: Node = w.at(one.a)
+            let width: u8 = w.t.width(of.type)
+            if of.op.compares() || width >= code::AS_F64 || w.t.base(of.type).is_wide() {
+                return word_val(w->decided(n))
+            }
+            match of.op {
+                Nk.BothTrue, Nk.EitherTrue => return word_val(w->decided(n))
+                _ => {}
+            }
+            return word_val(w.m.c->compare_number(code::EQUAL, w->word(one.a), 0))
+        }
+        Nk.Add,
+        Nk.Subtract,
+        Nk.Multiply,
+        Nk.Divide,
+        Nk.Remainder,
+        Nk.And,
+        Nk.Or,
+        Nk.Xor,
+        Nk.ShiftLeft,
+        Nk.ShiftRight => {
+            let a: Val = w->value_of(one.a)
+            let b: Val = w->value_of(one.b)
+            return w->operate_on(one.op, one.type, a, b)
+        }
+        Nk.Distance => {
+            let a: u32 = w->word(one.a)
+            let b: u32 = w->word(one.b)
+            let d: u32 = w.m.c->operate(code::Op.Sub, code::AS_S64, a, b, 0)
+            return word_val(w->divided(d, one.v))
+        }
+        Nk.Equal, Nk.NotEqual, Nk.Less, Nk.LessEqual, Nk.Greater, Nk.GreaterEqual => {
+            let type: u32 = w.type_of(one.a)
+            let width: u8 = w.t.width(type)
+            if w.t.base(type).is_wide() {
+                return word_val(w->decided(n))
+            }
+            let a: u32 = w->word(one.a)
+            let b: u32 = w->word(one.b)
+            let cc: u8 = one.op.condition(w.t.base(type).is_signed())
+            if width >= code::AS_F64 {
+                return word_val(w.m.c->compare_real(cc, width, a, b))
+            }
+            return word_val(w.m.c->compare(cc, a, b))
+        }
+        Nk.BothTrue, Nk.EitherTrue => return word_val(w->decided(n))
+        Nk.Choose, Nk.Unless => return w->chosen(one)
+        Nk.Comma => {
+            w->run_value(one.a)
+            return w->value_of(one.b)
+        }
+        Nk.Assign => return w->assigned(one)
+        Nk.AssignWith, Nk.WithBefore => return w->assigned_with(one)
+        Nk.Call => return w->called(one)
+        Nk.Statements => {
+            for i in 0..<w.items(one.b).len() {
+                w->run(w.items(one.b)[i])
+            }
+            if one.a == 0 {
+                return NO_VAL
+            }
+            return w->value_of(one.a)
+        }
+        Nk.NextArgument => return w->next_argument(one)
+        Nk.FirstArgument => {
+            let s: Spot = w->place(one.a)
+            w->write(s, word_val(w.m.more))
+            return NO_VAL
+        }
+        Nk.LabelOf => {
+            let v: u32 = w.m.c->variable(code::AS_64)
+            var i: code::Ins = code::Op.LabelAddress.blank()
+            i.dst = v
+            i.a = w.labels[usize(one.a)].label
+            w.m.c->push(i)
+            return word_val(v)
+        }
+        _ => return w->machine_value(one)
+    }
+}
+
+fn single_bits(x: f64) u32 {
+    return f32.to_bits(f32(x))
+}
+
+fn (op: Nk).condition(signed: bool) u8 {
+    match op {
+        Nk.Equal => return code::EQUAL
+        Nk.NotEqual => return code::NOT_EQUAL
+        Nk.Less => {
+            if signed {
+                return code::LESS
+            }
+            return code::BELOW
+        }
+        Nk.LessEqual => {
+            if signed {
+                return code::NOT_GREATER
+            }
+            return code::NOT_ABOVE
+        }
+        Nk.Greater => {
+            if signed {
+                return code::GREATER
+            }
+            return code::ABOVE
+        }
+        _ => {
+            if signed {
+                return code::NOT_LESS
+            }
+            return code::NOT_BELOW
+        }
+    }
+}
+
+// ---- conditions ----
+
+// 1 or 0, by the way that a condition takes
+fn (w: mut World)->decided(n: u32) u32 {
+    let yes: u32 = w.m.c->label()
+    let no: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    let out: u32 = w.m.c->variable(code::AS_64)
+    w->decide(n, yes, no)
+    w.m.c->put(yes)
+    w.m.c->copy_to(out, w.m.c->number(1))
+    w.m.c->jump(end)
+    w.m.c->put(no)
+    w.m.c->copy_to(out, w.m.c->number(0))
+    w.m.c->put(end)
+    return out
+}
+
+// Goes to `yes` if something isn't 0, else to `no`.
+fn (w: mut World)->decide(n: u32, yes: u32, no: u32) {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Num => {
+            if one.v != 0 {
+                w.m.c->jump(yes)
+            } else {
+                w.m.c->jump(no)
+            }
+            return
+        }
+        Nk.Not => {
+            w->decide(one.a, no, yes)
+            return
+        }
+        Nk.BothTrue => {
+            let more: u32 = w.m.c->label()
+            w->decide(one.a, more, no)
+            w.m.c->put(more)
+            w->decide(one.b, yes, no)
+            return
+        }
+        Nk.EitherTrue => {
+            let more: u32 = w.m.c->label()
+            w->decide(one.a, yes, more)
+            w.m.c->put(more)
+            w->decide(one.b, yes, no)
+            return
+        }
+        Nk.Comma => {
+            w->run_value(one.a)
+            w->decide(one.b, yes, no)
+            return
+        }
+        Nk.Cast => {
+            // `(long)(a < b)`, which `__builtin_expect` makes
+            let to: Kd = w.t.base(one.type)
+            let from: Kd = w.t.base(w.type_of(one.a))
+            if (
+                to.is_whole()
+                && from.is_whole()
+                && !to.is_wide()
+                && !from.is_wide()
+                && (to == Kd.Bool || w.t.size(one.type) >= w.t.size(w.type_of(one.a)))
+            ) {
+                w->decide(one.a, yes, no)
+                return
+            }
+        }
+        _ => {}
+    }
+    if one.op.compares() {
+        let type: u32 = w.type_of(one.a)
+        let width: u8 = w.t.width(type)
+        if w.t.base(type).is_wide() {
+            w->wide_decide(one.op, w->value_of(one.a), w->value_of(one.b), w.t.base(type), yes, no)
+            return
+        }
+        let a: u32 = w->word(one.a)
+        let b: u32 = w->word(one.b)
+        let cc: u8 = one.op.condition(w.t.base(type).is_signed())
+        if width >= code::AS_F64 {
+            w->branch_real(cc, width, a, b, yes, no)
+        } else {
+            w.m.c->branch(cc, a, b, yes, no)
+        }
+        return
+    }
+    let v: Val = w->value_of(n)
+    let width: u8 = w.t.width(one.type)
+    if width >= code::AS_F64 {
+        w->branch_real(code::NOT_EQUAL, width, v.v[0], w.m.c->real(0, width), yes, no)
+        return
+    }
+    if v.count == 2 {
+        let both: u32 = w.m.c->operate(code::Op.Or, code::AS_64, v.v[0], v.v[1], 0)
+        w.m.c->when(both, yes, no)
+        return
+    }
+    if v.count == 0 {
+        w.m.c->jump(no)
+        return
+    }
+    w.m.c->when(v.v[0], yes, no)
+}
+
+fn (w: mut World)->branch_real(cc: u8, width: u8, a: u32, b: u32, yes: u32, no: u32) {
+    var i: code::Ins = code::Op.FloatBranch.blank()
+    i.w = width
+    i.cc = cc
+    i.a = a
+    i.b = b
+    i.dst = yes
+    i.c = no
+    w.m.c->push(i)
+}
+
+fn (w: mut World)->chosen(one: Node) Val {
+    let l: Leaves = w.t->leaves(one.type)
+    let end: u32 = w.m.c->label()
+    var out: Val = NO_VAL
+    out.count = l.count
+    if l.count == MANY {
+        out.v[0] = w.m.c->variable(code::AS_64)
+        out.base = out.v[0]
+    } else {
+        for i in 0..<usize(l.count) {
+            out.v[i] = w->variable_of(l.leaf[i].w)
+        }
+    }
+    if one.op == Nk.Unless {
+        let first: Val = w->value_of(one.a)
+        w->put_chosen(out, first)
+        let no: u32 = w.m.c->label()
+        let width: u8 = w.t.width(one.type)
+        if width >= code::AS_F64 {
+            w->branch_real(code::NOT_EQUAL, width, first.v[0], w.m.c->real(0, width), end, no)
+        } else {
+            w.m.c->when(first.v[0], end, no)
+        }
+        w.m.c->put(no)
+        w->put_chosen(out, w->value_of(one.b))
+        w.m.c->put(end)
+        return out
+    }
+    let yes: u32 = w.m.c->label()
+    let no: u32 = w.m.c->label()
+    w->decide(one.a, yes, no)
+    w.m.c->put(yes)
+    w->put_chosen(out, w->value_of(one.b))
+    w.m.c->jump(end)
+    w.m.c->put(no)
+    w->put_chosen(out, w->value_of(one.c))
+    w.m.c->put(end)
+    return out
+}
+
+fn (w: mut World)->put_chosen(out: Val, v: Val) {
+    if out.count == MANY {
+        if v.count == MANY {
+            w.m.c->copy_to(out.v[0], w->address_var(Where{ base: v.base, at: v.at }))
+        }
+        return
+    }
+    // One of them may have left: `x ? y : (abort(), 0)`.
+    for i in 0..<usize(math::min(out.count, v.count)) {
+        w.m.c->copy_to(out.v[i], v.v[i])
+    }
+}
+
+// ---- numbers ----
+
+fn (op: Nk).instruction() code::Op {
+    match op {
+        Nk.Add => return code::Op.Add
+        Nk.Subtract => return code::Op.Sub
+        Nk.Multiply => return code::Op.Mul
+        Nk.Divide => return code::Op.Div
+        Nk.Remainder => return code::Op.Rem
+        Nk.And => return code::Op.And
+        Nk.Or => return code::Op.Or
+        Nk.Xor => return code::Op.Xor
+        Nk.ShiftLeft => return code::Op.Shl
+        _ => return code::Op.Shr
+    }
+}
+
+fn (w: mut World)->operate_on(op: Nk, type: u32, a: Val, b: Val) Val {
+    let kind: Kd = w.t.base(type)
+    if kind.is_wide() {
+        return w->wide_operate(op, kind, a, b)
+    }
+    let width: u8 = w.t.width(type)
+    if width >= code::AS_F64 {
+        var real: code::Op = code::Op.FloatAdd
+        match op {
+            Nk.Subtract => real = code::Op.FloatSub
+            Nk.Multiply => real = code::Op.FloatMul
+            Nk.Divide => real = code::Op.FloatDiv
+            _ => {}
+        }
+        return word_val(w.m.c->reals(real, width, a.v[0], b.v[0]))
+    }
+    if (op == Nk.Divide || op == Nk.Remainder) && kind.is_signed() {
+        let by: i64 = w.m.c.number_of(b.v[0]) ?? 0
+        if by > 1 && (by & (by - 1)) == 0 {
+            // By a power of two, towards 0
+            let whole: u32 = w->divided(a.v[0], by)
+            if op == Nk.Divide {
+                return word_val(whole)
+            }
+            let back: u32 = w->times(whole, by)
+            return word_val(w.m.c->operate(code::Op.Sub, width, a.v[0], back, 0))
+        }
+    }
+    return word_val(w.m.c->operate(op.instruction(), width, a.v[0], b.v[0], 0))
+}
+
+// A signed word by a number that is above 0
+fn (w: mut World)->divided(v: u32, by: i64) u32 {
+    if by <= 1 {
+        return v
+    }
+    if (by & (by - 1)) != 0 {
+        return w.m.c->operate(code::Op.Div, code::AS_S64, v, w.m.c->number(by), 0)
+    }
+    let shift: u32 = u32(math::trailing_zeros(u64(by)))
+    let sign: u32 = w.m.c->operate(code::Op.Shr, code::AS_S64, v, w.m.c->number(63), 0)
+    let more: u32 = w->shifted(code::Op.Shr, sign, 64 - shift)
+    let sum: u32 = w.m.c->operate(code::Op.Add, code::AS_64, v, more, 0)
+    return w.m.c->operate(code::Op.Shr, code::AS_S64, sum, w.m.c->number(i64(shift)), 0)
+}
+
+fn (w: mut World)->cast_value(one: Node) Val {
+    let from: u32 = w.type_of(one.a)
+    let was: Kd = w.t.base(from)
+    let kind: Kd = w.t.base(one.type)
+    if kind == Kd.Void {
+        w->run_value(one.a)
+        return NO_VAL
+    }
+    let v: Val = w->value_of(one.a)
+    if kind == Kd.Record || was == Kd.Record || v.count == 0 {
+        return v
+    }
+    return w->converted(v, was, w.t.width(from), kind, w.t.width(one.type))
+}
+
+fn (w: mut World)->converted(v: Val, was: Kd, wide_from: u8, kind: Kd, width: u8) Val {
+    if was.is_wide() || kind.is_wide() {
+        return w->wide_convert(v, was, wide_from, kind, width)
+    }
+    let x: u32 = v.v[0]
+    let from_real: bool = wide_from >= code::AS_F64
+    let to_real: bool = width >= code::AS_F64
+    if kind == Kd.Bool {
+        if was == Kd.Bool {
+            return v
+        }
+        if from_real {
+            let none: u32 = w.m.c->real(0, wide_from)
+            return word_val(w.m.c->compare_real(code::NOT_EQUAL, wide_from, x, none))
+        }
+        return word_val(w.m.c->compare_number(code::NOT_EQUAL, x, 0))
+    }
+    if from_real && to_real {
+        if wide_from == width {
+            return v
+        }
+        return word_val(w.m.c->unary(code::Op.FloatToFloat, wide_from, 0, x, width))
+    }
+    if to_real {
+        if wide_from == code::AS_64 {
+            return word_val(w->real_of_unsigned(x, width))
+        }
+        return word_val(w.m.c->unary(code::Op.IntToFloat, width, 0, x, width))
+    }
+    if from_real {
+        if width == code::AS_64 {
+            return word_val(w->unsigned_of_real(x, wide_from))
+        }
+        let whole: u32 = w.m.c->unary(code::Op.FloatToInt, wide_from, 0, x, code::AS_64)
+        return word_val(w.m.c->extend(whole, width))
+    }
+    // Between whole numbers: a word has its value already where all of them fit.
+    let a: u32 = size_of(wide_from)
+    let b: u32 = size_of(width)
+    let signed: bool = (wide_from & 4) != 0
+    if (
+        b == 8 || wide_from == width || (!signed && a < b) || (signed && (width & 4) != 0 && a <= b)
+    ) {
+        return v
+    }
+    return word_val(w.m.c->extend(x, width))
+}
+
+fn (w: mut World)->real_of_unsigned(x: u32, width: u8) u32 {
+    let low: u32 = w.m.c->label()
+    let high: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    let out: u32 = w.m.c->variable(width)
+    w.m.c->branch_number(code::NOT_LESS, x, 0, low, high)
+    w.m.c->put(low)
+    w.m.c->copy_to(out, w.m.c->unary(code::Op.IntToFloat, width, 0, x, width))
+    w.m.c->jump(end)
+    w.m.c->put(high)
+    // Half of it, whose lowest bit remembers what was cut off, twice
+    let half: u32 = w->shifted(code::Op.Shr, x, 1)
+    let odd: u32 = w->masked(x, 1)
+    let both: u32 = w.m.c->operate(code::Op.Or, code::AS_64, half, odd, 0)
+    let real: u32 = w.m.c->unary(code::Op.IntToFloat, width, 0, both, width)
+    w.m.c->copy_to(out, w.m.c->reals(code::Op.FloatAdd, width, real, real))
+    w.m.c->put(end)
+    return out
+}
+
+fn (w: mut World)->unsigned_of_real(x: u32, width: u8) u32 {
+    let low: u32 = w.m.c->label()
+    let high: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    let out: u32 = w.m.c->variable(code::AS_64)
+    var bits: i64 = 0x43E0000000000000
+    if width == code::AS_F32 {
+        bits = 0x5F000000
+    }
+    let most: u32 = w.m.c->real(bits, width)
+    w->branch_real(code::LESS, width, x, most, low, high)
+    w.m.c->put(low)
+    w.m.c->copy_to(out, w.m.c->unary(code::Op.FloatToInt, width, 0, x, code::AS_64))
+    w.m.c->jump(end)
+    w.m.c->put(high)
+    let less: u32 = w.m.c->reals(code::Op.FloatSub, width, x, most)
+    let whole: u32 = w.m.c->unary(code::Op.FloatToInt, width, 0, less, code::AS_64)
+    let top: u32 = w.m.c->number(i64.MIN)
+    w.m.c->copy_to(out, w.m.c->operate(code::Op.Xor, code::AS_64, whole, top, 0))
+    w.m.c->put(end)
+    return out
+}
+
+// ---- changing things ----
+
+fn (w: mut World)->assigned(one: Node) Val {
+    let v: Val = w->value_of(one.b)
+    let s: Spot = w->place(one.a)
+    w->write(s, v)
+    if s.field != 0 {
+        // The value is what fits into the field.
+        let f: Field = w.t.fields[usize(s.field) - 1]
+        return word_val(w->as_field(v.v[0], f))
+    }
+    return v
+}
+
+fn (w: mut World)->assigned_with(one: Node) Val {
+    let op: Nk = WITH[usize(one.c)]
+    let by: Val = w->value_of(one.b)
+    let s: Spot = w->place(one.a)
+    var was: Val = w->read(s)
+    let before: bool = one.op == Nk.WithBefore
+    if before && s.home != 0 {
+        // It is read from the variable that changes now.
+        for i in 0..<usize(math::min(was.count, 4)) {
+            let kind: u8 = w.m.c.kinds[usize(was.v[i])]
+            let t: u32 = w.m.c->variable(kind)
+            w.m.c->copy_to(t, was.v[i])
+            was.v[i] = t
+        }
+    }
+    var new: Val = by
+    if op == Nk.Step {
+        let bytes: u32 = w->times(by.v[0], one.v)
+        new = word_val(w.m.c->operate(code::Op.Add, code::AS_64, was.v[0], bytes, 0))
+    } else if op != Nk.Assign {
+        // In the type of the operation, and back
+        let type: u32 = u32(one.v)
+        let mine: Kd = w.t.base(one.type)
+        let its: Kd = w.t.base(type)
+        let a: Val = w->converted(was, mine, w.t.width(one.type), its, w.t.width(type))
+        var r: Val = NO_VAL
+        if op == Nk.Invert {
+            r = w->operate_on(Nk.And, type, a, by)
+            r = word_val(w.m.c->operate(code::Op.Xor, code::AS_64, r.v[0], w.m.c->number(-1), 0))
+        } else {
+            r = w->operate_on(op, type, a, by)
+        }
+        new = w->converted(r, its, w.t.width(type), mine, w.t.width(one.type))
+    }
+    w->write(s, new)
+    if before {
+        return was
+    }
+    if s.field != 0 {
+        let f: Field = w.t.fields[usize(s.field) - 1]
+        return word_val(w->as_field(new.v[0], f))
+    }
+    return new
+}
+
+// ---- calls ----
+
+fn (w: mut World)->called(one: Node) Val {
+    var args = List<u32>.new()
+    var out: Val = NO_VAL
+    let l: Leaves = w.t->leaves(one.type)
+    out.count = l.count
+    if l.count == MANY {
+        out.base = w.m.c->slot(u32(w.t.size(one.type)), math::max(w.t.align(one.type), 8))
+        args->push(w.m.c->address(out.base, 0))
+    }
+    let f: Node = w.at(one.a)
+    var type: u32 = f.type
+    if w.t.kind(type) == Kd.Pointer {
+        type = w.t.at(type).a
+    }
+    var callee: u32 = 0
+    if f.op != Nk.Function {
+        callee = w->word(one.a)
+    }
+    for i in 0..<w.items(one.b).len() {
+        let n: u32 = w.items(one.b)[i]
+        let v: Val = w->value_of(n)
+        if v.count == MANY {
+            args->push(w->address_var(Where{ base: v.base, at: v.at }))
+        } else {
+            for k in 0..<usize(v.count) {
+                args->push(v.v[k])
+            }
+        }
+    }
+    if w.t.at(type).open {
+        args->push(w->hand_more(one.c))
+    }
+    var results = List<u32>.new()
+    if l.count != MANY {
+        for i in 0..<usize(l.count) {
+            out.v[i] = w->variable_of(l.leaf[i].w)
+            results->push(out.v[i])
+        }
+    }
+    var i: code::Ins = code::Op.CallTo.blank()
+    if f.op == Nk.Function {
+        i = code::Op.CallC.blank()
+        i.imm = i64.wrap(w->door_of(f.a))
+    } else {
+        i.a = callee
+    }
+    i.c = w.m.c->list(args)
+    i.b = w.m.c->list(results)
+    w.m.c->push(i)
+    if one.v == 1 {
+        w.m.c->trap(code::TRAP_ENDED)
+        // What comes after is never reached, but may ask for the value.
+        w.m.c->put(w.m.c->label())
+    }
+    return out
+}
+
+// The arguments that aren't named, in memory: their address
+fn (w: mut World)->hand_more(list: u32) u32 {
+    if list == 0 {
+        return w.m.c->number(0)
+    }
+    var values = List<Val>.new()
+    for i in 0..<w.items(list).len() {
+        let n: u32 = w.items(list)[i]
+        let v: Val = w->value_of(n)
+        values->push(v)
+    }
+    if w.m.block == 0 {
+        w.m.block = w.m.c->slot(8, 16)
+    }
+    var at: i64 = 0
+    for i in 0..<w.items(list).len() {
+        let type: u32 = w.type_of(w.items(list)[i])
+        let s = Spot{ home: 0, base: w.m.block, at: at, type: w.t.bare(type), field: 0 }
+        let v: Val = values[i]
+        if v.count == 1 && w.t.width(type) < code::AS_F64 {
+            // A whole word, whatever is read of it
+            w.m.c->store(code::AS_64, w.m.block, at, v.v[0])
+        } else {
+            w->write(s, v)
+        }
+        at += i64.wrap(align_up(w.t.size(type), 8))
+    }
+    w.m.block_size = math::max(w.m.block_size, u32(at))
+    return w.m.c->address(w.m.block, 0)
+}
+
+fn (w: mut World)->next_argument(one: Node) Val {
+    let s: Spot = w->place(one.a)
+    let at: Val = w->read(s)
+    let here: u32 = w.m.c->variable(code::AS_64)
+    w.m.c->copy_to(here, at.v[0])
+    let size: i64 = i64.wrap(align_up(w.t.size(one.type), 8))
+    w->write(s, word_val(w.m.c->add_number(here, size)))
+    return w->read(Spot{ home: 0, base: here, at: 0, type: one.type, field: 0 })
+}
+
+// ---- what the machine does by itself ----
+
+fn (w: mut World)->machine_value(one: Node) Val {
+    match one.op {
+        Nk.CountOnes => return word_val(w->counted(code::Op.CountOnes, one.a))
+        Nk.LeadingZeros => return word_val(w->counted(code::Op.LeadingZeros, one.a))
+        Nk.TrailingZeros => return word_val(w->counted(code::Op.TrailingZeros, one.a))
+        Nk.SwapBytes => return word_val(w->counted(code::Op.SwapBytes, one.a))
+        Nk.Absolute, Nk.SquareRoot, Nk.Round => {
+            let width: u8 = w.t.width(one.type)
+            var op: code::Op = code::Op.FloatAbs
+            if one.op == Nk.SquareRoot {
+                op = code::Op.FloatSqrt
+            } else if one.op == Nk.Round {
+                op = code::Op.FloatRound
+            }
+            let v: u32 = w->word(one.a)
+            return word_val(w.m.c->unary(op, width, u8(one.v), v, width))
+        }
+        Nk.AddOver, Nk.SubtractOver, Nk.MultiplyOver => return word_val(w->overflowed(one))
+        Nk.Reserve => {
+            let size: u32 = w->word(one.a)
+            return word_val(w.m.c->unary(code::Op.Reserve, code::AS_64, 0, size, code::AS_64))
+        }
+        Nk.FrameAddress => {
+            let slot: u32 = w.m.c->slot(8, 8)
+            return word_val(w.m.c->address(slot, 0))
+        }
+        Nk.CompareSwap => return word_val(w->compared_swap(one))
+        Nk.CopyBytes => {
+            let to: Where = w->address(one.a)
+            let from: Where = w->address(one.b)
+            w.m.c->copy_bytes(w->start_of(to), w->start_of(from), one.v)
+            return word_val(w->address_var(to))
+        }
+        Nk.Stop => {
+            w.m.c->trap(code::TRAP_ENDED)
+            w.m.c->put(w.m.c->label())
+            return NO_VAL
+        }
+        _ => {
+            w->not_ready("this kind of value")
+            return NO_VAL
+        }
+    }
+}
+
+fn (w: mut World)->counted(op: code::Op, n: u32) u32 {
+    let v: u32 = w->word(n)
+    return w.m.c->unary(op, code::AS_64, 0, v, code::AS_64)
+}
+
+// a op b to where c points; whether it was cut
+fn (w: mut World)->overflowed(one: Node) u32 {
+    let to: u32 = w.t.at(w.type_of(one.c)).a
+    let width: u8 = w.t.width(to)
+    let a: Val = w->value_of(one.a)
+    let b: Val = w->value_of(one.b)
+    let ta: u32 = w.type_of(one.a)
+    let tb: u32 = w.type_of(one.b)
+    if w.t.size(ta) > 8 || w.t.size(tb) > 8 || w.t.size(to) > 8 {
+        w->not_ready("`__builtin_…_overflow` with 128 bits")
+        return a.v[0]
+    }
+    // With 128 bits nothing is lost.
+    let wa: Val = w->converted(a, w.t.base(ta), w.t.width(ta), Kd.Int128, code::AS_64)
+    let wb: Val = w->converted(b, w.t.base(tb), w.t.width(tb), Kd.Int128, code::AS_64)
+    var op: Nk = Nk.Add
+    if one.op == Nk.SubtractOver {
+        op = Nk.Subtract
+    } else if one.op == Nk.MultiplyOver {
+        op = Nk.Multiply
+    }
+    var r: Val = w->wide_operate(op, Kd.Int128, wa, wb)
+    var over: u32 = 0
+    if (
+        op == Nk.Multiply
+        && w.t.size(ta) == 8
+        && w.t.size(tb) == 8
+        && !w.t.base(ta).is_signed()
+        && !w.t.base(tb).is_signed()
+    ) {
+        // Two of 64 bits without a sign can have all 128.
+        let high: u32 = w->wide_high(a.v[0], b.v[0], false)
+        let low: u32 = w.m.c->operate(code::Op.Mul, code::AS_64, a.v[0], b.v[0], 0)
+        r.v[0] = low
+        over = w.m.c->compare_number(code::NOT_EQUAL, high, 0)
+        if w.t.base(to).is_signed() || w.t.size(to) < 8 {
+            let back: u32 = w.m.c->extend(low, width)
+            var other: u32 = w.m.c->compare(code::NOT_EQUAL, back, low)
+            if w.t.size(to) == 8 {
+                other = w.m.c->compare_number(code::LESS, low, 0)
+            }
+            over = w.m.c->operate(code::Op.Or, code::AS_64, over, other, 0)
+        }
+    } else {
+        let cut: Val = w->converted(r, Kd.Int128, code::AS_64, w.t.base(to), width)
+        let back: Val = w->converted(cut, w.t.base(to), width, Kd.Int128, code::AS_64)
+        let x: u32 = w.m.c->operate(code::Op.Xor, code::AS_64, back.v[0], r.v[0], 0)
+        let y: u32 = w.m.c->operate(code::Op.Xor, code::AS_64, back.v[1], r.v[1], 0)
+        let z: u32 = w.m.c->operate(code::Op.Or, code::AS_64, x, y, 0)
+        over = w.m.c->compare_number(code::NOT_EQUAL, z, 0)
+    }
+    let at: Where = w->address(one.c)
+    let cut: u32 = w.m.c->extend(r.v[0], width)
+    w->store_at(width, at.base, at.at, cut)
+    return over
+}
+
+fn (w: mut World)->compared_swap(one: Node) u32 {
+    let type: u32 = u32(one.v)
+    let to: Where = w->address(one.a)
+    let expected: Where = w->address(one.b)
+    let new: Val = w->value_of(one.c)
+    let there = Spot{ home: 0, base: to.base, at: to.at, type: type, field: 0 }
+    let held = Spot{ home: 0, base: expected.base, at: expected.at, type: type, field: 0 }
+    let was: Val = w->read(there)
+    let want: Val = w->read(held)
+    if was.count == MANY {
+        w->not_ready("comparing and swapping so large a struct")
+        return was.base
+    }
+    let l: Leaves = w.t->leaves(type)
+    let no: u32 = w.m.c->label()
+    let end: u32 = w.m.c->label()
+    let out: u32 = w.m.c->variable(code::AS_64)
+    for i in 0..<usize(l.count) {
+        let next: u32 = w.m.c->label()
+        let a: u32 = w->bits_in(was.v[i], l.leaf[i].w)
+        let b: u32 = w->bits_in(want.v[i], l.leaf[i].w)
+        w.m.c->branch(code::EQUAL, a, b, next, no)
+        w.m.c->put(next)
+    }
+    w->write(there, new)
+    w.m.c->copy_to(out, w.m.c->number(1))
+    w.m.c->jump(end)
+    w.m.c->put(no)
+    w->write(held, was)
+    w.m.c->copy_to(out, w.m.c->number(0))
+    w.m.c->put(end)
+    return out
+}

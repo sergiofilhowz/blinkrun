@@ -1,0 +1,103 @@
+import std
+import std::fs
+import std::time
+import swiftc::alone
+import swiftc::cc
+
+// Runs a program in C:
+//
+//     kova run --release cmd/cc -- -I include -D NAME=1 main.c more.c -- arguments
+//
+//   `-E` writes what the preprocessor makes of the files instead, and `--time` how long it took.
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var paths = List<String>.new()
+    var defines = List<String>.new()
+    var files = List<String>.new()
+    var own_args = List<String>.new()
+    var only_text = false
+    var timed = false
+    var look = ""
+    var i: usize = 1
+    for i < args.len() {
+        let one: String = args[i]
+        i += 1
+        if one == "--" {
+            for i < args.len() {
+                own_args->push(args[i].clone())
+                i += 1
+            }
+        } else if one == "-E" {
+            only_text = true
+        } else if one.starts_with("--look=") {
+            look = one[7..].clone()
+        } else if one == "--time" {
+            timed = true
+        } else if (one == "-I" || one == "-D") && i < args.len() {
+            if one == "-I" {
+                paths->push(args[i].clone())
+            } else {
+                defines->push(args[i].clone())
+            }
+            i += 1
+        } else if one.starts_with("-I") {
+            paths->push(one[2..].clone())
+        } else if one.starts_with("-D") {
+            defines->push(one[2..].clone())
+        } else {
+            files->push(one.clone())
+        }
+    }
+    let begun: std::Instant = time::monotonic(io)
+    var w: cc::World = cc::World.new()
+    let config: u32 = w->add_config(paths, defines)
+    var out = ""
+    for path in files {
+        if only_text {
+            out->append(w->preprocessed(path, config))
+        } else if !w->read_unit(path, config) {
+            out->append("there is no file ${path}\n")
+        }
+    }
+    let read: std::Instant = time::monotonic(io)
+    var wrong = ""
+    for p in w.problems {
+        wrong->append("${w.r.place_of(p.at)}: ${p.text}\n")
+    }
+    if timed {
+        wrong->append("read ${read - begun}\n")
+    }
+    var err = fs::FileWriter.stderr(io)
+    try err->write(wrong.bytes(), io)
+    var to = fs::FileWriter.stdout(io)
+    try to->write(out.bytes(), io)
+    if w.problems.len() > 0 {
+        return 1
+    }
+    if only_text {
+        return 0
+    }
+    var r: alone::Runner = alone::Runner.new(own w)
+    r.look_at = own look
+    own_args->insert_at(0, args[0].clone())
+    var around = List<String>.new()
+    for one in (try read_all("/proc/self/environ", io)).split("\0") {
+        if one.len() > 0 {
+            around->push(one.clone())
+        }
+    }
+    let ready: std::Instant = time::monotonic(io)
+    let code: u8 = try r->run_main(own_args, around, io)
+    if timed {
+        let now: std::Instant = time::monotonic(io)
+        let use: String = r.show_use()
+        r.looked->append("ran ${now - ready}; ${use}\n")
+    }
+    try err->write(r.looked.bytes(), io)
+    return code
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}

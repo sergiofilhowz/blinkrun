@@ -1,0 +1,1991 @@
+import std
+import std::mem
+
+// The preprocessor: directives, and what the names of macros stand for.
+//
+// A function's body is read when it is called, long after the rest of its file, and has to find the
+// macros as they were there. So nothing is forgotten: each `#define` and `#undef` has its time, and
+// a name stands for what was said of it last before the time that is now. Time runs through a unit
+// (a `.c` file with all that it includes). It is counted from the beginning of a chunk, which is a
+// file as it was once included: units that include it with the same macros around share the chunk,
+// with all that it declares, each at a time of its own.
+
+enum Mk implements std::Equality {
+    Define,
+    Undef,
+}
+
+struct Macro {
+    kind: Mk,
+    chunk: u32,
+    time: u32,
+    // What was said of the same name before this, by whichever unit
+    next: u32,
+    // Where what it stands for begins in the text, and once it was read, where in `bodies`
+    at: u32,
+    ready: bool,
+    call: bool,
+    variadic: bool,
+    params: u8,
+    from: u32,
+    to: u32,
+    // What it stands for is being read.
+    busy: bool,
+}
+
+struct Chunk {
+    file: u32,
+    // The unit that read it, and when it began there
+    unit: u32,
+    // How much time it takes
+    size: u32,
+    // Names it asked for that others have to answer in the same way: `asked` from .. to
+    from: u32,
+    to: u32,
+    // Chunks in it, and when they begin: `nested` from .. to
+    nested: u32,
+    nested_to: u32,
+    // It can't be shared: it stands in the middle of something, or has variables of its own.
+    alone: bool,
+    // Another chunk of the same file
+    before: u32,
+}
+
+// What a name meant to a chunk: a macro (0: none), a declaration or a tag
+struct Asked {
+    name: u32,
+    what: Ak,
+    is: u32,
+    // When that was said, in the unit that asked
+    since: u32,
+}
+
+enum Ak implements std::Equality {
+    Macro,
+    Decl,
+    Tag,
+}
+
+// A name that was declared outside of functions
+struct Said {
+    chunk: u32,
+    time: u32,
+    // What was said of the same name before this
+    next: u32,
+    // Which declaration, or the type of a tag
+    is: u32,
+}
+
+struct Unit {
+    config: u32,
+    // For each chunk when it began, 0 if it isn't part of the unit
+    starts: List<u32>,
+    chunk: u32,
+}
+
+// How the files of a module are read
+struct Config {
+    // Where `#include` looks
+    paths: List<String>,
+    // The macros that are there from the beginning: the file, and once it was read, the chunk
+    file: u32,
+    chunk: u32,
+}
+
+// What a macro stands for, being read: `pool[at ..< end]`
+struct Context {
+    at: usize,
+    end: usize,
+    // How long `pool` was before it
+    base: usize,
+    macro: u32,
+}
+
+struct Cond {
+    // One of its groups has been read.
+    done: bool,
+    otherwise: bool,
+}
+
+// A chunk that isn't done yet
+struct Open {
+    chunk: u32,
+    // Where the names begin that it has asked for so far
+    asked: usize,
+    nested: usize,
+    conds: usize,
+}
+
+pub struct Reader {
+    pub src: List<u8>,
+    pub names: Names,
+    pub files: List<File>,
+    known: Map<String, u32>,
+    pub from_disk: bool,
+    macros: List<Macro>,
+    // What macros stand for
+    bodies: List<Token>,
+    chunks: List<Chunk>,
+    // By the file: the last of its chunks
+    chunks_of: Map<u32, u32>,
+    nested: List<[2]u32>,
+    asked: List<Asked>,
+    said: List<Said>,
+    // Names that chunks which aren't done asked for
+    asking: List<Asked>,
+    nesting: List<[2]u32>,
+    // Of each name: the chunk that asked for it last
+    asker: List<u32>,
+    open: List<Open>,
+    configs: List<Config>,
+    units: List<Unit>,
+    // ---- where it reads ----
+    pub tok: Token,
+    ahead: Token,
+    has_ahead: bool,
+    // The last place in a file, for messages: what came out of a macro is where that stands
+    pub place: u32,
+    place_ahead: u32,
+    unit: u32,
+    chunk: u32,
+    // The time in the unit, and when the chunk that is read now began there
+    now: u32,
+    start: u32,
+    at: usize,
+    limit: usize,
+    file: u32,
+    fresh: u8,
+    in_line: bool,
+    // What is read was passed over before: its directives are known.
+    again: bool,
+    // Between two declarations: an `#include` here can be shared.
+    outside: bool,
+    frames: List<Frame>,
+    conds: List<Cond>,
+    contexts: List<Context>,
+    pool: List<Token>,
+    // Below this one is what isn't to be read now
+    floor: usize,
+    args: List<Token>,
+    counter: u32,
+    pub failure: ?Failure,
+    // Bodies that came out of macros
+    saved: List<Token>,
+    // `#pragma pack`: fields are aligned by no more than this, or 0
+    pack: u32,
+    packs: List<u32>,
+}
+
+pub struct Failure {
+    pub at: u32,
+    pub text: String,
+}
+
+fn Reader.new() Reader {
+    var r = Reader{
+        src: List<u8>.new(),
+        names: Names.new(),
+        files: List<File>.new(),
+        known: Map<String, u32>.new(),
+        from_disk: true,
+        macros: List<Macro>.new(),
+        bodies: List<Token>.new(),
+        chunks: List<Chunk>.new(),
+        chunks_of: Map<u32, u32>.new(),
+        nested: List<[2]u32>.new(),
+        asked: List<Asked>.new(),
+        said: List<Said>.from([Said{ chunk: 0, time: 0, next: 0, is: 0 }]),
+        asking: List<Asked>.new(),
+        nesting: List<[2]u32>.new(),
+        asker: List<u32>.new(),
+        open: List<Open>.new(),
+        configs: List<Config>.new(),
+        units: List<Unit>.new(),
+        tok: NO_TOKEN,
+        ahead: NO_TOKEN,
+        has_ahead: false,
+        place: 0,
+        place_ahead: 0,
+        unit: 0,
+        chunk: 0,
+        now: 0,
+        start: 0,
+        at: 0,
+        limit: 0,
+        file: NO_FILE,
+        fresh: FRESH,
+        in_line: false,
+        again: false,
+        outside: false,
+        frames: List<Frame>.new(),
+        conds: List<Cond>.new(),
+        contexts: List<Context>.new(),
+        pool: List<Token>.new(),
+        floor: 0,
+        args: List<Token>.new(),
+        counter: 0,
+        failure: null,
+        saved: List<Token>.new(),
+        pack: 0,
+        packs: List<u32>.new(),
+    }
+    r.src->push('\n')
+    r.macros->push(
+        Macro{
+            kind: Mk.Undef,
+            chunk: 0,
+            time: 0,
+            next: 0,
+            at: 0,
+            ready: true,
+            call: false,
+            variadic: false,
+            params: 0,
+            from: 0,
+            to: 0,
+            busy: false,
+        },
+    )
+    r.chunks->push(Chunk.new(NO_FILE, 0))
+    r.units->push(Unit{ config: 0, starts: List<u32>.new(), chunk: 0 })
+    r.saved->push(NO_TOKEN)
+    return r
+}
+
+fn Chunk.new(file: u32, unit: u32) Chunk {
+    return Chunk{
+        file: file,
+        unit: unit,
+        size: 0,
+        from: 0,
+        to: 0,
+        nested: 0,
+        nested_to: 0,
+        alone: false,
+        before: 0,
+    }
+}
+
+pub fn (r: mut Reader)->fail(at: u32, text: String) {
+    if r.failure == null {
+        r.failure = Failure{ at: at, text: text.clone() }
+    }
+}
+
+// ---- time ----
+
+// When something began that is `time` into a chunk; 0 if the unit doesn't have the chunk
+fn (r: Reader).time_of(chunk: u32, time: u32) u32 {
+    let starts: List<u32> = r.units[usize(r.unit)].starts
+    if usize(chunk) >= starts.len() || starts[usize(chunk)] == 0 {
+        return 0
+    }
+    return starts[usize(chunk)] + time
+}
+
+fn (r: mut Reader)->begin_chunk(chunk: u32, at: u32) {
+    let starts: mut List<u32> = mut r.units[usize(r.unit)].starts
+    for starts.len() <= usize(chunk) {
+        starts->push(0)
+    }
+    starts[usize(chunk)] = at
+}
+
+// The next time, for something that is declared now; counted from the beginning of the chunk
+fn (r: mut Reader)->tick() u32 {
+    r.now += 1
+    return r.now - r.start
+}
+
+// What the name stands for now, or 0
+fn (r: Reader).macro_now(name: u32) u32 {
+    var m: u32 = r.names.macros[usize(name)]
+    var best: u32 = 0
+    var best_time: u32 = 0
+    for m != 0 {
+        let one: Macro = r.macros[usize(m)]
+        let time: u32 = r.time_of(one.chunk, one.time)
+        if time > best_time && time <= r.now {
+            best = m
+            best_time = time
+        }
+        m = one.next
+    }
+    if best != 0 && r.macros[usize(best)].kind == Mk.Undef {
+        return 0
+    }
+    return best
+}
+
+// What a name says at this place, outside of functions, by the last of what was said of it
+fn (r: Reader).said_now(last: u32) u32 {
+    var s: u32 = last
+    var best: u32 = 0
+    var best_time: u32 = 0
+    for s != 0 {
+        let one: Said = r.said[usize(s)]
+        let time: u32 = r.time_of(one.chunk, one.time)
+        if time > best_time && time <= r.now {
+            best = s
+            best_time = time
+        }
+        s = one.next
+    }
+    return best
+}
+
+// The same for who reads now, noting that it was asked
+fn (r: mut Reader)->said_of(name: u32, what: Ak) u32 {
+    var last: u32 = 0
+    if what == Ak.Tag {
+        last = r.names.tags[usize(name)]
+    } else {
+        last = r.names.decls[usize(name)]
+    }
+    var s: u32 = 0
+    if last != 0 {
+        s = r.said_now(last)
+    }
+    let one: Said = r.said[usize(s)]
+    if r.open.len() > 0 && !r.again {
+        var since: u32 = 0
+        if s != 0 {
+            since = r.time_of(one.chunk, one.time)
+        }
+        r->ask(name, what, one.is, since)
+    }
+    return one.is
+}
+
+fn (r: mut Reader)->say(name: u32, what: Ak, is: u32) {
+    let time: u32 = r->tick()
+    let id: u32 = u32(r.said.len())
+    var next: u32 = 0
+    if what == Ak.Tag {
+        next = r.names.tags[usize(name)]
+        r.names.tags[usize(name)] = id
+    } else {
+        next = r.names.decls[usize(name)]
+        r.names.decls[usize(name)] = id
+    }
+    r.said->push(Said{ chunk: r.chunk, time: time, next: next, is: is })
+}
+
+fn (r: mut Reader)->macro_of(name: u32) u32 {
+    var m: u32 = 0
+    if r.names.macros[usize(name)] != 0 {
+        m = r.macro_now(name)
+    }
+    if r.open.len() > 0 && !r.again {
+        var since: u32 = 0
+        if m != 0 {
+            since = r.time_of(r.macros[usize(m)].chunk, r.macros[usize(m)].time)
+        }
+        r->ask(name, Ak.Macro, m, since)
+    }
+    return m
+}
+
+// Notes that the chunk that is read now depends on what a name is, if it doesn't say so itself.
+fn (r: mut Reader)->ask(name: u32, what: Ak, is: u32, since: u32) {
+    if what == Ak.Macro {
+        for r.asker.len() <= usize(name) {
+            r.asker->push(0)
+        }
+        let me: u32 = r.open[r.open.len() - 1].chunk
+        if r.asker[usize(name)] == me {
+            return
+        }
+        r.asker[usize(name)] = me
+    }
+    if since > r.start {
+        return
+    }
+    r.asking->push(Asked{ name: name, what: what, is: is, since: since })
+}
+
+// ---- files in files ----
+
+fn (r: mut Reader)->open_frame(file: u32, chunk: u32) {
+    r.frames->push(
+        Frame{ at: r.at, limit: r.limit, file: r.file, conds: r.conds.len(), chunk: chunk },
+    )
+    r.file = file
+    // The line before it ends here.
+    r.at = usize(r.files[usize(file)].from) - 1
+    r.limit = usize(r.files[usize(file)].to)
+    r.fresh = 0
+}
+
+fn (r: mut Reader)->close_frame() {
+    let f: Frame = r.frames->pop() ?? Frame{ at: 0, limit: 0, file: 0, conds: 0, chunk: 0 }
+    if r.conds.len() > f.conds {
+        r->fail(u32(r.at) - 1, "an `#if` without its `#endif`")
+        r.conds->keep_first(f.conds)
+    }
+    if f.chunk != 0 {
+        r->close_chunk(f.chunk - 1)
+    }
+    r.at = f.at
+    r.limit = f.limit
+    r.file = f.file
+}
+
+fn (r: Reader).directory(file: u32) String in r {
+    if file == NO_FILE {
+        return ""
+    }
+    let path: String = r.files[usize(file)].path
+    var end: usize = path.len()
+    for end > 0 && path[end - 1] != '/' {
+        end -= 1
+    }
+    return path[..<end]
+}
+
+// The file that an `#include` means
+fn (r: mut Reader)->find_file(name: String, quoted: bool, after: bool) u32 {
+    if name.starts_with("/") {
+        return r->file_at(name)
+    }
+    if quoted && !after {
+        let beside: u32 = r->file_at("${r.directory(r.file)}${name}")
+        if beside != NO_FILE {
+            return beside
+        }
+    }
+    let config: usize = usize(r.units[usize(r.unit)].config)
+    var passed: bool = !after
+    let here: String = r.directory(r.file).clone()
+    for i in 0..<r.configs[config].paths.len() {
+        let path: String = "${r.configs[config].paths[i]}/"
+        if !passed {
+            // `#include_next`: from the directory after the one that this file is in
+            passed = path == here
+            continue
+        }
+        let file: u32 = r->file_at("${path}${name}")
+        if file != NO_FILE {
+            return file
+        }
+    }
+    return NO_FILE
+}
+
+// The name between `<` and `>` or quotes that a directive goes on with; `quoted` first
+struct Wanted {
+    name: String,
+    quoted: bool,
+}
+
+fn (r: mut Reader)->wanted_file() ?Wanted {
+    for r.byte(r.at) == ' ' || r.byte(r.at) == '\t' {
+        r.at += 1
+    }
+    let b: u8 = r.byte(r.at)
+    if b == '<' || b == '"' {
+        var close: u8 = '"'
+        if b == '<' {
+            close = '>'
+        }
+        var end: usize = r.at + 1
+        for r.byte(end) != close {
+            if r.byte(end) == '\n' || r.byte(end) == 0 {
+                return null
+            }
+            end += 1
+        }
+        let name: String = String.over(r.src[(r.at + 1)..<end]).clone()
+        r.at = end + 1
+        return Wanted{ name: own name, quoted: b == '"' }
+    }
+    // A macro stands for it.
+    r->next()
+    if r.tok.kind == Tk.Str {
+        let name: String = String.over(r.src[usize(r.tok.at + 1)..<usize(r.tok.end - 1)]).clone()
+        return Wanted{ name: own name, quoted: true }
+    }
+    if r.tok.kind != Tk.Less {
+        return null
+    }
+    var name = ""
+    for {
+        r->next()
+        if r.tok.kind == Tk.Greater {
+            return Wanted{ name: own name, quoted: false }
+        }
+        if r.tok.kind == Tk.Line || r.tok.kind == Tk.End {
+            return null
+        }
+        name->append(String.over(r.text_of(r.tok)))
+    }
+}
+
+fn (r: mut Reader)->include(at: u32, after: bool) {
+    let wanted: ?Wanted = r->wanted_file()
+    if wanted == null {
+        r->fail(at, "`#include` without the name of a file")
+        return
+    }
+    r->skip_line()
+    if r.frames.len() > 200 {
+        r->fail(at, "files include each other without an end")
+        return
+    }
+    let file: u32 = r->find_file(wanted.name, wanted.quoted, after)
+    if file == NO_FILE {
+        r->fail(at, "there is no file `${wanted.name}`")
+        return
+    }
+    if r->is_known(file) {
+        return
+    }
+    if !r.outside || r.again {
+        r->open_frame(file, 0)
+        return
+    }
+    if r->reuse(file) {
+        return
+    }
+    let id: u32 = u32(r.chunks.len())
+    r.chunks->push(Chunk.new(file, r.unit))
+    r->open_frame(file, r.chunk + 1)
+    r->open_chunk(id)
+}
+
+fn (r: mut Reader)->open_chunk(id: u32) {
+    r.now += 1
+    if r.open.len() > 0 {
+        r.nesting->push([id, r.now])
+    }
+    r.open->push(
+        Open{ chunk: id, asked: r.asking.len(), nested: r.nesting.len(), conds: r.conds.len() },
+    )
+    r.chunk = id
+    r.start = r.now
+    r->begin_chunk(id, r.now)
+}
+
+fn (r: mut Reader)->close_chunk(outer: u32) {
+    let o: Open = r.open->pop() ?? Open{ chunk: 0, asked: 0, nested: 0, conds: 0 }
+    let id: usize = usize(o.chunk)
+    let end: u32 = r.now
+    r.chunks[id].size = end - r.start
+    if !r.outside {
+        r.chunks[id].alone = true
+    }
+    r.chunks[id].nested = u32(r.nested.len())
+    for i in o.nested..<r.nesting.len() {
+        r.nested->push([r.nesting[i][0], r.nesting[i][1] - r.start])
+    }
+    r.chunks[id].nested_to = u32(r.nested.len())
+    // What it asked for that isn't its own, of which those around it are asked too
+    r.chunks[id].from = u32(r.asked.len())
+    let kept: usize = r.asking.len()
+    for i in o.asked..<kept {
+        let one: Asked = r.asking[i]
+        if one.since <= r.start {
+            r.asked->push(one)
+        }
+    }
+    r.chunks[id].to = u32(r.asked.len())
+    if r.open.len() == 0 {
+        r.asking->clear()
+        r.nesting->clear()
+    }
+    let file: u32 = r.chunks[id].file
+    r.chunks[id].before = r.chunks_of.get(file) ?? 0
+    r.chunks_of->put(file, o.chunk)
+    r.now += 1
+    r.chunk = outer
+    r.start = r.time_of(outer, 0)
+}
+
+// Begins to read a file as a unit of its own.
+fn (r: mut Reader)->begin_unit(file: u32, config: u32) {
+    let main: u32 = u32(r.chunks.len())
+    r.unit = u32(r.units.len())
+    r.units->push(Unit{ config: config, starts: List<u32>.new(), chunk: main })
+    r.chunks->push(Chunk.new(file, r.unit))
+    r.chunks[usize(main)].alone = true
+    r.now = 1
+    r.start = 1
+    r.chunk = main
+    r->begin_chunk(main, 1)
+    r.frames->clear()
+    r.conds->clear()
+    r.contexts->clear()
+    r.pool->clear()
+    r.open->clear()
+    r.pack = 0
+    r.file = file
+    r.at = usize(r.files[usize(file)].from) - 1
+    r.limit = usize(r.files[usize(file)].to)
+    r.fresh = 0
+    r.has_ahead = false
+    let c: usize = usize(config)
+    let known: u32 = r.configs[c].chunk
+    if known != 0 {
+        r->begin_chunk(known, r.now + 1)
+        r.now += r.chunks[usize(known)].size + 2
+        return
+    }
+    let id: u32 = u32(r.chunks.len())
+    r.configs[c].chunk = id
+    r.chunks->push(Chunk.new(r.configs[c].file, r.unit))
+    r->open_frame(r.configs[c].file, main + 1)
+    r->open_chunk(id)
+}
+
+// Takes a chunk of the same file that another unit has read with the same macros and types around.
+fn (r: mut Reader)->reuse(file: u32) bool {
+    var next: u32 = r.chunks_of.get(file) ?? 0
+    for next != 0 {
+        let id: u32 = next
+        let c: Chunk = r.chunks[usize(id)]
+        next = c.before
+        if c.alone || r.units[usize(c.unit)].config != r.units[usize(r.unit)].config {
+            continue
+        }
+        if r.time_of(id, 0) != 0 || !r.has_same(c) {
+            continue
+        }
+        r.now += 1
+        let start: u32 = r.now
+        let nests: bool = r.open.len() > 0
+        r->begin_chunk(id, start)
+        if nests {
+            r.nesting->push([id, start])
+        }
+        for k in c.nested..<c.nested_to {
+            let one: [2]u32 = r.nested[usize(k)]
+            r->begin_chunk(one[0], start + one[1])
+            if nests {
+                r.nesting->push([one[0], start + one[1]])
+            }
+        }
+        if nests {
+            for k in c.from..<c.to {
+                let one: Asked = r.asked[usize(k)]
+                r->ask(one.name, one.what, one.is, r.since(one))
+            }
+        }
+        r.now += c.size + 1
+        return true
+    }
+    return false
+}
+
+// Whether the names that a chunk asked for mean the same here.
+fn (r: Reader).has_same(c: Chunk) bool {
+    for k in c.from..<c.to {
+        let one: Asked = r.asked[usize(k)]
+        var is: u32 = 0
+        match one.what {
+            Ak.Macro => is = r.macro_now(one.name)
+            Ak.Decl => is = r.said[usize(r.said_now(r.names.decls[usize(one.name)]))].is
+            Ak.Tag => is = r.said[usize(r.said_now(r.names.tags[usize(one.name)]))].is
+        }
+        if is != one.is {
+            return false
+        }
+    }
+    return true
+}
+
+// When that was said, in this unit
+fn (r: Reader).since(one: Asked) u32 {
+    match one.what {
+        Ak.Macro => {
+            if one.is == 0 {
+                return 0
+            }
+            return r.time_of(r.macros[usize(one.is)].chunk, r.macros[usize(one.is)].time)
+        }
+        Ak.Decl => {
+            let s: Said = r.said[usize(r.said_now(r.names.decls[usize(one.name)]))]
+            return r.time_of(s.chunk, s.time)
+        }
+        Ak.Tag => {
+            let s: Said = r.said[usize(r.said_now(r.names.tags[usize(one.name)]))]
+            return r.time_of(s.chunk, s.time)
+        }
+    }
+}
+
+// Whether a file says that it is to be read once, and it was.
+fn (r: mut Reader)->is_known(file: u32) bool {
+    let mark: u32 = r->once_mark(file)
+    if r.names.macros[usize(mark)] == 0 {
+        return false
+    }
+    return r->macro_of(mark) != 0
+}
+
+// `#pragma once` is as if the file began with `#ifndef` and a name that nobody else has.
+fn (r: mut Reader)->once_mark(file: u32) u32 {
+    return r.names->intern("#once ${file}")
+}
+
+// ---- directives ----
+
+fn (r: mut Reader)->skip_line() {
+    for r.contexts.len() > 0 {
+        r->leave()
+    }
+    r.at = r.line_end(r.at)
+    r.in_line = false
+    r.fresh = 0
+}
+
+// After its `#`. What is left of the line is passed over.
+fn (r: mut Reader)->directive() {
+    let at: u32 = u32(r.at)
+    let saved: Token = r.tok
+    r.in_line = true
+    r.fresh = 0
+    let word: Token = r->lex()
+    if word.kind == Tk.Name {
+        match word.name {
+            K_DEFINE => r->define()
+            K_UNDEF => {
+                let name: Token = r->lex()
+                if name.kind == Tk.Name && r.names.macros[usize(name.name)] != 0 {
+                    r->note(name.name, Mk.Undef, r.at)
+                }
+            }
+            K_INCLUDE, K_INCLUDE_NEXT, K_IMPORT => {
+                r->include(at, word.name == K_INCLUDE_NEXT)
+                r.tok = saved
+                if !r.in_line {
+                    return
+                }
+            }
+            K_IFDEF, K_IFNDEF => {
+                let name: Token = r->lex()
+                let there: bool = r->is_defined(name.name)
+                r->begin_if(there == (word.name == K_IFDEF))
+                r.tok = saved
+                return
+            }
+            K_IF => {
+                let yes: bool = r->condition()
+                r->begin_if(yes)
+                r.tok = saved
+                return
+            }
+            K_ELIF, K_ELIFDEF, K_ELIFNDEF, K_ELSE => {
+                // The group that was read ends here.
+                r->skip_group(true)
+                r.tok = saved
+                return
+            }
+            K_ENDIF => {
+                if r.conds.len() > r.conds_here() {
+                    r.conds->pop()
+                }
+            }
+            K_ERROR => {
+                let end: usize = r.line_end(r.at)
+                r->fail(at, "#error${String.over(r.src[r.at..<end])}")
+            }
+            K_PRAGMA => {
+                let what: Token = r->lex()
+                if what.kind == Tk.Name && what.name == K_ONCE {
+                    r->note(r->once_mark(r.file), Mk.Define, r.at)
+                } else if what.kind == Tk.Name && what.name == K_PACK {
+                    r->pragma_pack()
+                }
+            }
+            _ => {}
+        }
+    }
+    r->skip_line()
+    r.tok = saved
+}
+
+fn (r: Reader).conds_here() usize {
+    if r.frames.len() == 0 {
+        return 0
+    }
+    return r.frames[r.frames.len() - 1].conds
+}
+
+fn (r: mut Reader)->is_defined(name: u32) bool {
+    match name {
+        K_U_LINE, K_U_FILE, K_U_COUNTER, K_U_DATE, K_U_TIME, K_U_HAS_INCLUDE => return true
+        K_U_HAS_INCLUDE_NEXT, K_U_HAS_ATTRIBUTE, K_U_HAS_BUILTIN, K_U_HAS_FEATURE => return true
+        K_U_HAS_EXTENSION => return true
+        _ => return r->macro_of(name) != 0
+    }
+}
+
+fn (r: mut Reader)->begin_if(yes: bool) {
+    r->skip_line()
+    r.conds->push(Cond{ done: yes, otherwise: false })
+    if !yes {
+        r->skip_group(false)
+    }
+}
+
+// Passes over lines until the group begins that is to be read, or the `#endif`. At first `at` is
+// after a name of a directive (`directive`), or at the end of a line.
+fn (r: mut Reader)->skip_group(after: bool) {
+    var depth: usize = 0
+    if after {
+        // Of a group that is read again nobody knows that it had an `#if`.
+        if r.conds.len() == r.conds_here() {
+            r.conds->push(Cond{ done: true, otherwise: false })
+        }
+        r->skip_line()
+    }
+    for {
+        // To the next line with a `#`
+        if !r->to_mark() {
+            return
+        }
+        let at: u32 = u32(r.at)
+        r.at += 1
+        r.in_line = true
+        r.fresh = 0
+        let word: Token = r->lex()
+        if word.kind == Tk.Name {
+            match word.name {
+                K_IF, K_IFDEF, K_IFNDEF => depth += 1
+                K_ENDIF => {
+                    if depth == 0 {
+                        r.conds->pop()
+                        r->skip_line()
+                        return
+                    }
+                    depth -= 1
+                }
+                K_ELSE, K_ELIF, K_ELIFDEF, K_ELIFNDEF => {
+                    let c: usize = r.conds.len() - 1
+                    if depth == 0 && r.conds[c].otherwise {
+                        r->fail(at, "a second `#else`")
+                    }
+                    if depth == 0 && !r.conds[c].done {
+                        var yes = true
+                        if word.name == K_ELIF {
+                            yes = r->condition()
+                        } else if word.name != K_ELSE {
+                            let name: Token = r->lex()
+                            yes = r->is_defined(name.name) == (word.name == K_ELIFDEF)
+                        }
+                        if yes {
+                            r.conds[c].done = true
+                            r->skip_line()
+                            return
+                        }
+                    }
+                    if depth == 0 && word.name == K_ELSE {
+                        r.conds[c].otherwise = true
+                    }
+                }
+                _ => {}
+            }
+        }
+        r->skip_line()
+    }
+}
+
+// Goes to the next `#` that is the first of its line; false if the file ends before.
+fn (r: mut Reader)->to_mark() bool {
+    var at: usize = r.at
+    for at < r.limit {
+        match r.src[at] {
+            '\n' => {
+                at += 1
+                for r.byte(at) == ' ' || r.byte(at) == '\t' {
+                    at += 1
+                }
+                if r.byte(at) == '#' && at < r.limit {
+                    r.at = at
+                    return true
+                }
+            }
+            '/' => {
+                if r.byte(at + 1) == '*' {
+                    at = r.past_comment(at)
+                } else if r.byte(at + 1) == '/' {
+                    at = r.line_end(at)
+                } else {
+                    at += 1
+                }
+            }
+            '"', '\'' => at = r.past_quote(at)
+            _ => at += 1
+        }
+    }
+    r.at = r.limit
+    return false
+}
+
+fn (r: mut Reader)->note(name: u32, kind: Mk, at: usize) {
+    if r.again {
+        r.now += 1
+        return
+    }
+    let time: u32 = r->tick()
+    let id: u32 = u32(r.macros.len())
+    r.macros->push(
+        Macro{
+            kind: kind,
+            chunk: r.chunk,
+            time: time,
+            next: r.names.macros[usize(name)],
+            at: u32(at),
+            ready: false,
+            call: false,
+            variadic: false,
+            params: 0,
+            from: 0,
+            to: 0,
+            busy: false,
+        },
+    )
+    r.names.macros[usize(name)] = id
+}
+
+fn (r: mut Reader)->define() {
+    let name: Token = r->lex()
+    if name.kind != Tk.Name {
+        r->fail(name.at, "`#define` without a name")
+        return
+    }
+    r->note(name.name, Mk.Define, r.at)
+}
+
+// Reads what a macro stands for, when it is first asked for.
+fn (r: mut Reader)->prepare(m: u32) {
+    let i: usize = usize(m)
+    if r.macros[i].ready {
+        return
+    }
+    r.macros[i].ready = true
+    let at: usize = r.at
+    let limit: usize = r.limit
+    let fresh: u8 = r.fresh
+    let in_line: bool = r.in_line
+    r.at = usize(r.macros[i].at)
+    r.limit = r.src.len()
+    r.in_line = true
+    r.fresh = 0
+    var names = List<u32>.new()
+    var t: Token = NO_TOKEN
+    if r.byte(r.at) == '(' {
+        r.macros[i].call = true
+        t = r->lex()
+        for {
+            t = r->lex()
+            if t.kind == Tk.Name {
+                names->push(t.name)
+                t = r->lex()
+                if t.kind == Tk.Ellipsis {
+                    // `args...`
+                    r.macros[i].variadic = true
+                    t = r->lex()
+                }
+            } else if t.kind == Tk.Ellipsis {
+                names->push(K_U_VA_ARGS)
+                r.macros[i].variadic = true
+                t = r->lex()
+            }
+            if t.kind != Tk.Comma {
+                break
+            }
+        }
+        if t.kind != Tk.RightParen {
+            r->fail(t.at, "`)` after the parameters of a macro")
+        }
+        r.macros[i].params = u8(names.len())
+    }
+    r.macros[i].from = u32(r.bodies.len())
+    for {
+        t = r->lex()
+        if t.kind == Tk.Line || t.kind == Tk.End {
+            break
+        }
+        if t.kind == Tk.Name {
+            for k, one in names {
+                if one == t.name {
+                    t.kind = Tk.Param
+                    t.name = u32(k)
+                    break
+                }
+            }
+        }
+        r.bodies->push(t)
+    }
+    r.macros[i].to = u32(r.bodies.len())
+    r.at = at
+    r.limit = limit
+    r.fresh = fresh
+    r.in_line = in_line
+}
+
+// `#pragma pack(push, 4)`, `(4)`, `(pop)`, `()`
+fn (r: mut Reader)->pragma_pack() {
+    r->lex()
+    var t: Token = r->lex()
+    if t.kind == Tk.RightParen {
+        r.pack = 0
+    }
+    for t.kind != Tk.RightParen && t.kind != Tk.Line && t.kind != Tk.End {
+        if t.kind == Tk.Name && t.name == K_PUSH {
+            r.packs->push(r.pack)
+        } else if t.kind == Tk.Name && t.name == K_POP {
+            r.pack = r.packs->pop() ?? 0
+        } else if t.kind == Tk.Number {
+            let n: ?Number = parse_number(r.text_of(t))
+            if n != null {
+                r.pack = u32.wrap(n.bits)
+            }
+        }
+        t = r->lex()
+    }
+}
+
+// ---- `#if` ----
+
+struct Amount {
+    value: i64,
+    unsigned: bool,
+}
+
+fn (r: mut Reader)->condition() bool {
+    r->next_asked()
+    let v: Amount = r->condition_from(0)
+    if r.tok.kind != Tk.Line && r.tok.kind != Tk.End {
+        r->fail(r.place, "a condition that ends here")
+    }
+    return v.value != 0
+}
+
+// The next token of a condition; `defined x` and the like are numbers there.
+fn (r: mut Reader)->next_asked() {
+    r->next_but(K_DEFINED)
+    if r.tok.kind != Tk.Name {
+        return
+    }
+    let name: u32 = r.tok.name
+    var yes = false
+    match name {
+        K_DEFINED => {
+            var t: Token = r->any_token()
+            let closed: bool = t.kind == Tk.LeftParen
+            if closed {
+                t = r->any_token()
+            }
+            yes = r->is_defined(t.name)
+            if closed {
+                r->any_token()
+            }
+        }
+        K_U_HAS_INCLUDE, K_U_HAS_INCLUDE_NEXT => {
+            r->next()
+            let wanted: ?Wanted = r->wanted_file()
+            if wanted != null {
+                let after: bool = name == K_U_HAS_INCLUDE_NEXT
+                yes = r->find_file(wanted.name, wanted.quoted, after) != NO_FILE
+            }
+            r->next()
+        }
+        K_U_HAS_ATTRIBUTE,
+        K_U_HAS_BUILTIN,
+        K_U_HAS_FEATURE,
+        K_U_HAS_EXTENSION,
+        K_U_HAS_C_ATTRIBUTE,
+        K_U_HAS_DECLSPEC_ATTRIBUTE => {
+            r->any_token()
+            let what: Token = r->any_token()
+            yes = has_word(name, String.over(r.text_of(what)))
+            var depth: usize = 1
+            for depth > 0 {
+                let t: Token = r->any_token()
+                match t.kind {
+                    Tk.LeftParen => depth += 1
+                    Tk.RightParen => depth -= 1
+                    Tk.Line, Tk.End => break
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    r.tok.kind = Tk.Number
+    r.tok.name = u32(yes)
+    r.tok.at = 0
+    r.tok.end = 0
+}
+
+fn has_word(asked: u32, name: String) bool {
+    match asked {
+        K_U_HAS_BUILTIN => return builtin_named(name) != Bk.None
+        K_U_HAS_ATTRIBUTE => {
+            match bare_name(name) {
+                "packed", "aligned", "always_inline", "noinline", "noreturn", "unused", "used" => {
+                    return true
+                }
+                "warn_unused_result", "format", "const", "pure", "deprecated", "nonnull" => {
+                    return true
+                }
+                "visibility", "weak", "malloc", "fallthrough", "swift_name", "swift_private" => {
+                    return true
+                }
+                "enum_extensibility", "flag_enum", "unavailable", "alloc_size", "cold" => {
+                    return true
+                }
+                _ => return false
+            }
+        }
+        K_U_HAS_EXTENSION, K_U_HAS_FEATURE => {
+            match bare_name(name) {
+                "c_static_assert", "c_generic_selections", "c_alignas", "c_alignof" => return true
+                "c_atomic", "c_thread_local", "nullability", "statement_expressions" => return true
+                "enumerator_attributes", "attribute_deprecated_with_message" => return true
+                _ => return false
+            }
+        }
+        _ => return false
+    }
+}
+
+// `__packed__` is `packed`.
+fn bare_name(name: String) String in name {
+    if name.len() > 4 && name.starts_with("__") && name.ends_with("__") {
+        return name[2..<(name.len() - 2)]
+    }
+    return name
+}
+
+// How strong an operator of a condition binds, or 0
+fn (kind: Tk).strength() u8 {
+    match kind {
+        Tk.Question => return 1
+        Tk.BarBar => return 2
+        Tk.AmpAmp => return 3
+        Tk.Bar => return 4
+        Tk.Caret => return 5
+        Tk.Amp => return 6
+        Tk.Equal, Tk.BangEqual => return 7
+        Tk.Less, Tk.LessEqual, Tk.Greater, Tk.GreaterEqual => return 8
+        Tk.LessLess, Tk.GreaterGreater => return 9
+        Tk.Plus, Tk.Minus => return 10
+        Tk.Star, Tk.Slash, Tk.Percent => return 11
+        _ => return 0
+    }
+}
+
+fn (r: mut Reader)->condition_from(least: u8) Amount {
+    var left: Amount = r->condition_one()
+    for {
+        let kind: Tk = r.tok.kind
+        let binds: u8 = kind.strength()
+        if binds == 0 || binds <= least {
+            return left
+        }
+        r->next_asked()
+        if kind == Tk.Question {
+            let yes: Amount = r->condition_from(0)
+            if r.tok.kind == Tk.Colon {
+                r->next_asked()
+            }
+            let no: Amount = r->condition_from(0)
+            if left.value != 0 {
+                left = yes
+            } else {
+                left = no
+            }
+            continue
+        }
+        let right: Amount = r->condition_from(binds)
+        left = kind.join_amounts(left, right)
+    }
+}
+
+fn (kind: Tk).join_amounts(a: Amount, b: Amount) Amount {
+    let x: i64 = a.value
+    let y: i64 = b.value
+    let unsigned: bool = a.unsigned || b.unsigned
+    let ux: u64 = u64.wrap(x)
+    let uy: u64 = u64.wrap(y)
+    var truth: bool = false
+    match kind {
+        Tk.BarBar => truth = x != 0 || y != 0
+        Tk.AmpAmp => truth = x != 0 && y != 0
+        Tk.Equal => truth = x == y
+        Tk.BangEqual => truth = x != y
+        Tk.Less => truth = (unsigned && ux < uy) || (!unsigned && x < y)
+        Tk.LessEqual => truth = (unsigned && ux <= uy) || (!unsigned && x <= y)
+        Tk.Greater => truth = (unsigned && ux > uy) || (!unsigned && x > y)
+        Tk.GreaterEqual => truth = (unsigned && ux >= uy) || (!unsigned && x >= y)
+        _ => {
+            var out: i64 = 0
+            match kind {
+                Tk.Bar => out = x | y
+                Tk.Caret => out = x ^ y
+                Tk.Amp => out = x & y
+                Tk.LessLess => out = i64.wrap(ux << (uy & 63))
+                Tk.GreaterGreater => {
+                    if a.unsigned {
+                        out = i64.wrap(ux >> (uy & 63))
+                    } else {
+                        out = x >> i64.wrap(uy & 63)
+                    }
+                    return Amount{ value: out, unsigned: a.unsigned }
+                }
+                Tk.Plus => out = x +% y
+                Tk.Minus => out = x -% y
+                Tk.Star => out = x *% y
+                Tk.Slash, Tk.Percent => {
+                    if y != 0 && !(x == i64.MIN && y == -1) {
+                        if kind == Tk.Slash {
+                            if unsigned {
+                                out = i64.wrap(ux / uy)
+                            } else {
+                                out = x / y
+                            }
+                        } else if unsigned {
+                            out = i64.wrap(ux % uy)
+                        } else {
+                            out = x % y
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return Amount{ value: out, unsigned: unsigned }
+        }
+    }
+    return Amount{ value: i64(truth), unsigned: false }
+}
+
+fn (r: mut Reader)->condition_one() Amount {
+    let t: Token = r.tok
+    var out = Amount{ value: 0, unsigned: false }
+    match t.kind {
+        Tk.Number => {
+            if t.end == 0 {
+                out.value = i64(t.name)
+            } else {
+                let n: ?Number = parse_number(r.text_of(t))
+                if n == null || n.real {
+                    r->fail(r.place, "a whole number")
+                } else {
+                    out = Amount{ value: i64.wrap(n.bits), unsigned: n.unsigned }
+                }
+            }
+            r->next_asked()
+        }
+        Tk.Char => {
+            out.value = char_value(r.text_of(t))
+            r->next_asked()
+        }
+        Tk.LeftParen => {
+            r->next_asked()
+            out = r->condition_from(0)
+            if r.tok.kind != Tk.RightParen {
+                r->fail(r.place, "`)` in a condition")
+            }
+            r->next_asked()
+        }
+        Tk.Bang => {
+            r->next_asked()
+            out.value = i64(r->condition_one().value == 0)
+        }
+        Tk.Minus => {
+            r->next_asked()
+            out = r->condition_one()
+            out.value = 0 -% out.value
+        }
+        Tk.Plus => {
+            r->next_asked()
+            out = r->condition_one()
+        }
+        Tk.Tilde => {
+            r->next_asked()
+            out = r->condition_one()
+            out.value = ~out.value
+        }
+        _ => r->fail(r.place, "a condition")
+    }
+    return out
+}
+
+// ---- what is handed on ----
+
+// The next token as it stands, out of a macro or the file: directives are followed, names stay.
+fn (r: mut Reader)->any_token() Token {
+    for r.contexts.len() > r.floor {
+        let top: usize = r.contexts.len() - 1
+        let c: Context = r.contexts[top]
+        if c.at < c.end {
+            r.contexts[top].at += 1
+            return r.pool[c.at]
+        }
+        r->leave()
+    }
+    if r.floor > 0 {
+        return NO_TOKEN
+    }
+    for {
+        let t: Token = r->lex()
+        if t.kind == Tk.Hash && (t.flags & FRESH) != 0 && !r.in_line && t.end - t.at == 1 {
+            r->directive()
+            continue
+        }
+        if t.kind == Tk.End && !r.in_line && r.frames.len() > 0 {
+            r->close_frame()
+            continue
+        }
+        r.place = t.at
+        return t
+    }
+}
+
+fn (r: mut Reader)->leave() {
+    let c: Context = r.contexts->pop() ?? Context{ at: 0, end: 0, base: 0, macro: 0 }
+    r.macros[usize(c.macro)].busy = false
+    if r.pool.len() == c.end || r.contexts.len() == 0 {
+        r.pool->keep_first(c.base)
+    }
+}
+
+// The next token for the parser, into `tok`
+pub fn (r: mut Reader)->next() {
+    if r.failure != null {
+        r.tok = NO_TOKEN
+        return
+    }
+    if r.has_ahead {
+        r.has_ahead = false
+        r.tok = r.ahead
+        r.place = r.place_ahead
+        return
+    }
+    r->next_but(0)
+}
+
+// The one after `tok`, which stays
+pub fn (r: mut Reader)->peek() Tk {
+    if !r.has_ahead {
+        let t: Token = r.tok
+        let place: u32 = r.place
+        r->next_but(0)
+        r.ahead = r.tok
+        r.place_ahead = r.place
+        r.has_ahead = true
+        r.tok = t
+        r.place = place
+    }
+    return r.ahead.kind
+}
+
+// `but` isn't a macro here.
+fn (r: mut Reader)->next_but(but: u32) {
+    for {
+        var t: Token = r->any_token()
+        if t.kind != Tk.Name {
+            if t.kind == Tk.Nothing {
+                continue
+            }
+            r.tok = t
+            return
+        }
+        if (t.flags & PLAIN) == 0 && t.name != but && t.name > LAST_KEYWORD {
+            let m: u32 = r->macro_of(t.name)
+            if m != 0 {
+                if r.macros[usize(m)].busy {
+                    t.flags |= PLAIN
+                } else if r->expand(m, t) {
+                    continue
+                }
+            } else if t.name <= K_U_BASE_FILE && t.name >= K_U_LINE {
+                r->own_macro(t)
+                return
+            } else if t.name == K_X_PRAGMA {
+                // `_Pragma("…")`
+                r->any_token()
+                r->any_token()
+                r->any_token()
+                continue
+            }
+        } else if t.name <= LAST_KEYWORD && r.names.macros[usize(t.name)] != 0 {
+            // `#define inline`
+            let m: u32 = r->macro_of(t.name)
+            if m != 0 && !r.macros[usize(m)].busy && r->expand(m, t) {
+                continue
+            }
+        }
+        r.tok = t
+        return
+    }
+}
+
+fn (r: mut Reader)->write(text: String) [2]u32 {
+    let at: u32 = u32(r.src.len())
+    r.src->append(text)
+    let end: u32 = u32(r.src.len())
+    r.src->push('\n')
+    return [at, end]
+}
+
+// `__LINE__` and its like
+fn (r: mut Reader)->own_macro(t: Token) {
+    var text = ""
+    var kind: Tk = Tk.Number
+    match t.name {
+        K_U_LINE => text = "${r.line_of(r.place)}"
+        K_U_FILE, K_U_BASE_FILE => {
+            kind = Tk.Str
+            let file: u32 = r.file_of(r.place)
+            if file != NO_FILE {
+                text = "\"${r.files[usize(file)].path}\""
+            } else {
+                text = "\"\""
+            }
+        }
+        K_U_COUNTER => {
+            text = "${r.counter}"
+            r.counter += 1
+        }
+        K_U_DATE => {
+            kind = Tk.Str
+            text = "\"Jan  1 2026\""
+        }
+        K_U_TIME => {
+            kind = Tk.Str
+            text = "\"00:00:00\""
+        }
+        _ => text = "${r.frames.len()}"
+    }
+    let at: [2]u32 = r->write(text)
+    r.tok = Token{ kind: kind, flags: t.flags, at: at[0], end: at[1], name: 0 }
+}
+
+// Whether the next token is a `(`, which is then taken.
+fn (r: mut Reader)->takes_paren() bool {
+    for r.contexts.len() > r.floor {
+        let top: usize = r.contexts.len() - 1
+        let c: Context = r.contexts[top]
+        if c.at < c.end {
+            if r.pool[c.at].kind != Tk.LeftParen {
+                return false
+            }
+            r.contexts[top].at += 1
+            return true
+        }
+        r->leave()
+    }
+    if r.floor > 0 {
+        return false
+    }
+    let at: usize = r.at
+    let fresh: u8 = r.fresh
+    let t: Token = r->lex()
+    if t.kind == Tk.LeftParen {
+        return true
+    }
+    r.at = at
+    r.fresh = fresh
+    return false
+}
+
+// Puts what a macro stands for before what comes next; false if it isn't meant, as no `(` follows.
+fn (r: mut Reader)->expand(m: u32, t: Token) bool {
+    r->prepare(m)
+    let one: Macro = r.macros[usize(m)]
+    if !one.call {
+        let base: usize = r.pool.len()
+        var pastes = false
+        for i in usize(one.from)..<usize(one.to) {
+            let b: Token = r.bodies[i]
+            if b.kind == Tk.HashHash {
+                pastes = true
+            }
+            r.pool->push(b)
+        }
+        if pastes {
+            r->paste_from(base)
+        }
+        r->begin_context(base, m, t)
+        return true
+    }
+    if !r->takes_paren() {
+        return false
+    }
+    let mark: usize = r.args.len()
+    var cuts = List<u32>.new()
+    if !r->collect(one, t, mut cuts) {
+        r.args->keep_first(mark)
+        r.tok = NO_TOKEN
+        return true
+    }
+    r->substitute(m, cuts, t)
+    r.args->keep_first(mark)
+    return true
+}
+
+fn (r: mut Reader)->begin_context(base: usize, m: u32, t: Token) {
+    if r.pool.len() > base {
+        r.pool[base].flags = (r.pool[base].flags & ~u8(3)) | (t.flags & 3)
+    }
+    r.contexts->push(Context{ at: base, end: r.pool.len(), base: base, macro: m })
+    r.macros[usize(m)].busy = true
+}
+
+// The arguments of a macro into `args`; `cuts` says where each begins, and last where they end.
+fn (r: mut Reader)->collect(one: Macro, name: Token, cuts: mut List<u32>) bool {
+    var depth: usize = 0
+    let place: u32 = r.place
+    let count: usize = usize(one.params)
+    cuts->push(u32(r.args.len()))
+    for {
+        var t: Token = r->any_token()
+        match t.kind {
+            Tk.LeftParen => depth += 1
+            Tk.RightParen => {
+                if depth == 0 {
+                    break
+                }
+                depth -= 1
+            }
+            Tk.Comma => {
+                if depth == 0 && (!one.variadic || cuts.len() < count) {
+                    cuts->push(u32(r.args.len()))
+                    continue
+                }
+            }
+            Tk.End, Tk.Line => {
+                r->fail(place, "the arguments of `${r.names.name(name.name)}` don't end")
+                return false
+            }
+            _ => {}
+        }
+        if (t.flags & FRESH) != 0 {
+            t.flags = SPACED
+        }
+        r.args->push(t)
+    }
+    r.place = place
+    let end: u32 = u32(r.args.len())
+    let given: usize = cuts.len()
+    cuts->push(end)
+    if given < count {
+        if given + 1 < count || !one.variadic {
+            if !(given == 1 && count == 1) {
+                r->fail(place, "`${r.names.name(name.name)}` takes ${count} arguments")
+                return false
+            }
+        }
+        // Nothing was given for the last one, not even a comma.
+        cuts->push(end)
+        cuts->push(u32.MAX)
+    } else if given > count && !(count == 0 && cuts[0] == end) {
+        r->fail(place, "`${r.names.name(name.name)}` takes ${count} arguments")
+        return false
+    }
+    return true
+}
+
+// The body of a macro with its arguments in it, into `pool`
+fn (r: mut Reader)->substitute(m: u32, cuts: List<u32>, name: Token) {
+    let one: Macro = r.macros[usize(m)]
+    let from: usize = usize(one.from)
+    let to: usize = usize(one.to)
+    let omitted: bool = cuts[cuts.len() - 1] == u32.MAX
+    // What arguments that stand by themselves stand for, once each
+    var full = List<[2]u32>.filled(usize(one.params), [u32.MAX, 0])
+    var pastes = false
+    for i in from..<to {
+        let b: Token = r.bodies[i]
+        if b.kind == Tk.HashHash {
+            pastes = true
+        }
+        if b.kind != Tk.Param || full[usize(b.name)][0] != u32.MAX {
+            continue
+        }
+        if r.is_raw(from, to, i) {
+            continue
+        }
+        let k: usize = usize(b.name)
+        full[k] = r->expanded(usize(cuts[k]), usize(cuts[k + 1]))
+    }
+    let base: usize = r.pool.len()
+    var i: usize = from
+    for i < to {
+        let b: Token = r.bodies[i]
+        if b.kind == Tk.Hash && one.call && i + 1 < to && r.bodies[i + 1].kind == Tk.Param {
+            let k: usize = usize(r.bodies[i + 1].name)
+            var s: Token = r->stringized(usize(cuts[k]), usize(cuts[k + 1]))
+            s.flags = b.flags
+            r.pool->push(s)
+            i += 2
+            continue
+        }
+        if b.kind == Tk.HashHash && i > from && i + 1 < to {
+            let next: Token = r.bodies[i + 1]
+            if (
+                next.kind == Tk.Param
+                && one.variadic
+                && usize(next.name) + 1 == usize(one.params)
+                && r.bodies[i - 1].kind == Tk.Comma
+            ) {
+                // `, ##__VA_ARGS__`: without arguments the comma goes, else nothing is pasted.
+                let k: usize = usize(next.name)
+                if cuts[k] == cuts[k + 1] {
+                    if omitted || one.params > 1 {
+                        r.pool->pop()
+                    }
+                } else {
+                    for a in usize(full[k][0])..<usize(full[k][1]) {
+                        r.pool->push(r.args[a])
+                    }
+                }
+                i += 2
+                continue
+            }
+        }
+        if b.kind == Tk.Name && b.name == K_U_VA_OPT {
+            i = r->optional(m, cuts, i, to)
+            continue
+        }
+        if b.kind != Tk.Param {
+            r.pool->push(b)
+            i += 1
+            continue
+        }
+        let k: usize = usize(b.name)
+        var a: usize = usize(full[k][0])
+        var end: usize = usize(full[k][1])
+        if r.is_raw(from, to, i) {
+            a = usize(cuts[k])
+            end = usize(cuts[k + 1])
+        }
+        let first: usize = r.pool.len()
+        for a < end {
+            r.pool->push(r.args[a])
+            a += 1
+        }
+        if r.pool.len() > first {
+            r.pool[first].flags = (r.pool[first].flags & ~SPACED) | (b.flags & SPACED)
+        } else if pastes {
+            r.pool->push(Token{ kind: Tk.Nothing, flags: b.flags, at: b.at, end: b.at, name: 0 })
+        }
+        i += 1
+    }
+    if pastes {
+        r->paste_from(base)
+    }
+    r->begin_context(base, m, name)
+}
+
+// `__VA_OPT__( … )`: what is in it stands there if there are arguments.
+fn (r: mut Reader)->optional(m: u32, cuts: List<u32>, at: usize, to: usize) usize {
+    let k: usize = usize(r.macros[usize(m)].params) - 1
+    let some: bool = cuts[k] != cuts[k + 1]
+    var depth: usize = 0
+    var i: usize = at + 1
+    for i < to {
+        let b: Token = r.bodies[i]
+        i += 1
+        if b.kind == Tk.LeftParen {
+            depth += 1
+            if depth == 1 {
+                continue
+            }
+        } else if b.kind == Tk.RightParen {
+            depth -= 1
+            if depth == 0 {
+                break
+            }
+        }
+        if !some {
+            continue
+        }
+        if b.kind == Tk.Param {
+            let p: usize = usize(b.name)
+            let full: [2]u32 = r->expanded(usize(cuts[p]), usize(cuts[p + 1]))
+            for a in usize(full[0])..<usize(full[1]) {
+                r.pool->push(r.args[a])
+            }
+        } else {
+            r.pool->push(b)
+        }
+    }
+    return i
+}
+
+// Whether a parameter stands beside `#` or `##`, where it is taken as it was written.
+fn (r: Reader).is_raw(from: usize, to: usize, i: usize) bool {
+    if i > from && (r.bodies[i - 1].kind == Tk.HashHash || r.bodies[i - 1].kind == Tk.Hash) {
+        // After `, ##` it isn't pasted.
+        if r.bodies[i - 1].kind == Tk.HashHash && i > from + 1 && r.bodies[i - 2].kind == Tk.Comma {
+            return i + 1 < to && r.bodies[i + 1].kind == Tk.HashHash
+        }
+        return true
+    }
+    return i + 1 < to && r.bodies[i + 1].kind == Tk.HashHash
+}
+
+// `args[from ..< to]` with the macros in it replaced, behind them all
+fn (r: mut Reader)->expanded(from: usize, to: usize) [2]u32 {
+    var any = false
+    for i in from..<to {
+        if r.args[i].kind == Tk.Name {
+            any = true
+        }
+    }
+    if !any {
+        return [u32(from), u32(to)]
+    }
+    let base: usize = r.pool.len()
+    for i in from..<to {
+        r.pool->push(r.args[i])
+    }
+    let floor: usize = r.floor
+    let tok: Token = r.tok
+    let place: u32 = r.place
+    let bare: bool = r.contexts.len() == 0
+    if bare {
+        // Something has to be below, or the file would be read on.
+        r.contexts->push(Context{ at: base, end: base, base: base, macro: 0 })
+    }
+    r.floor = r.contexts.len()
+    r.contexts->push(Context{ at: base, end: r.pool.len(), base: base, macro: 0 })
+    let at: u32 = u32(r.args.len())
+    for {
+        r->next_but(0)
+        if r.tok.kind == Tk.End {
+            break
+        }
+        r.args->push(r.tok)
+    }
+    r.floor = floor
+    if bare {
+        r.contexts->pop()
+    }
+    r.pool->keep_first(base)
+    r.tok = tok
+    r.place = place
+    return [at, u32(r.args.len())]
+}
+
+fn (r: mut Reader)->stringized(from: usize, to: usize) Token {
+    var text = "\""
+    for i in from..<to {
+        let t: Token = r.args[i]
+        if i > from && (t.flags & SPACED) != 0 {
+            text->append(" ")
+        }
+        if t.kind == Tk.Str || t.kind == Tk.Char {
+            for b in r.text_of(t) {
+                if b == '"' || b == '\\' {
+                    text->append("\\")
+                }
+                text->push(b)
+            }
+        } else {
+            text->append(String.over(r.text_of(t)))
+        }
+    }
+    text->append("\"")
+    let at: [2]u32 = r->write(text)
+    return Token{ kind: Tk.Str, flags: 0, at: at[0], end: at[1], name: 0 }
+}
+
+// Does the `##` in `pool` from `base` on.
+fn (r: mut Reader)->paste_from(base: usize) {
+    var out: usize = base
+    var i: usize = base
+    let end: usize = r.pool.len()
+    for i < end {
+        let t: Token = r.pool[i]
+        // Only what a macro says itself counts: `args` never have it with this kind.
+        if t.kind == Tk.HashHash && out > base && i + 1 < end {
+            let right: Token = r.pool[i + 1]
+            let left: Token = r.pool[out - 1]
+            r.pool[out - 1] = r->pasted(left, right)
+            i += 2
+            continue
+        }
+        r.pool[out] = t
+        out += 1
+        i += 1
+    }
+    r.pool->keep_first(out)
+}
+
+fn (r: mut Reader)->pasted(a: Token, b: Token) Token {
+    if b.kind == Tk.Nothing {
+        return a
+    }
+    if a.kind == Tk.Nothing {
+        var t: Token = b
+        t.flags = (b.flags & ~SPACED) | (a.flags & SPACED)
+        return t
+    }
+    var text: String = String.over(r.text_of(a)).clone()
+    text->append(String.over(r.text_of(b)))
+    let where: [2]u32 = r->write(text)
+    let at: usize = r.at
+    let limit: usize = r.limit
+    let fresh: u8 = r.fresh
+    r.at = usize(where[0])
+    r.limit = usize(where[1])
+    r.fresh = 0
+    var t: Token = r->lex()
+    if t.end != where[1] {
+        r->fail(r.place, "`${text}` isn't one token")
+    }
+    r.at = at
+    r.limit = limit
+    r.fresh = fresh
+    t.flags = a.flags & ~PLAIN
+    return t
+}
+
+// ---- what is left for later ----
+
+// Goes past a body, whose brace is the token now, or past a first value after its `=`.
+fn (r: mut Reader)->pass_later(list: bool) Later {
+    if r.contexts.len() == 0 && !r.has_ahead {
+        let l = Later{ at: u32(r.at), chunk: r.chunk, time: r.now - r.start, end: 0 }
+        r->pass(list)
+        return l
+    }
+    // Out of a macro: its tokens are kept.
+    let from: u32 = u32(r.saved.len())
+    var depth: usize = usize(!list)
+    for {
+        if list {
+            if depth == 0 && (r->peek() == Tk.Comma || r.ahead.kind == Tk.Semi) {
+                break
+            }
+        }
+        r->next()
+        match r.tok.kind {
+            Tk.LeftBrace, Tk.LeftParen, Tk.LeftBracket => depth += 1
+            Tk.RightBrace, Tk.RightParen, Tk.RightBracket => {
+                depth -= 1
+                if depth == 0 && !list {
+                    break
+                }
+            }
+            Tk.End => break
+            _ => {}
+        }
+        var t: Token = r.tok
+        t.flags |= PLAIN
+        r.saved->push(t)
+    }
+    let to: u32 = u32(r.saved.len())
+    return Later{ at: from, chunk: r.chunk, time: r.now - r.start, end: to }
+}
+
+// Where the reader was before it went to read something else
+struct Held {
+    tok: Token,
+    ahead: Token,
+    has_ahead: bool,
+    place: u32,
+    place_ahead: u32,
+    unit: u32,
+    chunk: u32,
+    now: u32,
+    start: u32,
+    at: usize,
+    limit: usize,
+    file: u32,
+    fresh: u8,
+    in_line: bool,
+    again: bool,
+    outside: bool,
+    floor: usize,
+    frames: List<Frame>,
+    conds: List<Cond>,
+    contexts: List<Context>,
+    pool: List<Token>,
+}
+
+fn (r: mut Reader)->set_aside() Held {
+    let h = Held{
+        tok: r.tok,
+        ahead: r.ahead,
+        has_ahead: r.has_ahead,
+        place: r.place,
+        place_ahead: r.place_ahead,
+        unit: r.unit,
+        chunk: r.chunk,
+        now: r.now,
+        start: r.start,
+        at: r.at,
+        limit: r.limit,
+        file: r.file,
+        fresh: r.fresh,
+        in_line: r.in_line,
+        again: r.again,
+        outside: r.outside,
+        floor: r.floor,
+        frames: mem::replace(mut r.frames, List<Frame>.new()),
+        conds: mem::replace(mut r.conds, List<Cond>.new()),
+        contexts: mem::replace(mut r.contexts, List<Context>.new()),
+        pool: mem::replace(mut r.pool, List<Token>.new()),
+    }
+    r.has_ahead = false
+    r.in_line = false
+    r.again = false
+    r.outside = false
+    r.floor = 0
+    return h
+}
+
+fn (r: mut Reader)->let_go(h: own Held) {
+    r.tok = h.tok
+    r.ahead = h.ahead
+    r.has_ahead = h.has_ahead
+    r.place = h.place
+    r.place_ahead = h.place_ahead
+    r.unit = h.unit
+    r.chunk = h.chunk
+    r.now = h.now
+    r.start = h.start
+    r.at = h.at
+    r.limit = h.limit
+    r.file = h.file
+    r.fresh = h.fresh
+    r.in_line = h.in_line
+    r.again = h.again
+    r.outside = h.outside
+    r.floor = h.floor
+    r.frames = own h.frames
+    r.conds = own h.conds
+    r.contexts = own h.contexts
+    r.pool = own h.pool
+}
+
+// Reads what was left for later, in the unit that said it: `tok` is its first token.
+fn (r: mut Reader)->go_to(l: Later) {
+    r.chunk = l.chunk
+    r.unit = r.chunks[usize(l.chunk)].unit
+    r.start = r.time_of(l.chunk, 0)
+    r.now = r.start + l.time
+    r.again = true
+    r.fresh = 0
+    if l.end != 0 {
+        for i in l.at..<l.end {
+            r.pool->push(r.saved[usize(i)])
+        }
+        r.contexts->push(Context{ at: 0, end: r.pool.len(), base: 0, macro: 0 })
+        r.at = 0
+        r.limit = 0
+        r.file = NO_FILE
+    } else {
+        r.at = usize(l.at)
+        r.file = r.file_of(l.at)
+        r.limit = usize(r.files[usize(r.file)].to)
+    }
+    r->next()
+}

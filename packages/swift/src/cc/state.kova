@@ -1,0 +1,842 @@
+// Statements, what variables are set to, and bodies that were left for later.
+
+// Reads statements up to the brace that ends the block, and past it.
+fn (w: mut World)->statements(out: mut List<u32>) {
+    let mark: usize = w.shadows.len()
+    for !w.is(Tk.RightBrace) && !w.failed() {
+        if w.is(Tk.End) {
+            w->fail("`}` is missing at the end of the file")
+        }
+        w->statement(mut out)
+    }
+    w->close_scope(mark)
+    w.r->next()
+}
+
+fn (w: mut World)->block(items: List<u32>) u32 {
+    if items.len() == 1 {
+        return items[0]
+    }
+    return w->node(Nk.Block, T_VOID, 0, w->list(items))
+}
+
+// A statement as one node: what `if` and the loops have
+fn (w: mut World)->one_statement() u32 {
+    var out = List<u32>.new()
+    let mark: usize = w.shadows.len()
+    w->statement(mut out)
+    w->close_scope(mark)
+    return w->block(out)
+}
+
+fn (w: mut World)->flush_measures(out: mut List<u32>) {
+    if w.measures.len() > 0 {
+        out->append(w.measures)
+        w.measures->clear()
+    }
+}
+
+fn (w: mut World)->condition_value() u32 {
+    w->needs(Tk.LeftParen, "`(`")
+    let n: u32 = w->value(w->expression())
+    w->needs(Tk.RightParen, "`)`")
+    return n
+}
+
+fn (w: mut World)->new_label(name: u32) u32 {
+    w.labels->push(
+        Label{ name: name, at: w.r.place, label: 0, placed: name == 0, addressed: false },
+    )
+    return u32(w.labels.len()) - 1
+}
+
+fn (w: mut World)->label_named(name: u32) u32 {
+    for i, one in w.labels {
+        if one.name == name {
+            return u32(i)
+        }
+    }
+    return w->new_label(name)
+}
+
+fn (w: mut World)->statement(out: mut List<u32>) {
+    let at: u32 = w.r.place
+    match w.r.tok.kind {
+        Tk.LeftBrace => {
+            w.r->next()
+            var items = List<u32>.new()
+            w->statements(mut items)
+            out->push(w->node(Nk.Block, T_VOID, 0, w->list(items)))
+            return
+        }
+        Tk.Semi => {
+            w.r->next()
+            return
+        }
+        Tk.Name => {
+            if w.keyword() != 0 {
+                if w->word_statement(mut out) {
+                    return
+                }
+            } else if w.r->peek() == Tk.Colon {
+                let label: u32 = w->label_named(w.r.tok.name)
+                if w.labels[usize(label)].placed {
+                    w->fail("the label `${w.r.names.name(w.r.tok.name)}` is there already")
+                }
+                w.labels[usize(label)].placed = true
+                w.r->next()
+                w.r->next()
+                w->attributes()
+                out->push(w->node(Nk.Label, T_VOID, label, 0))
+                if !w.is(Tk.RightBrace) {
+                    w->statement(mut out)
+                }
+                return
+            }
+            if w->begins_type() {
+                w->declaration(mut out)
+                return
+            }
+        }
+        _ => {}
+    }
+    let n: u32 = w->expression()
+    w->flush_measures(mut out)
+    let s: u32 = w->node(Nk.Expression, T_VOID, n, 0)
+    w.nodes[usize(s)].at = at
+    out->push(s)
+    w->needs(Tk.Semi, "`;`")
+}
+
+// A statement that begins with a keyword; false if it is an expression or a declaration
+fn (w: mut World)->word_statement(out: mut List<u32>) bool {
+    let at: u32 = w.r.place
+    match w.keyword() {
+        K_IF => {
+            w.r->next()
+            let cond: u32 = w->condition_value()
+            w->flush_measures(mut out)
+            let yes: u32 = w->one_statement()
+            var no: u32 = 0
+            if w->takes_word(K_ELSE) {
+                no = w->one_statement()
+            }
+            out->push(w->node_with(Nk.If, T_VOID, cond, yes, no, 0))
+        }
+        K_WHILE => {
+            w.r->next()
+            let cond: u32 = w->condition_value()
+            let body: u32 = w->inside_loop()
+            out->push(w->node(Nk.While, T_VOID, cond, body))
+        }
+        K_DO => {
+            w.r->next()
+            let body: u32 = w->inside_loop()
+            if !w->takes_word(K_WHILE) {
+                w->fail("`while` is missing after the body of `do`")
+            }
+            let cond: u32 = w->condition_value()
+            w->needs(Tk.Semi, "`;`")
+            out->push(w->node(Nk.Do, T_VOID, body, cond))
+        }
+        K_FOR => w->for_statement(mut out)
+        K_SWITCH => w->switch_statement(mut out)
+        K_CASE => {
+            w.r->next()
+            let from: i64 = w->constant_number()
+            var to: i64 = from
+            if w->takes(Tk.Ellipsis) {
+                to = w->constant_number()
+            }
+            w->case_at(at, from, to, false, mut out)
+        }
+        K_DEFAULT => {
+            w.r->next()
+            w->case_at(at, 0, 0, true, mut out)
+        }
+        K_RETURN => {
+            w.r->next()
+            var n: u32 = 0
+            if !w.is(Tk.Semi) {
+                n = w->value(w->expression())
+                if w.t.kind(w.gives) == Kd.Void {
+                    n = w->convert(n, T_VOID)
+                } else {
+                    n = w->convert(n, w.gives)
+                }
+            }
+            w->flush_measures(mut out)
+            let s: u32 = w->node(Nk.Return, T_VOID, n, 0)
+            w.nodes[usize(s)].at = at
+            out->push(s)
+            w->needs(Tk.Semi, "`;`")
+        }
+        K_BREAK => {
+            w.r->next()
+            out->push(w->node(Nk.Break, T_VOID, 0, 0))
+            w->needs(Tk.Semi, "`;`")
+        }
+        K_CONTINUE => {
+            w.r->next()
+            out->push(w->node(Nk.Continue, T_VOID, 0, 0))
+            w->needs(Tk.Semi, "`;`")
+        }
+        K_GOTO => {
+            w.r->next()
+            if w->takes(Tk.Star) {
+                let n: u32 = w->value(w->expression())
+                out->push(w->node(Nk.GotoTo, T_VOID, n, 0))
+            } else {
+                let label: u32 = w->label_named(w.r.tok.name)
+                w->needs(Tk.Name, "the name of a label")
+                out->push(w->node(Nk.Goto, T_VOID, label, 0))
+            }
+            w->needs(Tk.Semi, "`;`")
+        }
+        K_ASM => w->asm_statement()
+        K_U_LABEL => {
+            // Labels of a block of its own; they have to be the only ones of their name.
+            for !w.is(Tk.Semi) && !w.failed() {
+                w.r->next()
+            }
+            w->needs(Tk.Semi, "`;`")
+        }
+        K_X_STATIC_ASSERT => w->static_assert()
+        K_U_EXTENSION => {
+            w.r->next()
+            w->statement(mut out)
+        }
+        K_U_ATTRIBUTE => {
+            // `__attribute__((fallthrough));`, or before a declaration
+            w->attributes()
+            if !w->takes(Tk.Semi) {
+                w->statement(mut out)
+            }
+        }
+        _ => return false
+    }
+    return true
+}
+
+// `asm("" ::: "memory")` only keeps a compiler from moving things around.
+fn (w: mut World)->asm_statement() {
+    w.r->next()
+    for w.keyword() == K_VOLATILE || w.keyword() == K_INLINE || w.keyword() == K_GOTO {
+        w.r->next()
+    }
+    let at: u32 = w.r.place
+    w->needs(Tk.LeftParen, "`(`")
+    if w.is(Tk.Str) && w.r.tok.end - w.r.tok.at > 2 {
+        let said: String = String.over(w.r.text_of(w.r.tok)).clone()
+        if said != "\"pause\"" && said != "\"nop\"" {
+            w->fail_at(at, "not ready: instructions of the machine, ${said}")
+            return
+        }
+    }
+    var depth: usize = 1
+    for depth > 0 && !w.is(Tk.End) {
+        if w.is(Tk.LeftParen) {
+            depth += 1
+        } else if w.is(Tk.RightParen) {
+            depth -= 1
+        }
+        w.r->next()
+    }
+    w->needs(Tk.Semi, "`;`")
+}
+
+fn (w: mut World)->inside_loop() u32 {
+    return w->one_statement()
+}
+
+fn (w: mut World)->for_statement(out: mut List<u32>) {
+    w.r->next()
+    w->needs(Tk.LeftParen, "`(`")
+    let mark: usize = w.shadows.len()
+    var first = List<u32>.new()
+    if w->begins_type() {
+        w->declaration(mut first)
+    } else {
+        if !w.is(Tk.Semi) {
+            first->push(w->node(Nk.Expression, T_VOID, w->expression(), 0))
+        }
+        w->needs(Tk.Semi, "`;`")
+    }
+    var cond: u32 = 0
+    if !w.is(Tk.Semi) {
+        cond = w->value(w->expression())
+    }
+    w->needs(Tk.Semi, "`;`")
+    var after: u32 = 0
+    if !w.is(Tk.RightParen) {
+        after = w->expression()
+    }
+    w->needs(Tk.RightParen, "`)`")
+    let body: u32 = w->inside_loop()
+    w->close_scope(mark)
+    let before: u32 = w->block(first)
+    out->push(w->node_with(Nk.For, T_VOID, before, cond, after, i64(body)))
+}
+
+fn (w: mut World)->switch_statement(out: mut List<u32>) {
+    w.r->next()
+    let n: u32 = w->condition_value()
+    let type: u32 = w.promoted(n)
+    let value: u32 = w->convert(n, type)
+    let from: usize = w.switch_from
+    let held: u32 = w.switch_type
+    let mark: usize = w.waiting.len()
+    w.switch_from = mark + 1
+    w.switch_type = type
+    let body: u32 = w->one_statement()
+    w.switch_from = from
+    w.switch_type = held
+    let first: u32 = u32(w.cases.len())
+    w.cases->append(w.waiting[mark..])
+    w.waiting->keep_first(mark)
+    let s: u32 = w->node_with(Nk.Switch, T_VOID, value, body, first, i64(w.cases.len()))
+    out->push(s)
+}
+
+fn (w: mut World)->case_at(at: u32, from: i64, to: i64, other: bool, out: mut List<u32>) {
+    if w.switch_from == 0 {
+        w->fail_at(at, "`case` outside of a `switch`")
+        return
+    }
+    w->needs(Tk.Colon, "`:`")
+    let label: u32 = w->new_label(0)
+    let one = Case{
+        from: w.t.cut(from, w.switch_type),
+        to: w.t.cut(to, w.switch_type),
+        label: label,
+        other: other,
+    }
+    for i in (w.switch_from - 1)..<w.waiting.len() {
+        let c: Case = w.waiting[i]
+        if c.other == other && (other || (one.from <= c.to && c.from <= one.to)) {
+            w->fail_at(at, "this case is there already")
+            return
+        }
+    }
+    w.waiting->push(one)
+    out->push(w->node(Nk.Label, T_VOID, label, 0))
+    if !w.is(Tk.RightBrace) {
+        w->statement(mut out)
+    }
+}
+
+// `({ … })`, at its brace
+fn (w: mut World)->statements_value() u32 {
+    if w.depth == 0 {
+        w->fail("statements stand in functions")
+        return 0
+    }
+    w.r->next()
+    var items = List<u32>.new()
+    w->statements(mut items)
+    w->needs(Tk.RightParen, "`)`")
+    var last: u32 = 0
+    var type: u32 = T_VOID
+    if items.len() > 0 && w.at(items[items.len() - 1]).op == Nk.Expression {
+        last = w->value(w.at(items->pop() ?? 0).a)
+        type = w.t.bare(w.type_of(last))
+    }
+    return w->node(Nk.Statements, type, last, w->list(items))
+}
+
+// ---- declarations in functions ----
+
+fn (w: mut World)->declaration(out: mut List<u32>) {
+    let s: Spec = w->specifiers()
+    if w->takes(Tk.Semi) {
+        return
+    }
+    for !w.failed() {
+        var n: Named = w->declarator(s.type)
+        n.attr->join(w->attributes())
+        n.attr->join(s.attr)
+        w->flush_measures(mut out)
+        w->declare_local(s, n, mut out)
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->needs(Tk.Semi, "`;`")
+}
+
+fn (w: mut World)->declare_local(s: Spec, n: Named, out: mut List<u32>) {
+    if s.typedef {
+        w->declare_inside(Decl.blank(Dk.Typedef, n.name, n.type, n.at))
+        return
+    }
+    let function: bool = w.t.kind(n.type) == Kd.Function
+    if function || (s.flags & D_EXTERN) != 0 {
+        // Said of something outside
+        var id: u32 = w->find_outside(n.name)
+        if id == 0 {
+            id = w.symbols.get(n.name) ?? 0
+        }
+        if id == 0 {
+            var d: Decl = Decl.blank(Dk.Var, n.name, n.type, n.at)
+            if function {
+                d.kind = Dk.Function
+            }
+            d.flags = s.flags | n.attr.flags
+            id = u32(w.decls.len())
+            w.decls->push(d)
+        }
+        w->show_inside(n.name, id)
+        return
+    }
+    if (s.flags & D_STATIC) != 0 {
+        w->static_local(s, n)
+        return
+    }
+    var d: Decl = Decl.blank(Dk.Local, n.name, n.type, n.at)
+    d.align = n.attr.align
+    if s.auto {
+        // Its type is that of the value, in which its own name isn't there yet.
+        w->needs(Tk.Assign, "`=`")
+        let value: u32 = w->value(w->assignment())
+        d.type = w.t.bare(w.type_of(value))
+        let id: u32 = w->declare_inside(d)
+        w.locals->push(id)
+        out->push(w->node(Nk.Declare, T_VOID, id, value))
+        return
+    }
+    let id: u32 = w->declare_inside(d)
+    w.locals->push(id)
+    var node: u32 = 0
+    if w->takes(Tk.Assign) {
+        let first: First = w->first_value(n.type)
+        w.decls[usize(id)].type = first.type
+        node = first.node
+    }
+    if !w.t.is_complete(w.decls[usize(id)].type) && !w.failed() {
+        w->fail_at(n.at, "nobody has said how large `${w.r.names.name(n.name)}` is")
+        return
+    }
+    let one: u32 = w->node(Nk.Declare, T_VOID, id, node)
+    w.nodes[usize(one)].at = n.at
+    out->push(one)
+}
+
+// A variable that stays: it is set before the function first runs.
+fn (w: mut World)->static_local(s: Spec, n: Named) {
+    let key: u64 = (u64(n.at) << 32) | u64(n.name)
+    let known: ?u32 = w.inside.get(key)
+    var id: u32 = 0
+    if known != null {
+        id = known
+    } else {
+        var d: Decl = Decl.blank(Dk.Var, n.name, n.type, n.at)
+        d.flags = s.flags | n.attr.flags | D_INSIDE | D_DEFINED | D_STATIC
+        d.align = n.attr.align
+        id = u32(w.decls.len())
+        w.decls->push(d)
+        w.inside->put(key, id)
+    }
+    w->show_inside(n.name, id)
+    if w->takes(Tk.Assign) {
+        // Its value may name what only this function knows, so it is read here.
+        let depth: u32 = w.depth
+        w.depth = 0
+        let first: First = w->first_value(n.type)
+        w.depth = depth
+        w.decls[usize(id)].type = first.type
+        w.decls[usize(id)].flags |= D_VALUE
+        w.given->push([id, first.node])
+    }
+}
+
+// ---- what a variable is set to ----
+
+struct First {
+    type: u32,
+    node: u32,
+}
+
+// After its `=`
+fn (w: mut World)->first_value(type: u32) First {
+    let of: Ty = w.t.at(type)
+    let bare: bool = !w.is(Tk.LeftBrace)
+    if of.kind != Kd.Array && (bare || of.kind != Kd.Record) {
+        if bare {
+            let n: u32 = w->convert(w->value(w->assignment()), type)
+            return First{ type: type, node: n }
+        }
+        // `int x = {1};`
+        w.r->next()
+        var n: u32 = w->number(0, T_INT)
+        if !w.is(Tk.RightBrace) {
+            n = w->value(w->assignment())
+            w->takes(Tk.Comma)
+        }
+        w->needs(Tk.RightBrace, "`}`")
+        return First{ type: type, node: w->convert(n, type) }
+    }
+    var list = List<Init>.new()
+    let count: u64 = w->fill(type, 0, 0, mut list)
+    var out: u32 = type
+    if of.kind == Kd.Array && of.open {
+        out = w.t->array(of.a, count, false) | (type & Q_ALL)
+    }
+    let from: u32 = u32(w.inits.len())
+    w.inits->append(own list)
+    return First{ type: out, node: w->node(Nk.Init, w.t.bare(out), from, u32(w.inits.len())) }
+}
+
+// Reads what a thing of type `type` at `at` is set to; `pending` is the first value of it, if that
+// was read already. Of an array without a length: how many items it got.
+fn (w: mut World)->fill(type: u32, at: u64, pending: u32, out: mut List<Init>) u64 {
+    let of: Ty = w.t.at(type)
+    let holds: bool = of.kind == Kd.Array || of.kind == Kd.Record
+    if pending == 0 && w.is(Tk.LeftBrace) {
+        w.r->next()
+        var count: u64 = 0
+        if holds {
+            // `{"abc"}`
+            if of.kind == Kd.Array && w.is(Tk.Str) && w.t.is_text(of.a) {
+                count = w->fill_text(type, at, w->primary(), mut out)
+                w->takes(Tk.Comma)
+            } else {
+                count = w->fill_items(type, at, 0, true, mut out)
+            }
+        } else if !w.is(Tk.RightBrace) {
+            w->fill(type, at, 0, mut out)
+            w->takes(Tk.Comma)
+        }
+        w->needs(Tk.RightBrace, "`}`")
+        return count
+    }
+    var n: u32 = pending
+    if n == 0 {
+        n = w->assignment()
+    }
+    if w.failed() {
+        return 0
+    }
+    if of.kind == Kd.Array && w.at(n).op == Nk.Text && w.t.is_text(of.a) {
+        return w->fill_text(type, at, n, mut out)
+    }
+    if of.kind == Kd.Array || (of.kind == Kd.Record && w.t.bare(w.type_of(n)) != w.t.bare(type)) {
+        // Without a brace of its own, it takes as many as it has room for.
+        return w->fill_items(type, at, n, false, mut out)
+    }
+    let v: u32 = w->convert(w->value(n), type)
+    out->push(Init{ at: at, type: w.t.bare(type), field: 0, node: v })
+    return 1
+}
+
+// Whether an array of these may be set to a text
+fn (t: Types).is_text(type: u32) bool {
+    match t.kind(type) {
+        Kd.Char, Kd.SignedChar, Kd.UnsignedChar => return true
+        Kd.Int, Kd.UnsignedInt, Kd.UnsignedShort => return true
+        _ => return false
+    }
+}
+
+fn (w: mut World)->fill_text(type: u32, at: u64, n: u32, out: mut List<Init>) u64 {
+    let of: Ty = w.t.at(type)
+    let text: Ty = w.t.at(w.type_of(n))
+    var count: u64 = text.n
+    if w.t.size(of.a) != w.t.size(text.a) {
+        w->fail("the characters of the text are of another size")
+        return 0
+    }
+    if !of.open && count > of.n {
+        count = of.n
+    }
+    let part: u32 = w.t->array(of.a, count, false)
+    out->push(Init{ at: at, type: part, field: 0, node: n })
+    return text.n
+}
+
+fn (w: mut World)->fill_items(
+    type: u32,
+    at: u64,
+    first: u32,
+    braced: bool,
+    out: mut List<Init>,
+) u64 {
+    let of: Ty = w.t.at(type)
+    var pending: u32 = first
+    var i: u64 = 0
+    var most: u64 = 0
+    var limit: u64 = of.n
+    if of.kind == Kd.Record {
+        limit = u64(w.t.records[usize(of.a)].count)
+    } else if of.open || of.n == 0 {
+        limit = u64.MAX
+    }
+    for !w.failed() {
+        if pending == 0 {
+            if w.is(Tk.RightBrace) {
+                break
+            }
+            if braced && (w.is(Tk.LeftBracket) || w.is(Tk.Dot) || w->is_old_name()) {
+                i = w->designated(type, at, mut out) + 1
+                most = max_of(most, i)
+                if !w->takes(Tk.Comma) {
+                    break
+                }
+                continue
+            }
+        }
+        if of.kind == Kd.Record {
+            // Bits without a name are passed over.
+            for i < limit && w.t.fields[usize(w.t.records[usize(of.a)].first) + usize(i)].skips() {
+                i += 1
+            }
+        }
+        if i >= limit {
+            if braced {
+                w->fail("there is no room for so many values")
+            }
+            break
+        }
+        w->fill_item(type, at, i, pending, mut out)
+        pending = 0
+        i += 1
+        most = max_of(most, i)
+        if of.kind == Kd.Record && w.t.records[usize(of.a)].union {
+            i = limit
+        }
+        if !w.is(Tk.Comma) {
+            break
+        }
+        if !braced {
+            // What comes after belongs to what is around it, if there is no room here.
+            if i >= limit {
+                break
+            }
+            let next: Tk = w.r->peek()
+            if next == Tk.RightBrace || next == Tk.Dot || next == Tk.LeftBracket {
+                break
+            }
+        }
+        w.r->next()
+    }
+    return most
+}
+
+fn max_of(a: u64, b: u64) u64 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn (f: Field).skips() bool {
+    return f.is_bits && f.name == 0
+}
+
+// `name: value`, as GNU C had it before there was `.name = value`
+fn (w: mut World)->is_old_name() bool {
+    return w.is(Tk.Name) && w.keyword() == 0 && w.r->peek() == Tk.Colon
+}
+
+fn (w: mut World)->fill_item(type: u32, at: u64, i: u64, pending: u32, out: mut List<Init>) {
+    let of: Ty = w.t.at(type)
+    if of.kind == Kd.Array {
+        w->fill(of.a, at + i * w.t.size(of.a), pending, mut out)
+        return
+    }
+    let f: Field = w.t.fields[usize(w.t.records[usize(of.a)].first) + usize(i)]
+    w->fill_field(usize(w.t.records[usize(of.a)].first) + usize(i), f, at, pending, mut out)
+}
+
+fn (w: mut World)->fill_field(index: usize, f: Field, at: u64, pending: u32, out: mut List<Init>) {
+    if !f.is_bits {
+        w->fill(f.type, at + u64(f.at), pending, mut out)
+        return
+    }
+    let from: usize = out.len()
+    w->fill(f.type, at + u64(f.at), pending, mut out)
+    if out.len() > from {
+        out[from].field = u32(index) + 1
+    }
+}
+
+// `.a.b[2] = value`, `[1 ... 3] = value`; which item of `type` that was
+fn (w: mut World)->designated(type: u32, base: u64, out: mut List<Init>) u64 {
+    let of: Ty = w.t.at(type)
+    let from: usize = out.len()
+    if w->takes(Tk.LeftBracket) {
+        if of.kind != Kd.Array {
+            w->fail("this isn't an array")
+            return 0
+        }
+        let first: u64 = u64.wrap(w->constant_number())
+        var last: u64 = first
+        if w->takes(Tk.Ellipsis) {
+            last = u64.wrap(w->constant_number())
+        }
+        w->needs(Tk.RightBracket, "`]`")
+        if last < first || (!of.open && last >= of.n) {
+            w->fail("the array has no such item")
+            return 0
+        }
+        let size: u64 = w.t.size(of.a)
+        w->designated_rest(of.a, base + first * size, mut out)
+        let to: usize = out.len()
+        for i in 1..=(last - first) {
+            for k in from..<to {
+                var one: Init = out[k]
+                one.at += i * size
+                out->push(one)
+            }
+        }
+        return last
+    }
+    w->takes(Tk.Dot)
+    let name: u32 = w.r.tok.name
+    if !w.is(Tk.Name) || of.kind != Kd.Record {
+        w->fail("the name of a field is missing before ${w.shown_token()}")
+        return 0
+    }
+    let found: ?Found = w.find_field(type, name)
+    if found == null {
+        w->fail("`${w.show_type(type)}` has no field `${w.r.names.name(name)}`")
+        return 0
+    }
+    w.r->next()
+    let f: Field = w.t.fields[usize(found.field)]
+    if f.is_bits {
+        if !w->takes(Tk.Assign) {
+            w->takes(Tk.Colon)
+        }
+        var here: Field = f
+        here.at = found.at
+        w->fill_field(usize(found.field), here, base, 0, mut out)
+    } else {
+        w->designated_rest(f.type, base + u64(found.at), mut out)
+    }
+    // Which one of the struct itself: the last that begins no later
+    let r: Record = w.t.records[usize(of.a)]
+    var at: u64 = 0
+    for i in 0..<r.count {
+        let one: Field = w.t.fields[usize(r.first + i)]
+        let end: u32 = one.at + u32(w.t.size(one.type))
+        if r.first + i == found.field || (one.name == 0 && found.at >= one.at && found.at < end) {
+            at = u64(i)
+        }
+    }
+    if r.union {
+        return u64(r.count)
+    }
+    return at
+}
+
+fn (w: mut World)->designated_rest(type: u32, at: u64, out: mut List<Init>) {
+    if w.is(Tk.Dot) || w.is(Tk.LeftBracket) {
+        w->designated(type, at, mut out)
+        return
+    }
+    if !w->takes(Tk.Assign) {
+        // `name: value`
+        w->takes(Tk.Colon)
+    }
+    w->fill(type, at, 0, mut out)
+}
+
+// ---- what was left for later ----
+
+// Where the parser was before it went to read something else
+struct Place {
+    held: Held,
+    depth: u32,
+    hidden: bool,
+    function: u32,
+    gives: u32,
+    keeps: bool,
+}
+
+fn (w: mut World)->go_to(l: Later) Place {
+    let p = Place{
+        held: w.r->set_aside(),
+        depth: w.depth,
+        hidden: w.hidden,
+        function: w.function,
+        gives: w.gives,
+        keeps: w.keeps_names,
+    }
+    w.keeps_names = false
+    w.r->go_to(l)
+    return p
+}
+
+fn (w: mut World)->come_back(p: own Place) {
+    w.depth = p.depth
+    w.hidden = p.hidden
+    w.function = p.function
+    w.gives = p.gives
+    w.keeps_names = p.keeps
+    w.r->let_go(own p.held)
+}
+
+// Reads the first value of a variable outside of functions.
+fn (w: mut World)->read_value(id: u32) First {
+    let d: Decl = w.decls[usize(id)]
+    let p: Place = w->go_to(d.later)
+    w.depth = 0
+    w.hidden = true
+    let first: First = w->first_value(d.type)
+    w->come_back(own p)
+    return first
+}
+
+// An array whose length its first value says
+fn (w: mut World)->complete(id: u32) {
+    if w.decls[usize(id)].later.at == 0 {
+        // Maybe another file says it.
+        let other: u32 = w.symbols.get(w.decls[usize(id)].name) ?? 0
+        if other == 0 || other == id || w.decls[usize(other)].later.at == 0 {
+            return
+        }
+        w->complete(other)
+        w.decls[usize(id)].type = w.decls[usize(other)].type
+        return
+    }
+    let nodes: usize = w.nodes.len()
+    let lists: usize = w.lists.len()
+    let inits: usize = w.inits.len()
+    let first: First = w->read_value(id)
+    w.decls[usize(id)].type = first.type
+    w.nodes->keep_first(nodes)
+    w.lists->keep_first(lists)
+    w.inits->keep_first(inits)
+}
+
+// Reads the body of a function: the node of its block. Its parameters are the first `locals`.
+fn (w: mut World)->read_body(id: u32) u32 {
+    let d: Decl = w.decls[usize(id)]
+    let p: Place = w->go_to(d.later)
+    w.depth = 1
+    w.hidden = false
+    w.function = id
+    w.gives = w.t.at(d.type).a
+    w.labels->clear()
+    w.locals->clear()
+    w.waiting->clear()
+    w.switch_from = 0
+    let mark: usize = w.shadows.len()
+    for i in 0..<w.t.parts_of(d.type).len() {
+        var one: Decl = Decl.blank(Dk.Local, 0, w.t.parts_of(d.type)[i], d.at)
+        one.name = w.param_names[usize(d.params) + i]
+        one.flags = D_PARAM
+        w.locals->push(w->declare_inside(one))
+    }
+    var items = List<u32>.new()
+    w->statements(mut items)
+    w->close_scope(mark)
+    for one in w.labels {
+        if !one.placed && w.r.failure == null {
+            let name: String = w.r.names.name(one.name).clone()
+            w.r->fail(one.at, "there is no label `${name}`")
+        }
+    }
+    w->come_back(own p)
+    return w->node(Nk.Block, T_VOID, 0, w->list(items))
+}
