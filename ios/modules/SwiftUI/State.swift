@@ -261,6 +261,6 @@ extension View {
     public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", WithPreference(key, alignment, front: false, content)) }
 }
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
-extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.box === b.spot.box } }
+extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
 extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) } }

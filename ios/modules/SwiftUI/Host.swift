@@ -80,6 +80,8 @@
     }
     func size(_ p: ProposedViewSize) -> CGSize { renew(); return root.box.size(p) }
 
+    /// What has nothing to show, an empty `ForEach` say, never appears.
+    func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
     func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? false } }
     /// The room that `containerRelativeFrame` is part of.
@@ -256,7 +258,15 @@ struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 
 extension GeometryProxy {
     @MainActor init(_ box: Box) { let size = box.frame.size; self.init(size: size, safeAreaInsets: EdgeInsets(), own: Spot(box: box)) }
-    final class Spot: @unchecked Sendable { weak var box: Box?; var asked = false; init(box: Box) { self.box = box } }
+    /// Where a view is. One that was kept for later goes on saying it, whatever the view was made of meanwhile.
+    final class Spot: @unchecked Sendable {
+        private weak var first: Box?
+        private weak var node: Node?
+        var asked = false
+        @MainActor var box: Box? { if let first, first.canvas != nil { return first }; return node?.boxes.first { $0.canvas != nil } ?? first }
+        @MainActor init(box: Box) { (first, node) = (box, box.node) }
+        func same(_ s: Spot) -> Bool { first === s.first }
+    }
 }
 extension Box {
     /// Its frame in a space: its own, the window's, or one that a view around it named.

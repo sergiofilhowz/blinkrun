@@ -415,6 +415,29 @@ import XCTest
         window.isHidden = true
     }
 
+    /// What shows nothing hasn't appeared: it does once there is something in it.
+    func testNothingDoesNotAppear() {
+        final class Out { var said: [String] = [], more: () -> Void = {} }
+        struct Rows: View {
+            let out: Out
+            @State private var names: [String] = []
+            var body: some View {
+                VStack {
+                    ForEach(names, id: \.self) { Text($0) }.onAppear { out.said.append("rows") }.onDisappear { out.said.append("no rows") }
+                    EmptyView().onAppear { out.said.append("empty") }
+                    Color.clear.onAppear { out.said.append("clear"); out.more = { names = names.isEmpty ? ["one"] : [] } }
+                }
+            }
+        }
+        let out = Out()
+        show(Rows(out: out))
+        XCTAssertEqual(out.said, ["clear"])
+        out.more(); settle()
+        XCTAssertEqual(out.said, ["clear", "rows"])
+        out.more(); settle()
+        XCTAssertEqual(out.said, ["clear", "rows", "no rows"])
+    }
+
     /// What is under something that scrolls, and the one of several that fits, is read as well.
     func testAllThatShowsIsRead() throws {
         struct Fits: View {

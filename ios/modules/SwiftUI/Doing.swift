@@ -221,7 +221,7 @@ final class Appears: Doing {
     private var shown = false
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
-    override func settle(_ h: Host) { if let node, h.shows(node) != shown { shown.toggle(); if shown { come?() } else { go?() } } }
+    override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else { go?() } } }
     override func ended() { if shown { shown = false; go?() } }
 }
 final class Working: Doing {
@@ -232,7 +232,7 @@ final class Working: Doing {
     override func began(after old: Doing?) { guard let old = old as? Working else { return }; (task, shown) = (old.task, old.shown); restart = old.restart || shown && !same(old) }
     override func settle(_ h: Host) {
         guard let node else { return }
-        let now = h.shows(node)
+        let now = h.appears(node)
         if now != shown || restart && now { restart = false; shown = now; task?.cancel(); task = now ? start() : nil }
     }
     override func ended() { task?.cancel(); task = nil; shown = false }
