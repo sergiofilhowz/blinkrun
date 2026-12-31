@@ -694,7 +694,8 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32) bool {
     if c.how == HOW_DYNAMIC {
         return w->take_dynamic(c, type, opened[1], into, node)
     }
-    if (d.flags & D_FORCED) != 0 {
+    // Read again: it is known from the type, which may only have been looked at now.
+    if (w.decl(c.decl).flags & D_FORCED) != 0 {
         type = w->maybe_forced(type, is_function, node)
     }
     if c.how == HOW_CURRIED {
@@ -1654,6 +1655,7 @@ enum Sk implements std::Equality {
     Body,
     Give,
     Named,
+    Element,
 }
 
 struct Step {
@@ -1877,6 +1879,9 @@ fn (w: mut Program)->next_step() Step {
                 } else if c.b == 0 {
                     // Nothing narrows it down but what it is used for.
                     rank += 20
+                } else if w.decl(w.s.choices[usize(c.c)].decl).name == W_OP_COALESCE {
+                    // Which of the two depends on where it goes: `all["x"] = [a ?? "", b]`.
+                    rank += 10
                 }
                 if rank < best.rank {
                     best = Step{ kind: Sk.Pick, at: u32(i), rank: rank }
@@ -1919,6 +1924,11 @@ fn (w: mut Program)->next_step() Step {
                     best = Step{ kind: Sk.Named, at: u32(i), rank: rank }
                 }
             }
+            Ck.Element => {
+                if best.rank > 6 {
+                    best = Step{ kind: Sk.Element, at: u32(i), rank: 6 }
+                }
+            }
             Ck.Bridge => {
                 // What the value is by itself
                 let from: u32 = w->head(c.a)
@@ -1943,8 +1953,12 @@ fn (w: mut Program)->next_step() Step {
                 let base: u32 = w->head(c.a)
                 if w.types.kind(base) == Kd.Var && best.rank > 30 {
                     let b: Bounds = w->bounds_of(base)
-                    if b.lower == 0 && b.upper == 0 && b.conforms {
-                        best = Step{ kind: Sk.Implicit, at: u32(i), rank: 30 }
+                    if b.lower == 0 && b.upper == 0 {
+                        if b.conforms {
+                            best = Step{ kind: Sk.Implicit, at: u32(i), rank: 30 }
+                        } else if best.rank > 320 && w->asked_of(base, 0) != 0 {
+                            best = Step{ kind: Sk.Implicit, at: u32(i), rank: 320 }
+                        }
                     }
                 }
             }
@@ -2009,6 +2023,17 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
         }
+        if (
+            info.kind == V_PLAIN
+            && rank > 205
+            && b.lower == 0
+            && b.literals != 0
+            && b.upper != 0
+            && w.types.kind(b.upper) == Kd.Nominal
+        ) {
+            // `x ? [1] : nil` where a list is wanted: that says what the 1 is.
+            rank = 205
+        }
         if info.kind == V_LITERAL && rank > 300 && info.lit != u8(LIT_NIL) {
             rank = 300
             if info.lit == u8(LIT_ARRAY) || info.lit == u8(LIT_DICTIONARY) {
@@ -2052,16 +2077,23 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
         if w.types.kind(type) != Kd.Var && type != T_ERROR {
             return 190
         }
-        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_PLAIN {
-            // Another one says what this one is given.
-            return 200
-        }
     }
     let goal: u32 = w->result_goal(c.b, 0)
-    if goal != 0 && goal != T_ERROR && w.types.kind(goal) != Kd.Var {
-        return 195
+    if goal == 0 || goal == T_ERROR {
+        return 200
     }
-    return 200
+    let logic: bool = c.c == W_OP_AND || c.c == W_OP_OR
+    match w.types.kind(goal) {
+        Kd.Var, Kd.Any => return 200
+        // That `a == b` is to be a `Bool` says nothing of `a`.
+        Kd.Nominal => {
+            if w.is_core(goal, W_BIG_BOOL) && !logic {
+                return 200
+            }
+        }
+        _ => {}
+    }
+    return 195
 }
 
 // Whether a member of this variable is waited for
@@ -2146,6 +2178,22 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             return w->run_operator(step.at, c, true) && w->search()
         }
+        Sk.Element => {
+            // The same, or else something that goes there
+            let c: Con = w.s.cons[usize(step.at)]
+            let m: Mark = w.mark()
+            w->close(step.at)
+            if w->relate(w->clear(c.a), c.b, Ck.Equal, c.node) && w->search() {
+                w->undo(m)
+                return true
+            }
+            w->undo(m)
+            w->close(step.at)
+            var again: Con = c
+            again.now = true
+            w->add(again)
+            return w->search()
+        }
         Sk.Body => {
             var c: Con = w.s.cons[usize(step.at)]
             w->close(step.at)
@@ -2194,8 +2242,40 @@ fn (w: mut Program)->close(con: u32) {
     w.s.trail->push(Undo{ what: Uk.Done, at: con, old: 0 })
 }
 
-fn (w: mut Program)->look_by_protocols(v: u32, name: u32) {
+// The variable that something is asked of, which this one goes to; or 0.
+fn (w: mut Program)->asked_of(v: u32, depth: usize) u32 {
+    let b: Bounds = w->bounds_of(v)
+    if b.conforms {
+        return v
+    }
+    if b.upper != 0 || depth > 6 {
+        return 0
+    }
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
+            continue
+        }
+        let next: u32 = w->head(c.b)
+        if next != v && w.types.kind(next) == Kd.Var && w.info(next).kind != V_LITERAL {
+            let found: u32 = w->asked_of(next, depth + 1)
+            if found != 0 {
+                return found
+            }
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
     let file: u32 = w.decl(w.s.ctx).file
+    let v: u32 = w->asked_of(base, 0)
+    if v == 0 {
+        return
+    }
     var at: u32 = w.info(v).wait
     for at != 0 {
         let one: Wait = w.s.waits[usize(at)]

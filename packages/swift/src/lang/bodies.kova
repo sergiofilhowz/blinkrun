@@ -577,6 +577,13 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
 fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
     let n: Node = w.node(node)
     match n.kind {
+        Nk.NilLiteral => {
+            // All there is in an `init?` that gives nothing
+            if w.decl(w.s.ctx).kind == Dk.Init {
+                return scope
+            }
+            w->solve(node, 0, scope)
+        }
         Nk.Return => {
             if n.a == 0 {
                 if f.result == 0 && f.found == 0 {

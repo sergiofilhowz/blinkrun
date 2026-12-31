@@ -47,6 +47,8 @@ pub enum Ck implements std::Equality {
     Named,
     // a: type of a value, b: that of the object which stands for it, or the other way round
     Bridge,
+    // a: what a collection has, b: what is to be in the collection that it goes to
+    Element,
 }
 
 pub const LIT_INT: u32 = 1
@@ -706,6 +708,19 @@ fn (w: mut Program)->run(con: u32) bool {
             return w->relate(into, w->head(c.b), Ck.Equal, c.node)
         }
         Ck.Bridge => return w->run_bridge(con, c)
+        Ck.Element => {
+            let p: u32 = w->clear(c.a)
+            if w.types.has(p, HAS_VAR) && !c.now {
+                w.s.cons[usize(con)].done = false
+                w->wait_on(con, p)
+                return true
+            }
+            if p == c.b {
+                return true
+            }
+            w->cost(SC_UPCAST)
+            return w->relate(w->head(p), c.b, Ck.Convert, c.node)
+        }
         Ck.Give => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
@@ -1222,7 +1237,10 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 if p == q {
                     continue
                 }
-                if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
+                if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
+                    // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
+                    w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
+                } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
                     if !w->relate_heads(p, q, Ck.Equal, node) {
                         return false
                     }
@@ -1262,6 +1280,43 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
         return w->relate_pointer(a, b, to, how, node)
     }
     return false
+}
+
+// Whether values of other types go to this one.
+fn (w: Program).is_wide(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Any => return true
+        Kd.Nominal => {
+            if w.decl(t.a).kind.is_class() || w.unwrapped(type) != 0 {
+                return true
+            }
+            if w.is_core(type, W_BIG_ANY_HASHABLE) {
+                return true
+            }
+            if (
+                w.is_core(type, W_BIG_ARRAY)
+                || w.is_core(type, W_BIG_SET)
+                || w.is_core(type, W_BIG_DICTIONARY)
+            ) {
+                for x in w.types.list_of(type) {
+                    if w.is_wide(x) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.is_wide(w.types.part(type, 2 * i + 1)) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
 }
 
 fn (w: Program).is_float(type: u32) bool {

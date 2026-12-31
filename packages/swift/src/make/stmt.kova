@@ -30,6 +30,14 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
     match n.kind {
         lang::Nk.Var => m->local_vars(node, n)
         lang::Nk.Return => m->return_from(n)
+        lang::Nk.NilLiteral => {
+            if m.frames[m.at].how != Sh.None {
+                var none: lang::Node = n
+                none.kind = lang::Nk.Return
+                none.a = node
+                m->return_from(none)
+            }
+        }
         // Of `_read`: what it gives; `open_modify` sees to the others.
         lang::Nk.Yield => m->return_from(n)
         lang::Nk.Throw => {
