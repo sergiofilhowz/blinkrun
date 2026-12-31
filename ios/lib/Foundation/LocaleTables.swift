@@ -196,6 +196,7 @@ enum LocaleTables {
         case "fr_DJ": return fr_DJ
         case "fr_DZ": return fr_DZ
         case "fr_GF": return fr_GF
+        case "fr_HT": return fr_HT
         case "fr_LU": return fr_LU
         case "fr_MA": return fr_MA
         case "fr_ML": return fr_ML
@@ -238,7 +239,7 @@ enum LocaleTables {
         Gn=BCE|CE
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|y MMMM d, EEEE|y MMMM d|y MMM d|y-MM-dd|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d, E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y|GyMMM~G y MMM|GyMMMEd~G y MMM d, E|GyMMMd~G y MMM d|GyMd~GGGGG y-MM-dd|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~MM-dd, E|MMM~LLL|MMMEd~MMM d, E|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~MMM d|Md~MM-dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~y-MM-dd, E|yMMM~y MMM|yMMMEd~y MMM d, E|yMMMM~y MMMM|yMMMd~y MMM d|yMd~y-MM-dd|yQQQ~y QQQ|yQQQQ~y QQQQ|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d, E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y|GyMMM~G y MMM|GyMMMEd~G y MMM d, E|GyMMMd~G y MMM d|GyMd~GGGGG y-MM-dd|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~MM-dd, E|MMM~LLL|MMMEd~MMM d, E|MMMMd~MMMM d|MMMd~MMM d|Md~MM-dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~y-MM-dd, E|yMMM~y MMM|yMMMEd~y MMM d, E|yMMMM~y MMMM|yMMMd~y MMM d|yMd~y-MM-dd|yQQQ~y QQQ|yQQQQ~y QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|Era|Year|Quarter|Month|Week|Day of the Week|Day|Hour|Minute|Second|Zone
         rwyear=-1~last year|0~this year|1~next year|+other~+{0} y|-other~-{0} y
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-other~-{0} y
@@ -342,12 +343,15 @@ enum LocaleTables {
         Gw=Before Christ|Anno Domini
         Ga=BC|AD
         Gn=B|A
-        aa=AM|PM
+        Bw=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~noon
+        Ba=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~noon
+        Bn=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~n
+        cap=1
         aw=AM|PM
         an=a|p
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, MMMM d, y|MMMM d, y|MMM d, y|M/d/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'at' {0}|{1} 'at' {0}|{1} 'at' {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, M/d|MMM~LLL|MMMEd~E, MMM d|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~MMM d|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, M/d/y|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~M/d/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, M/d|MMM~LLL|MMMEd~E, MMM d|MMMMd~MMMM d|MMMd~MMM d|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, M/d/y|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~M/d/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={0} {1}|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|year|quarter|month|week|day of the week|day|hour|minute|second|time zone
         rwyear=-1~last year|0~this year|1~next year|+one~in {0} year|+other~in {0} years|-one~{0} year ago|-other~{0} years ago
         rsyear=-1~last yr.|0~this yr.|1~next yr.|+one~in {0} yr.|+other~in {0} yr.|-one~{0} yr. ago|-other~{0} yr. ago
@@ -519,7 +523,7 @@ enum LocaleTables {
     private static let en_001 = #"""
         <en
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         rsyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yr|-one~{0} yr ago|-other~{0} yr ago
         rnyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yr|-one~{0} yr ago|-other~{0} yr ago
         rsmonth=-1~last mo|0~this mo|1~next mo|+one~in {0} mo|+other~in {0} mo|-one~{0} mo ago|-other~{0} mo ago
@@ -556,10 +560,9 @@ enum LocaleTables {
         """#
     private static let en_GB = #"""
         <en_001
-        aa=am|pm
         aw=am|pm
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|EMMMMd~E d MMMM|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEEEEd~EEEE d MMM|MMMEd~E d MMM|MMMMEEEEd~EEEE d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEEEEd~EEEE, d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE, d MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|EMMMMd~E d MMMM|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEEEEd~EEEE d MMM|MMMEd~E d MMM|MMMMEEEEd~EEEE d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEEEEd~EEEE, d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE, d MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         law={0} and {1}|{0}, {1}|{0}, {1}|{0} and {1}
         zEurope_Western=Western European Time|Western European Standard Time|Western European Summer Time|WET|WET|WEST
         zEurope_Central=Central European Time|Central European Standard Time|Central European Summer Time|CET|CET|CEST
@@ -573,11 +576,13 @@ enum LocaleTables {
         cn=Su|M|Tu|W|Th|F|Sa
         Es=Su|Mon|Tu|Wed|Th|Fri|Sat
         cs=Su|Mo|Tu|We|Th|Fr|Sa
-        aa=am|pm
+        Bw=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~midday
+        Ba=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~midday
+        Bn=afternoon1~in the afternoon|evening1~in the evening|morning1~in the morning|night1~at night|noon~midday
         aw=am|pm
         an=am|pm
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|d/M/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEEEEd~EEEE d MMM|MMMEd~E, d MMM|MMMMEEEEd~EEEE d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEEEEd~EEEE d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEEEEd~EEEE d MMM|MMMEd~E, d MMM|MMMMEEEEd~EEEE d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEEEEd~EEEE d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         rsyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yrs|-one~{0} yr ago|-other~{0} yrs ago
         rnyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yrs|-one~{0} yr ago|-other~{0} yrs ago
         rsweek=-1~last wk|0~this wk|1~next wk|+one~in {0} wk|+other~in {0} wks|-one~{0} wk ago|-other~{0} wks ago
@@ -629,8 +634,9 @@ enum LocaleTables {
         """#
     private static let en_CA = #"""
         <en
+        Bn=afternoon1~aft|evening1~eve|morning1~mor|night1~night|noon~n
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, MMMM d, y|MMMM d, y|MMM d, y|y-MM-dd|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, MM-dd|MMM~LLL|MMMEd~E, MMM d|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~MMM d|MMdd~MM-dd|Md~MM-dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, MM-dd|MMM~LLL|MMMEd~E, MMM d|MMMMd~MMMM d|MMMd~MMM d|MMdd~MM-dd|Md~MM-dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         rsyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yrs|-one~{0} yr ago|-other~{0} yrs ago
         rnyear=-1~last yr|0~this yr|1~next yr|+one~in {0} yr|+other~in {0} yrs|-one~{0} yr ago|-other~{0} yrs ago
         rsmonth=-1~last mo|0~this mo|1~next mo|+one~in {0} mo|+other~in {0} mos|-one~{0} mo ago|-other~{0} mos ago
@@ -683,7 +689,7 @@ enum LocaleTables {
         n=.|,|%|+|-|E|∞|NaN|1|#,##,##0.###|#,##,##0%|¤#,##,##0.00|¤#,##0.00;(¤#,##0.00)
         ks=0K|00K|0L|00L|0Cr|00Cr|000Cr|0KCr|00KCr|0LCr|00LCr|000LCr
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEEEEd~EEEE, d MMM|MMMEd~E, d MMM|MMMMEEEEd~EEEE, d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEEEEd~EEEE, d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE, d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEEEEd~EEEE, d MMM|MMMEd~E, d MMM|MMMMEEEEd~EEEE, d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEEEEd~EEEE, d MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMMEEEEd~EEEE, d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         lan={0}, {1}|{0}, {1}|{0}, {1}|{0}, and {1}
         cUSD=$|$|US Dollar|one~US dollar;other~US dollars
         zGulf=|Gulf Standard Time|||GST|
@@ -706,12 +712,13 @@ enum LocaleTables {
         Gw=antes de Cristo|depois de Cristo
         Ga=a.C.|d.C.
         Gn=a.C.|d.C.
-        aa=AM|PM
+        Ba=afternoon1~da tarde|evening1~da noite|morning1~da manhã|night1~da madrugada|noon~meio-dia
+        cap=1
         aw=AM|PM
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d 'de' MMM 'de' y|dd/MM/y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
         Dt={1} 'às' {0}|{1} 'às' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~dd/MM/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMW~W'ª' 'semana' 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d 'de' MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMM~MM/y|yMMM~MMM 'de' y|yMMMEd~E, d 'de' MMM 'de' y|yMMMM~MMMM 'de' y|yMMMMEd~E, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~dd/MM/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~w'ª' 'semana' 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~dd/MM/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d 'de' MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMM~MM/y|yMMM~MMM 'de' y|yMMMEd~E, d 'de' MMM 'de' y|yMMMM~MMMM 'de' y|yMMMMEd~E, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~dd/MM/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|ano|trimestre|mês|semana|dia da semana|dia|hora|minuto|segundo|fuso horário
         rwyear=-1~ano passado|0~este ano|1~próximo ano|+one~em {0} ano|+other~em {0} anos|-one~há {0} ano|-other~há {0} anos
         rsyear=-1~ano passado|0~este ano|1~próximo ano|+one~em {0} ano|+other~em {0} anos|-one~há {0} ano|-other~há {0} anos
@@ -883,9 +890,11 @@ enum LocaleTables {
         n=,| |%|+|-|E|∞|NaN|2|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤;(#,##0.00 ¤)
         ks=0 mil|00 mil|000 mil|0 M|00 M|000 M|0 mM|00 mM|000 mM|0 Bi|00 Bi|000 Bi
         kl=0 mil|00 mil|000 mil|one~0 milhão;other~0 milhões|00 milhões|000 milhões|0 mil milhões|00 mil milhões|000 mil milhões|one~0 bilião;other~0 biliões|00 biliões|000 biliões
+        Ea=domingo|segunda|terça|quarta|quinta|sexta|sábado
         Qw=1.º trimestre|2.º trimestre|3.º trimestre|4.º trimestre
+        Bn=afternoon1~tarde|evening1~noite|morning1~manhã|night1~madrugada|noon~meio-dia
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|dd/MM/y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~dd/MM/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d/MM|MMMMEd~ccc, d 'de' MMMM|MMMMW~W.'ª' 'semana' 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d/MM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMM~MM/y|yMMM~MM/y|yMMMEEEEd~EEEE, d/MM/y|yMMMEd~E, d/MM/y|yMMMM~MMMM 'de' y|yMMMMEd~ccc, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d/MM/y|yMd~dd/MM/y|yQQQ~QQQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~w.'ª' 'semana' 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~dd/MM/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d/MM|MMMMEd~ccc, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d/MM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMM~MM/y|yMMM~MM/y|yMMMEEEEd~EEEE, d/MM/y|yMMMEd~E, d/MM/y|yMMMM~MMMM 'de' y|yMMMMEd~ccc, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d/MM/y|yMd~dd/MM/y|yQQQ~QQQQ 'de' y|yQQQQ~QQQQ 'de' y
         rwyear=-1~ano passado|0~este ano|1~próximo ano|+one~dentro de {0} ano|+other~dentro de {0} anos|-one~há {0} ano|-other~há {0} anos
         rsyear=-1~ano passado|0~este ano|1~próximo ano|+one~dentro de {0} ano|+other~dentro de {0} anos|-one~há {0} ano|-other~há {0} anos
         rnyear=-1~ano passado|0~este ano|1~próximo ano|+one~+{0} ano|+other~+{0} anos|-one~-{0} ano|-other~-{0} anos
@@ -1009,11 +1018,13 @@ enum LocaleTables {
         Gw=antes de Cristo|después de Cristo
         Ga=a. C.|d. C.
         Gn=a. C.|d. C.
-        aa=a. m.|p. m.
+        Bw=afternoon1~de la tarde|morning1~de la madrugada|morning2~de la mañana|night1~de la noche|noon~del mediodía
+        Ba=afternoon1~de la tarde|morning1~de la madrugada|morning2~de la mañana|night1~de la noche|noon~del mediodía
+        Bn=afternoon1~de la tarde|morning1~de la madrugada|morning2~de la mañana|night1~de la noche|noon~del mediodía
         aw=a. m.|p. m.
         an=a.m.|p.m.
         D=H:mm:ss (zzzz)|H:mm:ss z|H:mm:ss|H:mm|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d MMM y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, H:mm|EHms~E, H:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~EEE, d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~EEE, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, H:mm|EHms~E, H:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~EEE, d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~EEE, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|año|trimestre|mes|semana|día de la semana|día|hora|minuto|segundo|zona horaria
         rwyear=-1~el año pasado|0~este año|1~el próximo año|+one~dentro de {0} año|+other~dentro de {0} años|-one~hace {0} año|-other~hace {0} años
         rsyear=-1~last year|0~this year|1~next year|+one~dentro de {0} a|+other~dentro de {0} a|-one~hace {0} a|-other~hace {0} a
@@ -1180,6 +1191,7 @@ enum LocaleTables {
         Ns=Latn~latino|Cyrl~cirílico|Arab~árabe|Hans~han simplificado|Hant~han tradicional|Jpan~japonés|Kore~coreano|Grek~griego|Hebr~hebreo|Deva~devanagari|Thai~tailandés
         Np={0} ({1})|{0}, {1}|{0}: {1}
         q=“|”|‘|’
+        Dt=|{1} 'a' 'las' {0}||
         """#
     private static let es_419 = #"""
         <es
@@ -1189,10 +1201,9 @@ enum LocaleTables {
         Qw=1.º trimestre|2.º trimestre|3.º trimestre|4.º trimestre
         Ga=a.C.|d.C.
         Gn=a.C.|d.C.
-        aa=a.m.|p.m.
         aw=a.m.|p.m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d MMM y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         rsweek=-1~sem. pas.|0~esta sem.|1~próx. sem.|+one~dentro de {0} sem.|+other~dentro de {0} sem.|-one~hace {0} sem.|-other~hace {0} sem.
         rnweek=-1~sem. pas.|0~esta sem.|1~próx. sem.|+one~dentro de {0} sem.|+other~dentro de {0} sem.|-one~hace {0} sem.|-other~hace {0} sem.
         rsday=-1~yesterday|0~today|1~tomorrow|+one~dentro de {0} día|+other~dentro de {0} días|-one~hace {0} día|-other~hace {0} días
@@ -1234,8 +1245,11 @@ enum LocaleTables {
         qw=1er. trimestre|2º. trimestre|3er. trimestre|4º trimestre
         Qa=1er. trim.|2º. trim.|3er. trim.|4º trim.
         Qn=1T|2T|3T|4T
+        Bn=afternoon1~de la tarde|morning1~de la madrugada|morning2~mañana|night1~de la noche|noon~del mediodía
+        aw=am|pm
+        an=am|pm
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d MMM y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/MM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~MM/y|yMMM~MMM y|yMMMEd~EEE, d 'de' MMM 'de' y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/MM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~MM/y|yMMM~MMM y|yMMMEd~EEE, d 'de' MMM 'de' y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y
         rwyear=-1~el año pasado|0~este año|1~el año próximo|+one~dentro de {0} año|+other~dentro de {0} años|-one~hace {0} año|-other~hace {0} años
         rsyear=-1~last year|0~this year|1~next year|+one~en {0} a|+other~en {0} a|-one~hace {0} a|-other~hace {0} a
         rnyear=-1~last year|0~this year|1~next year|+one~en {0} a|+other~en {0} a|-one~hace {0} a|-other~hace {0} a
@@ -1278,9 +1292,9 @@ enum LocaleTables {
     private static let es_US = #"""
         <es_419
         ks=0 K|00 K|000 K|0 M|00 M|000 M|0k M|00k M|000k M|0 B|00 B|000 B
-        Qw=1er trimestre|2.º trimestre|3.º trimestre|4.º trimestre
-        D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|MMM d, y|M/d/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~MMM d, y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, MMM d|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~MMM d|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, M/d/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM 'de' y|yMMMMEd~E, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~MMM d, y|yMd~M/d/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        Qw=1er trimestre|2.º trimestre|3er trimestre|4.º trimestre
+        D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, MMMM d, y|MMMM d, y|MMM d, y|M/d/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~MMM d, y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, MMM d|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~MMM d|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, M/d/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM 'de' y|yMMMMEd~E, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~MMM d, y|yMd~M/d/y|yQQQ~QQQ y|yQQQQ~QQQQ 'de' y
         rsweek=-1~sem. pasada|0~esta sem.|1~próxima sem.|+one~dentro de {0} sem.|+other~dentro de {0} sem.|-one~hace {0} sem.|-other~hace {0} sem.
         rnweek=-1~sem. pasada|0~esta sem.|1~próxima sem.|+one~dentro de {0} sem.|+other~dentro de {0} sem.|-one~hace {0} sem.|-other~hace {0} sem.
         usyear={0} a
@@ -1326,12 +1340,14 @@ enum LocaleTables {
         Gw=avant Jésus-Christ|après Jésus-Christ
         Ga=av. J.-C.|ap. J.-C.
         Gn=av. J.-C.|ap. J.-C.
-        aa=AM|PM
+        Bw=afternoon1~de l’après-midi|evening1~du soir|morning1~du matin|night1~de nuit|noon~midi
+        Ba=afternoon1~ap.m.|evening1~soir|morning1~mat.|night1~matin|noon~midi
+        Bn=afternoon1~ap.m.|evening1~soir|morning1~mat.|night1~matin|noon~midi
         aw=AM|PM
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1} {0}
         Dt={1} 'à' {0}|{1} 'à' {0}|{1} 'à' {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMW~'semaine' W (MMMM)|MMMMd~d MMMM|MMMd~d MMM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'semaine' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|ère|année|trimestre|mois|semaine|jour de la semaine|jour|heure|minute|seconde|fuseau horaire
         rwyear=-1~l’année dernière|0~cette année|1~l’année prochaine|+one~dans {0} an|+other~dans {0} ans|-one~il y a {0} an|-other~il y a {0} ans
         rsyear=-1~last year|0~this year|1~next year|+one~dans {0} a|+other~dans {0} a|-one~il y a {0} a|-other~il y a {0} a
@@ -1505,11 +1521,12 @@ enum LocaleTables {
         ks=0 k|00 k|000 k|0 M|00 M|000 M|0 G|00 G|000 G|0 T|00 T|000 T
         kl=0 mille|00 mille|000 mille|one~0 million;other~0 millions|one~00 million;other~00 millions|one~000 million;other~000 millions|one~0 milliard;other~0 milliards|one~00 milliard;other~00 milliards|one~000 milliard;other~000 milliards|one~0 billion;other~0 billions|one~00 billion;other~00 billions|one~000 billion;other~000 billions
         Ma=janv.|févr.|mars|avr.|mai|juin|juill.|août|sept.|oct.|nov.|déc.
-        aa=a.m.|p.m.
+        Ba=afternoon1~ap.m.|evening1~du soir|morning1~du mat.|night1~de nuit|noon~midi
+        Bn=afternoon1~après-midi|evening1~soir|morning1~mat.|night1~matin|noon~midi
         aw=a.m.|p.m.
         an=a|p
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|y-MM-dd|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1} {0}
-        S=Bh~h 'h' B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E MM-dd|MMM~LLL|MMMEd~E d MMM|MMMMW~'semaine' W (MMMM)|MMMMd~d MMMM|MMMd~d MMM|MMd~MM-dd|MMdd~MM-dd|Md~MM-dd|d~d|h~h 'h' a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'semaine' w 'de' Y
+        S=Bh~h 'h' B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E MM-dd|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|MMd~MM-dd|MMdd~MM-dd|Md~MM-dd|d~d|h~h 'h' a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         rnsecond=0~now|+one~+ {0} s|+other~+{0} s|-one~-{0} s|-other~-{0} s
         rwquarter=-1~le trimestre dernier|0~ce trimestre-ci|1~le trimestre prochain|+one~dans {0} trimestre|+other~dans {0} trimestres|-one~il y a {0} trimestre|-other~il y a {0} trimestres
         rsquarter=-1~trim. dernier|0~ce trim.|1~trim. prochain|+one~dans {0} trim.|+other~dans {0} trim.|-one~il y a {0} trim.|-other~il y a {0} trim.
@@ -1618,12 +1635,14 @@ enum LocaleTables {
         Gw=v. Chr.|n. Chr.
         Ga=v. Chr.|n. Chr.
         Gn=v. Chr.|n. Chr.
-        aa=AM|PM
+        Bw=afternoon1~mittags|afternoon2~nachmittags|evening1~abends|morning1~morgens|morning2~vormittags|night1~nachts
+        Ba=afternoon1~mittags|afternoon2~nachm.|evening1~abends|morning1~morgens|morning2~vorm.|night1~nachts
+        cap=1
         aw=AM|PM
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d. MMMM y|d. MMMM y|dd.MM.y|dd.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'um' {0}|{1} 'um' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EEEEHm~EEEE, HH:mm|EEEEHms~EEEE, HH:mm:ss|EEEEhm~EEEE, h:mm a|EEEEhms~EEEE, h:mm:ss a|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y G|H~HH 'Uhr'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMW~'Woche' W 'im' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMd~d.MM.|MMdd~dd.MM.|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMMdd~dd.MM.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'Woche' w 'des' 'Jahres' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EEEEHm~EEEE, HH:mm|EEEEHms~EEEE, HH:mm:ss|EEEEhm~EEEE, h:mm a|EEEEhms~EEEE, h:mm:ss a|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y G|H~HH 'Uhr'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMd~d.MM.|MMdd~dd.MM.|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMMdd~dd.MM.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|Epoche|Jahr|Quartal|Monat|Woche|Wochentag|Tag|Stunde|Minute|Sekunde|Zeitzone
         rwyear=-1~letztes Jahr|0~dieses Jahr|1~nächstes Jahr|+one~in {0} Jahr|+other~in {0} Jahren|-one~vor {0} Jahr|-other~vor {0} Jahren
         rsyear=-1~letztes Jahr|0~dieses Jahr|1~nächstes Jahr|+one~in {0} Jahr|+other~in {0} Jahren|-one~vor {0} Jahr|-other~vor {0} Jahren
@@ -1793,7 +1812,7 @@ enum LocaleTables {
         <de
         n=.|’|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤ #,##0.00;¤-#,##0.00|¤ #,##0.00;¤-#,##0.00
         Es=So|Mo|Di|Mi|Do|Fr|Sa
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EEEEHm~EEEE, HH:mm|EEEEHms~EEEE, HH:mm:ss|EEEEhm~EEEE, h:mm a|EEEEhms~EEEE, h:mm:ss a|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y GGGGG|H~HH 'Uhr'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMW~'Woche' W 'im' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMd~d.MM.|MMdd~dd.MM.|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMMdd~dd.MM.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'Woche' w 'des' 'Jahres' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EEEEHm~EEEE, HH:mm|EEEEHms~EEEE, HH:mm:ss|EEEEhm~EEEE, h:mm a|EEEEhms~EEEE, h:mm:ss a|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y GGGGG|H~HH 'Uhr'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMd~d.MM.|MMdd~dd.MM.|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMMdd~dd.MM.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cEUR=EUR|EUR|Euro|
         Nr=001~Welt|150~Europa|419~Lateinamerika|AC~Ascension|AD~Andorra|AE~Vereinigte Arabische Emirate|AF~Afghanistan|AG~Antigua und Barbuda|AI~Anguilla|AL~Albanien|AM~Armenien|AO~Angola|AQ~Antarktis|AR~Argentinien|AS~Amerikanisch-Samoa|AT~Österreich|AU~Australien|AW~Aruba|AX~Ålandinseln|AZ~Aserbaidschan|BA~Bosnien und Herzegowina|BB~Barbados|BD~Bangladesch|BE~Belgien|BF~Burkina Faso|BG~Bulgarien|BH~Bahrain|BI~Burundi|BJ~Benin|BL~St. Barthélemy|BM~Bermuda|BN~Brunei|BO~Bolivien|BQ~Karibische Niederlande|BR~Brasilien|BS~Bahamas|BT~Bhutan|BV~Bouvetinsel|BW~Botswana|BY~Belarus|BZ~Belize|CA~Kanada|CC~Kokosinseln|CD~Kongo-Kinshasa|CF~Zentralafrikanische Republik|CG~Kongo-Brazzaville|CH~Schweiz|CI~Côte d’Ivoire|CK~Cookinseln|CL~Chile|CM~Kamerun|CN~China, Festland|CO~Kolumbien|CP~Clipperton-Insel|CR~Costa Rica|CU~Kuba|CV~Kapverden|CW~Curaçao|CX~Weihnachtsinsel|CY~Zypern|CZ~Tschechien|DE~Deutschland|DG~Diego Garcia|DJ~Dschibuti|DK~Dänemark|DM~Dominica|DO~Dominikanische Republik|DZ~Algerien|EA~Ceuta und Melilla|EC~Ecuador|EE~Estland|EG~Ägypten|EH~Westsahara|ER~Eritrea|ES~Spanien|ET~Äthiopien|EU~Europäische Union|EZ~Eurozone|FI~Finnland|FJ~Fidschi|FK~Falklandinseln|FM~Mikronesien|FO~Färöer|FR~Frankreich|GA~Gabun|GB~Vereinigtes Königreich|GD~Grenada|GE~Georgien|GF~Französisch-Guayana|GG~Guernsey|GH~Ghana|GI~Gibraltar|GL~Grönland|GM~Gambia|GN~Guinea|GP~Guadeloupe|GQ~Äquatorialguinea|GR~Griechenland|GS~Südgeorgien und die Südlichen Sandwichinseln|GT~Guatemala|GU~Guam|GW~Guinea-Bissau|GY~Guyana|HK~Hongkong|HM~Heard und McDonaldinseln|HN~Honduras|HR~Kroatien|HT~Haiti|HU~Ungarn|IC~Kanarische Inseln|ID~Indonesien|IE~Irland|IL~Israel|IM~Isle of Man|IN~Indien|IO~Chagos-Archipel|IQ~Irak|IR~Iran|IS~Island|IT~Italien|JE~Jersey|JM~Jamaika|JO~Jordanien|JP~Japan|KE~Kenia|KG~Kirgisistan|KH~Kambodscha|KI~Kiribati|KM~Komoren|KN~St. Kitts und Nevis|KP~Nordkorea|KR~Südkorea|KW~Kuwait|KY~Kaimaninseln|KZ~Kasachstan|LA~Laos|LB~Libanon|LC~St. Lucia|LI~Liechtenstein|LK~Sri Lanka|LR~Liberia|LS~Lesotho|LT~Litauen|LU~Luxemburg|LV~Lettland|LY~Libyen|MA~Marokko|MC~Monaco|MD~Republik Moldau|ME~Montenegro|MF~St. Martin|MG~Madagaskar|MH~Marshallinseln|MK~Nordmazedonien|ML~Mali|MM~Myanmar|MN~Mongolei|MO~Macao|MP~Nördliche Marianen|MQ~Martinique|MR~Mauretanien|MS~Montserrat|MT~Malta|MU~Mauritius|MV~Malediven|MW~Malawi|MX~Mexiko|MY~Malaysia|MZ~Mosambik|NA~Namibia|NC~Neukaledonien|NE~Niger|NF~Norfolkinsel|NG~Nigeria|NI~Nicaragua|NL~Niederlande|NO~Norwegen|NP~Nepal|NR~Nauru|NU~Niue|NZ~Neuseeland|OM~Oman|PA~Panama|PE~Peru|PF~Französisch-Polynesien|PG~Papua-Neuguinea|PH~Philippinen|PK~Pakistan|PL~Polen|PM~St. Pierre und Miquelon|PN~Pitcairninseln|PR~Puerto Rico|PS~Palästinensische Autonomiegebiete|PT~Portugal|PW~Palau|PY~Paraguay|QA~Katar|QO~Äusseres Ozeanien|RE~Réunion|RO~Rumänien|RS~Serbien|RU~Russland|RW~Ruanda|SA~Saudi-Arabien|SB~Salomon-Inseln|SC~Seychellen|SD~Sudan|SE~Schweden|SG~Singapur|SH~St. Helena|SI~Slowenien|SJ~Spitzbergen und Jan Mayen|SK~Slowakei|SL~Sierra Leone|SM~San Marino|SN~Senegal|SO~Somalia|SR~Suriname|SS~Südsudan|ST~São Tomé und Príncipe|SV~El Salvador|SX~Sint Maarten|SY~Syrien|SZ~Eswatini|TA~Tristan da Cunha|TC~Turks- und Caicosinseln|TD~Tschad|TF~Französische Süd- und Antarktisgebiete|TG~Togo|TH~Thailand|TJ~Tadschikistan|TK~Tokelau|TL~Osttimor|TM~Turkmenistan|TN~Tunesien|TO~Tonga|TR~Türkei|TT~Trinidad und Tobago|TV~Tuvalu|TW~Taiwan|TZ~Tansania|UA~Ukraine|UG~Uganda|UM~Amerikanische Überseeinseln|UN~Vereinte Nationen|US~Vereinigte Staaten|UY~Uruguay|UZ~Usbekistan|VA~Vatikanstadt|VC~St. Vincent und die Grenadinen|VE~Venezuela|VG~Britische Jungferninseln|VI~Amerikanische Jungferninseln|VN~Vietnam|VU~Vanuatu|WF~Wallis und Futuna|WS~Samoa|XA~Pseudo-Akzente|XB~Pseudo-Bidi|XK~Kosovo|YE~Jemen|YT~Mayotte|ZA~Südafrika|ZM~Sambia|ZW~Zimbabwe|ZZ~Unbekannte Region
         """#
@@ -1814,12 +1833,13 @@ enum LocaleTables {
         Gw=avanti Cristo|dopo Cristo
         Ga=a.C.|d.C.
         Gn=aC|dC
-        aa=AM|PM
+        Bw=afternoon1~del pomeriggio|evening1~di sera|morning1~di mattina|night1~di notte|noon~mezzogiorno
+        Ba=afternoon1~di pomeriggio|evening1~di sera|morning1~di mattina|night1~di notte|noon~mezzogiorno
         aw=AM|PM
         an=m.|p.
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'alle' 'ore' {0}|{1} 'alle' 'ore' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMW~'settimana' W 'di' MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'settimana' w 'del' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~H|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|anno|trimestre|mese|settimana|giorno della settimana|giorno|ora|minuto|secondo|fuso orario
         rwyear=-1~anno scorso|0~quest'anno|1~anno prossimo|+one~tra {0} anno|+other~tra {0} anni|-one~{0} anno fa|-other~{0} anni fa
         rsyear=-1~anno scorso|0~quest'anno|1~anno prossimo|+other~+{0} y|-other~-{0} y
@@ -2004,12 +2024,13 @@ enum LocaleTables {
         Gw=voor Christus|na Christus
         Ga=v.Chr.|n.Chr.
         Gn=v.C.|n.C.
-        aa=AM|PM
+        Ba=afternoon1~’s middags|evening1~’s avonds|morning1~’s ochtends|night1~’s nachts
+        cap=1
         aw=AM|PM
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|dd-MM-y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'om' {0}|{1} 'om' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d-M|MMM~LLL|MMMEd~E d MMM|MMMMW~'week' W 'van' MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d-M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M-y|yMEd~E d-M-y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d-M-y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'in' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d-M|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|Md~d-M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M-y|yMEd~E d-M-y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d-M-y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|tijdperk|jaar|kwartaal|maand|week|dag van de week|dag|uur|minuut|seconde|tijdzone
         rwyear=-1~vorig jaar|0~dit jaar|1~volgend jaar|+one~over {0} jaar|+other~over {0} jaar|-one~{0} jaar geleden|-other~{0} jaar geleden
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-other~-{0} y
@@ -2189,11 +2210,13 @@ enum LocaleTables {
         Gw=före Kristus|efter Kristus
         Ga=f.Kr.|e.Kr.
         Gn=f.Kr.|e.Kr.
-        aa=fm|em
+        Bw=afternoon1~på eftermiddagen|evening1~på kvällen|morning1~på morgonen|morning2~på förmiddagen|night1~på natten
+        Ba=afternoon1~på efterm.|evening1~på kvällen|morning1~på morg.|morning2~på förm.|night1~på natten
+        Bn=afternoon1~på efterm.|evening1~på kvällen|morning1~på morg.|morning2~på förm.|night1~på natten
         aw=fm|em
         an=fm|em
         D='kl'. HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|y-MM-dd|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~MMM|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMW~'vecka' W 'i' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMd~d/M|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'vecka' w, Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~MMM|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMd~d/M|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|år|kvartal|månad|vecka|veckodag|dag|timme|minut|sekund|tidszon
         rwyear=-1~i fjol|0~i år|1~nästa år|+one~om {0} år|+other~om {0} år|-one~för {0} år sedan|-other~för {0} år sedan
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-one~för {0} år sen|-other~för {0} år sen
@@ -2378,12 +2401,12 @@ enum LocaleTables {
         Gw=før Kristus|efter Kristus
         Ga=f.Kr.|e.Kr.
         Gn=fKr|eKr
-        aa=AM|PM
+        Ba=afternoon1~om eftermiddagen|evening1~om aftenen|morning1~om morgenen|morning2~om formiddagen|night1~om natten
         aw=AM|PM
         an=a|p
         D=HH.mm.ss zzzz|HH.mm.ss z|HH.mm.ss|HH.mm|EEEE 'den' d. MMMM y|d. MMMM y|d. MMM y|dd.MM.y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
         Dt={1} 'kl'. {0}|{1} 'kl'. {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~E|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d.M.y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~M|MEd~E d.M|MMM~MMM|MMMEd~E d. MMM|MMMMEd~E d. MMMM|MMMMW~W. 'uge' 'i' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd.MM|Md~d.M|d~d.|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'uge' w 'i' Y
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~E|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d.M.y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~M|MEd~E d.M|MMM~MMM|MMMEd~E d. MMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd.MM|Md~d.M|d~d.|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~M.y|yMEd~E d.M.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|æra|år|kvartal|måned|uge|ugedag|dag|time|minut|sekund|tidszone
         rwyear=-1~sidste år|0~i år|1~næste år|+one~om {0} år|+other~om {0} år|-one~for {0} år siden|-other~for {0} år siden
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-one~{0} år siden|-other~{0} år siden
@@ -2563,12 +2586,14 @@ enum LocaleTables {
         Gw=før Kristus|etter Kristus
         Ga=f.Kr.|e.Kr.
         Gn=f.Kr.|e.Kr.
-        aa=am|pm
+        Bw=afternoon1~på ettermiddagen|evening1~på kvelden|morning1~på morgenen|morning2~på formiddagen|night1~på natten
+        Ba=afternoon1~etterm.|evening1~kveld|morning1~morg.|morning2~form.|night1~natt
+        Bn=afternoon1~em.|evening1~kv.|morning1~mg.|morning2~fm.|night1~nt.
         aw=am|pm
         an=a|p
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d. MMMM y|d. MMMM y|d. MMM y|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'kl'. {0}|{1} 'kl'. {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L.|MEd~E d.M.|MMM~LLL|MMMEd~E d. MMM|MMMMW~W. 'uke' 'i' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~d.M.|Md~d.M.|d~d.|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEd~E d.MM.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'uke' w 'i' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~dd.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L.|MEd~E d.M.|MMM~LLL|MMMEd~E d. MMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~d.M.|Md~d.M.|d~d.|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEd~E d.MM.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|tidsalder|år|kvartal|måned|uke|ukedag|dag|time|minutt|sekund|tidssone
         rwyear=-1~i fjor|0~i år|1~neste år|+one~om {0} år|+other~om {0} år|-one~for {0} år siden|-other~for {0} år siden
         rsyear=-1~i fjor|0~i år|1~neste år|+one~om {0} år|+other~om {0} år|-one~for {0} år siden|-other~for {0} år siden
@@ -2743,7 +2768,7 @@ enum LocaleTables {
         Lw=tammikuu|helmikuu|maaliskuu|huhtikuu|toukokuu|kesäkuu|heinäkuu|elokuu|syyskuu|lokakuu|marraskuu|joulukuu
         Ma=tammi|helmi|maalis|huhti|touko|kesä|heinä|elo|syys|loka|marras|joulu
         Mn=T|H|M|H|T|K|H|E|S|L|M|J
-        Ew=sunnuntai|maanantaina|tiistaina|keskiviikkona|torstaina|perjantaina|lauantaina
+        Ew=sunnuntaina|maanantaina|tiistaina|keskiviikkona|torstaina|perjantaina|lauantaina
         cw=sunnuntai|maanantai|tiistai|keskiviikko|torstai|perjantai|lauantai
         Ea=su|ma|ti|ke|to|pe|la
         En=S|M|T|K|T|P|L
@@ -2754,12 +2779,14 @@ enum LocaleTables {
         Gw=ennen Kristuksen syntymää|jälkeen Kristuksen syntymän
         Ga=eKr.|jKr.
         Gn=eKr|jKr
-        aa=ap.|ip.
+        Bw=afternoon1~iltapäivällä|evening1~illalla|morning1~aamulla|morning2~aamupäivällä|night1~yöllä|noon~keskipäivällä
+        Ba=afternoon1~iltap.|evening1~illalla|morning1~aamulla|morning2~aamup.|night1~yöllä|noon~keskip.
+        Bn=afternoon1~ip.|evening1~illalla|morning1~aamulla|morning2~ap.|night1~yöllä|noon~kp.
         aw=ap.|ip.
         an=ap.|ip.
         D=H.mm.ss zzzz|H.mm.ss z|H.mm.ss|H.mm|cccc d. MMMM y|d. MMMM y|d.M.y|d.M.y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
         Dt={1} 'klo' {0}|{1} 'klo' {0}|{1} 'klo' {0}|{1} 'klo' {0}
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E H.mm|EHms~E H.mm.ss|Ed~ccc d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d.M.y G|GyMMMMEd~E d. MMMM y G|GyMMMMd~d. MMMM y G|GyMMMd~d.M.y G|GyMd~M.d.y G|H~H|Hm~H.mm|Hms~H.mm.ss|Hmsv~H.mm.ss v|Hmv~H.mm v|M~L|MEd~ccc d.M.|MMM~LLL|MMMEEEEd~cccc d.M.|MMMEd~E d.M.|MMMMEEEEd~cccc d. MMMM|MMMMEd~E d. MMMM|MMMMW~LLLL'n' W. 'viikko'|MMMMd~d. MMMM|MMMd~d.M.|Md~d.M.|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~m.ss|y~y|yM~L.y|yMEd~E d.M.y|yMM~M.y|yMMM~LLL y|yMMMEd~E d.M.y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMccccd~cccc d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d.M.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'vuoden' Y 'viikko' w
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E H.mm|EHms~E H.mm.ss|Ed~ccc d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d.M.y G|GyMMMMEd~E d. MMMM y G|GyMMMMd~d. MMMM y G|GyMMMd~d.M.y G|GyMd~M.d.y G|H~H|Hm~H.mm|Hms~H.mm.ss|Hmsv~H.mm.ss v|Hmv~H.mm v|M~L|MEd~ccc d.M.|MMM~LLL|MMMEEEEd~cccc d.M.|MMMEd~E d.M.|MMMMEEEEd~cccc d. MMMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d.M.|Md~d.M.|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~m.ss|y~y|yM~L.y|yMEd~E d.M.y|yMM~M.y|yMMM~LLL y|yMMMEd~E d.M.y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMccccd~cccc d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d.M.y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|aikakausi|vuosi|neljännesvuosi|kuukausi|viikko|viikonpäivä|päivä|tunti|minuutti|sekunti|aikavyöhyke
         rwyear=-1~viime vuonna|0~tänä vuonna|1~ensi vuonna|+one~{0} vuoden päästä|+other~{0} vuoden päästä|-one~{0} vuosi sitten|-other~{0} vuotta sitten
         rsyear=-1~viime v|0~tänä v|1~ensi v|+one~{0} v päästä|+other~{0} v päästä|-one~{0} v sitten|-other~{0} v sitten
@@ -2945,12 +2972,14 @@ enum LocaleTables {
         Gw=przed naszą erą|naszej ery
         Ga=p.n.e.|n.e.
         Gn=p.n.e.|n.e.
-        aa=AM|PM
+        Ba=afternoon1~po południu|evening1~wieczorem|morning1~rano|morning2~przed południem|night1~w nocy|noon~w południe
+        Bn=afternoon1~po poł.|evening1~wiecz.|morning1~rano|morning2~przed poł.|night1~w nocy|noon~w poł.
+        cap=1
         aw=AM|PM
         an=a|p
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|d.MM.y|{1}, {0}|{1} {0}|{1} {0}|{1}, {0}|{1}, {0}
         Dt={1} 'o' {0}|{1} 'o' {0}|{1} 'o' {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~LLLL y G|GyMMMMEd~E, d MMMM y G|GyMMMMd~d MMMM y G|GyMMMd~d MMM y G|GyMd~d.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~LLLL, 'tydz'. W|MMMMd~d MMMM|MMMd~d MMM|Md~d.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, d.MM.y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL y|yMMMMEd~E, d MMMM y|yMMMMd~d MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~Y, 'tydz'. w
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~LLLL y G|GyMMMMEd~E, d MMMM y G|GyMMMMd~d MMMM y G|GyMMMd~d MMM y G|GyMd~d.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, d.MM.y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL y|yMMMMEd~E, d MMMM y|yMMMMd~d MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|rok|kwartał|miesiąc|tydzień|dzień tygodnia|dzień|godzina|minuta|sekunda|strefa czasowa
         rwyear=-1~w zeszłym roku|0~w tym roku|1~w przyszłym roku|+few~za {0} lata|+many~za {0} lat|+one~za {0} rok|+other~za {0} roku|-few~{0} lata temu|-many~{0} lat temu|-one~{0} rok temu|-other~{0} roku temu
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-other~-{0} y
@@ -3133,12 +3162,15 @@ enum LocaleTables {
         Gw=před naším letopočtem|našeho letopočtu
         Ga=př. n. l.|n. l.
         Gn=př.n.l.|n.l.
-        aa=dop.|odp.
+        Bw=afternoon1~odpoledne|evening1~večer|morning1~ráno|morning2~dopoledne|night1~v noci|noon~poledne
+        Ba=afternoon1~odp.|evening1~več.|morning1~r.|morning2~dop.|night1~v n.|noon~pol.
+        Bn=afternoon1~o.|evening1~v.|morning1~r.|morning2~d.|night1~n.|noon~pol.
+        cap=1
         aw=dop.|odp.
         an=dop.|odp.
         D=H:mm:ss, zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE d. MMMM y|d. MMMM y|d. M. y|dd.MM.y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
         Dt={1} 'v' {0}|{1} 'v' {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLLL y G|GyMMMEd~E d. M. y G|GyMMMMEd~E d. MMMM y G|GyMMMMd~d. MMMM y G|GyMMMd~d. M. y G|GyMd~d. M. y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss, vvvv|Hmv~H:mm v|Hmvvvv~H:mm, vvvv|M~L|MEd~E d. M.|MMM~LLL|MMMEd~E d. M.|MMMMEd~E d. MMMM|MMMMW~W. 'týden' MMMM|MMMMd~d. MMMM|MMMd~d. M.|Md~d. M.|d~d.|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a, vvvv|hmv~h:mm a v|hmvvvv~h:mm a, vvvv|ms~mm:ss|y~y|yM~M/y|yMEd~E d. M. y|yMMM~LLLL y|yMMMEd~E d. M. y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d. M. y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~w. 'týden' 'roku' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLLL y G|GyMMMEd~E d. M. y G|GyMMMMEd~E d. MMMM y G|GyMMMMd~d. MMMM y G|GyMMMd~d. M. y G|GyMd~d. M. y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss, vvvv|Hmv~H:mm v|Hmvvvv~H:mm, vvvv|M~L|MEd~E d. M.|MMM~LLL|MMMEd~E d. M.|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. M.|Md~d. M.|d~d.|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a, vvvv|hmv~h:mm a v|hmvvvv~h:mm a, vvvv|ms~mm:ss|y~y|yM~M/y|yMEd~E d. M. y|yMMM~LLLL y|yMMMEd~E d. M. y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d. M. y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|letopočet|rok|čtvrtletí|měsíc|týden|den v týdnu|den|hodina|minuta|sekunda|časové pásmo
         rwyear=-1~minulý rok|0~tento rok|1~příští rok|+few~za {0} roky|+many~za {0} roku|+one~za {0} rok|+other~za {0} let|-few~před {0} lety|-many~před {0} roku|-one~před {0} rokem|-other~před {0} lety
         rsyear=-1~last year|0~this year|1~next year|+few~za {0} r.|+many~za {0} r.|+one~za {0} r.|+other~za {0} l.|-few~před {0} r.|-many~před {0} r.|-one~před {0} r.|-other~před {0} l.
@@ -3318,11 +3350,13 @@ enum LocaleTables {
         Gw=Milattan Önce|Milattan Sonra
         Ga=MÖ|MS
         Gn=MÖ|MS
-        aa=ÖÖ|ÖS
+        Ba=afternoon1~öğleden sonra|afternoon2~akşamüstü|evening1~akşam|morning1~sabah|morning2~öğleden önce|night1~gece|noon~öğle
+        Bn=afternoon1~öğleden sonra|afternoon2~akşamüstü|evening1~akşam|morning1~sabah|morning2~öğleden önce|night1~gece|noon~ö
+        cap=1
         aw=ÖÖ|ÖS
         an=öö|ös
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|d MMMM y EEEE|d MMMM y|d MMM y|d.MM.y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E a h:mm|Ehms~E a h:mm:ss|Gy~G y|GyMMM~G MMM y|GyMMMEd~G d MMM y E|GyMMMd~G d MMM y|GyMd~GGGGG dd.MM.y|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~d.MM E|MMM~LLL|MMMEd~d MMM E|MMMMEd~d MMMM E|MMMMW~MMMM 'ayının' W. 'haftası'|MMMMd~d MMMM|MMMd~d MMM|Md~d.MM|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y|yM~MM.y|yMEd~d.M.y E|yMM~MM.y|yMMM~MMM y|yMMMEd~d MMM y E|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~y QQQ|yQQQQ~y QQQQ|yw~Y 'yılının' w. 'haftası'
+        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E a h:mm|Ehms~E a h:mm:ss|Gy~G y|GyMMM~G MMM y|GyMMMEd~G d MMM y E|GyMMMd~G d MMM y|GyMd~GGGGG dd.MM.y|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~d.MM E|MMM~LLL|MMMEd~d MMM E|MMMMEd~d MMMM E|MMMMd~d MMMM|MMMd~d MMM|Md~d.MM|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y|yM~MM.y|yMEd~d.M.y E|yMM~MM.y|yMMM~MMM y|yMMMEd~d MMM y E|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~y QQQ|yQQQQ~y QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|çağ|yıl|çeyrek|ay|hafta|haftanın günü|gün|saat|dakika|saniye|saat dilimi
         rwyear=-1~geçen yıl|0~bu yıl|1~gelecek yıl|+one~{0} yıl sonra|+other~{0} yıl sonra|-one~{0} yıl önce|-other~{0} yıl önce
         rsyear=-1~geçen yıl|0~bu yıl|1~gelecek yıl|+one~{0} yıl sonra|+other~{0} yıl sonra|-one~{0} yıl önce|-other~{0} yıl önce
@@ -3508,12 +3542,15 @@ enum LocaleTables {
         Gw=до нашої ери|нашої ери
         Ga=до н. е.|н. е.
         Gn=до н.е.|н.е.
-        aa=дп|пп
+        Bw=afternoon1~дня|evening1~вечора|morning1~ранку|night1~ночі|noon~дня
+        Ba=afternoon1~дня|evening1~вечора|morning1~ранку|night1~ночі|noon~дня
+        Bn=afternoon1~дня|evening1~вечора|morning1~ранку|night1~ночі|noon~дня
+        cap=1
         aw=дп|пп
         an=дп|пп
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y 'р'.|d MMMM y 'р'.|d MMM y 'р'.|dd.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'о' {0}|{1} 'о' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y 'р'. G|GyMMMEd~E, d MMM y 'р'. G|GyMMMd~d MMM y 'р'. G|GyMd~dd-MM-y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~LL|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~W-'й' 'тиж'. MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~LLL y 'р'.|yMMMEd~E, d MMM y 'р'.|yMMMM~LLLL y 'р'.|yMMMd~d MMM y 'р'.|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y 'р'.|yw~w-'й' 'тиж'. Y 'р'.
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y 'р'. G|GyMMMEd~E, d MMM y 'р'. G|GyMMMd~d MMM y 'р'. G|GyMd~dd-MM-y GGGGG|H~H|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~LL|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~LLL y 'р'.|yMMMEd~E, d MMM y 'р'.|yMMMM~LLLL y 'р'.|yMMMd~d MMM y 'р'.|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y 'р'.
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|ера|рік|квартал|місяць|тиждень|день тижня|день|година|хвилина|секунда|часовий пояс
         rwyear=-1~минулого року|0~цього року|1~наступного року|+few~через {0} роки|+many~через {0} років|+one~через {0} рік|+other~через {0} року|-few~{0} роки тому|-many~{0} років тому|-one~{0} рік тому|-other~{0} року тому
         rsyear=-1~торік|0~цьогоріч|1~наст. року|+few~через {0} р.|+many~через {0} р.|+one~через {0} р.|+other~через {0} р.|-few~{0} р. тому|-many~{0} р. тому|-one~{0} р. тому|-other~{0} р. тому
@@ -3700,12 +3737,15 @@ enum LocaleTables {
         Gw=до Рождества Христова|от Рождества Христова
         Ga=до н. э.|н. э.
         Gn=до н.э.|н.э.
-        aa=AM|PM
+        Bw=afternoon1~дня|evening1~вечера|morning1~утра|night1~ночи|noon~полдень
+        Ba=afternoon1~дня|evening1~вечера|morning1~утра|night1~ночи|noon~полд.
+        Bn=afternoon1~дня|evening1~веч.|morning1~утра|night1~ночи|noon~полд.
+        cap=1
         aw=AM|PM
         an=AM|PM
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y 'г'.|d MMMM y 'г'.|d MMM y 'г'.|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'в' {0}|{1} 'в' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~ccc, h:mm B|EBhms~ccc, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~ccc, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y 'г'. G|GyMMM~LLL y 'г'. G|GyMMMEd~E, d MMM y 'г'. G|GyMMMd~d MMM y 'г'. G|GyMd~dd.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~ccc, d MMM|MMMMW~W-'я' 'неделя' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~ccc, dd.MM.y 'г'.|yMM~MM.y|yMMM~LLL y 'г'.|yMMMEd~E, d MMM y 'г'.|yMMMM~LLLL y 'г'.|yMMMd~d MMM y 'г'.|yMd~dd.MM.y|yQQQ~QQQ y 'г'.|yQQQQ~QQQQ y 'г'.|yw~w-'я' 'неделя' Y 'г'.
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~ccc, h:mm B|EBhms~ccc, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~ccc, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y 'г'. G|GyMMM~LLL y 'г'. G|GyMMMEd~E, d MMM y 'г'. G|GyMMMd~d MMM y 'г'. G|GyMd~dd.MM.y GGGGG|H~H|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~ccc, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~ccc, dd.MM.y 'г'.|yMM~MM.y|yMMM~LLL y 'г'.|yMMMEd~E, d MMM y 'г'.|yMMMM~LLLL y 'г'.|yMMMd~d MMM y 'г'.|yMd~dd.MM.y|yQQQ~QQQ y 'г'.|yQQQQ~QQQQ y 'г'.
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|эра|год|квартал|месяц|неделя|день недели|день|час|минута|секунда|часовой пояс
         rwyear=-1~в прошлом году|0~в этом году|1~в следующем году|+few~через {0} года|+many~через {0} лет|+one~через {0} год|+other~через {0} года|-few~{0} года назад|-many~{0} лет назад|-one~{0} год назад|-other~{0} года назад
         rsyear=-1~в прошлом г.|0~в этом г.|1~в след. г.|+few~через {0} г.|+many~через {0} л.|+one~через {0} г.|+other~через {0} г.|-few~{0} г. назад|-many~{0} л. назад|-one~{0} г. назад|-other~{0} г. назад
@@ -3891,12 +3931,14 @@ enum LocaleTables {
         Gw=προ Χριστού|μετά Χριστόν
         Ga=π.Χ.|μ.Χ.
         Gn=π.Χ.|μ.Χ.
-        aa=πμ|μμ
+        Bw=afternoon1~το μεσημέρι|evening1~το απόγευμα|morning1~το πρωί|night1~το βράδυ
+        Ba=afternoon1~μεσημ.|evening1~απόγ.|morning1~πρωί|night1~βράδυ
+        cap=1
         aw=πμ|μμ
         an=πμ|μμ
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE d MMMM y|d MMMM y|d MMM y|d/M/yy|{1}, {0}|{1} - {0}|{1} - {0}|{1}, {0}|{1}, {0}
         Dt={1} στις {0}|{1} στις {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMW~εβδομάδα W του MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~LLL y|yMMMEd~E d MMM y|yMMMM~LLLL y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~εβδομάδα w του Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~LLL y|yMMMEd~E d MMM y|yMMMM~LLLL y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|περίοδος|έτος|τρίμηνο|μήνας|εβδομάδα|καθημερινή|ημέρα|ώρα|λεπτό|δευτερόλεπτο|ζώνη ώρας
         rwyear=-1~πέρσι|0~φέτος|1~επόμενο έτος|+one~σε {0} έτος|+other~σε {0} έτη|-one~πριν από {0} έτος|-other~πριν από {0} έτη
         rsyear=-1~last year|0~this year|1~next year|+other~+{0} y|-other~-{0} y
@@ -4078,11 +4120,12 @@ enum LocaleTables {
         Gw=Krisztus előtt|időszámításunk szerint
         Ga=i. e.|i. sz.
         Gn=ie.|isz.
-        aa=de.|du.
+        Bw=afternoon1~délután|evening1~este|morning1~reggel|morning2~délelőtt|night1~éjjel|night2~hajnal|noon~dél
+        Ba=afternoon1~du.|evening1~este|morning1~reggel|morning2~de.|night1~éjjel|night2~hajnal|noon~dél
         aw=de.|du.
         an=de.|du.
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|y. MMMM d., EEEE|y. MMMM d.|y. MMM d.|y. MM. dd.|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d., E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y.|GyMMM~G y. MMM|GyMMMEd~G y. MMM d., E|GyMMMd~G y. MMM d.|GyMd~GGGGG y. MM. dd.|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~M. d., E|MMM~LLL|MMMEd~MMM d., E|MMMMW~MMMM W. 'hete'|MMMMd~MMMM d.|MMMd~MMM d.|Md~M. d.|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y.|yM~y. M.|yMEd~y. MM. dd., E|yMMM~y. MMM|yMMMEd~y. MMM d., E|yMMMM~y. MMMM|yMMMd~y. MMM d.|yMd~y. MM. dd.|yQQQ~y. QQQ|yQQQQ~y. QQQQ|yw~Y w. 'hete'
+        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d., E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y.|GyMMM~G y. MMM|GyMMMEd~G y. MMM d., E|GyMMMd~G y. MMM d.|GyMd~GGGGG y. MM. dd.|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~M. d., E|MMM~LLL|MMMEd~MMM d., E|MMMMd~MMMM d.|MMMd~MMM d.|Md~M. d.|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y.|yM~y. M.|yMEd~y. MM. dd., E|yMMM~y. MMM|yMMMEd~y. MMM d., E|yMMMM~y. MMMM|yMMMd~y. MMM d.|yMd~y. MM. dd.|yQQQ~y. QQQ|yQQQQ~y. QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|éra|év|negyedév|hónap|hét|hét napja|nap|óra|perc|másodperc|időzóna
         rwyear=-1~előző év|0~ez az év|1~következő év|+one~{0} év múlva|+other~{0} év múlva|-one~{0} évvel ezelőtt|-other~{0} évvel ezelőtt
         rsyear=-1~előző év|0~ez az év|1~következő év|+one~{0} év múlva|+other~{0} év múlva|-one~{0} évvel ezelőtt|-other~{0} évvel ezelőtt
@@ -4258,12 +4301,13 @@ enum LocaleTables {
         Gw=înainte de Hristos|după Hristos
         Ga=î.Hr.|d.Hr.
         Gn=î.Hr.|d.Hr.
-        aa=a.m.|p.m.
+        Bw=afternoon1~după-amiaza|evening1~seara|morning1~dimineața|night1~noaptea|noon~la amiază
+        Ba=afternoon1~după-amiaza|evening1~seara|morning1~dimineața|night1~noaptea|noon~amiază
         aw=a.m.|p.m.
         an=a.m.|p.m.
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         Dt={1} 'la' {0}|{1} 'la' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~dd.MM.y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'săptămâna' W 'din' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'săptămâna' w 'din' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~dd.MM.y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMM~MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|eră|an|trimestru|lună|săptămână|ziua din săptămână|zi|oră|minut|secundă|fus orar
         rwyear=-1~anul trecut|0~anul acesta|1~anul viitor|+few~peste {0} ani|+one~peste {0} an|+other~peste {0} de ani|-few~acum {0} ani|-one~acum {0} an|-other~acum {0} de ani
         rsyear=-1~anul trecut|0~anul acesta|1~anul viitor|+few~peste {0} ani|+one~peste {0} an|+other~peste {0} de ani|-few~acum {0} ani|-one~acum {0} an|-other~acum {0} de ani
@@ -4445,12 +4489,12 @@ enum LocaleTables {
         Gw=abans de Crist|després de Crist
         Ga=aC|dC
         Gn=aC|dC
-        aa=a. m.|p. m.
+        Ba=afternoon1~migdia|afternoon2~tarda|evening1~vespre|morning1~matinada|morning2~matí|night1~nit
         aw=a. m.|p. m.
         an=a.m.|p.m.
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE, d MMMM 'del' y|d MMMM 'del' y|d MMM y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1} {0}
         Dt={1} 'a' 'les' {0}|{1}, {0}|{1}, {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E, d MMM y G|GyMMMM~LLLL 'de' y G|GyMMMMEd~E, d MMMM 'de' y G|GyMMMMd~d MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~dd-MM-y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|Hmvvvv~H:mm (vvvv)|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'setmana' W MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|hmvvvv~h:mm a (vvvv)|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL 'del' y|yMMMMEd~E, d MMMM 'del' y|yMMMMd~d MMMM 'del' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'del' y|yw~'setmana' w 'del' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E, d MMM y G|GyMMMM~LLLL 'de' y G|GyMMMMEd~E, d MMMM 'de' y G|GyMMMMd~d MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~dd-MM-y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|Hmvvvv~H:mm (vvvv)|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|hmvvvv~h:mm a (vvvv)|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL 'del' y|yMMMMEd~E, d MMMM 'del' y|yMMMMd~d MMMM 'del' y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'del' y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|any|trimestre|mes|setmana|dia de la setmana|dia|hora|minut|segon|fus horari
         rwyear=-1~l’any passat|0~enguany|1~l’any que ve|+one~d’aquí a {0} any|+other~d’aquí a {0} anys|-one~fa {0} any|-other~fa {0} anys
         rsyear=-1~l’any passat|0~enguany|1~l’any que ve|+one~d’aquí a {0} any|+other~d’aquí a {0} anys|-one~fa {0} any|-other~fa {0} anys
@@ -4614,6 +4658,7 @@ enum LocaleTables {
         Ns=Latn~llatí|Cyrl~ciríl·lic|Arab~àrab|Hans~han simplificat|Hant~han tradicional|Jpan~japonès|Kore~coreà|Grek~grec|Hebr~hebreu|Deva~devanagari|Thai~tailandès
         Np={0} ({1})|{0}, {1}|{0}: {1}
         q=«|»|“|”
+        aa=a. m.|p. m.
         """#
     private static let id = #"""
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00|¤#,##0.00
@@ -4632,12 +4677,13 @@ enum LocaleTables {
         Gw=Sebelum Masehi|Masehi
         Ga=SM|M
         Gn=SM|M
-        aa=AM|PM
+        Ba=afternoon1~siang|evening1~sore|morning1~pagi|night1~malam|noon~tengah hari
+        cap=1
         aw=AM|PM
         an=AM|PM
         D=HH.mm.ss zzzz|HH.mm.ss z|HH.mm.ss|HH.mm|EEEE, dd MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
         Dt={1} 'pukul' {0}|{1} 'pukul' {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E, d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'minggu' 'ke'-W MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss. a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'minggu' 'ke'-w Y
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E, d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss. a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|era|tahun|kuartal|bulan|minggu|hari dalam seminggu|hari|jam|menit|detik|zona waktu
         rwyear=-1~tahun lalu|0~tahun ini|1~tahun depan|+other~dalam {0} tahun|-other~{0} tahun yang lalu
         rsyear=-1~thn lalu|0~thn ini|1~thn depan|+other~dlm {0} thn|-other~{0} thn lalu
@@ -4814,7 +4860,7 @@ enum LocaleTables {
         La=Tháng 1|Tháng 2|Tháng 3|Tháng 4|Tháng 5|Tháng 6|Tháng 7|Tháng 8|Tháng 9|Tháng 10|Tháng 11|Tháng 12
         Mn=1|2|3|4|5|6|7|8|9|10|11|12
         Ew=Chủ Nhật|Thứ Hai|Thứ Ba|Thứ Tư|Thứ Năm|Thứ Sáu|Thứ Bảy
-        Ea=CN|Th 2|Th 3|Th 4|Th 5|Th 6|Th 7
+        Ea=CN|Thứ 2|Thứ 3|Thứ 4|Thứ 5|Thứ 6|Thứ 7
         En=CN|T2|T3|T4|T5|T6|T7
         Es=CN|T2|T3|T4|T5|T6|T7
         Qw=Quý 1|Quý 2|Quý 3|Quý 4
@@ -4824,12 +4870,14 @@ enum LocaleTables {
         Gw=Trước Chúa Giáng Sinh|Sau Công Nguyên
         Ga=TCN|SCN
         Gn=TCN|CN
-        aa=SA|CH
+        Bw=afternoon1~chiều|evening1~tối|morning1~sáng|night1~đêm|noon~trưa
+        Ba=afternoon1~chiều|evening1~tối|morning1~sáng|night1~đêm|noon~TR
+        Bn=afternoon1~chiều|evening1~tối|morning1~sáng|night1~đêm|noon~tr
         aw=SA|CH
         an=s|c
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, 'ngày' d MMMM, y|'ngày' d MMMM, y|'ngày' d MMM, y|d/M/yy|{0} {1}|{0} {1}|{0} {1}|{0} {1}|{0} {1}
         Dt='lúc' {0} {1}|'lúc' {0} {1}|{0} {1}|{0} {1}
-        S=Bh~h 'giờ' B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~h:mm B, E|EBhms~h:mm:ss B, E|EHm~HH:mm, E|EHms~HH:mm:ss, E|Ed~E, d|Ehm~h:mm a, E|Ehms~h:mm:ss a, E|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM, y G|GyMMMd~d MMM, y G|GyMd~d/M/y G|H~HH 'giờ'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'tuần' W 'của' 'tháng' M|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd-MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|mmss~mm:ss|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMM~'tháng' MM, y|yMMM~MMM y|yMMMEd~E, d MMM, y|yMMMM~MMMM 'năm' y|yMMMd~d MMM, y|yMMdd~dd/MM/y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'năm' y|yw~'tuần' w 'của' 'năm' Y
+        S=Bh~h 'giờ' B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~h:mm B, E|EBhms~h:mm:ss B, E|EHm~HH:mm, E|EHms~HH:mm:ss, E|Ed~E, d|Ehm~h:mm a, E|Ehms~h:mm:ss a, E|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM, y G|GyMMMd~d MMM, y G|GyMd~d/M/y G|H~HH 'giờ'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd-MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|mmss~mm:ss|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMM~'tháng' MM, y|yMMM~MMM y|yMMMEd~E, d MMM, y|yMMMM~MMMM 'năm' y|yMMMd~d MMM, y|yMMdd~dd/MM/y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ 'năm' y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|thời đại|Năm|Quý|Tháng|Tuần|ngày trong tuần|Ngày|Giờ|Phút|Giây|Múi giờ
         rwyear=-1~năm ngoái|0~năm nay|1~năm sau|+other~sau {0} năm nữa|-other~{0} năm trước
         rsyear=-1~năm ngoái|0~năm nay|1~năm sau|+other~sau {0} năm nữa|-other~{0} năm trước
@@ -5008,11 +5056,11 @@ enum LocaleTables {
         Gw=紀元前|西暦
         Ga=紀元前|西暦
         Gn=BC|AD
-        aa=午前|午後
+        Ba=afternoon1~昼|evening1~夕方|morning1~朝|night1~夜|night2~夜中|noon~正午
         aw=午前|午後
         an=午前|午後
         D=H時mm分ss秒 zzzz|H:mm:ss z|H:mm:ss|H:mm|y年M月d日 EEEE|y年M月d日|y/MM/dd|y/MM/dd|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~BK時|Bhm~BK:mm|Bhms~BK:mm:ss|E~ccc|EBhm~E BK:mm|EBhms~E BK:mm:ss|EEEEd~d日EEEE|EHm~E H:mm|EHms~E H:mm:ss|Ed~d日(E)|Ehm~E aK:mm|Ehms~E aK:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEEEEd~Gy年M月d日 EEEE|GyMMMEd~Gy年M月d日(E)|GyMMMd~Gy年M月d日|GyMd~Gy/M/d|H~H時|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmv~H:mm v|M~M月|MEEEEd~M/dEEEE|MEd~M/d(E)|MMM~M月|MMMEEEEd~M月d日 EEEE|MMMEd~M月d日(E)|MMMMW~M月第W週|MMMMd~M月d日|MMMd~M月d日|Md~M/d|d~d日|h~aK時|hm~aK:mm|hms~aK:mm:ss|hmsv~aK:mm:ss v|hmv~aK:mm v|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y/M/dEEEE|yMEd~y/M/d(E)|yMM~y/MM|yMMM~y年M月|yMMMEEEEd~y年M月d日 EEEE|yMMMEd~y年M月d日(E)|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y/QQQ|yQQQQ~y年QQQQ|yw~Y年第w週
+        S=Bh~BK時|Bhm~BK:mm|Bhms~BK:mm:ss|E~ccc|EBhm~E BK:mm|EBhms~E BK:mm:ss|EEEEd~d日EEEE|EHm~E H:mm|EHms~E H:mm:ss|Ed~d日(E)|Ehm~E aK:mm|Ehms~E aK:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEEEEd~Gy年M月d日 EEEE|GyMMMEd~Gy年M月d日(E)|GyMMMd~Gy年M月d日|GyMd~Gy/M/d|H~H時|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmv~H:mm v|M~M月|MEEEEd~M/dEEEE|MEd~M/d(E)|MMM~M月|MMMEEEEd~M月d日 EEEE|MMMEd~M月d日(E)|MMMMd~M月d日|MMMd~M月d日|Md~M/d|d~d日|h~aK時|hm~aK:mm|hms~aK:mm:ss|hmsv~aK:mm:ss v|hmv~aK:mm v|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y/M/dEEEE|yMEd~y/M/d(E)|yMM~y/MM|yMMM~y年M月|yMMMEEEEd~y年M月d日 EEEE|yMMMEd~y年M月d日(E)|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y/QQQ|yQQQQ~y年QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|時代|年|四半期|月|週|曜日|日|時|分|秒|タイムゾーン
         rwyear=-1~昨年|0~今年|1~来年|+other~{0} 年後|-other~{0} 年前
         rsyear=-1~昨年|0~今年|1~来年|+other~{0} 年後|-other~{0} 年前
@@ -5196,11 +5244,13 @@ enum LocaleTables {
         Gw=기원전|서기
         Ga=BC|AD
         Gn=BC|AD
-        aa=AM|PM
+        Bw=afternoon1~오후|evening1~저녁|morning1~아침|morning2~오전|night1~밤|noon~정오
+        Ba=afternoon1~오후|evening1~저녁|morning1~아침|morning2~오전|night1~밤|noon~정오
+        Bn=afternoon1~오후|evening1~저녁|morning1~아침|morning2~오전|night1~밤|noon~정오
         aw=오전|오후
-        an=AM|PM
+        an=오전|오후
         D=a h시 m분 s초 zzzz|a h시 m분 s초 z|a h:mm:ss|a h:mm|y년 MMMM d일 EEEE|y년 MMMM d일|y. M. d.|y. M. d.|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~B h시|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~(E) B h:mm|EBhms~(E) B h:mm:ss|EEEEd~d일 EEEE|EHm~(E) HH:mm|EHms~(E) HH:mm:ss|Ed~d일 (E)|Ehm~(E) a h:mm|Ehms~(E) a h:mm:ss|Gy~G y년|GyMMM~G y년 MMM|GyMMMEEEEd~G y년 MMM d일 EEEE|GyMMMEd~G y년 MMM d일 (E)|GyMMMd~G y년 MMM d일|GyMd~GGGGG y/M/d|H~H시|HHmmss~HH:mm:ss|Hm~HH:mm|Hms~H시 m분 s초|Hmsv~H시 m분 s초 v|Hmv~HH:mm v|M~M월|MEEEEd~M. d. EEEE|MEd~M. d. (E)|MMM~LLL|MMMEEEEd~MMM d일 EEEE|MMMEd~MMM d일 (E)|MMMMW~MMMM W번째 주|MMMMd~MMMM d일|MMMd~MMM d일|Md~M. d.|d~d일|h~a h시|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y년|yM~y. M.|yMEEEEd~y. M. d. EEEE|yMEd~y. M. d. (E)|yMM~y. M.|yMMM~y년 MMM|yMMMEEEEd~y년 MMM d일 EEEE|yMMMEd~y년 MMM d일 (E)|yMMMM~y년 MMMM|yMMMd~y년 MMM d일|yMd~y. M. d.|yQQQ~y년 QQQ|yQQQQ~y년 QQQQ|yw~Y년 w번째 주
+        S=Bh~B h시|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~(E) B h:mm|EBhms~(E) B h:mm:ss|EEEEd~d일 EEEE|EHm~(E) HH:mm|EHms~(E) HH:mm:ss|Ed~d일 (E)|Ehm~(E) a h:mm|Ehms~(E) a h:mm:ss|Gy~G y년|GyMMM~G y년 MMM|GyMMMEEEEd~G y년 MMM d일 EEEE|GyMMMEd~G y년 MMM d일 (E)|GyMMMd~G y년 MMM d일|GyMd~GGGGG y/M/d|H~H시|HHmmss~HH:mm:ss|Hm~HH:mm|Hms~H시 m분 s초|Hmsv~H시 m분 s초 v|Hmv~HH:mm v|M~M월|MEEEEd~M. d. EEEE|MEd~M. d. (E)|MMM~LLL|MMMEEEEd~MMM d일 EEEE|MMMEd~MMM d일 (E)|MMMMd~MMMM d일|MMMd~MMM d일|Md~M. d.|d~d일|h~a h시|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y년|yM~y. M.|yMEEEEd~y. M. d. EEEE|yMEd~y. M. d. (E)|yMM~y. M.|yMMM~y년 MMM|yMMMEEEEd~y년 MMM d일 EEEE|yMMMEd~y년 MMM d일 (E)|yMMMM~y년 MMMM|yMMMd~y년 MMM d일|yMd~y. M. d.|yQQQ~y년 QQQ|yQQQQ~y년 QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|연호|년|분기|월|주|요일|일|시|분|초|시간대
         rwyear=-1~작년|0~올해|1~내년|+other~{0}년 후|-other~{0}년 전
         rsyear=-1~작년|0~올해|1~내년|+other~{0}년 후|-other~{0}년 전
@@ -5383,11 +5433,12 @@ enum LocaleTables {
         Gw=公元前|公元
         Ga=公元前|公元
         Gn=公元前|公元
-        aa=上午|下午
+        Bw=afternoon1~中午|afternoon2~下午|evening1~晚上|morning1~清晨|morning2~上午|night1~凌晨
+        Ba=afternoon1~中午|afternoon2~下午|evening1~晚上|morning1~早上|morning2~上午|night1~凌晨
         aw=上午|下午
         an=上午|下午
-        D=zzzz HH:mm:ss|z HH:mm:ss|HH:mm:ss|HH:mm|y年M月d日 EEEE|y年M月d日|y年M月d日|y/M/d|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~Bh时|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E ah:mm|Ehms~E ah:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~GGGGG y-MM-dd|H~H时|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~M/dE|MMM~LLL|MMMEd~M月d日 E|MMMMW~MMMM第W周|MMMMd~M月d日|MMMd~M月d日|MMdd~MM/dd|Md~M/d|d~d日|h~ah时|hm~ah:mm|hms~ah:mm:ss|hmsv~v ah:mm:ss|hmv~v ah:mm|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y年M月d日EEEE|yMEd~y/M/dE|yMM~y年M月|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y年第Q季度|yQQQQ~y年第Q季度|yw~Y年第w周
+        D=zzzzHH:mm:ss|zHH:mm:ss|HH:mm:ss|HH:mm|y年M月d日 EEEE|y年M月d日|y年M月d日|y/M/d|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
+        S=Bh~Bh时|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E ah:mm|Ehms~E ah:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~GGGGG y-MM-dd|H~H时|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~M/dE|MMM~LLL|MMMEd~M月d日 E|MMMMd~M月d日|MMMd~M月d日|MMdd~MM/dd|Md~M/d|d~d日|h~Bh时|hm~Bh:mm|hms~ah:mm:ss|hmsv~v ah:mm:ss|hmv~v ah:mm|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y年M月d日EEEE|yMEd~y/M/dE|yMM~y年M月|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y年第Q季度|yQQQQ~y年第Q季度
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{1}{0}|纪元|年|季度|月|周|星期|日|小时|分钟|秒|时区
         rwyear=-1~去年|0~今年|1~明年|+other~{0}年后|-other~{0}年前
         rsyear=-1~去年|0~今年|1~明年|+other~{0}年后|-other~{0}年前
@@ -5571,11 +5622,11 @@ enum LocaleTables {
         Gw=西元前|西元
         Ga=西元前|西元
         Gn=西元前|西元
-        aa=上午|下午
+        Ba=afternoon1~中午|afternoon2~下午|evening1~晚上|morning1~清晨|morning2~上午|night1~凌晨
         aw=上午|下午
         an=上午|下午
         D=zzzz Bh:mm:ss|z Bh:mm:ss|Bh:mm:ss|Bh:mm|y年M月d日 EEEE|y年M月d日|y年M月d日|y/M/d|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~Bh時|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E Bh:mm|Ehms~E Bh:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~G y/M/d|H~H時|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~M/d（E）|MMM~LLL|MMMEd~M月d日 E|MMMMW~MMMM的第W週|MMMMd~M月d日|MMMd~M月d日|MMdd~MM/dd|Md~M/d|d~d日|h~Bh時|hm~Bh:mm|hms~Bh:mm:ss|hmsv~v Bh:mm:ss|hmv~v Bh:mm|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y年M月d日 EEEE|yMEd~y/M/d（E）|yMM~y/MM|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y年QQQ|yQQQQ~y年QQQQ|yw~Y年的第w週
+        S=Bh~Bh時|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E Bh:mm|Ehms~E Bh:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~G y/M/d|H~H時|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~M/d（E）|MMM~LLL|MMMEd~M月d日 E|MMMMd~M月d日|MMMd~M月d日|MMdd~MM/dd|Md~M/d|d~d日|h~Bh時|hm~Bh:mm|hms~Bh:mm:ss|hmsv~v Bh:mm:ss|hmv~v Bh:mm|ms~mm:ss|y~y年|yM~y/M|yMEEEEd~y年M月d日 EEEE|yMEd~y/M/d（E）|yMM~y/MM|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~y/M/d|yQQQ~y年QQQ|yQQQQ~y年QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|紀元|年|季度|月|週|星期|日|小時|分鐘|秒|時區
         rwyear=-1~去年|0~今年|1~明年|+other~{0}年後|-other~{0}年前
         rsyear=-1~last year|0~this year|1~next year|+other~{0}年後|-other~{0}年前
@@ -5754,7 +5805,7 @@ enum LocaleTables {
         Qa=Q1|Q2|Q3|Q4
         qa=1季|2季|3季|4季
         D=zzzz ah:mm:ss|z ah:mm:ss|ah:mm:ss|ah:mm|y年M月d日 EEEE|y年M月d日|y年M月d日|d/M/y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~Bh時|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E ah:mm|Ehms~E ah:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~G y/M/d|H~H時|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~d/M（E）|MMM~LLL|MMMEd~M月d日 E|MMMMW~M月第W週|MMMMd~M月d日|MMMd~M月d日|MMdd~dd/MM|Md~d/M|d~d日|h~ah時|hm~ah:mm|hms~ah:mm:ss|hmsv~ah:mm:ss [v]|hmv~ah:mm [v]|ms~mm:ss|y~y年|yM~M/y|yMEEEEd~y年M月d日 EEEE|yMEd~d/M/y（E）|yMM~MM/y|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~d/M/y|yQQQ~y年QQQ|yQQQQ~y年QQQQ|yw~Y年第w週
+        S=Bh~Bh時|Bhm~Bh:mm|Bhms~Bh:mm:ss|E~ccc|EBhm~E Bh:mm|EBhms~E Bh:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E ah:mm|Ehms~E ah:mm:ss|Gy~Gy年|GyMMM~Gy年M月|GyMMMEd~Gy年M月d日 E|GyMMMd~Gy年M月d日|GyMd~G y/M/d|H~H時|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~v HH:mm:ss|Hmv~v HH:mm|M~M月|MEd~d/M（E）|MMM~LLL|MMMEd~M月d日 E|MMMMd~M月d日|MMMd~M月d日|MMdd~dd/MM|Md~d/M|d~d日|h~ah時|hm~ah:mm|hms~ah:mm:ss|hmsv~ah:mm:ss [v]|hmv~ah:mm [v]|ms~mm:ss|y~y年|yM~M/y|yMEEEEd~y年M月d日 EEEE|yMEd~d/M/y（E）|yMM~MM/y|yMMM~y年M月|yMMMEd~y年M月d日 E|yMMMM~y年M月|yMMMd~y年M月d日|yMd~d/M/y|yQQQ~y年QQQ|yQQQQ~y年QQQQ
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|紀元|年|季度|月|星期|星期幾|日|小時|分鐘|秒|時區
         rwyear=-1~上年|0~今年|1~下年|+other~{0}年后|-other~{0}年前
         rsyear=-1~去年|0~今年|1~明年|+other~{0}年後|-other~{0}年前
@@ -5876,7 +5927,7 @@ enum LocaleTables {
         <en_001
         n=.|,|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zEurope_Western=Western European Time|Western European Standard Time|Western European Summer Time|WET|WET|WEST
         zEurope_Central=Central European Time|Central European Standard Time|Central European Summer Time|CET|CET|CEST
         zEurope_Eastern=Eastern European Time|Eastern European Standard Time|Eastern European Summer Time|EET|EET|EEST
@@ -5906,7 +5957,7 @@ enum LocaleTables {
     private static let en_AE = #"""
         <en
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zAmerica_Eastern=Eastern Time|Eastern Standard Time|Eastern Daylight Time|||
         zAmerica_Central=Central Time|Central Standard Time|Central Daylight Time|||
         zAmerica_Mountain=Mountain Time|Mountain Standard Time|Mountain Daylight Time|||
@@ -5929,32 +5980,32 @@ enum LocaleTables {
         <en_001
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|¤ #,##0.00|¤ #,##0.00;(¤ #,##0.00)
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1} {0}|{1}, {0}|{1}, {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cARS=$|$|Argentine Peso|one~Argentine peso;other~Argentine pesos
         """#
     private static let en_AT = #"""
         <en_150
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|¤ #,##0.00|¤ #,##0.00
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d. MMMM y|d. MMMM y|dd.MM.y|dd.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_BD = #"""
         <en_001
         n=.|,|%|+|-|E|∞|NaN|1|#,##,##0.###|#,##,##0%|#,##,##0.00¤|#,##,##0.00¤;(#,##,##0.00¤)
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM, y|d MMMM, y|d MMM, y|d/M/yy|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM, y G|GyMMMd~d MMM, y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM, y|yMMMM~MMMM y|yMMMd~d MMM, y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM, y G|GyMMMd~d MMM, y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM, y|yMMMM~MMMM y|yMMMd~d MMM, y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zIndia=|India Standard Time|||IST|
         """#
     private static let en_BE = #"""
         <en_150
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_BG = #"""
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|0.00 ¤|0.00 ¤;(0.00 ¤)
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE, d MMMM y|d MMMM y|d MMM y|d.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d.MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, d.MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d.MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, d.MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_BI = #"""
         <en
@@ -5970,12 +6021,12 @@ enum LocaleTables {
         <en_001
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤ #,##0.00|¤ #,##0.00
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~y QQQ|yQQQQ~y QQQQ|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E, d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~y QQQ|yQQQQ~y QQQQ
         """#
     private static let en_BW = #"""
         <en_001
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, dd MMMM y|dd MMMM y|dd MMM y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, dd MMM y G|GyMMMd~dd MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, dd MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, dd MMM y G|GyMMMd~dd MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, dd MMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zAfrica_Southern=|South Africa Standard Time|||SAST|
         zAfrica_Western=West Africa Time|West Africa Standard Time|West Africa Summer Time|WAT|WAT|WAST
         zAfrica_Eastern=|East Africa Time|||EAT|
@@ -5983,7 +6034,7 @@ enum LocaleTables {
     private static let en_BZ = #"""
         <en_001
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, dd MMMM y|dd MMMM y|dd-MMM-y|dd/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, dd MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, dd MMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_CC = #"""
         <en_001
@@ -5994,7 +6045,7 @@ enum LocaleTables {
         <en_150
         n=.|'|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤ #,##0.00;¤-#,##0.00|¤ #,##0.00;¤-#,##0.00
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d.M.y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d.M.|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d.M.y G|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d.M.|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_CK = #"""
         <en_001
@@ -6005,7 +6056,7 @@ enum LocaleTables {
         <en
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|¤#,##0.00;¤-#,##0.00|¤#,##0.00
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|dd-MM-y|dd-MM-yy|{1} {0}|{1}, {0}|{1}, {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E, dd-MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~d MMM|Md~dd-MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM-y|yMEd~E dd-MM-y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd-MM-y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~H:mm:ss (vvvv)|Hmv~H:mm v|M~L|MEd~E, dd-MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~MMMM d|MMMd~d MMM|Md~dd-MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM-y|yMEd~E dd-MM-y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd-MM-y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cUSD=US$|$|US Dollar|one~US dollar;other~US dollars
         cCLP=$|$|Chilean Peso|one~Chilean peso;other~Chilean pesos
         """#
@@ -6019,7 +6070,7 @@ enum LocaleTables {
     private static let en_CN = #"""
         <en
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, MMMM d, y|MMMM d, y|MMM d, y|y/M/d|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, M/d|MMM~LLL|MMMEd~E, MMM d|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~MMM d|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y/M|yMEd~y/M/d, E|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y/M/d|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, M/d|MMM~LLL|MMMEd~E, MMM d|MMMMd~MMMM d|MMMd~MMM d|Md~M/d|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y/M|yMEd~y/M/d, E|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y/M/d|yQQQ~QQQ y|yQQQQ~QQQQ y
         cUSD=US$|$|US Dollar|one~US dollar;other~US dollars
         cJPY=JP¥|¥|Japanese Yen|Japanese yen
         cCNY=¥|¥|Chinese Yuan|Chinese yuan
@@ -6036,7 +6087,7 @@ enum LocaleTables {
         <en
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|¤ #,##0.00|¤#,##0.00
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d/MM/y|d/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, H:mm|EHms~E, H:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~d MMM|Md~d/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, H:mm|EHms~E, H:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~MMMM d|MMMd~d MMM|Md~d/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cUSD=US$|$|US Dollar|one~US dollar;other~US dollars
         cCOP=$|$|Colombian Peso|one~Colombian peso;other~Colombian pesos
         """#
@@ -6054,13 +6105,13 @@ enum LocaleTables {
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE d MMMM y|d MMMM y|d. M. y|dd.MM.y|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. M. y G|GyMMMMEd~E d MMMM y G|GyMMMMd~d MMMM y G|GyMMMd~d. M. y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d. M.|MMM~LLL|MMMEd~E d. M.|MMMMEd~E d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d. M.|MMdd~dd/MM|Md~d. M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E d. M. y|yMMM~MMM y|yMMMEd~E d. M. y|yMMMM~MMMM y|yMMMMEd~E d MMMM y|yMMMMd~d MMMM y|yMMMd~d. M. y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d.|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d. M. y G|GyMMMMEd~E d MMMM y G|GyMMMMd~d MMMM y G|GyMMMd~d. M. y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d. M.|MMM~LLL|MMMEd~E d. M.|MMMMEd~E d MMMM|MMMMd~d MMMM|MMMd~d. M.|MMdd~dd/MM|Md~d. M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E d. M. y|yMMM~MMM y|yMMMEd~E d. M. y|yMMMM~MMMM y|yMMMMEd~E d MMMM y|yMMMMd~d MMMM y|yMMMd~d. M. y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_DE = #"""
         <en_150
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d. MMMM y|d. MMMM y|d. MMM y|dd.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEEEEd~EEEE, d. MMM y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEEEEd~EEEE, d.M.|MEd~E d.M.|MMM~LLL|MMMEEEEd~EEEE, d. MMM|MMMEd~E d. MMM|MMMMEEEEd~EEEE, d. MMMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M.y|yMEEEEd~EEEE, d.M.y|yMEd~E d.M.y|yMMM~MMM y|yMMMEEEEd~EEEE, d. MMM y|yMMMEd~E d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_DG = #"""
         <en_001
@@ -6070,14 +6121,14 @@ enum LocaleTables {
         <en_150
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=HH.mm.ss zzzz|HH.mm.ss z|HH.mm.ss|HH.mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~MM/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~MM/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cDKK=kr.|kr.|Danish Krone|one~Danish krone;other~Danish kroner
         """#
     private static let en_EE = #"""
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤;(#,##0.00 ¤)
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d. MMMM y|d. MMMM y|d. MMM y|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d. MMM|MMMMEd~E, d. MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E, d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d. MMM|MMMMEd~E, d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E, d. MMM y|yMMMM~MMMM y|yMMMd~d. MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_ER = #"""
         <en_001
@@ -6089,7 +6140,7 @@ enum LocaleTables {
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=H.mm.ss zzzz|H.mm.ss z|H.mm.ss|H.mm|EEEE d. MMMM y|d. MMMM y|d. MMM y|d.M.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E H.mm|EHms~E H.mm.ss|Ed~E d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~H.mm|Hms~H.mm.ss|Hmsv~H.mm.ss v|Hmv~H.mm v|M~L|MEd~E d.M.|MMM~LLL|MMMEd~E d. MMM|MMMMEd~E d. MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~L.y|yMEd~E d.M.y|yMMM~LLL y|yMMMEd~E d. MMM y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E H.mm|EHms~E H.mm.ss|Ed~E d.|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E d. MMM y G|GyMMMd~d. MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~H.mm|Hms~H.mm.ss|Hmsv~H.mm.ss v|Hmv~H.mm v|M~L|MEd~E d.M.|MMM~LLL|MMMEd~E d. MMM|MMMMEd~E d. MMMM|MMMMd~d. MMMM|MMMd~d. MMM|MMdd~dd/MM|Md~d.M.|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~L.y|yMEd~E d.M.y|yMMM~LLL y|yMMMEd~E d. MMM y|yMMMM~LLLL y|yMMMMEd~E d. MMMM y|yMMMMd~d. MMMM y|yMMMd~d. MMM y|yMd~d.M.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_FK = #"""
         <en_001
@@ -6100,7 +6151,7 @@ enum LocaleTables {
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤;(#,##0.00 ¤)
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E dd/MM|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E dd/MM/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_GG = #"""
         <en_001
@@ -6128,37 +6179,37 @@ enum LocaleTables {
         <en_150
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~y QQQ|yQQQQ~y QQQQ|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~LLL y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d/M/y|yMMM~LLL y|yMMMEd~E, d MMM y|yMMMM~LLLL y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~y QQQ|yQQQQ~y QQQQ
         """#
     private static let en_HK = #"""
         <en_001
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|d/M/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zHong_Kong=Hong Kong Time|Hong Kong Standard Time|Hong Kong Summer Time|HKT|HKT|HKST
         """#
     private static let en_HU = #"""
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|y. MMMM d., EEEE|y. MMMM d.|y. MMM d.|y. MM. dd.|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d., E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y.|GyMMM~G y. MMM|GyMMMEd~G y. MMM d., E|GyMMMd~G y. MMM d.|GyMd~GGGGG y. MM. dd.|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~M. d., E|MMM~LLL|MMMEd~MMM d., E|MMMMW~MMMM W. 'hete'|MMMMd~MMMM d.|MMMd~MMM d.|MMdd~dd/MM|Md~M. d.|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y.|yM~y. M.|yMEd~y. MM. dd., E|yMMM~y. MMM|yMMMEd~y. MMM d., E|yMMMM~y. MMMM|yMMMd~y. MMM d.|yMd~y. MM. dd.|yQQQ~y. QQQ|yQQQQ~y. QQQQ|yw~Y w. 'hete'
+        S=Bh~B h|Bhm~B h:mm|Bhms~B h:mm:ss|E~ccc|EBhm~E B h:mm|EBhms~E B h:mm:ss|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~d., E|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~G y.|GyMMM~G y. MMM|GyMMMEd~G y. MMM d., E|GyMMMd~G y. MMM d.|GyMd~GGGGG y. MM. dd.|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~M. d., E|MMM~LLL|MMMEd~MMM d., E|MMMMd~MMMM d.|MMMd~MMM d.|MMdd~dd/MM|Md~M. d.|d~d|h~a h|hm~a h:mm|hms~a h:mm:ss|hmsv~a h:mm:ss v|hmv~a h:mm v|mmss~mm:ss|ms~mm:ss|y~y.|yM~y. M.|yMEd~y. MM. dd., E|yMMM~y. MMM|yMMMEd~y. MMM d., E|yMMMM~y. MMMM|yMMMd~y. MMM d.|yMd~y. MM. dd.|yQQQ~y. QQQ|yQQQQ~y. QQQQ
         """#
     private static let en_ID = #"""
         <en_001
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00|¤#,##0.00;(¤#,##0.00)
         D=HH.mm.ss zzzz|HH.mm.ss z|HH.mm.ss|HH.mm|EEEE, dd MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss. a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss. a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cIDR=Rp|Rp|Indonesian Rupiah|other~Indonesian Rupiah;one~Indonesian rupiah
         """#
     private static let en_IE = #"""
         <en_001
         aw=a.m.|p.m.
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_IL = #"""
         <en_001
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmv~H:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E H:mm|EHms~E H:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~H:mm:ss v|Hmv~H:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_IM = #"""
         <en_001
@@ -6177,7 +6228,7 @@ enum LocaleTables {
     private static let en_JP = #"""
         <en
         D=H:mm:ss zzzz|H:mm:ss z|H:mm:ss|H:mm|EEEE, MMMM d, y|MMMM d, y|MMM d, y|y/MM/dd|{1} {0}|{1} {0}|{1} {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E K:mm a|Ehms~E K:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~MM/dd E|MMM~LLL|MMMEd~E, MMM d|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~MMM d|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y/MM|yMEd~y/MM/dd E|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y/MM/dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E K:mm a|Ehms~E K:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, MMM d, y G|GyMMMd~MMM d, y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~MM/dd E|MMM~LLL|MMMEd~E, MMM d|MMMMd~MMMM d|MMMd~MMM d|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y/MM|yMEd~y/MM/dd E|yMMM~MMM y|yMMMEd~E, MMM d, y|yMMMM~MMMM y|yMMMd~MMM d, y|yMd~y/MM/dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         zJapan=Japan Time|Japan Standard Time|Japan Daylight Time||JST|JDT
         """#
     private static let en_KE = #"""
@@ -6259,7 +6310,7 @@ enum LocaleTables {
     private static let en_MT = #"""
         <en_001
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|dd MMMM y|dd MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cGBP=GB£|£|British Pound|one~British pound;other~British pounds
         """#
     private static let en_MU = #"""
@@ -6282,10 +6333,9 @@ enum LocaleTables {
         """#
     private static let en_MX = #"""
         <en
-        aa=a.m.|p.m.
         aw=a.m.|p.m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/yy|{1} {0}|{1}, {0}|{1}, {0}|{1} {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMMEd~E, d MMMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMEd~E, d MMMM|MMMMW~'week' W 'of' MMMM|MMMMd~MMMM d|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm:ss a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMMEd~E, d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMMEd~E, d MMMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMEd~E, d MMMM|MMMMd~MMMM d|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm:ss a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMMEd~E, d MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cUSD=US$|$|US Dollar|one~US dollar;other~US dollars
         cMXN=$|$|Mexican Peso|one~Mexican peso;other~Mexican pesos
         """#
@@ -6332,7 +6382,7 @@ enum LocaleTables {
         """#
     private static let en_NZ = #"""
         <en_001
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cNZD=$|$|New Zealand Dollar|one~New Zealand dollar;other~New Zealand dollars
         zAustralia_Western=Western Australia Time|Australian Western Standard Time|Australian Western Daylight Time|AWT|AWST|AWDT
         zAustralia_Central=Central Australia Time|Australian Central Standard Time|Australian Central Daylight Time|ACT|ACST|ACDT
@@ -6366,7 +6416,7 @@ enum LocaleTables {
         <en_150
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd.MM.y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_RW = #"""
         <en_001
@@ -6378,7 +6428,7 @@ enum LocaleTables {
     private static let en_SA = #"""
         <en
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d MMMM y|d MMMM y|d MMM y|dd/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E, h:mm B|EBhms~E, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~M/d/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd/MM|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~dd/MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, dd/MM/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd/MM/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_SC = #"""
         <en_001
@@ -6394,7 +6444,7 @@ enum LocaleTables {
         <en_150
         n=,| |%|+|-|×10^|∞|NaN|1|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|y-MM-dd|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         cSEK=kr|kr|Swedish Krona|one~Swedish krona;other~Swedish kronor
         """#
     private static let en_SG = #"""
@@ -6414,7 +6464,7 @@ enum LocaleTables {
         <en_150
         n=,|.|%|+|-|e|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤;(#,##0.00 ¤)
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|d. M. yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyM~MMM y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d. M. y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d. M.|MMM~LLL|MMMEd~E, d MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d. M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d. M. y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyM~MMM y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d. M. y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d. M.|MMM~LLL|MMMEd~E, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd/MM|Md~d. M.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E, d. M. y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d. M. y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let en_SK = #"""
         <en_150
@@ -6510,7 +6560,7 @@ enum LocaleTables {
         <en_001
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00|¤#,##0.00;(¤#,##0.00)
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, dd MMMM y|dd MMMM y|dd MMM y|y/MM/dd|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, dd MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, y/MM/dd|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~y/MM/dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, dd MMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, y/MM/dd|yMMM~MMM y|yMMMEd~E, dd MMM y|yMMMM~MMMM y|yMMMd~dd MMM y|yMd~y/MM/dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         cZAR=R|R|South African Rand|South African rand
         zAfrica_Southern=|South Africa Standard Time|||SAST|
         zAfrica_Western=West Africa Time|West Africa Standard Time|West Africa Summer Time|WAT|WAT|WAST
@@ -6525,7 +6575,7 @@ enum LocaleTables {
     private static let en_ZW = #"""
         <en_001
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, dd MMMM y|dd MMMM y|dd MMM,y|d/M/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, dd MMM|MMMMW~'week' W 'of' MMMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, dd MMM, y|yMMMM~MMMM y|yMMMd~dd MMM, y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'of' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, dd MMM|MMMMd~d MMMM|MMMd~dd MMM|MMdd~dd/MM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E, d/M/y|yMMM~MMM y|yMMMEd~E, dd MMM, y|yMMMM~MMMM y|yMMMd~dd MMM, y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         zAfrica_Southern=|South Africa Standard Time|||SAST|
         zAfrica_Western=West Africa Time|West Africa Standard Time|West Africa Summer Time|WAT|WAT|WAST
         zAfrica_Eastern=|East Africa Time|||EAT|
@@ -6538,9 +6588,10 @@ enum LocaleTables {
         <es_419
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤ #,##0.00|¤ #,##0.00;(¤ #,##0.00)
         Qw=1.er trimestre|2.º trimestre|3.er trimestre|4.º trimestre
-        aa=a. m.|p. m.
+        Bw=afternoon1~tarde|morning1~madrugada|morning2~mañana|night1~noche|noon~del mediodía
+        Ba=afternoon1~tarde|morning1~madrugada|morning2~mañana|night1~noche|noon~mediodía
         aw=a. m.|p. m.
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E d-M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M-y|yMEd~E, d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d 'de' MMM 'de' y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss (vvvv)|Hmv~HH:mm v|M~L|MEd~E d-M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M-y|yMEd~E, d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         rsday=-1~yesterday|0~today|1~tomorrow|+one~dentro de {0} días|+other~dentro de {0} días|-one~hace {0} días|-other~hace {0} días
         rnday=-1~yesterday|0~today|1~tomorrow|+one~dentro de {0} días|+other~dentro de {0} días|-one~hace {0} días|-other~hace {0} días
         rssecond=0~now|+one~dentro de {0} seg.|+other~dentro de {0} seg.|-one~hace {0} seg.|-other~hace {0} seg.
@@ -6552,6 +6603,7 @@ enum LocaleTables {
         cUSD=US$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
         cARS=$|$|peso argentino|one~peso argentino;other~pesos argentinos
         zArgentina=hora de Argentina|hora estándar de Argentina|hora de verano de Argentina|ART|ART|ARST
+        aa=a. m.|p. m.
         """#
     private static let es_BB = #"""
         <es_419
@@ -6564,9 +6616,9 @@ enum LocaleTables {
     private static let es_BO = #"""
         <es_419
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤ #,##0.00;¤ -#,##0.00|¤ #,##0.00;(¤ #,##0.00)
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d MMM 'de' y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
+        aa=a. m.|p. m.
         """#
     private static let es_BQ = #"""
         <es_419
@@ -6606,7 +6658,7 @@ enum LocaleTables {
         Es=do|lu|ma|mi|ju|vi|sá
         qw=1.° trimestre|2.° trimestre|3.° trimestre|4.º trimestre
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|dd-MM-y|dd-MM-yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, dd-MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~dd-MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM-y|yMEd~E dd-MM-y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~dd-MM-y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, dd-MM|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~dd-MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM-y|yMEd~E dd-MM-y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~dd-MM-y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         cUSD=US$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
         cCLP=$|$|Peso chileno|one~peso chileno;other~pesos chilenos
         zChile=hora de Chile|hora estándar de Chile|hora de verano de Chile|CLT|CLT|CLST
@@ -6617,8 +6669,9 @@ enum LocaleTables {
         Ma=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|sep.|oct.|nov.|dic.
         La=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|sept.|oct.|nov.|dic.
         En=d|l|m|m|j|v|s
+        Ba=afternoon1~de la tarde|morning2~de la mañana|night1~de la noche|noon~m.|morning1~de la madrugada
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d/MM/y|d/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d MMM 'de' y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d 'de' MMM|MMMdd~d 'de' MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~EEE, d/M/y|yMM~M/y|yMMM~MMM 'de' y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM 'de' y G|GyMMMEd~E, d MMM 'de' y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~H|Hm~H:mm|Hms~H:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d 'de' MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d 'de' MMM|MMMdd~d 'de' MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~EEE, d/M/y|yMM~M/y|yMMM~MMM 'de' y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d 'de' MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         usyear={0} a.
         unyear={0} a.
         usmonth=one~{0} mes|other~{0} meses
@@ -6633,8 +6686,8 @@ enum LocaleTables {
     private static let es_CR = #"""
         <es_419
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00|¤#,##0.00
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
+        aa=a. m.|p. m.
         """#
     private static let es_CU = #"""
         <es_419
@@ -6653,9 +6706,9 @@ enum LocaleTables {
         <es_419
         n=.|,|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00|¤#,##0.00;(¤#,##0.00)
         Qa=Q1|Q2|Q3|Q4
-        aa=a. m.|p. m.
+        Bn=afternoon1~tarde|morning1~día|morning2~mañana|night1~noche|noon~mediodía
         aw=a. m.|p. m.
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, d/M|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM 'de' y|yMd~d/M/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         A={1} {0}|{1} {0}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} ({2}: {1})|{0} {1}|Era|Año|Trimestre|Mes|Semana|Día de la semana|Día|hora|Minuto|Segundo|zona horaria
         unmonth={0}m.
         unday={0}d.
@@ -6663,13 +6716,14 @@ enum LocaleTables {
         lus={0} y {1}|{0}, {1}|{0}, {1}|{0} y {1}
         lun={0} {1}|{0} {1}|{0} {1}|{0} y {1}
         cUSD=US$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
+        aa=a. m.|p. m.
         """#
     private static let es_EC = #"""
         <es_419
         n=,|.|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤#,##0.00;¤-#,##0.00|¤#,##0.00;¤-#,##0.00
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         cUSD=$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
+        aa=a. m.|p. m.
         """#
     private static let es_GD = #"""
         <es_419
@@ -6681,9 +6735,9 @@ enum LocaleTables {
         """#
     private static let es_GT = #"""
         <es_419
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d/MM/y|d/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
+        aa=a. m.|p. m.
         """#
     private static let es_GY = #"""
         <es_419
@@ -6691,9 +6745,9 @@ enum LocaleTables {
         """#
     private static let es_HN = #"""
         <es_419
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE dd 'de' MMMM 'de' y|dd 'de' MMMM 'de' y|d MMM y|d/M/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
+        aa=a. m.|p. m.
         """#
     private static let es_HT = #"""
         <es_419
@@ -6714,16 +6768,17 @@ enum LocaleTables {
         """#
     private static let es_NI = #"""
         <es_419
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
+        aa=a. m.|p. m.
         """#
     private static let es_PA = #"""
         <es_419
         Qw=1er. trimestre|2do. trimestre|3er. trimestre|4.º trimestre
-        aa=a. m.|p. m.
+        Ba=afternoon1~de la tarde|morning1~de la madrugada|morning2~de la mañana|night1~de la noche|noon~mediodía
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|MM/dd/y|MM/dd/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E MM/dd/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~MM/dd/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E, h:mm a|Ehms~E, h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E MM/dd/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~MM/dd/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
+        aa=a. m.|p. m.
         """#
     private static let es_PE = #"""
         <es_419
@@ -6732,10 +6787,10 @@ enum LocaleTables {
         Lw=Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Setiembre|Octubre|Noviembre|Diciembre
         Ma=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|set.|oct.|nov.|dic.
         La=Ene.|Feb.|Mar.|Abr.|May.|Jun.|Jul.|Ago.|Set.|Oct.|Nov.|Dic.
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|d MMM y|d/MM/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
         cPEN=S/||sol peruano|one~sol peruano;other~soles peruanos
+        aa=a. m.|p. m.
         """#
     private static let es_PH = #"""
         <es
@@ -6744,11 +6799,11 @@ enum LocaleTables {
         """#
     private static let es_PR = #"""
         <es_419
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         D=h:mm:ss a zzzz|h:mm:ss a z|h:mm:ss a|h:mm a|EEEE, d 'de' MMMM 'de' y|d 'de' MMMM 'de' y|MM/dd/y|MM/dd/yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMW~'semana' W 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E MM/dd/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~MM/dd/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y|yw~'semana' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E, HH:mm|EHms~E, HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E, d MMM y G|GyMMMM~MMMM 'de' y G|GyMMMMEd~E, d 'de' MMMM 'de' y G|GyMMMMd~d 'de' MMMM 'de' y G|GyMMMd~d 'de' MMM 'de' y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmsvvvv~HH:mm:ss vvvv|Hmv~HH:mm v|M~L|MEd~E, MM/dd|MMM~LLL|MMMEd~E, d MMM|MMMMEd~E, d 'de' MMMM|MMMMd~d 'de' MMMM|MMMd~d MMM|MMMdd~dd-MMM|MMd~d/M|MMdd~d/M|Md~MM/dd|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmsvvvv~h:mm:ss a (vvvv)|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM/y|yMEd~E MM/dd/y|yMM~M/y|yMMM~MMM y|yMMMEd~E, d MMM y|yMMMM~MMMM 'de' y|yMMMMEd~EEE, d 'de' MMMM 'de' y|yMMMMd~d 'de' MMMM 'de' y|yMMMd~d MMM y|yMd~MM/dd/y|yQQQ~QQQ 'de' y|yQQQQ~QQQQ 'de' y
         cUSD=$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
+        aa=a. m.|p. m.
         """#
     private static let es_PY = #"""
         <es_419
@@ -6756,7 +6811,6 @@ enum LocaleTables {
         Ma=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|sept.|oct.|nov.|dic.
         Es=do|lu|ma|mi|ju|vi|sa
         cs=Do|Lu|Ma|Mi|Ju|Vi|Sa
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         rssecond=0~now|+one~dentro de {0} seg.|+other~dentro de {0} seg.|-one~hace {0} seg.|-other~hace {0} seg.
         rnsecond=0~now|+one~dentro de {0} seg.|+other~dentro de {0} seg.|-one~hace {0} seg.|-other~hace {0} seg.
@@ -6765,13 +6819,14 @@ enum LocaleTables {
         usday=one~{0} día|other~{0} días
         ussecond={0} seg.
         lus={0} y {1}|{0}, {1}|{0}, {1}|{0} y {1}
+        aa=a. m.|p. m.
         """#
     private static let es_SV = #"""
         <es_419
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         rwday=-1~ayer|-2~antier|0~hoy|1~mañana|2~pasado mañana|+one~dentro de {0} día|+other~dentro de {0} días|-one~hace {0} día|-other~hace {0} días
         cUSD=$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
+        aa=a. m.|p. m.
         """#
     private static let es_TC = #"""
         <es_419
@@ -6788,9 +6843,9 @@ enum LocaleTables {
         Lw=Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Setiembre|Octubre|Noviembre|Diciembre
         Ma=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|set.|oct.|nov.|dic.
         La=Ene.|Feb.|Mar.|Abr.|May.|Jun.|Jul.|Ago.|Set.|Oct.|Nov.|Dic.
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
         cUSD=US$|$|dólar estadounidense|one~dólar estadounidense;other~dólares estadounidenses
+        aa=a. m.|p. m.
         """#
     private static let es_VC = #"""
         <es_419
@@ -6802,8 +6857,8 @@ enum LocaleTables {
         Ma=ene.|feb.|mar.|abr.|may.|jun.|jul.|ago.|sept.|oct.|nov.|dic.
         Es=Do|Lu|Ma|Mi|Ju|Vi|Sa
         Qw=1er trimestre|2do trimestre|3er trimestre|4to trimestre
-        aa=a. m.|p. m.
         aw=a. m.|p. m.
+        aa=a. m.|p. m.
         """#
     private static let es_VI = #"""
         <es_419
@@ -6816,14 +6871,15 @@ enum LocaleTables {
     private static let fr_CH = #"""
         <fr
         n=,| |%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|#,##0.00 ¤|#,##0.00 ¤;(#,##0.00 ¤)
+        Ba=afternoon1~de l’ap.m.|evening1~du soir|morning1~du mat.|night1~du mat.|noon~midi
+        Bn=afternoon1~de l’ap.m.|evening1~du soir|morning1~du mat.|night1~du mat.|noon~midi
         D=HH.mm:ss 'h' zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE, d MMMM y|d MMMM y|d MMM y|dd.MM.yy|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1} {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM.|MMM~LLL|MMMEd~E d MMM|MMMMW~'semaine' W (MMMM)|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'semaine' w 'de' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~E|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~dd/MM/y GGGGG|H~HH 'h'|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM.|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM.|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~E, dd.MM.y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~dd.MM.y|yQQQ~QQQ y|yQQQQ~QQQQ y
         cCHF=CHF|Fr.|franc suisse|one~franc suisse;other~francs suisses
         q=«|»|‹|›
         """#
     private static let fr_CM = #"""
         <fr
-        aa=mat.|soir
         aw=matin|soir
         an=mat.|soir
         """#
@@ -6838,6 +6894,10 @@ enum LocaleTables {
     private static let fr_GF = #"""
         <fr
         zBrasilia=heure de Brasilia|heure normale de Brasilia|heure d’été de Brasilia|BRT|BRT|BRST
+        """#
+    private static let fr_HT = #"""
+        <fr
+        Bw=afternoon1~de l’après-midi|evening1~du soir|morning1~du matin|night1~de la nuit|noon~midi
         """#
     private static let fr_LU = #"""
         <fr
@@ -6891,7 +6951,7 @@ enum LocaleTables {
     private static let nl_BE = #"""
         <nl
         D=HH:mm:ss zzzz|HH:mm:ss z|HH:mm:ss|HH:mm|EEEE d MMMM y|d MMMM y|d MMM y|d/MM/y|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}|{1}, {0}
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMW~'week' W 'van' MMMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'week' w 'in' Y
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~E h:mm B|EBhms~E h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~E d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~d/M/y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E d/M|MMM~LLL|MMMEd~E d MMM|MMMMd~d MMMM|MMMd~d MMM|Md~d/M|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~M/y|yMEd~E d/M/y|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~d/M/y|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let nl_BQ = #"""
         <nl
@@ -6950,6 +7010,8 @@ enum LocaleTables {
         qw=Trimestrul 1|Trimestrul 2|Trimestrul 3|Trimestrul 4
         Qa=trim. 1|trim. 2|trim. 3|trim. 4
         qa=Trim. 1|Trim. 2|Trim. 3|Trim. 4
+        Bw=afternoon1~după-amiaza|evening1~seara|morning1~dimineața|night1~noaptea|noon~amiază
+        Bn=afternoon1~după-amiază|evening1~seară|morning1~dimineață|night1~noapte|noon~amiază
         unyear=few~{0} ani|one~{0} an|other~{0} ani
         unmonth=few~{0} luni|one~{0} lună|other~{0} luni
         unday=few~{0} zile|one~{0} zi|other~{0} zile
@@ -6959,12 +7021,12 @@ enum LocaleTables {
     private static let ru_UA = #"""
         <ru
         n=,| |%|+|-|E|∞|не число|2|#,##0.###|#,##0 %|#,##0.00 ¤|#,##0.00 ¤
-        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~ccc, h:mm B|EBhms~ccc, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~ccc, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y 'г'. G|GyMMM~LLL y 'г'. G|GyMMMEd~E, d MMM y 'г'. G|GyMMMd~d MMM y 'г'. G|GyMd~dd.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~ccc, d MMM|MMMMW~W-'я' 'неделя' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~ccc, d.MM.y|yMM~MM.y|yMMM~LLL y 'г'.|yMMMEd~E, d MMM y 'г'.|yMMMM~LLLL y 'г'.|yMMMd~d MMM y 'г'.|yMd~dd.MM.y|yQQQ~QQQ y 'г'.|yQQQQ~QQQQ y 'г'.|yw~w-'я' 'неделя' Y 'г'.
+        S=Bh~h B|Bhm~h:mm B|Bhms~h:mm:ss B|E~ccc|EBhm~ccc, h:mm B|EBhms~ccc, h:mm:ss B|EHm~E HH:mm|EHms~E HH:mm:ss|Ed~ccc, d|Ehm~E h:mm a|Ehms~E h:mm:ss a|Gy~y 'г'. G|GyMMM~LLL y 'г'. G|GyMMMEd~E, d MMM y 'г'. G|GyMMMd~d MMM y 'г'. G|GyMd~dd.MM.y GGGGG|H~HH|Hm~HH:mm|Hms~HH:mm:ss|Hmsv~HH:mm:ss v|Hmv~HH:mm v|M~L|MEd~E, dd.MM|MMM~LLL|MMMEd~ccc, d MMM|MMMMd~d MMMM|MMMd~d MMM|MMdd~dd.MM|Md~dd.MM|d~d|h~h a|hm~h:mm a|hms~h:mm:ss a|hmsv~h:mm:ss a v|hmv~h:mm a v|ms~mm:ss|y~y|yM~MM.y|yMEd~ccc, d.MM.y|yMM~MM.y|yMMM~LLL y 'г'.|yMMMEd~E, d MMM y 'г'.|yMMMM~LLLL y 'г'.|yMMMd~d MMM y 'г'.|yMd~dd.MM.y|yQQQ~QQQ y 'г'.|yQQQQ~QQQQ y 'г'.
         """#
     private static let sv_FI = #"""
         <sv
         Qa=Q1|Q2|Q3|Q4
-        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E d.M|MMM~MMM|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMW~'vecka' W 'i' MMMM|MMMMd~d MMMM|MMMd~d MMM|MMd~d.M|MMdd~dd.MM|Md~d.M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y|yw~'vecka' w, Y
+        S=Bh~h B|Bhm~h.mm B|Bhms~h.mm.ss B|E~ccc|EBhm~E h.mm B|EBhms~E h.mm.ss B|EHm~E HH.mm|EHms~E HH.mm.ss|Ed~E d|Ehm~E h.mm a|Ehms~E h.mm.ss a|Gy~y G|GyMMM~MMM y G|GyMMMEd~E d MMM y G|GyMMMd~d MMM y G|GyMd~y-MM-dd GGGGG|H~HH|Hm~HH.mm|Hms~HH.mm.ss|Hmsv~HH.mm.ss v|Hmv~HH.mm v|M~L|MEd~E d.M|MMM~MMM|MMMEd~E d MMM|MMMMEd~E d MMMM|MMMMd~d MMMM|MMMd~d MMM|MMd~d.M|MMdd~dd.MM|Md~d.M|d~d|h~h a|hm~h.mm a|hms~h.mm.ss a|hmsv~h.mm.ss a v|hmv~h.mm a v|ms~mm.ss|y~y|yM~y-MM|yMEd~E, y-MM-dd|yMM~y-MM|yMMM~MMM y|yMMMEd~E d MMM y|yMMMM~MMMM y|yMMMd~d MMM y|yMd~y-MM-dd|yQQQ~QQQ y|yQQQQ~QQQQ y
         """#
     private static let tr_CY = #"""
         <tr
@@ -7018,6 +7080,82 @@ enum LocaleTables {
         Lord_Howe=Australia/Lord_Howe
         Turkey=Europe/Istanbul
         Moscow=Europe/Minsk|Europe/Moscow|Europe/Simferopol
+        """
+    static let formers = "|Africa/Algiers~Europe_Western<4103940,Europe_Central<5162340,Europe_Western<5958720|Africa/Bissau~<2629500|Africa/Casablanca~Europe_Western<7470720,Europe_Central<8415300,Europe_Western<25678200|Africa/Ceuta~Europe_Western<7470720|Africa/El_Aaiun~<3304860,Europe_Western<25678200|Africa/Juba~<15798840,Africa_Eastern<26868780|Africa/Khartoum~<15798840,Africa_Eastern<25158060|Africa/Monrovia~<1225485|Africa/Sao_Tome~GMT<25246140,Africa_Western<25771740|Africa/Tripoli~Europe_Eastern<6311400,Europe_Central<10696260,Europe_Eastern<14067240,Europe_Central<14598600,Europe_Eastern<22541760,Europe_Central<23044320|Africa/Windhoek~Africa_Southern<10632840,<12736680,Africa_Western<25146600|America/Adak~<7272720|America/Anchorage~<7272660|America/Argentina/La_Rioja~Argentina<11129880,<11226480,Argentina<18100980,<18128400|America/Argentina/Rio_Gallegos~Argentina<18100980,<18128400|America/Argentina/Salta~Argentina<11132760|America/Argentina/San_Juan~Argentina<11129880,<11226480,Argentina<18099540,<18178800|America/Argentina/San_Luis~Argentina<10623000,<11262480,Argentina<15648660,<15867540,Argentina<18099540,<18178800,Argentina<20014680,<20920560|America/Argentina/Tucuman~Argentina<11132760,Argentina<18100980,<18118320|America/Argentina/Ushuaia~Argentina<18098100|America/Bahia_Banderas~America_Mountain<21172860|America/Cambridge_Bay~America_Mountain<15689280,America_Central<16213380,America_Eastern<16223340,America_Central<16435260|America/Cancun~America_Central<6303360,America_Eastern<6841740,America_Central<14630820,America_Eastern<15033960,America_Central<23712960|America/Catamarca~Argentina<11132760,Argentina<18100980,<18128400|America/Chihuahua~America_Central<14862780,<27785280|America/Ciudad_Juarez~America_Central<14862780,<27785280,America_Central<27829800|America/Cordoba~Argentina<11132760|America/Danmarkshavn~<13674420|America/Dawson~America_Pacific<26736900|America/Dawson_Creek~America_Pacific<1400220|America/Eirunepe~<20238060,<23067600|America/Fort_Nelson~America_Pacific<23763480|America/Godthab~<28523580|America/Goose_Bay~Atlantic<9600721,<9903001|America/Grand_Turk~America_Eastern<23763300,Atlantic<25345860|America/Indiana/Knox~America_Central<11475780,America_Eastern<19066020|America/Indiana/Marengo~America_Eastern<2111460,America_Central<2534820|America/Indiana/Petersburg~America_Central<4117380,America_Eastern<19066020,America_Central<19902660|America/Indiana/Tell_City~America_Eastern<19066020|America/Indiana/Vincennes~America_Eastern<19066020,America_Central<19902660|America/Indiana/Winamac~America_Eastern<19066020,America_Central<19560000|America/Inuvik~America_Pacific<4903800|America/Iqaluit~America_Eastern<15689160,America_Central<16213380|America/Jujuy~Argentina<10608600|America/Juneau~America_Pacific<5427960,America_Pacific<7272540|America/Kentucky/Monticello~America_Central<16213380|America/Louisville~America_Eastern<2111460,America_Central<2534820|America/Managua~America_Central<1751400,America_Eastern<2695980,America_Central<11571000,America_Eastern<11955180,America_Central<12097800,America_Eastern<14201580|America/Mendoza~Argentina<10608600,Argentina<18088020|America/Menominee~America_Eastern<1748580|America/Merida~America_Central<6303360,America_Eastern<6751140|America/Metlakatla~America_Pacific<24106200,Alaska<25688760,America_Pacific<25799640|America/Miquelon~Atlantic<5433360|America/Nome~<7272720|America/North_Dakota/Beulah~America_Mountain<21485280|America/North_Dakota/Center~America_Mountain<12000000|America/North_Dakota/New_Salem~America_Mountain<17785920|America/Ojinaga~America_Central<14862780,America_Mountain<27785280|America/Paramaribo~<3094770|America/Rankin_Inlet~America_Central<16213380,America_Eastern<16435200|America/Resolute~America_Central<16213380,America_Eastern<16435200,America_Central<19368420,America_Eastern<19560000|America/Rio_Branco~<20238060,<23067600|America/Santarem~<20238000|America/Santo_Domingo~<2534700,Atlantic<16213320,America_Eastern<16263720|America/Scoresbysund~<5911320,<28530780|America/Sitka~America_Pacific<7272540|America/Swift_Current~America_Mountain<1224540|America/Whitehorse~America_Pacific<26736900|Antarctica/Casey~Australia_Western<20930040,<21128580,Australia_Western<21995640,<22164060,Australia_Western<24617760,<25345020,Australia_Western<25647600,<25879200,Australia_Western<26168820,<26393280,Australia_Western<26695681,<26927340,Australia_Western<27219841,<27451500,Australia_Western<27744001,<27971520|Antarctica/Palmer~Argentina<6484500,Chile<24680100|Asia/Almaty~<18319440,<28487160|Asia/Anadyr~<21161640,<23570760|Asia/Aqtau~<11547060,<18319560,<28487160|Asia/Aqtobe~<11547060,<18319500,<28487160|Asia/Ashgabat~<11475120|Asia/Atyrau~<28487160|Asia/Bahrain~Gulf<1269840|Asia/Baku~<11391600|Asia/Bishkek~<11393040|Asia/Chita~<23570880,<24316920|Asia/Colombo~India<13882710,<19083990|Asia/Dhaka~<646200|Asia/Dili~<3331620,<16152000|Asia/Dushanbe~<11406060|Asia/Gaza~Israel<13674120|Asia/Hebron~Israel<13674120|Asia/Karachi~<646260|Asia/Khandyga~<17881380,<21930540|Asia/Kuala_Lumpur~<6311040|Asia/Kuching~<6311040|Asia/Macau~<15760320|Asia/Novokuznetsk~<21161940,<23571060|Asia/Oral~<11547120,<18319560,<28487160|Asia/Pontianak~<9466080|Asia/Pyongyang~Korea<23992740,<25424100|Asia/Qatar~Gulf<1269840|Asia/Qostanay~<28487160|Asia/Qyzylorda~<11547060,<18319500,<25755480,<28487160|Asia/Samarkand~<6178680,<6440760,<11394360|Asia/Tashkent~<11394360|Asia/Tbilisi~<11185680|Asia/Thimphu~India<9333750|Asia/Ust-Nera~<5914980,<21930480|Asia/Yekaterinburg~<11596200|Asia/Yerevan~<11426160|Atlantic/Azores~<12090360,Europe_Western<12337980|Australia/Lord_Howe~Australia_Eastern<5870280|Europe/Chisinau~Moscow<10699020|Europe/Dublin~<962040|Europe/Guernsey~<962040|Europe/Isle_of_Man~<962040|Europe/Istanbul~Europe_Eastern<4465260,Turkey<8046540,Europe_Eastern<24553260|Europe/Jersey~<962040|Europe/Kaliningrad~Moscow<10114500,Europe_Eastern<21686400,<23571300|Europe/Kiev~Moscow<10779720|Europe/Lisbon~Europe_Central<3542400,Europe_Western<11959260,Europe_Central<13803900|Europe/London~<962040|Europe/Minsk~Moscow<11172900,Europe_Eastern<21686400,<23572680|Europe/Moscow~Moscow<11172900,Europe_Eastern<11596320|Europe/Riga~Moscow<10114500|Europe/Samara~<10114440,Moscow<11172900,Europe_Eastern<11435040|Europe/Simferopol~Moscow<10779780,Europe_Eastern<12795660,Moscow<14328060,Europe_Eastern<23268960|Europe/Tallinn~Moscow<10114500|Europe/Vilnius~Moscow<10114500,Europe_Eastern<14852220,Europe_Central<15688860|Pacific/Galapagos~<8415660|Pacific/Guam~<16291560|Pacific/Honolulu~<7272660|Pacific/Kwajalein~<12432240|Pacific/Midway~<7272720|Pacific/Pago_Pago~<7272720|Pacific/Saipan~<16291560|"
+    static let parts = """
+        af:afternoon1,12,18 evening1,18,24 morning1,5,12 night1,0,5
+        am:noon,12 afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        ar:afternoon1,12,13 afternoon2,13,18 evening1,18,24 morning1,3,6 morning2,6,12 night1,0,1 night2,1,3
+        az:noon,12 afternoon1,12,17 evening1,17,19 morning1,4,6 morning2,6,12 night1,19,24 night2,0,4
+        bg:afternoon1,14,18 evening1,18,22 morning1,4,11 morning2,11,14 night1,22,4
+        bn:afternoon1,12,16 afternoon2,16,18 evening1,18,20 morning1,4,6 morning2,6,12 night1,20,4
+        bs:noon,12 afternoon1,12,18 evening1,18,21 morning1,4,12 night1,21,4
+        ca:afternoon1,12,13 afternoon2,13,19 evening1,19,21 morning1,0,6 morning2,6,12 night1,21,24
+        cs:noon,12 afternoon1,12,18 evening1,18,22 morning1,4,9 morning2,9,12 night1,22,4
+        cy:noon,12 afternoon1,12,18 evening1,18,24 morning1,0,12
+        da:afternoon1,12,18 evening1,18,24 morning1,5,10 morning2,10,12 night1,0,5
+        de:afternoon1,12,13 afternoon2,13,18 evening1,18,24 morning1,5,10 morning2,10,12 night1,0,5
+        el:afternoon1,12,17 evening1,17,20 morning1,4,12 night1,20,4
+        en:noon,12 afternoon1,12,18 evening1,18,21 morning1,0,12 night1,21,24
+        es:noon,12 afternoon1,12,20 morning1,0,6 morning2,6,12 night1,20,24
+        et:noon,12 afternoon1,12,18 evening1,18,23 morning1,5,12 night1,23,5
+        eu:afternoon1,12,14 afternoon2,14,19 evening1,19,21 morning1,0,6 morning2,6,12 night1,21,24
+        fa:afternoon1,12,13 afternoon2,13,19 morning1,1,4 morning2,4,12 night1,19,24 night2,0,1
+        fi:noon,12 afternoon1,12,18 evening1,18,23 morning1,5,10 morning2,10,12 night1,23,5
+        fil:noon,12 afternoon1,12,16 evening1,16,18 morning1,0,6 morning2,6,12 night1,18,24
+        fr:noon,12 afternoon1,12,18 evening1,18,24 morning1,4,12 night1,0,4
+        gl:afternoon1,12,13 evening1,13,21 morning1,0,6 morning2,6,12 night1,21,24
+        gu:afternoon1,12,16 evening1,16,20 morning1,4,12 night1,20,4
+        he:afternoon1,12,16 afternoon2,16,18 evening1,18,22 morning1,6,12 night1,22,3 night2,3,6
+        hi:afternoon1,12,16 evening1,16,20 morning1,4,12 night1,20,4
+        hr:noon,12 afternoon1,12,18 evening1,18,21 morning1,4,12 night1,21,4
+        hu:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,9 morning2,9,12 night1,21,4 night2,4,6
+        hy:noon,12 afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        id:noon,12 afternoon1,10,15 evening1,15,18 morning1,0,10 night1,18,24
+        is:noon,12 afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        it:noon,12 afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        ja:noon,12 afternoon1,12,16 evening1,16,19 morning1,4,12 night1,19,23 night2,23,4
+        ka:noon,12 afternoon1,12,18 evening1,18,21 morning1,5,12 night1,21,5
+        kk:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        km:noon,12 afternoon1,12,18 evening1,18,21 morning1,0,12 night1,21,24
+        kn:afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        ko:noon,12 afternoon1,12,18 evening1,18,21 morning1,3,6 morning2,6,12 night1,21,3
+        ky:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        lo:noon,12 afternoon1,12,16 evening1,16,20 morning1,5,12 night1,20,5
+        lt:noon,12 afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        lv:noon,12 afternoon1,12,18 evening1,18,23 morning1,6,12 night1,23,6
+        mk:noon,12 afternoon1,12,18 evening1,18,24 morning1,4,10 morning2,10,12 night1,0,4
+        ml:noon,12 afternoon1,12,14 afternoon2,14,15 evening1,15,18 evening2,18,19 morning1,3,6 morning2,6,12 night1,19,3
+        mn:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        mr:noon,12 afternoon1,12,16 evening1,16,21 morning1,4,6 morning2,6,12 night1,21,4
+        ms:afternoon1,12,14 evening1,14,19 morning1,0,1 morning2,1,12 night1,19,24
+        my:noon,12 afternoon1,12,16 evening1,16,19 morning1,0,12 night1,19,24
+        nb nn no:afternoon1,12,18 evening1,18,24 morning1,6,10 morning2,10,12 night1,0,6
+        ne:noon,12 afternoon1,12,16 afternoon2,16,19 evening1,19,22 morning1,4,12 night1,22,4
+        nl:afternoon1,12,18 evening1,18,24 morning1,6,12 night1,0,6
+        pa:afternoon1,12,16 evening1,16,21 morning1,4,12 night1,21,4
+        pl:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,10 morning2,10,12 night1,21,6
+        pt:noon,12 afternoon1,12,19 evening1,19,24 morning1,6,12 night1,0,6
+        ro:noon,12 afternoon1,12,18 evening1,18,22 morning1,5,12 night1,22,5
+        ru:noon,12 afternoon1,12,18 evening1,18,22 morning1,4,12 night1,22,4
+        si:noon,12 afternoon1,12,14 evening1,14,18 morning1,1,6 morning2,6,12 night1,18,24 night2,0,1
+        sk:noon,12 afternoon1,12,18 evening1,18,22 morning1,4,9 morning2,9,12 night1,22,4
+        sl:noon,12 afternoon1,12,18 evening1,18,22 morning1,6,10 morning2,10,12 night1,22,6
+        sq:noon,12 afternoon1,12,18 evening1,18,24 morning1,4,9 morning2,9,12 night1,0,4
+        sr:noon,12 afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        sv:afternoon1,12,18 evening1,18,24 morning1,5,10 morning2,10,12 night1,0,5
+        sw:noon,12 afternoon1,12,16 evening1,16,19 morning1,4,7 morning2,7,12 night1,19,4
+        ta:noon,12 afternoon1,12,14 afternoon2,14,16 evening1,16,18 evening2,18,21 morning1,3,5 morning2,5,12 night1,21,3
+        te:afternoon1,12,18 evening1,18,21 morning1,6,12 night1,21,6
+        th:noon,12 afternoon1,12,13 afternoon2,13,16 evening1,16,18 evening2,18,21 morning1,6,12 night1,21,6
+        tr:noon,12 afternoon1,12,18 afternoon2,18,19 evening1,19,21 morning1,6,11 morning2,11,12 night1,21,6
+        uk:noon,12 afternoon1,12,18 evening1,18,24 morning1,4,12 night1,0,4
+        ur:afternoon1,12,16 afternoon2,16,18 evening1,18,20 morning1,4,12 night1,20,4
+        uz:noon,12 afternoon1,11,18 evening1,18,22 morning1,6,11 night1,22,6
+        vi:noon,12 afternoon1,12,18 evening1,18,21 morning1,4,12 night1,21,4
+        yue:afternoon1,12,13 afternoon2,13,19 evening1,19,24 morning1,5,8 morning2,8,12 night1,0,5
+        zh:afternoon1,12,13 afternoon2,13,19 evening1,19,24 morning1,5,8 morning2,8,12 night1,0,5
+        zu:afternoon1,10,13 evening1,13,19 morning1,0,6 morning2,6,10 night1,19,24
         """
     /// The countries that go by one zone, which has their name.
     static let sole = "|Europe/Andorra~AD|Asia/Dubai~AE|Asia/Kabul~AF|Europe/Tirane~AL|Asia/Yerevan~AM|Pacific/Pago_Pago~AS|Europe/Vienna~AT|Asia/Baku~AZ|America/Barbados~BB|Asia/Dhaka~BD|Europe/Brussels~BE|Europe/Sofia~BG|Atlantic/Bermuda~BM|America/La_Paz~BO|Asia/Thimphu~BT|Europe/Minsk~BY|America/Belize~BZ|Europe/Zurich~CH|Africa/Abidjan~CI|Pacific/Rarotonga~CK|America/Santiago~CL|Asia/Shanghai~CN|America/Bogota~CO|America/Costa_Rica~CR|America/Havana~CU|Atlantic/Cape_Verde~CV|Europe/Prague~CZ|Europe/Berlin~DE|America/Santo_Domingo~DO|Africa/Algiers~DZ|America/Guayaquil~EC|Europe/Tallinn~EE|Africa/Cairo~EG|Africa/El_Aaiun~EH|Europe/Madrid~ES|Europe/Helsinki~FI|Pacific/Fiji~FJ|Atlantic/Stanley~FK|Pacific/Kosrae~FM|Atlantic/Faroe~FO|Europe/Paris~FR|Europe/London~GB|Asia/Tbilisi~GE|America/Cayenne~GF|Europe/Gibraltar~GI|Europe/Athens~GR|Atlantic/South_Georgia~GS|America/Guatemala~GT|Pacific/Guam~GU|Africa/Bissau~GW|America/Guyana~GY|Asia/Hong_Kong~HK|America/Tegucigalpa~HN|America/Port-au-Prince~HT|Europe/Budapest~HU|Europe/Dublin~IE|Asia/Jerusalem~IL|Asia/Kolkata~IN|Indian/Chagos~IO|Asia/Baghdad~IQ|Asia/Tehran~IR|Europe/Rome~IT|America/Jamaica~JM|Asia/Amman~JO|Asia/Tokyo~JP|Africa/Nairobi~KE|Asia/Bishkek~KG|Asia/Pyongyang~KP|Asia/Seoul~KR|Asia/Beirut~LB|Asia/Colombo~LK|Africa/Monrovia~LR|Europe/Vilnius~LT|Europe/Riga~LV|Africa/Tripoli~LY|Africa/Casablanca~MA|Europe/Chisinau~MD|Pacific/Majuro~MH|Asia/Yangon~MM|Asia/Macau~MO|America/Martinique~MQ|Europe/Malta~MT|Indian/Mauritius~MU|Indian/Maldives~MV|Asia/Kuala_Lumpur~MY|Africa/Maputo~MZ|Africa/Windhoek~NA|Pacific/Noumea~NC|Pacific/Norfolk~NF|Africa/Lagos~NG|America/Managua~NI|Asia/Kathmandu~NP|Pacific/Nauru~NR|Pacific/Niue~NU|Pacific/Auckland~NZ|America/Panama~PA|America/Lima~PE|Asia/Manila~PH|Asia/Karachi~PK|Europe/Warsaw~PL|America/Miquelon~PM|Pacific/Pitcairn~PN|America/Puerto_Rico~PR|Europe/Lisbon~PT|Pacific/Palau~PW|America/Asuncion~PY|Asia/Qatar~QA|Europe/Bucharest~RO|Europe/Belgrade~RS|Asia/Riyadh~SA|Pacific/Guadalcanal~SB|Africa/Khartoum~SD|Asia/Singapore~SG|America/Paramaribo~SR|Africa/Juba~SS|Africa/Sao_Tome~ST|America/El_Salvador~SV|Asia/Damascus~SY|America/Grand_Turk~TC|Africa/Ndjamena~TD|Asia/Bangkok~TH|Asia/Dushanbe~TJ|Pacific/Fakaofo~TK|Asia/Dili~TL|Asia/Ashgabat~TM|Africa/Tunis~TN|Pacific/Tongatapu~TO|Europe/Istanbul~TR|Asia/Taipei~TW|Europe/Kiev~UA|America/Montevideo~UY|Asia/Tashkent~UZ|America/Caracas~VE|Asia/Ho_Chi_Minh~VN|Pacific/Efate~VU|Pacific/Apia~WS|Africa/Johannesburg~ZA|"

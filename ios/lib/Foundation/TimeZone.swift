@@ -333,6 +333,15 @@ final class Zone: @unchecked Sendable {
     // MARK: What they are called
 
     private lazy var meta: String? = id == "GMT" ? "GMT" : LocaleTables.metas.split(separator: "\n").first { $0.drop { $0 != "=" }.dropFirst().split(separator: "|").contains { $0 == id || $0 == Zone.old[id] ?? "" || $0 == Zone.links[id] ?? "" } }.map { String($0.prefix { $0 != "=" }) }
+    /// What it went by then, when that was another.
+    private func meta(_ t: Int) -> String? {
+        for (name, end) in formers where (t + 978_307_200) / 60 < end { return name.isEmpty ? nil : name }
+        return meta
+    }
+    private lazy var formers: [(String, Int)] = {
+        guard let at = LocaleTables.formers.range(of: "|\(Zone.old[id] ?? id)~", options: .literal) else { return [] }
+        return LocaleTables.formers[at.upperBound...].prefix { $0 != "|" }.split(separator: ",").map { let p = $0.split(separator: "<", omittingEmptySubsequences: false); return (String(p[0]), Int(p[1])!) }
+    }()
     /// CLDR has some places by the name that they had first.
     private static let old: [String: String] = ["Asia/Kolkata": "Asia/Calcutta", "Asia/Ho_Chi_Minh": "Asia/Saigon", "Asia/Kathmandu": "Asia/Katmandu", "Europe/Kyiv": "Europe/Kiev", "Asia/Yangon": "Asia/Rangoon", "America/Argentina/Buenos_Aires": "America/Buenos_Aires"]
     /// Other names of a place, that not every machine has a file for.
@@ -344,7 +353,7 @@ final class Zone: @unchecked Sendable {
         Asia/Calcutta Asia/Kolkata,Asia/Saigon Asia/Ho_Chi_Minh,Asia/Katmandu Asia/Kathmandu,Asia/Rangoon Asia/Yangon,Europe/Kiev Europe/Kyiv,America/Buenos_Aires America/Argentina/Buenos_Aires,America/Godthab America/Nuuk
         """.split(separator: ",").map { let p = $0.split(separator: " "); return (String(p[0]), String(p[1])) })
 
-    func name(_ t: Int, short: Bool, generic: Bool, _ locale: Locale, summer wanted: Bool? = nil) -> String {
+    func name(_ t: Int, short: Bool, generic: Bool, _ locale: Locale, summer wanted: Bool? = nil, place: Bool = false) -> String {
         let now = at(t), summer = wanted ?? now.summer
         let own = ["Etc/UTC": 0, "Europe/London": 1, "Europe/Dublin": 2][id]
         if own == 0, !summer, !generic { return short ? "UTC" : locale.held.list("zOwn")[0] }
@@ -355,12 +364,12 @@ final class Zone: @unchecked Sendable {
             if summer, !(short && own == 2), let name = locale.held.find("zOwn")?[short ? 3 : own!], !name.isEmpty { return name }
         } else if id == "Pacific/Honolulu", short || summer {
             if short, !summer, ["en_US", "en"].contains(locale.held.identifier.prefix { $0 != "@" }) { return "HST" }
-        } else if let meta, let all = locale.held.find("z" + meta) {
+        } else if !place, let meta = meta(t), let all = locale.held.find("z" + meta) {
             let from = short ? 3 : 0
             if generic, still, !all[from + 1].isEmpty { return all[from + 1] }
             let one = all[from + (generic ? 0 : summer ? 2 : 1)]
             if !one.isEmpty { return one }
-        } else if !short, id.contains("/"), !id.hasPrefix("Etc/") { unready("what \(id)'s time is called: it isn't among those in LocaleTables.swift") }
+        } else if !short, meta == nil, id.contains("/"), !id.hasPrefix("Etc/") { unready("what \(id)'s time is called: it isn't among those in LocaleTables.swift") }
         if generic, let id = Zone.links[id] ?? (id.contains("/") ? id : nil), !id.hasPrefix("Etc/") { return Zone.place(id, locale) }
         var offset = now.offset
         if summer != now.summer, let n = next(t) { offset = at(n).offset }

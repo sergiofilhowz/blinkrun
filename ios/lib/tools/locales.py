@@ -4,7 +4,7 @@
     locales.py <lib_FoundationICU.so> <out.swift>
 
 The library is only read here, for the data that is in it (swift:6.4.2 has it in /usr/lib/swift/linux). Nothing of it is used at run time."""
-import ctypes as C, functools, sys
+import ctypes as C, datetime, functools, sys
 
 LOCALES = 'root en en_001 en_GB en_AU en_CA en_IN pt pt_PT es es_419 es_MX es_US fr fr_CA de de_CH it nl sv da nb fi pl cs tr uk ru el hu ro ca id vi ja ko zh zh_Hant zh_HK'.split()
 # Where the names of all the countries are kept too, which is half of a table.
@@ -103,9 +103,14 @@ def table(n):
             put(short + w, f or [])
             if a != f: put(alone + w, a or [])
     for w in 'wan': put('G' + w, get(n, g + ['eras', widths[w]]))
-    put('aa', get(n, g + ['AmPmMarkersAbbr'])); put('aw', get(n, g + ['AmPmMarkers'])); put('an', get(n, g + ['AmPmMarkersNarrow']))
+    # The three widths and what stands for the parts of a day.
+    for w in 'wan':
+        every = {k: v for f in [get(n, g + ['dayPeriod', 'format', widths[w]]) or {}] for k, v in f.items() if k not in ('am', 'pm', 'midnight')}
+        put('B' + w, [k + '~' + v for k, v in every.items()])
+    if (get(n, ['contextTransforms', 'relative']) or [0])[0] == 1: put('cap', ['1'])
+    put('aw', get(n, g + ['AmPmMarkers'])); put('an', get(n, g + ['AmPmMarkersNarrow']))
     put('D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns'])]); put('Dt', get(n, g + ['DateTimePatterns%atTime']) or [])
-    put('S', [k + '~' + (f if isinstance(f, str) else f['other']) for k in keys('en' if n == 'root' else n, g + ['availableFormats']) for f in [get(n, g + ['availableFormats', k])] if f])
+    put('S', [k + '~' + f for k in keys('en' if n == 'root' else n, g + ['availableFormats']) for f in [get(n, g + ['availableFormats', k])] if f and isinstance(f, str)])
     put('A', [get(n, g + ['appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')])
     for u in DURATIONS[:7] + ['quarter']:
         for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'):
@@ -150,6 +155,31 @@ for n in 'ja', 'ja_JP':
     for k in tables.get(n, []):
         if k.startswith('zAmerica'):
             for a, b in ('アメリカ山地', '米国山岳'), ('アメリカ', '米国'): tables[n][k] = tables[n][k].replace(a, b)
+before = {n: dict(t) for n, t in tables.items()}
+def patch(names, key, *pairs):
+    for n in names.split():
+        for a, b in pairs:
+            assert a in tables[n][key], (n, key, a, tables[n][key])
+            tables[n][key] = tables[n][key].replace(a, b)
+spanish = ' '.join(n for n in LOCALES if n.split('_')[0] == 'es')
+for n in spanish.split(): tables[n]['Dt'] = "|{1} 'a' 'las' {0}||"
+for n in spanish.split() + ['ca']:
+    if tables[n]['aw'] == 'a.\u00a0m.|p.\u00a0m.' and n not in ('es', 'es_419'): tables[n]['aa'] = 'a.\u202fm.|p.\u202fm.'
+for k in 'aw', 'an': tables['es_MX'][k] = 'am|pm'
+patch('es_US', 'D', ("EEEE, d 'de' MMMM 'de' y", 'EEEE, MMMM d, y'), ("|d 'de' MMMM 'de' y", '|MMMM d, y'))
+patch('es_US', 'Qw', ('3.º', '3er'))
+tables['pt_PT']['Ea'] = 'domingo|segunda|terça|quarta|quinta|sexta|sábado'
+patch('fi', 'Ew', ('sunnuntai|', 'sunnuntaina|'))
+patch('vi', 'Ea', ('Th ', 'Thứ '))
+patch('it uk ru', 'S', ('H~HH|', 'H~H|'))
+patch('ko', 'an', ('AM|PM', '오전|오후'))
+patch('zh', 'D', ('zzzz HH', 'zzzzHH'), ('z HH', 'zHH'))
+patch('zh', 'S', ('h~ah时', 'h~Bh时'), ('hm~ah:mm|', 'hm~Bh:mm|'))
+# Who has it from another has it as it is there now.
+for n in PLACES:
+    up = next(p for p in chain(n)[1:] if p in tables)
+    for k, v in tables[up].items():
+        if before[up].get(k) != v and before[up].get(k) == before[n].get(k): tables[n][k] = v
 out = ['// Made by tools/locales.py from CLDR (Unicode License v3). Not to be edited.', '',
        '/// One text for each language, `key=value|value`, read only when it is asked for. `<en` is what the rest of it is the same as.', 'enum LocaleTables {', '    static func text(_ name: String) -> String? {', '        switch name {']
 total = 0
@@ -186,6 +216,17 @@ for z, all in zones.items():
     if len(last) == 1 or last[-1].startswith('9999'):
         if last[0] in METAS: by.setdefault(last[0], []).append(z.replace(':', '/'))
 out += ['    /// The zones that go by each name.', '    static let metas = """'] + ['        ' + m + '=' + '|'.join(sorted(z)) for m, z in by.items()] + ['        """']
+# What each went by before that, since 1970, and until which minute.
+then = {}
+for z, all in zones.items():
+    if len(all) > 1: then[z.replace(':', '/')] = ','.join((m if m in METAS else '') + '<' + str(int(datetime.datetime.strptime(end, '%Y-%m-%d %H:%M').replace(tzinfo=datetime.timezone.utc).timestamp()) // 60) for m, _, end in (x if len(x) == 3 else x + ['', '9999-12-31 23:59'] for x in all) if end[0] != '9')
+out += ['    static let formers = "|' + '|'.join(z + '~' + v for z, v in sorted(then.items()) if v) + '|"']
+# The parts of the day: `noon,12` is that hour alone and `night1,21,6` from one to the other.
+said, sets = own('dayPeriods'), {}
+hour = lambda x: int((x[0] if isinstance(x, list) else x).split(':')[0])
+for l, k in said['locales'].items():
+    if l in {x.split('_')[0] for x in LANGS}: sets.setdefault(k, []).append(l)
+out += ['    static let parts = """'] + ['        ' + ' '.join(ls) + ':' + ' '.join(sorted((p + ',' + str(hour(r['at'])) if 'at' in r else p + ',' + str(hour(r['from'])) + ',' + str(hour(r['before'])) for p, r in said['rules'][k].items() if p != 'midnight'), key=lambda s: s.count(','))) for k, ls in sets.items()] + ['        """']
 info, only = own('zoneinfo64'), {}
 for n, r, z in zip(info['Names'], info['Regions'], info['Zones']):
     if r != '001' and isinstance(z, dict): only.setdefault(r, []).append(n)

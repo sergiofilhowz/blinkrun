@@ -54,14 +54,15 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         if doesRelativeDateFormatting, said == nil, dateStyle != .none, let day = relative(d) {
             guard timeStyle != .none else { return day }
             let l = locale.held
-            return PatternFinder.joined(l, date: [.text(day)], time: [.text(DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue))).text(d, used, locale, ownNames))], width: 4 - Int(dateStyle.rawValue), at: true).map { if case let .text(s) = $0 { return s }; return "" }.joined()
+let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
+            return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames)
         }
         return pattern.text(d, used, locale, ownNames)
     }
     private func relative(_ d: Date) -> String? {
         let c = used, days = c.wall(d).day - c.wall(Date()).day
         guard let s = locale.held.name("rwday", "\(days)"), !s.isEmpty else { return nil }
-        return s.prefix(1).uppercased() + s.dropFirst()
+        return locale.held.find("cap") == nil ? s : s.prefix(1).uppercased() + s.dropFirst()
     }
     open func date(from s: String) -> Date? {
         var end = 0
@@ -96,8 +97,8 @@ open class DateFormatter: Formatter, @unchecked Sendable {
     open var shortQuarterSymbols: [String]! { get { names("Qa", "Qa") } set { ownNames["Qa"] = newValue } }
     open var eraSymbols: [String]! { get { names("Ga", "Ga") } set { ownNames["Ga"] = newValue } }
     open var longEraSymbols: [String]! { get { names("Gw", "Ga") } set { ownNames["Gw"] = newValue } }
-    open var amSymbol: String! { get { names("aa", "aa")[0] } set { ownNames["aa"] = [newValue ?? "", pmSymbol] } }
-    open var pmSymbol: String! { get { names("aa", "aa")[1] } set { ownNames["aa"] = [amSymbol, newValue ?? ""] } }
+    open var amSymbol: String! { get { names("aw", "aw")[0] } set { ownNames["aw"] = [newValue ?? "", pmSymbol] } }
+    open var pmSymbol: String! { get { names("aw", "aw")[1] } set { ownNames["aw"] = [amSymbol, newValue ?? ""] } }
 }
 
 open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
@@ -114,12 +115,14 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
 
     open class func string(from d: Date, timeZone: TimeZone, formatOptions: Options = .withInternetDateTime) -> String { let f = ISO8601DateFormatter(); (f.timeZone, f.formatOptions) = (timeZone, formatOptions); return f.string(from: d) }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
-    open func string(from d: Date) -> String {
+    open func string(from d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, formatOptions, strict: false) }
+    /// `strict`: a year before the first has a minus, and isn't said as one of the other era.
+    static func text(_ d: Date, _ timeZone: TimeZone, _ o: Options, strict: Bool) -> String {
         guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
-        let o = formatOptions, dash = o.contains(.withDashSeparatorInDate), t = d.timeIntervalSinceReferenceDate
+        let dash = o.contains(.withDashSeparatorInDate), t = d.timeIntervalSinceReferenceDate
         // Thousandths are rounded, and may so make the next second.
         let ms = o.contains(.withFractionalSeconds) ? Int((t * 1000).rounded()) : d.seconds * 1000, s = Civil.floor(ms, 1000), zone = timeZone.zone.at(s).offset, day = Civil.floor(s + zone, 86400), left = s + zone - day * 86400
-        let (y, m, dd) = Civil.date(day, julian: false)
+        let (y, m, dd) = Civil.date(day, julian: true)
         var out: [UInt8] = []
         func sep() { if dash, !out.isEmpty { out.append(45) } }
         if o.contains(.withWeekOfYear) {
@@ -130,9 +133,9 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
             sep(); out.append(87); Civil.put(w.weekOfYear!, 2, &out)
             if o.contains(.withDay) { sep(); Civil.put((w.weekday! + 5) % 7 + 1, 2, &out) }
         } else {
-            if o.contains(.withYear) { Civil.put(y, 4, &out) }
+            if o.contains(.withYear) { Civil.put(!strict && y < 1 ? 1 - y : y, 4, &out) }
             if o.contains(.withMonth) { sep(); Civil.put(m, 2, &out) }
-            if o.contains(.withDay) { sep(); Civil.put(o.contains(.withMonth) ? dd : day - Civil.day(y, 1, 1, julian: false) + 1, o.contains(.withMonth) ? 2 : 3, &out) }
+            if o.contains(.withDay) { sep(); Civil.put(o.contains(.withMonth) ? dd : day - Civil.day(y, 1, 1, julian: true) + 1, o.contains(.withMonth) ? 2 : 3, &out) }
         }
         if o.contains(.withTime) {
             if !out.isEmpty { out.append(o.contains(.withSpaceBetweenDateAndTime) ? 32 : 84) }
@@ -149,65 +152,80 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
         }
         return String(decoding: out, as: UTF8.self)
     }
-    open func date(from s: String) -> Date? { var r = ISOReader(Array(s.utf8), formatOptions, timeZone); return r.date() }
+    open func date(from s: String) -> Date? { var r = ISOReader(Array(s.utf8), formatOptions, timeZone, strict: false); return r.date() }
 }
-/// Reads a date by the parts that are asked for, in their order, and lets what comes after be.
+/// Reads a date by the parts that are asked for, in their order, and lets what comes after be. `strict` is how the format style does it: its marks are those and no others, but any hour and minute will do, and parts of a second may be there or not.
 struct ISOReader {
-    let b: [UInt8], o: ISO8601DateFormatter.Options, zone: TimeZone
+    let b: [UInt8], o: ISO8601DateFormatter.Options, zone: TimeZone, strict: Bool
     var i = 0
-    init(_ b: [UInt8], _ o: ISO8601DateFormatter.Options, _ z: TimeZone) { (self.b, self.o, zone) = (b, o, z) }
-    private mutating func number(_ most: Int, _ least: Int = 1) -> Int? {
+    init(_ b: [UInt8], _ o: ISO8601DateFormatter.Options, _ z: TimeZone, strict: Bool) { (self.b, self.o, zone, self.strict) = (b, o, z, strict) }
+    /// What a mark comes after has as many digits as there are, and what the next one touches exactly its own.
+    private mutating func number(_ digits: Int, _ marked: Bool = false) -> Int? {
         var v = 0, n = 0
-        while n < most, i < b.count, b[i] >= 48, b[i] <= 57 { v = v * 10 + Int(b[i] - 48); i += 1; n += 1 }
-        return n >= least ? v : nil
+        while n < (marked ? 18 : digits), i < b.count, b[i] >= 48, b[i] <= 57 { v = v * 10 + Int(b[i] - 48); i += 1; n += 1 }
+        return n == digits || marked && n > 0 ? v : nil
     }
     private mutating func has(_ c: UInt8) -> Bool { if i < b.count, b[i] == c { i += 1; return true }; return false }
+    private mutating func mark(_ c: UInt8) -> Bool {
+        if strict { return has(c) }
+        let k = i
+        while i < b.count, b[i] == 45 || b[i] == 46 || b[i] == 32 || (c == 58 ? b[i] == 58 : b[i] == 44 || b[i] == 47) { i += 1 }
+        return i > k
+    }
     mutating func date() -> Date? {
         let dash = o.contains(.withDashSeparatorInDate), week = o.contains(.withWeekOfYear)
-        while i < b.count, b[i] == 32 { i += 1 }
+        if !strict { while i < b.count, b[i] == 32 { i += 1 } }
         var c = DateComponents(), some = false
-        func sep(_ r: inout ISOReader) -> Bool { !some || !dash || r.has(45) }
-        if o.contains(.withYear) { guard let y = number(4) else { return nil }; if week { c.yearForWeekOfYear = y } else { c.year = y }; some = true } else { if week { c.yearForWeekOfYear = 2000 } else { c.year = 2000 } }
-        if week { guard sep(&self), has(87), let w = number(2) else { return nil }; c.weekOfYear = w; some = true; c.weekday = 2 }
-        else if o.contains(.withMonth) { guard sep(&self), let m = number(2), m >= 1, m <= 12 else { return nil }; c.month = m; some = true }
+        func next(_ r: inout ISOReader) -> Bool { !some || !dash || r.mark(45) }
+        var year = strict ? 1970 : 2000
+        if o.contains(.withYear) { let minus = !strict && has(45); guard let y = number(4, dash) else { return nil }; year = minus ? -y : y; some = true }
+        if week { c.yearForWeekOfYear = year } else { c.year = year }
+        if week { guard next(&self), has(87), let w = number(2, dash) else { return nil }; c.weekOfYear = w; some = true; c.weekday = 2 }
+        else if o.contains(.withMonth) { guard next(&self), let m = number(2, dash), m >= 1, m <= 12 else { return nil }; c.month = m; some = true }
         if o.contains(.withDay) {
-            guard sep(&self), let d = number(o.contains(.withMonth) || week ? 2 : 3) else { return nil }
+            guard next(&self), let d = number(o.contains(.withMonth) || week ? 2 : 3, dash) else { return nil }
             some = true
-            if week { guard d >= 1, d <= 7 else { return nil }; c.weekday = d % 7 + 1 } else if o.contains(.withMonth) { guard d >= 1, d <= Civil.length(c.year!, c.month!, julian: false) else { return nil }; c.day = d } else { guard d >= 1, d <= 366 else { return nil }; c.dayOfYear = d }
+            if week { guard d >= 1, d <= 7 else { return nil }; c.weekday = d % 7 + 1 } else if o.contains(.withMonth) { guard d >= 1, d <= 31 else { return nil }; c.day = d } else { guard d >= 1, d <= 366 else { return nil }; c.dayOfYear = d }
         }
         var fraction = 0.0
         if o.contains(.withTime) {
-            if some { guard has(o.contains(.withSpaceBetweenDateAndTime) ? 32 : 84) || !o.contains(.withSpaceBetweenDateAndTime) && has(116) else { return nil } }
+            if some {
+                if o.contains(.withSpaceBetweenDateAndTime) { guard has(32) else { return nil }; while has(32) {} } else if !has(84) { return nil }
+            }
             let colon = o.contains(.withColonSeparatorInTime)
-            guard let h = number(2), !colon || has(58), let m = number(2), !colon || has(58), let s = number(2), h < 25, m < 60, s < 61, h < 24 || m == 0 && s == 0 else { return nil }
+            guard let h = number(2, colon), !colon || mark(58), let m = number(2, colon), !colon || mark(58), let s = number(2, colon), strict || h < 25 && m < 60 && s < 60 else { return nil }
             (c.hour, c.minute, c.second) = (h, m, s)
-            if o.contains(.withFractionalSeconds) {
-                guard has(46) || has(44) else { return nil }
+            if strict ? i < b.count && b[i] == 46 : o.contains(.withFractionalSeconds) {
+                guard has(46) else { return nil }
                 let k = i
-                guard let v = number(9) else { return nil }
-                fraction = Double(v)
-                for _ in k..<i { fraction /= 10 }
-                while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
-                fraction = (fraction * 1000 + 1e-6).rounded(.down) / 1000
+                var tenth = 0.1
+                while i < b.count, b[i] >= 48, b[i] <= 57 { fraction += Double(b[i] - 48) * tenth; tenth /= 10; i += 1 }
+                if i == k { return nil }
+                if i - k < 16, let v = Double(String(decoding: b[(k - 1)..<i], as: UTF8.self)) { fraction = v }
             }
         }
         var z = zone
         if o.contains(.withTimeZone) {
-            if has(90) || has(122) { z = .gmt } else {
-                if b[i...].starts(with: "GMT".utf8) || b[i...].starts(with: "UTC".utf8) { i += 3; z = .gmt }
+            if !strict { while has(32) {} }
+            if has(90) { z = .gmt } else {
+                let named = b[i...].starts(with: "GMT".utf8) || b[i...].starts(with: "UTC".utf8)
+                if named { i += 3; z = .gmt }
                 if i < b.count, b[i] == 43 || b[i] == 45 {
                     let minus = b[i] == 45
                     i += 1
-                    guard let h = number(2) else { return nil }
-                    _ = has(58)
-                    let m = number(2) ?? 0
-                    guard let t = TimeZone(secondsFromGMT: (h * 3600 + m * 60) * (minus ? -1 : 1)) else { return nil }
+                    let k = i
+                    guard var h = number(2) ?? (i > k ? Int(b[k] - 48) : nil) else { return nil }
+                    if h > 23 { if strict { return nil }; h = Int(b[k] - 48); i = k + 1 }
+                    var rest = [0, 0]
+                    for j in 0..<2 { let k = i; _ = has(58); if let v = number(2), strict || v < 60 { rest[j] = v } else { i = k; break } }
+                    guard let t = TimeZone(secondsFromGMT: (h * 3600 + rest[0] * 60 + rest[1]) * (minus ? -1 : 1)) else { return nil }
                     z = t
-                } else if z != .gmt || !(i >= 3 && b[i - 1] >= 65) { return nil }
+                } else if !named { return nil }
             }
         }
         var cal = Calendar(identifier: .iso8601)
         cal.timeZone = z
-        return cal.date(from: c).map { $0 + fraction }
+        guard let d = cal.date(from: c) else { return nil }
+        return fraction == 0 ? d : strict ? d + fraction : DatePattern.since1970(d, Int(fraction * 1000 + 1e-6))
     }
 }

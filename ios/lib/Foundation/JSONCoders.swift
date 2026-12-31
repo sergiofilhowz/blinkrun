@@ -618,33 +618,22 @@ public typealias CodableWithConfiguration = DecodableWithConfiguration & Encodab
 /// The one that JSON has, `2024-01-02T03:04:05Z`, without a formatter.
 enum ISODate {
     static func text(_ d: Date) -> String {
-        let s = d.seconds, day = Civil.floor(s, 86400), left = s - day * 86400, (y, m, dd) = Civil.date(day, julian: false)
+        let s = d.seconds, day = Civil.floor(s, 86400), left = s - day * 86400, (y, m, dd) = Civil.date(day, julian: true)
         var o: [UInt8] = []
         o.reserveCapacity(20)
         Civil.put(y, 4, &o); o.append(45); Civil.put(m, 2, &o); o.append(45); Civil.put(dd, 2, &o); o.append(84)
         Civil.put(left / 3600, 2, &o); o.append(58); Civil.put(left / 60 % 60, 2, &o); o.append(58); Civil.put(left % 60, 2, &o); o.append(90)
         return String(decoding: o, as: UTF8.self)
     }
+    /// `2024-03-05T14:07:09Z` at once, and whatever else would do in the long way.
     static func read(_ s: String) -> Date? {
         let b = Array(s.utf8)
-        func two(_ i: Int) -> Int? { guard i + 1 < b.count, b[i] >= 48, b[i] <= 57, b[i + 1] >= 48, b[i + 1] <= 57 else { return nil }; return Int(b[i] - 48) * 10 + Int(b[i + 1] - 48) }
-        guard b.count >= 20, let c = two(0), let y = two(2), b[4] == 45, let m = two(5), b[7] == 45, let d = two(8), b[10] == 84 || b[10] == 116 || b[10] == 32, let h = two(11), b[13] == 58, let min = two(14), b[16] == 58, let sec = two(17) else { return nil }
-        let year = c * 100 + y
-        guard m >= 1, m <= 12, d >= 1, d <= Civil.length(year, m, julian: false), h < 24 || h == 24 && min == 0 && sec == 0, min < 60, sec <= 60 else { return nil }
-        var i = 19
-        // Parts of a second are read and let go of.
-        if b[i] == 46 || b[i] == 44 { i += 1; let k = i; while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }; if i == k { return nil } }
-        guard i < b.count else { return nil }
-        var offset = 0
-        if b[i] == 90 || b[i] == 122 { i += 1 } else {
-            guard b[i] == 43 || b[i] == 45, let oh = two(i + 1) else { return nil }
-            let minus = b[i] == 45
-            i += 3
-            var om = 0
-            if i < b.count { if b[i] == 58 { i += 1 }; guard let v = two(i) else { return nil }; om = v; i += 2 }
-            offset = (oh * 60 + om) * (minus ? -60 : 60)
+        func two(_ i: Int) -> Int { let x = b[i] &- 48, y = b[i + 1] &- 48; return x < 10 && y < 10 ? Int(x) * 10 + Int(y) : 10000 }
+        if b.count == 20, b[4] == 45, b[7] == 45, b[10] == 84, b[13] == 58, b[16] == 58, b[19] == 90 {
+            let y = two(0) * 100 + two(2), m = two(5), d = two(8), h = two(11), min = two(14), sec = two(17)
+            if y > 1582, y < 10000, m >= 1, m <= 12, d >= 1, d <= 28, h < 24, min < 60, sec < 60 { return Date(timeIntervalSinceReferenceDate: Double(Civil.day(y, m, d, julian: false) * 86400 + h * 3600 + min * 60 + sec)) }
         }
-        guard i == b.count else { return nil }
-        return Date(timeIntervalSinceReferenceDate: Double(Civil.day(year, m, d, julian: false) * 86400 + h * 3600 + min * 60 + sec - offset))
+        var r = ISOReader(b, [.withInternetDateTime], .gmt, strict: true)
+        return r.date()
     }
 }

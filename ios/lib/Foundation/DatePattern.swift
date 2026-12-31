@@ -4,8 +4,8 @@ struct DatePattern {
     enum Piece: Equatable { case field(UInt8, Int), text(String) }
     var pieces: [Piece] = []
 
-    /// Letters are fields. What is between quotes is itself, and two of them are one.
-    init(_ said: String) {
+    /// Letters are fields. What is between quotes is itself, and two of them are one. `quoted`: the text stays as it's written, quotes and all, to be put in another pattern.
+    init(_ said: String, quoted: Bool = false) {
         var text: [UInt8] = []
         let b = Array(said.utf8)
         var i = 0
@@ -13,6 +13,12 @@ struct DatePattern {
         while i < b.count {
             let c = b[i]
             if c == 39 {
+                if quoted {
+                    var j = i + 1
+                    while j < b.count, b[j] != 39 { j += 1 }
+                    text += b[i..<min(j + 1, b.count)]; i = j + 1
+                    continue
+                }
                 if i + 1 < b.count, b[i + 1] == 39 { text.append(39); i += 2; continue }
                 i += 1
                 while i < b.count { if b[i] == 39 { if i + 1 < b.count, b[i + 1] == 39 { text.append(39); i += 2; continue }; break }; text.append(b[i]); i += 1 }
@@ -62,10 +68,14 @@ struct DatePattern {
             case 109: Civil.put(w.second / 60 % 60, n, &out)
             case 115: Civil.put(w.second % 60, n, &out)
             case 83: // S, cut and not rounded
-                let t = d.timeIntervalSinceReferenceDate, ms = Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)), s = [ms / 100 % 10, ms / 10 % 10, ms % 10]
+                let ms = DatePattern.thousandths(d), s = [ms / 100 % 10, ms / 10 % 10, ms % 10]
                 for i in 0..<n { out.append(48 + UInt8(i < 3 ? s[i] : 0)) }
-            case 65: let t = d.timeIntervalSinceReferenceDate; Civil.put(w.second * 1000 + Int((t - t.rounded(.down)) * 1000), n, &out)
-            case 97, 98, 66: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aa", w.second >= 43200 ? 1 : 0)
+            case 65: Civil.put(w.second * 1000 + DatePattern.thousandths(d), n, &out)
+            case 98, 66: // Noon is a name of its own when no minute after it is shown.
+                let sharp = !pieces.contains { if case let .field(f, _) = $0 { return f == 109 && w.second % 3600 >= 60 || f == 115 && w.second % 60 > 0 }; return false }
+                let part = c == 98 ? w.second / 3600 == 12 && sharp ? "noon" : "" : DatePattern.part(w.second / 3600, sharp, locale)
+                if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { out += s.utf8 } else { fallthrough }
+            case 97: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aw", w.second >= 43200 ? 1 : 0)
             case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", more(.era))
             case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
             case 113: n > 2 ? name(n == 3 ? "qa" : n == 4 ? "qw" : "qn", n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
@@ -78,6 +88,17 @@ struct DatePattern {
             }
         }
         return String(decoding: out, as: UTF8.self)
+    }
+    /// Of the second that it is, cut and not rounded.
+    private static func thousandths(_ d: Date) -> Int { let t = d.timeIntervalSinceReferenceDate; return Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)) }
+    /// The part of the day that an hour is in, as the language has them.
+    private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
+        guard let rules = LocaleTables.parts.split(separator: "\n").first(where: { $0.prefix { $0 != ":" }.split(separator: " ").contains { $0 == locale.languageCode ?? "en" } }) else { return "" }
+        for r in rules.drop(while: { $0 != ":" }).dropFirst().split(separator: " ") {
+            let p = r.split(separator: ","), a = Int(p[1])!, b = p.count > 2 ? Int(p[2])! : a + 1
+            if p.count == 2 ? hour == a && sharp && p[0] == "noon" : a < b ? hour >= a && hour < b : hour >= a || hour < b { return String(p[0]) }
+        }
+        return ""
     }
     private static func zone(_ c: UInt8, _ n: Int, _ d: Date, _ z: Zone, _ locale: Locale, _ out: inout [UInt8]) {
         let s = z.at(d.seconds).offset
@@ -95,7 +116,7 @@ struct DatePattern {
         case (86, 1): out += "unk".utf8
         case (86, 2): out += z.id.utf8
         case (86, 3): out += (z.id.split(separator: "/").last.map(String.init) ?? z.id).replacingOccurrences(of: "_", with: " ").utf8
-        case (86, _): out += z.name(d.seconds, short: true, generic: true, locale).utf8
+        case (86, _): out += z.name(d.seconds, short: true, generic: true, locale, place: true).utf8
         case (90, 1...3): offset(colon: false, zulu: false)
         case (90, 4), (79, 4): out += Zone.gmtName(s, short: false, locale).utf8
         case (79, _): out += Zone.gmtName(s, short: true, locale).utf8
@@ -119,10 +140,12 @@ struct DatePattern {
         }
         func spaces() { while true { let n = white(i); if n == 0 { return }; i += n } }
         func number(_ most: Int = 18) -> Int? {
-            let from = i
-            var v = 0
-            while i < b.count, i - from < most, b[i] >= 48, b[i] <= 57 { v = v * 10 + Int(b[i] - 48); i += 1 }
-            return i > from ? v : nil
+            let minus = lenient && most == 18 && i < b.count && b[i] == 45, from = minus ? i + 1 : i
+            var v = 0, k = from
+            while k < b.count, k - from < most, b[k] >= 48, b[k] <= 57 { v = v * 10 + Int(b[k] - 48); k += 1 }
+            if k == from { return nil }
+            i = k
+            return minus ? -v : v
         }
         /// The longest of these names that is here, letters' case aside.
         func named(_ lists: [[String]?]) -> Int? {
@@ -146,42 +169,66 @@ struct DatePattern {
         }
         func list(_ k: String) -> [String]? { names[k] ?? l.find(k) }
 
+        /// Text of the pattern. A mark such as `-` or `:` may be another of its sort, and lenient it may be cut short or missing.
+        func literal(_ u: [UInt8], _ at: Int) -> Bool {
+            func space(_ k: Int) -> Int { k < u.count ? u[k] == 32 || u[k] == 9 ? 1 : k + 2 < u.count && u[k] == 0xe2 && u[k + 1] == 0x80 && (u[k + 2] == 0xaf || u[k + 2] == 0x89) ? 3 : k + 1 < u.count && u[k] == 0xc2 && u[k + 1] == 0xa0 ? 2 : 0 : 0 }
+            let start = i
+            var p = 0, before: UInt8 = 0
+            if at > 0, case let .field(f, _) = pieces[at - 1] { before = f }
+            func isMark(_ c: UInt8) -> Bool {
+                switch before {
+                case 0, 97, 98, 66, 122, 118, 90, 79, 86, 88, 120, 71: return false
+                case 104, 72, 75, 107, 109, 115, 83, 65: return c == 45 || c == 46 || c == 58
+                default: return c >= 44 && c <= 47
+                }
+            }
+            while p < u.count, i < b.count {
+                if space(p) > 0 {
+                    while space(p) > 0 { p += space(p) }
+                    let was = i
+                    spaces()
+                    if i == was { if !lenient { return false }; if p >= u.count { while i < b.count, isMark(b[i]) || white(i) > 0 { i += max(white(i), 1) } } }
+                    continue
+                }
+                if u[p] == b[i] { p += 1; i += 1; continue }
+                if lenient, white(i) > 0 { i += white(i); continue }
+                if p == 0 {
+                    i = start
+                    if !lenient, !isMark(u[0]) { return false }
+                    while i < b.count, isMark(b[i]) || white(i) > 0 { i += max(white(i), 1) }
+                    return true
+                }
+                return lenient
+            }
+            return true
+        }
         for (at, piece) in pieces.enumerated() {
             guard case let .field(f, n) = piece else {
                 guard case let .text(s) = piece else { continue }
-                var u = Array(s.utf8)[...]
-                while let x = u.first {
-                    var k = 0
-                    if x == 32 || x == 9 { k = 1 } else if u.starts(with: [0xe2, 0x80, 0xaf]) || u.starts(with: [0xe2, 0x80, 0x89]) { k = 3 } else if u.starts(with: [0xc2, 0xa0]) { k = 2 }
-                    if k > 0 { u = u.dropFirst(k); spaces(); continue }
-                    // Space that the pattern doesn't have is let by before what it does.
-                    if i < b.count, b[i] != x { let was = i; spaces(); if i >= b.count || b[i] != x { i = was } }
-                    guard i < b.count, b[i] == x else { if lenient, x == 46 || x == 44 { u = u.dropFirst(); continue }; end?.pointee = i; return nil }
-                    i += 1; u = u.dropFirst()
-                }
+                if !literal(Array(s.utf8), at) { end?.pointee = i; return nil }
                 continue
             }
             // Numbers that touch each other end where their width does.
             var most = 18
-            if at + 1 < pieces.count, case let .field(g, k) = pieces[at + 1], DatePattern.isNumber(g, k) { most = n }
-            if at > 0, case let .field(g, k) = pieces[at - 1], DatePattern.isNumber(g, k), DatePattern.isNumber(f, n) {} else { spaces() }
+            if DatePattern.isNumber(f, n) {
+                if at + 1 < pieces.count, case let .field(g, k) = pieces[at + 1], DatePattern.isNumber(g, k) { most = n }
+                if at > 0, case let .field(g, k) = pieces[at - 1], DatePattern.isNumber(g, k) { most = n }
+            }
+            spaces()
             let from = i
-            var ok = true
-            func take(_ range: ClosedRange<Int>, _ set: (Int) -> Void) { if let v = number(most), lenient || range.contains(v) { set(v) } else { ok = false } }
+            var ok = most == 18 || i + n <= b.count
+            func take(_ range: ClosedRange<Int>, _ set: (Int) -> Void) { if let v = number(most), lenient || range.contains(v) && (most == 18 || i - from == n) { set(v) } else { ok = false } }
             switch f {
             case 121, 117, 89, 114:
-                let minus = i < b.count && b[i] == 45
-                if minus { i += 1 }
-                let k = i
-                guard var v = number(most) else { ok = false; break }
-                if n == 2 || n == 1 && false, i - k == 2, f == 121 { yearIsShort = true } else if minus { v = -v }
+                guard let v = number(most), lenient || (v > 0 || f != 121) && (most == 18 || i - from == n) else { ok = false; break }
+                if n <= 2, i - from == 2, f == 121, v >= 0 { yearIsShort = true }
                 if f == 89 { c.yearForWeekOfYear = v } else { c.year = v }
             case 77, 76:
                 if n <= 2 { take(1...12) { c.month = $0 } } else if let k = named([list("Mw"), list("Ma"), list("Lw"), list("La")]) { c.month = k + 1 } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
             case 100: take(1...31) { c.day = $0 }
             case 68: take(1...366) { c.dayOfYear = $0 }
-            case 104, 75: take(0...12) { c.hour = $0 % 12; twelve = true }
-            case 72: take(0...24) { c.hour = $0 }
+            case 104, 75: take(0...(f == 75 ? 11 : 12)) { c.hour = f == 104 && $0 == 12 ? 0 : $0; twelve = true }
+            case 72: take(0...23) { c.hour = $0; if $0 > 24 { ok = false } }
             case 107: take(0...24) { c.hour = $0 % 24 }
             case 109: take(0...59) { c.minute = $0 }
             case 115: take(0...59) { c.second = $0 }
@@ -192,7 +239,7 @@ struct DatePattern {
                 for _ in k..<i { fraction /= 10 }
                 fraction = (fraction * 1000).rounded(.down) / 1000
                 while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
-            case 97, 98, 66: if let k = named([list("aa"), list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
+            case 97, 98, 66: if let k = named([list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
             case 69, 99, 101:
                 if f != 69, n <= 2 { take(1...7) { c.weekday = ($0 - 1 + cal.firstWeekday - 1) % 7 + 1 } } else if let k = named([list("Ew"), list("Ea"), list("cw"), list("ca"), list("Es")]) { c.weekday = k + 1 } else { ok = false }
             case 71: if let k = named([list("Ga"), list("Gw"), list("Gn")]) { c.era = k } else { ok = false }
@@ -212,14 +259,15 @@ struct DatePattern {
                     if i - k > 2 { m = h % 100; h /= 100 } else if i < b.count, b[i] == 58 { i += 1; guard let v = number(2) else { ok = false; break }; m = v }
                     guard h <= 23, m < 60, let t = TimeZone(secondsFromGMT: (h * 3600 + m * 60) * (minus ? -1 : 1)) else { ok = false; break }
                     zone = t
+                } else if zone == nil, f == 90 || f == 88 || f == 120 || f == 79 { ok = false
                 } else if zone == nil {
                     // A place, or how one is called for short.
                     while i < b.count, DatePattern.isLetter(b[i]) || b[i] == 47 || b[i] == 95 { i += 1 }
                     let s = String(decoding: b[was..<i], as: UTF8.self)
-                    if f == 86, let t = TimeZone(identifier: s) { zone = t } else if let t = TimeZone(abbreviation: s.uppercased()) { zone = t; if s.uppercased().hasSuffix("DT") || s.uppercased().hasSuffix("ST") { summer = s.uppercased().hasSuffix("DT") } }
+                    if f == 86, let t = TimeZone(identifier: s) { zone = t } else if lenient, let t = TimeZone(abbreviation: s.uppercased()) { zone = t; if s.uppercased().hasSuffix("DT") || s.uppercased().hasSuffix("ST") { summer = s.uppercased().hasSuffix("DT") } }
                     else {
                         i = was
-                        guard let t = DatePattern.placed(&i, b, locale) else { ok = false; break }
+                        guard let t = DatePattern.placed(&i, b, locale, lenient ? 0..<6 : n < 4 ? 3..<6 : 0..<3) else { ok = false; break }
                         (zone, summer) = t
                     }
                 }
@@ -228,7 +276,7 @@ struct DatePattern {
             if !ok { end?.pointee = from; return nil }
         }
         end?.pointee = i
-        if twelve || pm != nil, let h = c.hour { if let pm { c.hour = twelve ? h + (pm ? 12 : 0) : h } }
+        if let pm { c.hour = (twelve ? c.hour ?? 0 : 0) + (pm ? 12 : 0) } // which wins over an hour of twenty-four
         var own = cal
         if let zone { own.timeZone = zone }
         if yearIsShort, let y = c.year {
@@ -245,14 +293,19 @@ struct DatePattern {
         } else if c.dayOfYear == nil {
             if c.month == nil { c.month = hasDay && base == nil ? 1 : b0.month }
             // A weekday next to a whole date says nothing new.
-            if c.day != nil { c.weekday = nil } else if c.weekday == nil { c.day = hasDay && base == nil ? 1 : b0.day } else { c.weekOfMonth = c.weekOfMonth ?? 1 }
+            if c.day != nil { c.weekday = nil } else if c.weekday == nil { c.day = hasDay && base == nil ? 1 : b0.day } else { if c.weekOfMonth == nil { c.weekdayOrdinal = c.weekdayOrdinal ?? 1 } }
         }
         if !lenient, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m) { end?.pointee = 0; return nil }
-        if !lenient, let h = c.hour, h == 24 { end?.pointee = 0; return nil }
-        guard let d = own.date(from: c) else { return nil }
+        if let base { let b1 = own.dateComponents([.hour, .minute, .second], from: base); c.hour = c.hour ?? b1.hour; c.minute = c.minute ?? b1.minute; c.second = c.second ?? b1.second }
+        guard var d = own.date(from: c) else { return nil }
+        // An hour that the clocks went over isn't one.
+        if !lenient, c.hour != nil || c.minute != nil { let w = own.dateComponents([.hour, .minute], from: d); if w.hour != c.hour ?? 0 || w.minute != c.minute ?? 0 { end?.pointee = 0; return nil } }
+        if fraction > 0 { d = DatePattern.since1970(d, Int((fraction * 1000).rounded())); fraction = 0 }
         if let summer, let zone { let z = zone.zone.at(d.seconds); if z.summer != summer { return d + fraction + (summer ? -3600 : 3600) } }
         return d + fraction
     }
+    /// Apple's counts thousandths since 1970, which shows in the last digit.
+    static func since1970(_ d: Date, _ ms: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double((d.seconds + 978_307_200) * 1000 + ms) / 1000 - 978_307_200) }
     static func isLetter(_ c: UInt8) -> Bool { c >= 65 && c <= 90 || c >= 97 && c <= 122 }
     private static func isNumber(_ c: UInt8, _ n: Int) -> Bool {
         switch c {
@@ -262,14 +315,14 @@ struct DatePattern {
         }
     }
     /// `Pacific Standard Time`, which every place of that name would do for: the first one is taken.
-    private static func placed(_ i: inout Int, _ b: [UInt8], _ locale: Locale) -> (TimeZone, Bool?)? {
+    private static func placed(_ i: inout Int, _ b: [UInt8], _ locale: Locale, _ which: Range<Int>) -> (TimeZone, Bool?)? {
         let rest = String(decoding: b[i...], as: UTF8.self)
         if rest.hasPrefix("Greenwich Mean Time") { i += 19; return (.gmt, nil) }
         if rest.hasPrefix("Coordinated Universal Time") { i += 26; return (.gmt, nil) }
         for line in LocaleTables.metas.split(separator: "\n") {
             let meta = line.prefix { $0 != "=" }
             guard let names = locale.held.find("z" + meta) else { continue }
-            for (k, n) in names.enumerated() where !n.isEmpty && rest.hasPrefix(n) {
+            for (k, n) in names.enumerated() where which.contains(k) && !n.isEmpty && rest.hasPrefix(n) {
                 guard let place = line.drop(while: { $0 != "=" }).dropFirst().split(separator: "|").first, let t = TimeZone(identifier: String(place)) else { continue }
                 i += n.utf8.count
                 return (t, k % 3 == 0 ? nil : k % 3 == 2)
@@ -296,6 +349,7 @@ struct PatternFinder {
         case 121: return (1, numeric + n)
         case 89: return (1, numeric + step + n)
         case 117: return (1, numeric + 2 * step + n)
+        case 114, 85: return (1, numeric + 3 * step + n)
         case 81: return wide(2, 0)
         case 113: return wide(2, 1)
         case 77: return wide(3, 0)
@@ -308,6 +362,7 @@ struct PatternFinder {
         case 68: return (7, numeric + n)
         case 70: return (8, numeric + n)
         case 100: return (9, numeric + n)
+        case 103: return (9, numeric + step + n)
         case 97: return name(10)
         case 98: return name(10, 1)
         case 66: return name(10, 3)
@@ -317,6 +372,7 @@ struct PatternFinder {
         case 75: return (11, numeric + step + n)
         case 109: return (12, numeric + n)
         case 115: return (13, numeric + n)
+        case 65: return (13, numeric + step + n)
         case 83: return (14, numeric + n)
         case 118: return (15, n < 4 ? short - 2 * step : long - 2 * step)
         case 122: return (15, n < 4 ? short : long)
@@ -347,13 +403,13 @@ struct PatternFinder {
         if let k = PatternFinder.known[ObjectIdentifier(l)] { return k }
         var out: [Known] = [], had: [[Int]] = []
         func add(_ pattern: String, _ skeleton: String?) {
-            let p = DatePattern(pattern).pieces, s = Skeleton(DatePattern(skeleton ?? pattern).pieces)
+            let p = DatePattern(pattern, quoted: true).pieces, s = Skeleton(DatePattern(skeleton ?? pattern).pieces)
             if let i = had.firstIndex(of: s.sorts) { if skeleton != nil { out[i] = Known(skeleton: s, pattern: p, said: true) }; return }
             had.append(s.sorts); out.append(Known(skeleton: s, pattern: p, said: skeleton != nil))
         }
         for (s, p) in l.pairs("S") { add(p, s) }
         for p in l.list("D").prefix(8) { add(p, nil) }
-        for p in ["G", "y", "Q", "M", "w", "W", "E", "d", "D", "F", "a", "H", "m", "s", "S", "v"] { add(p, nil) }
+        for p in ["G", "y", "Q", "M", "w", "W", "E", "d", "D", "F", "a", "H", "m", "s", "S", "v", "B", "b", "g", "A"] { add(p, nil) }
         // In the order of ICU's own table: by letter, and then as they came.
         out = out.enumerated().sorted { a, b in let x = PatternFinder.first(a.element.skeleton), y = PatternFinder.first(b.element.skeleton); return x != y ? x < y : a.offset < b.offset }.map(\.element)
         PatternFinder.known[ObjectIdentifier(l)] = out
@@ -381,21 +437,21 @@ struct PatternFinder {
             guard want.sorts[f] != 0 else { return [p] }
             let asked = want.letters[f], wide = asked == 69 && want.widths[f] < 3 ? 3 : want.widths[f]
             var width = wide
-            if !exact && (f == 11 && !hourExact || f == 12 || f == 13) { width = n }
+            if !exact && (f == 11 || f == 12 || f == 13) { width = n }
             else if k.said, asked != 99, asked != 101 {
                 let own = k.skeleton.widths[f]
-                if own == want.widths[f] || (s > 0) != (want.sorts[f] > 0) { width = n }
+                if own == wide || (s > 0) != (want.sorts[f] > 0) { width = n }
             }
             var letter = f != 11 && f != 3 && f != 6 && (f != 1 || asked == 89) ? asked : c
             if letter == 69, width < 3 { letter = 101 }
-            if f == 11 { letter = asked }
-            if f == 10 { return [.field(c, asked == 97 && want.assumed ? n : max(width, 1))] }
+            // The hours are as the pattern has them, but for the place's own way to count twelve or twenty-four.
+            if f == 11 { letter = exact ? asked : hour == 104 && c == 75 ? 104 : hour == 75 && c == 104 ? 75 : hour == 72 && c == 107 ? 72 : hour == 107 && c == 72 ? 107 : c }
+            if f == 10 { return [want.assumed ? .field(c, n) : .field(asked, max(width, 1))] }
             var out: [DatePattern.Piece] = [.field(letter, width)]
             if f == 13, fraction > 0 { out += [.text(l.symbols[0]), .field(83, fraction)] }
             return out
         }
     }
-    var hourExact = false
     private static let names = [0, 1, 2, 3, 4, -1, 5, -1, -1, 6, -1, 7, 8, 9, -1, 10]
 
     private func appended(_ want: Skeleton, _ mask: Int) -> [DatePattern.Piece]? {
@@ -412,7 +468,7 @@ struct PatternFinder {
             guard done != 0 else { break }
             let top = Int.bitWidth - 1 - done.leadingZeroBitCount, name = PatternFinder.names[top], items = l.list("A")
             let form = name >= 0 && name < items.count ? items[name] : "{0} {1}"
-            out = PatternFinder.filled(form, [out, extra, [.text(name >= 0 && name + 11 < items.count ? items[name + 11] : "")]])
+            out = PatternFinder.filled(form, [out, extra, [.text(name >= 0 && name + 11 < items.count ? "'" + items[name + 11].replacingOccurrences(of: "'", with: "''") + "'" : "")]])
         }
         return out
     }
@@ -420,7 +476,7 @@ struct PatternFinder {
         var out: [DatePattern.Piece] = [], text: [UInt8] = [], b = Array(form.utf8)[...], quoted = false
         func add(_ s: String) { if case let .text(t)? = out.last { out[out.count - 1] = .text(t + s) } else { out.append(.text(s)) } }
         while let c = b.popFirst() {
-            if c == 39 { if b.first == 39 { text.append(39); b.removeFirst() } else { quoted.toggle() }; continue }
+            if c == 39 { quoted.toggle() }
             if c == 123, !quoted, let d = b.first, d >= 48, d < 51, b.dropFirst().first == 125 {
                 b = b.dropFirst(2)
                 if !text.isEmpty { add(String(decoding: text, as: UTF8.self)); text = [] }
@@ -438,18 +494,24 @@ struct PatternFinder {
 
     func pattern(_ said: String) -> [DatePattern.Piece] {
         // `j` is an hour as the place has it, `J` the same without saying which half of the day.
-        var bare = false, pieces: [DatePattern.Piece] = []
-        for p in DatePattern(said).pieces {
+        var bare = false, halfAssumed = false, pieces: [DatePattern.Piece] = []
+        let asked = DatePattern(said).pieces
+        for (i, p) in asked.enumerated() {
             guard case let .field(c, n) = p else { continue }
             switch c {
-            case 106: pieces.append(.field(hour, n % 2 == 1 ? 1 : 2)); if hour == 104 || hour == 75 { pieces.append(.field(97, n <= 2 ? 1 : n <= 4 ? 4 : 5)) }
+            case 106:
+                pieces.append(.field(hour, n % 2 == 1 ? 1 : 2))
+                // At the end of a template, Apple's takes two of them for more than they are.
+                if hour == 104 || hour == 75 { pieces.append(.field(97, exact ? n <= 2 ? 1 : n <= 4 ? 4 : 5 : i == asked.count - 1 && n > 1 ? 4 + (n - 1) / 2 : 1)); halfAssumed = !exact && (n == 1 || i < asked.count - 1) }
             case 67: pieces.append(.field(hour, n % 2 == 1 ? 1 : 2))
             case 74: pieces.append(.field(hour, n)); bare = true
             case 108: pieces.append(.field(c, n))
             default: pieces.append(p)
             }
         }
-        let want = Skeleton(pieces), date = appended(want, want.mask & 0x3ff), whole = nearest(want, -1)
+        var want = Skeleton(pieces)
+        if halfAssumed, want.letters[10] == 97 { want.assumed = true }
+        let date = appended(want, want.mask & 0x3ff), whole = nearest(want, -1)
         var out: [DatePattern.Piece]
         if let whole, whole.missing == 0, whole.extra == 0 { out = fitted(whole.0, want) }
         else {
@@ -480,12 +542,7 @@ struct PatternFinder {
         pieces.map { p in
             switch p {
             case let .field(c, n): return String(repeating: Character(UnicodeScalar(c)), count: n)
-            case let .text(s):
-                let q = s.replacingOccurrences(of: "'", with: "''")
-                guard s.utf8.contains(where: DatePattern.isLetter) else { return q }
-                // Only from the first letter to the last is it put between quotes.
-                let u = Array(q.utf8), a = u.firstIndex(where: DatePattern.isLetter)!, b = u.lastIndex(where: DatePattern.isLetter)!
-                return String(decoding: u[..<a], as: UTF8.self) + "'" + String(decoding: u[a...b], as: UTF8.self) + "'" + String(decoding: u[(b + 1)...], as: UTF8.self)
+            case let .text(s): return s
             }
         }.joined()
     }
@@ -497,7 +554,7 @@ extension LocaleData {
         let k = (exact ? "=" : "~") + skeleton
         if let p = formats[k] { return p }
         var f = PatternFinder(l: self, hour: hourLetter)
-        (f.exact, f.hourExact) = (exact, true)
+        f.exact = exact
         let p = PatternFinder.text(f.pattern(skeleton))
         formats[k] = p
         return p
@@ -508,13 +565,13 @@ extension LocaleData {
         if let p = formats[k] { return p }
         let all = list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : all[8 - date]
         var out = d ?? t ?? ""
-        if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d).pieces, time: DatePattern(t).pieces, width: 4 - date, at: true)) }
+        if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d, quoted: true).pieces, time: DatePattern(t, quoted: true).pieces, width: 4 - date, at: true)) }
         formats[k] = out
         return out
     }
     /// A time as the language writes it, by the hours that the place or the user has.
     private func clock(_ p: String) -> String {
-        let own = DatePattern(p).pieces, want = hourLetter
+        let own = DatePattern(p, quoted: true).pieces, want = hourLetter
         guard let i = own.firstIndex(where: { if case let .field(c, _) = $0 { return c == 72 || c == 104 || c == 75 || c == 107 }; return false }), case let .field(c, n) = own[i] else { return p }
         if c == want { return p }
         let twelve = want == 104 || want == 75

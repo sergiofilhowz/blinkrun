@@ -271,9 +271,9 @@ extension Date {
             if includingFractionalSeconds { o.insert(.withFractionalSeconds) }
             return o
         }
-        public func format(_ d: Date) -> String { ISO8601DateFormatter.string(from: d, timeZone: timeZone, formatOptions: options) }
+        public func format(_ d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, options, strict: true) }
         public var parseStrategy: Self { self }
-        public func parse(_ s: String) throws -> Date { var r = ISOReader(Array(s.utf8), options, timeZone); guard let d = r.date() else { throw unformatted(s, format(.now)) }; return d }
+        public func parse(_ s: String) throws -> Date { var r = ISOReader(Array(s.utf8), options, timeZone, strict: true); guard let d = r.date() else { throw unformatted(s, format(.now)) }; return d }
     }
     /// `Tue, 15 Nov 1994 08:12:31 GMT`
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
@@ -288,7 +288,8 @@ extension Date {
 extension FormatStyle where Self == Date.ISO8601FormatStyle {
     public static var iso8601: Self { Self() }
     public static func iso8601(timeZone: TimeZone, includingFractionalSeconds: Bool = false, dateSeparator: Self.DateSeparator = .dash, dateTimeSeparator: Self.DateTimeSeparator = .standard, timeSeparator: Self.TimeSeparator = .colon) -> Self {
-        Self(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeSeparator: timeSeparator, includingFractionalSeconds: includingFractionalSeconds, timeZone: timeZone)
+        // It says its parts, which don't have the time zone among them.
+        Self(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeSeparator: timeSeparator, timeZone: timeZone).year().month().day().time(includingFractionalSeconds: includingFractionalSeconds)
     }
 }
 extension ParseStrategy where Self == Date.ISO8601FormatStyle { public static var iso8601: Self { Self() } }
