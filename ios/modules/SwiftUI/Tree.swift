@@ -35,6 +35,9 @@ enum Reading {
     final var boxes: [Box] { if let shown { return shown }; let b = makeBoxes(); shown = b; return b }
     private var shown: [Box]?
     func makeBoxes() -> [Box] { kids.flatMap(\.boxes) }
+    /// Whether the boxes of this one under it go up as they are, or each with something around it.
+    final var watched = false
+    func passes(_ kid: Node) -> Bool { true }
     /// Out of the tree, for good.
     func end() {
         guard !gone else { return }

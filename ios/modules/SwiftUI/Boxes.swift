@@ -3,9 +3,10 @@
 
 /// A view of UIKit that boxes are put in, with those of its subviews that are theirs.
 @MainActor final class Board {
-    unowned let view: UIView
+    private weak var own: UIView?
+    var view: UIView { own ?? nowhere }
     private(set) var hosted: [UIView] = [], placed: [UIView] = []
-    init(_ v: UIView) { view = v }
+    init(_ v: UIView) { own = v }
     func start() { placed = [] }
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
@@ -13,12 +14,15 @@
         placed.append(v)
     }
     func settle() {
-        for v in hosted where v.superview === view && !placed.contains(where: { $0 === v }) { v.removeFromSuperview() }
-        let now = view.subviews.filter { v in placed.contains { $0 === v } }
+        let view = view, ours = Set(placed.map(ObjectIdentifier.init))
+        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.removeFromSuperview() }
+        let now = view.subviews.filter { ours.contains(ObjectIdentifier($0)) }
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) { for v in placed { view.addSubview(v) } }
         hosted = placed
     }
 }
+/// The view of a tree that has none any more.
+@MainActor let nowhere = UIView()
 /// Where a box is put: the view under it, all the room there and the part of it that nothing covers.
 struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat = 1, hidden = false }
 
@@ -209,14 +213,25 @@ final class Pile: Arranged {
 /// An app's own layout.
 final class Custom<L: Layout>: Arranged {
     let layout: L
-    private var cache: L.Cache?
+    private var cache: L.Cache?, old = false
     init(_ l: L, _ all: [Box], _ node: Node) {
         layout = l
         super.init(all, node)
         let way = L.layoutProperties.stackOrientation ?? (l is HStackLayout ? .horizontal : l is VStackLayout ? .vertical : nil)
         for one in all { one.along = way }
     }
-    override func forget() { super.forget(); if var c = cache { layout.updateCache(&c, subviews: subviews); cache = c } }
+    /// What a layout keeps is made again when it is next asked, however much has changed until then.
+    override func forget() { super.forget(); old = true }
+    private func kept<T>(_ f: (LayoutSubviews, inout L.Cache) -> T) -> T {
+        let subs = subviews
+        var c: L.Cache
+        if var had = cache { if old { layout.updateCache(&had, subviews: subs) }; c = had } else { c = layout.makeCache(subviews: subs) }
+        old = false
+        let out = f(subs, &c)
+        cache = c
+        return out
+    }
+    override func measure(_ p: ProposedViewSize) -> CGSize { kept { layout.sizeThatFits(proposal: p, subviews: $0, cache: &$1) } }
     private final class Hand: Placed {
         let box: Box
         var spot: Spot?
@@ -231,20 +246,15 @@ final class Custom<L: Layout>: Arranged {
     private lazy var hands = all.map(Hand.init)
     private var subviews: LayoutSubviews { LayoutSubviews(all: hands.map { LayoutSubview(own: $0) }, layoutDirection: env.layoutDirection) }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
-        let subs = subviews
-        var c = cache ?? layout.makeCache(subviews: subs)
-        let size = layout.sizeThatFits(proposal: p, subviews: subs, cache: &c)
+        let size = size(p)
         for h in hands { h.spot = nil }
-        layout.placeSubviews(in: CGRect(origin: .zero, size: size), proposal: p, subviews: subs, cache: &c)
-        cache = c
+        kept { layout.placeSubviews(in: CGRect(origin: .zero, size: size), proposal: p, subviews: $0, cache: &$1) }
         // What a layout doesn't put anywhere is in the middle.
         return (size, hands.map { h in h.spot ?? { let q = ProposedViewSize(size), s = h.box.size(q); return Spot(at: CGPoint(x: (size.width - s.width) / 2, y: (size.height - s.height) / 2), p: q) }() })
     }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
-        var c = cache ?? layout.makeCache(subviews: subviews)
-        defer { cache = c }
-        let r = CGRect(origin: .zero, size: size(p))
-        return (isAcross(id) ? layout.explicitAlignment(of: HorizontalAlignment(id), in: r, proposal: p, subviews: subviews, cache: &c) : layout.explicitAlignment(of: VerticalAlignment(id), in: r, proposal: p, subviews: subviews, cache: &c)) ?? super.guide(id, p)
+        let r = CGRect(origin: .zero, size: size(p)), across = isAcross(id)
+        return kept { subs, c in across ? layout.explicitAlignment(of: HorizontalAlignment(id), in: r, proposal: p, subviews: subs, cache: &c) : layout.explicitAlignment(of: VerticalAlignment(id), in: r, proposal: p, subviews: subs, cache: &c) } ?? super.guide(id, p)
     }
 }
 

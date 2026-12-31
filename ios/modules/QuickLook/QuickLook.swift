@@ -17,6 +17,31 @@ extension QLPreviewControllerDelegate { public func previewControllerWillDismiss
 }
 
 extension View {
-    public nonisolated func quickLookPreview(_ item: Binding<URL?>) -> some View { kept("quickLookPreview", item) }
-    public nonisolated func quickLookPreview<C: RandomAccessCollection>(_ item: Binding<C.Element?>, in all: C) -> some View where C.Element == URL { kept("quickLookPreview", item, all) }
+    public nonisolated func quickLookPreview(_ item: Binding<URL?>) -> some View { MainActor.assumeIsolated { modifier(Previewed(item: item, all: [])) } }
+    public nonisolated func quickLookPreview<C: RandomAccessCollection>(_ item: Binding<C.Element?>, in all: C) -> some View where C.Element == URL { MainActor.assumeIsolated { modifier(Previewed(item: item, all: Array(all))) } }
+}
+/// The file over the whole screen, until it is closed.
+private struct Previewed: ViewModifier {
+    @Binding var item: URL?
+    let all: [URL]
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } })) { Preview(item: $item, all: all) }
+    }
+}
+private struct Preview: UIViewControllerRepresentable {
+    @Binding var item: URL?
+    let all: [URL]
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var urls: [URL] = []
+        func numberOfPreviewItems(in: QLPreviewController) -> Int { urls.count }
+        func previewController(_ c: QLPreviewController, previewItemAt i: Int) -> any QLPreviewItem { urls[i] as NSURL }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIViewController(context: Context) -> QLPreviewController { let c = QLPreviewController(); c.dataSource = context.coordinator; updateUIViewController(c, context: context); return c }
+    func updateUIViewController(_ c: QLPreviewController, context: Context) {
+        guard let item else { return }
+        context.coordinator.urls = all.contains(item) ? all : [item]
+        c.currentPreviewItemIndex = all.firstIndex(of: item) ?? 0
+        c.reloadData()
+    }
 }

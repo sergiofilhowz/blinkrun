@@ -221,6 +221,40 @@ import XCTest
         hand.set?(nil); settle()
         XCTAssertFalse(fields[0].isFirstResponder)
     }
+    // MARK: Lazy
+
+    func testALazyStackMakesOnlyWhatShows() throws {
+        final class Log { var made: Set<Int> = [], shown: Set<Int> = [], at: Int?, go: ((Int) -> Void)?, set: ((Int?) -> Void)? }
+        struct Row: View { let n: Int, log: Log; var body: some View { log.made.insert(n); return Text("\(n)").frame(height: n % 2 == 0 ? 40 : 60).onAppear { log.shown.insert(n) }.onDisappear { log.shown.remove(n) } } }
+        struct Screen: View {
+            let log: Log
+            @State private var at: Int?
+            var body: some View {
+                log.set = { at = $0 }
+                return ScrollViewReader { p in
+                    ScrollView { LazyVStack(spacing: 0) { ForEach(0..<1000, id: \.self) { Row(n: $0, log: log) } }.scrollTargetLayout() }
+                        .scrollPosition(id: $at, anchor: .top).onAppear { log.go = { p.scrollTo($0, anchor: .top) } }.onChange(of: at) { log.at = at }
+                }
+            }
+        }
+        let log = Log()
+        show(Screen(log: log))
+        let scroll = try XCTUnwrap(first(UIScrollView.self)), tall = scroll.bounds.height
+        XCTAssertLessThan(log.made.count, 40)
+        XCTAssertTrue(log.shown.isSuperset(of: Set(0..<10)))
+        XCTAssertEqual(scroll.contentSize.height, 50_000, accuracy: 5_000)
+        log.go?(500); settle()
+        XCTAssertTrue(log.shown.contains(500))
+        XCTAssertFalse(log.shown.contains(0))
+        XCTAssertLessThan(log.made.count, 120)
+        log.set?(200); settle()
+        XCTAssertTrue(log.shown.contains(200))
+        XCTAssertFalse(log.shown.contains(500))
+        scroll.contentOffset.y += 100; settle()
+        XCTAssertEqual(log.at, 202)
+        XCTAssertGreaterThan(tall, 0)
+    }
+
     // MARK: Keys, and what comes over
 
     func testKeysGoToWhoHasTheFocus() throws {

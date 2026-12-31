@@ -23,9 +23,15 @@ extension Node {
 final class PassNode<V: View>: OneNode {
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
-    override func take(_ v: Any, _ env: EnvironmentValues) {
-        self.env = env
-        if let inner = of(v as! V, self) { kid = growAny(kid, inner, env) } else if kid != nil { kid?.end(); kid = nil; reshaped() }
+    private var view: V?
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env) = (v as? V, env); waiting = false; again() }
+    override func ended() { view = nil }
+    override func again() {
+        guard let view else { return }
+        // What a closure of it reads is watched, as in a body.
+        var inner: (any View)?
+        Reading.by(self) { withObservationTracking { inner = of(view, self) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        if let inner { kid = growAny(kid, inner, env) } else if kid != nil { kid?.end(); kid = nil; reshaped() }
     }
 }
 extension AnyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
@@ -79,31 +85,72 @@ final class TupleNode<T>: SomeNode {
     }
 }
 extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { EachNode<Data, ID, Content>(Self.self, up, host, env) } }
-final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: SomeNode {
+final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: SomeNode, Sleeper {
     private struct Name: Hashable { let id: ID, nth: Int }
-    private var view: ForEach<Data, ID, Content>?, known: [Name: Node] = [:]
+    private var view: ForEach<Data, ID, Content>?, known: [Name: Node] = [:], order: [Name] = [], elements: [Data.Element] = []
+    /// In a lazy container: an element has a node once it has been in sight.
+    private lazy var late = lazyAbove != nil
+    private(set) var sleeping: [LateBox] = []
+    private var guesses: [(p: ProposedViewSize, size: CGSize)] = []
     /// The names of what it shows, for whoever scrolls to one or picks one.
-    private(set) var ids: [AnyHashable] = []
+    var ids: [AnyHashable] { order.map { AnyHashable($0.id) } }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false; again() }
+    private func made(_ one: Data.Element, _ old: Node?) -> Node {
+        var content: Content?
+        Reading.by(self) { withObservationTracking { content = view!.content(one) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        return grow(old, content!, env, self)
+    }
     override func again() {
         guard let view else { return }
-        var fresh: [Name: Node] = [:], order: [Node] = [], count: [ID: Int] = [:], names: [AnyHashable] = []
-        for one in view.data {
+        var fresh: [Name: Node] = [:], names: [Name] = [], count: [ID: Int] = [:], all: [Node] = []
+        elements = Array(view.data)
+        for one in elements {
             let id = view.id(one), nth = count[id, default: 0], name = Name(id: id, nth: nth)
             count[id] = nth + 1
-            var content: Content?
-            Reading.by(self) { withObservationTracking { content = view.content(one) } onChange: { [weak self] in self?.changedFromAnywhere() } }
-            let n = grow(known.removeValue(forKey: name), content!, env, self)
-            fresh[name] = n; order.append(n); names.append(AnyHashable(id))
+            names.append(name)
+            let had = known.removeValue(forKey: name)
+            // The first has its view at once: the others are taken to be as long.
+            guard !late || had != nil || fresh.isEmpty && names.count == 1 && known.isEmpty else { continue }
+            let n = made(one, had)
+            fresh[name] = n; all.append(n)
         }
         for gone in known.values { gone.end() }
-        let moved = order.count != all.count || !zip(order, all).allSatisfy { $0 === $1 }
-        (known, all, ids) = (fresh, order, names)
+        let moved = names != order || all.count != self.all.count || !zip(all, self.all).allSatisfy { $0 === $1 }
+        (known, order, self.all) = (fresh, names, all)
         if moved { reshaped() }
     }
-    override func ended() { view = nil; known = [:] }
+    func wake(_ late: [Int]) {
+        var some = false
+        for i in late where order.indices.contains(i) && known[order[i]] == nil { known[order[i]] = made(elements[i], nil); some = true }
+        guard some else { return }
+        all = order.compactMap { known[$0] }
+        reshaped()
+    }
+    func node(at i: Int) -> Node? { order.indices.contains(i) ? known[order[i]] : nil }
+    override func makeBoxes() -> [Box] {
+        (sleeping, guesses) = ([], [])
+        guard late, all.count < order.count else { return all.flatMap(\.boxes) }
+        return order.enumerated().flatMap { i, name -> [Box] in
+            if let n = known[name] { return n.boxes }
+            let b = LateBox(i, AnyHashable(name.id), self)
+            sleeping.append(b)
+            return [b]
+        }
+    }
+    func guess(_ p: ProposedViewSize) -> CGSize {
+        if let g = guesses.first(where: { $0.p == p }) { return g.size }
+        var sum = CGSize.zero, n: CGFloat = 0, widest = CGSize.zero
+        for one in all.prefix(60) { for b in one.boxes { let s = b.size(p); sum.width += s.width; sum.height += s.height; n += 1; widest = CGSize(width: max(widest.width, s.width), height: max(widest.height, s.height)) } }
+        let along = lazyAbove?.lazyAxis ?? .vertical
+        var size = widest
+        if n > 0 { size[along] = along == .vertical ? sum.height / n : sum.width / n }
+        guesses.append((p, size))
+        return size
+    }
+    override func ended() { view = nil; (known, elements, order, sleeping) = ([:], [], [], []) }
 }
-@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var all: [Node] { get } }
+/// Elements with names: `node(at:)` is nil for one that hasn't been in sight.
+@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var all: [Node] { get }; func node(at i: Int) -> Node? }
 extension EachNode: Named {}
 
 extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ModifierNode<Content, Modifier>(Self.self, up, host, env) } }
@@ -126,6 +173,7 @@ class HoldingNode<V: Holding>: OneNode {
         if !same { reshaped() }
     }
     func inner(_ e: EnvironmentValues) -> EnvironmentValues { e }
+    override func passes(_ from: Node) -> Bool { false }
     override func makeBoxes() -> [Box] { [view.box(kid?.boxes ?? [], self)] }
 }
 extension HStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Stack(.horizontal, alignment.id, spacing, all, n) } }
@@ -170,15 +218,17 @@ final class RowNode<Content: View>: OneNode, Row {
 }
 extension Node { var isGroup: Bool { let own = boxes, below = kids.flatMap(\.boxes); return own.count == below.count && zip(own, below).allSatisfy { $0 === $1 } } }
 
-/// A stack in a scroll view shows only what is near what is seen: the others haven't appeared.
-final class LazyNode<V: Holding>: HoldingNode<V>, Lazy {
-    func hides(_ n: Node) -> Bool {
-        guard let own = boxes.first as? Arranged, let canvas = own.canvas, let scroll = canvas.view as? UIScrollView else { return false }
-        guard let mine = n.lone(under: self), mine.canvas === canvas else { return false }
-        let seen = scroll.bounds
-        return seen.width > 0 && !mine.frame.insetBy(dx: -0.01, dy: -0.01).intersects(seen)
-    }
+/// A stack in a scroll view shows only what is in sight: the others haven't appeared.
+final class LazyNode<V: Holding>: HoldingNode<V>, Lazy, Settling {
+    var lazyBox: Box? { boxes.first }
+    var lazyAxis: Axis { V.self is any Lying.Type ? .horizontal : .vertical }
+    override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); host?.watch(self) }
+    func settle(_ h: Host) { rouse(h) }
 }
+/// Those that go across.
+protocol Lying {}
+extension LazyHStack: Lying {}
+extension LazyHGrid: Lying {}
 extension Node {
     /// The box of this node that the lazy stack above it puts.
     func lone(under top: Node) -> Box? {
@@ -231,6 +281,7 @@ extension GeometryReader: Grown { static func newNode(_ up: Node?, _ host: Host?
 final class GeometryNode<Content: View>: OneNode, Settling {
     private var make: ((GeometryProxy) -> Content)?, was: (CGSize, EdgeInsets, CGRect)?, box: RoomBox!
     override var closed: Bool { true }
+    override func passes(_ from: Node) -> Bool { false }
     override func take(_ v: Any, _ env: EnvironmentValues) { make = (v as! GeometryReader<Content>).content; self.env = env; waiting = false; was = nil; host?.watch(self); host?.unplaced() }
     override func again() { was = nil; host?.unplaced() }
     override func makeBoxes() -> [Box] {

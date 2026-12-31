@@ -1,7 +1,9 @@
 // A tree in a view of UIKit: it is asked again when something it read changes, and laid out when its view is.
 
 @MainActor final class Host {
-    unowned let view: UIView
+    private weak var own: UIView?
+    /// Somebody may still hold a tree whose view is gone: nothing it does shows any more.
+    var view: UIView { own ?? nowhere }
     let canvas: Board
     weak var controller: UIViewController?
     private(set) var root: RootNode!
@@ -16,7 +18,7 @@
     /// What else its views see: a sheet can be dismissed.
     var more: (inout EnvironmentValues) -> Void = { _ in }
 
-    init(_ view: UIView) { self.view = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
+    init(_ view: UIView) { own = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
 
     func show(_ v: any View) { root.show(v, environment()); unplaced() }
     func environment() -> EnvironmentValues {
@@ -27,7 +29,7 @@
     func traitsChanged() { root.show(nil, environment()) }
     func wait(_ n: Node) { late.append(n); view.setNeedsLayout() }
     func unplaced() { unplaced_ = true; if !busy { view.setNeedsLayout() } }
-    func watch(_ n: Node) { if !watching.contains(where: { $0.node === n }) { watching.append(WeakNode(node: n)) } }
+    func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
 
     /// Asks again those that something changed for, from the top down.
@@ -79,7 +81,6 @@
     /// Once all that has changed is in its place.
     func settled(_ f: @escaping () -> Void) { if busy { after.append(f) } else { pass(); f() } }
 }
-@MainActor protocol Lazy: Node { func hides(_ n: Node) -> Bool }
 
 /// The top of a tree. Several views at the top are one under the other.
 final class RootNode: OneNode {

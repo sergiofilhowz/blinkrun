@@ -81,7 +81,16 @@ extension UIScrollViewDelegate {
     open func zoom(to r: CGRect, animated: Bool) { setZoomScale(min(bounds.width / r.width, bounds.height / r.height), animated: animated); contentOffset = CGPoint(x: r.minX * zoomScale, y: r.minY * zoomScale) }
     open var isZooming: Bool { false }
     open var isZoomBouncing: Bool { false }
-    public private(set) lazy var panGestureRecognizer: UIPanGestureRecognizer = { let g = UIPanGestureRecognizer(); g.delegate = self; addGestureRecognizer(g); return g }()
+    private var pan: UIPanGestureRecognizer?
+    public var panGestureRecognizer: UIPanGestureRecognizer {
+        if let pan { return pan }
+        let g = UIPanGestureRecognizer()
+        // Known before it is added: a subclass that is told of it may ask which one is this.
+        pan = g
+        g.delegate = self
+        addGestureRecognizer(g)
+        return g
+    }
     public private(set) lazy var pinchGestureRecognizer: UIPinchGestureRecognizer? = { let g = UIPinchGestureRecognizer(); addGestureRecognizer(g); return g }()
     open func touchesShouldBegin(_ touches: Set<UITouch>, with event: UIEvent?, in view: UIView) -> Bool { true }
     open func touchesShouldCancel(in view: UIView) -> Bool { true }
