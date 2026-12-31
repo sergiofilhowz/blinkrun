@@ -1,0 +1,326 @@
+// What the modifiers do. Most say something by name, and `Kept` has the name and the values: those that size or place put a
+// box around what they modify, those that a view inherits go down in the environment, and the look is kept for whoever draws.
+
+/// A modifier with a part in the life of the tree. Made with each view; it takes over what the one before it knew.
+@MainActor class Doing: @unchecked Sendable {
+    final weak var node: Node?
+    nonisolated init() {}
+    /// What those inside it see of the environment.
+    func environment(_ e: inout EnvironmentValues) {}
+    func began(after old: Doing?) {}
+    /// Every place is known, and the frame isn't over.
+    func settle(_ host: Host) {}
+    func ended() {}
+    func wrap(_ b: Box, _ n: Node) -> Box { b }
+    /// Another node that it needs, besides what it modifies.
+    var others: [Node] { [] }
+}
+/// The values of two modifiers of the same name.
+func alikeAll(_ a: [Any], _ b: [Any]) -> Bool {
+    func one<T>(_ x: T, _ y: Any) -> Bool { (y as? T).map { alike(x, $0) } ?? false }
+    return a.count == b.count && zip(a, b).allSatisfy { one($0, $1) }
+}
+
+final class KeptNode<Content: View>: Node {
+    private var name = "", values: [Any] = [], kid: Node?, side: [Node] = []
+    private var doing: Doing? { values.first as? Doing }
+    override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (doing?.others ?? []) }
+
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! Kept<Content>, old = doing
+        let same = name == v.name && alikeAll(values, v.values)
+        if name == "id", !same { kid?.end(); kid = nil }
+        (name, values, self.env) = (v.name, v.values, env)
+        if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
+        var inner = env
+        (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
+        kid = grow(kid, v.content, inner, self)
+        // A view given among the values has a place of its own.
+        let views = Self.sides[name].map { n in v.values.indices.contains(n) ? [v.values[n]] : [] } ?? []
+        var k = 0
+        for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, inner, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
+        while side.count > k { side.removeLast().end() }
+        if !same { reshaped() }
+        if doing == nil, afterwards.contains(name) { host?.watch(self) }
+    }
+    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "safeAreaInset": 3] }
+    static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
+    override func makeBoxes() -> [Box] {
+        guard let kid else { return [] }
+        if name == "background" || name == "overlay" || name == "mask", values.count > 1, let a = values[1] as? Alignment {
+            let bleeds = name == "background" && values[0] is Color
+            return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: name == "overlay", a, wide: bleeds ? .all : [], b, self) }
+        }
+        return kid.boxes.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
+    }
+    override func again() { doing?.settle(host!) }
+    func settle(_ h: Host) { doing?.settle(h) }
+    override func ended() { doing?.ended() }
+    override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
+        var own = kid?.preference(key)
+        if let d = doing as? any Preferring { own = d.change(key, own) }
+        for n in side { if let v = n.preference(key) { if own == nil { own = v } else { K.reduce(value: &own!) { v } } } }
+        return own
+    }
+}
+@MainActor protocol Settling: Node { func settle(_ h: Host) }
+extension KeptNode: Settling {}
+extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
+@MainActor protocol Preferring: Doing { func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? }
+/// Those read after each frame by what they were given.
+private let afterwards: Set<String> = ["accessibilityFocused"]
+
+// MARK: What goes down
+
+/// Said for all the views inside, by the modifier's name.
+extension EnvironmentValues {
+    subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue, let was = told[name], alikeAll(v, was) { return }; told[name] = newValue; stamp = Self.next() } }
+    func told<T>(_ name: String, _ i: Int = 0) -> T? { told[name].flatMap { i < $0.count ? $0[i] as? T : nil } }
+}
+private let inherited: Set<String> = [
+    "fontWeight", "fontDesign", "fontWidth", "bold", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden",
+    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
+    "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "speechSpellsOutCharacters",
+]
+/// Said of the one view that is the first to ask: a scroll view, a list.
+private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
+@MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
+    if inherited.contains(name) || forNext.contains(name) {
+        // Said twice, both stay: a button's own style over the list's, an anchor for each role.
+        if name == "contentMargins" || name == "defaultScrollAnchor" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
+        return
+    }
+    switch name {
+    case "font": e.font = v[0] as? Font
+    case "lineLimit":
+        if v.count == 2 { e.lineLimit = v[0] as? Int; e[told: "leastLines"] = (v[1] as? Bool) == true ? [v[0]] : nil }
+        else if let r = v[0] as? ClosedRange<Int> { e.lineLimit = r.upperBound; e[told: "leastLines"] = [r.lowerBound] }
+        else if let r = v[0] as? PartialRangeThrough<Int> { e.lineLimit = r.upperBound }
+        else if let r = v[0] as? PartialRangeFrom<Int> { e.lineLimit = nil; e[told: "leastLines"] = [r.lowerBound] }
+        else { e.lineLimit = v[0] as? Int }
+    case "lineSpacing": e.lineSpacing = v[0] as! CGFloat
+    case "multilineTextAlignment": e.multilineTextAlignment = v[0] as! TextAlignment
+    case "minimumScaleFactor": e.minimumScaleFactor = v[0] as! CGFloat
+    case "truncationMode": e.truncationMode = v[0] as! Text.TruncationMode
+    case "dynamicTypeSize":
+        if let s = v[0] as? DynamicTypeSize { e.dynamicTypeSize = s }
+        else if let r = v[0] as? ClosedRange<DynamicTypeSize> { e.dynamicTypeSize = min(r.upperBound, max(r.lowerBound, e.dynamicTypeSize)) }
+        else if let r = v[0] as? PartialRangeThrough<DynamicTypeSize> { e.dynamicTypeSize = min(r.upperBound, e.dynamicTypeSize) }
+        else if let r = v[0] as? PartialRangeFrom<DynamicTypeSize> { e.dynamicTypeSize = max(r.lowerBound, e.dynamicTypeSize) }
+        else { unready("dynamicTypeSize(\(v[0]))") as Void }
+    case "redacted": e.redactionReasons.formUnion(v[0] as! RedactionReasons)
+    case "unredacted": e.redactionReasons = []
+    case "controlSize": e.controlSize = v[0] as! ControlSize
+    case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
+    case "disabled": if v[0] as! Bool { e.isEnabled = false }
+    case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
+    case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
+    case "animation", "phaseAnimator", "keyframeAnimator": if v.last is any View { e[told: "placeholder"] = [content] }
+    default: break
+    }
+}
+
+// MARK: The boxes they put
+
+/// What it says doesn't change where anything is: the look, the voice and the touch of what is inside. Found by name.
+final class Marked: Around {
+    let name: String, values: [Any]
+    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values) = (name, values); super.init(own, n) }
+    override func place(_ g: Ground) {
+        var g = g
+        if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }
+        own.put(frame.origin, proposal, g, by: self)
+    }
+}
+private let marks: Set<String> = [
+    "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
+    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "draggable", "dropDestination", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
+    "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
+    "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
+    "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "listRowSeparator", "swipeActions", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "transition", "contentTransition", "sensoryFeedback", "privacySensitive", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
+]
+/// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "phaseAnimator", "keyframeAnimator", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope"]
+
+@MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
+    func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
+    func edges(_ e: Edge.Set, _ by: CGFloat) -> EdgeInsets { EdgeInsets(top: e.contains(.top) ? by : 0, leading: e.contains(.leading) ? by : 0, bottom: e.contains(.bottom) ? by : 0, trailing: e.contains(.trailing) ? by : 0) }
+    /// A length for some edges, for all of them, or one for each.
+    func insets() -> EdgeInsets { v[0] as? EdgeInsets ?? (v[0] as? CGFloat).map { edges(.all, $0) } ?? edges(v[0] as! Edge.Set, number(1) ?? 16) }
+    func said(_ f: (Said) -> Void) -> Box { let s = Said(b, n); f(s); return s }
+    switch name {
+    case "frame": return v.count == 3 ? Fixed(number(0), number(1), v[2] as! Alignment, b, n) : Flexible(.init(least: number(0), ideal: number(1), most: number(2)), .init(least: number(3), ideal: number(4), most: number(5)), v[6] as! Alignment, b, n)
+    case "padding": return Padded(insets(), b, n)
+    case "safeAreaPadding": return SafePadded(insets(), b, n)
+    case "safeAreaInset":
+        if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n) }
+        return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n)
+    case "ignoresSafeArea": return (v[0] as! SafeAreaRegions).contains(.container) ? Bleeding(v[1] as! Edge.Set, b, n) : b
+    case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
+    case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
+    case "offset": return Moved(v[0] as! CGSize, b, n)
+    case "position": return Centred(v[0] as! CGPoint, b, n)
+    case "layoutPriority": return said { $0.rank = v[0] as? Double }
+    case "zIndex": return said { $0.over_ = v[0] as? Double }
+    case "layoutValue": func key<K>(_ k: K) -> ObjectIdentifier { ObjectIdentifier(v[0] as! Any.Type) }; return said { $0.values[ObjectIdentifier(v[0] as! Any.Type)] = v[1] }
+    case "alignmentGuide":
+        let f = v[1] as! (ViewDimensions) -> CGFloat
+        if let g = v[0] as? HorizontalAlignment { usesAcross(g); return said { $0.guides = [(g.id, f)] } }
+        return said { $0.guides = [((v[0] as! VerticalAlignment).id, f)] }
+    case "containerRelativeFrame": return Relative(v, b, n)
+    case _ where marks.contains(name): return Marked(name, v, b, n)
+    case _ where quiet.contains(name) || inherited.contains(name) || forNext.contains(name): return b
+    default: unready("the modifier \(name)")
+    }
+}
+/// A part of the window or of the scroll view it is in.
+final class Relative: Around {
+    let v: [Any]
+    init(_ v: [Any], _ own: Box, _ n: Node) { self.v = v; super.init(own, n) }
+    private func length(_ a: Axis) -> CGFloat? {
+        guard (v[0] as! Axis.Set).contains(a == .horizontal ? .horizontal : .vertical) else { return nil }
+        let whole = node?.host.map { $0.room(for: self)[a] } ?? 0
+        if v.count == 5 { let count = CGFloat(v[1] as! Int), span = CGFloat(v[2] as! Int), gap = v[3] as! CGFloat; return (whole - gap * (count - 1)) / count * span + gap * (span - 1) }
+        return v.count == 3 ? (v[2] as! (CGFloat, Axis) -> CGFloat)(whole, a) : whole
+    }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: length(.horizontal) ?? p.width, height: length(.vertical) ?? p.height) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: length(.horizontal) ?? s.width, height: length(.vertical) ?? s.height) }
+    override func place(_ g: Ground) { let q = inner(proposal), a = (v.count == 5 ? v[4] : v[1]) as! Alignment, d = aligned(own.dimensions(q), frame.size, a); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
+}
+
+// MARK: With a part in the life of the tree
+
+final class Env: Doing {
+    let change: (inout EnvironmentValues) -> Void
+    nonisolated init(_ f: @escaping (inout EnvironmentValues) -> Void) { change = f }
+    override func environment(_ e: inout EnvironmentValues) { change(&e) }
+}
+final class Appears: Doing {
+    let come: (() -> Void)?, go: (() -> Void)?
+    private var shown = false
+    nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
+    override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
+    override func settle(_ h: Host) { if let node, h.shows(node) != shown { shown.toggle(); if shown { come?() } else { go?() } } }
+    override func ended() { if shown { shown = false; go?() } }
+}
+final class Working: Doing {
+    let same: (Working) -> Bool, start: () -> Task<Void, Never>, id: Any?
+    private var task: Task<Void, Never>?, shown = false
+    nonisolated init(id: Any?, same: @escaping (Working) -> Bool, _ start: @escaping () -> Task<Void, Never>) { (self.id, self.same, self.start) = (id, same, start) }
+    private var restart = false
+    override func began(after old: Doing?) { guard let old = old as? Working else { return }; (task, shown) = (old.task, old.shown); restart = old.restart || shown && !same(old) }
+    override func settle(_ h: Host) {
+        guard let node else { return }
+        let now = h.shows(node)
+        if now != shown || restart && now { restart = false; shown = now; task?.cancel(); task = now ? start() : nil }
+    }
+    override func ended() { task?.cancel(); task = nil; shown = false }
+}
+final class Changes<V: Equatable>: Doing {
+    let value: V, first: Bool, tell_: (V, V) -> Void
+    private var was: V?
+    nonisolated init(_ v: V, first: Bool, _ f: @escaping (V, V) -> Void) { (value, self.first, tell_) = (v, first, f) }
+    override func began(after old: Doing?) { was = (old as? Changes<V>).map { $0.was ?? $0.value } }
+    private var begun = false
+    override func settle(_ h: Host) {
+        guard let was else { was = value; if first, !begun { begun = true; tell_(value, value) }; return }
+        if was != value { self.was = value; tell_(was, value) }
+    }
+}
+final class Hears<P: Publisher>: Doing where P.Failure == Never {
+    let from: P, tell_: (P.Output) -> Void
+    private final class Ear { var tell: ((P.Output) -> Void)?; var link: AnyCancellable? }
+    private var ear: Ear?
+    nonisolated init(_ p: P, _ f: @escaping (P.Output) -> Void) { (from, tell_) = (p, f) }
+    override func began(after old: Doing?) {
+        ear = (old as? Hears<P>)?.ear
+        // Another publisher takes the place of the last one: one that is the same object or value is still being heard.
+        if let old = old as? Hears<P>, !alike(old.from, from) { ear?.link = nil }
+        let e = ear ?? Ear()
+        e.tell = tell_
+        if e.link == nil { e.link = from.sink { [weak e] v in e?.tell?(v) } }
+        ear = e
+    }
+    override func ended() { ear?.link = nil; ear = nil }
+}
+final class Prefers<Key: PreferenceKey>: Doing, Preferring {
+    let own: (inout Key.Value?) -> Void
+    nonisolated init(_ k: Key.Type, _ f: @escaping (inout Key.Value?) -> Void) { own = f }
+    func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? {
+        guard K.self == Key.self else { return now }
+        var v = now as! Key.Value?
+        own(&v)
+        return v as! K.Value?
+    }
+}
+final class HearsPreference<K: PreferenceKey>: Doing where K.Value: Equatable {
+    let tell_: (K.Value) -> Void
+    private var was: K.Value?
+    nonisolated init(_ k: K.Type, _ f: @escaping (K.Value) -> Void) { tell_ = f }
+    override func began(after old: Doing?) { was = (old as? HearsPreference<K>)?.was }
+    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue { tell_(now) } } }
+}
+/// A view made out of what those inside said, behind or before them.
+final class WithPreference<K: PreferenceKey, V: View>: Doing {
+    let alignment: Alignment, front: Bool, make: (K.Value) -> V
+    private var side: Node?
+    nonisolated init(_ k: K.Type, _ a: Alignment, front: Bool, _ f: @escaping (K.Value) -> V) { (alignment, self.front, make) = (a, front, f) }
+    override var others: [Node] { side.map { [$0] } ?? [] }
+    override func began(after old: Doing?) { side = (old as? WithPreference<K, V>)?.side; stale = true }
+    private var stale = true, was: K.Value?
+    override func settle(_ h: Host) {
+        guard let node else { return }
+        let now = node.kids.first?.preference(K.self) ?? K.defaultValue
+        if !stale, let was, alike(was, now) { return }
+        (stale, was) = (false, now)
+        var view: V?
+        Reading.by(node) { view = make(now) }
+        let fresh = side == nil
+        side = grow(side, view!, node.env, node)
+        if fresh { node.reshaped() }
+    }
+    override func wrap(_ b: Box, _ n: Node) -> Box { Layered(side?.boxes ?? [], front: front, alignment, b, n) }
+}
+/// Reads something of where it is, and tells when that is another thing.
+final class Measures<T: Equatable>: Doing {
+    let of: (GeometryProxy) -> T, tell_: (T, T) -> Void
+    private var was: T?
+    private weak var box: Box?
+    nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
+    override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
+    override func settle(_ h: Host) {
+        guard let box, box.over != nil else { return }
+        let now = of(GeometryProxy(box))
+        if let was, was == now { return }
+        let old = was ?? now
+        was = now
+        tell_(old, now)
+    }
+}
+
+// MARK: An app's own modifier
+
+final class ModifierNode<Content: View, M: ViewModifier>: Node {
+    private var view: ModifiedContent<Content, M>?, kid: Node?, slots: [AnyObject?] = [], last: M.Body?
+    private let kept = Kept_.of(M.self)
+    override var kids: [Node] { kid.map { [$0] } ?? [] }
+    override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ModifiedContent<Content, M>); self.env = env; waiting_ = false; again() }
+    private var waiting_ = false
+    override func again() {
+        guard var view else { return }
+        if M.Body.self == Never.self { if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
+        var i = 0
+        withUnsafeMutableBytes(of: &view.modifier) { if let base = $0.baseAddress { Kept_.install(kept, base, self, &slots, &i) } }
+        let given = _ViewModifier_Content<M>(own: AnyView(view.content)), m = view.modifier
+        var body: M.Body?
+        Reading.by(self) { withObservationTracking { body = m.body(content: given) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        host?.bodies += 1
+        kid = grow(kid, body!, env, self)
+    }
+    override func ended() { slots = []; view = nil }
+}

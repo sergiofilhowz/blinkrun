@@ -43,7 +43,7 @@ public struct EdgeInsets: Hashable, Sendable {
 // MARK: Lines that views meet on
 
 public protocol AlignmentID { static func defaultValue(in context: ViewDimensions) -> CGFloat }
-public struct ViewDimensions { public let width: CGFloat, height: CGFloat; public subscript(g: HorizontalAlignment) -> CGFloat { g.id.defaultValue(in: self) }; public subscript(g: VerticalAlignment) -> CGFloat { g.id.defaultValue(in: self) }; public subscript(explicit g: HorizontalAlignment) -> CGFloat? { nil }; public subscript(explicit g: VerticalAlignment) -> CGFloat? { nil } }
+public struct ViewDimensions { public let width: CGFloat, height: CGFloat; let own: (any AlignmentID.Type) -> CGFloat?; public subscript(g: HorizontalAlignment) -> CGFloat { self[g.id] }; public subscript(g: VerticalAlignment) -> CGFloat { self[g.id] }; public subscript(explicit g: HorizontalAlignment) -> CGFloat? { own(g.id) }; public subscript(explicit g: VerticalAlignment) -> CGFloat? { own(g.id) } }
 private enum Start: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
 private enum MiddleX: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
 private enum EndX: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }

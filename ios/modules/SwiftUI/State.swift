@@ -3,14 +3,14 @@
 
 @preconcurrency public protocol DynamicProperty { mutating func update() }
 extension DynamicProperty { public mutating func update() {} }
-final class Box<T> { var value: T; init(_ v: T) { value = v } }
+final class Box_<T> { var value: T; init(_ v: T) { value = v } }
 
 @propertyWrapper public struct State<Value>: DynamicProperty {
-    private let make: () -> Value, own: Box<Value?>
-    public init(wrappedValue: Value) { make = { wrappedValue }; own = Box(wrappedValue) }
+    var own: Cell<Value>
+    public init(wrappedValue: Value) { own = Cell(wrappedValue) }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
-    public var wrappedValue: Value { get { own.value ?? make() } nonmutating set { own.value = newValue } }
-    public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }
+    public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }
 extension State where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) } }
 extension State: @unchecked Sendable where Value: Sendable {}
@@ -43,7 +43,8 @@ extension Binding where Value: MutableCollection { public subscript(i: Value.Ind
     public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
 }
 @propertyWrapper public struct StateObject<T: ObservableObject>: DynamicProperty {
-    private let make: () -> T, own = Box<T?>(nil)
+    let make: () -> T
+    var own = Box_<T?>(nil)
     public init(wrappedValue: @autoclosure @escaping () -> T) { make = wrappedValue }
     public var wrappedValue: T { if let v = own.value { return v }; let v = make(); own.value = v; return v }
     public var projectedValue: ObservedObject<T>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
@@ -54,28 +55,36 @@ extension Binding where Value: MutableCollection { public subscript(i: Value.Ind
     public init(wrappedValue: T) { self.wrappedValue = wrappedValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct EnvironmentObject<T: ObservableObject>: DynamicProperty { public init() {}; public var wrappedValue: T { unready("an object out of the environment") } }
+@propertyWrapper public struct EnvironmentObject<T: ObservableObject>: DynamicProperty { var given: T?; public init() {}; public var wrappedValue: T { given ?? { fatalError("No ObservableObject of type \(T.self) found. A View.environmentObject(_:) for \(T.self) may be missing as an ancestor of this view.") }() } }
 
 // MARK: The environment
 
 public protocol EnvironmentKey { associatedtype Value; static var defaultValue: Value { get } }
 public struct EnvironmentValues: CustomStringConvertible {
     private var own: [ObjectIdentifier: Any] = [:]
+    var told: [String: [Any]] = [:]
+    /// Two with the same stamp say the same.
+    var stamp = 0
+    nonisolated(unsafe) private static var last = 0
+    static func next() -> Int { last += 1; return last }
+    private mutating func put<T>(_ key: ObjectIdentifier, _ was: T, _ v: T) { if alike(was, v) { return }; own[key] = v; stamp = Self.next() }
     public init() {}
-    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } }
-    public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { own[ObjectIdentifier(type)] = newValue } }
+    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { put(ObjectIdentifier(key), self[key], newValue) } }
+    public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; stamp = Self.next() } } }
+    subscript<T: AnyObject>(objectOf type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; stamp = Self.next() } } }
     public var description: String { "\(own)" }
-    subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { own[ObjectIdentifier(name)] = newValue } }
+    subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { put(ObjectIdentifier(name), self[own: name], newValue) } }
 }
 final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual = u } }
 
 @propertyWrapper public struct Environment<Value>: DynamicProperty {
-    enum Own { case path(KeyPath<EnvironmentValues, Value>), object(() -> Value) }
+    enum Own { case path(KeyPath<EnvironmentValues, Value>), object((EnvironmentValues) -> Value) }
     let own: Own
+    var given: EnvironmentValues?
     public init(_ path: KeyPath<EnvironmentValues, Value>) { own = .path(path) }
-    public init(_ type: Value.Type) where Value: AnyObject & Observable { own = .object { unready("the \(type) of the environment") } }
-    public init<T: AnyObject & Observable>(_ type: T.Type) where Value == T? { own = .object { nil } }
-    public var wrappedValue: Value { switch own { case .path(let p): EnvironmentValues()[keyPath: p]; case .object(let get): get() } }
+    public init(_ type: Value.Type) where Value: AnyObject & Observable { own = .object { $0[type] ?? { fatalError("No Observable object of type \(type) found. A View.environmentObject(_:) for \(type) may be missing as an ancestor of this view.") }() } }
+    public init<T: AnyObject & Observable>(_ type: T.Type) where Value == T? { own = .object { $0[type] } }
+    public var wrappedValue: Value { switch own { case .path(let p): (given ?? EnvironmentValues())[keyPath: p]; case .object(let get): get(given ?? EnvironmentValues()) } }
 }
 
 public enum ScenePhase: Int, Comparable, Sendable { case background, inactive, active; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
@@ -91,7 +100,7 @@ public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
 }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
-public struct DismissAction { public func callAsFunction() {} }
+public struct DismissAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
 public struct RefreshAction { let run: () async -> Void; public func callAsFunction() async { await run() } }
 @MainActor @preconcurrency public struct OpenURLAction {
     public struct Result: Sendable { enum Own: Sendable { case handled, discarded, system(URL?) }; let own: Own; public static let handled = Self(own: .handled), discarded = Self(own: .discarded), systemAction = Self(own: .system(nil)); public static func systemAction(_ url: URL) -> Self { Self(own: .system(url)) } }
@@ -138,9 +147,9 @@ extension EnvironmentValues {
     public var multilineTextAlignment: TextAlignment { get { self[own: keys.align] } set { self[own: keys.align] = newValue } }
     public var truncationMode: Text.TruncationMode { get { self[own: keys.truncation] } set { self[own: keys.truncation] = newValue } }
     public var isScrollEnabled: Bool { get { self[own: keys.scrolls] } set { self[own: keys.scrolls] = newValue } }
-    public var dismiss: DismissAction { self[own: keys.dismiss] }
-    public var refresh: RefreshAction? { self[own: keys.refresh] }
-    public var isPresented: Bool { self[own: keys.presented] }
+    public internal(set) var dismiss: DismissAction { get { self[own: keys.dismiss] } set { self[own: keys.dismiss] = newValue } }
+    public internal(set) var refresh: RefreshAction? { get { self[own: keys.refresh] } set { self[own: keys.refresh] = newValue } }
+    public internal(set) var isPresented: Bool { get { self[own: keys.presented] } set { self[own: keys.presented] = newValue } }
     public var presentationMode: Binding<PresentationMode> { .constant(self[own: keys.show]) }
     public var openURL: OpenURLAction { get { self[own: keys.url] } set { self[own: keys.url] = newValue } }
     public var openWindow: OpenWindowAction { self[own: keys.window] }
@@ -172,39 +181,41 @@ public protocol UITraitBridgedEnvironmentKey: EnvironmentKey { associatedtype Tr
 extension Never: UITraitDefinition { public static var defaultValue: Never { fatalError() } }
 
 extension View {
-    public nonisolated func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View { kept("environment", path, value) }
-    public nonisolated func environment<T: AnyObject & Observable>(_ object: T?) -> some View { kept("environment", object as Any) }
-    public nonisolated func environmentObject<T: ObservableObject>(_ object: T) -> some View { kept("environmentObject", object) }
-    public nonisolated func transformEnvironment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some View { kept("transformEnvironment", path, transform) }
+    public nonisolated func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View { kept("environment", Env { $0[keyPath: path] = value }) }
+    public nonisolated func environment<T: AnyObject & Observable>(_ object: T?) -> some View { kept("environment", Env { $0[T.self] = object }) }
+    public nonisolated func environmentObject<T: ObservableObject>(_ object: T) -> some View { kept("environmentObject", Env { $0[objectOf: T.self] = object }) }
+    public nonisolated func transformEnvironment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some View { kept("transformEnvironment", Env { transform(&$0[keyPath: path]) }) }
 }
 
 // MARK: Others a view may keep
 
 @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {
-    @propertyWrapper public struct Binding { let own: Box<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
-    let own: Box<Value>
-    public init() where Value == Bool { own = Box(false) }
-    public init<T: Hashable>() where Value == T? { own = Box(nil) }
+    @propertyWrapper public struct Binding { let own: Cell<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
+    var own: Cell<Value>
+    public init() where Value == Bool { own = Cell(false) }
+    public init<T: Hashable>() where Value == T? { own = Cell(nil) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding { Binding(own: own) }
 }
 @propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
-    @propertyWrapper public struct Binding { let own: Box<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
-    let own: Box<Value>
-    public init() where Value == Bool { own = Box(false) }
-    public init<T: Hashable>() where Value == T? { own = Box(nil) }
+    @propertyWrapper public struct Binding { let own: Cell<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
+    var own: Cell<Value>
+    public init() where Value == Bool { own = Cell(false) }
+    public init<T: Hashable>() where Value == T? { own = Cell(nil) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding { Binding(own: own) }
 }
 @propertyWrapper public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
     let base: Value, style: Font.TextStyle
+    var given = EnvironmentValues()
     public init(wrappedValue: Value) { (base, style) = (wrappedValue, .body) }
     public init(wrappedValue: Value, relativeTo: Font.TextStyle) { (base, style) = (wrappedValue, relativeTo) }
-    public var wrappedValue: Value { Value(UIFontMetrics(forTextStyle: style.uiKit).scaledValue(for: CGFloat(base), compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(EnvironmentValues().dynamicTypeSize)))) }
+    public var wrappedValue: Value { Value(UIFontMetrics(forTextStyle: style.uiKit).scaledValue(for: CGFloat(base), compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(given.dynamicTypeSize)))) }
 }
-@propertyWrapper public struct Namespace: DynamicProperty { public struct ID: Hashable, Sendable { let own: UUID }; let id = ID(own: UUID()); public init() {}; public var wrappedValue: ID { id } }
+@propertyWrapper public struct Namespace: DynamicProperty { public struct ID: Hashable, Sendable { let own: UUID }; var id = ID(own: UUID()); public init() {}; public var wrappedValue: ID { id } }
 @propertyWrapper public struct AppStorage<Value>: DynamicProperty {
-    private let read: () -> Value, write: (Value) -> Void
+    let read: () -> Value
+    private let write: (Value) -> Void
     private init(_ r: @escaping () -> Value, _ w: @escaping (Value) -> Void) { (read, write) = (r, w) }
     public var wrappedValue: Value { get { read() } nonmutating set { write(newValue) } }
     public var projectedValue: Binding<Value> { Binding(get: read, set: write) }
@@ -218,7 +229,7 @@ extension View {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == String? { let s = store ?? .standard; self.init({ s.string(forKey: key) }, { s.set($0, forKey: key) }) }
 }
-@propertyWrapper public struct SceneStorage<Value>: DynamicProperty { let own: Box<Value>; public init(wrappedValue: Value, _ key: String) { own = Box(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
+@propertyWrapper public struct SceneStorage<Value>: DynamicProperty { var own: Cell<Value>; public init(wrappedValue: Value, _ key: String) { own = Cell(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
 public protocol FocusedValueKey { associatedtype Value }
 public struct FocusedValues { public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { nil } set {} } }
 @propertyWrapper public struct FocusedValue<Value>: DynamicProperty { public init(_ path: KeyPath<FocusedValues, Value?>) {}; public var wrappedValue: Value? { nil } }
@@ -228,15 +239,15 @@ public protocol PreferenceKey { associatedtype Value; static var defaultValue: V
 extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }
 public struct _PreferenceValue<K: PreferenceKey> {}
 extension View {
-    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { kept("preference", key, value) }
-    public nonisolated func transformPreference<K: PreferenceKey>(_ key: K.Type = K.self, _ change: @escaping (inout K.Value) -> Void) -> some View { kept("transformPreference", key, change) }
-    public nonisolated func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { kept("anchorPreference", key, value, transform) }
-    public nonisolated func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { kept("transformAnchorPreference", key, value, transform) }
-    public nonisolated func onPreferenceChange<K: PreferenceKey>(_ key: K.Type = K.self, perform: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable { kept("onPreferenceChange", key, perform) }
-    public nonisolated func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("overlayPreferenceValue", key, alignment, content) }
-    public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", key, alignment, content) }
+    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { kept("preference", Prefers(key) { $0 = value }) }
+    public nonisolated func transformPreference<K: PreferenceKey>(_ key: K.Type = K.self, _ change: @escaping (inout K.Value) -> Void) -> some View { kept("transformPreference", Prefers(key) { var v = $0 ?? K.defaultValue; change(&v); $0 = v }) }
+    public nonisolated func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { kept("anchorPreference", Anchors<A, K>(value) { $0 = transform($1) }) }
+    public nonisolated func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { kept("transformAnchorPreference", Anchors<A, K>(value) { var v = $0 ?? K.defaultValue; transform(&v, $1); $0 = v }) }
+    public nonisolated func onPreferenceChange<K: PreferenceKey>(_ key: K.Type = K.self, perform: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable { kept("onPreferenceChange", HearsPreference(key, perform)) }
+    public nonisolated func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("overlayPreferenceValue", WithPreference(key, alignment, front: true, content)) }
+    public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", WithPreference(key, alignment, front: false, content)) }
 }
-public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] } }
-extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { true } }
+public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
+extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.box === b.spot.box } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
 extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) } }

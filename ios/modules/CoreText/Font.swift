@@ -1,11 +1,13 @@
 @_exported import CoreGraphics
 
-/// A font file's own words: its names and its vertical measures. The shapes and widths of its letters aren't read yet.
+/// A font file's own words: its names, its vertical measures and how wide its letters are. Their shapes aren't read yet.
 public final class FontFile: @unchecked Sendable {
     public let family: String, subfamily: String, postScript: String, full: String
     public let unitsPerEm: Int, ascent: Int, descent: Int, lineGap: Int, xHeight: Int, capHeight: Int, italicAngle: Double
     /// The axes that can be changed: each one's tag, with its smallest, usual and largest value.
     public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)]
+    /// The glyph of each letter, and how wide each glyph is.
+    public let glyphs: [UInt32: UInt16], widths: [UInt16]
 
     public init?(_ data: Data) {
         let bytes = [UInt8](data)
@@ -33,7 +35,27 @@ public final class FontFile: @unchecked Sendable {
         capHeight = os2.map { u16($0) >= 2 ? i16($0 + 88) : 0 } ?? 0
         italicAngle = tables["post"].map { fixed($0 + 4) } ?? 0
         axes = tables["fvar"].map { at in (0..<u16(at + 8)).map { let a = at + u16(at + 4) + $0 * u16(at + 10); return (UInt32(u32(a)), fixed(a + 4), fixed(a + 8), fixed(a + 12)) } } ?? []
+        var glyphs: [UInt32: UInt16] = [:]
+        if let cmap = tables["cmap"] {
+            let all = (0..<u16(cmap + 2)).map { cmap + u32(cmap + 8 + 8 * $0) }
+            if let at = all.first(where: { u16($0) == 12 }) {
+                for i in 0..<u32(at + 12) { let g = at + 16 + 12 * i, from = u32(g), to = u32(g + 4); if from <= to, to - from < 0x11_0000 { for c in from...to { glyphs[UInt32(c)] = UInt16(truncatingIfNeeded: u32(g + 8) + c - from) } } }
+            } else if let at = all.first(where: { u16($0) == 4 }) {
+                let n = u16(at + 6) / 2, ends = at + 14, starts = ends + 2 * n + 2, deltas = starts + 2 * n, offsets = deltas + 2 * n
+                for i in 0..<n where u16(starts + 2 * i) <= u16(ends + 2 * i) {
+                    for c in u16(starts + 2 * i)...u16(ends + 2 * i) where c != 0xFFFF {
+                        let off = u16(offsets + 2 * i), g = off == 0 ? c : u16(offsets + 2 * i + off + 2 * (c - u16(starts + 2 * i)))
+                        if g != 0 { glyphs[UInt32(c)] = UInt16(truncatingIfNeeded: g + u16(deltas + 2 * i)) }
+                    }
+                }
+            }
+        }
+        self.glyphs = glyphs
+        let long = u16(hhea + 34)
+        widths = tables["hmtx"].map { at in (0..<long).map { UInt16(u16(at + 4 * $0)) } } ?? []
     }
+    /// How wide a letter is, in units of the file.
+    public func width(_ letter: UInt32) -> Int? { glyphs[letter].flatMap { g in widths.isEmpty ? nil : Int(widths[min(Int(g), widths.count - 1)]) } }
 }
 
 /// The fonts an app registered, by each name they answer to.
@@ -74,12 +96,48 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         guard let file else { unready("\(what) of the font \(descriptor.name ?? descriptor.family ?? "of the system")") }
         return file
     }
-    func scaled(_ units: Int, _ file: FontFile) -> CGFloat { CGFloat(units) * size / CGFloat(file.unitsPerEm) }
-    public var ascentOfFile: CGFloat { let f = needed("the ascent"); return scaled(f.ascent, f) }
-    public var descentOfFile: CGFloat { let f = needed("the descent"); return -scaled(f.descent, f) }
-    public var leadingOfFile: CGFloat { let f = needed("the leading"); return scaled(f.lineGap, f) }
-    public var xHeightOfFile: CGFloat { let f = needed("the x-height"); return scaled(f.xHeight, f) }
-    public var capHeightOfFile: CGFloat { let f = needed("the cap height"); return scaled(f.capHeight, f) }
+    /// The heights of the iPhone's own fonts, which are numbers that anybody may measure: in 2048ths of the size.
+    private func scaled(_ system: Int, _ of: (FontFile) -> Int) -> CGFloat { file.map { CGFloat(of($0)) * size / CGFloat($0.unitsPerEm) } ?? CGFloat(system) * size / 2048 }
+    public var ascentOfFile: CGFloat { scaled(1950) { $0.ascent } }
+    public var descentOfFile: CGFloat { scaled(494) { -$0.descent } }
+    public var leadingOfFile: CGFloat { scaled(0) { $0.lineGap } }
+    public var xHeightOfFile: CGFloat { scaled(1078) { $0.xHeight } }
+    public var capHeightOfFile: CGFloat { scaled(1443) { $0.capHeight } }
+
+    public var isMono: Bool { file == nil && descriptor.name?.contains("Mono") == true }
+    /// As the traits say it: 0 is regular and 0.4 bold.
+    public var weight: CGFloat { ((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontWeightTrait] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0 }
+    private lazy var systemRow: (light: Int, heavy: Int, between: CGFloat, large: CGFloat) = {
+        let w: CGFloat = weight <= 0 ? 400 : weight <= 0.23 ? 400 + 100 * weight / 0.23 : weight <= 0.3 ? 500 + 100 * (weight - 0.23) / 0.07 : min(700, 600 + 100 * (weight - 0.3) / 0.1)
+        let i = min(2, max(0, Int((w - 400) / 100)))
+        return (i, i + 1, (w - 400) / 100 - CGFloat(i), min(1, max(0, (size - Letters.sizes[0]) / (Letters.sizes[1] - Letters.sizes[0]))))
+    }()
+    private var known: [UInt32: CGFloat] = [:]
+    private let lock = NSLock()
+    /// How far the pen goes on for a letter.
+    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
+    private func freshAdvance(_ c: UInt32) -> CGFloat {
+        if let file, let w = file.width(c) { return CGFloat(w) * size / CGFloat(file.unitsPerEm) }
+        // What joins the letter before it, or says how to show it, has no width of its own.
+        if (0x300..<0x370).contains(c) || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
+        if isMono, c < 0x2E80 { return size * 1266 / 2048 }
+        if c == 0xA0 { return freshAdvance(0x20) }
+        var before = 0
+        for r in Letters.ranges {
+            if r.contains(c) {
+                func at(_ size: Int, _ weight: Int) -> CGFloat { CGFloat(Letters.widths[(size * Letters.weights.count + weight) * Letters.count + before + Int(c - r.lowerBound)]) }
+                let k = systemRow
+                let small = at(0, k.light) * (1 - k.between) + at(0, k.heavy) * k.between, large = at(1, k.light) * (1 - k.between) + at(1, k.heavy) * k.between
+                let w = small * (1 - k.large) + large * k.large
+                if w > 0 { return w * size / 2048 }
+            }
+            before += r.count
+        }
+        // Chinese, Japanese and Korean fill a square; an emoji is a little wider than one; other scripts are about as wide as a Latin letter.
+        if (0x2E80..<0xA4D0).contains(c) || (0xAC00..<0xD7B0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size }
+        if (0x1F000..<0x20000).contains(c) || (0x2600..<0x27C0).contains(c) { return size * 1.25 }
+        return size * 0.6
+    }
 }
 
 public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendable {

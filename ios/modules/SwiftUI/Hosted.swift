@@ -1,0 +1,250 @@
+@_spi(Modules) import UIKit
+
+// Views of UIKit in the tree: an app's own (`UIViewRepresentable`), and the ones that a field or a switch is made of.
+
+/// Room for a view of UIKit, which is put in the canvas.
+final class HostedBox: Box {
+    let view: UIView, of: (ProposedViewSize) -> CGSize
+    init(_ v: UIView, _ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize) { (view, self.of) = (v, of); super.init(n) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
+    override func place(_ g: Ground) { g.canvas.add(view, frame, g) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        guard let f = (view as? UITextField)?.font, id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
+        return size(p).height / 2 + (f.ascender + f.descender) / 2
+    }
+}
+extension UIView {
+    /// What it takes of a proposal by its own size and by how it holds on to it.
+    func taken(_ p: ProposedViewSize) -> CGSize {
+        let own = intrinsicContentSize
+        func one(_ own: CGFloat, _ p: CGFloat?, _ a: NSLayoutConstraint.Axis) -> CGFloat {
+            if own < 0 { return p ?? 10 }
+            guard let p else { return own }
+            let least = contentCompressionResistancePriority(for: a).rawValue >= 750 ? own : 0, most = contentHuggingPriority(for: a).rawValue >= 750 ? own : .infinity
+            return max(least, min(most, p))
+        }
+        return CGSize(width: one(own.width, p.width, .horizontal), height: one(own.height, p.height, .vertical))
+    }
+}
+extension UIViewRepresentable { static func viewNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ViewNode<Self>(Self.self, up, host, env) } }
+final class ViewNode<V: UIViewRepresentable>: Node {
+    private var view: V?, coordinator: V.Coordinator?, own: V.UIViewType?, slots: [AnyObject?] = []
+    private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        self.env = env
+        view = (v as! V)
+        waiting = false
+        again()
+    }
+    override func again() {
+        guard var v = view else { return }
+        ask(&v, &slots) { v in
+            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIView(context: context) }
+            v.updateUIView(own!, context: context)
+        }
+        view = v
+        resize()
+    }
+    override func makeBoxes() -> [Box] {
+        guard let own else { return [] }
+        return [HostedBox(own, self) { [unowned self] p in view!.sizeThatFits(p, uiView: own, context: context) ?? own.taken(p) }]
+    }
+    override func ended() { if let own, let coordinator { V.dismantleUIView(own, coordinator: coordinator) }; (own, coordinator, view, slots) = (nil, nil, nil, []) }
+}
+extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ControllerNode<Self>(Self.self, up, host, env) } }
+final class ControllerNode<V: UIViewControllerRepresentable>: Node {
+    private var view: V?, coordinator: V.Coordinator?, own: V.UIViewControllerType?, slots: [AnyObject?] = []
+    private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
+    override func take(_ v: Any, _ env: EnvironmentValues) { self.env = env; view = (v as! V); waiting = false; again() }
+    override func again() {
+        guard var v = view else { return }
+        ask(&v, &slots) { v in
+            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            v.updateUIViewController(own!, context: context)
+        }
+        view = v
+        resize()
+    }
+    override func makeBoxes() -> [Box] {
+        guard let own else { return [] }
+        return [HostedBox(own.view, self) { [unowned self] p in view!.sizeThatFits(p, uiViewController: own, context: context) ?? (own.preferredContentSize != .zero ? own.preferredContentSize : own.view.taken(p)) }]
+    }
+    override func ended() {
+        if let own, let coordinator { V.dismantleUIViewController(own, coordinator: coordinator); own.willMove(toParent: nil); own.view.removeFromSuperview(); own.removeFromParent() }
+        (own, coordinator, view, slots) = (nil, nil, nil, [])
+    }
+}
+
+// MARK: Fields
+
+/// What a field takes from the environment, whichever view of UIKit it is made of.
+@MainActor private func dress(_ v: any UITextInputTraits, _ e: EnvironmentValues) {
+    if let t: UIKeyboardType = e.told("keyboardType") { v.keyboardType = t }
+    if let t: UITextContentType = e.told("textContentType") { v.textContentType = t }
+    if let t: TextInputAutocapitalization = e.told("textInputAutocapitalization") { v.autocapitalizationType = t.own }
+    if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
+    if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
+}
+@MainActor private func submit(_ e: EnvironmentValues) { let all = e[told: "onSubmit"] ?? []; for i in stride(from: 1, to: all.count, by: 2) { (all[i] as? () -> Void)?() } }
+extension TextSelection {
+    init(_ r: NSRange, in s: String) { self.init(range: Range(r, in: s) ?? s.endIndex..<s.endIndex) }
+    func range(in s: String) -> NSRange? { if case .selection(let r) = indices, r.upperBound <= s.endIndex { return NSRange(r, in: s) }; return nil }
+}
+@MainActor private func same(_ a: UIFont?, _ b: UIFont) -> Bool { a == b }
+
+/// A field of one line. SwiftUI makes it of a `UITextField` too.
+final class FieldNode: Node, UITextFieldDelegate_ {
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, label: any View, secret: Bool }
+    private let field = UITextField(frame: .zero), of: (Any) -> Given
+    private lazy var ear = FieldEar(self)
+    private var given: Given!
+    init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) {
+        self.of = of
+        super.init(kind, up, host, env)
+        field.delegate = ear
+        field.addAction(UIAction { [weak self] _ in self?.typed() }, for: .editingChanged)
+    }
+    override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
+    override func again() {
+        var text = "", picked: TextSelection?
+        Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        dress(field, env)
+        field.isSecureTextEntry = given.secret
+        field.isEnabled = env.isEnabled
+        let f = env.words
+        if !same(field.font, f) { field.font = f; resize() }
+        field.placeholder = given.prompt?.words ?? (given.label as? Text)?.words
+        field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        telling = true
+        if field.text != text { field.text = text }
+        if let r = picked?.range(in: text), let a = field.position(from: field.beginningOfDocument, offset: r.location), let b = field.position(from: a, offset: r.length), field.offset(from: field.beginningOfDocument, to: field.selectedTextRange?.start ?? field.beginningOfDocument) != r.location || field.selectedTextRange.map({ field.offset(from: $0.start, to: $0.end) }) != r.length { field.selectedTextRange = field.textRange(from: a, to: b) }
+        telling = false
+    }
+    private var telling = false
+    private func typed() { let now = field.text ?? ""; if !telling, given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } } }
+    func picked() { guard !telling, let s = given.selection, let r = field.selectedTextRange else { return }; typed(); s.wrappedValue = TextSelection(NSRange(location: field.offset(from: field.beginningOfDocument, to: r.start), length: field.offset(from: r.start, to: r.end)), in: field.text ?? "") }
+    func focus() { host?.view.setNeedsLayout() }
+    func entered() { submit(env) }
+    override func makeBoxes() -> [Box] {
+        [HostedBox(field, self) { [unowned self] p in
+            let f = env.words, px = env.displayScale, h = (f.lineHeight * px).rounded(.up) / px, border = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil
+            let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? h + 14 : h)
+        }]
+    }
+    override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
+}
+@MainActor protocol UITextFieldDelegate_: AnyObject { func picked(); func focus(); func entered() }
+private final class FieldEar: NSObject, UITextFieldDelegate {
+    weak var node: (any UITextFieldDelegate_)?
+    init(_ n: any UITextFieldDelegate_) { node = n }
+    func textFieldDidBeginEditing(_ f: UITextField) { node?.focus() }
+    func textFieldDidEndEditing(_ f: UITextField) { node?.focus() }
+    func textFieldDidChangeSelection(_ f: UITextField) { node?.picked() }
+    func textFieldShouldReturn(_ f: UITextField) -> Bool { node?.entered(); f.resignFirstResponder(); return true }
+}
+extension TextField: Grown {
+    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldOrArea<Label>(Self.self, up, host, env) }
+}
+/// One line, or as many as the words need: by the axis it was given.
+final class FieldOrArea<L: View>: OneNode {
+    private var axis: Axis?
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let t = v as! TextField<L>
+        self.env = env
+        if axis != t.axis {
+            kid?.end()
+            axis = t.axis
+            kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false) }
+                : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: (t.prompt ?? (t.label as? Text))?.words, grows: true) }
+            reshaped()
+        }
+        kid!.take(v, env)
+    }
+}
+extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true) } } }
+extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false) } } }
+
+/// Words over many lines: an editor, or a field that grows.
+final class AreaNode: Node {
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool }
+    private let area = UITextView(frame: .zero), of: (Any) -> Given
+    private lazy var ear = AreaEar(self)
+    private var given: Given!, telling = false
+    init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) { self.of = of; super.init(kind, up, host, env); area.delegate = ear; area.backgroundColor = .clear }
+    override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
+    override func again() {
+        var text = "", picked: TextSelection?
+        Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        dress(area, env)
+        area.isEditable = env.isEnabled
+        if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        let f = env.words
+        if !same(area.font, f) { area.font = f; resize() }
+        telling = true
+        if area.text != text { area.text = text; resize() }
+        if let r = picked?.range(in: text), area.selectedRange != r { area.selectedRange = r }
+        telling = false
+    }
+    func typed() { guard !telling else { return }; let now = area.text ?? ""; if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }; resize() }
+    func picked() { guard !telling, let s = given.selection else { return }; typed(); s.wrappedValue = TextSelection(area.selectedRange, in: area.text) }
+    func focus() { host?.view.setNeedsLayout() }
+    /// On a field that grows, Return is "done" when somebody waits for that.
+    func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
+    override func makeBoxes() -> [Box] {
+        [HostedBox(area, self) { [unowned self] p in
+            if !given.grows { return p.replacingUnspecifiedDimensions() }
+            let f = env.words, px = env.displayScale, width = p.width.map { $0.isFinite ? $0 : CGFloat.infinity } ?? .infinity
+            let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, one = f.lineHeight, least: Int = env.told("leastLines") ?? 1
+            let h = min(max(s.height, one * CGFloat(least)), env.lineLimit.map { one * CGFloat($0) } ?? .infinity)
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width } ?? s.width, height: (h * px - 0.001).rounded(.up) / px)
+        }]
+    }
+    override func ended() { if area.isFirstResponder { area.resignFirstResponder() }; area.removeFromSuperview() }
+}
+private final class AreaEar: NSObject, UITextViewDelegate {
+    weak var node: AreaNode?
+    init(_ n: AreaNode) { node = n }
+    func textViewDidChange(_ v: UITextView) { node?.typed() }
+    func textViewDidChangeSelection(_ v: UITextView) { node?.picked() }
+    func textViewDidBeginEditing(_ v: UITextView) { node?.focus() }
+    func textViewDidEndEditing(_ v: UITextView) { node?.focus() }
+    func textView(_ v: UITextView, shouldChangeTextIn: NSRange, replacementText s: String) -> Bool { !(node?.enters(s) ?? false) }
+}
+
+// MARK: Who has the keyboard
+
+extension Node {
+    /// The first field under it, or a view of the app's that can take the keyboard.
+    var firstField: UIResponder? {
+        for b in boxes { if let v = b.field { return v } }
+        return nil
+    }
+}
+extension Box {
+    var field: UIResponder? {
+        if let h = self as? HostedBox { return h.view.keyboardTaker }
+        for b in inside { if let f = b.field { return f } }
+        return nil
+    }
+}
+extension UIView { var keyboardTaker: UIView? { if canBecomeFirstResponder { return self }; for v in subviews { if let f = v.keyboardTaker { return f } }; return nil } }
+final class Focuses<V: Hashable>: Doing {
+    let to: FocusState<V>.Binding, name: V, none: V?
+    private var was: (said: Bool, has: Bool)?
+    nonisolated init(_ b: FocusState<V>.Binding, _ v: V, none: V?) { (to, name, self.none) = (b, v, none) }
+    override func began(after old: Doing?) { was = (old as? Focuses<V>)?.was }
+    override func settle(_ h: Host) {
+        guard let node, let field = node.firstField, h.view.window != nil else { return }
+        let said = to.wrappedValue == name, has = field.isFirstResponder
+        defer { was = (to.wrappedValue == name, field.isFirstResponder) }
+        if said != (was?.said ?? false) { if said, !has { _ = field.becomeFirstResponder() } else if !said, has { _ = field.resignFirstResponder() } }
+        else if has != (was?.has ?? false) {
+            if has { to.wrappedValue = name } else if said { if let none { to.wrappedValue = none } }
+        }
+    }
+}
+/// An empty value of an optional kind.
+protocol Emptiable { static var empty: Self { get } }
+extension Optional: Emptiable { static var empty: Self { nil } }
+extension Bool: Emptiable { static var empty: Bool { false } }

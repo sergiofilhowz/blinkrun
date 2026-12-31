@@ -1,0 +1,559 @@
+// What takes room: each box is asked what size it would be, given one, and then put in its place, as SwiftUI does it. A box
+// is free to take less or more than it was offered; who asked puts it where the alignment says.
+
+/// A view of UIKit that boxes are put in, with those of its subviews that are theirs.
+@MainActor final class Board {
+    unowned let view: UIView
+    private(set) var hosted: [UIView] = [], placed: [UIView] = []
+    init(_ v: UIView) { view = v }
+    func start() { placed = [] }
+    func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
+        if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
+        if v.alpha != g.alpha { v.alpha = g.alpha }
+        placed.append(v)
+    }
+    func settle() {
+        for v in hosted where v.superview === view && !placed.contains(where: { $0 === v }) { v.removeFromSuperview() }
+        let now = view.subviews.filter { v in placed.contains { $0 === v } }
+        if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) { for v in placed { view.addSubview(v) } }
+        hosted = placed
+    }
+}
+/// Where a box is put: the view under it, all the room there and the part of it that nothing covers.
+struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat = 1, hidden = false }
+
+@MainActor class Box {
+    private(set) weak var node: Node?
+    final private(set) var frame = CGRect.zero, proposal = ProposedViewSize.unspecified
+    /// Who put it, and the canvas that `frame` is of.
+    final private(set) weak var over: Box?
+    final private(set) weak var canvas: Board?
+    private var sizes: [(p: ProposedViewSize, size: CGSize)] = []
+    init(_ node: Node) { self.node = node }
+
+    func forget() { sizes = [] }
+    final func size(_ p: ProposedViewSize) -> CGSize {
+        if let known = sizes.first(where: { $0.p == p }) { return known.size }
+        let s = measure(p)
+        if sizes.count > 7 { sizes.removeFirst() }
+        sizes.append((p, s))
+        return s
+    }
+    /// The size it takes when offered this one. Nil is "as much as you like best".
+    func measure(_ p: ProposedViewSize) -> CGSize { .zero }
+    final func put(_ at: CGPoint, _ p: ProposedViewSize, _ g: Ground, by over: Box?) {
+        (frame, proposal, self.over, canvas) = (CGRect(origin: at, size: size(p)), p, over, g.canvas)
+        node?.host?.count()
+        place(g)
+    }
+    /// Puts those inside it, by its `frame`.
+    func place(_ g: Ground) {}
+    var inside: [Box] { [] }
+    /// A guide that something in it says for itself, when it is offered `p`.
+    func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
+    var priority: Double { 0 }
+    var depth: Double { 0 }
+    var isSpacer: Bool { false }
+    /// The way of the stack it is in: a spacer and a divider ask for it.
+    var along: Axis? { get { nil } set {} }
+    func value(_ key: ObjectIdentifier) -> Any? { nil }
+    /// The parts that a stack or a list sees when this is one of theirs: a section is its header, rows and footer.
+    var section: SectionBox? { nil }
+
+    final func dimensions(_ p: ProposedViewSize) -> ViewDimensions {
+        let s = size(p)
+        return ViewDimensions(width: s.width, height: s.height, own: { [weak self] in self?.guide($0, p) })
+    }
+    final var env: EnvironmentValues { node?.env ?? EnvironmentValues() }
+}
+
+/// A box around one other.
+class Around: Box {
+    let own: Box
+    init(_ own: Box, _ node: Node) { self.own = own; super.init(node) }
+    override var inside: [Box] { [own] }
+    override var priority: Double { own.priority }
+    override var depth: Double { own.depth }
+    override var isSpacer: Bool { own.isSpacer }
+    override var along: Axis? { get { own.along } set { own.along = newValue } }
+    override func value(_ key: ObjectIdentifier) -> Any? { own.value(key) }
+    override var section: SectionBox? { own.section }
+    override func measure(_ p: ProposedViewSize) -> CGSize { own.size(p) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, p) }
+    override func place(_ g: Ground) { own.put(frame.origin, proposal, g, by: self) }
+}
+
+extension ProposedViewSize {
+    subscript(a: Axis) -> CGFloat? { get { a == .horizontal ? width : height } set { if a == .horizontal { width = newValue } else { height = newValue } } }
+    init(_ a: Axis, _ along: CGFloat?, _ across: CGFloat?) { self = a == .horizontal ? Self(width: along, height: across) : Self(width: across, height: along) }
+}
+extension CGSize { subscript(a: Axis) -> CGFloat { get { a == .horizontal ? width : height } set { if a == .horizontal { width = newValue } else { height = newValue } } } }
+extension CGPoint { subscript(a: Axis) -> CGFloat { get { a == .horizontal ? x : y } set { if a == .horizontal { x = newValue } else { y = newValue } } } }
+extension Axis { var other: Axis { self == .horizontal ? .vertical : .horizontal } }
+extension ViewDimensions {
+    subscript(id: any AlignmentID.Type) -> CGFloat { own(id) ?? id.defaultValue(in: self) }
+    var size: CGSize { CGSize(width: width, height: height) }
+}
+extension CGFloat { var plain: CGFloat { isFinite ? self : 0 } }
+
+/// Guides of several, as one: the first line's is the highest, the last line's the lowest and any other the mean.
+func together(_ id: any AlignmentID.Type, _ all: [CGFloat]) -> CGFloat? {
+    guard !all.isEmpty else { return nil }
+    if id == VerticalAlignment.firstTextBaseline.id { return all.min() }
+    if id == VerticalAlignment.lastTextBaseline.id { return all.max() }
+    return all.reduce(0, +) / CGFloat(all.count)
+}
+
+/// Boxes with places that something works out: the stacks, a grid, an app's own layout.
+class Arranged: Box {
+    struct Spot { var at: CGPoint, p: ProposedViewSize }
+    var all: [Box]
+    private var known: [(p: ProposedViewSize, size: CGSize, spots: [Spot])] = []
+    init(_ all: [Box], _ node: Node) { self.all = all; super.init(node) }
+    override func forget() { super.forget(); known = [] }
+    override var inside: [Box] { all }
+    func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) { (.zero, []) }
+    final func arranged(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        if let k = known.first(where: { $0.p == p }) { return (k.size, k.spots) }
+        let a = arrange(p)
+        if known.count > 3 { known.removeFirst() }
+        known.append((p, a.size, a.spots))
+        return a
+    }
+    override func measure(_ p: ProposedViewSize) -> CGSize { arranged(p).size }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        let across = isAcross(id)
+        return together(id, zip(all, arranged(p).spots).compactMap { box, spot in box.guide(id, spot.p).map { $0 + (across ? spot.at.x : spot.at.y) } })
+    }
+    override func place(_ g: Ground) {
+        let spots = arranged(proposal).spots
+        let order = all.indices.sorted { (all[$0].depth, $0) < (all[$1].depth, $1) }
+        for i in order where i < spots.count { all[i].put(CGPoint(x: frame.minX + spots[i].at.x, y: frame.minY + spots[i].at.y), spots[i].p, g, by: self) }
+    }
+}
+/// Which way a guide goes. They have the same kind of name both ways, so it is remembered for those that something used.
+@MainActor private var acrossGuides: Set<ObjectIdentifier> = Set([HorizontalAlignment.leading, .center, .trailing].map { ObjectIdentifier($0.id) })
+@MainActor func isAcross(_ id: any AlignmentID.Type) -> Bool { acrossGuides.contains(ObjectIdentifier(id)) }
+@MainActor func usesAcross(_ a: HorizontalAlignment) { acrossGuides.insert(ObjectIdentifier(a.id)) }
+
+/// One after the other. Those that give way least are asked first; what is left is for the rest.
+final class Stack: Arranged {
+    let axis: Axis, guide_: any AlignmentID.Type, gap: CGFloat?
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ node: Node) {
+        (self.axis, guide_, self.gap) = (axis, guide, gap)
+        super.init(all, node)
+        for one in all { one.along = axis }
+    }
+    static func between(_ a: Box, _ b: Box) -> CGFloat { 8 }
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        guard !all.isEmpty else { return (.zero, []) }
+        let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? Self.between($0, $1) }
+        var offers = [CGFloat?](repeating: nil, count: all.count)
+        if let whole = p[axis] {
+            var left = whole - gaps.reduce(0, +)
+            func rank(_ b: Box) -> Double { b.isSpacer ? -.infinity : b.priority }
+            let ranks = Set(all.map(rank)).sorted(by: >)
+            for (n, r) in ranks.enumerated() {
+                let mine = all.indices.filter { rank(all[$0]) == r }
+                // The ones that come later keep at least their smallest size.
+                let kept = n + 1 < ranks.count ? all.filter { rank($0) < r }.reduce(0) { $0 + $1.size(ProposedViewSize(axis, 0, across))[axis] } : 0
+                left -= kept
+                let gives = mine.count == 1 ? [0] : mine.map { i in all[i].size(ProposedViewSize(axis, .infinity, across))[axis] - all[i].size(ProposedViewSize(axis, 0, across))[axis] }
+                for (n, k) in mine.indices.sorted(by: { (gives[$0], $0) < (gives[$1], $1) }).enumerated() {
+                    let offer = whole.isInfinite ? whole : max(0, left / CGFloat(mine.count - n))
+                    offers[mine[k]] = offer
+                    left -= all[mine[k]].size(ProposedViewSize(axis, offer, across))[axis]
+                }
+                left += kept
+            }
+        }
+        var spots: [Spot] = [], pen: CGFloat = 0, above: CGFloat = 0, below: CGFloat = 0
+        for (i, box) in all.enumerated() {
+            let q = ProposedViewSize(axis, offers[i], across), d = box.dimensions(q), line = d[guide_]
+            above = max(above, line); below = max(below, d.size[axis.other] - line)
+            var at = CGPoint.zero
+            at[axis] = pen; at[axis.other] = -line
+            spots.append(Spot(at: at, p: q))
+            pen += d.size[axis] + (i < gaps.count ? gaps[i] : 0)
+        }
+        for i in spots.indices { spots[i].at[axis.other] += above }
+        var size = CGSize.zero
+        size[axis] = pen; size[axis.other] = above + below
+        return (size, spots)
+    }
+}
+
+/// One over the other.
+final class Pile: Arranged {
+    let alignment: Alignment
+    init(_ a: Alignment, _ all: [Box], _ node: Node) { alignment = a; super.init(all, node) }
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        guard !all.isEmpty else { return (.zero, []) }
+        // Those of the highest priority say how large it is; the others are offered that.
+        let top = all.map(\.priority).max()!, first = all.map { $0.priority == top }
+        func union(_ q: ProposedViewSize, _ which: (Int) -> Bool) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+            var (l, r, t, b) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), any = false
+            for i in all.indices where which(i) { let d = all[i].dimensions(q), x = d[alignment.horizontal.id], y = d[alignment.vertical.id]; if any { l = max(l, x); r = max(r, d.width - x); t = max(t, y); b = max(b, d.height - y) } else { (l, r, t, b, any) = (x, d.width - x, y, d.height - y, true) } }
+            return (l, r, t, b)
+        }
+        let (l, r, t, b) = union(p) { first[$0] }, size = CGSize(width: l + r, height: t + b)
+        let spots = all.indices.map { i in
+            let q = first[i] ? p : ProposedViewSize(size), d = all[i].dimensions(q)
+            return Spot(at: CGPoint(x: l - d[alignment.horizontal.id], y: t - d[alignment.vertical.id]), p: q)
+        }
+        return (size, spots)
+    }
+}
+
+/// An app's own layout.
+final class Custom<L: Layout>: Arranged {
+    let layout: L
+    private var cache: L.Cache?
+    init(_ l: L, _ all: [Box], _ node: Node) {
+        layout = l
+        super.init(all, node)
+        let way = L.layoutProperties.stackOrientation ?? (l is HStackLayout ? .horizontal : l is VStackLayout ? .vertical : nil)
+        for one in all { one.along = way }
+    }
+    override func forget() { super.forget(); if var c = cache { layout.updateCache(&c, subviews: subviews); cache = c } }
+    private final class Hand: Placed {
+        let box: Box
+        var spot: Spot?
+        init(_ b: Box) { box = b }
+        func size(_ p: ProposedViewSize) -> CGSize { box.size(p) }
+        func dimensions(_ p: ProposedViewSize) -> ViewDimensions { box.dimensions(p) }
+        func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize) { let s = box.size(p); spot = Spot(at: CGPoint(x: at.x - anchor.x * s.width, y: at.y - anchor.y * s.height), p: p) }
+        func value(_ k: ObjectIdentifier) -> Any? { box.value(k) }
+        var priority: Double { box.priority }
+        var spacing: ViewSpacing { ViewSpacing() }
+    }
+    private lazy var hands = all.map(Hand.init)
+    private var subviews: LayoutSubviews { LayoutSubviews(all: hands.map { LayoutSubview(own: $0) }, layoutDirection: env.layoutDirection) }
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        let subs = subviews
+        var c = cache ?? layout.makeCache(subviews: subs)
+        let size = layout.sizeThatFits(proposal: p, subviews: subs, cache: &c)
+        for h in hands { h.spot = nil }
+        layout.placeSubviews(in: CGRect(origin: .zero, size: size), proposal: p, subviews: subs, cache: &c)
+        cache = c
+        // What a layout doesn't put anywhere is in the middle.
+        return (size, hands.map { h in h.spot ?? { let q = ProposedViewSize(size), s = h.box.size(q); return Spot(at: CGPoint(x: (size.width - s.width) / 2, y: (size.height - s.height) / 2), p: q) }() })
+    }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        var c = cache ?? layout.makeCache(subviews: subviews)
+        defer { cache = c }
+        let r = CGRect(origin: .zero, size: size(p))
+        return (isAcross(id) ? layout.explicitAlignment(of: HorizontalAlignment(id), in: r, proposal: p, subviews: subviews, cache: &c) : layout.explicitAlignment(of: VerticalAlignment(id), in: r, proposal: p, subviews: subviews, cache: &c)) ?? super.guide(id, p)
+    }
+}
+
+/// Rows of cells: `columns` of a lazy grid.
+final class Cells: Arranged {
+    let axis: Axis, tracks: [GridItem], alignment: Alignment, gap: CGFloat
+    init(_ axis: Axis, _ tracks: [GridItem], _ a: Alignment, _ gap: CGFloat?, _ all: [Box], _ node: Node) { (self.axis, self.tracks, alignment, self.gap) = (axis, tracks, a, gap ?? 8); super.init(all, node) }
+    /// Each track's start and length, in the room there is.
+    private func lengths(_ room: CGFloat?) -> [(at: CGFloat, length: CGFloat, item: GridItem)] {
+        let whole = room ?? tracks.reduce(0) { sum, t in switch t.size { case .fixed(let n): sum + n; case .flexible(let least, _), .adaptive(let least, _): sum + least } }
+        var left = whole - tracks.dropLast().reduce(0) { $0 + ($1.spacing ?? 8) }, waiting = tracks.count
+        for t in tracks { if case .fixed(let n) = t.size { left -= n; waiting -= 1 } }
+        var out: [(CGFloat, CGFloat, GridItem)] = [], pen: CGFloat = 0
+        for t in tracks {
+            let space = t.spacing ?? 8
+            switch t.size {
+            case .fixed(let n): out.append((pen, n, t)); pen += n + space
+            case .flexible(let least, let most):
+                let n = max(least, min(most, left / CGFloat(max(1, waiting))))
+                left -= n; waiting -= 1; out.append((pen, n, t)); pen += n + space
+            case .adaptive(let least, let most):
+                let share = max(least, left / CGFloat(max(1, waiting))), count = max(1, Int((share + space) / (least + space))), n = min(most, (share - space * CGFloat(count - 1)) / CGFloat(count))
+                left -= share; waiting -= 1
+                for _ in 0..<count { out.append((pen, n, t)); pen += n + space }
+            }
+        }
+        return out
+    }
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        let across = axis.other, lanes = lengths(p[across])
+        guard !lanes.isEmpty else { return (.zero, []) }
+        var spots: [Spot] = [], pen: CGFloat = 0, i = 0
+        while i < all.count {
+            let row = Array(i..<min(all.count, i + lanes.count))
+            let sizes = row.map { all[$0].size(ProposedViewSize(axis, nil, lanes[$0 - i].length)) }, long = sizes.map { $0[axis] }.max() ?? 0
+            for k in row {
+                let lane = lanes[k - i], a = lane.item.alignment ?? alignment, q = ProposedViewSize(axis, nil, lane.length), d = all[k].dimensions(q)
+                var room = CGSize.zero; room[axis] = long; room[across] = lane.length
+                let of = ViewDimensions(width: room.width, height: room.height, own: { _ in nil })
+                var at = CGPoint(x: of[a.horizontal.id] - d[a.horizontal.id], y: of[a.vertical.id] - d[a.vertical.id])
+                at[axis] += pen; at[across] += lane.at
+                spots.append(Spot(at: at, p: q))
+            }
+            pen += long + gap
+            i += lanes.count
+        }
+        var size = CGSize.zero
+        size[axis] = max(0, pen - gap); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        return (size, spots)
+    }
+}
+
+/// A `Grid`: every column as wide as its widest cell.
+final class Table: Arranged {
+    let layout: GridLayout, rows: [(cells: Range<Int>, alignment: VerticalAlignment?, whole: Bool)]
+    init(_ l: GridLayout, _ rows: [(boxes: [Box], alignment: VerticalAlignment?, whole: Bool)], _ node: Node) {
+        layout = l
+        var at = 0
+        self.rows = rows.map { r in defer { at += r.boxes.count }; return (at..<at + r.boxes.count, r.alignment, r.whole) }
+        super.init(rows.flatMap(\.boxes), node)
+    }
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+        let count = rows.filter { !$0.whole }.map(\.cells.count).max() ?? 1, gapX = layout.horizontalSpacing ?? 8, gapY = layout.verticalSpacing ?? 8
+        func column(_ i: Int) -> [Box] { rows.compactMap { !$0.whole && i < $0.cells.count ? all[$0.cells.lowerBound + i] : nil } }
+        var wide = [CGFloat](repeating: 0, count: count)
+        if let whole = p.width {
+            var left = whole - gapX * CGFloat(count - 1), waiting = count
+            func most(_ i: Int) -> CGFloat { column(i).map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
+            func least(_ i: Int) -> CGFloat { column(i).map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
+            let gives = (0..<count).map { most($0) - least($0) }
+            for i in (0..<count).sorted(by: { (gives[$0], $0) < (gives[$1], $1) }) {
+                let offer = max(0, left / CGFloat(waiting))
+                wide[i] = column(i).map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0
+                left -= wide[i]; waiting -= 1
+            }
+        } else { for i in 0..<count { wide[i] = column(i).map { $0.size(.unspecified).width }.max() ?? 0 } }
+        var whole = wide.reduce(0, +) + gapX * CGFloat(count - 1)
+        for r in rows where r.whole { for i in r.cells { let w = all[i].size(ProposedViewSize(width: p.width ?? whole, height: nil)).width; if w.isFinite { whole = max(whole, w) } } }
+        var spots: [Spot] = [], y: CGFloat = 0
+        for r in rows {
+            var x: CGFloat = 0, up: CGFloat = 0, down: CGFloat = 0
+            let v = r.alignment ?? layout.alignment.vertical
+            let cells = r.cells.enumerated().map { n, i in let q = ProposedViewSize(width: r.whole ? whole : wide[n], height: nil); return (box: all[i], q: q, d: all[i].dimensions(q)) }
+            for c in cells { up = max(up, c.d[v.id]); down = max(down, c.d.height - c.d[v.id]) }
+            for (n, c) in cells.enumerated() {
+                let room = r.whole ? whole : wide[n], of = ViewDimensions(width: room, height: 0, own: { _ in nil })
+                spots.append(Spot(at: CGPoint(x: x + of[layout.alignment.horizontal.id] - c.d[layout.alignment.horizontal.id], y: y + up - c.d[v.id]), p: c.q))
+                x += room + gapX
+            }
+            y += up + down + gapY
+        }
+        return (CGSize(width: whole, height: max(0, y - gapY)), spots)
+    }
+}
+
+// MARK: Around one
+
+/// `frame(width:height:)`.
+final class Fixed: Around {
+    let w: CGFloat?, h: CGFloat?, alignment: Alignment
+    init(_ w: CGFloat?, _ h: CGFloat?, _ a: Alignment, _ own: Box, _ n: Node) { (self.w, self.h, alignment) = (w.map { max(0, $0) }, h.map { max(0, $0) }, a); super.init(own, n) }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: w ?? p.width, height: h ?? p.height) }
+    override var isSpacer: Bool { false }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = w != nil && h != nil ? .zero : own.size(inner(p)); return CGSize(width: w ?? s.width, height: h ?? s.height) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p); return own.guide(id, q).map { $0 + (isAcross(id) ? shift(q, size(p)).x : shift(q, size(p)).y) } }
+    private func shift(_ q: ProposedViewSize, _ s: CGSize) -> CGPoint { aligned(own.dimensions(q), s, alignment) }
+    override func place(_ g: Ground) { let q = inner(proposal), d = shift(q, frame.size); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
+}
+/// Where something of these dimensions goes in a room of that size.
+@MainActor func aligned(_ d: ViewDimensions, _ room: CGSize, _ a: Alignment) -> CGPoint {
+    let r = ViewDimensions(width: room.width, height: room.height, own: { _ in nil })
+    return CGPoint(x: (r[a.horizontal.id] - d[a.horizontal.id]).plain, y: (r[a.vertical.id] - d[a.vertical.id]).plain)
+}
+/// `frame(minWidth:…)`.
+final class Flexible: Around {
+    struct Way { var least: CGFloat?, ideal: CGFloat?, most: CGFloat? }
+    let x: Way, y: Way, alignment: Alignment
+    init(_ x: Way, _ y: Way, _ a: Alignment, _ own: Box, _ n: Node) { (self.x, self.y, alignment) = (x, y, a); super.init(own, n) }
+    override var isSpacer: Bool { false }
+    private func offer(_ p: CGFloat?, _ w: Way) -> CGFloat? { guard let v = p ?? w.ideal else { return nil }; return min(w.most ?? .infinity, max(w.least ?? 0, v)) }
+    private func result(_ child: CGFloat, _ p: CGFloat?, _ w: Way) -> CGFloat {
+        guard let p else { let v = w.ideal ?? child; return min(w.most ?? .infinity, max(w.least ?? 0, v)) }
+        let low = w.least ?? (w.most == nil ? child : min(child, w.most!)), high = w.most ?? (w.least == nil ? child : max(child, w.least!))
+        return min(max(low, high), max(low, p))
+    }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: offer(p.width, x), height: offer(p.height, y)) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: result(s.width, p.width, x), height: result(s.height, p.height, y)) }
+    /// What is inside is offered the room there turned out to be.
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p), d = aligned(own.dimensions(q), size(p), alignment); return own.guide(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
+    override func place(_ g: Ground) { let q = inner(proposal), d = aligned(own.dimensions(q), frame.size, alignment); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
+}
+final class Padded: Around {
+    let by: EdgeInsets
+    init(_ by: EdgeInsets, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
+    override var isSpacer: Bool { false }
+    private var x: CGFloat { by.leading + by.trailing }
+    private var y: CGFloat { by.top + by.bottom }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: p.width.map { max(0, $0 - x) }, height: p.height.map { max(0, $0 - y) }) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: max(0, s.width + x), height: max(0, s.height + y)) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)).map { $0 + (isAcross(id) ? by.leading : by.top) } }
+    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + by.leading, y: frame.minY + by.top), inner(proposal), g, by: self) }
+}
+/// Another view behind or before one, which alone says the size.
+final class Layered: Around {
+    let other: [Box], front: Bool, alignment: Alignment, wide: Edge.Set
+    init(_ other: [Box], front: Bool, _ a: Alignment, wide: Edge.Set = [], _ own: Box, _ n: Node) { (self.other, self.front, alignment, self.wide) = (other, front, a, wide); super.init(own, n) }
+    override var inside: [Box] { front ? [own] + other : other + [own] }
+    override func place(_ g: Ground) {
+        if front { super.place(g) }
+        let room = wide.isEmpty ? frame : bled(frame, g, wide)
+        let q = ProposedViewSize(room.size)
+        for one in other { let d = aligned(one.dimensions(q), room.size, alignment); one.put(CGPoint(x: room.minX + d.x, y: room.minY + d.y), q, g, by: self) }
+        if !front { super.place(g) }
+    }
+}
+/// A place that touches the edge of what is safe goes on to the edge of all there is.
+func bled(_ r: CGRect, _ g: Ground, _ edges: Edge.Set) -> CGRect {
+    var (l, t, right, b) = (r.minX, r.minY, r.maxX, r.maxY)
+    if edges.contains(.leading), l <= g.safe.minX + 0.01, g.whole.minX < l { l = g.whole.minX }
+    if edges.contains(.top), t <= g.safe.minY + 0.01, g.whole.minY < t { t = g.whole.minY }
+    if edges.contains(.trailing), right >= g.safe.maxX - 0.01, g.whole.maxX > right { right = g.whole.maxX }
+    if edges.contains(.bottom), b >= g.safe.maxY - 0.01, g.whole.maxY > b { b = g.whole.maxY }
+    return CGRect(x: l, y: t, width: right - l, height: b - t)
+}
+final class Bleeding: Around {
+    let edges: Edge.Set
+    init(_ e: Edge.Set, _ own: Box, _ n: Node) { edges = e; super.init(own, n) }
+    override func place(_ g: Ground) {
+        let offered = CGRect(origin: frame.origin, size: CGSize(width: proposal.width ?? frame.width, height: proposal.height ?? frame.height))
+        let room = bled(offered, g, edges), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - offered.width }, height: proposal.height.map { $0 + room.height - offered.height })
+        var g = g
+        g.safe = bled(g.safe, g, edges)
+        // Smaller than its room, it stays in the middle of what it had; else it fills the new one.
+        let d = own.dimensions(q)
+        own.put(CGPoint(x: room.minX + (room.width - d.width) / 2, y: room.minY + (room.height - d.height) / 2), q, g, by: self)
+    }
+}
+/// Another view along an edge, that what is inside goes under.
+final class Inset: Around {
+    let bar: [Box], edge: Edge, alignment: Alignment, gap: CGFloat
+    init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node) { (self.bar, edge, alignment, self.gap) = (bar, e, a, gap ?? 8); super.init(own, n) }
+    override var inside: [Box] { [own] + bar }
+    private var axis: Axis { edge == .top || edge == .bottom ? .vertical : .horizontal }
+    private func thick(_ p: ProposedViewSize) -> CGFloat { bar.isEmpty ? 0 : (bar.map { $0.size(ProposedViewSize(axis, nil, p[axis.other]))[axis] }.max() ?? 0) + gap }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { var q = p; q[axis] = p[axis].map { max(0, $0 - thick(p)) }; return q }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[axis] += thick(p); return s }
+    override func place(_ g: Ground) {
+        let t = thick(proposal)
+        var g2 = g, at = frame.origin
+        switch edge {
+        case .top: at.y += t; g2.safe = CGRect(x: g.safe.minX, y: max(g.safe.minY, frame.minY) + t, width: g.safe.width, height: g.safe.maxY - max(g.safe.minY, frame.minY) - t)
+        case .bottom: g2.safe.size.height = min(g.safe.maxY, frame.maxY) - t - g.safe.minY
+        case .leading: at.x += t; g2.safe = CGRect(x: max(g.safe.minX, frame.minX) + t, y: g.safe.minY, width: g.safe.maxX - max(g.safe.minX, frame.minX) - t, height: g.safe.height)
+        case .trailing: g2.safe.size.width = min(g.safe.maxX, frame.maxX) - t - g.safe.minX
+        }
+        own.put(at, inner(proposal), g2, by: self)
+        for one in bar {
+            let q = ProposedViewSize(axis, nil, frame.size[axis.other]), d = one.dimensions(q), a = aligned(d, frame.size, alignment)
+            var spot = CGPoint(x: frame.minX + a.x, y: frame.minY + a.y)
+            spot[axis] = edge == .top || edge == .leading ? frame.origin[axis] : frame.origin[axis] + frame.size[axis] - d.size[axis]
+            one.put(spot, q, g, by: self)
+        }
+    }
+}
+/// `safeAreaPadding`: only what is safe gets smaller.
+final class SafePadded: Around {
+    let by: EdgeInsets
+    init(_ by: EdgeInsets, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: p.width.map { max(0, $0 - by.leading - by.trailing) }, height: p.height.map { max(0, $0 - by.top - by.bottom) }) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(inner(p)); return CGSize(width: s.width + by.leading + by.trailing, height: s.height + by.top + by.bottom) }
+    override func place(_ g: Ground) {
+        var g = g
+        g.safe = CGRect(x: frame.minX + by.leading, y: frame.minY + by.top, width: frame.width - by.leading - by.trailing, height: frame.height - by.top - by.bottom)
+        g.whole = g.whole.union(frame)
+        own.put(g.safe.origin, inner(proposal), g, by: self)
+    }
+}
+final class FixedSize: Around {
+    let x: Bool, y: Bool
+    init(_ x: Bool, _ y: Bool, _ own: Box, _ n: Node) { (self.x, self.y) = (x, y); super.init(own, n) }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: x ? nil : p.width, height: y ? nil : p.height) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { own.size(inner(p)) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)) }
+    override func place(_ g: Ground) { own.put(frame.origin, inner(proposal), g, by: self) }
+}
+final class Aspect: Around {
+    let ratio: CGFloat?, fill: Bool
+    init(_ r: CGFloat?, fill: Bool, _ own: Box, _ n: Node) { (ratio, self.fill) = (r, fill); super.init(own, n) }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize {
+        let r = ratio ?? { let s = own.size(.unspecified); return s.height > 0 ? s.width / s.height : 1 }()
+        switch (p.width, p.height) {
+        case (nil, nil): if ratio == nil { return p }; let s = own.size(p); return s.width > 0 && s.height > 0 ? fit(s, r) : p
+        case (let w?, nil): return ProposedViewSize(width: w, height: w / r)
+        case (nil, let h?): return ProposedViewSize(width: h * r, height: h)
+        case (let w?, let h?): return fit(CGSize(width: w, height: h), r)
+        }
+    }
+    private func fit(_ s: CGSize, _ r: CGFloat) -> ProposedViewSize {
+        if s.width.isInfinite && s.height.isInfinite { return ProposedViewSize(s) }
+        return (s.width / r <= s.height) != fill ? ProposedViewSize(width: s.width, height: s.width / r) : ProposedViewSize(width: s.height * r, height: s.height)
+    }
+    override func measure(_ p: ProposedViewSize) -> CGSize { own.size(inner(p)) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { own.guide(id, inner(p)) }
+    override func place(_ g: Ground) { own.put(frame.origin, inner(proposal), g, by: self) }
+}
+/// Seen somewhere else than where its room is.
+final class Moved: Around {
+    let by: CGSize
+    init(_ by: CGSize, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
+    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + by.width, y: frame.minY + by.height), proposal, g, by: self) }
+}
+final class Centred: Around {
+    let at: CGPoint
+    init(_ at: CGPoint, _ own: Box, _ n: Node) { self.at = at; super.init(own, n) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(p); return CGSize(width: p.width ?? s.width, height: p.height ?? s.height) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
+    override func place(_ g: Ground) { let s = own.size(proposal); own.put(CGPoint(x: frame.minX + at.x - s.width / 2, y: frame.minY + at.y - s.height / 2), proposal, g, by: self) }
+}
+/// The same place and size, with something more said of it.
+final class Said: Around {
+    var rank: Double?, over_: Double?, values: [ObjectIdentifier: Any] = [:], guides: [(id: any AlignmentID.Type, of: (ViewDimensions) -> CGFloat)] = []
+    override var priority: Double { rank ?? own.priority }
+    override var depth: Double { over_ ?? own.depth }
+    override func value(_ key: ObjectIdentifier) -> Any? { values[key] ?? own.value(key) }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        if let g = guides.first(where: { $0.id == id }) { let s = own.size(p); return g.of(ViewDimensions(width: s.width, height: s.height, own: { [own] in own.guide($0, p) })) }
+        return own.guide(id, p)
+    }
+}
+/// The first of several that fits.
+final class Fitting: Box {
+    let all: [Box], axes: Axis.Set
+    init(_ all: [Box], _ axes: Axis.Set, _ n: Node) { (self.all, self.axes) = (all, axes); super.init(n) }
+    private func pick(_ p: ProposedViewSize) -> Box? {
+        all.first { b in let s = b.size(.unspecified); return (!axes.contains(.horizontal) || s.width <= (p.width ?? .infinity) + 0.01) && (!axes.contains(.vertical) || s.height <= (p.height ?? .infinity) + 0.01) } ?? all.last
+    }
+    private weak var shown: Box?
+    override var inside: [Box] { shown.map { [$0] } ?? [] }
+    override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
+    override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.guide(id, p) }
+    override func place(_ g: Ground) { shown = pick(proposal); shown?.put(frame.origin, proposal, g, by: self) }
+}
+
+// MARK: With nothing inside
+
+final class SpacerBox: Box {
+    let least: CGFloat
+    private var way: Axis?
+    init(_ l: CGFloat?, _ n: Node) { least = l ?? 8; super.init(n) }
+    override var isSpacer: Bool { true }
+    override var along: Axis? { get { way } set { way = newValue } }
+    override func measure(_ p: ProposedViewSize) -> CGSize {
+        func long(_ v: CGFloat?) -> CGFloat { max(least, v ?? least) }
+        return CGSize(width: way == .vertical ? 0 : long(p.width), height: way == .horizontal ? 0 : long(p.height))
+    }
+}
+final class LineBox: Box {
+    private var way: Axis?
+    override var along: Axis? { get { way } set { way = newValue } }
+    override func measure(_ p: ProposedViewSize) -> CGSize { let thin = 1 / env.displayScale; return way == .horizontal ? CGSize(width: thin, height: p.height ?? 10) : CGSize(width: p.width ?? 10, height: thin) }
+}
+/// As large as it is let: a colour, a shape.
+final class Filling: Box {
+    let of: (ProposedViewSize) -> CGSize
+    init(_ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize = { $0.replacingUnspecifiedDimensions() }) { self.of = of; super.init(n) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
+}
+/// The parts of a `Section`.
+final class SectionBox: Box {
+    let header: [Box], rows: [Box], footer: [Box]
+    init(_ h: [Box], _ r: [Box], _ f: [Box], _ n: Node) { (header, rows, footer) = (h, r, f); super.init(n) }
+    override var section: SectionBox? { self }
+}

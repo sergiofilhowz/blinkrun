@@ -1,0 +1,311 @@
+@_spi(Reflection) import Swift
+
+// The node of each view that the module draws itself: those that only hold others, the stacks, and what has nothing inside.
+
+// MARK: Holding others
+
+extension Node {
+    /// What `f` makes of a value whose own properties (`@State`, `@Environment`…) are kept in `slots`; what it reads is watched.
+    final func ask<T, R>(_ value: inout T, _ slots: inout [AnyObject?], _ f: (T) -> R) -> R {
+        var i = 0
+        let kept = Kept_.of(T.self)
+        if !kept.isEmpty { withUnsafeMutableBytes(of: &value) { if let base = $0.baseAddress { Kept_.install(kept, base, self, &slots, &i) } } }
+        let v = value
+        var out: R?
+        Reading.by(self) { withObservationTracking { out = f(v) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        host?.bodies += 1
+        return out!
+    }
+    final func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, self) }; return open(v) }
+}
+
+/// A view whose place another one takes, whatever kind it is.
+final class PassNode<V: View>: OneNode {
+    let of: (V, Node) -> (any View)?
+    init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        self.env = env
+        if let inner = of(v as! V, self) { kid = growAny(kid, inner, env) } else if kid != nil { kid?.end(); kid = nil; reshaped() }
+    }
+}
+extension AnyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
+extension Given: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
+extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
+extension PlaceholderContentView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { _, n in n.env[told: "placeholder"]?.first as? any View } } }
+extension Optional: Grown where Wrapped: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v } } }
+extension Group: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
+extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
+extension ControlGroup: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in HStack { v.content } } } }
+extension EmptyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { Node(Self.self, up, host, env) } }
+
+/// The same view as before isn't asked for again.
+extension EquatableView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { EqualNode<Content>(Self.self, up, host, env) } }
+final class EqualNode<Content: Equatable & View>: OneNode {
+    private var last: Content?
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let new = (v as! EquatableView<Content>).content, old = self.env
+        self.env = env
+        if let last, last == new, old.stamp == env.stamp { return }
+        last = new
+        kid = grow(kid, new, env, self)
+    }
+}
+extension _ConditionalContent: Grown where A: View, B: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { EitherNode<A, B>(Self.self, up, host, env) } }
+final class EitherNode<A: View, B: View>: OneNode {
+    private var first: Bool?
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        self.env = env
+        switch (v as! _ConditionalContent<A, B>).storage {
+        case .trueContent(let a): if first == false { kid?.end(); kid = nil }; first = true; kid = grow(kid, a, env, self)
+        case .falseContent(let b): if first == true { kid?.end(); kid = nil }; first = false; kid = grow(kid, b, env, self)
+        }
+    }
+}
+extension TupleView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TupleNode<T>(Self.self, up, host, env) } }
+final class TupleNode<T>: SomeNode {
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        self.env = env
+        let value = (v as! TupleView<T>).value
+        var parts: [any View] = []
+        withUnsafeBytes(of: value) { bytes in
+            guard let p = bytes.baseAddress else { return }
+            _ = _forEachField(of: T.self) { _, at, type, _ in
+                func open<V>(_: V.Type) -> (any View)? { (p + at).assumingMemoryBound(to: V.self).pointee as? any View }
+                if let one = _openExistential(type, do: open) { parts.append(one) }
+                return true
+            }
+        }
+        for (i, one) in parts.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
+    }
+}
+extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: SomeNode {
+    private struct Name: Hashable { let id: ID, nth: Int }
+    private var view: ForEach<Data, ID, Content>?, known: [Name: Node] = [:]
+    /// The names of what it shows, for whoever scrolls to one or picks one.
+    private(set) var ids: [AnyHashable] = []
+    override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ForEach<Data, ID, Content>); self.env = env; waiting = false; again() }
+    override func again() {
+        guard let view else { return }
+        var fresh: [Name: Node] = [:], order: [Node] = [], count: [ID: Int] = [:], names: [AnyHashable] = []
+        for one in view.data {
+            let id = view.id(one), nth = count[id, default: 0], name = Name(id: id, nth: nth)
+            count[id] = nth + 1
+            var content: Content?
+            Reading.by(self) { withObservationTracking { content = view.content(one) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+            let n = grow(known.removeValue(forKey: name), content!, env, self)
+            fresh[name] = n; order.append(n); names.append(AnyHashable(id))
+        }
+        for gone in known.values { gone.end() }
+        let moved = order.count != all.count || !zip(order, all).allSatisfy { $0 === $1 }
+        (known, all, ids) = (fresh, order, names)
+        if moved { reshaped() }
+    }
+    override func ended() { view = nil; known = [:] }
+}
+@MainActor protocol Named: Node { var ids: [AnyHashable] { get }; var all: [Node] { get } }
+extension EachNode: Named {}
+
+extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ModifierNode<Content, Modifier>(Self.self, up, host, env) } }
+/// Two modifiers as one: the first, and the second around it.
+@MainActor protocol TwoModifiers { func apply(_ v: some View) -> any View }
+extension ModifiedContent: TwoModifiers where Content: ViewModifier, Modifier: ViewModifier { func apply(_ v: some View) -> any View { v.modifier(content).modifier(modifier) } }
+extension Kept: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { KeptNode<Content>(Self.self, up, host, env) } }
+
+// MARK: Stacks and what else places several
+
+/// A view that puts those inside it with one box.
+@MainActor protocol Holding: Basic, Grown { associatedtype Content: View; var content: Content { get }; var said: [Any] { get }; func box(_ all: [Box], _ n: Node) -> Box }
+extension Holding { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { HoldingNode<Self>(Self.self, up, host, env) } }
+class HoldingNode<V: Holding>: OneNode {
+    private(set) var view: V!
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! V, same = view.map { alikeAll($0.said, v.said) } ?? false
+        (view, self.env) = (v, env)
+        kid = grow(kid, v.content, inner(env), self)
+        if !same { reshaped() }
+    }
+    func inner(_ e: EnvironmentValues) -> EnvironmentValues { e }
+    override func makeBoxes() -> [Box] { [view.box(kid?.boxes ?? [], self)] }
+}
+extension HStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Stack(.horizontal, alignment.id, spacing, all, n) } }
+extension VStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Stack(.vertical, alignment.id, spacing, all, n) } }
+extension ZStack: Holding { var said: [Any] { [alignment] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment.horizontal); return Pile(alignment, all, n) } }
+extension LazyVStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return LazyStack(.vertical, alignment.id, spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyHStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { LazyStack(.horizontal, alignment.id, spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyVGrid: Holding { var said: [Any] { [columns, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Cells(.vertical, columns, Alignment(horizontal: alignment, vertical: .center), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyHGrid: Holding { var said: [Any] { [rows, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Cells(.horizontal, rows, Alignment(horizontal: .center, vertical: alignment), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension ViewThatFits: Holding { var said: [Any] { [axes] }; func box(_ all: [Box], _ n: Node) -> Box { Fitting(all, axes, n) } }
+extension LaidOut: Holding {
+    var said: [Any] { [layout] }
+    func box(_ all: [Box], _ n: Node) -> Box {
+        func open(_ l: some Layout) -> Box {
+            switch l {
+            case let l as HStackLayout: return Stack(.horizontal, l.alignment.id, l.spacing, all, n)
+            case let l as VStackLayout: usesAcross(l.alignment); return Stack(.vertical, l.alignment.id, l.spacing, all, n)
+            case let l as ZStackLayout: usesAcross(l.alignment.horizontal); return Pile(l.alignment, all, n)
+            case let l as GridLayout: return Table(l, tableRows(n), n)
+            case let l as AnyLayout: return open(l.own)
+            default: return Custom(l, all, n)
+            }
+        }
+        return open(layout)
+    }
+}
+extension Grid: Holding { var said: [Any] { [layout.alignment, layout.horizontalSpacing as Any, layout.verticalSpacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(layout.alignment.horizontal); return Table(layout, tableRows(n), n) } }
+extension GridRow: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { RowNode<Content>(Self.self, up, host, env) } }
+@MainActor protocol Row: Node { var alignment: VerticalAlignment? { get } }
+final class RowNode<Content: View>: OneNode, Row {
+    private(set) var alignment: VerticalAlignment?
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! GridRow<Content>; self.env = env; if v.alignment != alignment { alignment = v.alignment; reshaped() }; kid = grow(kid, v.content, env, self) }
+}
+/// The rows under a grid: a `GridRow`'s cells, and any other view as a row of its own.
+@MainActor private func tableRows(_ n: Node) -> [(boxes: [Box], alignment: VerticalAlignment?, whole: Bool)] {
+    n.kids.flatMap { k -> [(boxes: [Box], alignment: VerticalAlignment?, whole: Bool)] in
+        if let r = k as? any Row { return [(r.boxes, r.alignment, false)] }
+        // What groups or chooses is looked into; what puts a box of its own is a row.
+        if k is any Row == false, k.isGroup { return tableRows(k) }
+        return k.boxes.map { ([$0], nil, true) }
+    }
+}
+extension Node { var isGroup: Bool { let own = boxes, below = kids.flatMap(\.boxes); return own.count == below.count && zip(own, below).allSatisfy { $0 === $1 } } }
+
+/// A stack in a scroll view shows only what is near what is seen: the others haven't appeared.
+final class LazyNode<V: Holding>: HoldingNode<V>, Lazy {
+    func hides(_ n: Node) -> Bool {
+        guard let own = boxes.first as? Arranged, let canvas = own.canvas, let scroll = canvas.view as? UIScrollView else { return false }
+        guard let mine = n.lone(under: self), mine.canvas === canvas else { return false }
+        let seen = scroll.bounds
+        return seen.width > 0 && !mine.frame.insetBy(dx: -0.01, dy: -0.01).intersects(seen)
+    }
+}
+extension Node {
+    /// The box of this node that the lazy stack above it puts.
+    func lone(under top: Node) -> Box? {
+        var last: Box? = boxes.first
+        for n in ups() { if n === top { break }; if let b = n.boxes.first(where: { b in boxes.contains { mine in mine === b || sequence(first: mine, next: \.over).contains { $0 === b } } }) { last = b } }
+        return last
+    }
+}
+/// Across, it takes all the room there is.
+final class LazyStack: Box {
+    let own: Stack
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ n: Node) {
+        // A section in a lazy stack is its header, its rows and its footer, one after the other.
+        own = Stack(axis, guide, gap, all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, n)
+        super.init(n)
+    }
+    override var inside: [Box] { [own] }
+    private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
+    override func forget() { super.forget(); own.forget() }
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = own.size(inner(p)); s[own.axis.other] = max(s[own.axis.other], (p[own.axis.other] ?? 0).plain); return s }
+    override func place(_ g: Ground) {
+        let q = inner(proposal), across = own.axis.other, d = own.dimensions(q)
+        var at = frame.origin
+        let room = ViewDimensions(width: frame.width, height: frame.height, own: { _ in nil })
+        at[across] += max(0, room[own.guide_] - (own.guide(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
+        own.put(at, q, g, by: self)
+    }
+}
+
+extension Section: Grown where Parent: View, Content: View, Footer: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { SectionNode<Parent, Content, Footer>(Self.self, up, host, env) } }
+final class SectionNode<P: View, C: View, F: View>: Node {
+    private var header: Node?, rows: Node?, footer: Node?
+    override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! Section<P, C, F>
+        self.env = env
+        header = grow(header, v.header, env, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, env, self)
+    }
+    override func makeBoxes() -> [Box] {
+        // In a list the parts look different; anywhere else they are views one after the other.
+        var inList = false
+        for n in ups().dropFirst() { if n is any Listing { inList = true; break }; if n is any Lazy { break } }
+        return inList ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
+    }
+}
+@MainActor protocol Listing: Node {}
+
+extension GeometryReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { GeometryNode<Content>(Self.self, up, host, env) } }
+/// What is inside is asked for once the place is known, and again when that changes.
+final class GeometryNode<Content: View>: OneNode, Settling {
+    private var make: ((GeometryProxy) -> Content)?, was: (CGSize, EdgeInsets, CGRect)?, box: RoomBox!
+    override var closed: Bool { true }
+    override func take(_ v: Any, _ env: EnvironmentValues) { make = (v as! GeometryReader<Content>).content; self.env = env; waiting = false; was = nil; host?.watch(self); host?.unplaced() }
+    override func again() { was = nil; host?.unplaced() }
+    override func makeBoxes() -> [Box] {
+        box = RoomBox(self)
+        box.fill = { [unowned self] g in
+            let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: 0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: 0)
+            let at = box.frame(in: .global)
+            if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
+            for one in inner { let q = ProposedViewSize(box.frame.size); one.put(box.frame.origin, q, g, by: box) }
+        }
+        return [box]
+    }
+    private var asksWhere = false
+    private var inner: [Box] { kid?.boxes ?? [] }
+    private func ask(_ at: CGRect, _ safe: EdgeInsets) {
+        guard let make else { return }
+        was = (box.frame.size, safe, at)
+        let proxy = GeometryProxy(size: box.frame.size, safeAreaInsets: safe, own: GeometryProxy.Spot(box: box))
+        var c: Content?
+        Reading.by(self) { withObservationTracking { c = make(proxy) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        asksWhere = proxy.own.asked
+        host?.bodies += 1
+        kid = grow(kid, c!, env, self)
+    }
+    func settle(_ h: Host) { if asksWhere, let was, let box, box.canvas != nil, box.frame(in: .global).origin != was.2.origin { h.unplaced() } }
+}
+final class RoomBox: Box {
+    var fill: ((Ground) -> Void)?
+    override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
+    override func place(_ g: Ground) { fill?(g) }
+}
+
+extension TimelineView: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TimelineNode<Schedule, Content>(Self.self, up, host, env) } }
+final class TimelineNode<S: TimelineSchedule, Content: View>: OneNode {
+    private var view: TimelineView<S, Content>?, timer: Timer?
+    override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! TimelineView<S, Content>); self.env = env; waiting = false; again() }
+    override func again() {
+        guard let view else { return }
+        let now = Date()
+        var at = now, next: Date?
+        for one in view.schedule.entries(from: now, mode: .normal) { if one <= now { at = one } else { next = one; break } }
+        var c: Content?
+        Reading.by(self) { withObservationTracking { c = view.content(TimelineViewDefaultContext(date: at, cadence: .live)) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        host?.bodies += 1
+        kid = grow(kid, c!, env, self)
+        timer?.invalidate(); timer = nil
+        guard let next else { return }
+        let t = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.changed() } }
+        timer = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    override func ended() { timer?.invalidate(); timer = nil; view = nil }
+}
+
+// MARK: With nothing inside
+
+/// A view that is one box, made again when the view is another.
+@MainActor protocol Leaf: Basic, Grown { func box(_ n: Node) -> Box }
+extension Leaf { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LeafNode<Self>(Self.self, up, host, env) } }
+final class LeafNode<V: Leaf>: Node {
+    private(set) var view: V!
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.stamp
+        (view, self.env) = (v, env)
+        if !same { reshaped() } else if old != env.stamp { resize() }
+    }
+    override func makeBoxes() -> [Box] { [view.box(self)] }
+}
+extension Spacer: Leaf { func box(_ n: Node) -> Box { SpacerBox(minLength, n) } }
+extension Divider: Leaf { func box(_ n: Node) -> Box { LineBox(n) } }
+extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension Canvas: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension _ShapeView: Leaf { func box(_ n: Node) -> Box { let s = shape; return Filling(n) { s.sizeThatFits($0) } } }
+extension Text: Leaf { func box(_ n: Node) -> Box { TextBox(self, n) } }
+extension Image: Leaf { func box(_ n: Node) -> Box { PictureBox(self, n) } }

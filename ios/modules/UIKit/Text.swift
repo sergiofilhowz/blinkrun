@@ -63,17 +63,21 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
 extension NSAttributedString { @MainActor public convenience init(attachment: NSTextAttachment) { self.init(string: "\u{FFFC}", attributes: [.attachment: attachment]) } }
 
 extension NSString {
-    @MainActor public func size(withAttributes: [NSAttributedString.Key: Any]? = nil) -> CGSize { unready("the width of a text") }
+    @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines().size }
     @MainActor public func draw(at p: CGPoint, withAttributes: [NSAttributedString.Key: Any]? = nil) { unready("drawing a text") }
     @MainActor public func draw(in r: CGRect, withAttributes: [NSAttributedString.Key: Any]? = nil) { unready("drawing a text") }
-    @MainActor public func boundingRect(with: CGSize, options: NSStringDrawingOptions = [], attributes: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { unready("the size of a text") }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).boundingRect(with: s, options: options, context: context) }
 }
 extension NSAttributedString {
-    @MainActor public func size() -> CGSize { unready("the width of a text") }
+    @MainActor public func size() -> CGSize { lines().size }
     @MainActor public func draw(at p: CGPoint) { unready("drawing a text") }
     @MainActor public func draw(in r: CGRect) { unready("drawing a text") }
     @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) { unready("drawing a text") }
-    @MainActor public func boundingRect(with: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { unready("the size of a text") }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect {
+        // Without the lines' own origin it is one line, above and below its baseline.
+        guard options.contains(.usesLineFragmentOrigin) else { let one = lines(atMost: 1); return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: one.size.width, height: one.size.height) }
+        return CGRect(origin: .zero, size: lines(width: s.width > 0 ? s.width : .infinity).size)
+    }
 }
 
 // MARK: The storage

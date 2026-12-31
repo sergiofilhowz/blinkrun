@@ -8,7 +8,7 @@ public struct ProposedViewSize: Equatable, Sendable {
 public struct ViewSpacing: Sendable { public init() {}; public static let zero = Self(); public func distance(to: ViewSpacing, along: Axis) -> CGFloat { 8 }; public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {}; public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { self } }
 public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// One of the views that a layout places. The tree will answer for it.
-@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
+@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
 public struct LayoutSubview: Equatable {
     let own: any Placed
     public static func == (a: Self, b: Self) -> Bool { a.own === b.own }
@@ -17,7 +17,7 @@ public struct LayoutSubview: Equatable {
     public var priority: Double { ask { $0.priority } }
     public var spacing: ViewSpacing { ask { $0.spacing } }
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { ask { $0.size(p) } }
-    public func dimensions(in p: ProposedViewSize) -> ViewDimensions { let s = sizeThatFits(p); return ViewDimensions(width: s.width, height: s.height) }
+    public func dimensions(in p: ProposedViewSize) -> ViewDimensions { ask { $0.dimensions(p) } }
     public func place(at p: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) { ask { $0.put(p, anchor, proposal) } }
 }
 struct UnsafeGiven<T>: @unchecked Sendable { let v: T }
@@ -91,12 +91,22 @@ extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace { public s
 public struct RectangleCornerInsets: Equatable, Sendable { public var topLeading: CGSize, topTrailing: CGSize, bottomLeading: CGSize, bottomTrailing: CGSize; public init(topLeading: CGSize = .zero, topTrailing: CGSize = .zero, bottomLeading: CGSize = .zero, bottomTrailing: CGSize = .zero) { (self.topLeading, self.topTrailing, self.bottomLeading, self.bottomTrailing) = (topLeading, topTrailing, bottomLeading, bottomTrailing) } }
 public struct GeometryProxy: Sendable {
     public let size: CGSize, safeAreaInsets: EdgeInsets
+    let own: Spot
     /// What a window's own buttons take of each corner. A phone has none.
     public var containerCornerInsets: RectangleCornerInsets { RectangleCornerInsets() }
-    public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { unready("where a view is") }
-    @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { unready("where a view is") }
-    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { unready("where a view is") }
-    public subscript<T>(a: Anchor<T>) -> T { unready("where an anchor is") }
+    public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { frame(in: s.coordinateSpace) }
+    @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { let own = own, size = size; if s != .local { own.asked = true }; return MainActor.assumeIsolated { own.box?.frame(in: s) ?? CGRect(origin: .zero, size: size) } }
+    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; return MainActor.assumeIsolated { own.box.flatMap { me in sequence(first: me, next: \.over).compactMap { $0 as? Marked }.first { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace) == s }.map { $0.converted(to: me) } } } }
+    public subscript<T>(a: Anchor<T>) -> T {
+        let own = own
+        return MainActor.assumeIsolated {
+            guard let me = own.box, let it = a.spot.box else { unready("where an anchor of a view that is gone is") }
+            let r = it.converted(to: me)
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
+            let v = a.source.values
+            return UnsafeGiven(v: a.source.name == "bounds" ? r as! T : a.source.name == "rect" ? (v[0] as! CGRect).offsetBy(dx: r.minX, dy: r.minY) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * r.width, (v[0] as! UnitPoint).y * r.height) as! T)
+        }.v
+    }
     /// The parts of a screen that folds.
     public struct ReservedRegion: Sendable { public enum Kind: Sendable { case division, occlusion }; public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }; public let frame: CGRect, kind: Kind }
     public enum LayoutDirectionBehavior: Sendable { case fixed, mirrors }
@@ -107,9 +117,10 @@ public struct GeometryReader<Content: View>: Basic { public var content: (Geomet
 // MARK: Scrolling
 
 public struct ScrollView<Content: View>: Basic { public var content: Content, axes: Axis.Set, showsIndicators: Bool; public nonisolated init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { (self.axes, self.showsIndicators, self.content) = (axes, showsIndicators, content()) } }
-@MainActor @preconcurrency public struct ScrollViewProxy { public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { unready("scrolling to a view") as Void } }
+@MainActor @preconcurrency public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node; node.node?.host?.settled { node.node?.scrollTo(AnyHashable(id), anchor) } } }
 public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
 public struct ScrollPosition: Equatable, Sendable {
+    var name: AnyHashable? { id?.v }
     private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?
     struct UncheckedHashable: Equatable, @unchecked Sendable { let v: AnyHashable }
     public init(idType: (some Hashable & Sendable).Type = Never.self) {}
@@ -145,9 +156,9 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior { public init() {
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }; public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { unready("scrolling by views") as Void } }
 extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { public static var paging: Self { Self() } }
 extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior { public static var viewAligned: Self { Self() }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { Self(limitBehavior: limitBehavior) }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior = .automatic, anchor: UnitPoint?) -> Self { Self(limitBehavior: limitBehavior, anchor: anchor) } }
-public struct ScrollBounceBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), basedOnSize = Self(own: 2) }
-public struct ScrollIndicatorVisibility: Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), hidden = Self(own: 2), never = Self(own: 3) }
-public struct ScrollDismissesKeyboardMode: Sendable { let own: Int; public static let automatic = Self(own: 0), immediately = Self(own: 1), interactively = Self(own: 2), never = Self(own: 3) }
+public struct ScrollBounceBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), basedOnSize = Self(own: 2) }
+public struct ScrollIndicatorVisibility: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), hidden = Self(own: 2), never = Self(own: 3) }
+public struct ScrollDismissesKeyboardMode: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), immediately = Self(own: 1), interactively = Self(own: 2), never = Self(own: 3) }
 public struct ScrollAnchorRole: Hashable, Sendable { let own: Int; public static let initialOffset = Self(own: 0), sizeChanges = Self(own: 1), alignment = Self(own: 2) }
 public struct ScrollTransitionConfiguration: Sendable { public struct Threshold: Sendable { public static let visible = Self(), hidden = Self(), centered = Self(); public static func visible(_ a: Double) -> Self { Self() } }; public static let animated = Self(), interactive = Self(), identity = Self() }
 public enum ScrollTransitionPhase: Sendable { case topLeading, identity, bottomTrailing; public var isIdentity: Bool { self == .identity }; public var value: Double { self == .identity ? 0 : self == .topLeading ? -1 : 1 } }

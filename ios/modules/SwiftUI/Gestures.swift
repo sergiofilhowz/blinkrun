@@ -4,11 +4,12 @@ public protocol BasicGesture: Gesture where Body == Never {}
 extension BasicGesture { public var body: Never { unready("the body of \(Self.self)") } }
 public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let none: Self = [], gesture = Self(rawValue: 1), subviews = Self(rawValue: 2), all: Self = [.gesture, .subviews] }
 @propertyWrapper public struct GestureState<Value>: DynamicProperty {
-    let own: Box<Value>, reset: (Value, inout Transaction) -> Void
-    public init(wrappedValue: Value) { own = Box(wrappedValue); reset = { _, _ in } }
+    var own: Cell<Value>
+    let reset: (Value, inout Transaction) -> Void
+    public init(wrappedValue: Value) { own = Cell(wrappedValue); reset = { _, _ in } }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
     public init(wrappedValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: wrappedValue) }
-    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { own = Box(wrappedValue); self.reset = reset }
+    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { own = Cell(wrappedValue); self.reset = reset }
     public var wrappedValue: Value { own.value }
     public var projectedValue: GestureState<Value> { self }
 }
@@ -92,8 +93,8 @@ extension View {
     public nonisolated func focusable(_ on: Bool = true) -> some View { kept("focusable", on) }
     public nonisolated func focusable(_ on: Bool = true, interactions: FocusInteractions) -> some View { kept("focusable", on, interactions) }
     public nonisolated func focusEffectDisabled(_ d: Bool = true) -> some View { kept("focusEffectDisabled", d) }
-    public nonisolated func focused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("focused", b, equals) }
-    public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", b) }
+    public nonisolated func focused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("focused", Focuses(b, equals, none: (V.self as? any Emptiable.Type)?.empty as? V)) }
+    public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", Focuses(b, true, none: false)) }
     public nonisolated func focusedValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedValue", path, v) }
     public nonisolated func focusedSceneValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedSceneValue", path, v) }
     public nonisolated func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V) -> some View { kept("defaultFocus", b, v) }

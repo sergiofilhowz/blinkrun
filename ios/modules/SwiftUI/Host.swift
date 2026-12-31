@@ -1,0 +1,248 @@
+// A tree in a view of UIKit: it is asked again when something it read changes, and laid out when its view is.
+
+@MainActor final class Host {
+    unowned let view: UIView
+    let canvas: Board
+    weak var controller: UIViewController?
+    private(set) var root: RootNode!
+    /// How many bodies were asked for and boxes put, for whoever measures.
+    var bodies = 0, puts = 0
+    private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
+    private var last: (CGRect, CGRect)?
+    /// What else its views see: a sheet can be dismissed.
+    var more: (inout EnvironmentValues) -> Void = { _ in }
+
+    init(_ view: UIView) { self.view = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
+
+    func show(_ v: any View) { root.show(v, environment()); unplaced() }
+    func environment() -> EnvironmentValues {
+        var e = EnvironmentValues(traits: view.traitCollection)
+        more(&e)
+        return e
+    }
+    func traitsChanged() { root.show(nil, environment()) }
+    func wait(_ n: Node) { late.append(n); view.setNeedsLayout() }
+    func unplaced() { unplaced_ = true; if !busy { view.setNeedsLayout() } }
+    func watch(_ n: Node) { if !watching.contains(where: { $0.node === n }) { watching.append(WeakNode(node: n)) } }
+    func count() { puts += 1 }
+
+    /// Asks again those that something changed for, from the top down.
+    func renew() {
+        var turns = 0
+        while !late.isEmpty, turns < 10_000 {
+            turns += 1
+            let at = late.indices.min { late[$0].depth < late[$1].depth }!
+            late.remove(at: at).renew()
+        }
+        late.removeAll { $0.gone }
+    }
+    /// All that has to be done before a frame shows, again while something it does changes something else.
+    func pass() {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        for _ in 0..<60 {
+            renew()
+            let whole = view.bounds, safe = whole.inset(by: safeInsets)
+            if unplaced_ || last.map({ $0 != (whole, safe) }) ?? true { unplaced_ = false; last = (whole, safe); place(whole, safe) }
+            watching.removeAll { $0.node == nil || $0.node!.gone }
+            for one in watching { if let n = one.node as? any Settling, !n.gone { n.settle(self) } }
+            if late.isEmpty, !unplaced_ { if after.isEmpty { return }; let all = after; after = []; for f in all { f() } }
+        }
+    }
+    var regions = SafeAreaRegions.all
+    var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    private func place(_ whole: CGRect, _ safe: CGRect) {
+        canvas.start()
+        let p = ProposedViewSize(safe.size), s = root.box.size(p)
+        // Smaller or larger than its room, it is in the middle of it.
+        root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe), by: nil)
+        canvas.settle()
+    }
+    func size(_ p: ProposedViewSize) -> CGSize { renew(); return root.box.size(p) }
+
+    /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? false } }
+    /// The room that `containerRelativeFrame` is part of.
+    func room(for box: Box) -> CGSize {
+        if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: v.adjustedContentInset).size } } }
+        return view.bounds.inset(by: safeInsets).size
+    }
+    func end() { root.end() }
+    /// Something scrolled: those that ask where they are, or whether they are seen, look again.
+    func scrolled() { guard !busy else { return }; view.setNeedsLayout() }
+    private var after: [() -> Void] = []
+    /// Once all that has changed is in its place.
+    func settled(_ f: @escaping () -> Void) { if busy { after.append(f) } else { pass(); f() } }
+}
+@MainActor protocol Lazy: Node { func hides(_ n: Node) -> Bool }
+
+/// The top of a tree. Several views at the top are one under the other.
+final class RootNode: OneNode {
+    private var view: any View = EmptyView()
+    func show(_ v: (any View)?, _ env: EnvironmentValues) {
+        if let v { view = v }
+        self.env = env
+        func open<V: View>(_ v: V) { kid = grow(kid, v, env, self) }
+        open(view)
+    }
+    var box: Box { boxes[0] }
+    override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return [all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self)] }
+}
+
+extension EnvironmentValues {
+    init(traits t: UITraitCollection) {
+        self.init()
+        if let s = ColorScheme(t.userInterfaceStyle) { colorScheme = s }
+        if let s = UserInterfaceSizeClass(t.horizontalSizeClass) { horizontalSizeClass = s }
+        if let s = UserInterfaceSizeClass(t.verticalSizeClass) { verticalSizeClass = s }
+        if let s = DynamicTypeSize(t.preferredContentSizeCategory) { dynamicTypeSize = s }
+        if t.layoutDirection == .rightToLeft { layoutDirection = .rightToLeft }
+        if t.accessibilityContrast == .high { _colorSchemeContrast = .increased }
+        if t.legibilityWeight == .bold { legibilityWeight = .bold }
+        if t.displayScale > 0 { displayScale = t.displayScale }
+    }
+}
+
+// MARK: In UIKit
+
+final class HostView: UIView {
+    private(set) lazy var host = Host(self)
+    override func layoutSubviews() { super.layoutSubviews(); host.pass() }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
+    override var intrinsicContentSize: CGSize { host.size(.unspecified) }
+    override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
+    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
+    override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { host.pass() } else { host.traitsChanged(); setNeedsLayout() } }
+}
+public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let preferredContentSize = Self(rawValue: 1), intrinsicContentSize = Self(rawValue: 2) }
+@MainActor open class UIHostingController<Content: View>: UIViewController {
+    public var rootView: Content { didSet { if isViewLoaded { hostView.host.show(rootView) } } }
+    public init(rootView: Content) { self.rootView = rootView; super.init(nibName: nil, bundle: nil) }
+    public required init?(coder: NSCoder) { unready("a controller out of a nib") }
+    private var hostView: HostView { loadViewIfNeeded(); return own }
+    private lazy var own = HostView(frame: UIScreen.main.bounds)
+    var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
+    open override func loadView() {
+        own.host.controller = self
+        own.host.more = { [weak self] e in
+            e.dismiss = DismissAction { [weak self] in self?.presentingViewController?.dismiss(animated: true) }
+            e.isPresented = self?.presentingViewController != nil
+            self?.tells(&e)
+        }
+        own.host.regions = safeAreaRegions
+        own.backgroundColor = .systemBackground
+        own.host.show(rootView)
+        view = own
+    }
+    open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
+    public var sizingOptions: UIHostingControllerSizingOptions = []
+    public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
+    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
+}
+final class HostContent: UIView, UIContentView {
+    private lazy var host = Host(self)
+    var configuration: any UIContentConfiguration { didSet { show() } }
+    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); show() }
+    required init?(coder: NSCoder) { unready() }
+    private func show() { host.show((configuration as! any Showing).shown) }
+    override func layoutSubviews() { super.layoutSubviews(); host.pass() }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
+    override var intrinsicContentSize: CGSize { host.size(.unspecified) }
+    override func systemLayoutSizeFitting(_ s: CGSize, withHorizontalFittingPriority x: UILayoutPriority, verticalFittingPriority y: UILayoutPriority) -> CGSize { host.size(ProposedViewSize(width: x == .required ? s.width : nil, height: y == .required ? s.height : nil)) }
+}
+@MainActor protocol Showing { var shown: any View { get } }
+extension UIHostingConfiguration: Showing { var shown: any View { ZStack { under; content.padding(edges) } } }
+
+// MARK: What a view keeps, in its node
+
+extension State: Kept__ {}
+extension State: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension SceneStorage: Kept__ {}
+extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension FocusState: Kept__ {}
+extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension AccessibilityFocusState: Kept__ {}
+extension AccessibilityFocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension GestureState: Kept__ {}
+extension GestureState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension Namespace: Kept__ {}
+extension Namespace: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<ID> { id = c.quiet } else { slot = Cell(id) } } }
+private final class Followed { let object: AnyObject, link: AnyCancellable; init(_ o: AnyObject, _ l: AnyCancellable) { (object, link) = (o, l) } }
+@MainActor private func follow<T: ObservableObject>(_ o: T, _ node: Node, _ slot: inout AnyObject?) { if (slot as? Followed)?.object !== o { slot = Followed(o, o.objectWillChange.sink { [weak node] _ in node?.changedFromAnywhere() }) } }
+extension StateObject: Kept__ {}
+extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? T) } else { follow(wrappedValue, node, &slot) } } }
+extension ObservedObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { follow(wrappedValue, node, &slot) } }
+extension EnvironmentObject: Kept__ {}
+extension EnvironmentObject: Installed, Asking {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env[objectOf: T.self]; if let given { follow(given, node, &slot) } }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old[objectOf: T.self] !== new[objectOf: T.self] }
+}
+extension Environment: Kept__ {}
+extension Environment: Installed, Asking {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool {
+        if case .path(let p) = own { return !alike(old[keyPath: p], new[keyPath: p]) }
+        return true
+    }
+}
+extension ScaledMetric: Kept__ {}
+extension ScaledMetric: Installed, Asking {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old.dynamicTypeSize != new.dynamicTypeSize }
+}
+private final class Watch { var link: (any NSObjectProtocol)?; deinit { if let link { NotificationCenter.default.removeObserver(link) } } }
+extension AppStorage: Kept__ {}
+extension AppStorage: Installed {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) {
+        guard slot == nil else { return }
+        let w = Watch(), get = read
+        nonisolated(unsafe) var last = get()
+        w.link = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak node] _ in let now = get(); if !alike(last, now) { last = now; node?.changedFromAnywhere() } }
+        slot = w
+    }
+}
+struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
+
+// MARK: Where things are
+
+extension GeometryProxy {
+    @MainActor init(_ box: Box) { let size = box.frame.size; self.init(size: size, safeAreaInsets: EdgeInsets(), own: Spot(box: box)) }
+    final class Spot: @unchecked Sendable { weak var box: Box?; var asked = false; init(box: Box) { self.box = box } }
+}
+extension Box {
+    /// Its frame in a space: its own, the window's, or one that a view around it named.
+    func frame(in s: CoordinateSpace) -> CGRect {
+        switch s {
+        case .local: return CGRect(origin: .zero, size: frame.size)
+        case .global: guard let canvas else { return frame }; return canvas.view.convert(frame, to: nil)
+        case .named(let n):
+            for b in sequence(first: self, next: \.over) {
+                guard let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s else { continue }
+                return converted(to: m)
+            }
+            if n == AnyHashable("scrollView"), let v = canvas?.view as? UIScrollView { return frame.offsetBy(dx: -v.contentOffset.x, dy: -v.contentOffset.y) }
+            return frame(in: .global)
+        }
+    }
+    func converted(to other: Box) -> CGRect {
+        guard let a = canvas?.view, let b = other.canvas?.view else { return frame }
+        let r = a === b ? frame : a.convert(frame, to: b)
+        return r.offsetBy(dx: -other.frame.minX, dy: -other.frame.minY)
+    }
+}
+
+/// Hands a place in a view to those outside it, as a preference.
+final class Anchors<A, Key: PreferenceKey>: Doing, Preferring {
+    let source: Anchor<A>.Source, put: (inout Key.Value?, Anchor<A>) -> Void
+    private weak var box: Box?
+    nonisolated init(_ s: Anchor<A>.Source, _ f: @escaping (inout Key.Value?, Anchor<A>) -> Void) { (source, put) = (s, f) }
+    override func began(after old: Doing?) { box = (old as? Anchors<A, Key>)?.box }
+    override func wrap(_ b: Box, _ n: Node) -> Box { let s = Said(b, n); box = s; return s }
+    func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? {
+        guard K.self == Key.self, let box = box ?? node?.boxes.first, box.over != nil || box.canvas != nil else { return now }
+        var v = now as! Key.Value?
+        put(&v, Anchor(source: source, spot: GeometryProxy.Spot(box: box), at: box.frame(in: .global)))
+        return v as! K.Value?
+    }
+}

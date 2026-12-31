@@ -52,8 +52,8 @@ extension View {
     public nonisolated func zIndex(_ z: Double) -> some View { kept("zIndex", z) }
     public nonisolated func coordinateSpace(_ s: NamedCoordinateSpace) -> some View { kept("coordinateSpace", s) }
     public nonisolated func coordinateSpace<T: Hashable>(name: T) -> some View { kept("coordinateSpace", NamedCoordinateSpace(own: .named(AnyHashable(name)))) }
-    public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View { kept("onGeometryChange", of, action) }
-    public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onGeometryChange", of, action) }
+    public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View { kept("onGeometryChange", Measures(of) { action($1) }) }
+    public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onGeometryChange", Measures(of, action)) }
     public nonisolated func visualEffect(_ e: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { kept("visualEffect", e) }
     public nonisolated func dynamicTypeSize(_ s: DynamicTypeSize) -> some View { kept("dynamicTypeSize", s) }
     public nonisolated func dynamicTypeSize<R: RangeExpression>(_ r: R) -> some View where R.Bound == DynamicTypeSize { kept("dynamicTypeSize", r) }
@@ -105,7 +105,7 @@ extension View {
     public nonisolated func projectionEffect(_ t: ProjectionTransform) -> some View { kept("projectionEffect", t) }
     public nonisolated func flipsForRightToLeftLayoutDirection(_ on: Bool) -> some View { kept("flipsForRightToLeftLayoutDirection", on) }
     public nonisolated func preferredColorScheme(_ s: ColorScheme?) -> some View { kept("preferredColorScheme", s as Any) }
-    public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", \EnvironmentValues.colorScheme, s) }
+    public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", Env { $0.colorScheme = s }) }
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
@@ -211,8 +211,8 @@ extension View {
     public nonisolated func scrollContentBackground(_ v: Visibility) -> some View { kept("scrollContentBackground", v) }
     public nonisolated func scrollTargetLayout(isEnabled: Bool = true) -> some View { kept("scrollTargetLayout", isEnabled) }
     public nonisolated func scrollTargetBehavior(_ b: some ScrollTargetBehavior) -> some View { kept("scrollTargetBehavior", b) }
-    public nonisolated func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View { kept("scrollPosition", id, anchor as Any) }
-    public nonisolated func scrollPosition(_ p: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View { kept("scrollPosition", p, anchor as Any) }
+    public nonisolated func scrollPosition(id: Binding<(some Hashable)?>, anchor: UnitPoint? = nil) -> some View { kept("scrollPosition", ScrollTo(id, anchor)) }
+    public nonisolated func scrollPosition(_ p: Binding<ScrollPosition>, anchor: UnitPoint? = nil) -> some View { kept("scrollPosition", ScrollAt(p, anchor)) }
     public nonisolated func defaultScrollAnchor(_ a: UnitPoint?) -> some View { kept("defaultScrollAnchor", a as Any) }
     public nonisolated func defaultScrollAnchor(_ a: UnitPoint?, for r: ScrollAnchorRole) -> some View { kept("defaultScrollAnchor", a as Any, r) }
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ i: EdgeInsets, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, i, p) }
@@ -221,20 +221,20 @@ extension View {
     public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { kept("scrollTransition", c, axis as Any, transition) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
-    public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", of, action) }
+    public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
     public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", threshold, f) }
     public nonisolated func refreshable(action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
 
     // MARK: Life
     public nonisolated func id<ID: Hashable>(_ i: ID) -> some View { kept("id", i) }
-    public nonisolated func onAppear(perform: (() -> Void)? = nil) -> some View { kept("onAppear", perform as Any) }
-    public nonisolated func onDisappear(perform: (() -> Void)? = nil) -> some View { kept("onDisappear", perform as Any) }
-    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", priority, f) }
-    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", id, priority, f) }
-    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some View { kept("onChange", v, initial, f) }
-    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some View { kept("onChange", v, initial, f) }
-    @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some View { kept("onChange", v, f) }
-    public nonisolated func onReceive<P: Publisher>(_ p: P, perform: @escaping (P.Output) -> Void) -> some View where P.Failure == Never { kept("onReceive", p, perform) }
+    public nonisolated func onAppear(perform: (() -> Void)? = nil) -> some View { kept("onAppear", Appears(perform, nil)) }
+    public nonisolated func onDisappear(perform: (() -> Void)? = nil) -> some View { kept("onDisappear", Appears(nil, perform)) }
+    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
+    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task(priority: priority) { await f.v() } }) }
+    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some View { kept("onChange", Changes(v, first: initial, f)) }
+    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some View { kept("onChange", Changes(v, first: initial) { _, _ in f() }) }
+    @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some View { kept("onChange", Changes(v, first: false) { f($1) }) }
+    public nonisolated func onReceive<P: Publisher>(_ p: P, perform: @escaping (P.Output) -> Void) -> some View where P.Failure == Never { kept("onReceive", Hears(p, perform)) }
     public nonisolated func onOpenURL(perform: @escaping (URL) -> Void) -> some View { kept("onOpenURL", perform) }
     public nonisolated func onContinueUserActivity(_ t: String, perform: @escaping (NSUserActivity) -> Void) -> some View { kept("onContinueUserActivity", t, perform) }
     public nonisolated func userActivity(_ t: String, isActive: Bool = true, _ f: @escaping (NSUserActivity) -> Void) -> some View { kept("userActivity", t, isActive, f) }

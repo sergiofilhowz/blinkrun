@@ -42,40 +42,17 @@ public struct UIGestureRecognizerRepresentableContext<R: UIGestureRecognizerRepr
 extension UIGestureRecognizerRepresentable { public func updateUIGestureRecognizer(_ g: UIGestureRecognizerType, context: Context) {}; public func handleUIGestureRecognizerAction(_ g: UIGestureRecognizerType, context: Context) {} }
 extension UIGestureRecognizerRepresentable where Coordinator == Void { public func makeCoordinator(converter: CoordinateSpaceConverter) {} }
 
-/// Where a SwiftUI view would be drawn. The first time something needs it laid out, it says that it isn't ready.
-final class HostView: UIView {
-    var showing: Any.Type = Never.self
-    override func layoutSubviews() { unready("showing the SwiftUI view \(showing)") as Void }
-    override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of the SwiftUI view \(showing)") }
-    override var intrinsicContentSize: CGSize { unready("the size of the SwiftUI view \(showing)") }
-}
-public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let preferredContentSize = Self(rawValue: 1), intrinsicContentSize = Self(rawValue: 2) }
-@MainActor open class UIHostingController<Content: View>: UIViewController {
-    public var rootView: Content { didSet { viewIfLoaded?.setNeedsLayout() } }
-    public init(rootView: Content) { self.rootView = rootView; super.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { unready("a controller out of a nib") }
-    open override func loadView() { let v = HostView(frame: UIScreen.main.bounds); v.showing = Content.self; v.backgroundColor = .systemBackground; view = v }
-    open func sizeThatFits(in size: CGSize) -> CGSize { unready("the size of the SwiftUI view \(Content.self)") }
-    public var sizingOptions: UIHostingControllerSizingOptions = [], safeAreaRegions = SafeAreaRegions.all
-}
 public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
     let content: Content, under: Background
-    public nonisolated func margins(_ e: Edge.Set = .all, _ n: CGFloat) -> Self { self }
-    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self { self }
+    var edges = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+    public nonisolated func margins(_ e: Edge.Set = .all, _ n: CGFloat) -> Self { margins(e, EdgeInsets(top: n, leading: n, bottom: n, trailing: n)) }
+    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self { var c = self; if e.contains(.top) { c.edges.top = i.top }; if e.contains(.leading) { c.edges.leading = i.leading }; if e.contains(.bottom) { c.edges.bottom = i.bottom }; if e.contains(.trailing) { c.edges.trailing = i.trailing }; return c }
     public nonisolated func minSize(width: CGFloat? = nil, height: CGFloat? = nil) -> Self { self }
-    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b()) }
+    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b(), edges: edges) }
     public func makeContentView() -> UIView & UIContentView { HostContent(self) }
     public func updated(for state: any UIConfigurationState) -> Self { self }
 }
 extension UIHostingConfiguration where Background == EmptyView { public nonisolated init(@ViewBuilder content: () -> Content) { (self.content, under) = (content(), EmptyView()) } }
-final class HostContent: UIView, UIContentView {
-    var configuration: any UIContentConfiguration
-    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero) }
-    required init?(coder: NSCoder) { unready() }
-    override func layoutSubviews() { unready("showing a SwiftUI view in a cell") as Void }
-    override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a SwiftUI view in a cell") }
-    override func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize { unready("the size of a SwiftUI view in a cell") }
-}
 
 // MARK: The app itself
 
