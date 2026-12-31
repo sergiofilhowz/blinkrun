@@ -46,6 +46,57 @@ import XCTest
         XCTAssertEqual(Pixels(again).at(1, 1), [51, 102, 153, 255])
         XCTAssertEqual(Pixels(again).at(6, 1), [0, 0, 0, 0])
     }
+
+    // MARK: SwiftUI
+
+    private func picture(_ v: some View, scale: CGFloat = 2) throws -> Pixels {
+        let r = ImageRenderer(content: v)
+        r.scale = scale
+        return Pixels(try XCTUnwrap(r.uiImage))
+    }
+    func testShapesStacksAndColours() throws {
+        let p = try picture(HStack(spacing: 0) {
+            Color(red: 1, green: 0, blue: 0).frame(width: 10, height: 20)
+            Circle().fill(.black).frame(width: 20, height: 20)
+            Rectangle().fill(Color(white: 0.5)).frame(width: 10, height: 20).opacity(0.5)
+        })
+        XCTAssertEqual([p.width, p.height], [80, 40])
+        XCTAssertEqual(p.at(5, 10), [255, 0, 0, 255])
+        XCTAssertEqual(p.at(20, 10), [0, 0, 0, 255])
+        XCTAssertEqual(p.at(11, 1), [0, 0, 0, 0], "a corner that the circle leaves free")
+        XCTAssertEqual(Int(p.at(35, 10)[3]), 128, accuracy: 2)
+    }
+    func testAGroupFadesEachPartByItselfUnlessItIsMadeOne() throws {
+        let two = ZStack { Color.black; Color.black }.frame(width: 10, height: 10)
+        XCTAssertEqual(Int(try picture(two.opacity(0.5)).at(5, 5)[3]), 191, accuracy: 2)
+        XCTAssertEqual(Int(try picture(two.compositingGroup().opacity(0.5)).at(5, 5)[3]), 128, accuracy: 2)
+    }
+    func testAGradientGoesThroughOklab() throws {
+        let p = try picture(LinearGradient(colors: [Color(red: 1, green: 56 / 255, blue: 60 / 255), Color(red: 0, green: 136 / 255, blue: 1)], startPoint: .top, endPoint: .bottom).frame(width: 10, height: 100))
+        // As read off Apple's simulator.
+        for (a, b) in zip(p.at(5, 50), [172, 121, 168, 255]) { XCTAssertEqual(Int(a), b, accuracy: 3) }
+    }
+    func testWordsHaveTheLooksOfTheirParts() throws {
+        let plain = try picture(Text("words")), bold = try picture(Text("**words**")), part = try picture(Text("\(Text("words").bold())")), red = try picture(Text("words").foregroundStyle(Color(red: 1, green: 0, blue: 0)))
+        func ink(_ p: Pixels) -> Int { stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
+        XCTAssertGreaterThan(ink(bold), ink(plain) * 11 / 10)
+        XCTAssertEqual(ink(bold), ink(part))
+        XCTAssertEqual(red.bytes.enumerated().filter { $0.offset % 4 == 1 || $0.offset % 4 == 2 }.map(\.element).max(), 0)
+        PixelTests.keep(try XCTUnwrap(ImageRenderer(content: Text("Some \(Text("bold").bold()) and `code`").padding().background(.yellow, in: Capsule())).uiImage), "words")
+    }
+    func testACanvasKeepsHowThingsStood() throws {
+        let p = try picture(Canvas { c, size in
+            var faint = c
+            faint.opacity = 0.5
+            faint.fill(Path(CGRect(x: 0, y: 0, width: 10, height: 20)), with: .color(.black))
+            c.translateBy(x: 10, y: 0)
+            c.clip(to: Path(CGRect(x: 0, y: 0, width: 5, height: 20)))
+            c.fill(Path(CGRect(x: 0, y: 0, width: 10, height: 20)), with: .color(Color(red: 0, green: 0, blue: 1)))
+        }.frame(width: 20, height: 20))
+        XCTAssertEqual(Int(p.at(5, 5)[3]), 128, accuracy: 2)
+        XCTAssertEqual(p.at(12, 5), [0, 0, 255, 255])
+        XCTAssertEqual(p.at(17, 5), [0, 0, 0, 0])
+    }
 }
 
 /// The colours of a picture, by the points of who drew it.

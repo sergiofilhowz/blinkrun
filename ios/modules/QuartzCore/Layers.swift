@@ -173,6 +173,8 @@ extension CALayerDelegate {
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
     /// Draws it with all it holds, in its own space.
     open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))); ctx.add(.list(list)) }
+    /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
+    public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
     open func paint(into list: DisplayList, scale: CGFloat) {
         paintContents(into: list)

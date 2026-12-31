@@ -102,6 +102,11 @@ private let inherited: Set<String> = [
 /// Said of the one view that is the first to ask: a scroll view, a list.
 private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
+    if name == "foregroundColor" || name == "foregroundStyle" {
+        // A level is one below what was said around it.
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.count == 1 ? (v[0] as? HierarchicalShapeStyle).map { [Deeper(level: $0.level, of: e.foregrounds)] } ?? (v[0] as? any ShapeStyle).map { [$0] } : v
+        return
+    }
     if inherited.contains(name) || forNext.contains(name) {
         // Said twice, both stay: a button's own style over the list's, an anchor for each role.
         if name == "contentMargins" || name == "defaultScrollAnchor" { e[told: name] = (e[told: name] ?? []) + [v] } else { e[told: name] = v }
@@ -142,10 +147,13 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
 /// What it says doesn't change where anything is: the look, the voice and the touch of what is inside. Found by name.
 final class Marked: Around {
     let name: String, values: [Any]
+    /// How far a background that goes on under the edges of the screen reaches.
+    private(set) var wide: CGRect?
     init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values) = (name, values); super.init(own, n) }
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }
+        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set { wide = bled(frame, g, e) }
         own.put(frame.origin, proposal, g, by: self)
     }
 }

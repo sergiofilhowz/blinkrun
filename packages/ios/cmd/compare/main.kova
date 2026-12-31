@@ -1,0 +1,160 @@
+// How far a screen of ours is from the same one on Apple's simulator: compare ours.png theirs.png
+// [out.png] [--scale 3] [--from 62] [--to 840].
+//
+// Our letters aren't San Francisco, so a px counts as wrong only when nothing like it is near, in
+// either picture: other letters of the same size in the same place pass, a box a point off doesn't.
+// It prints how many px are wrong, how far the two are apart px by px, and the places that are
+// worst, in points. The picture has ours, theirs and what is wrong side by side.
+
+import gfx
+import std
+import std::fs
+import std::math
+import std::stderr
+import std::stdout
+
+// How far off one channel may be, and how far away a px may be found, in px.
+const LIMIT: u32 = 24
+const NEAR: i32 = 4
+// The side of a place, in points.
+const PLACE: usize = 30
+
+struct Place {
+    x: usize,
+    y: usize,
+    wrong: usize,
+}
+
+fn apart(p: u32, q: u32) u32 {
+    var most: u32 = 0
+    for shift in [u32(0), 8, 16] {
+        most = math::max(most, u32(math::abs(i32((p >> shift) & 0xFF) - i32((q >> shift) & 0xFF))))
+    }
+    return most
+}
+
+// How far a px is from the likest one around the same place in another picture.
+fn likest(p: u32, other: gfx::Surface, x: i32, y: i32) u32 {
+    var least: u32 = 255
+    let width = i32(other.width)
+    for j in math::max(y - NEAR, 0)..<math::min(y + NEAR + 1, i32(other.height)) {
+        for i in math::max(x - NEAR, 0)..<math::min(x + NEAR + 1, width) {
+            least = math::min(least, apart(p, other.pixels[usize(j * width + i)]))
+        }
+        if least <= LIMIT {
+            return least
+        }
+    }
+    return least
+}
+
+fn read(path: String, io: std::Io) gfx::Surface!std::IoError {
+    var reader = try fs::FileReader.open(path, io)
+    let file: String = try reader->read_all(1 << 30, io)
+    let all: ?gfx::Surface = gfx::decode(file.bytes())
+    if all == null {
+        stderr::print("${path} is not a picture\n", io)
+        return gfx::Surface.new(1, 1)
+    }
+    return all
+}
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var names = List<String>.new()
+    var scale: usize = 3
+    var from: usize = 0
+    var to: usize = 100000
+    var at: usize = 1
+    for at < args.len() {
+        let word: String = args[at]
+        if word.starts_with("--") && at + 1 < args.len() {
+            let value: usize = usize.parse(args[at + 1]) ?? 0
+            if word == "--scale" {
+                scale = value
+            } else if word == "--from" {
+                from = value
+            } else if word == "--to" {
+                to = value
+            }
+            at += 2
+            continue
+        }
+        names->push(word.clone())
+        at += 1
+    }
+    if names.len() < 2 {
+        stderr::print(
+            "compare ours.png theirs.png [out.png] [--scale 3] [--from 62] [--to 840]\n",
+            io,
+        )
+        return 2
+    }
+    let ours: gfx::Surface = try read(names[0], io)
+    let theirs: gfx::Surface = try read(names[1], io)
+    if ours.width != theirs.width || ours.height != theirs.height {
+        try stdout::print(
+            "ours is ${ours.width}x${ours.height}, theirs ${theirs.width}x${theirs.height}\n",
+            io,
+        )
+        return 1
+    }
+    let width = usize(ours.width)
+    let height = usize(ours.height)
+    let first: usize = math::min(from * scale, height)
+    let last: usize = math::min(to * scale, height)
+    let side: usize = PLACE * scale
+    let across: usize = (width + side - 1) / side
+    let down: usize = (height + side - 1) / side
+    var places = List<Place>.new()
+    for i in 0..<(across * down) {
+        places->push(Place{ x: i % across * PLACE, y: i / across * PLACE, wrong: 0 })
+    }
+    var out = gfx::Surface.new(ours.width * 3, ours.height)
+    var sum: u64 = 0
+    var wrong: usize = 0
+    for y in 0..<height {
+        for x in 0..<width {
+            let p: u32 = ours.pixels[y * width + x]
+            let q: u32 = theirs.pixels[y * width + x]
+            out.pixels[y * width * 3 + x] = p
+            out.pixels[y * width * 3 + width + x] = q
+            var shown: u32 = 0xFFFFFFFF
+            if y >= first && y < last && p != q {
+                let d: u32 = apart(p, q)
+                sum += u64(d)
+                let grey: u32 = 255 - d / 4
+                shown = 0xFF000000 | (grey << 16) | (grey << 8) | grey
+                if d > LIMIT {
+                    let far: u32 = math::max(
+                        likest(p, theirs, i32(x), i32(y)),
+                        likest(q, ours, i32(x), i32(y)),
+                    )
+                    if far > LIMIT {
+                        wrong += 1
+                        places[y / side * across + x / side].wrong += 1
+                        shown = 0xFFFF0000 | ((255 - far) << 8) | (255 - far)
+                    }
+                }
+            }
+            out.pixels[y * width * 3 + width * 2 + x] = shown
+        }
+    }
+    let count = f64(width * (last - first))
+    let share: f64 = f64(wrong) * 100 / count
+    let mean: f64 = f64(sum) / count
+    try stdout::print("wrong ${share:.2}%  mean ${mean:.2}", io)
+    places->sort_by(fn(a: Place, b: Place) bool {
+        return a.wrong > b.wrong
+    })
+    for i in 0..<math::min(usize(8), places.len()) {
+        if places[i].wrong > 0 {
+            try stdout::print("  ${places[i].x},${places[i].y}:${places[i].wrong}", io)
+        }
+    }
+    try stdout::print("\n", io)
+    if names.len() > 2 {
+        var writer = try fs::FileWriter.open(names[2], fs::IfExists.Truncate, io)
+        try writer->write(out.encode_png(), io)
+    }
+    return 0
+}

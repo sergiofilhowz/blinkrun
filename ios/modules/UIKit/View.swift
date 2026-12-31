@@ -39,6 +39,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         super.init()
         layer.delegate = self
         layer.frame = frame
+        layer.contentsScale = UIScreen.main.scale
         layer.setNeedsDisplay()
     }
     public override convenience init() { self.init(frame: .zero) }

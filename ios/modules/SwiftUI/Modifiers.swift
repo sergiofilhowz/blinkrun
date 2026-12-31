@@ -54,7 +54,7 @@ extension View {
     public nonisolated func coordinateSpace<T: Hashable>(name: T) -> some View { kept("coordinateSpace", NamedCoordinateSpace(own: .named(AnyHashable(name)))) }
     public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T) -> Void) -> some View { kept("onGeometryChange", Measures(of) { action($1) }) }
     public nonisolated func onGeometryChange<T: Equatable>(for: T.Type, of: @escaping (GeometryProxy) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onGeometryChange", Measures(of, action)) }
-    public nonisolated func visualEffect(_ e: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { kept("visualEffect", e) }
+    public nonisolated func visualEffect(_ e: @escaping @Sendable (EmptyVisualEffect, GeometryProxy) -> some VisualEffect) -> some View { let f: (EmptyVisualEffect, GeometryProxy) -> any VisualEffect = { e($0, $1) }; return kept("visualEffect", f) }
     public nonisolated func dynamicTypeSize(_ s: DynamicTypeSize) -> some View { kept("dynamicTypeSize", s) }
     public nonisolated func dynamicTypeSize<R: RangeExpression>(_ r: R) -> some View where R.Bound == DynamicTypeSize { kept("dynamicTypeSize", r) }
 
@@ -218,7 +218,7 @@ extension View {
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ i: EdgeInsets, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, i, p) }
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ n: CGFloat?, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, n as Any, p) }
     public nonisolated func contentMargins(_ n: CGFloat, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", Edge.Set.all, n, p) }
-    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { kept("scrollTransition", c, axis as Any, transition) }
+    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { { let f: (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect = { transition($0, $1) }; return kept("scrollTransition", c, axis as Any, f) }() }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }

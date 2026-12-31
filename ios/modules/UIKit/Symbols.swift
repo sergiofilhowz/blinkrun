@@ -14,6 +14,7 @@ public nonisolated struct Symbol: Sendable {
     public init(_ name: String) { self.name = name }
 
     private static let table: [Substring: [CGFloat]] = Dictionary(uniqueKeysWithValues: symbolSizes.split(separator: "\n").map { l in let w = l.split(separator: " "); return (w[0], w.dropFirst().map { CGFloat(Int($0)!) }) })
+    public static func isKnown(_ name: String) -> Bool { table[Substring(name)] != nil }
     /// Those that nobody measured are taken to be about as large as most.
     private var row: [CGFloat] { Self.table[Substring(name)] ?? [117, 117, 23, 9, 8, 109, 108, 103, 103, 98, 98] }
     /// By weight: 0 in the first is width, in the second height.
@@ -26,9 +27,9 @@ public nonisolated struct Symbol: Sendable {
     public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let b = baseline(look); return (round(size(look).height - b - look.size * 1950 / 2048), round(b - look.size * 494 / 2048)) }
 
     /// Draws it into a room that has its size, or stretched into another.
-    @MainActor func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, blend: CGBlendMode = .normal) {
+    @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal) {
         let row = row, box = CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height)
         let k = r.width / max(1, row[0]), line = 8.5 * k
-        list.stroke(.rounded(box.insetBy(dx: line / 2, dy: line / 2), 0.22 * min(box.width, box.height), smooth: true), ink, ListLine(line), blend: blend)
+        list.stroke(.rounded(box.insetBy(dx: line / 2, dy: line / 2), 0.22 * min(box.width, box.height), smooth: true), ink, ListLine(line), blend: blend, opacity: opacity)
     }
 }

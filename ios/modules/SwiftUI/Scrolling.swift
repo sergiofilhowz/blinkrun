@@ -16,6 +16,7 @@ final class HostingScrollView: UIScrollView {
     override func layoutSubviews() { super.layoutSubviews(); node?.host?.scrolled() }
     /// What is in it, as it was last put in its place.
     weak var last: Box?
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { seen { top?.write(Pen(list: list, scale: scale, seen: clipsToBounds ? bounds : nil)) } }
     private var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
     override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {

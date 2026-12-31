@@ -1,3 +1,5 @@
+@_spi(Modules) import UIKit
+
 // A tree in a view of UIKit: it is asked again when something it read changes, and laid out when its view is.
 
 @MainActor final class Host {
@@ -11,6 +13,8 @@
     var fingers: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
     /// The view with the focus, when it isn't a field's.
     weak var focused: Node?
+    /// For one picture, in no window: its canvases are drawn all the same.
+    var still = false
     /// How many bodies were asked for and boxes put, for whoever measures.
     var bodies = 0, puts = 0
     private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
@@ -79,6 +83,7 @@
         canvas.settle()
     }
     func size(_ p: ProposedViewSize) -> CGSize { renew(); return root.box.size(p) }
+    func paint(into list: DisplayList, scale: CGFloat) { view.seen { shown.write(Pen(list: list, scale: scale)) } }
 
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
@@ -128,6 +133,7 @@ extension EnvironmentValues {
 
 final class HostView: UIView {
     private(set) lazy var host = Host(self)
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override var canBecomeFirstResponder: Bool { host.focused != nil }
     @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
@@ -181,6 +187,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
 }
 final class HostContent: UIView, UIContentView {
     private lazy var host = Host(self)
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     var configuration: any UIContentConfiguration { didSet { show() } }
     init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); show() }
     required init?(coder: NSCoder) { unready() }

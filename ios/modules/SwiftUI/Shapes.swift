@@ -4,11 +4,16 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public init() { own = CGMutablePath() }
     public init(_ p: CGPath) { own = p.mutableCopy()! }
     public init(_ r: CGRect) { self.init(); own.addRect(r) }
-    public init(roundedRect r: CGRect, cornerSize c: CGSize, style: RoundedCornerStyle = .continuous) { self.init(); own.addRoundedRect(in: r, cornerWidth: min(c.width, r.width / 2), cornerHeight: min(c.height, r.height / 2)) }
+    public init(roundedRect r: CGRect, cornerSize c: CGSize, style: RoundedCornerStyle = .continuous) {
+        self.init()
+        if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n]) }
+        else { own.addRoundedRect(in: r, cornerWidth: min(c.width, r.width / 2), cornerHeight: min(c.height, r.height / 2)) }
+    }
     public init(roundedRect r: CGRect, cornerRadius c: CGFloat, style: RoundedCornerStyle = .continuous) { self.init(roundedRect: r, cornerSize: CGSize(width: c, height: c), style: style) }
     public init(roundedRect r: CGRect, cornerRadii c: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) {
         self.init()
         let most = min(r.width, r.height) / 2, of = { (v: CGFloat) in min(max(0, v), most) }
+        if style == .continuous { own.addSmoothRect(r, radii: [of(c.topLeading), of(c.topTrailing), of(c.bottomTrailing), of(c.bottomLeading)]); return }
         own.move(to: CGPoint(x: r.minX + of(c.topLeading), y: r.minY))
         for (corner, next, k) in [(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), c.topTrailing), (CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), c.bottomTrailing), (CGPoint(x: r.minX, y: r.maxY), r.origin, c.bottomLeading), (r.origin, CGPoint(x: r.maxX, y: r.minY), c.topLeading)] { if k > 0 { own.addArc(tangent1End: corner, tangent2End: next, radius: of(k)) } else { own.addLine(to: corner) } }
         own.closeSubpath()
@@ -118,7 +123,7 @@ extension Shape where Self == RoundedRectangle { public nonisolated static func 
 extension Shape where Self == UnevenRoundedRectangle { public nonisolated static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }; public nonisolated static func rect(topLeadingRadius a: CGFloat = 0, bottomLeadingRadius b: CGFloat = 0, bottomTrailingRadius c: CGFloat = 0, topTrailingRadius d: CGFloat = 0, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(topLeadingRadius: a, bottomLeadingRadius: b, bottomTrailingRadius: c, topTrailingRadius: d, style: style) } }
 
 /// A shape made by changing the path of another one.
-public struct Redrawn<S: Shape>: Shape { let base: S, change: @Sendable (Path, CGRect) -> Path; nonisolated init(_ s: S, _ c: @escaping @Sendable (Path, CGRect) -> Path) { (base, change) = (s, c) }; public nonisolated func path(in r: CGRect) -> Path { change(base.path(in: r), r) } }
+public struct Redrawn<S: Shape>: Shape { let base: S, change: @Sendable (Path, CGRect) -> Path; nonisolated init(_ s: S, _ c: @escaping @Sendable (Path, CGRect) -> Path) { (base, change) = (s, c) }; public nonisolated func path(in r: CGRect) -> Path { change(base.path(in: r), r) }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { base.sizeThatFits(p) } }
 extension Shape {
     public nonisolated func fill<S: ShapeStyle>(_ s: S, style: FillStyle = FillStyle()) -> _ShapeView<Self, S> { _ShapeView(shape: self, style: s, fill: style) }
     public nonisolated func fill<S: ShapeStyle>(_ s: S = .foreground, eoFill: Bool, antialiased: Bool = true) -> _ShapeView<Self, S> { _ShapeView(shape: self, style: s, fill: FillStyle(eoFill: eoFill, antialiased: antialiased)) }

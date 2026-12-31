@@ -263,6 +263,8 @@ extension UIApplication {
     private struct Shown { weak var window: UIWindow? }
     /// The windows that show, each laid out in the frame's turn. None is kept by being here.
     private static var shown: [Shown] = []
+    /// Those that can be seen, the lowest first.
+    static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
     open func makeKey() {
         guard canBecomeKey, !isKeyWindow else { return }
         for one in windowScene?.windows ?? [] where one !== self && one.isKeyWindow { one.resignKey() }

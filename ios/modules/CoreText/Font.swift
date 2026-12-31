@@ -101,7 +101,9 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     private func scaled(_ system: Int, _ of: (FontFile) -> Int) -> CGFloat { file.map { CGFloat(of($0)) * size / CGFloat($0.unitsPerEm) } ?? CGFloat(system) * size / 2048 }
     public var ascentOfFile: CGFloat { scaled(1950) { $0.ascent } }
     public var descentOfFile: CGFloat { scaled(494) { -$0.descent } }
-    public var leadingOfFile: CGFloat { scaled(0) { $0.lineGap } }
+    /// The room between two lines. A font of the system has none, but for those of a text style, which say it in parts of their size.
+    public lazy var leadingOfFile: CGFloat = file == nil ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? 0 : scaled(0) { $0.lineGap }
+    public static let leadingKey: NSString = "NSCTFontLeadingAttribute"
     public var xHeightOfFile: CGFloat {
         if let file { return CGFloat(file.xHeight) * size / CGFloat(file.unitsPerEm) }
         let w = place.light == 1 ? place.between : 0

@@ -106,6 +106,19 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
         public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, min(1, $0)) * 255).rounded())) }.joined() }
         public typealias Resolved = Never
         public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> { get { AnimatablePair(linearRed, AnimatablePair(linearGreen, AnimatablePair(linearBlue, opacity))) } set { (linearRed, linearGreen, linearBlue, opacity) = (newValue.first, newValue.second.first, newValue.second.second.first, newValue.second.second.second) } }
+        /// Between two by how the eye takes them: in Oklab.
+        static func between(_ a: Self, _ b: Self, _ t: Float) -> Self {
+            func lab(_ c: Self) -> (Float, Float, Float) {
+                let l = cbrtf(0.4122214708 * c.linearRed + 0.5363325363 * c.linearGreen + 0.0514459929 * c.linearBlue), m = cbrtf(0.2119034982 * c.linearRed + 0.6806995451 * c.linearGreen + 0.1073969566 * c.linearBlue), s = cbrtf(0.0883024619 * c.linearRed + 0.2817188376 * c.linearGreen + 0.6299787005 * c.linearBlue)
+                return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+            }
+            // One that can't be seen has no say in the colour.
+            let x = lab(a), y = lab(b), o = a.opacity + (b.opacity - a.opacity) * t, k = o > 0 ? b.opacity * t / o : t
+            let (p, q, r) = (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k)
+            func cube(_ v: Float) -> Float { v * v * v }
+            let l = cube(p + 0.3963377774 * q + 0.2158037573 * r), m = cube(p - 0.1055613458 * q - 0.0638541728 * r), s = cube(p - 0.0894841775 * q - 1.2914855480 * r)
+            return Self(colorSpace: .sRGBLinear, red: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, green: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, blue: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s, opacity: o)
+        }
     }
     indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String), accent }
     let own: Own
@@ -125,17 +138,17 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
         switch own {
         case .fixed(let r): return r
         case .ui(let c):
-            let v = c.resolvedColor(with: UITraitCollection { $0.userInterfaceStyle = e.colorScheme == .dark ? .dark : .light }).cgColor.rgba
+            let v = c.resolvedColor(with: e.traits).cgColor.rgba
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
-        case .mixed: unready("two colours mixed")
+        case .mixed(let a, let b, let t): return Resolved.between(a.resolve(in: e), b.resolve(in: e), Float(t))
         case .named(let name): unready("the colour \(name) of the assets")
         case .accent: return Color(UIColor.systemBlue).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
     public var description: String { "\(own)" }
-    public var gradient: AnyGradient { AnyGradient(Gradient(colors: [self])) }
+    public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(UIColor.label), secondary = Color(UIColor.secondaryLabel), accentColor = Color(.accent)
     public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
 }
@@ -160,7 +173,17 @@ public struct Gradient: Hashable, ShapeStyle, Sendable {
     public init(stops: [Stop]) { self.stops = stops }
     public init(colors: [Color]) { stops = colors.enumerated().map { Stop(color: $1, location: colors.count < 2 ? 0 : CGFloat($0) / CGFloat(colors.count - 1)) } }
 }
-public struct AnyGradient: Hashable, ShapeStyle, Sendable { let own: Gradient; public init(_ g: Gradient) { own = g } }
+public struct AnyGradient: Hashable, ShapeStyle, Sendable {
+    let own: Gradient, soft: Bool
+    init(own: Gradient, soft: Bool) { (self.own, self.soft) = (own, soft) }
+    public init(_ g: Gradient) { (own, soft) = (g, false) }
+    /// A colour's own gradient begins lighter and has come to the colour at 0.7 of the way. How much lighter was read off Apple's pictures of four colours, and holds for each of them within 2 of 255.
+    func shown(_ e: EnvironmentValues) -> Gradient {
+        guard soft, let c = own.stops.first?.color.resolve(in: e) else { return own }
+        func up(_ v: Float) -> Double { Double(1 - 0.82 * powf(max(0, 1 - v), 1.19)) }
+        return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
+    }
+}
 public struct LinearGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, from: UnitPoint, to: UnitPoint
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { (self.gradient, from, to) = (gradient, startPoint, endPoint) }

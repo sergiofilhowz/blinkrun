@@ -11,11 +11,13 @@
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
         if v.alpha != g.alpha { v.alpha = g.alpha }
+        // The boxes write it, where it comes among them.
+        v.layer.isWrittenAbove = true
         placed.append(v)
     }
     func settle() {
         let view = view, ours = Set(placed.map(ObjectIdentifier.init))
-        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.removeFromSuperview() }
+        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.removeFromSuperview() }
         let now = view.subviews.filter { ours.contains(ObjectIdentifier($0)) }
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) { for v in placed { view.addSubview(v) } }
         hosted = placed
