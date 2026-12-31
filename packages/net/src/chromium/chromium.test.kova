@@ -60,6 +60,25 @@ test "a page and what it fetches" {
     testing::expect(!bare.has("sec-ch-ua") && bare.get("accept-encoding") == "gzip, deflate")
 }
 
+test "a link with `download` asks as a navigation, and says less" {
+    let file = Ask{
+        url: address("https://a.test/file"),
+        origin: address("https://a.test").origin(),
+        headers: headers::Headers.new(),
+        mode: Mode.Navigate,
+        credentials: Credentials.Include,
+        referrer: address("https://a.test/page"),
+        ..
+    }
+    let nothing = Extras{ headers: headers::Headers.new(), .. }
+    let sent: headers::Headers = file.headers_for(file.first_hop(), Identity.headless(), nothing)
+    testing::expect(
+        names(sent)
+        == "User-Agent Accept-Language Sec-Fetch-Site Sec-Fetch-Mode Sec-Fetch-Dest Referer Accept-Encoding",
+    )
+    testing::expect(sent.get("sec-fetch-dest") == "empty")
+}
+
 test "a preload of a service worker says so, behind Accept" {
     let who = Identity.headless()
     let nothing = Extras{ headers: headers::Headers.new(), .. }

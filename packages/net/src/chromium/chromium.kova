@@ -290,7 +290,9 @@ fn (a: Ask).write_navigation(
     is_safe: bool,
     out: mut headers::Headers,
 ) {
-    if is_safe && !h.is_redirected {
+    // A link with `download` asks as a navigation that no document waits for, and says less.
+    let is_download: bool = a.destination == Destination.Empty
+    if is_safe && !h.is_redirected && !is_download {
         who.write_hints(mut out)
     }
     if a.sends_origin(h) {
@@ -302,7 +304,9 @@ fn (a: Ask).write_navigation(
             out->add("Content-Type", kind)
         }
     }
-    out->add("Upgrade-Insecure-Requests", "1")
+    if !is_download {
+        out->add("Upgrade-Insecure-Requests", "1")
+    }
     out->add("User-Agent", who.user_agent)
     // What has a place of its own is written there; the browser's `Accept` stands where the extra
     // one would.
@@ -329,7 +333,7 @@ fn (a: Ask).write_navigation(
         }
     }
     out->add("Accept-Language", who.languages)
-    if !out.has("accept") {
+    if !out.has("accept") && !is_download {
         out->add("Accept", a.destination.accept())
     }
     // Besides the type of a body the only one that a navigation brings along: of what a service

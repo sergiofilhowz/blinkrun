@@ -1,7 +1,7 @@
 #!/bin/bash
 # check_kept.sh [out]: what a page sees of answers that the cache keeps (`kept`), how much each one weighs (`sizes`), how often a write
-# reaches a server that hangs up (`once`), and which answers of other origins are kept from it (`orb`): Blinkrun beside Playwright with
-# Chromium, the same specs in both. BLINKRUN is the program, PROJECT a folder with Playwright in it (tools/project).
+# reaches a server that hangs up (`once`), which answers of other origins are kept from it (`orb`), and what a link with `download`
+# saves (`download`): Blinkrun beside Playwright with Chromium, the same specs in both. BLINKRUN is the program, PROJECT a folder with Playwright in it (tools/project).
 D=$(cd "$(dirname "$0")" && pwd); R=$(cd "$D/../../.." && pwd); OUT=${1:-$(mktemp -d /var/tmp/net-kept.XXXX)}
 K=${BLINKRUN:-$R/kova-out/release/blinkrun}; B=$(cd "${PROJECT:-$R/tools/project}" && pwd)
 export PORT=${PORT:-18738}
