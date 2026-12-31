@@ -1,0 +1,63 @@
+# The display list
+
+What an app shows, as bytes. `ios/modules` write it (`CoreGraphics/DisplayList.swift`), `packages/ios/src/paint` reads it and makes the picture. The two know nothing else of each other.
+
+Everything is a word of 32 bits, little-endian: a whole number without sign (`u`), a number with a fraction (`f`, IEEE 754), or a colour, which is four `f`: red, green, blue and alpha in sRGB, not multiplied by alpha; what lies
+outside of 0…1 is a colour sRGB doesn't have. Lengths are in points, x to the right and y down.
+
+A list is a **header** of 6 words, then operations until the bytes end.
+
+| Word | |
+| --- | --- |
+| `u` | `0x4C534F49`, the letters `IOSL` |
+| `u` | the version, 1 |
+| `u` `u` | width and height of the picture in px |
+| `f` | px per point |
+| `u` | flags: 1 the picture starts black instead of clear |
+
+An **operation** is a word that says which, a word that says how many words follow, and those. A reader refuses an operation it doesn't know, one that is too short and one that is too long: nothing is left out in silence.
+
+## Operations
+
+| | Name | Words |
+| --- | --- | --- |
+| 1 | save | none |
+| 2 | restore | none. Ends the last `save`, `layer` or `turned`, with its matrix and its clip |
+| 3 | transform | `a b c d tx ty`: what follows goes through this matrix first |
+| 4 | clip | a rule, a shape: what follows is only seen inside of it |
+| 5 | layer | a blend, an opacity, `u` whether bounds follow, the bounds (`x y width height`), `u` how many filters, the filters. What follows is drawn by itself; `restore` lays it down |
+| 6 | turned | `x y width height`, then 9 `f`: a matrix of three rows. What follows is drawn on a picture with these bounds, which `restore` lays down through the matrix: x is `(m0 x + m1 y + m2) / (m6 x + m7 y + m8)` |
+| 7 | backdrop | `u` how many filters, the filters, a rule, a shape: what was painted so far goes through the filters, inside of the shape. At its edge the filters see it mirrored |
+| 8 | fill | a rule, a blend, an opacity, a paint, a shape |
+| 9 | stroke | width, miter limit, `u` cap (0 butt, 1 round, 2 square), `u` join (0 miter, 1 round, 2 bevel), the dash's phase, `u` how many dashes, the dashes, a blend, an opacity, a paint, a shape |
+| 10 | shadow | `dx dy sigma`, a colour, `u` 1 to leave out what lies under the shape itself, a rule, a shape |
+| 11 | image | `u` the image, `x y width height` of the part of it in px, `x y width height` of where it goes, `u` quality (0 the nearest px, 1 between px, 2 the same and halved first where it is drawn small), a blend, an opacity, `u` whether a colour follows, the colour: the image is then a stencil for it |
+| 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
+| 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
+| 14 | glass | see below |
+| 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 with serifs), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word |
+| 21 | picture | `u` the number it gets, `u` kind (0 a file: PNG, JPEG, GIF, WebP or BMP; 1 px as R G B A, multiplied by alpha), `u` width, `u` height (0 for a file), `u` bytes, the bytes filled up to a word |
+| 22 | forget | `u` 0 a font, 1 a picture; `u` its number |
+
+Fonts and pictures stay after the list that brought them, for all that are painted by the same painter: a file goes over once.
+
+## What they are made of
+
+- A **rule**: `u`, 0 what the outline winds around, 1 even-odd.
+- A **shape**: `u` kind, then
+  - 0 a rectangle: `x y width height`;
+  - 1 a rounded one: `x y width height`, the radii of the corners from the top left clockwise, `u` 0 for circles, 1 for the system's continuous corners;
+  - 2 an ellipse: `x y width height`;
+  - 3 a path: `u` steps, `u` points, the steps a byte each and filled up to a word (0 move, 1 line, 2 a curve with one control point, 3 with two, 4 close), then `x y` of the points in the order of drawing: control points first.
+- A **paint**: `u` kind, then
+  - 0 a colour;
+  - 1 a linear gradient, `x y` where it starts and where it ends;
+  - 2 a radial one, `x y radius` of the circle where it starts and of the one where it ends;
+  - 3 an angular one, `x y` of its middle and `f` where it starts in radians, clockwise from the right;
+  - 4 a picture that repeats: `u` its number, `u` quality.
+
+  A gradient goes on with a matrix (`a b c d tx ty`) from its own space to that of the shape, `u` flags (1 what lies before the start is painted too, 2 what lies after the end), `u` how many stops, for each `f` where and a colour. A
+  picture goes on with the matrix alone.
+- A **blend**: `u`, the number of `CGBlendMode`, from 0 for `normal` to 27 for `plusLighter`.
+- An **opacity**: `f`, 0 to 1.
+- A **filter**: `u` kind, then 0 a blur: `f` sigma; 1 colours: 20 `f`, four rows for red, green, blue and alpha with a column for each and one that is added; 2 a shadow under all: `dx dy sigma`, a colour; 3 light becomes alpha.

@@ -1,0 +1,9 @@
+name    = "ios"
+version = "0.1.0"
+public  = ["paint"]
+
+[c]
+sources = ["fonts/fonts.c"]
+
+[deps]
+gfx = { path = "../gfx" }

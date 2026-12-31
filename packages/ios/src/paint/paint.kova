@@ -1,0 +1,515 @@
+// Paints what an app of an iPhone shows: a display list becomes a picture. packages/ios/LIST.md has
+// the format. Nothing here knows a view, and the list says all places and colours.
+
+import gfx
+import gfx::codec
+import gfx::raster
+import std
+import std::math
+import std::mem
+
+// A picture of its own, which `restore` lays down through a matrix of three rows.
+struct Turned {
+    below: gfx::Painter,
+    matrix: [9]f32,
+    bounds: raster::Rect,
+    scale: f32,
+}
+
+// Paints lists. Fonts and pictures that one of them brought stay for those after it.
+pub struct Easel {
+    fonts: Fonts,
+    pictures: Map<u32, gfx::Surface>,
+}
+
+struct Hand {
+    painter: gfx::Painter,
+    // What each `restore` to come ends: null for what the painter ends by itself.
+    levels: List<?Turned>,
+}
+
+// `folders` have the fonts of the machine, for the letters that ours lack.
+pub fn Easel.open(folders: []String, io: std::Io) Easel!std::IoError {
+    return Easel{ fonts: try Fonts.open(folders, io), pictures: Map<u32, gfx::Surface>.new() }
+}
+
+pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
+    var r = Reader.over(list)
+    if r.bad || r->word() != MAGIC {
+        return ListError.Foreign
+    }
+    let version: u32 = r->word()
+    if version != VERSION {
+        return ListError.OtherVersion{ found: version }
+    }
+    let width: u32 = r->word()
+    let height: u32 = r->word()
+    let scale: f32 = r->number()
+    let flags: u32 = r->word()
+    if width > LARGEST_SIDE || height > LARGEST_SIDE {
+        return ListError.TooLarge{ width: width, height: height }
+    }
+    var hand = Hand{ painter: gfx::Painter.new(width, height), levels: List<?Turned>.new() }
+    if (flags & 1) != 0 {
+        hand.painter->clear(gfx::BLACK)
+    }
+    hand.painter->scale(scale, scale)
+    let all: usize = r.words.len()
+    for r.at < all {
+        r.end = all
+        let code: u32 = r->word()
+        let length: usize = usize(r->word())
+        if r.bad || length > all - r.at {
+            return ListError.Short
+        }
+        r.end = r.at + length
+        try e->follow(mut hand, mut r, code)
+        if r.bad || r.at != r.end {
+            return ListError.Malformed{ code: code }
+        }
+    }
+    if hand.levels.len() > 0 {
+        return ListError.Unbalanced
+    }
+    return hand.painter->finish()
+}
+
+fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
+    match code {
+        1 => {
+            h.painter->save()
+            h.levels->push(null)
+        }
+        2 => try h->restore()
+        3 => h.painter->transform(r->matrix())
+        4 => {
+            let rule: raster::FillRule = r->rule()
+            let shape: Shape = try r->shape()
+            h->clip(shape, rule)
+        }
+        5 => try h->begin_layer(mut r)
+        6 => h->begin_turned(mut r)
+        7 => try h->backdrop(mut r)
+        8 => try e.fill(mut h, mut r)
+        9 => try e.stroke(mut h, mut r)
+        10 => try h->shadow(mut r)
+        11 => try e.picture(mut h, mut r)
+        12 => try e->letters(mut h, mut r)
+        13 => try e->glyphs(mut h, mut r)
+        20 => try e.fonts->add(mut r)
+        21 => try e->add_picture(mut r)
+        22 => {
+            let what: u32 = r->word()
+            let id: u32 = r->word()
+            if what == 0 {
+                e.fonts.known->remove(id)
+            } else {
+                e.pictures->remove(id)
+            }
+        }
+        _ => return ListError.Unknown{ what: "operation", code: code }
+    }
+}
+
+fn (h: mut Hand)->restore() !ListError {
+    if h.levels.len() == 0 {
+        return ListError.Unbalanced
+    }
+    let last: usize = h.levels.len() - 1
+    if h.levels[last] == null {
+        h.levels->keep_first(last)
+        h.painter->restore()
+        return
+    }
+    let top: ?Turned = h.levels->remove_at(last)
+    if top == null {
+        return
+    }
+    let t: Turned = own top
+    let picture: gfx::Surface = h.painter->finish()
+    h.painter = own t.below
+    // From the px of the picture to the points it stands for.
+    let k: f32 = 1.0 / t.scale
+    let x: f32 = t.bounds.left
+    let y: f32 = t.bounds.top
+    let m: [9]f32 = t.matrix
+    let through: [9]f32 = [
+        m[0] * k,
+        m[1] * k,
+        m[0] * x + m[1] * y + m[2],
+        m[3] * k,
+        m[4] * k,
+        m[3] * x + m[4] * y + m[5],
+        m[6] * k,
+        m[7] * k,
+        m[6] * x + m[7] * y + m[8],
+    ]
+    let whole = raster::Region{
+        left: 0,
+        top: 0,
+        right: i32(picture.width),
+        bottom: i32(picture.height),
+    }
+    h.painter->draw_projected(picture, whole, through, gfx::Paint.solid(gfx::BLACK))
+}
+
+fn (h: mut Hand)->clip(shape: Shape, rule: raster::FillRule) {
+    match shape {
+        Shape.Round => h.painter->clip_round_rect(shape.shape, true)
+        Shape.Outline => h.painter->clip_path(shape.path, rule, true)
+    }
+}
+
+fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    var bounds: ?raster::Rect = null
+    if r->word() != 0 {
+        bounds = upright(r->rect())
+    }
+    let filters: List<gfx::Filter> = try r->filters()
+    if r.bad {
+        return
+    }
+    h.painter->begin_layer(
+        bounds,
+        gfx::LayerOptions{ opacity: opacity, blend: blend, filters: own filters, .. },
+    )
+    h.levels->push(null)
+}
+
+fn (h: mut Hand)->begin_turned(r: mut Reader) {
+    let bounds: raster::Rect = upright(r->rect())
+    var matrix: [9]f32 = [9]f32.filled(0.0)
+    for i in 0..<9 {
+        matrix[i] = r->number()
+    }
+    if r.bad {
+        return
+    }
+    let largest: f32 = f32(LARGEST_SIDE) / 4.0
+    var scale: f32 = math::max(gfx::mean_scale(h.painter.matrix()), 0.01)
+    let side: f32 = math::max(bounds.right - bounds.left, bounds.bottom - bounds.top)
+    if side * scale > largest {
+        scale = largest / side
+    }
+    let width: u32 = math::max(u32(math::ceil((bounds.right - bounds.left) * scale)), 1)
+    let height: u32 = math::max(u32(math::ceil((bounds.bottom - bounds.top) * scale)), 1)
+    var painter = gfx::Painter.new(width, height)
+    painter->scale(scale, scale)
+    painter->translate(-bounds.left, -bounds.top)
+    let below: gfx::Painter = mem::replace(mut h.painter, own painter)
+    h.levels->push(Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale })
+}
+
+fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
+    let filters: List<gfx::Filter> = try r->filters()
+    let rule: raster::FillRule = r->rule()
+    let shape: Shape = try r->shape()
+    if r.bad {
+        return
+    }
+    let bounds: raster::Rect = shape.bounds()
+    h.painter->save()
+    h->clip(shape, rule)
+    h.painter->begin_layer(
+        bounds,
+        gfx::LayerOptions{ filters: own filters, keep_below: true, mirror: bounds, .. },
+    )
+    h.painter->restore()
+    h.painter->restore()
+}
+
+// What a paint is once the painter knows its gradient.
+fn (e: Easel).paint_of(
+    h: mut Hand,
+    r: mut Reader,
+    blend: gfx::Blend,
+    opacity: f32,
+) gfx::Paint!ListError {
+    h.painter->clear_paints()
+    let kind: u32 = r->word()
+    if kind == 0 {
+        var color: gfx::Color = r->color()
+        color.a *= opacity
+        var paint: gfx::Paint = gfx::Paint.solid(color)
+        paint.blend = blend
+        return paint
+    }
+    if kind == 4 {
+        let id: u32 = r->word()
+        let quality: gfx::Quality = r->quality()
+        let matrix: raster::Matrix = r->matrix()
+        let picture: ?gfx::Surface = e.pictures.get(id)
+        if picture == null {
+            return ListError.Missing{ what: "picture", id: id }
+        }
+        let image: u32 = h.painter->add_image(picture.clone())
+        let shader: u32 = h.painter->add_pattern(
+            gfx::Pattern{ image: image, matrix: matrix, quality: quality, .. },
+        )
+        var paint: gfx::Paint = gfx::Paint.shaded(shader, opacity)
+        paint.blend = blend
+        return paint
+    }
+    let shape: gfx::GradientShape
+    match kind {
+        1 => {
+            let from: raster::Point = r->point()
+            shape = gfx::GradientShape.Linear{ from: from, to: r->point() }
+        }
+        2 => {
+            let from: raster::Point = r->point()
+            let from_radius: f32 = math::max(r->number(), 0.0)
+            let to: raster::Point = r->point()
+            shape = gfx::GradientShape.Radial{
+                from: from,
+                from_radius: from_radius,
+                to: to,
+                to_radius: math::max(r->number(), 0.0),
+            }
+        }
+        3 => {
+            let center: raster::Point = r->point()
+            shape = gfx::GradientShape.Conic{ center: center, start: r->number() }
+        }
+        _ => return ListError.Unknown{ what: "paint", code: kind }
+    }
+    let matrix: raster::Matrix = r->matrix()
+    let flags: u32 = r->word()
+    var stops = List<gfx::Stop>.new()
+    let nothing = gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    let count: usize = r->count(5)
+    for i in 0..<count {
+        // Never back along the list.
+        var at: f32 = r->share()
+        let color: gfx::Color = r->color()
+        if stops.len() > 0 {
+            at = math::max(at, stops[stops.len() - 1].at)
+        }
+        if i == 0 && (flags & 1) == 0 {
+            stops->push(gfx::Stop{ at: at, color: nothing })
+        }
+        stops->push(gfx::Stop{ at: at, color: color })
+        if i + 1 == count && (flags & 2) == 0 {
+            stops->push(gfx::Stop{ at: at, color: nothing })
+        }
+    }
+    if stops.len() == 0 {
+        stops->push(gfx::Stop{ at: 0.0, color: nothing })
+    }
+    let shader: u32 = h.painter->add_gradient(
+        gfx::Gradient{
+            shape: shape,
+            stops: own stops,
+            spread: gfx::Spread.Pad,
+            premultiplied: true,
+            matrix: matrix,
+        },
+    )
+    var paint: gfx::Paint = gfx::Paint.shaded(shader, opacity)
+    paint.blend = blend
+    return paint
+}
+
+fn (e: Easel).fill(h: mut Hand, r: mut Reader) !ListError {
+    let rule: raster::FillRule = r->rule()
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
+    let shape: Shape = try r->shape()
+    match shape {
+        Shape.Round => h.painter->fill_round_rect(shape.shape, paint)
+        Shape.Outline => h.painter->fill_path(shape.path, rule, paint)
+    }
+}
+
+fn (e: Easel).stroke(h: mut Hand, r: mut Reader) !ListError {
+    var stroke = raster::Stroke{ width: math::max(r->number(), 0.0), miter: r->number(), .. }
+    match r->word() {
+        0 => {}
+        1 => stroke.cap = raster::Cap.Round
+        2 => stroke.cap = raster::Cap.Square
+        _ => r.bad = true
+    }
+    match r->word() {
+        0 => {}
+        1 => stroke.join = raster::Join.Round
+        2 => stroke.join = raster::Join.Bevel
+        _ => r.bad = true
+    }
+    stroke.dash_offset = r->number()
+    var sum: f32 = 0.0
+    for _ in 0..<r->count(1) {
+        let length: f32 = math::max(r->number(), 0.0)
+        sum += length
+        stroke.dashes->push(length)
+    }
+    if sum <= 0.0 {
+        stroke.dashes->clear()
+    }
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    let paint: gfx::Paint = try e.paint_of(mut h, mut r, blend, opacity)
+    let shape: Shape = try r->shape()
+    if stroke.width > 0.0 {
+        h.painter->stroke_path(shape.path(), stroke, paint)
+    }
+}
+
+fn (h: mut Hand)->shadow(r: mut Reader) !ListError {
+    let dx: f32 = r->number()
+    let dy: f32 = r->number()
+    let sigma: f32 = math::max(r->number(), 0.0)
+    let color: gfx::Color = r->color()
+    let hollow: bool = r->word() != 0
+    let rule: raster::FillRule = r->rule()
+    let shape: Shape = try r->shape()
+    if r.bad {
+        return
+    }
+    h.painter->save()
+    if hollow {
+        // All but the shape: an outline far around it turns the inside out.
+        let box: raster::Rect = (
+            shape
+            .bounds()
+            .outset(math::abs(dx) + 4.0 * sigma + 8.0, math::abs(dy) + 4.0 * sigma + 8.0)
+        )
+        var around: raster::Path = shape.path()
+        around->add_rect(box)
+        h.painter->clip_path(around, raster::FillRule.EvenOdd, true)
+    }
+    h.painter->translate(dx, dy)
+    match shape {
+        Shape.Round => h.painter->draw_shadow(shape.shape, sigma, color)
+        Shape.Outline => h.painter->fill_blurred(shape.path, rule, sigma, gfx::Paint.solid(color))
+    }
+    h.painter->restore()
+}
+
+fn (r: mut Reader)->quality() gfx::Quality {
+    match r->word() {
+        0 => return gfx::Quality.Nearest
+        1 => return gfx::Quality.Low
+        2 => return gfx::Quality.Medium
+        _ => {
+            r.bad = true
+            return gfx::Quality.Low
+        }
+    }
+}
+
+fn (e: Easel).picture(h: mut Hand, r: mut Reader) !ListError {
+    let id: u32 = r->word()
+    let from: raster::Rect = r->rect()
+    let to: raster::Rect = r->rect()
+    let quality: gfx::Quality = r->quality()
+    let blend: gfx::Blend = try r->blend()
+    let opacity: f32 = r->share()
+    let stencil: bool = r->word() != 0
+    let picture: ?gfx::Surface = e.pictures.get(id)
+    if picture == null {
+        return ListError.Missing{ what: "picture", id: id }
+    }
+    var paint: gfx::Paint = gfx::Paint.solid(gfx::Color{ r: 0.0, g: 0.0, b: 0.0, a: opacity })
+    paint.blend = blend
+    let sampling = gfx::Sampling{ quality: quality, .. }
+    if !stencil {
+        h.painter->draw_image(picture, from, to, sampling, paint)
+        return
+    }
+    // The colour is laid where the picture isn't clear: by a layer whose colours are all that one.
+    let c: gfx::Color = r->color()
+    let m: [20]f32 = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        c.r,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        c.g,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        c.b,
+        0.0,
+        0.0,
+        0.0,
+        c.a * opacity,
+        0.0,
+    ]
+    h.painter->begin_layer(
+        upright(to),
+        gfx::LayerOptions{
+            blend: blend,
+            filters: List<gfx::Filter>.from([gfx::Filter.Matrix{ m: m }]),
+            ..
+        },
+    )
+    h.painter->draw_image(picture, from, to, sampling, gfx::Paint.solid(gfx::BLACK))
+    h.painter->restore()
+}
+
+fn (e: mut Easel)->add_picture(r: mut Reader) !ListError {
+    let id: u32 = r->word()
+    let kind: u32 = r->word()
+    let width: u32 = r->word()
+    let height: u32 = r->word()
+    let length: usize = usize(r->word())
+    let bytes: List<u8> = r->bytes(length)
+    if r.bad {
+        return
+    }
+    if kind == 1 {
+        if u64(width) * u64(height) * 4 != u64(length) {
+            r.bad = true
+            return
+        }
+        e.pictures->put(id, surface_of(width, height, bytes))
+        return
+    }
+    let picture: ?gfx::Surface = decode(bytes)
+    if picture == null {
+        return ListError.Unreadable{ what: "picture", id: id }
+    }
+    e.pictures->put(id, own picture)
+}
+
+pub fn surface_of(width: u32, height: u32, bytes: []u8) gfx::Surface {
+    var out = gfx::Surface{ width: width, height: height, pixels: List<u32>.new() }
+    out.pixels->reserve(bytes.len() / 4)
+    for p in bytes.chunks(4) {
+        out.pixels->push(u32(p[0]) | (u32(p[1]) << 8) | (u32(p[2]) << 16) | (u32(p[3]) << 24))
+    }
+    return out
+}
+
+// The first picture of a file, turned the way its header says.
+pub fn decode(bytes: []u8) ?gfx::Surface {
+    let header: ?codec::Header = gfx::read_header(bytes)
+    if header == null {
+        return null
+    }
+    let picture: ?gfx::Surface = gfx::decode(bytes)
+    if picture == null {
+        return null
+    }
+    return picture.turned(header.orientation)
+}
+
+// How large the picture of a file is, turned the way its header says.
+pub fn size_of(bytes: []u8) ?[2]u32 {
+    let header: ?codec::Header = gfx::read_header(bytes)
+    if header == null {
+        return null
+    }
+    if header.orientation >= 5 {
+        return [header.height, header.width]
+    }
+    return [header.width, header.height]
+}

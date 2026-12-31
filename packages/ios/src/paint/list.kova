@@ -1,0 +1,350 @@
+import gfx
+import gfx::raster
+import std
+import std::math
+
+// Reads a display list, whose format is in packages/ios/LIST.md. What isn't as it says is an error:
+// nothing is left out in silence.
+
+const MAGIC: u32 = 0x4C534F49
+const VERSION: u32 = 1
+// Beyond this a length is taken for a mistake; a surface has at most as many px each way.
+const FARTHEST: f32 = 4_000_000.0
+const LARGEST_SIDE: u32 = 16384
+
+pub enum ListError implements std::Error, std::Equality {
+    // The bytes are no list.
+    Foreign,
+    OtherVersion {
+        found: u32,
+    },
+    TooLarge {
+        width: u32,
+        height: u32,
+    },
+    // It ends in the middle of something.
+    Short,
+    // An operation has other words than its kind has.
+    Malformed {
+        code: u32,
+    },
+    Unknown {
+        what: String,
+        code: u32,
+    },
+    // A font or picture no list brought.
+    Missing {
+        what: String,
+        id: u32,
+    },
+    // A file that is no font, or no picture.
+    Unreadable {
+        what: String,
+        id: u32,
+    },
+    // `restore` without something it ends, or something that never ends.
+    Unbalanced,
+}
+
+pub struct Header {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub flags: u32,
+}
+
+// The words of one operation. Reading past them gives zeros and is noted, so that who reads asks
+// once, at the end.
+struct Reader {
+    words: List<u32>,
+    at: usize,
+    end: usize,
+    bad: bool,
+}
+
+fn Reader.over(bytes: []u8) Reader {
+    var words = List<u32>.new()
+    words->reserve(bytes.len() / 4)
+    for four in bytes.chunks(4) {
+        if four.len() == 4 {
+            words->push(
+                u32(four[0]) | (u32(four[1]) << 8) | (u32(four[2]) << 16) | (u32(four[3]) << 24),
+            )
+        }
+    }
+    let end: usize = words.len()
+    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0 }
+}
+
+fn (r: mut Reader)->word() u32 {
+    if r.at >= r.end {
+        r.bad = true
+        return 0
+    }
+    r.at += 1
+    return r.words[r.at - 1]
+}
+
+// How many things follow that take at least `each` words.
+fn (r: mut Reader)->count(each: usize) usize {
+    let n: usize = usize(r->word())
+    if n * each > r.end - r.at {
+        r.bad = true
+        return 0
+    }
+    return n
+}
+
+fn (r: mut Reader)->number() f32 {
+    let x: f32 = f32.from_bits(r->word())
+    if !(x >= -FARTHEST && x <= FARTHEST) {
+        r.bad = true
+        return 0.0
+    }
+    return x
+}
+
+fn (r: mut Reader)->share() f32 {
+    return math::clamp(r->number(), 0.0, 1.0)
+}
+
+fn (r: mut Reader)->color() gfx::Color {
+    let red: f32 = r->share()
+    let green: f32 = r->share()
+    let blue: f32 = r->share()
+    return gfx::Color{ r: red, g: green, b: blue, a: r->share() }
+}
+
+fn (r: mut Reader)->point() raster::Point {
+    let x: f32 = r->number()
+    return raster::Point{ x: x, y: r->number() }
+}
+
+fn (r: mut Reader)->rect() raster::Rect {
+    let x: f32 = r->number()
+    let y: f32 = r->number()
+    let width: f32 = r->number()
+    return raster::Rect{ left: x, top: y, right: x + width, bottom: y + r->number() }
+}
+
+fn (r: mut Reader)->matrix() raster::Matrix {
+    let a: f32 = r->number()
+    let b: f32 = r->number()
+    let c: f32 = r->number()
+    let d: f32 = r->number()
+    let e: f32 = r->number()
+    return raster::Matrix{ a: a, b: b, c: c, d: d, e: e, f: r->number() }
+}
+
+// `length` bytes, which end with a whole word.
+fn (r: mut Reader)->bytes(length: usize) List<u8> {
+    var out = List<u8>.new()
+    let words: usize = (length + 3) / 4
+    if words > r.end - r.at {
+        r.bad = true
+        return out
+    }
+    out->reserve(words * 4)
+    for w in r.words[r.at..<(r.at + words)] {
+        out->append(u32.to_little_endian(w))
+    }
+    r.at += words
+    out->keep_first(length)
+    return out
+}
+
+fn (r: mut Reader)->rule() raster::FillRule {
+    let kind: u32 = r->word()
+    if kind == 1 {
+        return raster::FillRule.EvenOdd
+    }
+    if kind != 0 {
+        r.bad = true
+    }
+    return raster::FillRule.NonZero
+}
+
+fn (r: mut Reader)->blend() gfx::Blend!ListError {
+    let kind: u32 = r->word()
+    match kind {
+        0 => return gfx::Blend.SourceOver
+        1 => return gfx::Blend.Multiply
+        2 => return gfx::Blend.Screen
+        3 => return gfx::Blend.Overlay
+        4 => return gfx::Blend.Darken
+        5 => return gfx::Blend.Lighten
+        6 => return gfx::Blend.ColorDodge
+        7 => return gfx::Blend.ColorBurn
+        8 => return gfx::Blend.SoftLight
+        9 => return gfx::Blend.HardLight
+        10 => return gfx::Blend.Difference
+        11 => return gfx::Blend.Exclusion
+        12 => return gfx::Blend.Hue
+        13 => return gfx::Blend.Saturation
+        14 => return gfx::Blend.Color
+        15 => return gfx::Blend.Luminosity
+        16 => return gfx::Blend.Clear
+        17 => return gfx::Blend.Source
+        18 => return gfx::Blend.SourceIn
+        19 => return gfx::Blend.SourceOut
+        20 => return gfx::Blend.SourceAtop
+        21 => return gfx::Blend.DestinationOver
+        22 => return gfx::Blend.DestinationIn
+        23 => return gfx::Blend.DestinationOut
+        24 => return gfx::Blend.DestinationAtop
+        25 => return gfx::Blend.Xor
+        27 => return gfx::Blend.Plus
+        _ => return ListError.Unknown{ what: "blend mode", code: kind }
+    }
+}
+
+fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
+    var out = List<gfx::Filter>.new()
+    for _ in 0..<r->count(2) {
+        let kind: u32 = r->word()
+        match kind {
+            0 => {
+                let sigma: f32 = math::max(r->number(), 0.0)
+                out->push(gfx::Filter.Blur{ x: sigma, y: sigma })
+            }
+            1 => {
+                var m: [20]f32 = [20]f32.filled(0.0)
+                for i in 0..<20 {
+                    m[i] = r->number()
+                }
+                out->push(gfx::Filter.Matrix{ m: m })
+            }
+            2 => {
+                let dx: f32 = r->number()
+                let dy: f32 = r->number()
+                let sigma: f32 = math::max(r->number(), 0.0)
+                out->push(
+                    gfx::Filter.DropShadow{
+                        dx: dx,
+                        dy: dy,
+                        sigma: sigma,
+                        color: r->color(),
+                        only: false,
+                    },
+                )
+            }
+            3 => out->push(gfx::Filter.Luma)
+            _ => return ListError.Unknown{ what: "filter", code: kind }
+        }
+    }
+    return out
+}
+
+// What is filled, drawn along or cut out.
+enum Shape {
+    Round {
+        shape: raster::RoundRect,
+    },
+    Outline {
+        path: raster::Path,
+    },
+}
+
+fn (r: mut Reader)->shape() Shape!ListError {
+    let kind: u32 = r->word()
+    match kind {
+        0 => return Shape.Round{ shape: raster::RoundRect.plain(upright(r->rect())) }
+        1 => {
+            var round = raster::RoundRect.plain(upright(r->rect()))
+            for i in 0..<4 {
+                let radius: f32 = math::max(r->number(), 0.0)
+                round.x[i] = radius
+                round.y[i] = radius
+            }
+            if r->word() == 1 && !round.is_plain() {
+                return Shape.Outline{ path: smooth_corners(round) }
+            }
+            return Shape.Round{ shape: round.fitted() }
+        }
+        2 => {
+            let box: raster::Rect = upright(r->rect())
+            var path = raster::Path.new()
+            path->add_ellipse(
+                (box.left + box.right) / 2.0,
+                (box.top + box.bottom) / 2.0,
+                (box.right - box.left) / 2.0,
+                (box.bottom - box.top) / 2.0,
+            )
+            return Shape.Outline{ path: own path }
+        }
+        3 => return Shape.Outline{ path: r->path() }
+        _ => return ListError.Unknown{ what: "shape", code: kind }
+    }
+}
+
+fn upright(r: raster::Rect) raster::Rect {
+    return raster::Rect{
+        left: math::min(r.left, r.right),
+        top: math::min(r.top, r.bottom),
+        right: math::max(r.left, r.right),
+        bottom: math::max(r.top, r.bottom),
+    }
+}
+
+fn (r: mut Reader)->path() raster::Path {
+    var out = raster::Path.new()
+    let steps: usize = usize(r->word())
+    let points: usize = usize(r->word())
+    if steps > (r.end - r.at) * 4 || points > (r.end - r.at) / 2 {
+        r.bad = true
+        return out
+    }
+    let kinds: List<u8> = r->bytes(steps)
+    var used: usize = 0
+    for kind in kinds {
+        match kind {
+            0 => {
+                let p: raster::Point = r->point()
+                out->move_to(p.x, p.y)
+                used += 1
+            }
+            1 => {
+                let p: raster::Point = r->point()
+                out->line_to(p.x, p.y)
+                used += 1
+            }
+            2 => {
+                let c: raster::Point = r->point()
+                let p: raster::Point = r->point()
+                out->quad_to(c.x, c.y, p.x, p.y)
+                used += 2
+            }
+            3 => {
+                let c: raster::Point = r->point()
+                let d: raster::Point = r->point()
+                let p: raster::Point = r->point()
+                out->cubic_to(c.x, c.y, d.x, d.y, p.x, p.y)
+                used += 3
+            }
+            4 => out->close()
+            _ => r.bad = true
+        }
+    }
+    if used != points {
+        r.bad = true
+    }
+    return out
+}
+
+fn (s: Shape).path() raster::Path {
+    match s {
+        Shape.Round => {
+            var out = raster::Path.new()
+            out->add_round_rect(s.shape)
+            return out
+        }
+        Shape.Outline => return s.path.clone()
+    }
+}
+
+fn (s: Shape).bounds() raster::Rect {
+    match s {
+        Shape.Round => return s.shape.rect
+        Shape.Outline => return s.path.bounds()
+    }
+}
