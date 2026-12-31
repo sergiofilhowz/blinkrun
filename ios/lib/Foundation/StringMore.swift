@@ -1,0 +1,255 @@
+// The rest of what Foundation gives a String.
+
+extension StringProtocol {
+    public func padding<T: StringProtocol>(toLength n: Int, withPad pad: T, startingAt i: Int) -> String {
+        let units = utf16.count
+        if units >= n { return String(decoding: utf16.prefix(n), as: UTF16.self) }
+        let with = Array(pad.utf16)
+        var out = Array(utf16), k = i
+        while out.count < n { out.append(with[k % with.count]); k += 1 }
+        return String(decoding: out, as: UTF16.self)
+    }
+    public var capitalized: String {
+        var out = "", inWord = false
+        for c in self {
+            if c.isLetter { out += inWord ? c.lowercased() : c == "ß" ? "Ss" : c.unicodeScalars.count == 1 ? c.unicodeScalars.first!.properties.titlecaseMapping : c.uppercased(); inWord = true } else {
+                out.append(c)
+                // Inside a word an apostrophe or a dot between letters doesn't end it.
+                if inWord, !(c == "'" || c == "’" || c == "." || c == "·" || c == ":" || c == "\u{AD}") { inWord = false }
+            }
+        }
+        return out
+    }
+    public var localizedCapitalized: String { capitalized }
+    public var localizedLowercase: String { lowercased(with: .current) }
+    public var localizedUppercase: String { uppercased(with: .current) }
+    public func capitalized(with locale: Locale?) -> String { capitalized }
+    /// Turkish and Azeri have their own two i's.
+    public func lowercased(with locale: Locale?) -> String {
+        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return lowercased() }
+        return String(self).replacingOccurrences(of: "İ", with: "i").replacingOccurrences(of: "I", with: "ı").lowercased()
+    }
+    public func uppercased(with locale: Locale?) -> String {
+        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return uppercased() }
+        return String(self).replacingOccurrences(of: "i", with: "İ").uppercased()
+    }
+    public func folding(options: String.CompareOptions = [], locale: Locale?) -> String { folded(String(self), options) }
+
+    public var decomposedStringWithCanonicalMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 0) }
+    public var precomposedStringWithCanonicalMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 1) }
+    public var decomposedStringWithCompatibilityMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 2) }
+    public var precomposedStringWithCompatibilityMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 3) }
+
+    public func appending<T: StringProtocol>(_ other: T) -> String { String(self) + other }
+    public func appendingFormat<T: StringProtocol>(_ format: T, _ args: any CVarArg...) -> String { String(self) + String(format: String(format), arguments: args) }
+    public func substring(from i: Index) -> String { String(self[i...]) }
+    public func substring(to i: Index) -> String { String(self[..<i]) }
+    public func substring(with r: Range<Index>) -> String { String(self[r]) }
+    public var hash: Int { String(self).hashValue }
+
+    // MARK: %41
+
+    public func addingPercentEncoding(withAllowedCharacters set: CharacterSet) -> String? {
+        withBytes(self) { b in
+            let more = b.reduce(0) { $1 < 128 && set.has(ascii: $1) ? $0 : $0 + 2 }
+            guard more > 0 else { return String(self) }
+            return String(unsafeUninitializedCapacity: b.count + more) { out in
+                var o = 0
+                for c in b {
+                    if c < 128, set.has(ascii: c) { out[o] = c; o += 1; continue }
+                    out[o] = 37; out[o + 1] = upperHex(c >> 4); out[o + 2] = upperHex(c & 15); o += 3
+                }
+                return o
+            }
+        }
+    }
+    public var removingPercentEncoding: String? {
+        withBytes(self) { b in
+            guard b.contains(37) else { return String(self) }
+            var out: [UInt8] = [], i = 0
+            out.reserveCapacity(b.count)
+            while i < b.count {
+                if b[i] != 37 { out.append(b[i]); i += 1; continue }
+                guard i + 2 < b.count, let x = hexDigit(b[i + 1]), let y = hexDigit(b[i + 2]) else { return nil }
+                out.append(x << 4 | y); i += 3
+            }
+            return String(validating: out, as: UTF8.self)
+        }
+    }
+
+    // MARK: Lines, words and the like
+
+    private func ends(_ c: Unicode.Scalar, _ paragraphs: Bool) -> Bool { c.value >= 10 && (c == "\n" || c == "\r" || c.value == 0x2029 || !paragraphs && (c.value == 0x85 || c.value == 0x2028)) }
+    /// Where what holds a range starts, ends, and ends without its mark.
+    private func around(_ r: Range<Index>, _ paragraphs: Bool) -> (start: Index, end: Index, contentsEnd: Index) {
+        let all = unicodeScalars
+        var from = r.lowerBound, to = r.upperBound
+        if from > startIndex, from < endIndex, all[from] == "\n", all[all.index(before: from)] == "\r" { from = all.index(before: from) }
+        while from > startIndex { let i = all.index(before: from); if ends(all[i], paragraphs) { break }; from = i }
+        // A range that ends just after a mark ends there.
+        if to > r.lowerBound {
+            let i = all.index(before: to)
+            if ends(all[i], paragraphs) { to = i; if all[i] == "\n", i > from, all[all.index(before: i)] == "\r" { to = all.index(before: i) } }
+        } else if to > startIndex, to < endIndex, all[to] == "\n", all[all.index(before: to)] == "\r" { to = all.index(before: to) }
+        while to < endIndex, !ends(all[to], paragraphs) { to = all.index(after: to) }
+        let contents = to
+        if to < endIndex { let first = all[to]; to = all.index(after: to); if first == "\r", to < endIndex, all[to] == "\n" { to = all.index(after: to) } }
+        return (from, to, contents)
+    }
+    public func lineRange(for r: some RangeExpression<String.Index>) -> Range<Index> { let a = around(r.relative(to: self), false); return a.start..<a.end }
+    public func paragraphRange(for r: some RangeExpression<String.Index>) -> Range<Index> { let a = around(r.relative(to: self), true); return a.start..<a.end }
+    public func getLineStart<R: RangeExpression>(_ start: UnsafeMutablePointer<Index>, end: UnsafeMutablePointer<Index>, contentsEnd: UnsafeMutablePointer<Index>, for r: R) where R.Bound == String.Index {
+        (start.pointee, end.pointee, contentsEnd.pointee) = around(r.relative(to: self), false)
+    }
+    public func getParagraphStart<R: RangeExpression>(_ start: UnsafeMutablePointer<Index>, end: UnsafeMutablePointer<Index>, contentsEnd: UnsafeMutablePointer<Index>, for r: R) where R.Bound == String.Index {
+        (start.pointee, end.pointee, contentsEnd.pointee) = around(r.relative(to: self), true)
+    }
+    public func rangeOfComposedCharacterSequence(at i: Index) -> Range<Index> { rangeOfComposedCharacterSequences(for: i..<i) }
+    public func rangeOfComposedCharacterSequences<R: RangeExpression>(for r: R) -> Range<Index> where R.Bound == String.Index {
+        let r = r.relative(to: self)
+        guard r.lowerBound < endIndex else { return r }
+        // The start of the character that a place is in.
+        func start(_ i: Index) -> Index { let next = index(after: i), back = index(before: next); return back }
+        let from = start(r.lowerBound)
+        if r.isEmpty { return from..<index(after: from) }
+        let last = start(unicodeScalars.index(before: r.upperBound))
+        return from..<index(after: last)
+    }
+    public func enumerateLines(invoking f: @escaping (String, inout Bool) -> Void) {
+        var i = startIndex, stop = false
+        while i < endIndex, !stop { let a = around(i..<i, false); f(String(self[i..<a.contentsEnd]), &stop); i = a.end }
+    }
+    public func enumerateSubstrings<R: RangeExpression>(in r: R, options o: String.EnumerationOptions = [], _ f: @escaping (String?, Range<Index>, Range<Index>, inout Bool) -> Void) where R.Bound == String.Index {
+        let r = r.relative(to: self)
+        var pieces: [(Range<Index>, Range<Index>)] = []
+        var i = r.lowerBound
+        switch o.rawValue & 0xFF {
+        case 0, 1:
+            while i < r.upperBound { let a = around(i..<i, o.rawValue & 0xFF == 1); pieces.append((Swift.max(a.start, r.lowerBound)..<Swift.min(a.contentsEnd, r.upperBound), Swift.max(a.start, r.lowerBound)..<Swift.min(a.end, r.upperBound))); i = a.end }
+        case 2: while i < r.upperBound { let one = rangeOfComposedCharacterSequence(at: i); pieces.append((one, one)); i = one.upperBound }
+        case 3, 4:
+            let words = o.rawValue & 0xFF == 3
+            var gap = i
+            for end in _native_breaks(String(self[r]), words ? 0 : 1) {
+                let to = utf16.index(r.lowerBound, offsetBy: abs(end))
+                if !words { pieces.append((i..<to, i..<to)) } else if end < 0 { pieces.append((i..<to, gap..<to)); gap = to }
+                i = to
+            }
+            // What is around a word goes with the one before it, but for what is in front of the first.
+            for k in pieces.indices where words { pieces[k].1 = (k == 0 ? r.lowerBound : pieces[k].0.lowerBound)..<(k + 1 < pieces.count ? pieces[k + 1].0.lowerBound : r.upperBound) }
+        default: unready("enumerateSubstrings with the option \(o.rawValue & 0xFF)")
+        }
+        if o.contains(.reverse) { pieces.reverse() }
+        var stop = false
+        for (one, whole) in pieces { f(o.contains(.substringNotRequired) ? nil : String(self[one]), one, whole, &stop); if stop { return } }
+    }
+
+    public func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? {
+        switch (t, reverse) {
+        case (.stripCombiningMarks, false), (.stripDiacritics, false): return _native_fold(String(self), 2)
+        case (.fullwidthToHalfwidth, false): return _native_fold(String(self), 4)
+        case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
+        case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
+        case (.toLatin, false) where withBytes(self, isASCII): return String(self)
+        default: unready("applyingTransform(\(t.rawValue))")
+        }
+    }
+}
+public struct StringTransform: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(_ s: String) { rawValue = s }
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let toLatin = Self("Any-Latin"), latinToKatakana = Self("Latin-Katakana"), latinToHiragana = Self("Latin-Hiragana"), hiraganaToKatakana = Self("Hiragana-Katakana"), mandarinToLatin = Self("Han-Latin")
+    public static let stripCombiningMarks = Self("NFD; [:nonspacing mark:]Remove; NFC"), stripDiacritics = Self("NFD; [:Diacritic:]Remove; NFC"), fullwidthToHalfwidth = Self("Fullwidth-Halfwidth")
+    public static let toUnicodeName = Self("Any-Name"), toXMLHex = Self("Any-Hex/XML")
+}
+
+func hexDigit(_ c: UInt8) -> UInt8? { c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : nil }
+func upperHex(_ n: UInt8) -> UInt8 { n < 10 ? n + 48 : n + 55 }
+func lowerHex(_ n: UInt8) -> UInt8 { n < 10 ? n + 48 : n + 87 }
+
+extension String {
+    public typealias EnumerationOptions = NSString.EnumerationOptions
+    public typealias EncodingConversionOptions = NSString.EncodingConversionOptions
+}
+
+// MARK: Order as a value
+
+extension String {
+    public struct StandardComparator: SortComparator, Codable, Sendable {
+        let options: UInt
+        public static let localizedStandard = StandardComparator(options: 1), localized = StandardComparator(options: 2), lexical = StandardComparator(options: 3)
+        public var order = SortOrder.forward
+        init(options: UInt) { self.options = options }
+        public init(_ base: StandardComparator, order: SortOrder = .forward) { self = base; self.order = order }
+        public func compare(_ a: String, _ b: String) -> ComparisonResult {
+            let r = options == 1 ? a.localizedStandardCompare(b) : options == 2 ? a.localizedCompare(b) : a.compare(b)
+            return order == .forward ? r : r.reversed
+        }
+    }
+    public struct Comparator: SortComparator, Sendable {
+        public let options: CompareOptions, locale: Locale?
+        public var order: SortOrder
+        public init(options: CompareOptions, locale: Locale? = Locale.current, order: SortOrder = .forward) { (self.options, self.locale, self.order) = (options, locale, order) }
+        public init(_ standard: StandardComparator) {
+            self.init(options: standard.options == 1 ? [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering] : [], locale: standard.options == 3 ? nil : .current, order: standard.order)
+        }
+        public func compare(_ a: String, _ b: String) -> ComparisonResult { let r = a.compare(b, options: options, locale: locale); return order == .forward ? r : r.reversed }
+    }
+}
+extension ComparisonResult { var reversed: ComparisonResult { self == .orderedSame ? self : self == .orderedAscending ? .orderedDescending : .orderedAscending } }
+
+public enum SortOrder: Hashable, Codable, Sendable {
+    case forward, reverse
+    public init(from decoder: any Decoder) throws { self = try decoder.singleValueContainer().decode(Bool.self) ? .forward : .reverse }
+    public func encode(to encoder: any Encoder) throws { var one = encoder.singleValueContainer(); try one.encode(self == .forward) }
+}
+public protocol SortComparator<Compared>: Hashable {
+    associatedtype Compared
+    var order: SortOrder { get set }
+    func compare(_ a: Compared, _ b: Compared) -> ComparisonResult
+}
+public struct ComparableComparator<Compared: Comparable>: SortComparator {
+    public var order: SortOrder
+    public init(order: SortOrder = .forward) { self.order = order }
+    public func compare(_ a: Compared, _ b: Compared) -> ComparisonResult { let r: ComparisonResult = a < b ? .orderedAscending : a > b ? .orderedDescending : .orderedSame; return order == .forward ? r : r.reversed }
+}
+public struct KeyPathComparator<Compared>: SortComparator {
+    public let keyPath: PartialKeyPath<Compared>
+    public var order: SortOrder { didSet { if order != oldValue { flipped.toggle() } } }
+    private var flipped = false
+    private let id: AnyHashable, how: (Compared, Compared) -> ComparisonResult
+    public init<V: Comparable>(_ path: KeyPath<Compared, V>, order: SortOrder = .forward) { self.init(path, comparator: ComparableComparator<V>(order: order)) }
+    public init<V: Comparable>(_ path: KeyPath<Compared, V?>, order: SortOrder = .forward) {
+        // Nothing comes first.
+        let c = ComparableComparator<V>()
+        (keyPath, self.order, id) = (path, order, "nil")
+        how = { a, b in
+            let r: ComparisonResult
+            switch (a[keyPath: path], b[keyPath: path]) {
+            case (nil, nil): r = .orderedSame
+            case (nil, _): r = .orderedAscending
+            case (_, nil): r = .orderedDescending
+            case (let x?, let y?): r = c.compare(x, y)
+            }
+            return order == .forward ? r : r.reversed
+        }
+    }
+    public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C) where C.Compared == V { (keyPath, order, id) = (path, comparator.order, AnyHashable(comparator)); how = { comparator.compare($0[keyPath: path], $1[keyPath: path]) } }
+    public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C, order: SortOrder) where C.Compared == V { var c = comparator; c.order = order; self.init(path, comparator: c) }
+    public func compare(_ a: Compared, _ b: Compared) -> ComparisonResult { let r = how(a, b); return flipped ? r.reversed : r }
+    public static func == (a: Self, b: Self) -> Bool { a.keyPath == b.keyPath && a.order == b.order && a.id == b.id }
+    public func hash(into h: inout Hasher) { h.combine(keyPath); h.combine(order) }
+}
+public typealias SortDescriptor<Compared> = KeyPathComparator<Compared>
+extension Sequence {
+    public func sorted<C: SortComparator>(using c: C) -> [Element] where C.Compared == Element { sorted { c.compare($0, $1) == .orderedAscending } }
+    public func sorted<S: Sequence, C: SortComparator>(using all: S) -> [Element] where S.Element == C, C.Compared == Element {
+        let all = Array(all)
+        return sorted { a, b in for c in all { let r = c.compare(a, b); if r != .orderedSame { return r == .orderedAscending } }; return false }
+    }
+}
+extension MutableCollection where Self: RandomAccessCollection {
+    public mutating func sort<C: SortComparator>(using c: C) where C.Compared == Element { sort { c.compare($0, $1) == .orderedAscending } }
+    public mutating func sort<S: Sequence, C: SortComparator>(using all: S) where S.Element == C, C.Compared == Element { let sorted = self.sorted(using: all); var i = startIndex; for x in sorted { self[i] = x; i = index(after: i) } }
+}

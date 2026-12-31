@@ -1,0 +1,245 @@
+// Text to bytes and back.
+
+extension String {
+    public struct Encoding: RawRepresentable, Hashable, CustomStringConvertible, Sendable {
+        public var rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let ascii = Encoding(rawValue: 1), nextstep = Encoding(rawValue: 2), japaneseEUC = Encoding(rawValue: 3), utf8 = Encoding(rawValue: 4), isoLatin1 = Encoding(rawValue: 5)
+        public static let symbol = Encoding(rawValue: 6), nonLossyASCII = Encoding(rawValue: 7), shiftJIS = Encoding(rawValue: 8), isoLatin2 = Encoding(rawValue: 9), unicode = Encoding(rawValue: 10)
+        public static let windowsCP1251 = Encoding(rawValue: 11), windowsCP1252 = Encoding(rawValue: 12), windowsCP1253 = Encoding(rawValue: 13), windowsCP1254 = Encoding(rawValue: 14), windowsCP1250 = Encoding(rawValue: 15)
+        public static let iso2022JP = Encoding(rawValue: 21), macOSRoman = Encoding(rawValue: 30), utf16 = Encoding(rawValue: 10)
+        public static let utf16BigEndian = Encoding(rawValue: 0x90000100), utf16LittleEndian = Encoding(rawValue: 0x94000100)
+        public static let utf32 = Encoding(rawValue: 0x8C000100), utf32BigEndian = Encoding(rawValue: 0x98000100), utf32LittleEndian = Encoding(rawValue: 0x9C000100)
+        public var description: String { String.localizedName(of: self) }
+    }
+    public static func localizedName(of e: Encoding) -> String {
+        switch e {
+        case .ascii: return "Western (ASCII)"
+        case .utf8: return "Unicode (UTF-8)"
+        case .isoLatin1: return "Western (ISO Latin 1)"
+        case .utf16: return "Unicode (UTF-16)"
+        case .utf16BigEndian: return "Unicode (UTF-16BE)"
+        case .utf16LittleEndian: return "Unicode (UTF-16LE)"
+        case .utf32: return "Unicode (UTF-32)"
+        case .utf32BigEndian: return "Unicode (UTF-32BE)"
+        case .utf32LittleEndian: return "Unicode (UTF-32LE)"
+        case .windowsCP1252: return "Western (Windows Latin 1)"
+        case .macOSRoman: return "Western (Mac OS Roman)"
+        case .isoLatin2: return "Central European (ISO Latin 2)"
+        case .shiftJIS: return "Japanese (Windows, DOS)"
+        case .japaneseEUC: return "Japanese (EUC)"
+        default: return "\(e.rawValue)"
+        }
+    }
+    public static var defaultCStringEncoding: Encoding { .utf8 }
+    public static var availableStringEncodings: [Encoding] { [.ascii, .utf8, .isoLatin1, .windowsCP1252, .macOSRoman, .utf16, .utf16BigEndian, .utf16LittleEndian, .utf32, .utf32BigEndian, .utf32LittleEndian] }
+
+    public init?(data: Data, encoding: Encoding) {
+        guard let text = data.withUnsafeBytes({ textOf($0.assumingMemoryBound(to: UInt8.self), encoding) }) else { return nil }
+        self = text
+    }
+    public init?<S: Sequence>(bytes: S, encoding: Encoding) where S.Element == UInt8 {
+        guard let text = bytes.withContiguousStorageIfAvailable({ textOf($0, encoding) }) ?? Array(bytes).withUnsafeBufferPointer({ textOf($0, encoding) }) else { return nil }
+        self = text
+    }
+    public init?(bytesNoCopy bytes: UnsafeMutableRawPointer, length: Int, encoding: Encoding, freeWhenDone: Bool) {
+        defer { if freeWhenDone { bytes.deallocate() } }
+        self.init(bytes: UnsafeRawBufferPointer(start: bytes, count: length), encoding: encoding)
+    }
+    public init?(cString: UnsafePointer<CChar>, encoding: Encoding) {
+        var n = 0
+        while cString[n] != 0 { n += 1 }
+        self.init(bytes: UnsafeRawBufferPointer(start: cString, count: n), encoding: encoding)
+    }
+    public init?(cString: [CChar], encoding: Encoding) { self.init(bytes: cString.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, encoding: encoding) }
+    public init?(utf8String: UnsafePointer<CChar>) { self.init(cString: utf8String, encoding: .utf8) }
+    public init?(utf8String: [CChar]) { self.init(cString: utf8String, encoding: .utf8) }
+    public init(utf16CodeUnits: UnsafePointer<unichar>, count: Int) { self.init(decoding: UnsafeBufferPointer(start: utf16CodeUnits, count: count), as: UTF16.self) }
+    public init(utf16CodeUnitsNoCopy units: UnsafePointer<unichar>, count: Int, freeWhenDone: Bool) {
+        self.init(utf16CodeUnits: units, count: count)
+        if freeWhenDone { units.deallocate() }
+    }
+}
+public typealias unichar = UInt16
+
+/// The marks at the start that say how a text is written.
+private func markOf(_ b: UnsafeBufferPointer<UInt8>) -> (String.Encoding, Int)? {
+    func starts(_ m: [UInt8]) -> Bool { b.count >= m.count && b.prefix(m.count).elementsEqual(m) }
+    if starts([0xEF, 0xBB, 0xBF]) { return (.utf8, 3) }
+    if starts([0, 0, 0xFE, 0xFF]) { return (.utf32BigEndian, 4) }
+    if starts([0xFF, 0xFE, 0, 0]) { return (.utf32LittleEndian, 4) }
+    if starts([0xFE, 0xFF]) { return (.utf16BigEndian, 2) }
+    if starts([0xFF, 0xFE]) { return (.utf16LittleEndian, 2) }
+    return nil
+}
+
+func isASCII(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
+    guard let p = b.baseAddress.map({ UnsafeRawPointer($0) }) else { return true }
+    var i = 0
+    while i + 8 <= b.count { if p.loadUnaligned(fromByteOffset: i, as: UInt64.self) & 0x8080808080808080 != 0 { return false }; i += 8 }
+    while i < b.count { if b[i] & 0x80 != 0 { return false }; i += 1 }
+    return true
+}
+
+private func textOf(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding) -> String? {
+    switch encoding {
+    case .utf8:
+        let from = b.count >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF ? 3 : 0
+        return String(validating: UnsafeBufferPointer(rebasing: b[from...]), as: UTF8.self)
+    case .ascii: return isASCII(b) ? String(decoding: b, as: UTF8.self) : nil
+    case .nonLossyASCII: return isASCII(b) ? unescaped(String(decoding: b, as: UTF8.self)) : nil
+    case .isoLatin1: return isASCII(b) ? String(decoding: b, as: UTF8.self) : String(String.UnicodeScalarView(b.map { Unicode.Scalar($0) }))
+    case .windowsCP1252, .macOSRoman:
+        if isASCII(b) { return String(decoding: b, as: UTF8.self) }
+        let high = highHalf(encoding)
+        var out = String.UnicodeScalarView()
+        for c in b { if c < 0x80 { out.append(Unicode.Scalar(c)) } else if let s = high[Int(c) - 0x80] { out.append(s) } else { return nil } }
+        return String(out)
+    case .utf16:
+        // Without a mark, the machine's own order.
+        guard let (e, n) = markOf(b), e == .utf16BigEndian || e == .utf16LittleEndian else { return units(b, big: false) }
+        return units(UnsafeBufferPointer(rebasing: b[n...]), big: e == .utf16BigEndian)
+    case .utf16BigEndian: return units(b, big: true)
+    case .utf16LittleEndian: return units(b, big: false)
+    case .utf32:
+        guard let (e, n) = markOf(b), e == .utf32BigEndian || e == .utf32LittleEndian else { return scalars(b, big: false) }
+        return scalars(UnsafeBufferPointer(rebasing: b[n...]), big: e == .utf32BigEndian)
+    case .utf32BigEndian: return scalars(b, big: true)
+    case .utf32LittleEndian: return scalars(b, big: false)
+    default: unready("text in the encoding \(encoding)")
+    }
+}
+private func units(_ b: UnsafeBufferPointer<UInt8>, big: Bool) -> String? {
+    guard b.count % 2 == 0 else { return nil }
+    let all = (0..<b.count / 2).map { i in big ? UInt16(b[2 * i]) << 8 | UInt16(b[2 * i + 1]) : UInt16(b[2 * i + 1]) << 8 | UInt16(b[2 * i]) }
+    return String(validating: all, as: UTF16.self)
+}
+private func scalars(_ b: UnsafeBufferPointer<UInt8>, big: Bool) -> String? {
+    guard b.count % 4 == 0 else { return nil }
+    var out = String.UnicodeScalarView()
+    for i in 0..<b.count / 4 {
+        let one = (0..<4).reduce(UInt32(0)) { $0 << 8 | UInt32(b[4 * i + (big ? $1 : 3 - $1)]) }
+        guard let s = Unicode.Scalar(one) else { return nil }
+        out.append(s)
+    }
+    return String(out)
+}
+private func unescaped(_ s: String) -> String? {
+    var out: [UInt16] = [], units = Array(s.utf16)[...]
+    while let c = units.popFirst() {
+        guard c == 92 else { out.append(c); continue }
+        guard let next = units.popFirst() else { return nil }
+        if next == 92 { out.append(92) } else if next == 117, units.count >= 4, let v = UInt16(String(decoding: units.prefix(4), as: UTF16.self), radix: 16) { out.append(v); units = units.dropFirst(4) }
+        else if next >= 48, next < 56, units.count >= 2, let v = UInt16(String(decoding: [next] + units.prefix(2), as: UTF16.self), radix: 8) { out.append(v); units = units.dropFirst(2) } else { return nil }
+    }
+    return String(decoding: out, as: UTF16.self)
+}
+/// The characters from 0x80 up.
+private func highHalf(_ e: String.Encoding) -> [Unicode.Scalar?] {
+    if e == .macOSRoman { return "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{A0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{F8FF}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ".unicodeScalars.map { $0 } }
+    return "€\0‚ƒ„…†‡ˆ‰Š‹Œ\0Ž\0\0‘’“”•–—˜™š›œ\0žŸ".unicodeScalars.map { $0 == "\0" ? nil : $0 } + (0xA0...0xFF).map { Unicode.Scalar(UInt8($0)) }
+}
+
+extension StringProtocol {
+    public func data(using encoding: String.Encoding, allowLossyConversion lossy: Bool = false) -> Data? { bytesOf(self, encoding, lossy).map { Data(whole: $0) } }
+    public func canBeConverted(to encoding: String.Encoding) -> Bool { bytesOf(self, encoding, false) != nil }
+    public func lengthOfBytes(using encoding: String.Encoding) -> Int { encoding == .utf8 ? utf8.count : encoding == .utf16 ? utf16.count * 2 : bytesOf(self, encoding, false)?.count ?? 0 }
+    public func maximumLengthOfBytes(using encoding: String.Encoding) -> Int {
+        switch encoding {
+        case .utf8: return utf16.count * 3
+        case .utf16, .utf16BigEndian, .utf16LittleEndian: return utf16.count * 2
+        case .utf32, .utf32BigEndian, .utf32LittleEndian: return utf16.count * 4
+        default: return utf16.count
+        }
+    }
+    public var fastestEncoding: String.Encoding { withBytes(self, isASCII) ? .ascii : .utf16 }
+    public var smallestEncoding: String.Encoding { withBytes(self, isASCII) ? .ascii : .utf8 }
+    public func cString(using encoding: String.Encoding) -> [CChar]? { bytesOf(self, encoding, false).map { $0.map { CChar(bitPattern: $0) } + [0] } }
+    public func getCString(_ buffer: inout [CChar], maxLength: Int, encoding: String.Encoding) -> Bool {
+        guard let all = cString(using: encoding), all.count <= Swift.min(maxLength, buffer.count) else { return false }
+        buffer.replaceSubrange(0..<all.count, with: all)
+        return true
+    }
+}
+
+func withBytes<S: StringProtocol, R>(_ s: S, _ f: (UnsafeBufferPointer<UInt8>) -> R) -> R {
+    s.utf8.withContiguousStorageIfAvailable(f) ?? Array(s.utf8).withUnsafeBufferPointer(f)
+}
+
+func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bool) -> [UInt8]? {
+    func each(_ of: (Unicode.Scalar) -> UInt8?) -> [UInt8]? {
+        var out: [UInt8] = []
+        out.reserveCapacity(s.utf8.count)
+        for c in s.unicodeScalars {
+            if let b = of(c) { out.append(b); continue }
+            guard lossy else { return nil }
+            // A letter without its marks where there is one, or a question mark.
+            let bare = _native_normalize(String(c), 2).unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }.compactMap(of)
+            out += bare.isEmpty ? [63] : bare
+        }
+        return out
+    }
+    func units(_ mark: [UInt8], big: Bool) -> [UInt8] {
+        var out = mark
+        out.reserveCapacity(mark.count + s.utf8.count * 2)
+        for u in s.utf16 { let a = UInt8(u >> 8), b = UInt8(truncatingIfNeeded: u); out.append(big ? a : b); out.append(big ? b : a) }
+        return out
+    }
+    func scalars(_ mark: [UInt8], big: Bool) -> [UInt8] {
+        var out = mark
+        for c in s.unicodeScalars { for i in 0..<4 { out.append(UInt8(truncatingIfNeeded: c.value >> UInt32(big ? 24 - 8 * i : 8 * i))) } }
+        return out
+    }
+    switch encoding {
+    case .utf8: return Array(s.utf8)
+    case .ascii: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.isASCII ? UInt8($0.value) : nil }
+    case .isoLatin1: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.value < 256 ? UInt8($0.value) : nil }
+    case .windowsCP1252, .macOSRoman:
+        if withBytes(s, isASCII) { return Array(s.utf8) }
+        var back: [Unicode.Scalar: UInt8] = [:]
+        for (i, c) in highHalf(encoding).enumerated() { if let c { back[c] = UInt8(0x80 + i) } }
+        return each { $0.isASCII ? UInt8($0.value) : back[$0] }
+    case .nonLossyASCII:
+        return s.utf16.flatMap { u -> [UInt8] in
+            if u == 92 { return [92, 92] }
+            if u < 128 { return [UInt8(u)] }
+            let digits = String(u, radix: u < 256 ? 8 : 16)
+            return Array((u < 256 ? "\\" : "\\u" + String(repeating: "0", count: 4 - digits.count)).utf8) + Array(digits.utf8)
+        }
+    case .utf16: return units([0xFF, 0xFE], big: false)
+    case .utf16LittleEndian: return units([], big: false)
+    case .utf16BigEndian: return units([], big: true)
+    case .utf32: return scalars([0xFF, 0xFE, 0, 0], big: false)
+    case .utf32LittleEndian: return scalars([], big: false)
+    case .utf32BigEndian: return scalars([], big: true)
+    default: unready("text in the encoding \(encoding)")
+    }
+}
+
+// MARK: Files of text
+
+extension String {
+    public init(contentsOf url: URL, encoding: Encoding) throws { self = try Self.read(Data(contentsOf: url), encoding) }
+    public init(contentsOfFile path: String, encoding: Encoding) throws { self = try Self.read(Data(contentsOf: URL(fileURLWithPath: path)), encoding) }
+    private static func read(_ data: Data, _ encoding: Encoding) throws -> String {
+        guard let text = String(data: data, encoding: encoding) else { throw CocoaError(encoding == .utf8 ? .fileReadCorruptFile : .fileReadInapplicableStringEncoding) }
+        return text
+    }
+    public init(contentsOf url: URL, usedEncoding: inout Encoding) throws {
+        let data = try Data(contentsOf: url)
+        let marked = data.withUnsafeBytes { markOf($0.assumingMemoryBound(to: UInt8.self)) }
+        let encoding = marked?.0 ?? .utf8
+        guard let text = String(data: data.dropFirst(marked?.1 ?? 0), encoding: encoding) else { throw CocoaError(.fileReadUnknownStringEncoding, userInfo: [NSFilePathErrorKey: url.path, NSURLErrorKey: url]) }
+        (self, usedEncoding) = (text, encoding)
+    }
+    public init(contentsOfFile path: String, usedEncoding: inout Encoding) throws { try self.init(contentsOf: URL(fileURLWithPath: path), usedEncoding: &usedEncoding) }
+    public init(contentsOf url: URL) throws { var e = Encoding.utf8; try self.init(contentsOf: url, usedEncoding: &e) }
+    public init(contentsOfFile path: String) throws { var e = Encoding.utf8; try self.init(contentsOfFile: path, usedEncoding: &e) }
+}
+extension StringProtocol {
+    public func write(to url: URL, atomically: Bool, encoding: String.Encoding) throws {
+        guard let data = data(using: encoding) else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
+        try data.write(to: url, options: atomically ? .atomic : [])
+    }
+    public func write<S: StringProtocol>(toFile path: S, atomically: Bool, encoding: String.Encoding) throws { try write(to: URL(fileURLWithPath: String(path)), atomically: atomically, encoding: encoding) }
+}

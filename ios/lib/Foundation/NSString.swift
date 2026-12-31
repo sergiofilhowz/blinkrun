@@ -1,0 +1,302 @@
+/// From the places of UTF-16, by which Apple's text counts, to those of UTF-8, which is what there is, and back.
+/// One crumb every 64 units; none when all is ASCII, where both are the same.
+struct Places {
+    let count: Int
+    /// Twice the byte of the character that has the unit, and one more when the unit is the second of its two.
+    private let crumbs: [Int32], bytes: Int
+
+    init(_ text: String) {
+        bytes = text.utf8.count
+        (count, crumbs) = withBytes(text) { b in
+            guard !isASCII(b) else { return (b.count, []) }
+            var at: [Int32] = [], units = 0, i = 0
+            at.reserveCapacity(b.count / 64 + 1)
+            while i < b.count {
+                let wide = b[i] >= 0xF0
+                if units & 63 == 0 { at.append(Int32(2 * i)) } else if wide, units & 63 == 63 { at.append(Int32(2 * i + 1)) }
+                units += wide ? 2 : 1
+                i += Places.size(b[i])
+            }
+            return (units, at)
+        }
+    }
+    var isPlain: Bool { crumbs.isEmpty }
+    private static func size(_ c: UInt8) -> Int { c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4 }
+
+    /// Where a unit is. `half` when it is the second of a pair, whose byte is then that of the first.
+    func byte(_ unit: Int, _ text: String) -> (at: Int, half: Bool) {
+        if crumbs.isEmpty { return (unit, false) }
+        if unit >= count { return (bytes, false) }
+        return withBytes(text) { b in
+            let crumb = Int(crumbs[unit >> 6])
+            var i = crumb >> 1, u = (unit & ~63) - (crumb & 1)
+            while true {
+                let n = b[i] >= 0xF0 ? 2 : 1
+                if u + n > unit { return (i, unit > u) }
+                u += n
+                i += Places.size(b[i])
+            }
+        }
+    }
+    func unit(_ byte: Int, _ text: String) -> Int {
+        if crumbs.isEmpty { return byte }
+        if byte >= bytes { return count }
+        return withBytes(text) { b in
+            var low = 0, high = crumbs.count
+            while low + 1 < high { let m = (low + high) / 2; if Int(crumbs[m]) >> 1 <= byte { low = m } else { high = m } }
+            var i = Int(crumbs[low]) >> 1, u = (low << 6) - (Int(crumbs[low]) & 1)
+            while i < byte { u += b[i] >= 0xF0 ? 2 : 1; i += Places.size(b[i]) }
+            return u
+        }
+    }
+    func index(_ unit: Int, _ text: String) -> String.Index {
+        let (at, half) = byte(unit, text), i = text.utf8.index(text.startIndex, offsetBy: at)
+        return half ? text.utf16.index(after: i) : i
+    }
+    func unit(_ i: String.Index, _ text: String) -> Int {
+        if crumbs.isEmpty { return text.utf8.distance(from: text.startIndex, to: i) }
+        let n = unit(text.utf8.distance(from: text.startIndex, to: i), text)
+        // Only an index of UTF-16 can be inside of a pair, and then its byte is that of the first.
+        return i.samePosition(in: text.unicodeScalars) == nil ? n + 1 : n
+    }
+    func range(_ r: NSRange, _ text: String) -> Range<String.Index> { let from = index(r.location, text); return from..<(r.length == 0 ? from : index(r.upperBound, text)) }
+    func range(_ r: Range<String.Index>, _ text: String) -> NSRange { let from = unit(r.lowerBound, text); return NSRange(location: from, length: unit(r.upperBound, text) - from) }
+}
+
+open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, ExpressibleByStringLiteral, Comparable, @unchecked Sendable {
+    public typealias CompareOptions = String.CompareOptions
+    public struct EnumerationOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5)
+        public static let reverse = Self(rawValue: 256), substringNotRequired = Self(rawValue: 512), localized = Self(rawValue: 1024)
+    }
+    public struct EncodingConversionOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let allowLossy = Self(rawValue: 1), externalRepresentation = Self(rawValue: 2)
+    }
+
+    fileprivate(set) var held: String { didSet { counted = nil } }
+    private var counted: Places?
+    var places: Places { if let counted { return counted }; let p = Places(held); counted = p; return p }
+
+    public override init() { held = "" }
+    init(holding s: String) { held = s }
+    public required init(string: String) { held = string }
+    public required convenience init(stringLiteral value: String) { self.init(string: value) }
+    public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
+    public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
+    public convenience init(format: String, arguments: [any CVarArg]) { self.init(string: String(format: format, arguments: arguments)) }
+    public convenience init(format: String, locale: Locale?, arguments: [any CVarArg]) { self.init(string: String(format: format, locale: locale, arguments: arguments)) }
+    public convenience init?(data: Data, encoding: UInt) { guard let s = String(data: data, encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }
+    public convenience init?(bytes: UnsafeRawPointer, length: Int, encoding: UInt) { guard let s = String(bytes: UnsafeRawBufferPointer(start: bytes, count: length), encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }
+    public convenience init?(cString: UnsafePointer<Int8>, encoding: UInt) { guard let s = String(cString: cString, encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }
+    public convenience init?(utf8String: UnsafePointer<Int8>) { self.init(cString: utf8String, encoding: 4) }
+    public convenience init(contentsOf url: URL, encoding: UInt) throws { self.init(string: try String(contentsOf: url, encoding: .init(rawValue: encoding))) }
+    public convenience init(contentsOfFile path: String, encoding: UInt) throws { self.init(string: try String(contentsOfFile: path, encoding: .init(rawValue: encoding))) }
+    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
+    public func encode(with coder: NSCoder) { coder.encode(held, forKey: "NS.string") }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSString.self ? self : NSString(holding: held) }
+    public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableString(string: held) }
+
+    open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || (o as? NSString).map { $0.held == held } ?? (o as? String).map { $0 == held } ?? false }
+    open override var hash: Int { held.hashValue }
+    open override var description: String { held }
+    public static func < (a: NSString, b: NSString) -> Bool { a.held < b.held }
+
+    private func range(_ r: NSRange) -> Range<String.Index> { places.range(r, held) }
+    private func said(_ r: Range<String.Index>?) -> NSRange { r.map { places.range($0, held) } ?? NSRange(location: NSNotFound, length: 0) }
+
+    open var length: Int { places.count }
+    open func character(at i: Int) -> unichar {
+        let p = places
+        if p.isPlain { return unichar(held.utf8[held.utf8.index(held.startIndex, offsetBy: i)]) }
+        precondition(i >= 0 && i < p.count, "Range or index out of bounds")
+        return held.utf16[p.index(i, held)]
+    }
+    open func getCharacters(_ to: UnsafeMutablePointer<unichar>, range r: NSRange) { var k = 0; for u in held.utf16[range(r)] { to[k] = u; k += 1 } }
+    open func substring(from i: Int) -> String { String(held[places.index(i, held)...]) }
+    open func substring(to i: Int) -> String { String(held[..<places.index(i, held)]) }
+    open func substring(with r: NSRange) -> String { String(held[range(r)]) }
+
+    open func hasPrefix(_ s: String) -> Bool { held.hasPrefix(s) }
+    open func hasSuffix(_ s: String) -> Bool { held.hasSuffix(s) }
+    open func contains(_ s: String) -> Bool { !s.isEmpty && held.contains(s) }
+    open func range(of s: String, options: CompareOptions = []) -> NSRange { said(held.range(of: s, options: options)) }
+    open func range(of s: String, options: CompareOptions = [], range r: NSRange, locale: Locale? = nil) -> NSRange { said(held.range(of: s, options: options, range: range(r))) }
+    open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = []) -> NSRange { said(held.rangeOfCharacter(from: set, options: options)) }
+    open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = [], range r: NSRange) -> NSRange { said(held.rangeOfCharacter(from: set, options: options, range: range(r))) }
+    open func rangeOfComposedCharacterSequence(at i: Int) -> NSRange { said(held.rangeOfComposedCharacterSequence(at: places.index(i, held))) }
+    open func rangeOfComposedCharacterSequences(for r: NSRange) -> NSRange { said(held.rangeOfComposedCharacterSequences(for: range(r))) }
+    open func lineRange(for r: NSRange) -> NSRange { said(held.lineRange(for: range(r))) }
+    open func paragraphRange(for r: NSRange) -> NSRange { said(held.paragraphRange(for: range(r))) }
+    open func getLineStart(_ start: UnsafeMutablePointer<Int>?, end: UnsafeMutablePointer<Int>?, contentsEnd: UnsafeMutablePointer<Int>?, for r: NSRange) {
+        var a = held.startIndex, b = a, c = a
+        held.getLineStart(&a, end: &b, contentsEnd: &c, for: range(r))
+        start?.pointee = places.unit(a, held); end?.pointee = places.unit(b, held); contentsEnd?.pointee = places.unit(c, held)
+    }
+    open func getParagraphStart(_ start: UnsafeMutablePointer<Int>?, end: UnsafeMutablePointer<Int>?, contentsEnd: UnsafeMutablePointer<Int>?, for r: NSRange) {
+        var a = held.startIndex, b = a, c = a
+        held.getParagraphStart(&a, end: &b, contentsEnd: &c, for: range(r))
+        start?.pointee = places.unit(a, held); end?.pointee = places.unit(b, held); contentsEnd?.pointee = places.unit(c, held)
+    }
+    open func enumerateLines(_ f: (String, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        withoutActuallyEscaping(f) { f in held.enumerateLines { line, stop in var s = ObjCBool(stop); f(line, &s); stop = s.boolValue } }
+    }
+    open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
+    }
+
+    open func isEqual(to s: String) -> Bool { held == s }
+    open func compare(_ s: String, options: CompareOptions = []) -> ComparisonResult { held.compare(s, options: options) }
+    open func compare(_ s: String, options: CompareOptions, range r: NSRange, locale: Any? = nil) -> ComparisonResult { held.compare(s, options: options, range: range(r), locale: locale as? Locale) }
+    open func caseInsensitiveCompare(_ s: String) -> ComparisonResult { held.caseInsensitiveCompare(s) }
+    open func localizedCompare(_ s: String) -> ComparisonResult { held.localizedCompare(s) }
+    open func localizedCaseInsensitiveCompare(_ s: String) -> ComparisonResult { held.localizedCaseInsensitiveCompare(s) }
+    open func localizedStandardCompare(_ s: String) -> ComparisonResult { held.localizedStandardCompare(s) }
+    open func localizedCaseInsensitiveContains(_ s: String) -> Bool { held.localizedCaseInsensitiveContains(s) }
+    open func localizedStandardContains(_ s: String) -> Bool { held.localizedStandardContains(s) }
+    open func localizedStandardRange(of s: String) -> NSRange { said(held.localizedStandardRange(of: s)) }
+    open func commonPrefix(with s: String, options: CompareOptions = []) -> String { held.commonPrefix(with: s, options: options) }
+
+    open var uppercased: String { held.uppercased() }
+    open var lowercased: String { held.lowercased() }
+    open var capitalized: String { held.capitalized }
+    open var localizedUppercase: String { held.localizedUppercase }
+    open var localizedLowercase: String { held.localizedLowercase }
+    open var localizedCapitalized: String { held.localizedCapitalized }
+    open func uppercased(with l: Locale?) -> String { held.uppercased(with: l) }
+    open func lowercased(with l: Locale?) -> String { held.lowercased(with: l) }
+    open func capitalized(with l: Locale?) -> String { held.capitalized(with: l) }
+    open func folding(options: CompareOptions = [], locale: Locale?) -> String { held.folding(options: options, locale: locale) }
+    open var decomposedStringWithCanonicalMapping: String { held.decomposedStringWithCanonicalMapping }
+    open var precomposedStringWithCanonicalMapping: String { held.precomposedStringWithCanonicalMapping }
+    open var decomposedStringWithCompatibilityMapping: String { held.decomposedStringWithCompatibilityMapping }
+    open var precomposedStringWithCompatibilityMapping: String { held.precomposedStringWithCompatibilityMapping }
+    open func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? { held.applyingTransform(t, reverse: reverse) }
+
+    open func appending(_ s: String) -> String { held + s }
+    open func components(separatedBy s: String) -> [String] { held.components(separatedBy: s) }
+    open func components(separatedBy s: CharacterSet) -> [String] { held.components(separatedBy: s) }
+    open func trimmingCharacters(in s: CharacterSet) -> String { held.trimmingCharacters(in: s) }
+    open func padding(toLength n: Int, withPad p: String, startingAt i: Int) -> String { held.padding(toLength: n, withPad: p, startingAt: i) }
+    open func replacingOccurrences(of a: String, with b: String) -> String { held.replacingOccurrences(of: a, with: b) }
+    open func replacingOccurrences(of a: String, with b: String, options: CompareOptions = [], range r: NSRange) -> String { held.replacingOccurrences(of: a, with: b, options: options, range: range(r)) }
+    open func replacingCharacters(in r: NSRange, with s: String) -> String { held.replacingCharacters(in: range(r), with: s) }
+    open func addingPercentEncoding(withAllowedCharacters set: CharacterSet) -> String? { held.addingPercentEncoding(withAllowedCharacters: set) }
+    open var removingPercentEncoding: String? { held.removingPercentEncoding }
+
+    // MARK: Numbers at the start of it
+
+    /// What is before a number, a sign and digits: C's strtol, that stops where it stops.
+    private var whole: Int64 {
+        var b = held.utf8.drop { $0 == 32 || $0 >= 9 && $0 <= 13 }, minus = false, v: Int64 = 0
+        if b.first == 45 || b.first == 43 { minus = b.first == 45; b = b.dropFirst() }
+        for c in b {
+            guard c >= 48, c <= 57 else { break }
+            let (a, o) = v.multipliedReportingOverflow(by: 10), (s, p) = a.subtractingReportingOverflow(Int64(c - 48))
+            if o || p { return minus ? .min : .max }
+            v = s
+        }
+        return minus ? v : v == .min ? .max : -v
+    }
+    open var integerValue: Int { Int(whole) }
+    open var longLongValue: Int64 { whole }
+    open var intValue: Int32 { Int32(clamping: whole) }
+    open var doubleValue: Double { Double(numberAtStart(held)) ?? 0 }
+    open var floatValue: Float { Float(doubleValue) }
+    open var boolValue: Bool {
+        for c in held.utf8 where !(c == 32 || c >= 9 && c <= 13 || c == 45 || c == 43 || c == 48) { return "123456789YyTt".utf8.contains(c) }
+        return false
+    }
+
+    // MARK: Bytes
+
+    open func data(using e: UInt, allowLossyConversion l: Bool = false) -> Data? { held.data(using: .init(rawValue: e), allowLossyConversion: l) }
+    open func canBeConverted(to e: UInt) -> Bool { held.canBeConverted(to: .init(rawValue: e)) }
+    open func lengthOfBytes(using e: UInt) -> Int { held.lengthOfBytes(using: .init(rawValue: e)) }
+    open func maximumLengthOfBytes(using e: UInt) -> Int { held.maximumLengthOfBytes(using: .init(rawValue: e)) }
+    open var fastestEncoding: UInt { held.fastestEncoding.rawValue }
+    open var smallestEncoding: UInt { held.smallestEncoding.rawValue }
+    private var bytes: UnsafeMutablePointer<Int8>?
+    /// Good for as long as the object is.
+    open var utf8String: UnsafePointer<Int8>? {
+        let all = Array(held.utf8)
+        bytes?.deallocate()
+        let p = UnsafeMutablePointer<Int8>.allocate(capacity: all.count + 1)
+        for (i, b) in all.enumerated() { p[i] = Int8(bitPattern: b) }
+        p[all.count] = 0
+        bytes = p
+        return UnsafePointer(p)
+    }
+    open var fileSystemRepresentation: UnsafePointer<Int8> { utf8String! }
+    deinit { bytes?.deallocate() }
+    open func write(to url: URL, atomically: Bool, encoding e: UInt) throws { try held.write(to: url, atomically: atomically, encoding: .init(rawValue: e)) }
+    open func write(toFile path: String, atomically: Bool, encoding e: UInt) throws { try held.write(toFile: path, atomically: atomically, encoding: .init(rawValue: e)) }
+
+    // MARK: Paths
+
+    open var lastPathComponent: String { Paths.last(held) }
+    open var pathExtension: String { Paths.ext(held) }
+    open var deletingLastPathComponent: String { Paths.parent(held) }
+    open var deletingPathExtension: String { Paths.withoutExt(held) }
+    open func appendingPathComponent(_ s: String) -> String { Paths.join(held, s) }
+    open func appendingPathExtension(_ s: String) -> String? { Paths.last(held).isEmpty || held == "/" ? nil : Paths.trimmed(held) + "." + s }
+    open func strings(byAppendingPaths all: [String]) -> [String] { all.map(appendingPathComponent) }
+    open func stringsByAppendingPaths(_ all: [String]) -> [String] { all.map(appendingPathComponent) }
+    open var pathComponents: [String] { Paths.parts(held) }
+    open var isAbsolutePath: Bool { held.utf8.first == 47 || held.utf8.first == 126 }
+    open var expandingTildeInPath: String { Paths.expanded(held) }
+    open var abbreviatingWithTildeInPath: String { let home = NSHomeDirectory(); return held == home ? "~" : held.hasPrefix(home + "/") ? "~" + held.dropFirst(home.count) : held }
+    open var standardizingPath: String { Paths.standard(held) }
+    open var resolvingSymlinksInPath: String { let p = Paths.expanded(held); return p.utf8.first == 47 ? Paths.real(p) : Paths.trimmed(Paths.squeezed(p)) }
+    open class func path(withComponents all: [String]) -> String { all.reduce("") { $1 == "/" && $0.isEmpty ? "/" : Paths.join($0, $1) } }
+}
+
+open class NSMutableString: NSString, @unchecked Sendable {
+    public required init(string: String) { super.init(string: string) }
+    public override init() { super.init() }
+    public required init(capacity: Int) { super.init() }
+    public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
+    public required convenience init(stringLiteral s: String) { self.init(string: s) }
+    public override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
+    public func append(_ s: String) { held += s }
+    public func appendFormat(_ f: String, _ args: any CVarArg...) { held += String(format: f, arguments: args) }
+    public func insert(_ s: String, at i: Int) { held.insert(contentsOf: s, at: places.index(i, held)) }
+    public func deleteCharacters(in r: NSRange) { held.removeSubrange(places.range(r, held)) }
+    public func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
+    public func setString(_ s: String) { held = s }
+    @discardableResult public func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
+        let within = places.range(r, held)
+        if o.contains(.regularExpression) {
+            guard let e = try? NSRegularExpression(pattern: a, options: o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return 0 }
+            return e.replaceMatches(in: self, range: r, withTemplate: b)
+        }
+        var n = 0, from = within.lowerBound
+        while let one = held.find(a, o.subtracting(.backwards), from: from, to: within.upperBound) { n += 1; from = one.upperBound }
+        if n > 0 { held = held.replacingOccurrences(of: a, with: b, options: o, range: within) }
+        return n
+    }
+}
+
+/// The part of a text that reads as a number, from its start.
+func numberAtStart(_ s: String) -> String {
+    let all = Array(s.utf8)
+    var i = 0
+    while i < all.count, all[i] == 32 || all[i] >= 9 && all[i] <= 13 { i += 1 }
+    let from = i
+    func digits() -> Int { let at = i; while i < all.count, all[i] >= 48, all[i] <= 57 { i += 1 }; return i - at }
+    if i < all.count, all[i] == 45 || all[i] == 43 { i += 1 }
+    var n = digits()
+    if i < all.count, all[i] == 46 { let dot = i; i += 1; let m = digits(); n += m; if m == 0 { i = dot } }
+    guard n > 0 else { return "" }
+    if i < all.count, all[i] | 32 == 101 { let e = i; i += 1; if i < all.count, all[i] == 45 || all[i] == 43 { i += 1 }; if digits() == 0 { i = e } }
+    let said = String(decoding: all[from..<i], as: UTF8.self)
+    return said.hasPrefix(".") ? "0" + said : said.hasPrefix("-.") ? "-0" + said.dropFirst() : said
+}
+
+extension String {
+    public init(_ s: NSString) { self = s.held }
+}
