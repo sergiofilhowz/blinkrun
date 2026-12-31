@@ -207,6 +207,18 @@ public final class DisplayList: @unchecked Sendable {
         restore()
     }
 
+    /// One of two lists, by how bright it is there before either is painted: the painter alone knows.
+    public func byLight(in r: CGRect, over limit: CGFloat, _ bright: DisplayList, else dark: DisplayList) {
+        op(15) { put(r); put(limit); words.append(0) }
+        let first = words.count
+        append(bright)
+        op(16) { words.append(0) }
+        let second = words.count
+        words[first - 1] = UInt32(second - first)
+        append(dark)
+        words[second - 1] = UInt32(words.count - second)
+    }
+
     /// The shapes of glyphs of a font that has a file, y up.
     public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph]) -> [CGPath] {
         let list = DisplayList(), id = list.number(font)

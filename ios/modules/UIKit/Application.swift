@@ -27,7 +27,7 @@ public nonisolated struct Phone: Sendable {
     public var nativeScale: CGFloat { scale }
     public var maximumFramesPerSecond: Int { Phone.current.frames }
     public var brightness: CGFloat = 0.5, isCaptured = false
-    public var style = UIUserInterfaceStyle.light
+    public var style = UIUserInterfaceStyle.light { didSet { UITraitCollection.current = traitCollection } }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
         if let made, made.userInterfaceStyle == style { return made }
@@ -169,6 +169,7 @@ extension UIApplication {
     /// process does. Under tests it goes back to them.
     @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {
         let app = shared, scene = app.connectedScenes.first as! UIWindowScene
+        UITraitCollection.current = UIScreen.main.traitCollection
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
         NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
         let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())

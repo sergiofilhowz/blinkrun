@@ -176,6 +176,9 @@ public final class CGContext: @unchecked Sendable {
 public enum CGPathDrawingMode: Int32, Sendable { case fill, eoFill, stroke, fillStroke, eoFillStroke }
 
 extension CGContext {
+    /// A mark is mixed with those before it, or takes from them: then what is under the drawing must not be among those.
+    public var mixes: Bool { clears || marks.contains { $0.pen.blend != .normal } }
+    public var clears: Bool { marks.contains { if case .clear = $0.mark { return true }; return $0.pen.blend == .clear } }
     /// The marks as operations, y down. The space around them is the device's.
     public func write(into list: DisplayList) {
         list.save()

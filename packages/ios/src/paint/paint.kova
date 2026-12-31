@@ -28,6 +28,8 @@ struct Hand {
     painter: gfx::Painter,
     // What each `restore` to come ends: null for what the painter ends by itself.
     levels: List<?Turned>,
+    // How many of the words that follow are left out.
+    over: usize,
 }
 
 // `folders` have the fonts of the machine, for the letters that ours lack.
@@ -51,7 +53,11 @@ pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
     if width > LARGEST_SIDE || height > LARGEST_SIDE {
         return ListError.TooLarge{ width: width, height: height }
     }
-    var hand = Hand{ painter: gfx::Painter.new(width, height), levels: List<?Turned>.new() }
+    var hand = Hand{
+        painter: gfx::Painter.new(width, height),
+        levels: List<?Turned>.new(),
+        over: 0,
+    }
     if (flags & 1) != 0 {
         hand.painter->clear(gfx::BLACK)
     }
@@ -66,9 +72,11 @@ pub fn (e: mut Easel)->paint(list: []u8) gfx::Surface!ListError {
         }
         r.end = r.at + length
         try e->follow(mut hand, mut r, code)
-        if r.bad || r.at != r.end {
+        if r.bad || r.at != r.end || hand.over > all - r.at {
             return ListError.Malformed{ code: code }
         }
+        r.at += hand.over
+        hand.over = 0
     }
     if hand.levels.len() > 0 {
         return ListError.Unbalanced
@@ -105,6 +113,15 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
                 h->glass(shape, g)
             }
         }
+        15 => {
+            let room: raster::Rect = r->rect()
+            let limit: f32 = r->number()
+            let next: usize = usize(r->word())
+            if !r.bad && h.light(room) <= limit {
+                h.over = next
+            }
+        }
+        16 => h.over = usize(r->word())
         20 => try e.fonts->add(mut r)
         21 => try e->add_picture(mut r)
         22 => {
@@ -118,6 +135,28 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
         }
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
+}
+
+// How bright what is painted there is on the whole, from 0 to 1.
+fn (h: Hand).light(room: raster::Rect) f32 {
+    let m: raster::Matrix = h.painter.matrix()
+    let a: raster::Point = m.apply(raster::Point{ x: room.left, y: room.top })
+    let b: raster::Point = m.apply(raster::Point{ x: room.right, y: room.bottom })
+    let ground: gfx::Surface = h.painter.seen_in(
+        raster::Region{
+            left: i32(math::floor(math::min(a.x, b.x))),
+            top: i32(math::floor(math::min(a.y, b.y))),
+            right: i32(math::ceil(math::max(a.x, b.x))),
+            bottom: i32(math::ceil(math::max(a.y, b.y))),
+        }.intersect(h.painter.clip_region()),
+    )
+    var sum: f32 = 0.0
+    for p in ground.pixels {
+        sum += (
+            0.2126 * f32(p & 0xFF) + 0.7152 * f32((p >> 8) & 0xFF) + 0.0722 * f32((p >> 16) & 0xFF)
+        )
+    }
+    return sum / (255.0 * f32(math::max(ground.pixels.len(), 1)))
 }
 
 fn (h: mut Hand)->restore() !ListError {

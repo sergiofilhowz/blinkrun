@@ -187,7 +187,13 @@ extension CALayerDelegate {
         draw(in: ctx)
         guard ctx.hasMarks else { return }
         let list = DisplayList()
+        // Its own ground is as good as a mark.
+        let apart = ctx.mixes && (ctx.clears || (backgroundColor?.alpha ?? 0) == 0)
+        // One that is opaque and has no ground begins black, as a view with a `draw` of its own does that forgot to say otherwise.
+        if isOpaque, backgroundColor == nil { list.fill(.rect(CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)), .color(CGColor(gray: 0, alpha: 1))) }
+        if apart { list.layer(bounds: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)) }
         ctx.write(into: list)
+        if apart { list.restore() }
         drawn = (list, bounds, contentsScale)
     }
     private var drawn: (list: DisplayList, room: CGRect, scale: CGFloat)?

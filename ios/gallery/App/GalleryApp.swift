@@ -128,6 +128,7 @@ struct GalleryApp: App {
         if name == "spaces" { return AnyView(SpacesScreen()) }
         if name.hasPrefix("ground") || name.hasPrefix("edges") { return AnyView(GroundsScreen(kind: name)) }
         #endif
+        if name.hasPrefix("top") { return AnyView(TopScreen(kind: String(name.dropFirst(3)))) }
         return all.first { $0.name == name }?.view() ?? AnyView(Text(verbatim: "no screen \(name)"))
     }
 }

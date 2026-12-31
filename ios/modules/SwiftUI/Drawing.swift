@@ -533,7 +533,11 @@ extension InkBox {
         pen.list.save()
         pen.list.clip(.rect(r))
         pen.list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
+        // What it mixes, it mixes with its own marks, not with what is below.
+        let apart = marks.contains { if case .core(let c) = $0.mark, c.mixes { return true }; return $0.blend != .normal }
+        if apart { pen.list.layer(bounds: CGRect(origin: .zero, size: r.size)) }
         GraphicsContext.write(marks, pen, env)
+        if apart { pen.list.restore() }
         pen.list.restore()
     }
 }

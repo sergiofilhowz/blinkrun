@@ -180,7 +180,8 @@
         visit(shown)
     }
     /// All that has to be done before a frame shows, again while something it does changes something else.
-    func pass() {
+    func pass() { view.seen { go() } }
+    private func go() {
         guard !busy else { return }
         busy = true
         defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }

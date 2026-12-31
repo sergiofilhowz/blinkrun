@@ -19,15 +19,29 @@ extension UIWindow {
     }
 }
 extension Looks {
+    /// Black or white, by what is below: each side for itself, unless the controller says which.
     static func status(into list: DisplayList, _ w: UIWindow?, width: CGFloat) {
         let front = w?.front
         guard front?.prefersStatusBarHidden != true else { return }
         let style = front?.preferredStatusBarStyle ?? .default, traits = front?.traitCollection ?? w?.traitCollection ?? .current
-        let light = style == .lightContent || style == .default && traits.userInterfaceStyle == .dark, ink = CGColor(gray: light ? 1 : 0, alpha: 1), s = Status.now
+        func side(_ room: CGRect, _ draw: (DisplayList, CGColor) -> Void) {
+            func drawn(_ gray: CGFloat) -> DisplayList { let l = DisplayList(); draw(l, CGColor(gray: gray, alpha: 1)); return l }
+            switch style {
+            case .lightContent: draw(list, CGColor(gray: 1, alpha: 1))
+            case .darkContent: draw(list, CGColor(gray: 0, alpha: 1))
+            case .default: list.byLight(in: room, over: traits.userInterfaceStyle == .dark ? 0.705 : 0.405, drawn(0), else: drawn(1))
+            }
+        }
+        side(CGRect(x: 40, y: 22, width: 68, height: 22), hour)
+        side(CGRect(x: width - 122, y: 22, width: 88, height: 22)) { signs(into: $0, width - 402, $1) }
+    }
+    private static func hour(into list: DisplayList, _ ink: CGColor) {
         // The hour, in the middle of what is left of the camera.
-        let font = UIFont.systemFont(ofSize: 17, weight: .semibold), words = NSAttributedString(string: s.hour ?? hour(), attributes: [.font: font]), l = words.lines(font: font)
+        let font = UIFont.systemFont(ofSize: 17, weight: .semibold), words = NSAttributedString(string: Status.now.hour ?? hour(), attributes: [.font: font]), l = words.lines(font: font)
         words.write(l, at: CGPoint(x: 73.67 - l.size.width / 2, y: 39 - font.ascender), font: font, color: ink, into: list)
-        let x = width - 402
+    }
+    private static func signs(into list: DisplayList, _ x: CGFloat, _ ink: CGColor) {
+        let s = Status.now
         // Four columns for the signal: those that it doesn't reach are pale.
         for (i, high) in [6.33, 8.33, 10.67, 13].enumerated() {
             let r = CGRect(x: x + 288 + CGFloat(i) * 16 / 3, y: 38.67 - high, width: 10.0 / 3, height: high)

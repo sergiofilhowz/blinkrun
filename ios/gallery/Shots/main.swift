@@ -53,7 +53,7 @@ import SwiftUI
 
     for one in wanted.isEmpty ? Screens.all.map(\.name) : Array(wanted) {
         let parts = one.split(separator: ":", maxSplits: 1).map(String.init), name = parts[0].split(separator: "~").map(String.init)
-        guard Screens.all.contains(where: { $0.name == name[0] }) || name[0] == "motions" else { continue }
+        guard Screens.all.contains(where: { $0.name == name[0] }) || name[0] == "motions" || name[0].hasPrefix("top") else { continue }
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)
         window.backgroundColor = .systemBackground
         window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))

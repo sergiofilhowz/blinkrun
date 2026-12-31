@@ -41,6 +41,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     public init(frame: CGRect) {
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
+        layer.isOpaque = !(self is UILabel)
         layer.delegate = self
         layer.frame = frame
         layer.contentsScale = UIScreen.main.scale
@@ -146,7 +147,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
@@ -183,7 +184,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open func setNeedsLayout() { layer.setNeedsLayout() }
     open func layoutIfNeeded() { layer.layoutIfNeeded() }
     open func layoutSubviews() {}
-    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } }
+    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { seen { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } } }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
@@ -254,10 +255,13 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
         lastTraits = now
+        // One that was made before it was anywhere has the colours of nowhere.
+        if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
         if let was, was !== now {
-            layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor
-            traitCollectionDidChange(was)
-            for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+            now.performAsCurrent {
+                traitCollectionDidChange(was)
+                for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+            }
         }
         for one in subviews { one.traitsMayHaveChanged() }
     }

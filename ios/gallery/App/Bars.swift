@@ -385,3 +385,20 @@ struct OverUIKit: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Own { let c = Own(); c.kind = kind; return c }
     func updateUIViewController(_ c: Own, context: Context) {}
 }
+/// What is under the status bar: a grey in percent, or two halves.
+struct TopScreen: View {
+    let kind: String
+    var body: some View {
+        ZStack {
+            switch kind {
+            case "split": HStack(spacing: 0) { Color.black; Color.white }
+            case "tilps": HStack(spacing: 0) { Color.white; Color.black }
+            case "low": VStack(spacing: 0) { Color.black.frame(height: 62); Color.white }
+            case "wol": VStack(spacing: 0) { Color.white.frame(height: 62); Color.black }
+            case let k where k.hasPrefix("c"): let c = k.dropFirst().compactMap(\.wholeNumberValue).map { Double($0) / 9 }; Color(red: c[0], green: c[1], blue: c[2])
+            default: Color(white: (Double(kind) ?? 0) / 100)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}

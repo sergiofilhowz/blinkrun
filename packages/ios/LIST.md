@@ -35,6 +35,8 @@ An **operation** is a word that says which, a word that says how many words foll
 | 12 | letters | `u` the font, `f` size, `u` flags (1 every letter is fitted to its advance, 2 a line to draw along the letters follows), the width of that line if there is one, a blend, an opacity, a paint, `u` how many clusters, for each `u` bytes, `x y advance`, then the UTF-8 of all, filled up to a word |
 | 13 | glyphs | `u` the font, `f` size, a blend, an opacity, a paint, `u` how many, for each `u` the glyph, `x y` |
 | 14 | glass | see below |
+| 15 | if light | `x y width height`, `f` a limit, `u` how many words: those that follow are left out unless what is painted there so far is brighter on the whole, from 0 to 1 |
+| 16 | go on | `u` how many words that follow are left out |
 | 20 | font | `u` the number it gets, `u` kind (0 a file, 1 the system's, 2 the system's with one width, 3 rounded, 4 with serifs), weight (`f`, 400 is regular), `f` slant (the tangent), `u` how many axes, for each `u` the tag and `f` the value, `u` bytes, the file filled up to a word |
 | 21 | picture | `u` the number it gets, `u` kind (0 a file: PNG, JPEG, GIF, WebP or BMP; 1 px as R G B A, multiplied by alpha), `u` width, `u` height (0 for a file), `u` bytes, the bytes filled up to a word |
 | 22 | forget | `u` 0 a font, 1 a picture; `u` its number |

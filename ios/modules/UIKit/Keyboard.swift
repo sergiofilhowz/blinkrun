@@ -413,7 +413,7 @@ final class KeysView: UIView {
 
     // Pictures.
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: dark ? 68.0 / 255 : 1, alpha: 1)
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: 1, alpha: dark ? 0.161 : 1)
         Looks.keys(into: list, bounds, dark: dark)
         if hasRow {
             let ends: [CGFloat] = isLogin ? [30, 371] : [133.334, 267.334]
@@ -427,7 +427,7 @@ final class KeysView: UIView {
         for k in all {
             // Held long, the space bar makes a pad of all the keys.
             if pad != nil {
-                if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(dark ? CGColor(gray: 54.0 / 255, alpha: 1) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
+                if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(dark ? CGColor(gray: 1, alpha: 0.099) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
             }
             let isDown = k.does == down && !k.plain, blue = !isDown && k.does == .enter && Self.blue.contains(input?.returnKeyType ?? .default), on = k.does != .enter || input?.enablesReturnKeyAutomatically != true || input?.hasText == true
             if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(blue && on ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
@@ -442,12 +442,12 @@ final class KeysView: UIView {
             }
         }
     }
-    /// The ground of a key under a finger: those that write are hardly darker, for their letter is over them.
+    /// In the dark the keys let through what they lie on. The ground of a key under a finger: those that write are hardly darker, for their letter is over them.
     private func pressed(_ k: Key, _ dark: Bool) -> CGColor {
-        if isPad { return dark ? CGColor(gray: 104.0 / 255, alpha: 1) : CGColor(red: 232.0 / 255, green: 232.0 / 255, blue: 238.0 / 255, alpha: 1) }
-        if case .write = k.does { return CGColor(gray: (dark ? 104 : 229) / 255, alpha: 1) }
-        if k.does == .enter, Self.blue.contains(input?.returnKeyType ?? .default) { return CGColor(gray: dark ? 68.0 / 255 : 1, alpha: 1) }
-        return dark ? CGColor(gray: 130.0 / 255, alpha: 1) : CGColor(red: 197.0 / 255, green: 197.0 / 255, blue: 201.0 / 255, alpha: 1)
+        if isPad { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(red: 232.0 / 255, green: 232.0 / 255, blue: 238.0 / 255, alpha: 1) }
+        if case .write = k.does { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(gray: 229.0 / 255, alpha: 1) }
+        if k.does == .enter, Self.blue.contains(input?.returnKeyType ?? .default) { return CGColor(gray: 1, alpha: dark ? 0.161 : 1) }
+        return dark ? CGColor(gray: 1, alpha: 0.44) : CGColor(red: 197.0 / 255, green: 197.0 / 255, blue: 201.0 / 255, alpha: 1)
     }
     private static let blue: Set<UIReturnKeyType> = [.go, .google, .join, .route, .search, .send, .yahoo, .done]
     private func sign(_ t: UIReturnKeyType) -> (KeySign, CGSize)? {
@@ -589,7 +589,7 @@ private final class HeldView: UIView {
 extension Looks {
     /// What the keys lie on.
     static func keys(into list: DisplayList, _ r: CGRect, dark: Bool) {
-        var g = ListGlass(wide: 30, narrow: 30, share: 0, tone: dark ? ListTone(0.2, [0.1255, 0.13, 0, 0]) : ListTone(0.2, [0.76, 0.13, 0, 0], add: [-0.003, 0, 0.02]), line: 0.1, glow: 0, side: 0.35, cap: 0.35)
+        var g = ListGlass(wide: 2.1, narrow: 2.1, share: 0, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), line: 0.1, glow: 0, side: 0.35, cap: 0.35)
         g.bend = 0
         list.glass(g, in: .rounded(r, [26, 26, 62, 62], smooth: true))
     }
