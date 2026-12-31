@@ -127,7 +127,7 @@ const isWrong = fault === 27;
 const office = page(`
 <style>.paper{display:none}@media ${isWrong ? 'speech' : 'print'}{.paper{display:block}}.sheet{height:${isWrong ? 20 : 1200}px}</style>
 <h1>${isWrong ? 'Bureau' : 'Office'}</h1>
-<p><label>Letter <input name=letter></label> <button>Send</button> <a href="/help"${isWrong ? ` onclick="window.open('/help')"` : ''}>Help</a></p>
+<p><label>Letter <input name=letter></label> <button>Send</button> <a href="/help"${isWrong ? ' target=_blank' : ''}>Help</a></p>
 <p role=status></p>
 <p data-testid=greeting></p><p data-testid=helper></p>
 <p class=paper>Thank you for your order</p>

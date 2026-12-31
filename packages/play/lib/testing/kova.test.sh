@@ -6,7 +6,8 @@
 D=$(cd "$(dirname "$0")" && pwd); FAILED=0; OUT=$(mktemp -d /var/tmp/blinkrun-kova.XXXX); export PORT=${PORT:-5394}
 BLINKRUN=$(readlink -f "${BLINKRUN:-$D/../../../../kova-out/dev/blinkrun}"); export BLINKRUN_LIBRARY=${BLINKRUN_LIBRARY-$D/..}
 plain() { sed -E -e 's/\x1b\[[0-9;]*[mGKAE]//g'; }
-failed() { plain < "$1" | grep -E '^  ✘ ' | sed -E 's/^.*[0-9]+:[0-9]+ › //; s/ \([0-9.]+m?s\)$//' | sort -u; }
+# -a: what a test says of a PDF has zeros in it.
+failed() { plain < "$1" | grep -aE '^  ✘ ' | sed -E 's/^.*[0-9]+:[0-9]+ › //; s/ \([0-9.]+m?s\)$//' | sort -u; }
 say() { if [ "$2" = "$3" ]; then echo "ok $1"; else FAILED=1; echo "FAIL $1"; diff <(echo "$2") <(echo "$3") | head -20; fi; }
 cd "$D/kova" || exit 1
 for fault in ${FAULTS-$(seq 0 27)}; do
