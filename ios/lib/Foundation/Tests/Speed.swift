@@ -1,8 +1,7 @@
-// The paths that a program goes over most, timed. test.sh doesn't run this; ../speed.sh does, by this Foundation and by the one that Swift has for Linux.
+// The paths that a program goes over most, timed: test.sh doesn't run this, ../speed.sh does.
 import Foundation
-import Glibc
 // Each line: a name, and the least time of one round in tenths of a microsecond.
-func now() -> Double { var t = timespec(); clock_gettime(CLOCK_MONOTONIC, &t); return Double(t.tv_sec) * 1e6 + Double(t.tv_nsec) / 1e3 }
+func now() -> Double { ProcessInfo.processInfo.systemUptime * 1e6 }
 nonisolated(unsafe) var sink = 0
 func time(_ n: String, _ f: () -> Int) {
     var best = Double.infinity, spent = 0.0, rounds = 0

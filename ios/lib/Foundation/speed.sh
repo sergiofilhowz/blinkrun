@@ -1,11 +1,9 @@
 #!/bin/bash
-# Times Tests/Speed.swift by this Foundation and by the one that Swift has for Linux: microseconds of ours, of theirs, and how many times theirs ours is.
-set -e
-here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${OUT:-${TMPDIR:-/tmp}/blinkrun-foundation-speed}; mkdir -p "$out"
-if [ ! -x "$(command -v swiftc)" ]; then exec docker run --rm --name blinkrun-ios-foundation-speed -v "$root:$root" -v "$out:$out" -e OUT="$out" -e HOME=/tmp swift:6.4.2-noble "$here/speed.sh" "$@"; fi
-cd "$out"; how="-swift-version 5 -O -suppress-warnings"; mkdir -p speed; cp "$here/Tests/Speed.swift" speed/main.swift
-swiftc $how -parse-as-library -wmo -module-name Native -emit-module -emit-module-path "$out/Native.swiftmodule" -c "$here/../Native/Linux.swift" "$here/../Native/Unready.swift" -o Native.o
-swiftc $how -parse-as-library -wmo -num-threads 4 -module-name Foundation -emit-module -emit-module-path "$out/Foundation.swiftmodule" -I "$out" -emit-library -static -o libFoundation.a Native.o "$here"/*.swift
-swiftc $how speed/main.swift -I "$out" libFoundation.a -o own; swiftc $how speed/main.swift -o like
-./own > own.txt; ./like > like.txt
-paste own.txt like.txt | awk -F'\t' '{printf "%-42s %9.1f %9.1f  %5.2f\n", $1, $2 / 10, $4 / 10, $2 / $4}'
+# Times Tests/Speed.swift by this Foundation and our own compiler, beside what Swift 6.4's Foundation for Linux took with `swiftc -O` on the machine that
+# Speed.txt was made on: microseconds of ours, of theirs, and how many times theirs ours is.
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd); out=${OUT:-${TMPDIR:-/tmp}/blinkrun-foundation}; mkdir -p "$out"
+umask 022; ulimit -c 0
+swift=${SWIFT:-$root/packages/swift/kova-out/release/swift}
+[ -x "$swift" ] || { echo "there is no $swift: (cd $root/packages/swift && kova build --release cmd/swift)"; exit 2; }
+timeout -k 2 "${LIMIT:-300}" "$swift" "--lib=$root/ios/lib" "$here/Tests/Speed.swift" > "$out/speed.txt" || echo "ended with $?"
+join -t "$(printf '\t')" <(sort "$out/speed.txt") <(sort "$here/Tests/Speed.txt") | awk -F'\t' '{printf "%-42s %11.1f %11.1f  %6.2f\n", $1, $2 / 10, $3 / 10, $2 / $3}' | sort -k1,1
