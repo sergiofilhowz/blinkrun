@@ -318,33 +318,51 @@ pub fn (w: mut Program)->show_whole(type: u32, modules: bool) String {
     return out
 }
 
+// A type declared somewhere: `type` has its arguments, those of what is around it first.
+fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u32) {
+    let d: Decl = w.decl(decl)
+    let around: u32 = w.type_around(d.parent)
+    if around != 0 && how != AS_CALLED {
+        if how == AS_WHOLE {
+            let place: u32 = d.parent
+            if w.decl(place).kind == Dk.Extension && w.module_of(place) != w.module_of(around) {
+                out->append("(extension in ")
+                out->append(w.name_of(w.modules[usize(w.module_of(place))].name))
+                out->append("):")
+            }
+        }
+        w->show_nominal(mut out, around, type, how)
+        out->append(".")
+    } else if how == AS_WHOLE {
+        out->append(w.name_of(w.modules[usize(w.module_of(decl))].name))
+        out->append(".")
+    }
+    out->append(w.name_of(d.name))
+    let g: usize = usize(w->generics_of(decl))
+    let count: usize = usize(w.types.at(type).count)
+    if w.generics[g].owner != decl || count == 0 {
+        return
+    }
+    let first: usize = usize(w.generics[g].count_around)
+    let last: usize = w.generics[g].all.len()
+    if first >= last || last > count {
+        return
+    }
+    out->append("<")
+    for i in first..<last {
+        if i > first {
+            out->append(", ")
+        }
+        w->show_into(mut out, w.types.part(type, i), how)
+    }
+    out->append(">")
+}
+
 fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
     let t: Ty = w.types.at(type)
     match t.kind {
         Kd.Error => out->append("<<error>>")
-        Kd.Nominal => {
-            let d: Decl = w.decl(t.a)
-            let around: u32 = w.type_around(d.parent)
-            if how == AS_WHOLE {
-                out->append(w.name_of(w.modules[usize(w.module_of(t.a))].name))
-                out->append(".")
-            }
-            if around != 0 {
-                out->append(w.name_of(w.decl(around).name))
-                out->append(".")
-            }
-            out->append(w.name_of(d.name))
-            if t.count > 0 {
-                out->append("<")
-                for i in 0..<usize(t.count) {
-                    if i > 0 {
-                        out->append(", ")
-                    }
-                    w->show_into(mut out, w.types.part(type, i), how)
-                }
-                out->append(">")
-            }
-        }
+        Kd.Nominal => w->show_nominal(mut out, t.a, type, how)
         Kd.Tuple => {
             out->append("(")
             for i in 0..<(usize(t.count) / 2) {

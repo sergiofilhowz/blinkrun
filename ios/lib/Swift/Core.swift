@@ -522,3 +522,13 @@ func _fromObject<T: _ObjectiveCBridgeable>(_ x: AnyObject) -> T? {
     return T._conditionallyBridgeFromObjectiveC(unsafeDowncast(x, to: T._ObjectiveCType.self), result: &made) ? made : nil
 }
 func _heldIn(_ x: __SwiftValue) -> Any { return x._held }
+
+@_native("rt.given") func _given(_ out: inout String, _ kind: Int, _ at: Int) -> Bool
+enum CommandLine {
+    static var arguments: [String] = {
+        var out = [String](), one = ""
+        while _given(&one, 0, out.count) { out.append(one) }
+        return out
+    }()
+    static var argc: Int32 { return Int32(arguments.count) }
+}

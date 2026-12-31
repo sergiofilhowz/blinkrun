@@ -1230,11 +1230,11 @@ fn (m: mut Maker)->make_walk(id: u32, key: Key) {
     let at: u32 = m.c->variable(code::AS_64)
     m->entry([at])
     let v: Val = Val.memory(key.type, at, 0)
+    // Whoever asks may have less than a whole value, or what an optional has for `nil`.
     if key.kind == Ik.EndAt {
-        // Whoever asks may have less than a whole value.
         m->let_go(v, true)
     } else {
-        m->keep(v)
+        m->walk(v, Walk.Keep, true)
     }
     m.c->give([])
 }

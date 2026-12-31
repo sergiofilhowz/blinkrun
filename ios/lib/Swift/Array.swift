@@ -399,3 +399,37 @@ extension ArraySlice: Decodable where Element: Decodable {
     init(from decoder: any Decoder) throws { self.init(try [Element](from: decoder)) }
 }
 typealias ContiguousArray<Element> = Array<Element>
+
+// Collections go to those of wider types, and are asked whether they are of narrower ones, by what
+// they have. The compiler calls these.
+func _mapArray<A, B>(_ all: [A], _ f: (A) -> B) -> [B] {
+    var out = [B]()
+    out.reserveCapacity(all.count)
+    for one in all { out.append(f(one)) }
+    return out
+}
+func _castArray<A, B>(_ all: [A]) -> [B]? {
+    var out = [B]()
+    out.reserveCapacity(all.count)
+    for one in all {
+        guard let x = one as? B else { return nil }
+        out.append(x)
+    }
+    return out
+}
+func _castSet<A: Hashable, B: Hashable>(_ all: Set<A>) -> Set<B>? {
+    var out = Set<B>()
+    for one in all {
+        guard let x = one as? B else { return nil }
+        out.insert(x)
+    }
+    return out
+}
+func _castDictionary<K: Hashable, V, L: Hashable, W>(_ all: [K: V]) -> [L: W]? {
+    var out = [L: W]()
+    for (key, value) in all {
+        guard let k = key as? L, let v = value as? W else { return nil }
+        out[k] = v
+    }
+    return out
+}

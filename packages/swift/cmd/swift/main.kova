@@ -76,6 +76,14 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     var r: run::Runner = run::Runner.new(own w)
     r.look_at = own look
+    r.arguments->push(args[0].clone())
+    r.program = args[0].clone()
+    let around: String = try read_all("/proc/self/environ", io)
+    for one in around.split("\0") {
+        if one.len() > 0 {
+            r.environment->push(one.clone())
+        }
+    }
     let ready: std::Instant = time::monotonic(io)
     let code: u8 = try r->run_main(io)
     if r.looked.len() > 0 {

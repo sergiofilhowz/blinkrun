@@ -254,7 +254,7 @@ fn counted(safe: bool, text: bool) u8 {
     return how
 }
 
-enum Walk implements std::Equality {
+pub enum Walk implements std::Equality {
     Keep,
     Drop,
     // The same where all may be zeros
@@ -273,7 +273,7 @@ fn (m: mut Maker)->count_one(what: Walk, safe: bool, text: bool, object: u32) {
 }
 
 // Goes through all that a value keeps.
-fn (m: mut Maker)->walk(v: Val, what: Walk, safe: bool) {
+pub fn (m: mut Maker)->walk(v: Val, what: Walk, safe: bool) {
     if v.form == Vf.Nothing || v.form == Vf.Closure {
         return
     }

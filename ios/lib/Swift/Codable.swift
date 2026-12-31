@@ -715,6 +715,63 @@ enum DecodingError: Error {
     }
 }
 
+extension CodingKey {
+    // Names that have what a path is written with are put in backticks.
+    var _escaped: String {
+        let name = stringValue
+        var special = false
+        for c in name.utf8 where c == 46 || c == 92 || c == 96 { special = true }
+        if !special { return name }
+        var out = "`"
+        for c in name {
+            if c == "\\" || c == "`" { out += "\\" }
+            out.append(c)
+        }
+        return out + "`"
+    }
+}
+func _codingProblem(_ what: String, _ path: [any CodingKey], _ text: String, _ under: (any Error)?) -> String {
+    var out = what
+    if !path.isEmpty {
+        out += ". Path: "
+        var first = true
+        for key in path {
+            if let i = key.intValue {
+                out += "[" + i.description + "]"
+            } else {
+                if !first { out += "." }
+                out += key._escaped
+            }
+            first = false
+        }
+    }
+    if !text.isEmpty { out += ". Debug description: " + text }
+    if let one = under { out += ". Underlying error: " + String(describing: one) }
+    return out
+}
+extension EncodingError: CustomDebugStringConvertible {
+    var debugDescription: String {
+        switch self {
+        case let .invalidValue(value, c):
+            return _codingProblem("EncodingError.invalidValue: \(String(reflecting: value)) (\(type(of: value)))", c.codingPath, c.debugDescription, c.underlyingError)
+        }
+    }
+}
+extension DecodingError: CustomDebugStringConvertible {
+    var debugDescription: String {
+        switch self {
+        case let .typeMismatch(type, c):
+            return _codingProblem("DecodingError.typeMismatch: Expected value of type \(type)", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .valueNotFound(type, c):
+            return _codingProblem("DecodingError.valueNotFound: Expected value of type \(type)", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .keyNotFound(key, c):
+            return _codingProblem("DecodingError.keyNotFound: Key '\(key.stringValue)' not found in keyed decoding container", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .dataCorrupted(c):
+            return _codingProblem("DecodingError.dataCorrupted: Data was corrupted", c.codingPath, c.debugDescription, c.underlyingError)
+        }
+    }
+}
+
 // A key by its name alone, for what the compiler writes for enums with values
 struct _NamedKey: CodingKey {
     let stringValue: String

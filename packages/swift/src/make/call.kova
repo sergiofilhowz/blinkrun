@@ -940,7 +940,19 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     let wanted: u32 = m->type_of_decl(asked, pack, type)
     let given: u32 = m.w->type_of(one)
     if !m->matches(given, wanted, g, mut args, type, 0) {
-        return none
+        // `==` of a class above has that class where this one is asked for.
+        if holder == type {
+            return none
+        }
+        var all: List<u32> = m.w.types.list_of(pack).clone()
+        if all.len() > 0 {
+            all[0] = holder
+        }
+        let around: u32 = m.w.types->make(lang::Kd.Pack, 0, all)
+        let above: u32 = m->type_of_decl(asked, around, holder)
+        if !m->matches(given, above, g, mut args, holder, 0) {
+            return none
+        }
     }
     for i in first..<count {
         if args[i] == 0 {

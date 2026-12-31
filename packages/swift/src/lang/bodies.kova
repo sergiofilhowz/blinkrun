@@ -56,6 +56,23 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     return out
 }
 
+// Solves what a loop goes through where the type of its elements is written:
+// `for c: UInt8 in 1..<9`.
+fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    let type: u32 = w->visit(node)
+    if !w.is_wide(wanted) && w.types.has(type, HAS_VAR) {
+        let element: u32 = w.types->make(Kd.Member, type, [W_BIG_ELEMENT])
+        w->convert(w->clear(element), wanted, node)
+    }
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Whether a type is written without the arguments that it needs.
 pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     let n: Node = w.node(node)
@@ -700,7 +717,13 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         // `for all: Set<Int> in [[1], [2, 3]]`
         goal = w->core_of(W_BIG_ARRAY, [w->type_at(w.node(pattern).b, w.s.ctx)])
     }
-    let type: u32 = w->solve(over, goal, scope)
+    var type: u32 = 0
+    if goal == 0 && w.node(pattern).kind == Nk.PatternTyped {
+        let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
+        type = w->solve_over(over, wanted, scope)
+    } else {
+        type = w->solve(over, goal, scope)
+    }
     var element: u32 = T_ERROR
     if type != T_ERROR {
         element = w->member_type(type, W_BIG_ELEMENT, w.env)

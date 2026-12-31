@@ -256,7 +256,10 @@ fn (w: mut Program)->look_in_nominal(type: u32, name: u32, by_type: bool, file: 
         w->trace(w.types.at(at).a)
         for i in 0..<w.nominals[info].conforms.len() {
             let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
-            w->look_at(c.protocol, type, name, by_type, file, true)
+            if w->place_fits(type, c.place) {
+                // `Any.Type?` isn't `Equatable`, though optionals are.
+                w->look_at(c.protocol, type, name, by_type, file, true)
+            }
         }
         at = w->superclass(at, w.env)
     }
@@ -267,7 +270,9 @@ fn (w: mut Program)->look_in_nominal(type: u32, name: u32, by_type: bool, file: 
             let info: usize = usize(w.decl(w.types.at(at).a).info)
             for i in 0..<w.nominals[info].conforms.len() {
                 let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
-                w->look_at(c.protocol, type, name, by_type, file, false)
+                if w->place_fits(type, c.place) {
+                    w->look_at(c.protocol, type, name, by_type, file, false)
+                }
             }
             at = w->superclass(at, w.env)
         }
