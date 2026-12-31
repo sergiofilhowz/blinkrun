@@ -1,0 +1,80 @@
+import std
+import std::fs
+import std::stdout
+import std::time
+import swiftc::lang
+
+// Checks the types of a program, and prints what is wrong with it:
+//
+//     kova run --release cmd/check -- program.txt [name of a module]...
+//
+// `program.txt` has `module Name` on a line and the paths of its files on those after it. The first
+// module is the standard library. The bodies checked are those of the modules named, or all.
+
+const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+
+const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let names: String = try read_all(args[1], io)
+    var atoms: lang::Atoms = lang::Atoms.new()
+    var config = lang::Config{ .. }
+    for word in FLAGS {
+        config.flags->add(atoms->intern(word.bytes()))
+    }
+    for word in TARGET {
+        config.target->add(atoms->intern(word.bytes()))
+    }
+    for line in names.split("\n") {
+        if line.starts_with("module ") {
+            config.modules->add(atoms->intern(line[7..].bytes()))
+        }
+    }
+    var w: lang::Program = lang::Program.new(own config, own atoms)
+    let from: std::Instant = time::monotonic(io)
+    var module: u32 = 0
+    for line in names.split("\n") {
+        if line.len() == 0 {
+            continue
+        }
+        if line.starts_with("module ") {
+            module = w->module_named(line[7..])
+            continue
+        }
+        w->add_file(line, try read_all(line, io), module)
+    }
+    let read: std::Instant = time::monotonic(io)
+    w->link()
+    let linked: std::Instant = time::monotonic(io)
+    var wanted = List<u32>.new()
+    for i, m in w.modules {
+        if args.len() < 3 || named(args, w.name_of(m.name)) {
+            wanted->push(u32(i))
+        }
+    }
+    let bodies: usize = w->check_modules(wanted)
+    let checked: std::Instant = time::monotonic(io)
+    var out = ""
+    for p in w.problems {
+        out->append("${w.place_of(p.at)}: ${p.text}\n")
+    }
+    out->append(
+        "${w.files.len()} files, ${bodies} bodies, ${w.problems.len()} problems; read ${read - from}, link ${linked - read}, check ${checked - linked}\n",
+    )
+    try stdout::print(out, io)
+    return u8(w.problems.len() > 0)
+}
+
+fn named(args: []String, name: String) bool {
+    for i in 2..<args.len() {
+        if args[i] == name {
+            return true
+        }
+    }
+    return false
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}

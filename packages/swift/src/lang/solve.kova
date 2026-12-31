@@ -43,6 +43,8 @@ pub enum Ck implements std::Equality {
     Body,
     // a: variable, c: variable of the root, d: of the value; `node` is the key path
     KeyPath,
+    // b: variable of an operator that is used as a function, c: its name
+    Named,
 }
 
 pub const LIT_INT: u32 = 1
@@ -196,6 +198,10 @@ pub enum Nt implements std::Equality {
     Splat,
     // The values in a text, read once the text's type is known; b: scope
     Texts,
+    // A call that may throw: a: what it throws
+    Throws,
+    // What is thrown inside of the node doesn't leave it
+    Quiet,
 }
 
 pub struct Note {
@@ -230,6 +236,8 @@ pub struct Solver {
     trail: List<Undo>,
     pub notes: List<Note>,
     choices: List<Choice>,
+    // Where those of the search that is on begin
+    searched: usize,
     args: List<ArgInfo>,
     calls: List<CallInfo>,
     // For each argument of the call that was looked at last, the parameter it goes to
@@ -261,6 +269,7 @@ pub fn Solver.new(base: u32) Solver {
         trail: List<Undo>.new(),
         notes: List<Note>.new(),
         choices: List<Choice>.new(),
+        searched: 0,
         args: List<ArgInfo>.new(),
         calls: List<CallInfo>.new(),
         fits: List<u32>.new(),
@@ -674,6 +683,14 @@ fn (w: mut Program)->run(con: u32) bool {
             if b == T_VOID || w.is_core(a, W_BIG_NEVER) {
                 return true
             }
+            if w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN && !c.now {
+                // First all that may say that it never comes back.
+                w.s.cons[usize(con)].now = true
+                w.s.cons[usize(con)].done = false
+                w.s.cons[usize(con)].queued = true
+                w.s.work->insert_at(0, con)
+                return true
+            }
             if w.types.kind(a) == Kd.Var && w.types.kind(b) == Kd.Var && w.info(a).kind == V_PLAIN {
                 w.s.cons[usize(con)].done = false
                 w->wait_on(con, a)
@@ -703,7 +720,7 @@ fn (w: mut Program)->run(con: u32) bool {
             let now: u32 = w->clear(member)
             return w->relate(w->head(now), w->head(c.b), Ck.Equal, c.node)
         }
-        Ck.Closure => return w->later(con)
+        Ck.Closure, Ck.Named => return w->later(con)
         Ck.Body => {
             let type: u32 = w->clear(c.a)
             if w.node(c.node).kind != Nk.Closure {
@@ -892,41 +909,45 @@ fn (w: mut Program)->unify(a: u32, b: u32) bool {
 }
 
 fn (w: Program).occurs(var_type: u32, type: u32) bool {
+    return w.occurs_number(w.types.at(var_type).a, type)
+}
+
+fn (w: Program).occurs_number(v: u32, type: u32) bool {
     if !w.types.has(type, HAS_VAR) {
         return false
-    }
-    if type == var_type {
-        return true
     }
     let t: Ty = w.types.at(type)
     match t.kind {
         Kd.Var => {
+            if t.a == v {
+                return true
+            }
             let to: u32 = w.vars[usize(t.a)]
-            return to != 0 && w.occurs(var_type, to)
+            return to != 0 && w.occurs_number(v, to)
         }
         Kd.Meta, Kd.Inout, Kd.Each, Kd.Member, Kd.Dynamic, Kd.Opened => {
-            return w.occurs(var_type, t.a)
+            return w.occurs_number(v, t.a)
         }
         Kd.Nominal, Kd.Pack => {
             for i in 0..<usize(t.count) {
-                if w.occurs(var_type, w.types.part(type, i)) {
+                if w.occurs_number(v, w.types.part(type, i)) {
                     return true
                 }
             }
         }
         Kd.Tuple => {
             for i in 0..<(usize(t.count) / 2) {
-                if w.occurs(var_type, w.types.part(type, 2 * i + 1)) {
+                if w.occurs_number(v, w.types.part(type, 2 * i + 1)) {
                     return true
                 }
             }
         }
         Kd.Function => {
-            if w.occurs(var_type, w.types.result(type)) {
+            if w.occurs_number(v, w.types.result(type)) {
                 return true
             }
             for i in 0..<w.types.arity(type) {
-                if w.occurs(var_type, w.types.param(type, i)) {
+                if w.occurs_number(v, w.types.param(type, i)) {
                     return true
                 }
             }
@@ -1238,13 +1259,9 @@ fn (w: mut Program)->relate_pointer(a: u32, b: u32, to: u32, how: Ck, node: u32)
                 w->cost(SC_POINTER)
                 let of: u32 = w->head(w.types.part(b, 0))
                 if w.types.kind(of) == Kd.Var {
-                    return w->relate(w->core_of(W_BIG_CCHAR, []), of, Ck.Equal, node)
+                    return w->relate(w->core_of(W_BIG_INT8, []), of, Ck.Equal, node)
                 }
-                return (
-                    w.is_core(of, W_BIG_CCHAR)
-                    || w.is_core(of, W_BIG_INT8)
-                    || w.is_core(of, W_BIG_UINT8)
-                )
+                return w.is_core(of, W_BIG_INT8) || w.is_core(of, W_BIG_UINT8)
             }
         }
         W_BIG_UNSAFE_RAW_POINTER => {

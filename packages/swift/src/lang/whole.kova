@@ -1,0 +1,61 @@
+// A whole program: every body of it, for who asks what is wrong rather than for it to run.
+
+pub fn (w: Program).module_of(decl: u32) u32 {
+    return w.files[usize(w.decl(decl).file)].module
+}
+
+// Checks all that these modules declare. How many bodies there were.
+pub fn (w: mut Program)->check_modules(modules: []u32) usize {
+    var count: usize = 0
+    // Types first: opening them declares their members, which come after them.
+    var id: u32 = 1
+    for id < u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.kind != Dk.Module && modules.contains(w.files[usize(d.file)].module) {
+            if d.kind.is_type() {
+                w->open(id)
+            }
+            if d.kind == Dk.Extension && d.info != 0 {
+                w->open(d.info)
+            }
+        }
+        id += 1
+    }
+    let last: u32 = u32(w.decls.len())
+    for one in u32(1)..<last {
+        let d: Decl = w.decl(one)
+        if d.kind == Dk.Module || !modules.contains(w.files[usize(d.file)].module) {
+            continue
+        }
+        if (d.flags & D_LOCAL) != 0 {
+            continue
+        }
+        w->check(one)
+        count += 1
+        // What is local to it, and local to that
+        for w.inner.len() > 0 {
+            let inner: u32 = w.inner->pop() ?? 0
+            count += w->check_inner(inner)
+        }
+    }
+    return count
+}
+
+fn (w: mut Program)->check_inner(id: u32) usize {
+    let d: Decl = w.decl(id)
+    if !d.kind.is_type() {
+        w->check(id)
+        return 1
+    }
+    let first: u32 = u32(w.decls.len())
+    w->open(id)
+    var count: usize = 0
+    for one in first..<u32(w.decls.len()) {
+        if w.decl(one).kind.is_type() {
+            w->open(one)
+        }
+        w->check(one)
+        count += 1
+    }
+    return count
+}

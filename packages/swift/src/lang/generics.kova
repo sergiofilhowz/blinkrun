@@ -1,3 +1,4 @@
+import std::math
 import std
 
 // Generic parameters, what is asked of them, and what follows from it.
@@ -323,6 +324,8 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
     if known != null {
         return known
     }
+    let cut: usize = w.cut
+    w.cut = NO_CUT
     var found = List<u32>.new()
     var above: u32 = 0
     if t.kind == Kd.Opaque {
@@ -371,8 +374,13 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
         }
     }
     let all: u32 = w->make_any(above, own found)
-    if w.ready(g) {
-        w.bounds->put(key, all)
+    if w.cut == NO_CUT {
+        if w.ready(g) && !w.types.has(type, HAS_VAR) {
+            w.bounds->put(key, all)
+        }
+        w.cut = cut
+    } else {
+        w.cut = math::min(w.cut, cut)
     }
     return all
 }
@@ -479,9 +487,25 @@ pub fn (w: mut Program)->reduce(type: u32, g: u32) u32 {
     if known != null {
         return known
     }
+    for i, x in w.reducing {
+        if x == key {
+            w.cut = math::min(w.cut, i)
+            return type
+        }
+    }
+    let cut: usize = w.cut
+    w.cut = NO_CUT
+    let at: usize = w.reducing.len()
+    w.reducing->push(key)
     let done: u32 = w->rewrite(type, Rewrite{ op: Op.Reduce, g: 0, args: 0, env: g, self: 0 })
-    if w.ready(g) {
-        w.reduced->put(key, done)
+    w.reducing->pop()
+    if w.cut >= at {
+        if w.ready(g) && !w.types.has(type, HAS_VAR) {
+            w.reduced->put(key, done)
+        }
+        w.cut = cut
+    } else {
+        w.cut = math::min(w.cut, cut)
     }
     return done
 }
@@ -545,7 +569,7 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
                 return w->member_type(base, name, how.env)
             }
             if how.op != Op.Reduce {
-                if base == t.a {
+                if base == t.a && how.env == how.g {
                     return type
                 }
                 return w->member_type(base, name, how.env)
@@ -912,7 +936,9 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
             let d: Decl = w.decl(at)
             var type: u32 = 0
             if d.kind == Dk.Alias {
-                type = w->alias_type(at)
+                if w->alias_holds(at, decl) {
+                    type = w->alias_type(at)
+                }
             } else if d.kind == Dk.Associated && w.field(w.node(d.node).c, AL_TYPE) != 0 {
                 type = w->type_at(w.field(w.node(d.node).c, AL_TYPE), c.protocol)
             }
@@ -925,6 +951,17 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
         }
     }
     return 0
+}
+
+// Whether a type has the alias that an extension of a protocol of its gives.
+fn (w: mut Program)->alias_holds(alias: u32, decl: u32) bool {
+    let place: u32 = w.decl(alias).parent
+    if !w.is_conditional(place) {
+        return true
+    }
+    let own_type_id: u32 = w->own_type(decl)
+    let self: u32 = w.types->make(Kd.Pack, 0, [own_type_id])
+    return w->requirements_hold(w->generics_of(place), self, w->generics_of(decl))
 }
 
 fn (w: Program).asks_for(protocol: u32, name: u32) bool {

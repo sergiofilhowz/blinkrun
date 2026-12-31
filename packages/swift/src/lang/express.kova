@@ -154,6 +154,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             return w->collection_of(node, LIT_DICTIONARY, key, value)
         }
         Nk.Closure => {
+            if w.catching {
+                w->note(Nt.Quiet, node, 0, 0, 0, 0)
+            }
             let v: u32 = w->new_var(node)
             w->set_kind(v, V_CLOSURE, 0)
             let last: usize = w.s.infos.len() - 1
@@ -211,6 +214,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.Cast => return w->cast(n)
         Nk.Try => {
             let of: u32 = w->visit(n.b)
+            if n.a != 0 && w.catching {
+                w->note(Nt.Quiet, node, 0, 0, 0, 0)
+            }
             if n.a != 1 {
                 return of
             }
@@ -371,7 +377,7 @@ fn (w: Program).find_local(name: u32, scope: u32) u32 {
 
 fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
     let n: Node = w.node(inner)
-    let first: u32 = u32(w.s.choices.len())
+    let first: u32 = w->begin_choices()
     match n.a {
         W_SUPER => {
             let self: u32 = w->self_type(w.s.ctx)
@@ -395,6 +401,10 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         W_BIG_ANY => return w.types->make(Kd.Meta, T_ANY, [])
         _ => {}
     }
+    if w.is_operator(n.a) {
+        // `reduce(0, +)`: which one it is, is said by where it goes.
+        return w->result_of(Ck.Named, T_VOID, n.a, 0, node)
+    }
     let self: u32 = w->find_name(n.a, n.b, call)
     if self != 0 {
         w->note(Nt.Pick, node, self, 0, 0, HOW_OF_SELF)
@@ -403,10 +413,17 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
         w->fail(node, "there is no `${w.name_of(n.a)}` here")
         return T_ERROR
     }
-    if w.s.choices.len() == usize(first) + 1 && call == 0 {
+    if (
+        w.s.choices.len() == usize(first) + 1
+        && (call == 0 || w.decl(w.s.choices[usize(first)].decl).kind == Dk.Associated)
+    ) {
         // What most names are: a variable of the body.
         let c: Choice = w.s.choices[usize(first)]
         let d: Decl = w.decl(c.decl)
+        if d.kind == Dk.Associated {
+            let type: u32 = w->named_as_type(node, c.decl, 0, 0)
+            return w.types->make(Kd.Meta, type, [])
+        }
         if d.kind == Dk.Var && (d.flags & (D_LOCAL | D_FORCED)) == D_LOCAL {
             w->note(Nt.Pick, node, c.decl, 0, 0, HOW_PLAIN)
             return w->type_of(c.decl)
@@ -449,6 +466,8 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     }
     var ctx: u32 = w.s.ctx
     var inner = true
+    // The type that a protocol asks for
+    var asked: u32 = 0
     for ctx != 0 {
         let d: Decl = w.decl(ctx)
         if d.kind.is_type() || d.kind == Dk.Extension {
@@ -489,6 +508,12 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 return self
             }
             w.s.choices->keep_first(first)
+            if asked == 0 {
+                let type: u32 = w->nested_type(w.subject(ctx), name, file)
+                if type != 0 && w.decl(type).kind == Dk.Associated {
+                    asked = type
+                }
+            }
             inner = false
         } else {
             let found: u32 = w.visible_type(w.nested.get(pair(ctx, name)) ?? 0, file)
@@ -498,6 +523,10 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
             }
         }
         ctx = d.parent
+    }
+    if asked != 0 {
+        w.s.choices->push(Choice{ decl: asked, base: 0, how: HOW_PLAIN })
+        return 0
     }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
@@ -551,11 +580,7 @@ fn (w: mut Program)->member_of(node: u32, inner: u32, call: u32) u32 {
         w.s.implicit = of
         return w->result_of(Ck.Implicit, of, n.b, call, node)
     }
-    var base: u32 = w->base_of(n.a)
-    if n.b == W_INIT && w.types.kind(base) != Kd.Meta {
-        // `self.init`, `super.init`
-        base = w.types->make(Kd.Meta, base, [])
-    }
+    let base: u32 = w->base_of(n.a)
     return w->result_of(Ck.Member, base, n.b, call, node)
 }
 
@@ -617,8 +642,11 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
                 return w->named_as_type(node, found, 0, 0)
             }
             let base: u32 = w->as_written_type(n.a)
-            if base == 0 || w.types.kind(base) != Kd.Nominal {
+            if base == 0 {
                 return 0
+            }
+            if w.types.kind(base) != Kd.Nominal {
+                return w->type_of_param(base, n.b)
             }
             let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
             if found == 0 {
@@ -683,6 +711,21 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             return w.types->make(Kd.Tuple, 0, list)
         }
         Nk.TypeValue => return w->written(n.a)
+        _ => return 0
+    }
+}
+
+// `T.Element` in an expression, or 0.
+fn (w: mut Program)->type_of_param(base: u32, name: u32) u32 {
+    match w.types.kind(base) {
+        Kd.Param, Kd.Member, Kd.Opaque => {
+            let at = Where{ ctx: w.s.ctx, file: w.decl(w.s.ctx).file, some: Some.No, whose: 0 }
+            let type: u32 = w->type_in(base, name, at)
+            if type <= T_VOID {
+                return 0
+            }
+            return w->reduce(type, w.env)
+        }
         _ => return 0
     }
 }
@@ -910,7 +953,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         _ => {}
     }
     // Others are functions of that name with a mark before it.
-    let first: u32 = u32(w.s.choices.len())
+    let first: u32 = w->begin_choices()
     let call: u32 = w->arguments_of(node, n.b, n.c)
     let file: u32 = w.decl(w.s.ctx).file
     for i in 0..<w.files[usize(file)].sees.len() {

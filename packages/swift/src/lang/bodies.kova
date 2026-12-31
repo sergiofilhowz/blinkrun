@@ -3,6 +3,12 @@ import std::mem
 // Bodies: their statements in order, each expression solved by itself, and what is found of them
 // written down.
 
+// What was known of the `do` around another one
+struct Caught {
+    catching: bool,
+    thrown: u32,
+}
+
 // What the statements of one function or closure share.
 struct Frame {
     // What `return` gives, or 0 while it is to be found out
@@ -27,6 +33,19 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
+}
+
+// The one expression of a body, which may also be a call that never comes back.
+fn (w: mut Program)->solve_given(node: u32, to: u32, scope: u32) {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    let type: u32 = w->visit(node)
+    let into: u32 = w->open_hidden(to)
+    w->add(Program.plain(Ck.Give, type, into, 0, 0, node))
+    w->finish(node, type)
+    w->leave(own saved)
 }
 
 // A body gives `some P` of its own: which type that is, is found by what it gives.
@@ -134,7 +153,11 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
             w.vars[usize(w.s.base) + i] = whole
         }
     }
-    let out: u32 = w->solved(type)
+    var out: u32 = w->solved(type)
+    if w.types.has(out, HAS_VAR) && w.has_own_var(out) {
+        w->problem(node, "`${w->show_type(out)}`: not enough is said to know the type")
+        out = T_ERROR
+    }
     for i in 0..<w.s.hidden.len() {
         let one: [2]u32 = w.s.hidden[i]
         w.hidden->put(pair(w.s.ctx, one[1]), w->solved(one[0]))
@@ -147,6 +170,9 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     }
     let from: usize = w.log.len()
     w.log->append(own best.notes)
+    if w.catching {
+        w->thrown_by(from)
+    }
     // The values in its texts are solved once it is known what the texts are.
     for i in from..<w.log.len() {
         let n: Note = w.log[i]
@@ -155,6 +181,17 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         }
     }
     return out
+}
+
+// Whether a variable of the expression that is being solved is in a type.
+fn (w: Program).has_own_var(type: u32) bool {
+    for i in 0..<w.s.infos.len() {
+        let v: u32 = w.s.base + u32(i)
+        if w.vars[usize(v)] == 0 && w.occurs_number(v, type) {
+            return true
+        }
+    }
+    return false
 }
 
 // `"\(x)"` is `appendInterpolation(x)` of what the text is put together in.
@@ -265,6 +302,10 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     var f = Frame{ result: result, found: 0, builder: builder }
     var given: u32 = result
     let n: Node = w.node(node)
+    let catching: bool = w.catching
+    if n.kind == Nk.Closure {
+        w.catching = false
+    }
     if n.kind == Nk.Closure {
         let shape: Shape = w->shape_of(node)
         if shape.returns {
@@ -289,6 +330,7 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     } else {
         given = w->branches(node, scope, result)
     }
+    w.catching = catching
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
@@ -378,10 +420,12 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
             return out
         }
         Nk.Do => {
+            let before: Caught = w->catches(n)
             let given: u32 = w->branches(n.a, scope, to)
+            let error: u32 = w->caught(before)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
-                let inside: u32 = w->catch_scope(c.a, scope)
+                let inside: u32 = w->catch_scope(c.a, error, scope)
                 w->branches(c.b, inside, to)
             }
             return given
@@ -463,6 +507,10 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
+            if w.node(n.a).kind == Nk.NilLiteral && w.decl(w.s.ctx).kind == Dk.Init {
+                // `init?` that gives nothing
+                return scope
+            }
             let type: u32 = w->solve(n.a, f.result, scope)
             if f.result == 0 {
                 if f.found == 0 {
@@ -472,7 +520,10 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
                 }
             }
         }
-        Nk.Throw => w->solve(n.a, w->any_error(), scope)
+        Nk.Throw => {
+            let type: u32 = w->solve(n.a, w->any_error(), scope)
+            w->throws(type)
+        }
         Nk.Break, Nk.Continue, Nk.Fallthrough => {}
         Nk.If => {
             let inside: u32 = w->conditions(n.a, scope)
@@ -511,10 +562,12 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
         }
         Nk.Do => {
+            let before: Caught = w->catches(n)
             w->block(n.a, scope, mut f)
+            let error: u32 = w->caught(before)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
-                let inside: u32 = w->catch_scope(c.a, scope)
+                let inside: u32 = w->catch_scope(c.a, error, scope)
                 w->block(c.b, inside, mut f)
             }
         }
@@ -676,7 +729,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         } else {
             flags |= D_SETTABLE
         }
-        if type == 0 {
+        if type == 0 && b.b == 0 {
             w->problem(bind, "this has neither a type nor a value")
             type = T_ERROR
         }
@@ -773,8 +826,67 @@ fn (w: mut Program)->case_items(list: u32, subject: u32, scope: u32) u32 {
     return at
 }
 
-fn (w: mut Program)->catch_scope(list: u32, scope: u32) u32 {
-    let error: u32 = w->any_error()
+// Before the block of a `do` with a `catch`; gives what `caught` puts back.
+fn (w: mut Program)->catches(n: Node) Caught {
+    let before = Caught{ catching: w.catching, thrown: w.thrown }
+    if w.p.tree.count(n.b) > 0 {
+        w.catching = true
+        w.thrown = 0
+    }
+    return before
+}
+
+// After it: the type of what its `catch` gets.
+fn (w: mut Program)->caught(before: Caught) u32 {
+    let found: u32 = w.thrown
+    w.catching = before.catching
+    w.thrown = before.thrown
+    if found == 0 || found == T_ERROR {
+        return w->any_error()
+    }
+    return found
+}
+
+// Something of this type is thrown: all of one type are that, others are an `any Error`.
+fn (w: mut Program)->throws(type: u32) {
+    if !w.catching {
+        return
+    }
+    var of: u32 = type
+    if of == 0 {
+        of = w->any_error()
+    }
+    if w.thrown == 0 {
+        w.thrown = of
+    } else if w.thrown != of {
+        w.thrown = w->any_error()
+    }
+}
+
+// What the calls of an expression throw out of it
+fn (w: mut Program)->thrown_by(from: usize) {
+    for i in from..<w.log.len() {
+        if w.log[i].what != Nt.Throws {
+            continue
+        }
+        let at: u32 = w.node(w.log[i].node).at
+        var quiet = false
+        for k in from..<w.log.len() {
+            if w.log[k].what == Nt.Quiet {
+                let q: Node = w.node(w.log[k].node)
+                if q.at <= at && at < q.end {
+                    quiet = true
+                    break
+                }
+            }
+        }
+        if !quiet {
+            w->throws(w.log[i].a)
+        }
+    }
+}
+
+fn (w: mut Program)->catch_scope(list: u32, error: u32, scope: u32) u32 {
     if list == 0 {
         return w->error_name(list, error, scope)
     }
@@ -961,6 +1073,39 @@ fn (w: mut Program)->case_named(n: Node, type: u32) [2]u32 {
     return [0, 0]
 }
 
+// Which kind of range an expression writes, or 0.
+fn (w: Program).range_type(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Paren => return w.range_type(n.a)
+        Nk.Infix => {
+            if n.c == W_OP_ELLIPSIS {
+                return W_BIG_CLOSED_RANGE
+            }
+            if n.c == W_OP_HALF_OPEN {
+                return W_BIG_RANGE
+            }
+            return 0
+        }
+        Nk.Prefix => {
+            if n.a == W_OP_ELLIPSIS {
+                return W_BIG_PARTIAL_RANGE_THROUGH
+            }
+            if n.a == W_OP_HALF_OPEN {
+                return W_BIG_PARTIAL_RANGE_UP_TO
+            }
+            return 0
+        }
+        Nk.Postfix => {
+            if n.a == W_OP_ELLIPSIS {
+                return W_BIG_PARTIAL_RANGE_FROM
+            }
+            return 0
+        }
+        _ => return 0
+    }
+}
+
 fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -971,6 +1116,7 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     if (
         w.types.kind(head) == Kd.Var
         && (w.info(head).kind == V_IMPLICIT || w.info(head).kind == V_LITERAL)
+        && !(w.info(head).kind == V_LITERAL && u32(w.info(head).lit) == LIT_NIL)
     ) {
         // `.x` and texts are of the value's own type; `nil` of the optional.
         var to: u32 = type
@@ -980,6 +1126,11 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
             }
         }
         w->convert(given, to, node)
+    }
+    let range: u32 = w.range_type(node)
+    if range != 0 {
+        // `1...3`: of the value's own type
+        w->equal(given, w->core_of(range, [type]), node)
     }
     let call: u32 = w->made_call(node, [0, 0], [given, type], [node, node])
     let out: u32 = w->new_var(node)
@@ -1094,7 +1245,7 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Forced => w.facts[at].flags |= FACT_FORCED
             Nt.Splat => w.facts[at].flags |= FACT_SPLAT
-            Nt.Builder, Nt.Texts => {}
+            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet => {}
         }
     }
 }
@@ -1104,7 +1255,15 @@ fn (w: mut Program)->check_defaults(decl: u32) {
     for i in 0..<usize(d.count) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         if p.value != 0 && p.value < VALUE_OWN {
-            w->solve(p.value, p.type, 0)
+            var to: u32 = p.type
+            if w.types.kind(to) == Kd.Param && w.decl(w.types.at(to).a).parent == decl {
+                // `clock: C = ContinuousClock()`: it says what `C` is.
+                to = 0
+            }
+            if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
+                to = w.types.result(to)
+            }
+            w->solve(p.value, to, 0)
         }
     }
 }
@@ -1175,7 +1334,8 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
 
 pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
-    var type: u32 = w->self_type(decl)
+    let own_id: u32 = w->self_type(decl)
+    var type: u32 = w->reduce(own_id, w->generics_of(decl))
     if (d.flags & D_STATIC) != 0 {
         type = w.types->make(Kd.Meta, type, [])
     }
@@ -1208,7 +1368,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         let kind: Nk = w.node(only).kind
         if result != T_VOID {
             if kind.is_value() {
-                w->solve(only, result, scope)
+                w->solve_given(only, result, scope)
                 return
             }
             if (kind == Nk.If || kind == Nk.Switch) && w.gives_value(only) {
@@ -1309,6 +1469,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 inside = w->enter(scope, made)
             }
             W_X_MODIFY, W_MUTATE => {}
+            W_UNSAFE_MUTABLE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_MUTABLE_POINTER, [value])
+            W_UNSAFE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_POINTER, [value])
             _ => {
                 result = value
                 builder = w->builder_in(d.mods, decl)
@@ -1329,12 +1491,37 @@ fn (w: Program).is_first(decl: u32) bool {
     )
 }
 
+// The type of a default value that says what a generic parameter of its function is.
+pub fn (w: mut Program)->default_value_type(decl: u32, node: u32) u32 {
+    let known: ?u32 = w.default_types.get(node)
+    if known != null {
+        return known
+    }
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    let env: u32 = w.env
+    let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
+    let catching: bool = w.catching
+    w.catching = false
+    w.s.ctx = decl
+    w.env = w->generics_of(decl)
+    let type: u32 = w->solve(node, 0, 0)
+    w.catching = catching
+    w.log = own log
+    w.env = env
+    w->leave(own saved)
+    w.default_types->put(node, type)
+    return type
+}
+
 fn (w: mut Program)->type_of_value(decl: u32, node: u32) u32 {
     let d: Decl = w.decl(decl)
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     let env: u32 = w.env
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
+    let catching: bool = w.catching
+    w.catching = false
     w.s.ctx = decl
     w.env = w->generics_of(d.parent)
     var scope: u32 = 0
@@ -1344,6 +1531,7 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32) u32 {
     // Its own place in the tree says nothing yet: it is checked again with the rest of the
     // declaration.
     let type: u32 = w->solve(node, 0, scope)
+    w.catching = catching
     w.log = own log
     w.env = env
     w->leave(own saved)

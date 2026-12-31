@@ -32,7 +32,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
             W_BIG_DECODABLE => text = w->decode_text(decl)
             _ => {}
         }
-        if text.len() > 0 && w.decl(c.protocol).file == w.decl(w.core_type(W_BIG_EQUATABLE)).file {
+        if text.len() > 0 && w.module_of(c.protocol) == w.core {
             w->add_text(c.place, decl, text)
         }
     }

@@ -36,9 +36,6 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
         },
     )
     let file: u32 = u32(w.files.len()) - 1
-    if module == w.core && w.files[usize(file)].sees.len() == 0 {
-        w.files[usize(file)].sees->push(module)
-    }
     w->collect(file)
 }
 

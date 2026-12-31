@@ -1101,67 +1101,82 @@ pub const W_WRAPPING: u32 = 366
 // `initialValue`
 pub const W_INITIAL_VALUE: u32 = 367
 
+// `Range`
+pub const W_BIG_RANGE: u32 = 368
+
+// `ClosedRange`
+pub const W_BIG_CLOSED_RANGE: u32 = 369
+
+// `PartialRangeFrom`
+pub const W_BIG_PARTIAL_RANGE_FROM: u32 = 370
+
+// `PartialRangeThrough`
+pub const W_BIG_PARTIAL_RANGE_THROUGH: u32 = 371
+
+// `PartialRangeUpTo`
+pub const W_BIG_PARTIAL_RANGE_UP_TO: u32 = 372
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 368
+pub const W_OP_ASSIGN: u32 = 373
 
 // `->`
-pub const W_OP_ARROW: u32 = 369
+pub const W_OP_ARROW: u32 = 374
 
 // `<`
-pub const W_OP_LESS: u32 = 370
+pub const W_OP_LESS: u32 = 375
 
 // `>`
-pub const W_OP_GREATER: u32 = 371
+pub const W_OP_GREATER: u32 = 376
 
 // `&`
-pub const W_OP_AMP: u32 = 372
+pub const W_OP_AMP: u32 = 377
 
 // `?`
-pub const W_OP_QUESTION: u32 = 373
+pub const W_OP_QUESTION: u32 = 378
 
 // `!`
-pub const W_OP_BANG: u32 = 374
+pub const W_OP_BANG: u32 = 379
 
 // `.`
-pub const W_OP_DOT: u32 = 375
+pub const W_OP_DOT: u32 = 380
 
 // `*`
-pub const W_OP_STAR: u32 = 376
+pub const W_OP_STAR: u32 = 381
 
 // `-`
-pub const W_OP_MINUS: u32 = 377
+pub const W_OP_MINUS: u32 = 382
 
 // `+`
-pub const W_OP_PLUS: u32 = 378
+pub const W_OP_PLUS: u32 = 383
 
 // `~`
-pub const W_OP_TILDE: u32 = 379
+pub const W_OP_TILDE: u32 = 384
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 380
+pub const W_OP_ELLIPSIS: u32 = 385
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 381
+pub const W_OP_HALF_OPEN: u32 = 386
 
 // `&&`
-pub const W_OP_AND: u32 = 382
+pub const W_OP_AND: u32 = 387
 
 // `||`
-pub const W_OP_OR: u32 = 383
+pub const W_OP_OR: u32 = 388
 
 // `??`
-pub const W_OP_COALESCE: u32 = 384
+pub const W_OP_COALESCE: u32 = 389
 
 // `==`
-pub const W_OP_EQUAL: u32 = 385
+pub const W_OP_EQUAL: u32 = 390
 
 // `~=`
-pub const W_OP_MATCH: u32 = 386
+pub const W_OP_MATCH: u32 = 391
 
 // `/`
-pub const W_OP_SLASH: u32 = 387
+pub const W_OP_SLASH: u32 = 392
 
-pub const WORD_COUNT: usize = 387
+pub const WORD_COUNT: usize = 392
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1534,6 +1549,11 @@ const WORDS: [WORD_COUNT]String = [
     "buildIf",
     "wrapping",
     "initialValue",
+    "Range",
+    "ClosedRange",
+    "PartialRangeFrom",
+    "PartialRangeThrough",
+    "PartialRangeUpTo",
     "=",
     "->",
     "<",

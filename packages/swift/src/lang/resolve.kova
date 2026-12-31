@@ -26,7 +26,12 @@ pub fn (w: mut Program)->array(type: u32) u32 {
 // Whether it is the standard library's type of that name.
 pub fn (w: Program).is_core(type: u32, name: u32) bool {
     let t: Ty = w.types.at(type)
-    return t.kind == Kd.Nominal && t.a == w.known[usize(name)] && t.a != 0
+    return (
+        t.kind == Kd.Nominal
+        && usize(name) < w.known.len()
+        && t.a == w.known[usize(name)]
+        && t.a != 0
+    )
 }
 
 // What is in an optional, or 0 for another type.
@@ -55,16 +60,31 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     return true
 }
 
-// The first of a chain of declarations that is a type and can be seen.
+// The first of a chain of declarations that is a type and can be seen. One that holds only at times
+// comes after the others.
 fn (w: Program).visible_type(head: u32, file: u32) u32 {
     var at: u32 = head
+    var other: u32 = 0
     for at != 0 {
         if w.decl(at).kind.names_type() && w.visible(at, file) {
-            return at
+            if !w.is_conditional(w.decl(at).parent) {
+                return at
+            }
+            if other == 0 {
+                other = at
+            }
         }
         at = w.decl(at).next
     }
-    return 0
+    return other
+}
+
+// Whether a place is an extension that asks for something.
+fn (w: Program).is_conditional(place: u32) bool {
+    return (
+        w.decl(place).kind == Dk.Extension
+        && w.p.tree.count(w.field(w.node(w.decl(place).node).c, TY_WHERE)) > 0
+    )
 }
 
 fn (w: Program).module_seen(name: u32, file: u32) u32 {
@@ -93,16 +113,35 @@ fn (w: Program).type_in_module(module: u32, name: u32, file: u32) u32 {
 // The declaration of the type `name` as seen from inside of `ctx`, or 0.
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
+    // What a protocol asks of a type of ours: a name around that type goes before it.
+    var asked: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
         var found: u32 = w.visible_type(w.nested.get(pair(at, name)) ?? 0, file)
         if found == 0 && (d.kind.is_type() || d.kind == Dk.Extension) {
-            found = w->nested_type(w.subject(at), name, file)
+            let subject: u32 = w.subject(at)
+            found = w->nested_type(subject, name, file)
+            if found == 0 && d.kind == Dk.Extension {
+                found = w->type_by_extension(at, subject, name, file)
+            }
+            if (
+                found != 0
+                && w.decl(found).kind == Dk.Associated
+                && w.decl(subject).kind != Dk.Protocol
+            ) {
+                if asked == 0 {
+                    asked = found
+                }
+                found = 0
+            }
         }
         if found != 0 {
             return found
         }
         at = d.parent
+    }
+    if asked != 0 {
+        return asked
     }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
@@ -110,6 +149,49 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if found != 0 {
             return found
         }
+    }
+    return 0
+}
+
+// What an extension sees beside what its type has: what `Self: P` in its `where` brings, and the
+// generic parameters of the types that its type is in.
+fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u32) u32 {
+    let list: u32 = w.field(w.node(w.decl(at).node).c, TY_WHERE)
+    if w.decl(subject).kind == Dk.Protocol {
+        for i in 0..<w.p.tree.count(list) {
+            let r: Node = w.node(w.p.tree.item(list, i))
+            let left: Node = w.node(r.a)
+            let right: Node = w.node(r.b)
+            if (
+                r.c != 0
+                || left.kind != Nk.TypeName
+                || left.a != W_BIG_SELF
+                || left.c != 0
+                || right.kind != Nk.TypeName
+                || right.c != 0
+            ) {
+                continue
+            }
+            let protocol: u32 = w->type_named(right.a, w.decl(at).parent, file)
+            if protocol != 0 && w.decl(protocol).kind == Dk.Protocol {
+                let found: u32 = w->nested_type(protocol, name, file)
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        return 0
+    }
+    var around: u32 = w.decl(subject).parent
+    for around != 0 {
+        var one: u32 = w.nested.get(pair(around, name)) ?? 0
+        for one != 0 {
+            if w.decl(one).kind == Dk.Generic {
+                return one
+            }
+            one = w.decl(one).next
+        }
+        around = w.decl(around).parent
     }
     return 0
 }
@@ -232,7 +314,14 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
             let of: u32 = w->read_type(n.a, at)
             return w.types->make(Kd.Meta, of, [])
         }
-        Nk.TypeAny, Nk.TypeAll => return w->read_any(n.a, n.kind == Nk.TypeAll, at)
+        Nk.TypeAny, Nk.TypeAll => {
+            if n.kind == Nk.TypeAny && w.node(n.a).kind == Nk.TypeMeta {
+                // `any P.Type`
+                let of: u32 = w->read_any(w.node(n.a).a, false, at)
+                return w.types->make(Kd.Meta, of, [])
+            }
+            return w->read_any(n.a, n.kind == Nk.TypeAll, at)
+        }
         Nk.TypeNot => return T_ANY
         Nk.TypeSome => return w->read_some(node, n.a, at)
         Nk.TypeMarked => {
@@ -364,7 +453,11 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return w->read_member(node, n, at)
     }
     if n.a == W_BIG_SELF {
-        return w->self_type(at.ctx)
+        let self: u32 = w->self_type(at.ctx)
+        if w.decl(w.type_around(at.ctx)).kind == Dk.Class {
+            return w.types->make(Kd.Dynamic, self, [])
+        }
+        return self
     }
     if n.a == W_BIG_ANY {
         return T_ANY
