@@ -7,6 +7,7 @@ import std::mem
 struct Caught {
     catching: bool,
     thrown: u32,
+    throwing: u32,
 }
 
 // What the statements of one function or closure share.
@@ -126,6 +127,16 @@ fn (w: mut Program)->solve_name(node: u32, name: u32, scope: u32) u32 {
 
 // Goes through all that was asked for, and notes what comes of it. The type that `type` stands for.
 fn (w: mut Program)->finish(node: u32, type: u32) u32 {
+    if w.s.wrong.len() > 0 {
+        // It is wrong whatever the types turn out to be.
+        var at: u32 = w.s.wrong_node
+        if at == 0 {
+            at = node
+        }
+        let text: String = w.s.wrong.clone()
+        w->problem(at, text)
+        return T_ERROR
+    }
     let all: Mark = w.mark()
     let found: bool = w->search()
     let best: ?Solution = mem::replace(mut w.s.best, null)
@@ -303,8 +314,10 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     var given: u32 = result
     let n: Node = w.node(node)
     let catching: bool = w.catching
+    let throwing: u32 = w.throwing
     if n.kind == Nk.Closure {
         w.catching = false
+        w.throwing = w.typed_error(type)
     }
     if n.kind == Nk.Closure {
         let shape: Shape = w->shape_of(node)
@@ -331,6 +344,7 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
         given = w->branches(node, scope, result)
     }
     w.catching = catching
+    w.throwing = throwing
     w->leave(own saved)
     var wrong = ""
     var wrong_node: u32 = 0
@@ -535,7 +549,11 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
         }
         Nk.Throw => {
-            let type: u32 = w->solve(n.a, w->any_error(), scope)
+            var wanted: u32 = w.throwing
+            if wanted == 0 {
+                wanted = w->any_error()
+            }
+            let type: u32 = w->solve(n.a, wanted, scope)
             w->throws(type)
         }
         Nk.Break, Nk.Continue, Nk.Fallthrough => {}
@@ -586,6 +604,13 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
         }
         Nk.Defer => w->block(n.a, scope, mut f)
+        Nk.Yield => {
+            var value: u32 = n.a
+            if w.node(value).kind == Nk.AddressOf {
+                value = w.node(value).a
+            }
+            w->solve(value, f.result, scope)
+        }
         Nk.Labeled => return w->statement(n.b, scope, mut f)
         Nk.Block => w->block(node, scope, mut f)
         Nk.Var => return w->local_vars(node, scope)
@@ -840,12 +865,25 @@ fn (w: mut Program)->case_items(list: u32, subject: u32, scope: u32) u32 {
     return at
 }
 
+// `E` of a function that `throws(E)`, or 0
+fn (w: Program).typed_error(type: u32) u32 {
+    if w.types.kind(type) != Kd.Function {
+        return 0
+    }
+    let thrown: u32 = w.types.thrown(type)
+    if thrown == 0 || w.types.kind(thrown) == Kd.Var || w.is_core(thrown, W_BIG_NEVER) {
+        return 0
+    }
+    return thrown
+}
+
 // Before the block of a `do` with a `catch`; gives what `caught` puts back.
 fn (w: mut Program)->catches(n: Node) Caught {
-    let before = Caught{ catching: w.catching, thrown: w.thrown }
+    let before = Caught{ catching: w.catching, thrown: w.thrown, throwing: w.throwing }
     if w.p.tree.count(n.b) > 0 {
         w.catching = true
         w.thrown = 0
+        w.throwing = 0
     }
     return before
 }
@@ -855,6 +893,7 @@ fn (w: mut Program)->caught(before: Caught) u32 {
     let found: u32 = w.thrown
     w.catching = before.catching
     w.thrown = before.thrown
+    w.throwing = before.throwing
     if found == 0 || found == T_ERROR {
         return w->any_error()
     }
@@ -1199,7 +1238,9 @@ pub fn (w: mut Program)->check(decl: u32) {
                 if builder == 0 {
                     builder = w->asked_builder(decl)
                 }
+                w.throwing = w.typed_error(type)
                 w->check_body(body, w->entry_scope(decl), result, builder)
+                w.throwing = 0
             }
             w->end_body()
         }
@@ -1437,7 +1478,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         } else {
             scope = w.outside.get(decl) ?? 0
         }
-        if n.b != 0 && (d.flags & (D_LOCAL | D_SYNTHETIC | D_WRAPPED)) == 0 && w.is_first(decl) {
+        let elsewhere: bool = (d.flags & (D_LOCAL | D_SYNTHETIC | D_WRAPPED)) != 0
+        if n.b != 0 && !elsewhere && w.is_first(decl) {
             // Its value sees `self` only if it is made later.
             var inside: u32 = 0
             if (d.flags & D_LAZY) != 0 {
@@ -1484,7 +1526,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 w->pick_note(item, made, 0, 0, HOW_LOCAL)
                 inside = w->enter(scope, made)
             }
-            W_X_MODIFY, W_MUTATE => {}
+            // What it yields is one of these.
+            W_X_MODIFY => result = value
+            W_MUTATE => {}
             W_UNSAFE_MUTABLE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_MUTABLE_POINTER, [value])
             W_UNSAFE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_POINTER, [value])
             _ => {

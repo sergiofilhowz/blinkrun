@@ -204,6 +204,7 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
         if r.c != 0 {
             let right: u32 = w->read_type(r.b, at)
             w->require_same(g, left, right)
+            w->follow_same(g, left)
         } else {
             w->constrain(g, left, r.b, at)
         }
@@ -273,6 +274,57 @@ fn (w: mut Program)->require_same(g: u32, a: u32, b: u32) {
         return
     }
     w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Same, a: from, b: to })
+}
+
+// What `X.Part == T` says of the rest of `X`: where a collection's parts are a `Substring`, and
+// their elements are its own, those are a `Character`.
+fn (w: mut Program)->follow_same(g: u32, part: u32) {
+    let t: Ty = w.types.at(part)
+    if t.kind != Kd.Member || !w.is_open(t.a) {
+        return
+    }
+    let root: u32 = t.a
+    let self: u32 = w.types->make(Kd.Pack, 0, [root])
+    let above: u32 = w->bound(root, g)
+    for i in 0..<(usize(w.types.at(above).count) / 2) {
+        let protocol: u32 = w.types.part(above, 2 * i)
+        w->refine(protocol)
+        let count: usize = w.nominal(protocol).refines.len()
+        for k in 0..<(count + 1) {
+            var one: u32 = protocol
+            if k > 0 {
+                one = w.nominal(protocol).refines[k - 1]
+            }
+            let of: u32 = w->generics_of(one)
+            if of == g {
+                continue
+            }
+            for n in 0..<w.generics[usize(of)].requirements.len() {
+                let r: Requirement = w.generics[usize(of)].requirements[n]
+                if r.kind != Rk.Same || !w.goes_through(r.a, w.types.part(part, 0)) {
+                    continue
+                }
+                let known: u32 = w->reduce(w->substitute(r.a, of, self, g), g)
+                let other: u32 = w->reduce(w->substitute(r.b, of, self, g), g)
+                if known != other && known != T_ERROR && other != T_ERROR {
+                    w->require_same(g, other, known)
+                }
+            }
+        }
+    }
+}
+
+// Whether `path` is `Self.name.…`
+fn (w: Program).goes_through(path: u32, name: u32) bool {
+    let t: Ty = w.types.at(path)
+    if t.kind != Kd.Member {
+        return false
+    }
+    let base: Ty = w.types.at(t.a)
+    if base.kind == Kd.Member && w.types.part(t.a, 0) == name {
+        return w.types.kind(base.a) == Kd.Param
+    }
+    return w.goes_through(t.a, name)
 }
 
 // What a protocol says of itself and of its associated types.

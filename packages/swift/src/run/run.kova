@@ -508,7 +508,6 @@ fn read_line(to: u64, io: std::Io) u64!std::IoError {
 // Which code answers the question of a cell for a type: known from then on.
 fn (r: mut Runner)->dispatch(cell: u64, info: u64) u64 {
     let question: u32 = u32(raw::get64(cell + 16))
-    let st: String = r.m.w->show_type(r.m.info_types.get(info) ?? 0)
     let id: ?u32 = r.m->answer(question, info)
     if id == null {
         panic("nothing answers for a type")

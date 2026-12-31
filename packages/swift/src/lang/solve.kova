@@ -1146,7 +1146,8 @@ fn (w: mut Program)->check_conforms(type: u32, protocol: u32, node: u32) bool {
 fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
-        let a: u32 = w->clear(w->substitute(r.a, of, pack, w.env))
+        let seen: u32 = w->clear(w->substitute(r.a, of, pack, w.env))
+        let a: u32 = w->reduce(seen, w.env)
         match r.kind {
             Rk.Conforms => {
                 if w.is_marker(r.b) {
@@ -1167,7 +1168,8 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                 )
             }
             Rk.Same => {
-                let b: u32 = w->clear(w->substitute(r.b, of, pack, w.env))
+                let other: u32 = w->clear(w->substitute(r.b, of, pack, w.env))
+                let b: u32 = w->reduce(other, w.env)
                 w->equal(a, b, node)
             }
             Rk.Inherits => {

@@ -2,6 +2,9 @@ import std
 import swiftc::code
 import swiftc::lang
 
+// In an object's second count while its `init` may fail, once all of it is there
+pub const MADE: u32 = 0x80000000
+
 // The function that is being made: its names, and what has to be done when parts of it end.
 
 pub struct Bind {
@@ -24,6 +27,8 @@ pub enum Ew implements std::Equality {
     Defer,
     // Where something is caught
     Catch,
+    // What was read to be changed goes back.
+    Write,
 }
 
 // Something to do at the end of a part of the function, however it ends. Each knows the one that
@@ -93,6 +98,8 @@ pub struct Frame {
     pub fresh: bool,
     // How many of them are
     pub count: u32,
+    // The object was told that all of it is made: `mind_made`.
+    pub marked: bool,
     // The name of the `self` that is made
     pub self_decl: u32,
     // What a closure or a function inside of another one holds, or 0
@@ -122,6 +129,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             failable: false,
             fresh: false,
             count: 0,
+            marked: false,
             self_decl: 0,
             context: 0,
         },
@@ -240,6 +248,17 @@ pub fn (m: mut Maker)->push_end(what: Ew, val: Val) u32 {
     return id
 }
 
+fn (m: Maker).has_tag(tag: u32) bool {
+    var at: u32 = m.top
+    for at != 0 {
+        if m.ends[usize(at)].tag == tag {
+            return true
+        }
+        at = m.ends[usize(at)].below
+    }
+    return false
+}
+
 // The end with this tag is not to be done any more.
 pub fn (m: mut Maker)->cancel(tag: u32) {
     var above = List<u32>.new()
@@ -267,14 +286,43 @@ pub fn (m: mut Maker)->cancel(tag: u32) {
     m.top = top
 }
 
+// Does the ends that a frame has, while what came after it stays.
+pub fn (m: mut Maker)->close_frame(frame: usize) {
+    var at: u32 = m.top
+    for at != 0 {
+        let e: End = m.ends[usize(at)]
+        if e.frame != frame {
+            at = e.below
+            continue
+        }
+        m->cancel(e.tag)
+        if !m.c.ended() {
+            m->do_end(e)
+        }
+        // Those above it are others now.
+        at = m.top
+    }
+}
+
 fn (m: mut Maker)->do_end(e: End) {
     match e.what {
         Ew.Drop => m->let_go(e.val, false)
         Ew.DropSafe => m->let_go(e.val, true)
         Ew.Unmake => {
-            let id: u32 = m->instance(Key.for_type(Ik.End, e.val.type, 1))
-            m->call_plain(id, [e.val.v[0]])
-            m->call_runtime("give_back", [e.val.v[0]], 0)
+            let object: u32 = e.val.v[0]
+            let whole: u32 = m.c->label()
+            let part: u32 = m.c->label()
+            let done: u32 = m.c->label()
+            m.c->branch_number(code::LESS, m.c->load(code::AS_S32, object, 12), 0, whole, part)
+            m.c->put(whole)
+            m->mark_made(object, false)
+            m->call_plain(m->instance(Key.for_type(Ik.End, e.val.type, 0)), [object])
+            m.c->jump(done)
+            m.c->put(part)
+            m->call_plain(m->instance(Key.for_type(Ik.End, e.val.type, 1)), [object])
+            m.c->jump(done)
+            m.c->put(done)
+            m->call_runtime("give_back", [object], 0)
         }
         Ew.Defer => {
             let at: usize = m.at
@@ -282,21 +330,8 @@ fn (m: mut Maker)->do_end(e: End) {
             m->block(m.w.node(e.node).a)
             m.at = at
         }
+        Ew.Write => m->put_back(e.node)
         Ew.Base, Ew.Catch => {}
-    }
-}
-
-// Whether an end is still to come where we are.
-fn (m: Maker).has_end(end: u32) bool {
-    var at: u32 = m.top
-    for {
-        if at == end {
-            return true
-        }
-        if at == 0 {
-            return false
-        }
-        at = m.ends[usize(at)].below
     }
 }
 

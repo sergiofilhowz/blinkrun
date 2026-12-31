@@ -216,8 +216,8 @@ extension Comparable {
     static postfix func ... (minimum: Self) -> PartialRangeFrom<Self> { return PartialRangeFrom(minimum) }
 }
 @frozen enum UnboundedRange_ {
-    static postfix func ... (_: UnboundedRange_) {}
 }
+postfix func ... (_: UnboundedRange_) {}
 typealias UnboundedRange = (UnboundedRange_) -> ()
 
 // ---- steps ----

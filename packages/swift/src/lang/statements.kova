@@ -118,6 +118,13 @@ pub fn (p: mut Parser)->statement() u32 {
                 let block: u32 = p->block()
                 return p->node(Nk.Defer, at, block, 0, 0)
             }
+            W_YIELD => {
+                if p->yields() {
+                    p->next()
+                    let value: u32 = p->expression()
+                    return p->node(Nk.Yield, at, value, 0, 0)
+                }
+            }
             _ => {
                 if p.may_declare() && p->declares(false) {
                     return p->declaration(false)
@@ -133,6 +140,18 @@ pub fn (p: mut Parser)->statement() u32 {
         }
     }
     return p->expression()
+}
+
+// `yield &x` of an accessor, where a function of that name would have its arguments in `(…)`
+fn (p: mut Parser)->yields() bool {
+    let ahead: Token = p->peek()
+    if ahead.fresh {
+        return false
+    }
+    match ahead.kind {
+        Tk.Name, Tk.Amp, Tk.Prefix => return true
+        _ => return false
+    }
 }
 
 // `return` with its value below it: taken unless a statement or a declaration begins there.

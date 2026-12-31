@@ -274,7 +274,8 @@ pub fn (w: mut Program)->place_holds(type: u32, place: u32, g: u32) bool {
 pub fn (w: mut Program)->requirements_hold(of: u32, pack: u32, g: u32) bool {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
-        let a: u32 = w->substitute(r.a, of, pack, g)
+        let seen: u32 = w->substitute(r.a, of, pack, g)
+        let a: u32 = w->reduce(seen, g)
         if a == T_ERROR {
             return false
         }
@@ -285,7 +286,8 @@ pub fn (w: mut Program)->requirements_hold(of: u32, pack: u32, g: u32) bool {
                 }
             }
             Rk.Same => {
-                let b: u32 = w->substitute(r.b, of, pack, g)
+                let other: u32 = w->substitute(r.b, of, pack, g)
+                let b: u32 = w->reduce(other, g)
                 if a != b {
                     return false
                 }

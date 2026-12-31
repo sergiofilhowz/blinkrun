@@ -5,11 +5,30 @@ import swiftc::raw
 // Places: what is written to, and what is changed where it is.
 
 // A value that was read to be changed, and goes back after that.
-struct Write {
+pub struct Write {
     r: Request,
     self: Val,
     args: List<Val>,
     temp: Val,
+    // Of `_modify`: the statement it stopped at, and its frame
+    stopped: u32,
+    frame: usize,
+    // How many ends there were before it, and the one it has: who throws puts it back too.
+    mark: u32,
+    tag: u32,
+}
+
+fn Write.of(r: Request, self: Val, args: own List<Val>, temp: Val) Write {
+    return Write{
+        r: r,
+        self: self,
+        args: own args,
+        temp: temp,
+        stopped: 0,
+        frame: 0,
+        mark: 0,
+        tag: 0,
+    }
 }
 
 // Where a value goes.
@@ -149,19 +168,23 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
             return a.place
         }
         // `weak var x`: what it is, until it is put back
+        let mark: u32 = m.mark()
         let now: Val = m->from_kept(a.place)
         let temp: Val = m->room(now.type)
         m->put(now, temp.base, 0)
-        m.writes->push(Write{ r: a.r, self: a.place, args: List<Val>.new(), temp: m->owed(temp) })
+        let held: Val = m->owed(temp)
+        m->push_write(Write.of(a.r, a.place, List<Val>.new(), held), mark)
         return temp
     }
     if a.r.decl == 0 {
         // `x[keyPath: p]`
         let path: Val = a.args[0]
+        let mark: u32 = m.mark()
         let now: Val = m->read_path(path, a.self, m.w.types.part(path.type, 1))
         let temp: Val = m->room(now.type)
         m->put(now, temp.base, 0)
-        m.writes->push(Write{ r: a.r, self: a.self, args: a.args.clone(), temp: m->owed(temp) })
+        let held: Val = m->owed(temp)
+        m->push_write(Write.of(a.r, a.self, a.args.clone(), held), mark)
         var out: Val = temp
         out.shaky = true
         return out
@@ -178,6 +201,10 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
         out.shaky = true
         return out
     }
+    if m->modifies(a.r) {
+        return m->open_modify(a.r, a.args, a.self)
+    }
+    let mark: u32 = m.mark()
     var now: Val = Val.nothing(type)
     var kept = List<Val>.new()
     for one in a.args {
@@ -193,34 +220,147 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
     let temp: Val = m->room(now.type)
     m->put(now, temp.base, 0)
     let held: Val = m->owed(temp)
-    m.writes->push(Write{ r: r, self: a.self, args: own kept, temp: held })
+    m->push_write(Write.of(r, a.self, own kept, held), mark)
     var out: Val = temp
     out.shaky = true
     return out
 }
 
+fn (m: mut Maker)->push_write(w: own Write, mark: u32) {
+    let at: u32 = u32(m.all_writes.len())
+    var one: Write = own w
+    one.mark = mark
+    one.tag = m->push_end(Ew.Write, Val.nothing(lang::T_VOID))
+    m.ends[usize(m.top)].node = at
+    m.all_writes->push(own one)
+    m.writes->push(at)
+}
+
+// Puts back what was opened for a call that began at `mark`, before what it was made of ends.
+pub fn (m: mut Maker)->write_back_to(mark: u32) {
+    var count: usize = m.writes.len()
+    for count > 0 && m.all_writes[usize(m.writes[count - 1])].mark >= mark {
+        count -= 1
+    }
+    m->write_back(count)
+}
+
 // Puts back what was read to be changed since there were `count` of them.
 pub fn (m: mut Maker)->write_back(count: usize) {
     for m.writes.len() > count {
-        let last: ?Write = m.writes->pop()
-        if last == null || m.c.ended() {
-            continue
+        let at: u32 = m.writes->pop() ?? 0
+        let last: Write = m.all_writes[usize(at)].clone()
+        if m.has_tag(last.tag) {
+            m->cancel(last.tag)
+            if last.stopped != 0 && !m.c.ended() {
+                m->end_modify(last)
+            } else if !m.c.ended() {
+                m->put_back(at)
+            }
         }
-        var v: Val = last.temp
-        v.end = 0
-        if last.r.decl == 0 && last.args.len() > 0 {
-            m->write_path(last.args[0], last.self, v)
-            continue
-        }
-        if last.r.decl == 0 {
-            let kept: Val = m->to_kept(v, last.self.type)
-            m->replace(kept, last.self.base, last.self.at, true)
-            continue
-        }
-        var r: Request = last.r
-        r.mark = m.mark()
-        m->set_member(r, last.args, last.self, v)
     }
+}
+
+// Puts one back, however what changed it ended.
+pub fn (m: mut Maker)->put_back(at: u32) {
+    let last: Write = m.all_writes[usize(at)].clone()
+    if last.stopped != 0 {
+        return
+    }
+    var v: Val = last.temp
+    v.end = 0
+    if last.r.decl == 0 && last.args.len() > 0 {
+        m->write_path(last.args[0], last.self, v)
+        return
+    }
+    if last.r.decl == 0 {
+        let kept: Val = m->to_kept(v, last.self.type)
+        m->replace(kept, last.self.base, last.self.at, true)
+        return
+    }
+    var r: Request = last.r
+    r.mark = m.mark()
+    m->set_member(r, last.args, last.self, v)
+}
+
+// Whether a variable or a subscript has a `_modify` that can stand here: one that yields once,
+// whatever happens.
+fn (m: mut Maker)->modifies(r: Request) bool {
+    let at: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    if at == 0 || m.active.contains(r.decl) || (!r.above && m->may_be_overridden(r.decl)) {
+        return false
+    }
+    let block: u32 = m->block_of(m.w.field(m.w.node(at).c, lang::AC_BODY))
+    var count: usize = 0
+    for one in m.w.p.tree.items(m.w.node(block).a) {
+        count += usize(m.w.node(one).kind == lang::Nk.Yield)
+    }
+    if count != 1 && m.accessor(r.decl, lang::W_SET) == 0 {
+        m->unready("a `_modify` that yields in one of several places")
+    }
+    return count == 1
+}
+
+// Does what `_modify` says up to its `yield`; the place that it yields.
+fn (m: mut Maker)->open_modify(r: Request, args: []Val, self: Val) Val {
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    let mark: u32 = m.mark()
+    var kept = List<Val>.new()
+    for one in args {
+        kept->push(m->steady(m->loaded(one)))
+    }
+    m->nest()
+    m.active->push(r.decl)
+    let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
+    m.frames[frame].inst = m.frames[at].inst
+    m.frames[frame].base = m.mark()
+    m->bind_params(r.decl, kept)
+    m->bind_self(r.decl, self)
+    let accessor: u32 = m.accessor(r.decl, lang::W_X_MODIFY)
+    let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    let list: u32 = m.w.node(block).a
+    var out: Val = Val.nothing(r.self_type)
+    for i in 0..<m.w.p.tree.count(list) {
+        let one: u32 = m.w.p.tree.item(list, i)
+        let n: lang::Node = m.w.node(one)
+        if n.kind == lang::Nk.Yield {
+            var w: Write = Write.of(r, self, List<Val>.new(), Val.nothing(0))
+            w.stopped = one
+            w.frame = frame
+            m->push_write(own w, mark)
+            out = m->open_place(n.a)
+            break
+        }
+        m->statement(one)
+    }
+    m.active->pop()
+    m.at = at
+    m.node = node
+    out.shaky = true
+    return out
+}
+
+// Does what `_modify` says after its `yield`, and all that is to be done at its end.
+fn (m: mut Maker)->end_modify(w: Write) {
+    let at: usize = m.at
+    let node: u32 = m.node
+    m.at = w.frame
+    let accessor: u32 = m.accessor(w.r.decl, lang::W_X_MODIFY)
+    let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    let list: u32 = m.w.node(block).a
+    var on = false
+    for i in 0..<m.w.p.tree.count(list) {
+        let one: u32 = m.w.p.tree.item(list, i)
+        if on {
+            m->statement(one)
+        }
+        on = on || one == w.stopped
+    }
+    m->close_frame(w.frame)
+    m.at = at
+    m.node = node
 }
 
 // Calls the accessor that gives an address.
@@ -265,7 +405,9 @@ fn (m: mut Maker)->aim(node: u32) Aim {
     match n.kind {
         lang::Nk.Name, lang::Nk.Dollar => {
             if x.found {
-                return m->aim_name(node, n, x)
+                var out: Aim = m->aim_name(node, n, x)
+                m->mind_whole(mut out, x.main.decl)
+                return out
             }
         }
         lang::Nk.Member => {
@@ -306,13 +448,8 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
         place.shaky = true
         var out: Aim = Aim.at(place)
         out.safe = found.late
-        let own_self: ?usize = m.making(p.decl)
-        if own_self != null {
+        if m.making(p.decl) != null {
             out.safe = true
-            if m.frames[own_self].fresh && m.frames[own_self].count == 0 {
-                out.fresh = true
-                m.frames[own_self].fresh = false
-            }
         }
         return out
     }
@@ -449,6 +586,20 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return Aim.at(m->field_of(self, r.decl, r.self_type))
     }
     return out
+}
+
+// `self = value` in an `init` that has set nothing yet
+fn (m: mut Maker)->mind_whole(a: mut Aim, decl: u32) {
+    let own_self: ?usize = m.making(decl)
+    if own_self == null || !m.frames[own_self].fresh {
+        return
+    }
+    if m.frames[own_self].count == 0 {
+        a.fresh = true
+        m.frames[own_self].fresh = false
+    } else {
+        m->calm_frame(own_self)
+    }
 }
 
 // Whether a field that an `init` sets has nothing yet.
@@ -631,6 +782,14 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
             return
         }
     }
+    if m.accessor(r.decl, lang::W_SET) == 0 && m->modifies(r) {
+        let writes: usize = m.writes.len()
+        let place: Val = m->open_modify(r, args, self)
+        m->replace(value, place.base, place.at, false)
+        m->write_back(writes)
+        m->close(mark)
+        return
+    }
     if d.kind == lang::Dk.Subscript && m.accessor(r.decl, lang::W_SET) == 0 {
         let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_MUTABLE_ADDRESS)
         m->replace(value, at.v[0], 0, false)
@@ -692,7 +851,7 @@ fn (m: Maker).is_main(d: lang::Decl) bool {
 
 fn (m: mut Maker)->global_place(decl: u32) Val {
     let at: u64 = m->global_at(decl)
-    if raw::get64(at) != 1 {
+    if raw::get64(at) != 1 && !m.w.is_main(decl) {
         let ready: u32 = m.c->label()
         let first: u32 = m.c->label()
         let state: u32 = m.c->load(code::AS_64, m.c->number(i64(at)), 0)

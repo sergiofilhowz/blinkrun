@@ -125,7 +125,10 @@ pub struct Maker {
     serial: u32,
     pub problems: List<String>,
     chains: List<ChainEnd>,
-    writes: List<Write>,
+    writes: List<u32>,
+    all_writes: List<Write>,
+    // An operator's chain is there already.
+    chaining: bool,
     // Functions that are being put in place of their calls
     active: List<u32>,
     inlined: Map<u32, bool>,
@@ -244,7 +247,9 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         serial: 0,
         problems: List<String>.new(),
         chains: List<ChainEnd>.new(),
-        writes: List<Write>.new(),
+        writes: List<u32>.new(),
+        all_writes: List<Write>.new(),
+        chaining: false,
         active: List<u32>.new(),
         inlined: Map<u32, bool>.new(),
         opened: Set<u64>.new(),

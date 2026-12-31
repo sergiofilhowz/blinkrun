@@ -30,6 +30,8 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
     match n.kind {
         lang::Nk.Var => m->local_vars(node, n)
         lang::Nk.Return => m->return_from(n)
+        // Of `_read`: what it gives; `open_modify` sees to the others.
+        lang::Nk.Yield => m->return_from(n)
         lang::Nk.Throw => {
             let mark: u32 = m.mark()
             m->throw_value(m->expr(n.a))
@@ -505,7 +507,17 @@ fn (m: mut Maker)->repeat_loop(node: u32, n: lang::Node, name: u32) {
 
 // Calls what a protocol of the standard library asks for by this name.
 pub fn (m: mut Maker)->ask(protocol: u32, name: u32, self: Val, args: own List<Val>) Val {
-    let decl: u32 = m.w->member_named(m.w.core_type(protocol), name)
+    var decl: u32 = m.w->member_named(m.w.core_type(protocol), name)
+    for one in m.w->members_of(m.w.core_type(protocol), name) {
+        // `next()`, not `next(isolation:)`
+        let type: u32 = m.w->type_of(one)
+        let d: lang::Decl = m.w.decl(one)
+        if (d.flags & lang::D_REQUIREMENT) != 0 && usize(d.count) == args.len() {
+            if m.kind_of(type) == lang::Kd.Function {
+                decl = one
+            }
+        }
+    }
     let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [self.type])
     let r: Request = Request.of(decl, pack, self.type, m.mark())
     return m->call(r, own args, self)

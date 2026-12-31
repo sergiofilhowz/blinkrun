@@ -177,6 +177,8 @@ pub enum Nk implements std::Equality {
     Catch,
     // a: block
     Defer,
+    // a: value, `&x` in `_modify`
+    Yield,
     // a: name, b: statement
     Labeled,
     // a: pattern, b: value or 0, c: 1 for `var`; `let x = y` of a condition

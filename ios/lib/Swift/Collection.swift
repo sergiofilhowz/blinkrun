@@ -724,3 +724,84 @@ extension BidirectionalCollection {
 extension BidirectionalCollection where Element: Equatable {
     func difference<C: BidirectionalCollection>(from other: C) -> CollectionDifference<Element> where C.Element == Element { return difference(from: other, by: ==) }
 }
+
+// ---- one collection in another ----
+
+extension Collection where Element: Equatable {
+    // Where `other` begins first from `from` on, or nil
+    func _find<C: Collection>(_ other: C, _ from: Index) -> Range<Index>? where C.Element == Element {
+        var at = from
+        while true {
+            var here = at
+            var all = true
+            for one in other {
+                if here == endIndex { return nil }
+                if self[here] != one { all = false; break }
+                formIndex(after: &here)
+            }
+            if all { return at..<here }
+            formIndex(after: &at)
+        }
+    }
+    func contains<C: Collection>(_ other: C) -> Bool where C.Element == Element { return _find(other, startIndex) != nil }
+    func firstRange<C: Collection>(of other: C) -> Range<Index>? where C.Element == Element { return _find(other, startIndex) }
+    func ranges<C: Collection>(of other: C) -> [Range<Index>] where C.Element == Element {
+        var out: [Range<Index>] = []
+        var at = startIndex
+        while let one = _find(other, at) {
+            out.append(one)
+            if one.isEmpty {
+                if one.upperBound == endIndex { break }
+                at = index(after: one.upperBound)
+            } else { at = one.upperBound }
+        }
+        return out
+    }
+    func trimmingPrefix<P: Sequence>(_ prefix: P) -> SubSequence where P.Element == Element {
+        var at = startIndex
+        for one in prefix {
+            if at == endIndex || self[at] != one { return self[...] }
+            formIndex(after: &at)
+        }
+        return self[at...]
+    }
+    func split<C: Collection>(separator: C, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [SubSequence] where C.Element == Element {
+        var out: [SubSequence] = []
+        var from = startIndex
+        for one in ranges(of: separator) {
+            if out.count == maxSplits { break }
+            if one.isEmpty { continue }
+            if !omittingEmptySubsequences || from != one.lowerBound { out.append(self[from..<one.lowerBound]) }
+            from = one.upperBound
+        }
+        if !omittingEmptySubsequences || from != endIndex { out.append(self[from..<endIndex]) }
+        return out
+    }
+}
+extension RangeReplaceableCollection where Element: Equatable {
+    func replacing<C: Collection, R: Collection>(_ other: C, with replacement: R, subrange: Range<Index>, maxReplacements: Int = Int.max) -> Self where C.Element == Element, R.Element == Element {
+        var out = Self()
+        out.append(contentsOf: self[startIndex..<subrange.lowerBound])
+        var from = subrange.lowerBound
+        var count = 0
+        for one in self[subrange].ranges(of: other) {
+            if count == maxReplacements { break }
+            out.append(contentsOf: self[from..<one.lowerBound])
+            out.append(contentsOf: replacement)
+            from = one.upperBound
+            count += 1
+        }
+        out.append(contentsOf: self[from..<endIndex])
+        return out
+    }
+    func replacing<C: Collection, R: Collection>(_ other: C, with replacement: R, maxReplacements: Int = Int.max) -> Self where C.Element == Element, R.Element == Element {
+        return replacing(other, with: replacement, subrange: startIndex..<endIndex, maxReplacements: maxReplacements)
+    }
+    mutating func replace<C: Collection, R: Collection>(_ other: C, with replacement: R, maxReplacements: Int = Int.max) where C.Element == Element, R.Element == Element {
+        self = replacing(other, with: replacement, maxReplacements: maxReplacements)
+    }
+}
+extension BidirectionalCollection where SubSequence == Substring {
+    func contains(_ other: String) -> Bool { return _find(other, startIndex) != nil }
+    func contains(_ other: Substring) -> Bool { return _find(other, startIndex) != nil }
+}

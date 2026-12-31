@@ -168,11 +168,6 @@ pub fn is_static(d: lang::Decl) bool {
     return (d.flags & lang::D_STATIC) != 0
 }
 
-// Whether what is called is found by what an `any` holds.
-fn (m: Maker).is_dynamic(d: lang::Decl, self_type: u32) bool {
-    return (d.flags & lang::D_REQUIREMENT) != 0 && m.kind_of(self_type) == lang::Kd.Any
-}
-
 // Calls a function, a subscript's getter, a case or an `init`. `args` are values of the parameters'
 // types, `self` the value, or the place of it where it may be changed.
 pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
@@ -307,6 +302,7 @@ fn (m: mut Maker)->finish_call(v: Val, mark: u32) Val {
     if v.end != 0 || v.form == Vf.Closure {
         return v
     }
+    m->write_back_to(mark)
     m->close(mark)
     return m->owed(v)
 }
@@ -724,11 +720,6 @@ pub fn (m: mut Maker)->witness(decl: u32, pack: u32, type: u32) Found {
     return found
 }
 
-struct Candidate {
-    found: Found,
-    rank: u32,
-}
-
 fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
     let none = Found{ decl: 0, pack: 0, type: 0 }
     var best: Found = none
@@ -792,7 +783,9 @@ fn (m: mut Maker)->specific(decl: u32) u32 {
     if (m.w.decl(decl).flags & lang::D_DISFAVORED) == 0 {
         count += 1
     }
-    return count * 4 + 1
+    let g: u32 = m.w->generics_of(decl)
+    let own_types: bool = g > lang::NO_GENERICS && m.w.generics[usize(g)].owner == decl
+    return count * 4 + 2 * u32(!own_types) + 1
 }
 
 // Whether `one`, a member of `holder`, is what `asked` asks for of `type`; with its arguments.

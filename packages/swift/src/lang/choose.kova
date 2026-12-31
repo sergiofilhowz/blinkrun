@@ -935,9 +935,7 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
                 return false
             }
             if y.kind == Kd.Nominal {
-                return (
-                    into != 0 || w->conformance(b, w.literal_protocol(u32(v.lit)), NO_GENERICS) != 0
-                )
+                return into != 0 || w->takes_literal(b, u32(v.lit), v.node)
             }
             return true
         }
@@ -1090,7 +1088,7 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             if (
                 plain
                 && w.types.kind(type) == Kd.Nominal
-                && w->conformance(type, w.literal_protocol(lit), w.env) != 0
+                && w->takes_literal(type, lit, w.info(given).node)
             ) {
                 w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
                 return (
@@ -1332,7 +1330,12 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         }
     }
     w->look_globals(c.c, file)
-    w->keep_operators(usize(first), w.operator_place(c.node))
+    var wanted: u32 = w.operator_place(c.node)
+    if c.c == W_OP_MATCH {
+        // It isn't written: the node is that of a pattern.
+        wanted = 0
+    }
+    w->keep_operators(usize(first), wanted)
     if w.s.choices.len() == usize(first) {
         return w->fail(c.node, "no `${w.name_of(c.c)}` for these types")
     }
@@ -1409,6 +1412,10 @@ fn (w: mut Program)->run_named(c: Con) bool {
     var wanted: u32 = 0
     if arity == 1 {
         wanted = D_PREFIX
+    }
+    if c.c == W_OP_ELLIPSIS {
+        // `x[...]`: all of it
+        wanted = D_POSTFIX
     }
     w->keep_operators(usize(first), wanted)
     if w.s.choices.len() == usize(first) {
@@ -1984,8 +1991,10 @@ fn (w: mut Program)->try_types(v: u32) bool {
             for w.unwrapped(inner) != 0 {
                 inner = w->head(w.unwrapped(inner))
             }
-            let protocol: u32 = w.literal_protocol(u32(info.lit))
-            if w.types.kind(inner) == Kd.Nominal || w->conformance(inner, protocol, w.env) != 0 {
+            if (
+                w.types.kind(inner) == Kd.Nominal
+                || w->takes_literal(inner, u32(info.lit), info.node)
+            ) {
                 ways->push(inner)
             }
             let other: u32 = w->default_type(v)
@@ -2122,9 +2131,16 @@ fn (w: mut Program)->is_better(made: Solution) bool {
         if n.what != Nt.Pick || n.a == 0 || n.how == HOW_ITEM {
             continue
         }
+        // The implied `self` of a name is noted with it.
+        let name: u32 = w.decl(n.a).name
         for o in best.notes {
             if (
-                o.what == Nt.Pick && o.node == n.node && o.a != n.a && o.a != 0 && o.how != HOW_ITEM
+                o.what == Nt.Pick
+                && o.node == n.node
+                && o.a != n.a
+                && o.a != 0
+                && o.how != HOW_ITEM
+                && w.decl(o.a).name == name
             ) {
                 let x = Choice{ decl: n.a, base: n.c, how: n.how }
                 let y = Choice{ decl: o.a, base: o.c, how: o.how }
@@ -2166,7 +2182,19 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let holder_x: u32 = w.holder(x.decl)
     let holder_y: u32 = w.holder(y.decl)
     if w.types.kind(p) != Kd.Function || w.types.kind(q) != Kd.Function || a.kind == Dk.Var {
+        if holder_x != 0 && holder_y != 0 && w.subject(holder_x) == w.subject(holder_y) {
+            let asked: bool = (a.flags & D_REQUIREMENT) != 0
+            if asked != ((b.flags & D_REQUIREMENT) != 0) && w.requirement_count(holder_y) == 0 {
+                return asked
+            }
+        }
         return w->is_nearer(holder_x, holder_y, x.decl, y.decl)
+    }
+    if w.extends_protocol(holder_x) && w.extends_protocol(holder_y) {
+        let first: bool = w->self_goes(x.decl, y.decl)
+        if first != w->self_goes(y.decl, x.decl) {
+            return first
+        }
     }
     let count: usize = w.types.arity(p)
     if count != w.types.arity(q) {
@@ -2220,6 +2248,25 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         return true
     }
     return fits
+}
+
+fn (w: Program).extends_protocol(holder: u32) bool {
+    if holder == 0 || w.decl(holder).kind != Dk.Extension {
+        return false
+    }
+    return w.decl(w.subject(holder)).kind == Dk.Protocol
+}
+
+// Whether all that has the member `x`, of an extension of a protocol, has `y` of another one too.
+fn (w: mut Program)->self_goes(x: u32, y: u32) bool {
+    let from: u32 = w->generics_of(w.holder(x))
+    let to: u32 = w->generics_of(w.holder(y))
+    let self: u32 = w.types->make(Kd.Param, w.subject(w.holder(x)), [])
+    if w->conformance(self, w.subject(w.holder(y)), from) == 0 {
+        return false
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, [self])
+    return w->requirements_hold(to, pack, from)
 }
 
 // Whether a function has type parameters of its own

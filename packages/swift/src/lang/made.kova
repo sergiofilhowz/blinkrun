@@ -231,6 +231,12 @@ pub fn (w: Program).declared_by(bind: u32) List<u32> {
     return out
 }
 
+// Whether a variable is one of the main file, whose statements set it when they get there.
+pub fn (w: Program).is_main(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    return w.files[usize(d.file)].main && w.holder(decl) == 0
+}
+
 // Checks the statements of the file that is the program; the function that they are, or 0 where
 // there is no such file.
 pub fn (w: mut Program)->main_function() u32 {

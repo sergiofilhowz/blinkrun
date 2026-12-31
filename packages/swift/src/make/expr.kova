@@ -185,7 +185,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
     let n: lang::Node = m.w.node(node)
     match n.kind {
         lang::Nk.IntLiteral, lang::Nk.FloatLiteral => return m->number_literal(node, false, type)
-        lang::Nk.TextLiteral => return m->text_literal(m.text_at(node), type)
+        lang::Nk.TextLiteral => return m->text_literal(m.w.text_at(node), type)
         lang::Nk.Interpolation => return m->interpolation(node, type)
         lang::Nk.BoolLiteral => {
             let l: Layout = m->layout(type)
@@ -947,7 +947,9 @@ pub fn (m: Maker).accessor(decl: u32, word: u32) u32 {
         list = n.c
     }
     for one in m.w.p.tree.items(list) {
-        if m.w.node(one).a == word {
+        let its: u32 = m.w.node(one).a
+        let reads: bool = its == lang::W_X_READ || its == lang::W_BORROW
+        if its == word || (word == lang::W_GET && reads) {
             return one
         }
     }
@@ -1072,6 +1074,7 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
     var values: List<Val> = List<Val>.filled(arity, Val.nothing(lang::T_VOID))
     var set: List<bool> = List<bool>.filled(arity, false)
     let mask: u32 = lang::ARG_VARIADIC
+    var places = List<usize>.new()
     var i: usize = 0
     let native: bool = r.decl != 0 && m.native_of(m.w.decl(r.decl).mods).len() > 0
     for i < count {
@@ -1090,6 +1093,13 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
             continue
         }
         let arg: u32 = m.w.node(m.w.p.tree.item(list, i)).b
+        if (flags & lang::ARG_INOUT) != 0 && i + 1 < count {
+            // What is changed is opened after all else.
+            places->push(i)
+            set[p] = true
+            i += 1
+            continue
+        }
         var v: Val = m->argument(arg, to, flags)
         var quiet = true
         for k in (i + 1)..<count {
@@ -1110,6 +1120,12 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
         values[p] = v
         set[p] = true
         i += 1
+    }
+    for at in places {
+        let p: usize = usize(m.lists[usize(fits) + 1 + at])
+        let to: u32 = m.w.types.param(type, p)
+        let arg: u32 = m.w.node(m.w.p.tree.item(list, at)).b
+        values[p] = m->argument(arg, to, m.w.types.param_flags(type, p))
     }
     for p in 0..<arity {
         if set[p] {
@@ -1269,8 +1285,13 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
             self = m->steady(self)
         }
     }
+    // Without what `a?` asks for there are no arguments either.
+    let first: bool = is_member && changes && name.kind == lang::Nk.Member && m.has_chain(name.a)
+    if first {
+        self = m->open_place(name.a)
+    }
     let args: List<Val> = m->arguments(r, n.b, n.c, node)
-    if is_member && changes {
+    if is_member && changes && !first {
         if name.kind == lang::Nk.Member {
             self = m->open_place(name.a)
         } else {
@@ -1289,6 +1310,18 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     return v
 }
 
+// Whether `?` is in what leads to a place.
+fn (m: Maker).has_chain(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Chain => return true
+        lang::Nk.Member, lang::Nk.Index, lang::Nk.Force, lang::Nk.Paren => {
+            return n.a != 0 && m.has_chain(n.a)
+        }
+        _ => return false
+    }
+}
+
 // Whether a call of it does nothing that could end what it is called on.
 fn (m: mut Maker)->is_simple(decl: u32) bool {
     let d: lang::Decl = m.w.decl(decl)
@@ -1301,6 +1334,10 @@ fn (m: mut Maker)->is_simple(decl: u32) bool {
 // Calls a value that is a function.
 fn (m: mut Maker)->call_function(f: Val, list: u32, node: u32, mark: u32) Val {
     let type: u32 = f.type
+    if m.kind_of(type) != lang::Kd.Function {
+        m->say("`${m.w->show_type(type)}` is called, which is no function")
+        return Val.nothing(m->type_of_node(node))
+    }
     let kept: Val = m->steady(f)
     let writes: usize = m.writes.len()
     var order = List<u32>.new()
@@ -1332,7 +1369,27 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
     let writes: usize = m.writes.len()
     var args = List<Val>.new()
     let first_place: bool = (m.w.types.param_flags(of, 0) & lang::ARG_INOUT) != 0
-    if first_place && nodes.len() == 2 {
+    if first_place && m.names_of(nodes[0]).chain != 0 && !m.chaining {
+        // `a?.b += 1`: nothing of it is done without an `a`.
+        let done: u32 = m.c->label()
+        let mark: u32 = m.mark()
+        m->nest()
+        m.chains->push(ChainEnd{ none: done, mark: mark })
+        m.chaining = true
+        m->forget(m->operator(node, x, nodes, type))
+        m.chains->pop()
+        m->close(mark)
+        m.c->jump(done)
+        m.c->put(done)
+        return Val.nothing(type)
+    }
+    let chaining: bool = m.chaining
+    m.chaining = false
+    if first_place && nodes.len() == 2 && chaining {
+        let place: Val = m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT)
+        args->push(place)
+        args->push(m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0)))
+    } else if first_place && nodes.len() == 2 {
         // What it is changed by comes first, then its place.
         let by: Val = m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0))
         args->push(m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT))
@@ -1474,12 +1531,6 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
 }
 
 // ---- texts ----
-
-// What a text literal says.
-pub fn (m: Maker).text_at(node: u32) String {
-    let n: lang::Node = m.w.node(node)
-    return m.w.p.text_of(n, true, true, m.w.p.indent_of(n.b))
-}
 
 const SMALL_TEXT: usize = 15
 

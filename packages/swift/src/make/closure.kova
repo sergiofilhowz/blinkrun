@@ -40,6 +40,13 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
         return known
     }
     let whole: lang::Node = m.w.node(node)
+    // What it names itself stands after its captures, which are held as others are.
+    var inside: u32 = whole.at
+    if whole.kind == lang::Nk.Closure {
+        for one in m.w.p.tree.items(m.w.field(whole.a, lang::CL_CAPTURES)) {
+            inside = m.w.node(one).end
+        }
+    }
     var out = List<u32>.new()
     var parts = List<u32>.new()
     parts->push(node)
@@ -56,7 +63,7 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                     m->check(one)
                     parts->push(d.node)
                 }
-            } else if !(n.at >= whole.at && n.end <= whole.end) && !out.contains(one) {
+            } else if !(n.at >= inside && n.end <= whole.end) && !out.contains(one) {
                 out->push(one)
             }
         }

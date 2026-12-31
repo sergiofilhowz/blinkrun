@@ -120,7 +120,8 @@ func _structure(_ value: Any, _ out: inout String) {
         while i < n {
             if i > 0 { out.append(", ") }
             let label = _reflectLabel(value, i)
-            if !label.isEmpty { out.append(label); out.append(": ") }
+            // `.0` is what a `Mirror` calls it.
+            if !label.isEmpty && label.utf8.first != 46 { out.append(label); out.append(": ") }
             _debugPrintAny(_reflectChild(value, i), &out)
             i = i + 1
         }

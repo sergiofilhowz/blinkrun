@@ -347,6 +347,8 @@ pub struct Program {
     // Inside of a `do` with a `catch`: what is thrown there so far, or 0
     pub catching: bool,
     pub thrown: u32,
+    // What `throw` is to be given, where a function says it: `throws(E)`; or 0
+    pub throwing: u32,
     // Default values that say what a generic parameter is: their types
     pub default_types: Map<u32, u32>,
 }
@@ -411,6 +413,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         cut: NO_CUT,
         catching: false,
         thrown: 0,
+        throwing: 0,
         default_types: Map<u32, u32>.new(),
     }
     w.decls->push(Decl{ .. })

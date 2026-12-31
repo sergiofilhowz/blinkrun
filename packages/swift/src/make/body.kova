@@ -29,6 +29,7 @@ fn (m: mut Maker)->begin() {
     m.loops->clear()
     m.chains->clear()
     m.writes->clear()
+    m.all_writes->clear()
     m.active->clear()
     m.opened->clear()
     m.node = 0
@@ -650,7 +651,42 @@ fn (m: mut Maker)->init_statements(decl: u32) {
             return
         }
         m->statement(m.w.p.tree.item(list, i))
+        m->mind_made(decl, m.w.p.tree.item(list, i))
     }
+}
+
+// Where an `init` that may still fail has made all of an object, the object is told: it ends as
+// others do then, `deinit` and all.
+fn (m: mut Maker)->mind_made(decl: u32, statement: u32) {
+    let f: Frame = m.frames[m.at]
+    let may_fail: u32 = lang::D_THROWS | lang::D_FAILABLE
+    if f.how != Sh.Object || f.marked || (m.w.decl(decl).flags & may_fail) == 0 || m.c.ended() {
+        return
+    }
+    var made: bool = m.calls_init(statement, lang::W_SUPER) || m.calls_init(statement, lang::W_SELF)
+    if !made && m.w->superclass(f.self_type, lang::NO_GENERICS) == 0 && !m->delegates(decl) {
+        made = true
+        for field in m.w.nominal(m.decl_of(f.self_type)).fields {
+            if !m.has_first(field) && !m.is_set(m.at, field) {
+                made = false
+            }
+        }
+    }
+    if made {
+        m.frames[m.at].marked = true
+        m->mark_made(m->local_value(f.self_decl).v[0], true)
+    }
+}
+
+fn (m: mut Maker)->mark_made(object: u32, made: bool) {
+    let old: u32 = m.c->load(code::AS_U32, object, 12)
+    var new: u32 = 0
+    if made {
+        new = m.c->operate(code::Op.Or, code::AS_64, old, m.c->number(i64(MADE)), 0)
+    } else {
+        new = m.c->operate(code::Op.And, code::AS_64, old, m.c->number(i64(MADE) - 1), 0)
+    }
+    m.c->store(code::AS_U32, object, 12, new)
 }
 
 // Sets all that a type says itself of what its variables are at first.
@@ -891,6 +927,9 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
     if !delegates && !m.c.ended() {
         m->init_above(key, self_type, self)
     }
+    if m.frames[at].marked && !m.c.ended() {
+        m->mark_made(self.v[0], false)
+    }
     if failable {
         m.c->give([m.c->number(1)])
     } else {
@@ -980,7 +1019,8 @@ fn (m: mut Maker)->call_own_init(
     let own_self: ?usize = m.making(named)
     if own_self == null {
         var self: Val = Val.nothing(lang::T_VOID)
-        if name.kind == lang::Nk.Member && name.a != 0 && m.is_class(r.self_type) {
+        let by_value: bool = m.is_class(r.self_type) || m.kind_of(r.self_type) == lang::Kd.Any
+        if name.kind == lang::Nk.Member && name.a != 0 && by_value {
             let v: Val = m->loaded(m->link(name.a))
             if v.n == 1 && m.c.number_of(v.v[0]) == null {
                 self = v
@@ -1127,24 +1167,30 @@ fn (m: mut Maker)->make_end(id: u32, key: Key) {
         m.c->give([])
         return
     }
+    var all = List<u32>.new()
     var at: u32 = key.type
     for at != 0 {
+        all->push(at)
         let self: Val = Val.words(at, [object])
-        let decl: u32 = m.decl_of(at)
-        let ending: u32 = m.w->member_named(decl, lang::W_DEINIT)
+        let ending: u32 = m.w->member_named(m.decl_of(at), lang::W_DEINIT)
         if ending != 0 && key.b == 0 {
             m->run_deinit(id, ending, at, self)
-        }
-        let info: usize = usize(m.w.decl(decl).info)
-        for i in 0..<m.w.nominals[info].fields.len() {
-            let place: Val = m->field_of(self, m.w.nominals[info].fields[i], at)
-            if place.form == Vf.Memory {
-                m->let_go(place, key.b != 0)
-            }
         }
         at = m.w->superclass(at, lang::NO_GENERICS)
         if at != 0 {
             at = m->plain_type(at)
+        }
+    }
+    // What it has goes after all of them, that of the class above first.
+    for all.len() > 0 {
+        let of: u32 = all->pop() ?? 0
+        let self: Val = Val.words(of, [object])
+        let info: usize = usize(m.w.decl(m.decl_of(of)).info)
+        for i in 0..<m.w.nominals[info].fields.len() {
+            let place: Val = m->field_of(self, m.w.nominals[info].fields[i], of)
+            if place.form == Vf.Memory {
+                m->let_go(place, key.b != 0)
+            }
         }
     }
     m.c->give([])
@@ -1483,6 +1529,17 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     m->entry([])
     let block: u32 = m.w.decl(key.decl).node
     let list: u32 = m.w.node(block).a
+    var all = List<u32>.new()
+    for node in m.w.p.tree.items(list) {
+        if m.w.node(node).kind == lang::Nk.Var {
+            for bind in m.w.p.tree.items(m.w.node(node).a) {
+                all->append(m.w.declared_by(bind))
+            }
+        }
+    }
+    for decl in all {
+        m->check(decl)
+    }
     m->look(block)
     for i in 0..<m.w.p.tree.count(list) {
         if m.c.ended() {

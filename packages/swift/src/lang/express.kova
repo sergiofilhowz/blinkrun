@@ -1,3 +1,5 @@
+import text::segment
+
 // From an expression to conditions on its types.
 
 // What a closure shows without its types being known.
@@ -338,6 +340,18 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
     return true
 }
 
+// What a text literal says.
+pub fn (w: Program).text_at(node: u32) String {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w.text_at(n.a)
+    }
+    if n.kind != Nk.TextLiteral {
+        return ""
+    }
+    return w.p.text_of(n, true, true, w.p.indent_of(n.b))
+}
+
 // Whether a literal can be of a type. A text of one character can be a `Character` too.
 fn (w: mut Program)->takes_literal(type: u32, kind: u32, node: u32) bool {
     if w->conformance(type, w.literal_protocol(kind), w.env) != 0 {
@@ -346,8 +360,8 @@ fn (w: mut Program)->takes_literal(type: u32, kind: u32, node: u32) bool {
     if kind == LIT_FLOAT || kind != LIT_TEXT {
         return false
     }
-    let n: Node = w.node(node)
-    if n.b - n.a > 64 || n.b == n.a {
+    let text: String = w.text_at(node)
+    if text.len() == 0 || segment::grapheme_end_text(text, 0) != text.len() {
         return false
     }
     return (
@@ -1045,6 +1059,11 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
         }
         w->close(source)
         w->bind(v, into)
+        let thrown: u32 = w->head(w.types.thrown(into))
+        if w.types.kind(thrown) == Kd.Var {
+            // Reading a path never throws.
+            w->equal(thrown, w->core_of(W_BIG_NEVER, []), node)
+        }
         let from: u32 = w.types.param(into, 0)
         let to: u32 = w.types.result(into)
         if !w->relate_heads(from, c.c, Ck.Equal, node) {

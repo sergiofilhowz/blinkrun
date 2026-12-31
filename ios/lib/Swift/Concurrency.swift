@@ -483,6 +483,8 @@ protocol AsyncIteratorProtocol<Element, Failure> {
     mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element?
 }
 extension AsyncIteratorProtocol {
+    // Of the two, a type has one of its own.
+    mutating func next() async throws -> Element? { return try await next(isolation: nil) }
     mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
         do { return try await next() } catch { throw error as! Failure }
     }

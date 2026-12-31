@@ -59,7 +59,7 @@ pub fn (kind: Nk).parts_of() String {
         Nk.PatternItem => return "anx"
         Nk.PatternTyped => return "nn-"
         Nk.Body => return "ttn"
-        Nk.Return, Nk.Throw, Nk.Defer => return "n--"
+        Nk.Return, Nk.Throw, Nk.Defer, Nk.Yield => return "n--"
         Nk.If => return "lnn"
         Nk.Guard, Nk.While, Nk.Catch => return "ln-"
         Nk.Repeat => return "nn-"
