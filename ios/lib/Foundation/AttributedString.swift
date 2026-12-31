@@ -26,9 +26,11 @@ extension AttributeScopes {
         public enum LanguageIdentifierAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSLanguage" }
         public enum AlternateDescriptionAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSAlternateDescription" }
         public enum ImageURLAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSImageURL" }
+        public enum ListItemDelimiterAttribute: AttributedStringKey { public typealias Value = Character; public static let name = "NSListItemDelimiter" }
         public enum ReplacementIndexAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSReplacementIndex" }
         public enum PersonNameComponentAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSPersonNameComponentKey" }
         public enum AnnouncementPriorityAttribute: AttributedStringKey { public typealias Value = AnnouncementPriority; public static let name = "UIAccessibilitySpeechAttributeAnnouncementPriority" }
+        public let listItemDelimiter: ListItemDelimiterAttribute
         public let link: LinkAttribute, inlinePresentationIntent: InlinePresentationIntentAttribute, presentationIntent: PresentationIntentAttribute, languageIdentifier: LanguageIdentifierAttribute, alternateDescription: AlternateDescriptionAttribute, imageURL: ImageURLAttribute, replacementIndex: ReplacementIndexAttribute, accessibilitySpeechAnnouncementPriority: AnnouncementPriorityAttribute
     }
 }
@@ -39,6 +41,46 @@ public struct InlinePresentationIntent: OptionSet, Hashable, Codable, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let emphasized = Self(rawValue: 1), stronglyEmphasized = Self(rawValue: 2), code = Self(rawValue: 4), strikethrough = Self(rawValue: 32), softBreak = Self(rawValue: 64), lineBreak = Self(rawValue: 128), inlineHTML = Self(rawValue: 256), blockHTML = Self(rawValue: 512)
+}
+/// As a list: its name, then what goes with it.
+extension PresentationIntent.Kind {
+    public func encode(to e: any Encoder) throws {
+        var all = e.unkeyedContainer()
+        func put(_ name: String, _ n: Int) throws { try all.encode(name); try all.encode(n) }
+        switch self {
+        case .paragraph: try all.encode("paragraph")
+        case let .header(n): try put("header", n)
+        case .orderedList: try all.encode("orderedList")
+        case .unorderedList: try all.encode("unorderedList")
+        case let .listItem(n): try put("listItem", n)
+        case let .codeBlock(h): try all.encode("codeBlock"); try all.encode(h)
+        case .blockQuote: try all.encode("blockQuote")
+        case .thematicBreak: try all.encode("thematicBreak")
+        case let .table(c): try all.encode("table"); try all.encode(c)
+        case .tableHeaderRow: try all.encode("tableHeaderRow")
+        case let .tableRow(n): try put("tableRow", n)
+        case let .tableCell(n): try put("tableCell", n)
+        }
+    }
+    public init(from d: any Decoder) throws {
+        var all = try d.unkeyedContainer()
+        let name = try all.decode(String.self)
+        switch name {
+        case "paragraph": self = .paragraph
+        case "header": self = .header(level: try all.decode(Int.self))
+        case "orderedList": self = .orderedList
+        case "unorderedList": self = .unorderedList
+        case "listItem": self = .listItem(ordinal: try all.decode(Int.self))
+        case "codeBlock": self = .codeBlock(languageHint: try all.decode(String?.self))
+        case "blockQuote": self = .blockQuote
+        case "thematicBreak": self = .thematicBreak
+        case "table": self = .table(columns: try all.decode([PresentationIntent.TableColumn].self))
+        case "tableHeaderRow": self = .tableHeaderRow
+        case "tableRow": self = .tableRow(rowIndex: try all.decode(Int.self))
+        case "tableCell": self = .tableCell(columnIndex: try all.decode(Int.self))
+        default: throw DecodingError.dataCorruptedError(in: all, debugDescription: "Unknown presentation intent kind \(name)")
+        }
+    }
 }
 /// What block of a page a stretch is in, from the inside out.
 public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugStringConvertible {
@@ -52,7 +94,7 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
             case .orderedList: return "orderedList"
             case .unorderedList: return "unorderedList"
             case let .listItem(n): return "listItem \(n)"
-            case let .codeBlock(h): return "codeBlock '\(h ?? "")'"
+            case let .codeBlock(h): return "codeBlock '\(h ?? "<none>")'"
             case .blockQuote: return "blockQuote"
             case .thematicBreak: return "thematicBreak"
             case let .table(c): return "table \(c)"
@@ -84,7 +126,12 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
     public struct Builder<K: AttributedStringKey>: Sendable { let held: AttributeContainer; public func callAsFunction(_ v: K.Value) -> AttributeContainer { var c = held; c[K.self] = v; return c } }
     public mutating func merge(_ o: AttributeContainer, mergePolicy p: AttributedString.AttributeMergePolicy = .keepNew) { all.merge(o.all) { p == .keepNew ? $1 : $0 } }
     public func merging(_ o: AttributeContainer, mergePolicy p: AttributedString.AttributeMergePolicy = .keepNew) -> AttributeContainer { var c = self; c.merge(o, mergePolicy: p); return c }
-    public init(_ d: [NSAttributedString.Key: Any]) { for (k, v) in d { if let h = AttributeContainer.value(v) { all[k.rawValue] = h } } }
+    public init(_ d: [NSAttributedString.Key: Any]) { for (k, v) in d {
+            // These two are written in more than one way.
+            if k.rawValue == AttributeScopes.FoundationAttributes.LinkAttribute.name { if let u = v as? URL ?? (v as? String ?? (v as? NSString).map { $0 as String }).flatMap({ URL(string: $0) }) { all[k.rawValue] = AnyHashable(u) }; continue }
+            if k.rawValue == AttributeScopes.FoundationAttributes.InlinePresentationIntentAttribute.name, let n = v as? NSNumber { all[k.rawValue] = AnyHashable(InlinePresentationIntent(rawValue: n.uintValue)); continue }
+            if let h = AttributeContainer.value(v) { all[k.rawValue] = h }
+        } }
     fileprivate static func value(_ v: Any) -> AnyHashable? { ((v as? NSObject).map(unboxed) as? AnyHashable) ?? (v as? AnyHashable) ?? (v as? NSObject).map { AnyHashable($0) } }
     public var description: String { "{\n" + all.sorted { $0.key < $1.key }.map { "\t\($0.key) = \($0.value.base)\n" }.joined() + "}" }
 }
@@ -92,7 +139,7 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
     var held: AttributeContainer
     public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<S, K>) -> K.Value? { get { held[K.self] } set { held[K.self] = newValue } }
 }
-extension Dictionary where Key == NSAttributedString.Key, Value == Any { public init(_ c: AttributeContainer) { self = Dictionary(uniqueKeysWithValues: c.all.map { (NSAttributedString.Key($0.key), $0.value.base) }) } }
+extension Dictionary where Key == NSAttributedString.Key, Value == Any { public init(_ c: AttributeContainer) { self = Dictionary(uniqueKeysWithValues: c.all.map { (NSAttributedString.Key($0.key), ($0.value.base as? InlinePresentationIntent).map { NSNumber(value: $0.rawValue) } ?? $0.value.base) }) } }
 
 /// What AttributedString and a part of it both have.
 @dynamicMemberLookup public protocol AttributedStringProtocol: Hashable, CustomStringConvertible, Sendable {
@@ -394,3 +441,93 @@ extension NSAttributedString {
     }
 }
 extension String { public init(_ v: AttributedString.CharacterView) { self = v.whole.words(v.range.lowerBound, v.range.upperBound) } }
+
+/// Changes one look of each stretch that has it.
+extension AttributedString {
+    public struct SingleAttributeTransformer<K: AttributedStringKey>: Sendable {
+        public let range: Range<AttributedString.Index>
+        let first: K.Value?
+        var look = AttributeContainer(), changed = false
+        public var value: K.Value? { get { changed ? look[K.self] : first } set { look = AttributeContainer(); look[K.self] = newValue; changed = true } }
+        public mutating func replace<U: AttributedStringKey>(with: U.Type, value: U.Value) { look = AttributeContainer(); look[U.self] = value; changed = true }
+        public mutating func replace<U: AttributedStringKey>(with: KeyPath<AttributeDynamicLookup, U>, value: U.Value) { replace(with: U.self, value: value) }
+    }
+    public func transformingAttributes<K: AttributedStringKey>(_: K.Type, _ f: (inout SingleAttributeTransformer<K>) -> Void) -> AttributedString {
+        var out = self
+        for (v, r) in runs[K.self] {
+            var one = SingleAttributeTransformer<K>(range: r, first: v)
+            f(&one)
+            if one.changed { let look = one.look; out.look(r.lowerBound.at..<r.upperBound.at) { $0[K.self] = nil; $0.merge(look) } }
+        }
+        return out
+    }
+    public func transformingAttributes<K: AttributedStringKey>(_: KeyPath<AttributeDynamicLookup, K>, _ f: (inout SingleAttributeTransformer<K>) -> Void) -> AttributedString { transformingAttributes(K.self, f) }
+}
+
+// MARK: Coding
+
+/// How the values under one key are written and read.
+struct CodedLook: Sendable { let write: @Sendable (AnyHashable, any Encoder) throws -> Void, read: @Sendable (any Decoder) throws -> AnyHashable }
+extension AttributeScopes {
+    /// The keys that are written with a text; what has keys of its own adds them.
+    nonisolated(unsafe) static var coded: [String: CodedLook] = {
+        var all: [String: CodedLook] = [:]
+        func add<K: CodableAttributedStringKey>(_: K.Type) { all[K.name] = look(K.self) }
+        add(FoundationAttributes.LinkAttribute.self); add(FoundationAttributes.InlinePresentationIntentAttribute.self); add(FoundationAttributes.PresentationIntentAttribute.self); add(FoundationAttributes.LanguageIdentifierAttribute.self)
+        add(FoundationAttributes.AlternateDescriptionAttribute.self); add(FoundationAttributes.ImageURLAttribute.self); add(FoundationAttributes.ReplacementIndexAttribute.self); add(FoundationAttributes.PersonNameComponentAttribute.self); add(FoundationAttributes.ListItemDelimiterAttribute.self)
+        return all
+    }()
+    private static func look<K: CodableAttributedStringKey>(_: K.Type) -> CodedLook {
+        CodedLook(write: { if let v = $0.base as? K.Value { try K.encode(v, to: $1) } }, read: { AnyHashable(try K.decode(from: $0)) })
+    }
+    public static func code<K: CodableAttributedStringKey>(_: K.Type) { coded[K.name] = look(K.self) }
+}
+extension AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute: CodableAttributedStringKey {
+    public static func encode(_ v: Character, to e: any Encoder) throws { try String(v).encode(to: e) }
+    public static func decode(from d: any Decoder) throws -> Character {
+        let s = try String(from: d)
+        guard s.count == 1 else { throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: "Expected a single character")) }
+        return s.first!
+    }
+}
+private struct LookName: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue s: String) { stringValue = s }
+    init?(intValue: Int) { nil }
+}
+extension AttributeContainer: Codable {
+    public func encode(to e: any Encoder) throws {
+        var c = e.container(keyedBy: LookName.self)
+        for (k, v) in all { if let one = AttributeScopes.coded[k] { try one.write(v, c.superEncoder(forKey: LookName(stringValue: k))) } }
+    }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: LookName.self)
+        for k in c.allKeys { if let one = AttributeScopes.coded[k.stringValue] { all[k.stringValue] = try one.read(try c.superDecoder(forKey: k)) } }
+    }
+}
+/// A text alone when it has no looks; else each stretch and its looks, one after the other.
+extension AttributedString: Codable {
+    private enum CodingKeys: String, CodingKey { case runs, attributeTable }
+    public func encode(to e: any Encoder) throws {
+        if parts.isEmpty || parts.count == 1 && parts[0].look.all.isEmpty { var c = e.singleValueContainer(); try c.encode(text); return }
+        var c = e.unkeyedContainer()
+        for (i, p) in parts.enumerated() { try c.encode(words(p.start, end(i))); try c.encode(p.look) }
+    }
+    public init(from d: any Decoder) throws {
+        self.init()
+        if let c = try? d.singleValueContainer(), let s = try? c.decode(String.self) { self.init(s); return }
+        if var c = try? d.unkeyedContainer() {
+            while !c.isAtEnd { let s = try c.decode(String.self); append(AttributedString(s, attributes: try AttributeContainer(from: try c.superDecoder()))) }
+            return
+        }
+        let c = try d.container(keyedBy: CodingKeys.self)
+        var r = try c.nestedUnkeyedContainer(forKey: .runs)
+        let table = try c.decode([AttributeContainer].self, forKey: .attributeTable)
+        while !r.isAtEnd {
+            let s = try r.decode(String.self), n = try r.decode(Int.self)
+            guard table.indices.contains(n) else { throw DecodingError.dataCorruptedError(in: r, debugDescription: "Attribute table index \(n) is not within the bounds of the attribute table [0...\(table.count - 1)]") }
+            append(AttributedString(s, attributes: table[n]))
+        }
+    }
+}

@@ -272,14 +272,14 @@ open class NSMutableString: NSString, @unchecked Sendable {
     public required init(capacity: Int) { super.init() }
     public required convenience init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; self.init(string: s) }
     public required convenience init(stringLiteral s: String) { self.init(string: s) }
-    public override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
-    public func append(_ s: String) { held += s }
-    public func appendFormat(_ f: String, _ args: any CVarArg...) { held += String(format: f, arguments: args) }
-    public func insert(_ s: String, at i: Int) { held.insert(contentsOf: s, at: places.index(i, held)) }
-    public func deleteCharacters(in r: NSRange) { held.removeSubrange(places.range(r, held)) }
-    public func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
-    public func setString(_ s: String) { held = s }
-    @discardableResult public func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
+    open override func copy(with zone: NSZone? = nil) -> Any { NSString(holding: held) }
+    open func append(_ s: String) { held += s }
+    open func appendFormat(_ f: String, _ args: any CVarArg...) { held += String(format: f, arguments: args) }
+    open func insert(_ s: String, at i: Int) { held.insert(contentsOf: s, at: places.index(i, held)) }
+    open func deleteCharacters(in r: NSRange) { held.removeSubrange(places.range(r, held)) }
+    open func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
+    open func setString(_ s: String) { held = s }
+    @discardableResult open func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
         let within = places.range(r, held)
         if o.contains(.regularExpression) {
             guard let e = try? NSRegularExpression(pattern: a, options: o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return 0 }

@@ -9,8 +9,14 @@ extension AttributedString {
     }
     public init(markdown s: String, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws {
         var m = Markdown(options: o, base: baseURL)
+        let s = s.utf8.contains(0) ? s.replacingOccurrences(of: "\0", with: "\u{fffd}") : s
         self.init()
-        if o.interpretedSyntax == .full { m.blocks(s.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init), nil) } else { m.links = Markdown.definitions(s).1; m.words(o.interpretedSyntax == .inlineOnly ? String(s.trimmed) : s, nil) }
+        if o.interpretedSyntax == .full { m.blocks(s.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init), nil) } else {
+            // The marks of blocks and the ends of lines are words like others.
+            var all = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            if all.contains("]:") { (all, m.links) = Markdown.definitions(all) }
+            m.words(all, nil)
+        }
         self = m.out
         if let l = o.languageCode { self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = l }
     }
@@ -19,10 +25,18 @@ extension AttributedString {
 }
 private extension String { var trimmed: Substring { var s = self[...]; while let c = s.first, c.isWhitespace { s.removeFirst() }; while let c = s.last, c.isWhitespace { s.removeLast() }; return s } }
 
+private extension PresentationIntent { func delimiter(_ all: [Int: Character]) -> Character? { for c in components { if let d = all[c.identity] { return d } }; return nil } }
+extension NSAttributedString {
+    public convenience init(markdown s: String, options o: AttributedString.MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { self.init(try AttributedString(markdown: s, options: o, baseURL: baseURL)) }
+    public convenience init(markdown d: Data, options o: AttributedString.MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { self.init(try AttributedString(markdown: d, options: o, baseURL: baseURL)) }
+}
+
 struct Markdown {
     let options: AttributedString.MarkdownParsingOptions, base: URL?
-    var out = AttributedString(), links: [String: String] = [:]
+    var out = AttributedString(), links: [String: (to: String, title: String?)] = [:]
     private var last = 0
+    /// What each item of a list, by its number, was marked with.
+    private var delimiters: [Int: Character] = [:]
     init(options: AttributedString.MarkdownParsingOptions, base: URL?) { (self.options, self.base) = (options, base) }
 
     // MARK: Blocks
@@ -63,7 +77,8 @@ struct Markdown {
     }
     private static func cells(_ s: String) -> [String] {
         var all: [String] = [], now = "", skip = false
-        for c in s.trimmed { if skip { now.append(c); skip = false; continue }; if c == "\\" { skip = true; now.append(c) } else if c == "|" { all.append(String(now.trimmed)); now = "" } else { now.append(c) } }
+        for c in s.trimmed { if skip { if c != "|" { now.append("\\") }; now.append(c); skip = false; continue }; if c == "\\" { skip = true } else if c == "|" { all.append(String(now.trimmed)); now = "" } else { now.append(c) } }
+        if skip { now.append("\\") }
         all.append(String(now.trimmed))
         if s.trimmed.hasPrefix("|") { all.removeFirst() }
         if s.trimmed.hasSuffix("|"), !all.isEmpty { all.removeLast() }
@@ -75,21 +90,104 @@ struct Markdown {
         guard !all.isEmpty, all.allSatisfy({ $0.contains("-") }) else { return nil }
         return all.map { .init(alignment: $0.hasSuffix(":") ? $0.hasPrefix(":") ? .center : .right : .left) }
     }
-    /// `[name]: address`, wherever it is.
-    static func definitions(_ s: String) -> (String, [String: String]) {
-        var all: [String: String] = [:], left: [Substring] = []
+    /// `[name]: address "title"` at the start of a paragraph.
+    static func definitions(_ s: String) -> (String, [String: (to: String, title: String?)]) {
+        var all: [String: (to: String, title: String?)] = [:], left: [Substring] = [], fresh = true, fenced = false
         for l in s.split(separator: "\n", omittingEmptySubsequences: false) {
-            if l.hasPrefix("["), let end = l.range(of: "]:"), end.lowerBound > l.index(after: l.startIndex) { let to = String(l[end.upperBound...]).trimmed.prefix { !$0.isWhitespace }; if !to.isEmpty { all[l.dropFirst().prefix(upTo: end.lowerBound).lowercased()] = String(to.hasPrefix("<") && to.hasSuffix(">") ? to.dropFirst().dropLast() : to); continue } }
+            if l.contains("```") || l.contains("~~~") { fenced.toggle() }
+            if fresh, !fenced, l.contains("]:"), let (name, to, title) = definition(l) { if all[name] == nil { all[name] = (to, title) }; continue }
+            fresh = l.allSatisfy { $0.isWhitespace || $0 == ">" }
             left.append(l)
         }
         return (left.joined(separator: "\n"), all)
     }
+    private static func name(_ s: String) -> String { s.split { $0.isWhitespace }.joined(separator: " ").lowercased() }
+    private static func definition(_ l: Substring) -> (String, String, String?)? {
+        let u = Array(l.unicodeScalars), from = u.prefix { $0 == " " }.count
+        guard from < 4, from < u.count, u[from] == "[", let k = close(u, from + 1, u.count), k > from + 1, k + 1 < u.count, u[k + 1] == ":" else { return nil }
+        var i = k + 2
+        while i < u.count, u[i] == " " || u[i] == "\t" { i += 1 }
+        guard let to = address(u, &i, u.count), !to.isEmpty else { return nil }
+        let space = i
+        while i < u.count, u[i] == " " || u[i] == "\t" { i += 1 }
+        let title = i > space ? title(u, &i, u.count) : nil
+        guard i == u.count else { return nil }
+        return (name(String(String.UnicodeScalarView(u[(from + 1)..<k]))), to, title)
+    }
+    /// The start of a block of HTML: what ends it, or nothing when an empty line does.
+    private static func html(_ s: String, inText: Bool) -> String?? {
+        let t = s.trimmed
+        guard indent(s) < 4, t.first == "<" else { return nil }
+        let low = t.lowercased()
+        for n in ["script", "pre", "style", "textarea"] where low.hasPrefix("<" + n) { let c = low.dropFirst(n.count + 1).first; if c.map({ $0 == ">" || $0.isWhitespace }) ?? true { return .some("</" + n + ">") } }
+        if low.hasPrefix("<!--") { return .some("-->") }
+        if low.hasPrefix("<?") { return .some("?>") }
+        if low.hasPrefix("<![cdata[") { return .some("]]>") }
+        if low.hasPrefix("<!"), let c = low.dropFirst(2).first, c.isASCII, c.isLetter { return .some(">") }
+        let rest = low.dropFirst(low.hasPrefix("</") ? 2 : 1), word = rest.prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }, next = rest.dropFirst(word.count)
+        if !word.isEmpty, next.isEmpty || next.first!.isWhitespace || next.first == ">" || next.hasPrefix("/>"), blockNames.contains(" \(word) ") { return .some(nil) }
+        let u = Array(t.unicodeScalars)
+        if !inText, u.count > 1, u[1] == "/" || u[1].properties.isAlphabetic, let k = tag(u, 0, u.count), k == u.count { return .some(nil) }
+        return nil
+    }
+    private static let blockNames = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param section source summary table tbody td tfoot th thead title tr track ul "
+    /// Where a tag, a comment or the like that starts here ends.
+    private static func tag(_ u: [Unicode.Scalar], _ from: Int, _ end: Int) -> Int? {
+        func has(_ s: String, _ i: Int) -> Bool { let k = Array(s.unicodeScalars); return i + k.count <= end && Array(u[i..<i + k.count]) == k }
+        func after(_ s: String, _ i: Int) -> Int? { var i = i; while i < end { if has(s, i) { return i + s.unicodeScalars.count }; i += 1 }; return nil }
+        func space(_ i: inout Int) -> Bool { let a = i; while i < end, u[i] == " " || u[i] == "\t" || u[i] == "\n" { i += 1 }; return i > a }
+        func letter(_ i: Int) -> Bool { i < end && u[i].value < 128 && u[i].properties.isAlphabetic }
+        func digit(_ i: Int) -> Bool { i < end && u[i].value >= 48 && u[i].value <= 57 }
+        var i = from + 1
+        guard i < end else { return nil }
+        if has("!--", i) { return after("-->", i + 1) }
+        if u[i] == "?" { return after("?>", i + 1) }
+        if has("![CDATA[", i) { return after("]]>", i + 8) }
+        if u[i] == "!" { return letter(i + 1) ? after(">", i + 1) : nil }
+        let closing = u[i] == "/"
+        if closing { i += 1 }
+        guard letter(i) else { return nil }
+        while letter(i) || digit(i) || i < end && u[i] == "-" { i += 1 }
+        while true {
+            let spaced = space(&i)
+            guard i < end else { return nil }
+            if u[i] == ">" { return i + 1 }
+            if closing { return nil }
+            if u[i] == "/" { return i + 1 < end && u[i + 1] == ">" ? i + 2 : nil }
+            guard spaced, letter(i) || u[i] == "_" || u[i] == ":" else { return nil }
+            while letter(i) || digit(i) || i < end && "_.:-".unicodeScalars.contains(u[i]) { i += 1 }
+            var k = i
+            _ = space(&k)
+            guard k < end, u[k] == "=" else { continue }
+            k += 1
+            _ = space(&k)
+            guard k < end else { return nil }
+            if u[k] == "\"" || u[k] == "'" { guard let z = u[(k + 1)..<end].firstIndex(of: u[k]) else { return nil }; i = z + 1 } else {
+                let a = k
+                while k < end, !u[k].properties.isWhitespace, !"\"'=<>`".unicodeScalars.contains(u[k]) { k += 1 }
+                guard k > a else { return nil }
+                i = k
+            }
+        }
+    }
+    /// Whether the last of these lines is in a paragraph, which a line that isn't marked as they are would go on with.
+    private static func isOpen(_ lines: [String]) -> Bool {
+        var mark: (UInt8, Int)?, text = false
+        for l in lines {
+            var s = l
+            if let (c, n) = mark { if let f = fence(s), f.0 == c, f.1 >= n, f.2.isEmpty { mark = nil }; continue }
+            while true { if indent(s) < 4, s.trimmed.hasPrefix(">") { s = String(s.trimmed.dropFirst()); text = false } else if let one = item(s), !isRule(s) { s = one.width < s.utf8.count ? drop(s, one.width) : ""; text = false } else { break } }
+            if let f = fence(s) { mark = (f.0, f.1); text = false } else if s.allSatisfy({ $0.isWhitespace }) || heading(s) != nil || isRule(s) { text = false } else if text || indent(s) < 4 { text = html(s, inText: text) == nil }
+        }
+        return mark == nil && text
+    }
 
-    mutating func blocks(_ given: [String], _ parent: PresentationIntent?, tight: Bool = false) {
+    mutating func blocks(_ given: [String], _ parent: PresentationIntent?) {
         var lines = given
-        if parent == nil, given.contains(where: { $0.contains("]:") }) { let d = Markdown.definitions(given.joined(separator: "\n")); links = d.1; if !d.1.isEmpty { lines = d.0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } }
+        if parent == nil, given.contains(where: { $0.contains("]:") }) { let d = Markdown.definitions(given.joined(separator: "\n")); links.merge(d.1) { a, _ in a }; if !d.1.isEmpty { lines = d.0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } }
         var i = 0, text: [String] = []
         func isBlank(_ s: String) -> Bool { s.allSatisfy { $0.isWhitespace } }
+        func starts(_ s: String) -> Bool { Markdown.item(s) != nil || Markdown.fence(s) != nil || Markdown.heading(s) != nil || Markdown.isRule(s) || Markdown.html(s, inText: true) != nil || Markdown.indent(s) < 4 && s.trimmed.hasPrefix(">") }
         func flush(_ m: inout Markdown) { if !text.isEmpty { let t = text; text = []; m.words(t.joined(separator: "\n"), m.intent(.paragraph, parent)) } }
         while i < lines.count {
             let l = lines[i]
@@ -108,18 +206,25 @@ struct Markdown {
                 i += 1
                 while i < lines.count { if let f = Markdown.fence(lines[i]), f.0 == c, f.1 >= n, f.2.isEmpty { break }; code.append(Markdown.drop(lines[i], by)); i += 1 }
                 i += 1
-                plain(code.isEmpty ? "" : code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: hint.isEmpty ? nil : String(hint.prefix { !$0.isWhitespace })), parent))
+                plain(code.isEmpty ? "" : code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: hint.isEmpty ? nil : hint), parent))
                 continue
             }
             if let (n, t) = Markdown.heading(l) { flush(&self); words(t, intent(.header(level: n), parent)); i += 1; continue }
             if !text.isEmpty, Markdown.indent(l) < 4, case let t = l.trimmed, t.allSatisfy({ $0 == "=" }) || t.allSatisfy({ $0 == "-" }) { let s = text.joined(separator: "\n"); text = []; words(s, intent(.header(level: t.first == "=" ? 1 : 2), parent)); i += 1; continue }
             if Markdown.isRule(l) { flush(&self); plain("⸻", intent(.thematicBreak, parent)); i += 1; continue }
+            if let ends = Markdown.html(l, inText: !text.isEmpty) {
+                flush(&self)
+                var all: [String] = []
+                while i < lines.count { if let e = ends { all.append(lines[i]); i += 1; if lines[i - 1].lowercased().contains(e) { break } } else { if isBlank(lines[i]) { break }; all.append(lines[i]); i += 1 } }
+                add(all.joined(separator: "\n") + "\n", Look(intent: .blockHTML, block: parent))
+                continue
+            }
             if Markdown.indent(l) < 4, l.trimmed.hasPrefix(">") {
                 flush(&self)
                 var inner: [String] = []
                 while i < lines.count, !isBlank(lines[i]) {
                     let t = lines[i].trimmed
-                    if t.hasPrefix(">") { inner.append(String(t.dropFirst().first == " " ? t.dropFirst(2) : t.dropFirst())) } else if Markdown.item(lines[i]) != nil || Markdown.fence(lines[i]) != nil || Markdown.heading(lines[i]) != nil || Markdown.isRule(lines[i]) { break } else { inner.append(lines[i]) }
+                    if t.hasPrefix(">") { inner.append(String(t.dropFirst().first == " " ? t.dropFirst(2) : t.dropFirst())) } else if Markdown.item(lines[i]) != nil || Markdown.fence(lines[i]) != nil || Markdown.heading(lines[i]) != nil || Markdown.isRule(lines[i]) || !Markdown.isOpen(inner) { break } else { inner.append(lines[i]) }
                     i += 1
                 }
                 blocks(inner, intent(.blockQuote, parent))
@@ -133,13 +238,15 @@ struct Markdown {
                     var inner = [String(lines[i].utf8.count <= one.width ? "" : String(decoding: Array(lines[i].utf8)[min(one.width, lines[i].utf8.count)...], as: UTF8.self))]
                     i += 1
                     while i < lines.count {
-                        if isBlank(lines[i]) { guard i + 1 < lines.count, isBlank(lines[i + 1]) || Markdown.indent(lines[i + 1]) >= one.width else { break }; inner.append(""); i += 1; continue }
+                        if isBlank(lines[i]) { guard inner.count > 1 || !isBlank(inner[0]), i + 1 < lines.count, isBlank(lines[i + 1]) || Markdown.indent(lines[i + 1]) >= one.width else { break }; inner.append(""); i += 1; continue }
                         if Markdown.indent(lines[i]) >= one.width { inner.append(Markdown.drop(lines[i], one.width)); i += 1; continue }
                         // A line that goes on with the words of the item, without being set in.
-                        if inner.last.map(isBlank) ?? true || Markdown.item(lines[i]) != nil || Markdown.fence(lines[i]) != nil || Markdown.heading(lines[i]) != nil || Markdown.isRule(lines[i]) || lines[i].trimmed.hasPrefix(">") { break }
+                        if !Markdown.isOpen(inner) || Markdown.item(lines[i]) != nil || Markdown.fence(lines[i]) != nil || Markdown.heading(lines[i]) != nil || Markdown.isRule(lines[i]) || lines[i].trimmed.hasPrefix(">") { break }
                         inner.append(lines[i]); i += 1
                     }
-                    blocks(inner, intent(.listItem(ordinal: n), all))
+                    let block = intent(.listItem(ordinal: n), all)
+                    delimiters[last] = Character(Unicode.Scalar(one.mark))
+                    blocks(inner, block)
                     n += 1
                     while i < lines.count, isBlank(lines[i]) { guard i + 1 < lines.count else { break }; i += 1 }
                 }
@@ -151,23 +258,25 @@ struct Markdown {
                 row(&self, l, .tableHeaderRow)
                 i += 2
                 var n = 1
-                while i < lines.count, !isBlank(lines[i]), lines[i].contains("|") { row(&self, lines[i], .tableRow(rowIndex: n)); n += 1; i += 1 }
+                while i < lines.count, !isBlank(lines[i]), !starts(lines[i]) { row(&self, lines[i], .tableRow(rowIndex: n)); n += 1; i += 1 }
                 continue
             }
-            text.append(l); i += 1
+            text.append(String(l.drop { $0 == " " || $0 == "\t" })); i += 1
         }
         flush(&self)
     }
 
     // MARK: Words
 
-    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, block: PresentationIntent? }
+    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, title: String?, block: PresentationIntent? }
     private mutating func add(_ s: String, _ l: Look) {
         guard !s.isEmpty else { return }
         var c = AttributeContainer()
         if !l.intent.isEmpty { c[AttributeScopes.FoundationAttributes.InlinePresentationIntentAttribute.self] = l.intent }
         if let u = l.link { c[AttributeScopes.FoundationAttributes.LinkAttribute.self] = u }
         if let u = l.image { c[AttributeScopes.FoundationAttributes.ImageURLAttribute.self] = u }
+        if let t = l.title { c[AttributeScopes.FoundationAttributes.AlternateDescriptionAttribute.self] = t }
+        if let d = l.block?.delimiter(delimiters) { c[AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute.self] = d }
         if let b = l.block { c[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self] = b }
         out.append(AttributedString(s, attributes: c))
     }
@@ -175,22 +284,34 @@ struct Markdown {
 
     private indirect enum Piece {
         case text(String), code(String), html(String), soft, hard
-        case link([Piece], String), image([Piece], String), marks(UInt32, Int, opens: Bool, closes: Bool), styled([Piece], InlinePresentationIntent)
+        case link([Piece], String, String?), image([Piece], String, String?), marks(UInt32, Int, opens: Bool, closes: Bool), styled([Piece], InlinePresentationIntent)
     }
-    mutating func words(_ s: String, _ b: PresentationIntent?) { let u = Array(s.unicodeScalars); var i = 0; write(Markdown.paired(inline(u, &i, u.count, inLink: false)), Look(block: b)) }
-    private mutating func write(_ all: [Piece], _ l: Look) {
+    mutating func words(_ s: String, _ b: PresentationIntent?) { let u = Array(s.unicodeScalars); var i = 0; var l = Look(block: b); write(Markdown.paired(inline(u, &i, u.count, inLink: false)), &l) }
+    private mutating func write(_ all: [Piece], _ l: inout Look) {
         for p in all {
             var n = l
             switch p {
             case let .text(s): add(s, l)
             case let .code(s): n.intent.insert(.code); add(s, n)
             case let .html(s): n.intent.insert(.inlineHTML); add(s, n)
-            case .soft: if options.interpretedSyntax == .inlineOnlyPreservingWhitespace { add("\n", l) } else { n.intent.insert(.softBreak); add(" ", n) }
-            case .hard: if options.interpretedSyntax == .inlineOnlyPreservingWhitespace { add("\n", l) } else { n.intent.insert(.lineBreak); add("\n", n) }
-            case let .link(inner, to): n.link = URL(string: to, relativeTo: base); write(inner, n)
-            case let .image(inner, to): n.image = URL(string: to, relativeTo: base); write(inner, n)
+            case .soft: n.intent.insert(.softBreak); add(" ", n)
+            case .hard: n.intent.insert(.lineBreak); add("\n", n)
+            case let .link(inner, to, title): n.link = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; add(Markdown.bare(inner), n)
+            case let .image(inner, to, title): n.image = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; let s = Markdown.bare(inner); add(s.isEmpty ? "\u{fffc}" : s, n)
             case let .marks(c, k, _, _): add(String(repeating: Character(Unicode.Scalar(c)!), count: k), l)
-            case let .styled(inner, i): n.intent.formUnion(i); write(inner, n)
+            // A look inside of the same look ends both.
+            case let .styled(inner, i): l.intent.formUnion(i); write(inner, &l); l.intent.subtract(i)
+            }
+        }
+    }
+    /// The words alone: a link and an image have one look all through.
+    private static func bare(_ all: [Piece]) -> String {
+        all.reduce(into: "") { out, p in
+            switch p {
+            case let .text(s), let .code(s), let .html(s): out += s
+            case .soft, .hard: break
+            case let .link(inner, _, _), let .image(inner, _, _), let .styled(inner, _): out += bare(inner)
+            case let .marks(c, k, _, _): out += String(repeating: Character(Unicode.Scalar(c)!), count: k)
             }
         }
     }
@@ -198,12 +319,13 @@ struct Markdown {
 
     private func inline(_ u: [Unicode.Scalar], _ i: inout Int, _ end: Int, inLink: Bool) -> [Piece] {
         var all: [Piece] = [], text = String.UnicodeScalarView()
+        let full = options.interpretedSyntax == .full
         func flush() { if !text.isEmpty { all.append(.text(String(text))); text = .init() } }
         while i < end {
             let c = u[i]
             switch c {
             case "\\":
-                if i + 1 < end, u[i + 1] == "\n" { flush(); all.append(.hard); i += 2; while i < end, u[i] == " " { i += 1 } }
+                if i + 1 < end, u[i + 1] == "\n" { flush(); all.append(.hard); i += 2; while full, i < end, u[i] == " " { i += 1 } }
                 else if i + 1 < end, u[i + 1].value < 128, Markdown.isMark(u[i + 1]) { text.append(u[i + 1]); i += 2 } else { text.append(c); i += 1 }
             case "`":
                 var n = 0
@@ -224,6 +346,7 @@ struct Markdown {
                 if c == "~", n > 2 { for _ in 0..<n { text.append(c) } } else { all.append(.marks(c.value, n, opens: c == "_" ? left && (!right || Markdown.isMark(a)) : left, closes: c == "_" ? right && (!left || Markdown.isMark(z)) : right)) }
                 i += n
             case "\n":
+                if !full { text.append(c); i += 1; break }
                 var spaces = 0
                 while text.last == " " { text.removeLast(); spaces += 1 }
                 flush(); all.append(spaces >= 2 ? .hard : .soft); i += 1
@@ -231,40 +354,76 @@ struct Markdown {
             case "[", "!":
                 guard c == "[" || i + 1 < end && u[i + 1] == "[" else { text.append(c); i += 1; break }
                 let from = c == "[" ? i + 1 : i + 2
-                guard let close = Markdown.close(u, from, end), let (to, after) = target(u, close, end, String(String.UnicodeScalarView(u[from..<close]))), !(inLink && c == "[") else { text.append(c); i += 1; break }
+                guard let close = Markdown.close(u, from, end), let (to, title, after) = target(u, close, end, String(String.UnicodeScalarView(u[from..<close]))), !(inLink && c == "[") else { text.append(c); i += 1; break }
                 flush()
                 var k = from
                 let inner = Markdown.paired(inline(u, &k, close, inLink: true))
-                all.append(c == "[" ? .link(inner, to) : .image(inner, to)); i = after
+                all.append(c == "[" ? .link(inner, to, title) : .image(inner, to, title)); i = after
             case "<":
                 if let k = u[i..<end].firstIndex(of: ">") {
                     let s = String(String.UnicodeScalarView(u[(i + 1)..<k])), scheme = s.prefix { $0 != ":" }
-                    if !s.contains(" "), !s.contains("<"), s.contains(":"), scheme.count > 1, scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) { flush(); all.append(.link([.text(s)], s)); i = k + 1; break }
-                    if !s.contains(" "), s.contains("@"), !s.hasPrefix("@"), !s.hasSuffix("@") { flush(); all.append(.link([.text(s)], "mailto:" + s)); i = k + 1; break }
-                    if let f = s.first, f == "/" || f == "!" || f == "?" || f.isASCII && f.isLetter, s.dropFirst().allSatisfy({ $0 != "<" }) { flush(); all.append(.html("<" + s + ">")); i = k + 1; break }
+                    if !s.contains(where: { $0.isWhitespace || $0 == "<" }), s.contains(":"), scheme.count > 1, scheme.first!.isLetter, scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) { flush(); all.append(.link([.text(s)], s, nil)); i = k + 1; break }
+                    if !s.contains(where: { $0.isWhitespace }), let at = s.firstIndex(of: "@"), at != s.startIndex, s[s.index(after: at)...].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }), !s.hasSuffix("@") { flush(); all.append(.link([.text(s)], "mailto:" + s, nil)); i = k + 1; break }
                 }
-                text.append(c); i += 1
+                if let k = Markdown.tag(u, i, end) { flush(); all.append(.html(String(String.UnicodeScalarView(u[i..<k])))); i = k } else { text.append(c); i += 1 }
+            case "^":
+                // `^[words](what they are)`: a look that only those who ask for it get.
+                if i + 1 < end, u[i + 1] == "[", let close = Markdown.close(u, i + 2, end), close + 1 < end, u[close + 1] == "(", let z = u[(close + 1)..<end].firstIndex(of: ")") {
+                    if options.allowsExtendedAttributes { unready("attributes of one's own in markdown") }
+                    flush()
+                    var k = i + 2
+                    all.append(contentsOf: Markdown.paired(inline(u, &k, close, inLink: inLink))); i = z + 1
+                } else { text.append(c); i += 1 }
             case "&":
                 if let k = u[i..<min(end, i + 34)].firstIndex(of: ";"), let s = Markdown.entity(String(String.UnicodeScalarView(u[(i + 1)..<k]))) { text.append(contentsOf: s.unicodeScalars); i = k + 1 } else { text.append(c); i += 1 }
-            case "h", "w":
-                // An address with nothing around it is a link too.
-                if !inLink, i == 0 || !(u[i - 1].properties.isAlphabetic || u[i - 1].properties.numericType != nil), let (k, to) = Markdown.address(u, i, end) { flush(); all.append(.link([.text(String(String.UnicodeScalarView(u[i..<k])))], to)); i = k } else { text.append(c); i += 1 }
+            // An address with nothing around it is a link too.
+            case ":" where !inLink:
+                var n = 0
+                while n < 6, i - n > 0, u[i - n - 1].value < 128, u[i - n - 1].properties.isAlphabetic { n += 1 }
+                if n > 2, n <= text.count, i + 3 < end, u[i + 1] == "/", u[i + 2] == "/", ["http", "https", "ftp"].contains(String(String.UnicodeScalarView(u[(i - n)..<i])).lowercased()), let host = Markdown.host(u, i + 3, end, dots: 0) {
+                    text.removeLast(n); flush()
+                    let k = Markdown.ending(u, i - n, host, end), s = String(String.UnicodeScalarView(u[(i - n)..<k]))
+                    all.append(.link([.text(s)], s, nil)); i = k
+                } else { text.append(c); i += 1 }
+            case "w" where !inLink && (i == 0 || u[i - 1].properties.isWhitespace || "*_~(".unicodeScalars.contains(u[i - 1])) && i + 4 < end && u[i + 1] == "w" && u[i + 2] == "w" && u[i + 3] == ".":
+                if let host = Markdown.host(u, i, end, dots: 1) { flush(); let k = Markdown.ending(u, i, host, end), s = String(String.UnicodeScalarView(u[i..<k])); all.append(.link([.text(s)], "http://" + s, nil)); i = k } else { text.append(c); i += 1 }
+            case "@" where !inLink:
+                func plain(_ c: Unicode.Scalar) -> Bool { c.value < 128 && (c.properties.isAlphabetic || c.properties.numericType != nil) }
+                var n = 0, k = i + 1, dots = 0
+                for c in text.reversed() { if plain(c) || ".+-_".unicodeScalars.contains(c) { n += 1 } else { break } }
+                while k < end, plain(u[k]) || u[k] == "-" || u[k] == "_" || u[k] == "." && k + 1 < end && plain(u[k + 1]) { if u[k] == "." { dots += 1 }; k += 1 }
+                guard n > 0, dots > 0, plain(u[k - 1]) else { text.append(c); i += 1; break }
+                var name = String(String.UnicodeScalarView(text.suffix(n))) + String(String.UnicodeScalarView(u[i..<k])), to = "mailto:" + name
+                text.removeLast(n)
+                if String(text).hasSuffix("mailto:") { text.removeLast(7); name = to } else if String(text).hasSuffix("xmpp:") { text.removeLast(5); name = "xmpp:" + name; to = name }
+                flush(); all.append(.link([.text(name)], to, nil)); i = k
             default: text.append(c); i += 1
             }
         }
-        if case .soft? = all.last, text.isEmpty { all.removeLast() }
+        if full, !inLink, i == u.count {
+            while text.last == " " || text.last == "\t" { text.removeLast() }
+            if text.isEmpty { switch all.last { case .soft?, .hard?: all.removeLast(); default: break } }
+        }
         flush()
         return all
     }
-    private static func address(_ u: [Unicode.Scalar], _ i: Int, _ end: Int) -> (Int, String)? {
-        func has(_ s: String) -> Bool { let k = Array(s.unicodeScalars); return i + k.count < end && Array(u[i..<i + k.count]) == k }
-        let web = has("www.")
-        guard web || has("http://") || has("https://") else { return nil }
-        var k = i
+    /// Where the name of a computer ends, when it is one: with so many dots, and no `_` in its last two parts.
+    private static func host(_ u: [Unicode.Scalar], _ from: Int, _ end: Int, dots: Int) -> Int? {
+        var i = from, n = 0, under = (0, 0)
+        while i < end { let c = u[i]; if c == "_" { under.1 += 1 } else if c == "." { under = (under.1, 0); n += 1 } else if c != "-", c.properties.isWhitespace || isMark(c) { break }; i += 1 }
+        return i > from && u[from] != "." && under == (0, 0) && n >= dots ? i : nil
+    }
+    private static func ending(_ u: [Unicode.Scalar], _ from: Int, _ host: Int, _ end: Int) -> Int {
+        var k = host
         while k < end, !u[k].properties.isWhitespace, u[k] != "<" { k += 1 }
-        while k > i, "?!.,:*_~'\"".unicodeScalars.contains(u[k - 1]) || u[k - 1] == ")" && u[i..<k].filter({ $0 == ")" }).count > u[i..<k].filter({ $0 == "(" }).count { k -= 1 }
-        let s = String(String.UnicodeScalarView(u[i..<k])), host = s.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "").prefix { $0 != "/" }
-        return host.contains(".") && !host.hasSuffix(".") ? (k, web ? "http://" + s : s) : nil
+        while k > from {
+            if "?!.,:*_~'\"".unicodeScalars.contains(u[k - 1]) { k -= 1; continue }
+            if u[k - 1] == ")", u[from..<k].filter({ $0 == ")" }).count > u[from..<k].filter({ $0 == "(" }).count { k -= 1; continue }
+            // `&name;` at the end is what it stands for.
+            if u[k - 1] == ";", let a = u[from..<k].lastIndex(of: "&"), a < k - 2, u[(a + 1)..<(k - 1)].allSatisfy({ $0.properties.isAlphabetic }) { k = a; continue }
+            break
+        }
+        return k
     }
     private static func close(_ u: [Unicode.Scalar], _ from: Int, _ end: Int) -> Int? {
         var depth = 1, i = from
@@ -280,28 +439,52 @@ struct Markdown {
         }
         return nil
     }
+    /// `<address>` or an address with no spaces and its brackets in pairs.
+    private static func address(_ u: [Unicode.Scalar], _ i: inout Int, _ end: Int) -> String? {
+        var to = String.UnicodeScalarView()
+        func put() { if u[i] == "\\", i + 1 < end, u[i + 1].value < 128, isMark(u[i + 1]) { i += 1 } else if u[i] == "&", let k = u[i..<Swift.min(end, i + 34)].firstIndex(of: ";"), let s = entity(String(String.UnicodeScalarView(u[(i + 1)..<k]))) { to.append(contentsOf: s.unicodeScalars); i = k + 1; return }; to.append(u[i]); i += 1 }
+        if i < end, u[i] == "<" {
+            i += 1
+            while i < end, u[i] != ">" { if u[i] == "\n" || u[i] == "<" { return nil }; put() }
+            guard i < end else { return nil }
+            i += 1
+            return String(to)
+        }
+        var depth = 0
+        while i < end, !u[i].properties.isWhitespace { if u[i] == "(" { depth += 1 } else if u[i] == ")" { if depth == 0 { break }; depth -= 1 }; put() }
+        return depth == 0 ? String(to) : nil
+    }
+    private static func title(_ u: [Unicode.Scalar], _ i: inout Int, _ end: Int) -> String? {
+        guard i < end, u[i] == "\"" || u[i] == "'" || u[i] == "(" else { return nil }
+        let q: Unicode.Scalar = u[i] == "(" ? ")" : u[i]
+        var k = i + 1, out = String.UnicodeScalarView()
+        while k < end, u[k] != q { if u[k] == "\\", k + 1 < end, isMark(u[k + 1]) { k += 1 }; out.append(u[k]); k += 1 }
+        guard k < end else { return nil }
+        i = k + 1
+        return String(out)
+    }
     /// What is after the words of a link: `(address "title")`, `[name]`, or nothing when the words are a name themselves.
-    private func target(_ u: [Unicode.Scalar], _ close: Int, _ end: Int, _ words: String) -> (String, Int)? {
+    private func target(_ u: [Unicode.Scalar], _ close: Int, _ end: Int, _ words: String) -> (String, String?, Int)? {
         var i = close + 1
-        func skip() { while i < end, u[i] == " " || u[i] == "\n" || u[i] == "\t" { i += 1 } }
+        func skip() -> Bool { let a = i; while i < end, u[i] == " " || u[i] == "\n" || u[i] == "\t" { i += 1 }; return i > a }
         if i < end, u[i] == "(" {
-            i += 1; skip()
-            var to = String.UnicodeScalarView(), ok = true
-            if i < end, u[i] == "<" { i += 1; while i < end, u[i] != ">" { if u[i] == "\\", i + 1 < end { i += 1 }; to.append(u[i]); i += 1 }; i += 1 } else {
-                var depth = 0
-                while i < end, !u[i].properties.isWhitespace { if u[i] == "(" { depth += 1 } else if u[i] == ")" { if depth == 0 { break }; depth -= 1 } else if u[i] == "\\", i + 1 < end, Markdown.isMark(u[i + 1]) { i += 1 }; to.append(u[i]); i += 1 }
+            i += 1; _ = skip()
+            if let to = Markdown.address(u, &i, end) {
+                let t = skip() ? Markdown.title(u, &i, end) : nil
+                _ = skip()
+                if i < end, u[i] == ")" { return (to, t.flatMap { $0.isEmpty ? nil : $0 }, i + 1) }
             }
-            skip()
-            if i < end, u[i] == "\"" || u[i] == "'" || u[i] == "(" { let q: Unicode.Scalar = u[i] == "(" ? ")" : u[i]; i += 1; while i < end, u[i] != q { if u[i] == "\\" { i += 1 }; i += 1 }; ok = i < end; i += 1; skip() }
-            if ok, i < end, u[i] == ")" { return (String(to), i + 1) }
         }
         i = close + 1
-        if i < end, u[i] == "[", let k = Markdown.close(u, i + 1, end) { let n = String(String.UnicodeScalarView(u[(i + 1)..<k])); return links[(n.isEmpty ? words : n).lowercased()].map { ($0, k + 1) } }
-        return links[words.lowercased()].map { ($0, close + 1) }
+        if i < end, u[i] == "[", let k = Markdown.close(u, i + 1, end) { let n = String(String.UnicodeScalarView(u[(i + 1)..<k])); return links[Markdown.name(n.isEmpty ? words : n)].map { ($0.to, $0.title, k + 1) } }
+        return links[Markdown.name(words)].map { ($0.to, $0.title, close + 1) }
     }
+    /// The names of characters that HTML 4 has.
+    private static let names = " AElig:Æ Aacute:Á Acirc:Â Agrave:À Alpha:Α Aring:Å Atilde:Ã Auml:Ä Beta:Β Ccedil:Ç Chi:Χ Dagger:‡ Delta:Δ ETH:Ð Eacute:É Ecirc:Ê Egrave:È Epsilon:Ε Eta:Η Euml:Ë Gamma:Γ Iacute:Í Icirc:Î Igrave:Ì Iota:Ι Iuml:Ï Kappa:Κ Lambda:Λ Mu:Μ Ntilde:Ñ Nu:Ν OElig:Œ Oacute:Ó Ocirc:Ô Ograve:Ò Omega:Ω Omicron:Ο Oslash:Ø Otilde:Õ Ouml:Ö Phi:Φ Pi:Π Prime:″ Psi:Ψ Rho:Ρ Scaron:Š Sigma:Σ THORN:Þ Tau:Τ Theta:Θ Uacute:Ú Ucirc:Û Ugrave:Ù Upsilon:Υ Uuml:Ü Xi:Ξ Yacute:Ý Yuml:Ÿ Zeta:Ζ aacute:á acirc:â acute:´ aelig:æ agrave:à alefsym:ℵ alpha:α amp:& and:∧ ang:∠ aring:å asymp:≈ atilde:ã auml:ä bdquo:„ beta:β brvbar:¦ bull:• cap:∩ ccedil:ç cedil:¸ cent:¢ chi:χ circ:ˆ clubs:♣ cong:≅ copy:© crarr:↵ cup:∪ curren:¤ dArr:⇓ dagger:† darr:↓ deg:° delta:δ diams:♦ divide:÷ eacute:é ecirc:ê egrave:è empty:∅ epsilon:ε equiv:≡ eta:η eth:ð euml:ë euro:€ exist:∃ fnof:ƒ forall:∀ frac12:½ frac14:¼ frac34:¾ frasl:⁄ gamma:γ ge:≥ gt:> hArr:⇔ harr:↔ hearts:♥ hellip:… iacute:í icirc:î iexcl:¡ igrave:ì image:ℑ infin:∞ int:∫ iota:ι iquest:¿ isin:∈ iuml:ï kappa:κ lArr:⇐ lambda:λ lang:〈 laquo:« larr:← lceil:⌈ ldquo:“ le:≤ lfloor:⌊ lowast:∗ loz:◊ lsaquo:‹ lsquo:‘ lt:< macr:¯ mdash:— micro:µ middot:· minus:− mu:μ nabla:∇ ndash:– ne:≠ ni:∋ not:¬ notin:∉ nsub:⊄ ntilde:ñ nu:ν oacute:ó ocirc:ô oelig:œ ograve:ò oline:‾ omega:ω omicron:ο oplus:⊕ or:∨ ordf:ª ordm:º oslash:ø otilde:õ otimes:⊗ ouml:ö para:¶ part:∂ permil:‰ perp:⊥ phi:φ pi:π piv:ϖ plusmn:± pound:£ prime:′ prod:∏ prop:∝ psi:ψ quot:\" rArr:⇒ radic:√ rang:〉 raquo:» rarr:→ rceil:⌉ rdquo:” real:ℜ reg:® rfloor:⌋ rho:ρ rsaquo:› rsquo:’ sbquo:‚ scaron:š sdot:⋅ sect:§ sigma:σ sigmaf:ς sim:∼ spades:♠ sub:⊂ sube:⊆ sum:∑ sup:⊃ sup1:¹ sup2:² sup3:³ supe:⊇ szlig:ß tau:τ there4:∴ theta:θ thetasym:ϑ thorn:þ tilde:˜ times:× trade:™ uArr:⇑ uacute:ú uarr:↑ ucirc:û ugrave:ù uml:¨ upsih:ϒ upsilon:υ uuml:ü weierp:℘ xi:ξ yacute:ý yen:¥ yuml:ÿ zeta:ζ apos:' "
     private static func entity(_ s: String) -> String? {
         if s.hasPrefix("#") { let n = s.dropFirst(), v = n.first == "x" || n.first == "X" ? UInt32(n.dropFirst(), radix: 16) : UInt32(n); return v.map { String(Unicode.Scalar($0 == 0 ? 0xfffd : $0) ?? "\u{fffd}") } }
-        return ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{a0}", "copy": "©", "reg": "®", "trade": "™", "hellip": "…", "mdash": "—", "ndash": "–", "lsquo": "‘", "rsquo": "’", "ldquo": "“", "rdquo": "”", "bull": "•", "middot": "·", "euro": "€", "pound": "£", "yen": "¥", "cent": "¢", "sect": "§", "para": "¶", "deg": "°", "plusmn": "±", "times": "×", "divide": "÷", "larr": "←", "rarr": "→", "uarr": "↑", "darr": "↓", "laquo": "«", "raquo": "»", "frac12": "½", "ouml": "ö", "auml": "ä", "uuml": "ü", "szlig": "ß", "eacute": "é"][s]
+        if let a = names.range(of: " " + s + ":", options: .literal) { return String(names[a.upperBound...].prefix { $0 != " " }) }
+        return s == "nbsp" ? "\u{a0}" : ["AMP": "&", "LT": "<", "GT": ">", "QUOT": "\"", "COPY": "©", "REG": "®"][s]
     }
     /// Puts each mark that closes with the one that opened it.
     private static func paired(_ given: [Piece]) -> [Piece] {

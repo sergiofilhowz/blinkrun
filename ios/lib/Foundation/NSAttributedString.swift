@@ -162,7 +162,7 @@ open class NSAttributedString: NSObject, NSCopying, NSMutableCopying, NSSecureCo
     open func mutableCopy(with: NSZone? = nil) -> Any { NSMutableAttributedString(attributedString: self) }
     open override var description: String {
         var out = ""
-        enumerateAttributes(in: NSRange(location: 0, length: length)) { a, r, _ in out += (string as NSString).substring(with: r) + "{\n" + a.sorted { $0.key.rawValue < $1.key.rawValue }.map { "    \($0.key.rawValue) = \"\($0.value)\";\n" }.joined() + "}" }
+        enumerateAttributes(in: NSRange(location: 0, length: length)) { a, r, _ in out += (string as NSString).substring(with: r) + NSDictionary(dictionary: Dictionary(uniqueKeysWithValues: a.map { ($0.key.rawValue, $0.value) })).description }
         return out
     }
 }
@@ -201,4 +201,26 @@ final class WordsOfText: NSMutableString, @unchecked Sendable {
     required init(capacity: Int) { text = NSMutableAttributedString(); super.init(capacity: capacity) }
     required convenience init(stringLiteral s: String) { self.init(string: s) }
     override func replaceCharacters(in r: NSRange, with s: String) { text.replaceCharacters(in: r, with: s); super.replaceCharacters(in: r, with: s) }
+    override func append(_ s: String) { replaceCharacters(in: NSRange(location: length, length: 0), with: s) }
+    override func appendFormat(_ f: String, _ args: any CVarArg...) { append(String(format: f, arguments: args)) }
+    override func insert(_ s: String, at i: Int) { replaceCharacters(in: NSRange(location: i, length: 0), with: s) }
+    override func deleteCharacters(in r: NSRange) { replaceCharacters(in: r, with: "") }
+    override func setString(_ s: String) { replaceCharacters(in: NSRange(location: 0, length: length), with: s) }
+    override func replaceOccurrences(of a: String, with b: String, options o: CompareOptions = [], range r: NSRange) -> Int {
+        var all: [(NSRange, String)] = []
+        if o.contains(.regularExpression) {
+            guard let e = try? NSRegularExpression(pattern: a, options: o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return 0 }
+            let s = held
+            all = e.matches(in: s, range: r).map { ($0.range, e.replacementString(for: $0, in: s, offset: 0, template: b)) }
+        } else {
+            var from = r
+            while from.length > 0 {
+                let one = range(of: a, options: o.subtracting(.backwards), range: from)
+                if one.location == NSNotFound || one.length == 0 { break }
+                all.append((one, b)); from = NSRange(location: NSMaxRange(one), length: NSMaxRange(r) - NSMaxRange(one))
+            }
+        }
+        for (one, s) in all.reversed() { replaceCharacters(in: one, with: s) }
+        return all.count
+    }
 }
