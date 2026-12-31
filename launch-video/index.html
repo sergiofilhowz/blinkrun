@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>blinkrun, the launch film</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700;800&family=Funnel+Sans:wght@400;600&family=Geist+Mono:wght@400;600&display=swap">
+<style>body{margin:0;background:#000;color:#9aa4a8;font:16px "Funnel Sans",sans-serif}canvas{display:block;width:100vw;max-height:calc(100vh - 60px);object-fit:contain}audio{width:calc(100vw - 20px);margin:10px}</style>
+</head>
+<body>
+<canvas id="film" width="1920" height="1080"></canvas>
+<audio id="song" controls></audio>
+<script type="module">
+// To watch it: ?song=<address of the song>&irises=<folder with the irises>. render.mjs uses window.film.
+import { expose, FPS, load } from './film.js'
+const asked = new URLSearchParams(location.search), canvas = document.getElementById('film'), song = document.getElementById('song'), g = canvas.getContext('2d', { alpha: false })
+const ready = load(asked.get('irises') ?? '../site/img', '../site/img')
+window.film = { ready, async send(frame, samples, to) { expose(g, frame, samples); const picture = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .96)); const said = await fetch(to, { method: 'PUT', body: picture }); if (!said.ok) throw new Error(`frame ${frame}: ${said.status}`) } }
+if (asked.get('song')) { song.src = asked.get('song'); await ready; const show = () => { expose(g, Math.round(song.currentTime * FPS)); requestAnimationFrame(show) }; show() }
+</script>
+</body>
+</html>
