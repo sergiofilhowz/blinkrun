@@ -5,6 +5,16 @@
 final class HostingScrollView: UIScrollView {
     weak var node: (any Scrolls)?
     override func layoutSubviews() { super.layoutSubviews(); node?.host?.scrolled() }
+    private var top: Box? { (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
+    override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
+        return top?.under(p, self, event) ?? self
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let top { node?.host?.finger(one, self, top) } } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let top { node?.host?.finger(one, self, top) } } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let top { node?.host?.finger(one, self, top) } } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let top { node?.host?.finger(one, self, top) } } }
 }
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }

@@ -70,8 +70,9 @@ extension UIScrollViewDelegate {
     open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true, scrollIndicatorInsets = UIEdgeInsets.zero
     open func flashScrollIndicators() {}
     open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none, refreshControl: UIRefreshControl?
-    open var isTracking: Bool { false }
-    open var isDragging: Bool { false }
+    var hand = false
+    open var isTracking: Bool { hand }
+    open var isDragging: Bool { hand }
     open var isDecelerating: Bool { false }
     open var isScrollAnimating: Bool { false }
     open var minimumZoomScale: CGFloat = 1, maximumZoomScale: CGFloat = 1
@@ -121,6 +122,24 @@ extension UIScrollViewDelegate {
     open func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { true }
     open func endTracking(_ touch: UITouch?, with event: UIEvent?) {}
     open func cancelTracking(with event: UIEvent?) {}
+
+    // MARK: A finger on it
+    open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { guard isEnabled, let t = touches.first else { return }; isHighlighted = true; if beginTracking(t, with: event) { sendActions(for: .touchDown) } }
+    open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { guard isEnabled, let t = touches.first else { return }; let inside = near(t); isHighlighted = inside; if continueTracking(t, with: event) { sendActions(for: inside ? .touchDragInside : .touchDragOutside) } }
+    open override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard isEnabled, let t = touches.first else { return }
+        isHighlighted = false
+        endTracking(t, with: event)
+        if near(t) { tapped() } else { sendActions(for: .touchUpOutside) }
+    }
+    open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isHighlighted = false; cancelTracking(with: event); sendActions(for: .touchCancel) }
+    private func near(_ t: UITouch) -> Bool { bounds.insetBy(dx: -70, dy: -70).contains(t.location(in: self)) }
+    private func tapped() {
+        if let s = self as? UISwitch { s.isOn.toggle(); sendActions(for: .valueChanged) }
+        if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        sendActions(for: .touchUpInside); sendActions(for: .primaryActionTriggered)
+    }
+    open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
 }
 @MainActor @preconcurrency open class UIButton: UIControl {
     public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }

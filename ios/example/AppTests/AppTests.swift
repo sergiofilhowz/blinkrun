@@ -35,8 +35,8 @@ final class BasketTests: XCTestCase {
     }
 
     /// Not written yet: it says so, and the ones after it still run.
-    func testAWindowTakesATouch() {
-        UIWindow().sendEvent(UIEvent())
+    func testAWindowIsAPicture() {
+        UIWindow().drawHierarchy(in: .zero, afterScreenUpdates: true)
         XCTFail("it went on")
     }
 }

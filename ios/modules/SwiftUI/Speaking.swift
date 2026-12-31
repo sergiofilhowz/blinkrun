@@ -1,0 +1,149 @@
+@_spi(Modules) import UIKit
+
+// What VoiceOver finds on a screen: an element for each word, picture and control, with what the modifiers say of it. Tests
+// find a button by its name here, and press it.
+
+/// An element that a view of SwiftUI says.
+final class Voiced: UIAccessibilityElement {
+    weak var box: Box?
+    var act: (() -> Void)?, step: ((AccessibilityAdjustmentDirection) -> Void)?, escape: (() -> Void)?
+    init(_ b: Box) { box = b; super.init(accessibilityContainer: b.canvas?.view ?? UIView()) }
+    override var accessibilityFrame: CGRect { get { box?.frame(in: .global) ?? .zero } set {} }
+    /// By its own action, or as a finger there would.
+    override func accessibilityActivate() -> Bool {
+        guard !accessibilityTraits.contains(.notEnabled) else { return false }
+        if let act { act(); return true }
+        guard let box, let host = box.node?.host else { return false }
+        return host.tapped(CGPoint(x: box.frame.midX, y: box.frame.midY), from: box)
+    }
+    override func accessibilityIncrement() { step?(.increment) }
+    override func accessibilityDecrement() { step?(.decrement) }
+    override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
+}
+extension UIAccessibilityTraits {
+    init(_ t: AccessibilityTraits) {
+        self = []
+        let both: [(AccessibilityTraits, UIAccessibilityTraits)] = [(.isButton, .button), (.isHeader, .header), (.isSelected, .selected), (.isLink, .link), (.isSearchField, .searchField), (.isImage, .image), (.playsSound, .playsSound), (.isKeyboardKey, .keyboardKey), (.isStaticText, .staticText), (.isSummaryElement, .summaryElement), (.updatesFrequently, .updatesFrequently), (.startsMediaSession, .startsMediaSession), (.allowsDirectInteraction, .allowsDirectInteraction), (.causesPageTurn, .causesPageTurn), (.isToggle, .toggleButton)]
+        for (a, b) in both where t.contains(a) { insert(b) }
+    }
+}
+
+extension Box {
+    /// The elements in it, in the order they are read.
+    func spoken() -> [NSObject] {
+        switch self {
+        case let t as TextBox:
+            let words = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: "")
+            return words.isEmpty ? [] : [voice { $0.accessibilityLabel = t.text.spoken ?? words; $0.accessibilityTraits = .staticText }]
+        case let p as PictureBox:
+            guard let name = p.image.spoken else { return [] }
+            return [voice { $0.accessibilityLabel = name; $0.accessibilityTraits = .image }]
+        case let p as PressBox: return [voice { v in Self.merge(p.own.spoken(), into: v); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image]); v.act = { [weak p] in p?.pressed?.fire() } }]
+        case let h as HostedBox: return [h.view]
+        case let m as Marked: return m.marked()
+        case let s as ScrollNode.ScrollBox: return (s.node as? ScrollNode)?.scroll.map { [$0] } ?? []
+        default:
+            var all = inside.filter { !($0.node.map { n in n.host?.shows(n) == false && n.host?.view.window != nil } ?? false) }.map { (rank: $0.voiceRank, of: $0.spoken()) }
+            if all.contains(where: { $0.rank != 0 }) { all = all.enumerated().sorted { ($1.element.rank, $0.offset) < ($0.element.rank, $1.offset) }.map(\.element) }
+            return all.flatMap(\.of)
+        }
+    }
+    /// The element that this box has, dressed again each time it is asked for.
+    func voice(_ dress: (Voiced) -> Void) -> Voiced {
+        let v = voiced ?? Voiced(self)
+        voiced = v
+        (v.accessibilityLabel, v.accessibilityValue, v.accessibilityHint, v.accessibilityIdentifier, v.accessibilityTraits, v.act, v.step, v.accessibilityCustomActions) = (nil, nil, nil, nil, env.isEnabled ? [] : .notEnabled, nil, nil, nil)
+        dress(v)
+        return v
+    }
+    /// Several as one: their words one after the other, and the first action there is.
+    static func merge(_ all: [NSObject], into v: Voiced) {
+        let all = all.flatMap(flat)
+        let words = all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }
+        if !words.isEmpty { v.accessibilityLabel = words.joined(separator: ", ") }
+        let values = all.compactMap(\.accessibilityValue).filter { !$0.isEmpty }
+        if !values.isEmpty { v.accessibilityValue = values.joined(separator: ", ") }
+        v.accessibilityHint = all.lazy.compactMap(\.accessibilityHint).first
+        v.accessibilityIdentifier = all.lazy.compactMap(\.accessibilityIdentifier).first
+        for one in all { v.accessibilityTraits.formUnion(one.accessibilityTraits) }
+        let acts = all.compactMap { $0.accessibilityCustomActions }.flatMap { $0 }
+        if !acts.isEmpty { v.accessibilityCustomActions = acts }
+        if let first = all.lazy.compactMap({ $0 as? Voiced }).first(where: { $0.act != nil }) { v.act = { [weak first] in first?.act?() } }
+    }
+    private static func flat(_ one: NSObject) -> [NSObject] {
+        if one.isAccessibilityElement { return [one] }
+        if one.accessibilityElementsHidden { return [] }
+        if let v = one as? UIView, v.isHidden || v.alpha < 0.01 { return [] }
+        return (one.accessibilityElements as? [NSObject] ?? (one as? UIView)?.subviews ?? []).flatMap(flat)
+    }
+    var voiceRank: Double { for b in sequence(first: self, next: { ($0 as? Around)?.own }) { if let m = b as? Marked, m.name == "accessibilitySortPriority" { return m.values[0] as? Double ?? 0 } }; return 0 }
+}
+extension Marked {
+    /// What this one says of the elements inside; a view that says nothing of itself becomes one.
+    fileprivate func marked() -> [NSObject] {
+        func words(_ v: Any) -> String? { (v as? Text)?.words ?? (v as? String) }
+        func each(_ f: (UIResponder) -> Void) -> [NSObject] {
+            let all = own.spoken()
+            func said(_ o: NSObject) -> Bool { o.isAccessibilityElement || !((o.accessibilityElements ?? (o as? UIView)?.subviews ?? []) as [Any]).isEmpty }
+            // A plain view of UIKit says nothing: the words are of this box.
+            if all.isEmpty || all.count == 1 && !said(all[0]) { return [voice { f($0) }] }
+            for one in all { if let r = one as? UIResponder { f(r) } }
+            return all
+        }
+        switch name {
+        case "hidden": return []
+        case "opacity": return (values[0] as? Double ?? 1) < 0.01 ? [] : own.spoken()
+        case "accessibilityHidden": return values.allSatisfy { $0 as? Bool == true } ? [] : own.spoken()
+        case "accessibilityElement":
+            let how = values[0] as! AccessibilityChildBehavior, inside = own.spoken()
+            if how == .contain { return inside }
+            return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
+        case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
+        case "labelled":
+            let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }
+            guard inside.isEmpty else { return inside }
+            return [voice { v in v.accessibilityLabel = words(values[0]); v.accessibilityTraits.insert(.image) }]
+        case "toggled":
+            let on = values[0] as! Binding<Bool>, inside = own.spoken().filter { !($0 is UISwitch) }
+            return [voice { v in Self.merge(inside, into: v); v.accessibilityTraits.remove(.staticText); v.accessibilityTraits.formUnion([.button, .toggleButton]); v.accessibilityValue = on.wrappedValue ? "1" : "0"; v.act = { on.wrappedValue.toggle() } }]
+        case "accessibilityLabel": return each { $0.accessibilityLabel = words(values[0]) }
+        case "accessibilityValue": return each { $0.accessibilityValue = words(values[0]) }
+        case "accessibilityHint": return each { $0.accessibilityHint = words(values[0]) }
+        case "accessibilityIdentifier": return each { $0.accessibilityIdentifier = values[0] as? String }
+        case "accessibilityInputLabels": return each { $0.accessibilityUserInputLabels = (values[0] as? [Text])?.map(\.words) }
+        case "accessibilityAddTraits": return each { $0.accessibilityTraits.formUnion(UIAccessibilityTraits(values[0] as! AccessibilityTraits)) }
+        case "accessibilityRemoveTraits": return each { $0.accessibilityTraits.subtract(UIAccessibilityTraits(values[0] as! AccessibilityTraits)) }
+        case "accessibilityHeading": return each { $0.accessibilityTraits.insert(.header) }
+        case "accessibilityRespondsToUserInteraction": return each { $0.accessibilityRespondsToUserInteraction = values[0] as? Bool ?? true }
+        case "accessibilityAdjustableAction": return each { ($0 as? Voiced)?.step = values[0] as? (AccessibilityAdjustmentDirection) -> Void; $0.accessibilityTraits.insert(.adjustable) }
+        case "accessibilityAction":
+            let f = values[1] as! () -> Void
+            if let k = values[0] as? AccessibilityActionKind {
+                if k == .default { return each { ($0 as? Voiced)?.act = f } }
+                return each { if k == .escape { ($0 as? Voiced)?.escape = f } }
+            }
+            let name = words(values[0]) ?? ""
+            return each { $0.accessibilityCustomActions = ($0.accessibilityCustomActions ?? []) + [UIAccessibilityCustomAction(name: name) { _ in f(); return true }] }
+        default: return own.spoken()
+        }
+    }
+}
+@MainActor protocol Sided: Node { var beside: [Box] { get } }
+extension Text {
+    /// Words said in place of the ones written.
+    var spoken: String? { looks.last { $0.name == "accessibilityLabel" }.flatMap { ($0.value as? Text)?.words } }
+}
+extension Image {
+    /// A symbol is read by its name, an iPhone has words of its own for some.
+    var spoken: String? {
+        if silent { return nil }
+        if let given = label { return given.words }
+        switch own {
+        case .symbol(let n): return Self.said[n] ?? n.split(separator: ".").prefix { $0 != "fill" && $0 != "circle" }.joined(separator: " ").capitalized
+        case .named(let n): return n
+        case .ui(let i): return i.accessibilityLabel
+        default: return nil
+        }
+    }
+    private static let said = ["plus": "Add", "minus": "Remove", "xmark": "Close", "trash": "Delete", "magnifyingglass": "Search", "gear": "Settings", "gearshape": "Settings", "star": "Favorite", "star.fill": "Favorite", "heart": "Love", "heart.fill": "Love", "checkmark": "Selected", "chevron.right": "Forward", "chevron.left": "Back", "square.and.arrow.up": "Share", "ellipsis": "More", "pencil": "Edit", "house": "Home", "person": "Person", "arrow.clockwise": "Refresh"]
+}

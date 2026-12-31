@@ -5,6 +5,8 @@
     let canvas: Board
     weak var controller: UIViewController?
     private(set) var root: RootNode!
+    /// The fingers that are down, and those that lifted and may tap again.
+    var fingers: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
     /// How many bodies were asked for and boxes put, for whoever measures.
     var bodies = 0, puts = 0
     private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
@@ -109,6 +111,15 @@ extension EnvironmentValues {
 final class HostView: UIView {
     private(set) lazy var host = Host(self)
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
+        return host.root.box.under(p, self, event)
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override var accessibilityElements: [Any]? { get { host.root.box.spoken() } set {} }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
@@ -145,6 +156,15 @@ final class HostContent: UIView, UIContentView {
     var configuration: any UIContentConfiguration { didSet { show() } }
     init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); show() }
     required init?(coder: NSCoder) { unready() }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
+        return host.root.box.under(p, self, event)
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
+    override var accessibilityElements: [Any]? { get { host.root.box.spoken() } set {} }
     private func show() { host.show((configuration as! any Showing).shown) }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }

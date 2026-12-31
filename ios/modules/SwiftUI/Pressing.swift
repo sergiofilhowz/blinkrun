@@ -46,7 +46,7 @@ extension Label: Made {
     func made(_ n: Node) -> some View {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
-        return AnyView(erased(s, c))
+        return AnyView(erased(s, c)).kept("labelled", title)
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -59,7 +59,7 @@ extension Toggle: Made {
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }
         case let s?: erased(s, c)
         }
-        return AnyView(own)
+        return AnyView(own).kept("toggled", isOn)
     }
     private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }

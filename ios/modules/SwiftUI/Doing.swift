@@ -43,7 +43,7 @@ final class KeptNode<Content: View>: Node {
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
-    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "safeAreaInset": 3] }
+    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "safeAreaInset": 3, "accessibilityRepresentation": 0, "accessibilityChildren": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
@@ -65,6 +65,7 @@ final class KeptNode<Content: View>: Node {
 }
 @MainActor protocol Settling: Node { func settle(_ h: Host) }
 extension KeptNode: Settling {}
+extension KeptNode: Sided { var beside: [Box] { side.flatMap(\.boxes) } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
 @MainActor protocol Preferring: Doing { func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? }
 /// Those read after each frame by what they were given.
@@ -134,6 +135,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
+    "labelled", "toggled",
     "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "draggable", "dropDestination", "onDrag", "onDrop", "tag", "id", "coordinateSpace",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",

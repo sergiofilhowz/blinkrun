@@ -5,11 +5,11 @@ extension BasicGesture { public var body: Never { unready("the body of \(Self.se
 public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let none: Self = [], gesture = Self(rawValue: 1), subviews = Self(rawValue: 2), all: Self = [.gesture, .subviews] }
 @propertyWrapper public struct GestureState<Value>: DynamicProperty {
     var own: Cell<Value>
-    let reset: (Value, inout Transaction) -> Void
-    public init(wrappedValue: Value) { own = Cell(wrappedValue); reset = { _, _ in } }
+    let first: Value, reset: (Value, inout Transaction) -> Void
+    public init(wrappedValue: Value) { first = wrappedValue; own = Cell(wrappedValue); reset = { _, _ in } }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
     public init(wrappedValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: wrappedValue) }
-    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { own = Cell(wrappedValue); self.reset = reset }
+    public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { first = wrappedValue; own = Cell(wrappedValue); self.reset = reset }
     public var wrappedValue: Value { own.value }
     public var projectedValue: GestureState<Value> { self }
 }

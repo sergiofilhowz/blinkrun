@@ -25,7 +25,7 @@ extension UIGestureRecognizerDelegate {
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?
-    var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = []
+    var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
     public init(target: Any?, action: Selector?) { super.init(); if let target, let action { addTarget(target, action: action) } }
     @MainActor public override convenience init() { self.init(target: nil, action: nil) }
@@ -82,7 +82,7 @@ extension UIGestureRecognizerDelegate {
 public nonisolated struct UIScrollTypeMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let discrete = Self(rawValue: 1), continuous = Self(rawValue: 2), all: Self = [.discrete, .continuous] }
 @MainActor @preconcurrency open class UIPanGestureRecognizer: UIGestureRecognizer {
     open var minimumNumberOfTouches = 1, maximumNumberOfTouches = Int.max, allowedScrollTypesMask: UIScrollTypeMask = []
-    var moved = CGPoint.zero, speed = CGPoint.zero
+    var moved = CGPoint.zero, speed = CGPoint.zero, last = CGPoint.zero
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
     open func translation(in view: UIView?) -> CGPoint { moved }
     open func setTranslation(_ p: CGPoint, in view: UIView?) { moved = p }

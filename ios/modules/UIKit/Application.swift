@@ -219,8 +219,8 @@ extension UIApplicationDelegate {
     open func makeKeyAndVisible() { if windowScene == nil { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }; isHidden = false; makeKey(); layoutIfNeeded() }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
-    /// Fingers and keys that a test sends don't reach the views yet.
-    open func sendEvent(_ event: UIEvent) { unready("sending an event to a window") }
+    var ownHolds: [Any] = []
+    open func sendEvent(_ event: UIEvent) { deliver(event) }
     open override var safeAreaInsets: UIEdgeInsets { bounds.size == UIScreen.main.bounds.size ? Phone.current.safeArea : .zero }
     public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")
 }

@@ -29,6 +29,7 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
     final private(set) weak var over: Box?
     final private(set) weak var canvas: Board?
     private var sizes: [(p: ProposedViewSize, size: CGSize)] = []
+    final var voiced: Voiced?
     init(_ node: Node) { self.node = node }
 
     func forget() { sizes = [] }

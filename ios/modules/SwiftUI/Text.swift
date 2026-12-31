@@ -123,15 +123,17 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     enum Own { case ui(UIImage), named(String), symbol(String), pixels(CGImage, CGFloat), drawn(CGSize, (inout GraphicsContext) -> Void) }
     let own: Own
     private(set) var looks: [(String, Any)] = []
+    /// What is read of it: its own words, or nothing.
+    var label: Text?, silent = false
     public nonisolated init(uiImage: UIImage) { own = .ui(uiImage) }
     public nonisolated init(_ name: String, bundle: Bundle? = nil) { own = .named(name) }
-    public nonisolated init(_ name: String, bundle: Bundle? = nil, label: Text) { own = .named(name) }
-    public nonisolated init(decorative name: String, bundle: Bundle? = nil) { own = .named(name) }
+    public nonisolated init(_ name: String, bundle: Bundle? = nil, label: Text) { own = .named(name); self.label = label }
+    public nonisolated init(decorative name: String, bundle: Bundle? = nil) { own = .named(name); silent = true }
     public nonisolated init(systemName: String) { own = .symbol(systemName) }
     public nonisolated init(systemName: String, variableValue: Double?) { own = .symbol(systemName) }
-    public nonisolated init(_ c: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) { own = .pixels(c, scale) }
-    public nonisolated init(decorative c: CGImage, scale: CGFloat, orientation: Orientation = .up) { own = .pixels(c, scale) }
-    public nonisolated init(size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, renderer: @escaping (inout GraphicsContext) -> Void) { own = .drawn(size, renderer) }
+    public nonisolated init(_ c: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) { own = .pixels(c, scale); self.label = label }
+    public nonisolated init(decorative c: CGImage, scale: CGFloat, orientation: Orientation = .up) { own = .pixels(c, scale); silent = true }
+    public nonisolated init(size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, renderer: @escaping (inout GraphicsContext) -> Void) { own = .drawn(size, renderer); self.label = label }
     public nonisolated static func == (a: Image, b: Image) -> Bool { switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x), .named(let y)), (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
     private nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
     public nonisolated func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image { look("resizable", (capInsets, resizingMode)) }

@@ -114,6 +114,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
         field.placeholder = given.prompt?.words ?? (given.label as? Text)?.words
+        (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, given.text.wrappedValue)
         field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
         telling = true
         if field.text != text { field.text = text }
@@ -178,6 +179,7 @@ final class AreaNode: Node {
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
         area.isEditable = env.isEnabled
+        (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue) = (true, given.prompt, text)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }

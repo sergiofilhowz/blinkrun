@@ -1,0 +1,312 @@
+@_spi(Modules) import UIKit
+
+// Fingers on views of SwiftUI: which box is under one, the gestures of it and of those around it, and which of them wins.
+
+/// Where a finger is, for the gestures that follow it.
+@MainActor struct Point {
+    enum Phase { case down, moved, up, cancelled, waited }
+    let phase: Phase, at: CGPoint, start: CGPoint, time: Date, began: Date, speed: CGSize, box: Box
+    /// A place on the box's canvas, as one of these spaces has it.
+    func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint {
+        let own = box.frame, there = box.frame(in: s)
+        return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
+    }
+}
+enum Feeling<V> { case waiting, changed(V), ended(V), failed }
+
+/// A gesture that is being made, or may be.
+@MainActor class Feel<V> {
+    /// How long it still has to hear nothing, to know.
+    var wants: TimeInterval? { nil }
+    /// Whether a change says that it is this one. A long press tells that a finger is down, and may still be a tap.
+    var sure: Bool { true }
+    func follow(_ p: Point) -> Feeling<V> { .failed }
+    func stop() {}
+}
+/// A gesture that the module knows how to follow.
+@MainActor protocol Felt { associatedtype Value; func feel() -> Feel<Value> }
+extension Felt { fileprivate func anyFeel() -> Any { feel() } }
+extension Gesture {
+    func felt() -> Feel<Value> {
+        if let own = self as? any Felt { return own.anyFeel() as! Feel<Value> }
+        if Body.self == Never.self { unready("the gesture \(Self.self)") }
+        return body.felt() as Any as? Feel<Value> ?? unready("the gesture \(Self.self)")
+    }
+}
+@MainActor private final class Following<V>: Feel<V> {
+    let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool
+    init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, certain) = (f, wants, end, sure) }
+    override var sure: Bool { certain() }
+    override var wants: TimeInterval? { time() }
+    override func follow(_ p: Point) -> Feeling<V> { f(p) }
+    override func stop() { end() }
+}
+@MainActor private func far(_ p: Point) -> CGFloat { hypot(p.at.x - p.start.x, p.at.y - p.start.y) }
+@MainActor private func taps<V>(_ count: Int, _ value: @escaping (Point) -> V) -> Feel<V> {
+    var left = count
+    return Following(wants: { left < count ? 0.35 : nil }) { p in
+        switch p.phase {
+        case .moved: return far(p) > 44 ? .failed : .waiting
+        case .up: left -= 1; return left == 0 ? .ended(value(p)) : .waiting
+        case .cancelled, .waited: return .failed
+        case .down: return .waiting
+        }
+    }
+}
+extension TapGesture: Felt { func feel() -> Feel<Void> { taps(count) { _ in } } }
+extension SpatialTapGesture: Felt { func feel() -> Feel<Value> { let s = space.coordinateSpace; return taps(count) { Value(location: $0.place($0.at, s)) } } }
+extension LongPressGesture: Felt {
+    func feel() -> Feel<Bool> {
+        let (least, most) = (minimumDuration, maximumDistance)
+        var said = false
+        return Following(wants: { least }, sure: { false }) { p in
+            if far(p) > most || p.phase == .cancelled { return .failed }
+            if p.time.timeIntervalSince(p.began) >= least - 0.001 || p.phase == .waited { return .ended(true) }
+            if p.phase == .up { return .failed }
+            if said { return .waiting }
+            said = true
+            return .changed(true)
+        }
+    }
+}
+extension DragGesture: Felt {
+    func feel() -> Feel<Value> {
+        let (least, s) = (minimumDistance, space.coordinateSpace)
+        var on = false
+        return Following { p in
+            let v = Value(time: p.time, location: p.place(p.at, s), startLocation: p.place(p.start, s), velocity: p.speed)
+            switch p.phase {
+            case .cancelled: return .failed
+            case .up: return on ? .ended(v) : .failed
+            case .waited: return .waiting
+            case .down, .moved: if on || far(p) >= least { on = true; return .changed(v) }; return .waiting
+            }
+        }
+    }
+}
+/// Two fingers: a test has one so far, and with one they never begin.
+extension MagnifyGesture: Felt { func feel() -> Feel<Value> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
+extension MagnificationGesture: Felt { func feel() -> Feel<CGFloat> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
+extension RotateGesture: Felt { func feel() -> Feel<Value> { Following { $0.phase == .up || $0.phase == .cancelled ? .failed : .waiting } } }
+extension Heard: Felt {
+    func feel() -> Feel<Value> {
+        let inner = own.felt(), name = name, call = call
+        return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop() }) { p in
+            let f = inner.follow(p)
+            if name == "onChanged", case .changed(let v) = f { (call as! (G.Value) -> Void)(v) }
+            if name == "onChanged", case .ended(let v) = f, v is Bool == false, G.Value.self != Void.self, p.phase == .down { (call as! (G.Value) -> Void)(v) }
+            if name == "onEnded", case .ended(let v) = f { (call as! (G.Value) -> Void)(v) }
+            return f
+        }
+    }
+}
+extension MappedGesture: Felt {
+    func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
+}
+extension GestureStateGesture: Felt {
+    func feel() -> Feel<Value> {
+        let inner = own.felt(), cell = state.own, usual = state.first, change = change
+        func back() { cell.value = usual }
+        return Following(wants: { inner.wants }, sure: { inner.sure }, end: { inner.stop(); back() }) { p in
+            let f = inner.follow(p)
+            switch f {
+            case .changed(let v): var now = cell.quiet, t = Transaction(); change(v, &now, &t); cell.value = now
+            case .ended, .failed: back()
+            case .waiting: break
+            }
+            return f
+        }
+    }
+}
+extension SimultaneousGesture: Felt {
+    func feel() -> Feel<Value> {
+        let a = first.felt(), b = second.felt()
+        var x: A.Value?, y: B.Value?, doneA = false, doneB = false, any = false, sure = false
+        return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, end: { a.stop(); b.stop() }) { p in
+            var told = false
+            if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
+            if !doneB { switch b.follow(p) { case .waiting: break; case .failed: doneB = true; case .changed(let v): y = v; told = true; sure = sure || b.sure; case .ended(let v): y = v; told = true; doneB = true; any = true } }
+            if doneA, doneB { return any ? .ended(Value(first: x, second: y)) : .failed }
+            return told ? .changed(Value(first: x, second: y)) : .waiting
+        }
+    }
+}
+extension SequenceGesture: Felt {
+    func feel() -> Feel<Value> {
+        let a = first.felt(), b = second.felt()
+        var x: A.Value?
+        return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, end: { a.stop(); b.stop() }) { p in
+            guard let x else {
+                switch a.follow(p) {
+                case .waiting: return .waiting
+                case .failed: return .failed
+                case .changed(let v): return .changed(.first(v))
+                case .ended(let v): x = v; return p.phase == .up ? .waiting : .changed(.second(v, nil))
+                }
+            }
+            switch b.follow(p) { case .waiting: return .changed(.second(x, nil)); case .failed: return .failed; case .changed(let v): return .changed(.second(x, v)); case .ended(let v): return .ended(.second(x, v)) }
+        }
+    }
+}
+extension ExclusiveGesture: Felt {
+    func feel() -> Feel<Value> {
+        let a = first.felt(), b = second.felt()
+        var gone = false, chosen = false, kept: Feeling<B.Value>?
+        return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, end: { a.stop(); b.stop() }) { p in
+            if !gone {
+                switch a.follow(p) { case .changed(let v): chosen = true; return .changed(.first(v)); case .ended(let v): return .ended(.first(v)); case .failed: gone = true; if chosen { return .failed }; case .waiting: break }
+            }
+            let f = kept ?? b.follow(p)
+            // The second waits for as long as the first may still be.
+            if !gone { if case .ended = f { kept = f }; return .waiting }
+            switch f { case .waiting: return .waiting; case .failed: return .failed; case .changed(let v): return .changed(.second(v)); case .ended(let v): return .ended(.second(v)) }
+        }
+    }
+}
+extension AnyGesture: Felt { func feel() -> Feel<Value> { (own as! any Gesture).anyFelt() as! Feel<Value> } }
+extension Gesture { fileprivate func anyFelt() -> Any { felt() } }
+
+// MARK: Which box, and who wins
+
+extension Box {
+    /// The box in front at a point, if anything there can be touched.
+    func hit(_ p: CGPoint) -> Box? {
+        guard env.isEnabled || !(self is PressBox) else { return nil }
+        if let m = self as? Marked {
+            if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
+            if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
+            if ["clipShape", "clipped", "cornerRadius"].contains(m.name), !frame.contains(p) { return nil }
+            if m.name == "contentShape", frame.contains(p) { return m.own.hit(p) ?? self }
+        }
+        if let s = self as? ScrollNode.ScrollBox { return s.frame.contains(p) || (s.node as? ScrollNode)?.scroll?.frame.contains(p) == true ? s : nil }
+        switch self {
+        case is TextBox, is PictureBox, is HostedBox: return frame.contains(p) ? self : nil
+        case is Filling: return frame.contains(p) && !clear ? self : nil
+        default: break
+        }
+        for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, let h = one.element.hit(p) { return h } }
+        return nil
+    }
+    /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
+    func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
+        let b = hit(p)
+        if let h = b as? HostedBox { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
+        if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
+        return v
+    }
+    private var clear: Bool { ((node as? LeafNode<Color>)?.view).map { $0 == .clear } ?? false }
+}
+
+/// One of those that would have a finger.
+@MainActor private final class Rival {
+    let box: Box, alone: Bool, press: (any Pressed)?
+    var feel: ((Point) -> State), stop: () -> Void, wants: () -> TimeInterval?
+    enum State { case waiting, on, done, failed }
+    var state = State.waiting
+    init<G: Gesture>(_ g: G, _ b: Box, alone: Bool) {
+        let f = g.felt()
+        (box, self.alone, press) = (b, alone, nil)
+        feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
+        (stop, wants) = ({ f.stop() }, { f.wants })
+    }
+    init(press p: any Pressed, _ b: Box) {
+        (box, alone, press) = (b, true, p)
+        feel = { at in
+            let near = b.frame.insetBy(dx: -40, dy: -40).contains(at.at)
+            switch at.phase {
+            case .down, .moved: p.press(near); return .waiting
+            case .up: p.press(false); if near { p.fire(); return .done }; return .failed
+            case .cancelled: p.press(false); return .failed
+            case .waited: return .waiting
+            }
+        }
+        (stop, wants) = ({ p.press(false) }, { nil })
+    }
+}
+/// A finger, and those that may have it.
+@MainActor final class Touching {
+    private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), speed = CGSize.zero, timer: Timer?, lifted = false
+    private weak var host: Host?
+    var over: Bool { rivals.isEmpty }
+    init(_ box: Box, _ p: CGPoint, _ h: Host) {
+        (start, last, host) = (p, p, h)
+        var high: [Rival] = [], usual: [Rival] = []
+        for b in sequence(first: box, next: \.over) {
+            guard b.canvas === box.canvas else { continue }
+            if let q = b as? PressBox, let n = q.pressed, !n.isOff { usual.append(Rival(press: n, q)) }
+            guard let m = b as? Marked, m.env.isEnabled else { continue }
+            func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
+            switch m.name {
+            case "gesture", "highPriorityGesture", "simultaneousGesture":
+                if m.values.count > 1, m.values[1] as? Bool == false || (m.values[1] as? GestureMask)?.contains(.gesture) == false { continue }
+                guard let g = m.values[0] as? any Gesture else { continue }
+                if m.name == "highPriorityGesture" { high.insert(rival(g, m.name), at: 0) } else { usual.append(rival(g, m.name)) }
+            case "onTapGesture":
+                let count = m.values[0] as! Int
+                if let f = m.values.last as? (CGPoint) -> Void {
+                    func spatial(_ s: some CoordinateSpaceProtocol) -> Rival { rival(SpatialTapGesture(count: count, coordinateSpace: s).onEnded { f($0.location) }, "") }
+                    let there = m.values[1] as! any CoordinateSpaceProtocol
+                    usual.append(spatial(there))
+                }
+                else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
+            case "onLongPressGesture":
+                let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
+                let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat).onChanged { _ in pressing?(true) }.onEnded { _ in f(); pressing?(false) }, "")
+                let stop = r.stop
+                r.stop = { stop(); pressing?(false) }
+                usual.append(r)
+            default: break
+            }
+        }
+        rivals = high + usual
+        go(.down, p)
+    }
+    func go(_ phase: Point.Phase, _ p: CGPoint) {
+        timer?.invalidate(); timer = nil
+        let now = Date(), dt = now.timeIntervalSince(lastTime)
+        if phase == .moved, dt > 0.0005 { speed = CGSize(width: (p.x - last.x) / dt, height: (p.y - last.y) / dt) }
+        if phase == .down { start = p; began = now; lifted = false }
+        if phase == .up { lifted = true }
+        (last, lastTime) = (p, now)
+        for r in rivals where r.state == .waiting || r.state == .on {
+            r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: speed, box: r.box))
+            if r.state == .failed { r.stop(); continue }
+            // Who comes first has it, once it is sure; the ones that go along with any stay.
+            if r.alone, r.state == .on || r.state == .done { for other in rivals where other !== r && other.alone && (other.state == .waiting || other.state == .on) { other.stop(); other.state = .failed } }
+        }
+        rivals.removeAll { $0.state == .done || $0.state == .failed }
+        if phase == .cancelled { for r in rivals { r.stop() }; rivals = [] }
+        // A press that lasts, and the second tap that doesn't come, are told by the clock.
+        if let next = rivals.compactMap({ $0.wants() }).min() {
+            let wait = lifted ? next : max(0, next - now.timeIntervalSince(began))
+            if lifted || wait > 0 { timer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; self.go(.waited, self.last) } } }
+        } else if lifted { rivals = [] }
+    }
+}
+extension Host {
+    /// A tap at a point of the canvas that this box is in.
+    func tapped(_ p: CGPoint, from box: Box) -> Bool {
+        let t = Touching(box, p, self)
+        guard !t.over else { return false }
+        t.go(.up, p)
+        if !t.over { held.append(t) }
+        return true
+    }
+    func finger(_ f: UITouch, _ v: UIView, _ top: Box) {
+        let p = f.location(in: v)
+        switch f.phase {
+        case .began:
+            held.removeAll { $0.over }
+            // The second tap of two goes on with those that wait for it.
+            if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
+            guard let b = top.hit(p) else { return }
+            fingers[ObjectIdentifier(f)] = Touching(b, p, self)
+        case .moved, .stationary: fingers[ObjectIdentifier(f)]?.go(.moved, p)
+        case .ended, .cancelled:
+            guard let t = fingers.removeValue(forKey: ObjectIdentifier(f)) else { return }
+            t.go(f.phase == .ended ? .up : .cancelled, p)
+            if !t.over { held.append(t) }
+        default: break
+        }
+    }
+}

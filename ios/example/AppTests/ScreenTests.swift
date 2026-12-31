@@ -1,6 +1,6 @@
 @testable import App
 import SwiftUI
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Whole screens: a view in a window, what it keeps, where its parts are.
@@ -126,6 +126,84 @@ import XCTest
         show(Button(action: {}) { Asks() }.buttonStyle(Wide()).disabled(true))
         XCTAssertNotNil(place("off"))
         XCTAssertEqual(place("around")?.size, CGSize(width: 50, height: 50))
+    }
+    // MARK: Fingers and VoiceOver
+
+    private func tap(_ p: CGPoint, taps: Int = 1) { let f = Finger(p, in: window!, taps: taps); f.down(); f.up() }
+    func testAButtonIsPressed() {
+        var count = 0
+        show(VStack(spacing: 0) { Button("Buy") { count += 1 }.frame(height: 40); Button("Sell") { count += 10 }.disabled(true).frame(height: 40) })
+        tap(CGPoint(x: 200, y: 380))
+        XCTAssertEqual(count, 1)
+        tap(CGPoint(x: 200, y: 420))
+        XCTAssertEqual(count, 1)
+        let f = Finger(CGPoint(x: 200, y: 380), in: window!)
+        f.down(); f.move(to: CGPoint(x: 200, y: 700)); f.up()
+        XCTAssertEqual(count, 1)
+    }
+    func testTheInnerTapWinsAndADragIsFollowed() {
+        var log: [String] = []
+        show(Color.red.frame(width: 100, height: 100).onTapGesture { log.append("in") }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).onTapGesture { log.append("out") }
+            .gesture(DragGesture().onChanged { log.append("\(Int($0.translation.width))") }.onEnded { _ in log.append("end") }))
+        tap(CGPoint(x: 200, y: 400)); tap(CGPoint(x: 10, y: 10))
+        XCTAssertEqual(log, ["in", "out"])
+        log = []
+        let f = Finger(CGPoint(x: 10, y: 10), in: window!)
+        f.down(); f.move(to: CGPoint(x: 15, y: 10)); f.move(to: CGPoint(x: 70, y: 10)); f.up()
+        XCTAssertEqual(log, ["60", "end"])
+    }
+    func testAFingerScrolls() throws {
+        var taps = 0
+        show(ScrollView { VStack(spacing: 0) { ForEach(0..<100, id: \.self) { n in Button("\(n)") { taps += 1 }.frame(maxWidth: .infinity).frame(height: 50) } } })
+        let f = Finger(CGPoint(x: 200, y: 425), in: window!)
+        f.down(); f.move(to: CGPoint(x: 200, y: 400)); f.move(to: CGPoint(x: 200, y: 300)); f.up()
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y, 100)
+        XCTAssertEqual(taps, 0)
+        settle()
+        tap(CGPoint(x: 200, y: 425))
+        XCTAssertEqual(taps, 1)
+    }
+    func testAPressThatLasts() async throws {
+        var log: [String] = []
+        show(Color.blue.onTapGesture { log.append("tap") }.onLongPressGesture(minimumDuration: 0.05) { log.append("long") })
+        let f = Finger(CGPoint(x: 200, y: 400), in: window!)
+        f.down()
+        try await Task.sleep(for: .milliseconds(120))
+        f.up()
+        XCTAssertEqual(log, ["long"])
+        tap(CGPoint(x: 200, y: 400))
+        XCTAssertEqual(log, ["long", "tap"])
+    }
+    func testVoiceOverFindsAndPresses() throws {
+        var bought = 0
+        struct Screen: View { let buy: () -> Void; @State private var on = false; var body: some View { VStack { Text("Basket").accessibilityAddTraits(.isHeader); Button(action: buy) { Label("Buy", systemImage: "cart") }; Toggle("Express", isOn: $on); Text("secret").accessibilityHidden(true) } } }
+        let view = show(Screen { bought += 1 })
+        func all() -> [NSObject] { view.accessibilityElements as? [NSObject] ?? [] }
+        XCTAssertEqual(all().map { $0.accessibilityLabel }, ["Basket", "Buy", "Express"])
+        XCTAssertEqual(all()[0].accessibilityTraits, [.staticText, .header])
+        XCTAssertEqual(all()[1].accessibilityTraits, .button)
+        XCTAssertTrue(all()[1].accessibilityActivate())
+        XCTAssertEqual(bought, 1)
+        XCTAssertEqual(all()[2].accessibilityValue, "0")
+        XCTAssertTrue(all()[2].accessibilityActivate())
+        XCTAssertEqual(all()[2].accessibilityValue, "1")
+    }
+    func testFocusGoesBothWays() throws {
+        final class Hand { var set: ((String?) -> Void)?, now: String? }
+        struct Screen: View { let hand: Hand; @State private var a = ""; @State private var b = ""; @FocusState private var at: String?; var body: some View { hand.set = { at = $0 }; return VStack { TextField("a", text: $a).focused($at, equals: "a"); TextField("b", text: $b).focused($at, equals: "b") }.onChange(of: at) { hand.now = at } } }
+        let hand = Hand()
+        show(Screen(hand: hand))
+        var fields: [UITextField] = []
+        func look(_ v: UIView) { if let f = v as? UITextField { fields.append(f) }; v.subviews.forEach(look) }
+        look(window!)
+        XCTAssertEqual(fields.count, 2)
+        hand.set?("b"); settle()
+        XCTAssertTrue(fields[1].isFirstResponder)
+        tap(fields[0].convert(CGPoint(x: 5, y: 5), to: nil)); settle()
+        XCTAssertTrue(fields[0].isFirstResponder)
+        XCTAssertEqual(hand.now, "a")
+        hand.set?(nil); settle()
+        XCTAssertFalse(fields[0].isFirstResponder)
     }
     private func first<V: UIView>(_ kind: V.Type) -> V? { func find(_ v: UIView) -> V? { if let f = v as? V { return f }; for s in v.subviews { if let f = find(s) { return f } }; return nil }; return window.flatMap(find) }
 }
