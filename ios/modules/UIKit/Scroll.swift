@@ -179,23 +179,6 @@ extension UIScrollViewDelegate {
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
 }
-@MainActor @preconcurrency open class UIButton: UIControl {
-    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
-    private var titles: [State: String] = [:], images: [State: UIImage] = [:], colors: [State: UIColor] = [:]
-    public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
-    open var menu: UIMenu?, showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
-    public convenience init(type: ButtonType) { self.init(frame: .zero); buttonType = type }
-    public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { titles[.normal] = primaryAction.title; addAction(primaryAction, for: .primaryActionTriggered) } }
-    open func setTitle(_ t: String?, for s: State) { titles[s] = t }
-    open func setImage(_ i: UIImage?, for s: State) { images[s] = i }
-    open func setTitleColor(_ c: UIColor?, for s: State) { colors[s] = c }
-    open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
-    open var currentTitle: String? { title(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (currentTitle, nil, isEnabled ? .button : [.button, .notEnabled]) }
-}
-@MainActor @preconcurrency open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
-@MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on }; override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) } }
-
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
 extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }

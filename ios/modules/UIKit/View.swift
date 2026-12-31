@@ -393,15 +393,3 @@ public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, ligh
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
 }
-@MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
-    public nonisolated enum Style: Int, Sendable { case medium = 100, large }
-    open var style = Style.medium, hidesWhenStopped = true, color: UIColor! = .gray
-    public private(set) var isAnimating = false
-    public init(style: Style) { self.style = style; super.init(frame: .zero) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { writeSpinner(into: list, in: bounds, color.resolvedColor(with: traitCollection).cgColor, large: style == .large) }
-    open func startAnimating() { isAnimating = true; isHidden = false }
-    open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
-}

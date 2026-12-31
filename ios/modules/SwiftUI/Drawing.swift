@@ -74,7 +74,7 @@ extension EnvironmentValues {
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             var under = dye(first)
-            under.opacity *= [1, 0.5, 0.25, 0.2, 0.15][min(4, d.level)]
+            under.opacity *= [1, 0.5, 0.25, 0.18, 0.18][min(4, d.level)]
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
         case is TintShapeStyle: return dye(tint_)
@@ -189,6 +189,9 @@ extension Box {
         guard canvas != nil else { return }
         switch self {
         case let b as Marked: b.look(pen)
+        case let b as RowBox: b.look(pen)
+        case is LentBox: break
+        case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
         case let b as Layered where (b.node as? any Told)?.toldName == "mask":
             pen.layer { pen in
                 b.own.write(pen)
@@ -322,7 +325,15 @@ extension TextBox {
         let e = env, (text, lines) = drawn(proposal)
         guard text.length > 0 else { return }
         let r = CGRect(x: pen.snap(frame.minX), y: pen.snap(frame.minY), width: frame.width, height: frame.height), d = e.dye(ForegroundStyle())
-        if e.redactionReasons.contains(.placeholder) { unready("words taken out by redacted(reason:)") as Void }
+        // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
+        if e.redactionReasons.contains(.placeholder) {
+            let high = e.words.capHeight, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            for one in lines.lines {
+                let bar = CGRect(x: r.minX + (frame.width - one.width) * k, y: pen.snap(r.minY + one.baseline) - high, width: one.width, height: high)
+                pen.list.fill(.rounded(bar, [2, 2, 2, 2], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
+            }
+            return
+        }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
         text.write(lines.aligned(frame.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: frame.width + 0.01, into: pen.list)
@@ -349,6 +360,7 @@ extension Image {
         guard !r.isEmpty else { return }
         let mode: TemplateRenderingMode? = look("renderingMode"), quality: CGInterpolationQuality = switch look("interpolation") ?? Interpolation.medium { case .none: .none; case .low: .low; case .high: .high; default: .default }
         let ink = e.dye(ForegroundStyle())
+        if e.redactionReasons.contains(.placeholder) { return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16) }
         func symbol(_ name: String) {
             if mode == .original { unready("a symbol in its own colours") as Void }
             Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core)

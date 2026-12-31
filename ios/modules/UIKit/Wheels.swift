@@ -70,6 +70,57 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open func selectedRow(inComponent c: Int) -> Int { let all = fill(); return all.indices.contains(c) && numberOfRows(inComponent: c) > 0 ? all[c][0].row : -1 }
     open func reloadAllComponents() { asked = true; setNeedsLayout() }
     open func reloadComponent(_ c: Int) { reloadAllComponents() }
+    /// Who draws a row in its room: the list, the row, the column, the room, whether it is the one in the middle, px to a point.
+    @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
+    /// The height of the band in the middle, and where columns are that aren't as wide as each other.
+    var band: CGFloat = 32, rooms: [CGRect] = []
+    private func room(_ c: Int, _ n: Int) -> CGRect { if rooms.count == n { return CGRect(x: rooms[c].minX + bounds.midX, y: 0, width: rooms[c].width, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
+    private func row(_ list: DisplayList, _ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, _ scale: CGFloat) {
+        if let draws { return draws(list, r, c, room, mid, scale) }
+        let font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: delegate?.pickerView(self, titleForRow: r, forComponent: c) ?? "?", attributes: [.font: font]), l = s.lines(font: font)
+        s.write(l, at: CGPoint(x: room.midX - l.size.width / 2, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(.label, traitCollection), into: list)
+    }
+    /// The rows lie on a drum that is seen from the front; the ones on it are pale, and those far up or down paler still.
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around: CGFloat = 89, turn: CGFloat = 0.35875, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
+        guard !all.isEmpty else { return }
+        seen {
+            list.save()
+            list.clip(.rect(bounds))
+            list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
+            for part in [CGRect(x: 0, y: wide.minY, width: wide.width, height: 108 - half), CGRect(x: 0, y: mid + half, width: wide.width, height: 108 - half)] {
+                list.save()
+                list.clip(.rect(part))
+                list.layer(opacity: 0.447)
+                for (c, column) in all.enumerated() {
+                    let at = column[0].contentOffset.y / high, count = numberOfRows(inComponent: c), room = room(c, all.count)
+                    for r in max(0, Int(at) - 4)..<max(0, min(count, Int(at) + 6)) {
+                        let a = (CGFloat(r) - at) * turn
+                        guard abs(a) < .pi / 2 - 0.02 else { continue }
+                        let k = CGSize(width: 1 - 0.06 * (1 - cos(a)), height: cos(a)), own = CGRect(x: room.minX, y: -16, width: room.width, height: 32)
+                        list.save()
+                        list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: bounds.midX * (1 - k.width), ty: mid + around * sin(a)))
+                        row(list, r, c, own, false, scale)
+                        list.restore()
+                    }
+                }
+                let stops: [Ink.Stop] = [(0, 0), (0.22, 0.715), (0.4, 0.79), (0.5, 0.8), (0.6, 0.79), (0.78, 0.715), (1, 0)].map { (CGColor(gray: 0, alpha: $0.1), $0.0) }
+                list.layer(blend: .destinationIn)
+                list.fill(.rect(part), .linear(stops, CGPoint(x: 0, y: mid - 98), CGPoint(x: 0, y: mid + 98)))
+                list.restore()
+                list.restore()
+                list.restore()
+            }
+            list.save()
+            list.clip(.rect(CGRect(x: 0, y: mid - half, width: bounds.width, height: band)))
+            for (c, column) in all.enumerated() {
+                let at = column[0].contentOffset.y / high, count = numberOfRows(inComponent: c), room = room(c, all.count)
+                for r in max(0, Int(at) - 1)..<max(0, min(count, Int(at) + 3)) where abs(CGFloat(r) - at) < 1.05 { row(list, r, c, CGRect(x: room.minX, y: mid - 16 + (CGFloat(r) - at) * high, width: room.width, height: 32), true, scale) }
+            }
+            list.restore()
+            list.restore()
+        }
+    }
     open override var intrinsicContentSize: CGSize { CGSize(width: 320, height: 216) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func layoutSubviews() {

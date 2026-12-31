@@ -76,7 +76,7 @@ extension ShapeStyle {
 }
 public struct ShadowStyle: Equatable, Sendable { let color: Color, radius: CGFloat, x: CGFloat, y: CGFloat, inner: Bool; public static func drop(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: false) }; public static func inner(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: true) } }
 public struct HierarchicalShapeStyle: ShapeStyle { let level: Int; public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4) }
-extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary } }
+extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary }; public static var quinary: Self { .quinary } }
 public struct ForegroundStyle: ShapeStyle { public init() {} }
 public struct BackgroundStyle: ShapeStyle { public init() {} }
 public struct TintShapeStyle: ShapeStyle { public init() {} }

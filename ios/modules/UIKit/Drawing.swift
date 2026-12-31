@@ -97,7 +97,7 @@ extension NSAttributedString {
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
             guard style & 0xF != 0 else { return }
-            let h = max(px, ((style & 2 != 0 ? 2 * thick : thick) / px).rounded() * px), top = ((middle - h / 2) / px).rounded() * px, dash: [CGFloat] = [[], [1, 1], [3, 1.5], [4, 1.5, 1, 1.5], [4, 1.5, 1, 1.5, 1, 1.5]][min(4, style >> 8 & 7)].map { $0 * h }
+            let t = style & 2 != 0 ? 2 * thick : thick, top = ((middle - t / 2) / px).rounded() * px, h = max(px, ((middle + t / 2) / px).rounded() * px - top), dash: [CGFloat] = [[], [1, 1], [3, 1.5], [4, 1.5, 1, 1.5], [4, 1.5, 1, 1.5, 1, 1.5]][min(4, style >> 8 & 7)].map { $0 * h }
             for k in 0..<(style & 8 != 0 ? 2 : 1) {
                 let y = top + 2 * h * CGFloat(k)
                 if dash.isEmpty { list.fill(.rect(CGRect(x: x + from, y: y, width: stop - from, height: h)), c) }
@@ -109,7 +109,7 @@ extension NSAttributedString {
         let width = number(.strokeWidth)
         if width <= 0 { font.write(units[range], pens: pens, x: x, y: y, ink: main, into: list) }
         if width != 0 { font.write(units[range], pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
-        rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.xHeight / 2, CTFontGetUnderlineThickness(font))
+        rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
         if shade != nil { list.restore() }
     }
     /// Draws them into the context that is drawn in; without one nothing, as on an iPhone.
@@ -221,16 +221,5 @@ extension UIScreen {
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))
         for w in all { w.layer.write(into: list, scale: scale) }
         return UIImage(cgImage: list.image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
-    }
-}
-
-/// The turning wheel that says to wait: eight strokes, each fainter than the one before it.
-@MainActor func writeSpinner(into list: DisplayList, in r: CGRect, _ color: CGColor, large: Bool) {
-    let out: CGFloat = large ? 18.5 : 10, inner: CGFloat = large ? 9 : 5, wide: CGFloat = large ? 4 : 2.35
-    for i in 0..<8 {
-        let a = CGFloat(i) * .pi / 4 - .pi / 2, p = CGMutablePath()
-        p.move(to: CGPoint(x: r.midX + cos(a) * (inner + wide / 2), y: r.midY + sin(a) * (inner + wide / 2)))
-        p.addLine(to: CGPoint(x: r.midX + cos(a) * (out - wide / 2), y: r.midY + sin(a) * (out - wide / 2)))
-        list.stroke(.path(p), .color(color.copy(alpha: color.alpha * [1, 0.25, 0.32, 0.4, 0.5, 0.6, 0.72, 0.86][i])!), ListLine(wide, cap: .round))
     }
 }

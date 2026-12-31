@@ -1,0 +1,207 @@
+@_spi(Modules) import UIKit
+
+// What the system's own controls look like: the plates of buttons, and drawings that UIKit's views and these share.
+
+/// Room for a drawing.
+struct Sketch: Leaf, Painted {
+    let width: CGFloat?, height: CGFloat?, draw: @MainActor (CGRect, EnvironmentValues, Pen) -> Void
+    init(width: CGFloat? = nil, height: CGFloat? = nil, _ draw: @escaping @MainActor (CGRect, EnvironmentValues, Pen) -> Void) { (self.width, self.height, self.draw) = (width, height, draw) }
+    func box(_ n: Node) -> Box { let (w, h) = (width, height); return Filling(n) { CGSize(width: w ?? $0.width ?? 10, height: h ?? $0.height ?? 10) } }
+    func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { draw(r, e, pen) }
+}
+
+extension Node {
+    /// In a list or a form, where controls are set another way.
+    var inList: Bool { env.told["inList"] != nil }
+    var hidesLabels: Bool { env.told["labelsHidden"] != nil }
+}
+extension EnvironmentValues {
+    /// The tint, if somebody said one.
+    var ownTint: AnyShapeStyle? { (told["tint"]?.first as? any ShapeStyle).map { AnyShapeStyle($0) } }
+    var tinted: AnyShapeStyle { AnyShapeStyle(tint_) }
+    var tintInk: CGColor { dye(tint_).color ?? dye(Color.accentColor).color! }
+    static func system(_ c: UIColor, _ share: Double = 1) -> AnyShapeStyle { share == 1 ? AnyShapeStyle(Color(uiColor: c)) : AnyShapeStyle(Color(uiColor: c).opacity(share)) }
+    /// The ink of what is inside, unless somebody around it chose one.
+    mutating func write(in ink: AnyShapeStyle?) { if let ink, foregrounds.isEmpty { self[told: "foregroundStyle"] = [ink] } }
+}
+
+// MARK: Buttons
+
+/// What a style of the system puts around a button's label.
+struct Plate {
+    var pad = EdgeInsets(), shape = AnyShape(Capsule(style: .continuous)), ground: AnyShapeStyle?, ink: AnyShapeStyle?, dim = 1.0, small = false
+
+    /// Words alone, in the tint.
+    static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
+        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : e.tinted), dim: down ? 0.2 : 1)
+    }
+    static func bordered(_ e: EnvironmentValues, _ role: ButtonRole?, prominent: Bool, down: Bool) -> Plate {
+        var p = Plate()
+        let round = (e.told("buttonBorderShape") as ButtonBorderShape?) ?? .automatic, small = e.controlSize == .mini || e.controlSize == .small, large = e.controlSize == .large || e.controlSize == .extraLarge
+        let (x, y): (CGFloat, CGFloat) = round.own == 3 ? (large ? 15 : small ? 5 : 7, large ? 15 : small ? 5 : 7) : small ? (10, 5) : large ? (20, 15) : (12, 7)
+        p.pad = EdgeInsets(top: y, leading: x, bottom: y, trailing: x)
+        p.shape = round.own == 3 ? AnyShape(Circle()) : round.own == 2 ? AnyShape(RoundedRectangle(cornerRadius: round.radius ?? (small ? 5 : large ? 9 : 7), style: .continuous)) : p.shape
+        p.small = small
+        let red: AnyShapeStyle? = role == .destructive && e.ownTint == nil ? EnvironmentValues.system(.systemRed) : nil
+        if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
+        else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
+        else { (p.ground, p.ink) = (e.ownTint.map { AnyShapeStyle($0.opacity(e.colorScheme == .dark ? 0.25 : 0.18)) } ?? EnvironmentValues.system(.secondarySystemFill), red ?? e.tinted) }
+        p.dim = down ? 0.5 : 1
+        return p
+    }
+    /// A switch that is a button: with a ground while it is on.
+    static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
+        var p = bordered(e, nil, prominent: false, down: down)
+        p.ground = !on ? nil : e.isEnabled || e.colorScheme == .light ? AnyShapeStyle(e.tinted.opacity(0.18)) : EnvironmentValues.system(.secondarySystemFill)
+        p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
+        return p
+    }
+    func environment(_ e: EnvironmentValues) -> EnvironmentValues {
+        var e = e
+        e.write(in: ink)
+        if small, e.font == nil { e.font = .subheadline }
+        return e
+    }
+    func around(_ label: some View) -> any View {
+        guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
+        let own = label.padding(pad)
+        guard let ground else { return own.opacity(dim) }
+        return own.background(ground, in: shape).opacity(dim)
+    }
+}
+/// The look of a switch that is a button.
+struct HeldButtonStyle: ButtonStyle {
+    let on: Bool
+    func makeBody(configuration c: Configuration) -> some View { Holder(label: c.label, on: on, down: c.isPressed) }
+    struct Holder: Made {
+        let label: Given, on: Bool, down: Bool
+        func made(_ n: Node) -> some View { let p = Plate.held(n.env, on: on, down: down); return AnyView(p.around(Inked(label: label, plate: p))) }
+    }
+}
+/// A label in the ink of its plate.
+struct Inked: Basic, Grown {
+    let label: Given, plate: Plate
+    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { InkedNode(Self.self, up, host, env) }
+}
+final class InkedNode: OneNode {
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Inked; self.env = env; kid = grow(kid, v.label, v.plate.environment(env), self) }
+}
+
+// MARK: Small drawings
+
+/// The small arrow at the end of a row that goes somewhere, or that opens.
+struct Chevron: View {
+    var open = false, black = false
+    var body: some View {
+        Sketch(width: 9.667, height: 14) { r, e, pen in
+            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5, y: r.midY - 3) : CGPoint(x: r.minX + 0.33, y: r.midY - 6)
+            if open { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 11, y: at.y + 1)) }
+            else { m.move(to: CGPoint(x: at.x + 1, y: at.y + 1)); m.addLine(to: CGPoint(x: at.x + 6, y: at.y + 6)); m.addLine(to: CGPoint(x: at.x + 1, y: at.y + 11)) }
+            pen.list.stroke(.path(m), .color(Looks.ink(black ? .label : .tertiaryLabel, e.traits)), ListLine(2, cap: .round, join: .round))
+        }
+    }
+}
+/// The two arrows beside what a menu has chosen.
+struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .medium)).frame(width: 12.333, height: 14.667) } }
+
+// MARK: Pickers
+
+/// Those to pick from, each with the views it is shown by.
+@MainActor struct Options<S: Hashable> {
+    var all: [(tag: S, nodes: [Node])] = []
+    /// By the `tag` that a view has, or by its name in the `ForEach` that made it.
+    init(under n: Node) { look(n) }
+    private mutating func look(_ n: Node) {
+        if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append((v, [n])); return }
+        if let e = n as? any Named {
+            for (i, id) in e.ids.enumerated() {
+                guard let own = e.node(at: i) else { continue }
+                let had = all.count
+                look(own)
+                if all.count == had, let v = id.base as? S { all.append((v, [own])) }
+            }
+            return
+        }
+        n.kids.forEach { look($0) }
+    }
+}
+/// Of all that there is to pick, the one with this tag.
+struct Only<S: Hashable, C: View>: Basic, Grown {
+    let tag: S?, content: C
+    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
+}
+final class OnlyNode<S: Hashable, C: View>: OneNode {
+    private var tag: S?
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag { tag = v.tag; reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func makeBoxes() -> [Box] {
+        guard let kid, let tag else { return [] }
+        let own = Options<S>(under: kid).all.first { $0.tag == tag }?.nodes.flatMap(\.boxes) ?? []
+        return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
+    }
+}
+/// Parts as wide as each other, from whole points to whole points.
+struct EvenRow: Layout {
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) + 18), height: 31) }
+    func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
+    }
+    static func part(_ r: CGRect, _ i: Int, _ n: Int) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: 32) }
+}
+struct Segments<S: Hashable, C: View>: View {
+    let selection: Binding<S>, tags: [S], content: C
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        let now = tags.firstIndex(of: selection.wrappedValue)
+        EvenRow {
+            ForEach(tags.indices, id: \.self) { i in
+                Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
+                    .buttonStyle(QuietButtonStyle())
+                    .font(.system(size: 13, weight: i == now ? .medium : .regular))
+                    .foregroundStyle(Color.primary)
+                    .accessibilityAddTraits(i == now ? .isSelected : [])
+            }
+        }
+        .background {
+            Sketch { r, e, pen in
+                let dark = e.colorScheme == .dark, r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
+                pen.list.fill(Looks.capsule(r), .color(Looks.ink(.tertiarySystemFill, e.traits)))
+                if let now { pen.list.fill(Looks.capsule(EvenRow.part(r, now, tags.count).insetBy(dx: 2, dy: 2)), .color(dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))) }
+            }
+        }
+        .opacity(enabled ? 1 : 0.5)
+    }
+}
+/// A button that shows nothing of its own.
+struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
+
+// MARK: Days and colours
+
+/// A date or a time on its small plate.
+struct DayPlate: View {
+    let words: String, high: CGFloat
+    var body: some View { Text(verbatim: words).font(.system(size: 17)).foregroundStyle(Color.primary).padding(.horizontal, 12).frame(height: high).background(Color(uiColor: .tertiarySystemFill), in: Capsule(style: .continuous)) }
+}
+
+// MARK: Rows
+
+/// A view with something small at the end of its row.
+struct Badged<V: View>: Made {
+    let own: V, badge: Text?
+    func made(_ n: Node) -> some View {
+        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) } } else { own }
+    }
+}
+/// What something is called, and what it is worth, at the two ends of a row.
+public struct LabeledContent<Label: View, Content: View>: Basic {
+    let label: Label, content: Content
+    public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.label, self.content) = (label(), content()) }
+}
+extension LabeledContent where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(s) } }
+}
+extension LabeledContent where Label == Text, Content == Text {
+    public nonisolated init<S: StringProtocol>(_ k: LocalizedStringKey, value: S) { self.init(content: { Text(value) }) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<A: StringProtocol, B: StringProtocol>(_ s: A, value: B) { self.init(content: { Text(value) }) { Text(s) } }
+}
+extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) } } }

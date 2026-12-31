@@ -1,0 +1,60 @@
+/// What an edge of a view is made of, which says how far others stay away from it.
+/// The numbers are what Apple's own `ViewSpacing.distance` answers: only words and symbols have some of their own, and only up and down.
+enum Rim: Equatable, Sendable {
+    case plain
+    /// Over a line of text and under it, and what its style adds between lines.
+    case words(over: CGFloat, under: CGFloat, lead: CGFloat)
+    case symbol(over: CGFloat, under: CGFloat)
+
+    static func words(size s: CGFloat, leading: CGFloat) -> Rim {
+        let step = (0.12 * s * 3 - 0.001).rounded(.up) / 3 - 0.12 * s
+        return .words(over: 0.3612 * s + step, under: 0.6088 * s + step, lead: max(0, (leading * 3 - 0.001).rounded(.up) / 3))
+    }
+    /// From the lower edge of this one to the upper edge of another.
+    func down(to b: Rim) -> CGFloat {
+        switch (self, b) {
+        case (.words, .words(_, _, let lead)): lead
+        case (.words, .symbol), (.symbol, .words), (.symbol, .symbol): 0
+        case (.words(_, let u, _), .plain), (.symbol(_, let u), .plain): u
+        case (.plain, .words(let o, _, _)), (.plain, .symbol(let o, _)): o
+        case (.plain, .plain): 8
+        }
+    }
+}
+public struct ViewSpacing: Sendable {
+    var top: [Rim], bottom: [Rim], leading: [Rim], trailing: [Rim]
+    init(all: [Rim]) { (top, bottom, leading, trailing) = (all, all, all, all) }
+    public init() { self.init(all: [.plain]) }
+    public static let zero = Self(all: [])
+    /// Nothing at an edge, as a spacer has it, needs no distance.
+    public func distance(to b: ViewSpacing, along: Axis) -> CGFloat {
+        if along == .horizontal { return trailing.isEmpty || b.leading.isEmpty ? 0 : 8 }
+        var most: CGFloat = 0
+        for x in bottom { for y in b.top { most = max(most, x.down(to: y)) } }
+        return most
+    }
+    public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {
+        if edges.contains(.top) { top += o.top }
+        if edges.contains(.bottom) { bottom += o.bottom }
+        if edges.contains(.leading) { leading += o.leading }
+        if edges.contains(.trailing) { trailing += o.trailing }
+    }
+    public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { var s = self; s.formUnion(o, edges: edges); return s }
+    /// The same with these edges as those of a view without words.
+    func plain(_ edges: Edge.Set) -> ViewSpacing {
+        var s = self
+        if edges.contains(.top) { s.top = [.plain] }
+        if edges.contains(.bottom) { s.bottom = [.plain] }
+        if edges.contains(.leading) { s.leading = [.plain] }
+        if edges.contains(.trailing) { s.trailing = [.plain] }
+        return s
+    }
+    static func over(_ all: [ViewSpacing]) -> ViewSpacing { all.reduce(.zero) { $0.union($1) } }
+    /// Of several one after the other.
+    static func row(_ axis: Axis, _ all: [ViewSpacing]) -> ViewSpacing {
+        guard let first = all.first, let last = all.last else { return .zero }
+        var s = over(all)
+        if axis == .vertical { (s.top, s.bottom) = (first.top, last.bottom) } else { (s.leading, s.trailing) = (first.leading, last.trailing) }
+        return s
+    }
+}

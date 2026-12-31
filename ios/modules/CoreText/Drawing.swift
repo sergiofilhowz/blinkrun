@@ -40,10 +40,13 @@ extension CTFont: SizedFont {
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
-        guard let file, let post = file.tables["post"] else { return (-size * 200 / 2048, size * 100 / 2048) }
+        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * 0.0625) }
         func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
         return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
     }
+
+    /// The line through words: how far its middle is above the one they stand on.
+    public var strike: CGFloat { file == nil ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
 
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
     public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, into list: DisplayList) {

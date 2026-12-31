@@ -40,7 +40,7 @@ extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host
 extension PlaceholderContentView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { _, n in n.env[told: "placeholder"]?.first as? any View } } }
 extension Optional: Grown where Wrapped: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v } } }
 extension Group: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
-extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }
+extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content.kept("inStack", true) } } }
 extension ControlGroup: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in HStack { v.content } } } }
 extension EmptyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { Node(Self.self, up, host, env) } }
 
@@ -266,13 +266,19 @@ final class SectionNode<P: View, C: View, F: View>: Node {
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Section<P, C, F>
         self.env = env
-        header = grow(header, v.header, env, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, env, self)
+        // In a list what stands over the rows and under them is written in letters of its own.
+        var over = env, under = env
+        if inList {
+            if env.font == nil { (over.font, under.font) = (.headline, .footnote) }
+            over.write(in: EnvironmentValues.system(.secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
+        }
+        header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, under, self)
     }
     override func makeBoxes() -> [Box] {
         // In a list the parts look different; anywhere else they are views one after the other.
-        var inList = false
-        for n in ups().dropFirst() { if n is any Listing { inList = true; break }; if n is any Lazy { break } }
-        return inList ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
+        var listed = false
+        for n in ups().dropFirst() { if n is any Listing { listed = true; break }; if n is any Lazy { break } }
+        return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
     }
 }
 @MainActor protocol Listing: Node {}

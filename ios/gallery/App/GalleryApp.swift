@@ -28,8 +28,42 @@ struct GalleryApp: App {
         ("canvas", { AnyView(CanvasScreen()) }),
         ("layers", { AnyView(Hosted { LayersView() }) }),
         ("contexts", { AnyView(Hosted { ContextsView() }) }),
+        ("marks", { AnyView(MarksScreen()) }),
+        ("labels", { AnyView(Hosted { LabelsView() }) }),
+        ("symbols", { AnyView(SymbolsScreen()) }),
+        ("buttons", { AnyView(ButtonsScreen()) }),
+        ("switches", { AnyView(SwitchesScreen()) }),
+        ("states", { AnyView(StatesScreen()) }),
+        ("stacks", { AnyView(StacksScreen()) }),
+        ("pickers", { AnyView(PickersScreen()) }),
+        ("fields", { AnyView(FieldsScreen()) }),
+        ("controls", { AnyView(Hosted { ControlsView() }) }),
+        ("list", { AnyView(ListScreen()) }),
+        ("plainlist", { AnyView(PlainListScreen()) }),
+        ("rows", { AnyView(RowsScreen(kind: 0)) }),
+        ("groupedrows", { AnyView(RowsScreen(kind: 1)) }),
+        ("siderows", { AnyView(RowsScreen(kind: 2)) }),
+        ("form", { AnyView(FormScreen()) }),
+        ("bar", { AnyView(BarScreen(inline: false)) }),
+        ("barinline", { AnyView(BarScreen(inline: true)) }),
+        ("tabs", { AnyView(TabsScreen()) }),
+        ("sheet", { AnyView(SheetScreen()) }),
+        ("fullsheet", { AnyView(FullSheetScreen()) }),
+        ("alert", { AnyView(AlertScreen(one: false)) }),
+        ("alertone", { AnyView(AlertScreen(one: true)) }),
+        ("dialog", { AnyView(DialogScreen()) }),
+        ("keyboard", { AnyView(KeyboardScreen()) }),
+        ("wheels", { AnyView(WheelsScreen()) }),
+        ("more", { AnyView(MoreScreen()) }),
+        ("materials", { AnyView(MaterialsScreen()) }),
+        ("glass", { AnyView(GlassScreen()) }),
     ]
-    static func view(_ name: String) -> AnyView { all.first { $0.name == name }?.view() ?? AnyView(Text(verbatim: "no screen \(name)")) }
+    static func view(_ name: String) -> AnyView {
+        #if !BLINKRUN_IOS
+        if name == "spaces" { return AnyView(SpacesScreen()) }
+        #endif
+        return all.first { $0.name == name }?.view() ?? AnyView(Text(verbatim: "no screen \(name)"))
+    }
 }
 struct Gallery: View {
     let name: String

@@ -29,7 +29,8 @@ public nonisolated struct Symbol: Sendable {
     /// Draws it into a room that has its size, or stretched into another.
     @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal) {
         let row = row, box = CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height)
-        let k = r.width / max(1, row[0]), line = 8.5 * k
+        let k = r.width / max(1, row[0]) / grown(look, 0), line = 8.5 * k
+        if writeDrawing(into: list, ink: box, per: k, look: look, ink, opacity: opacity, blend: blend) { return }
         list.stroke(.rounded(box.insetBy(dx: line / 2, dy: line / 2), 0.22 * min(box.width, box.height), smooth: true), ink, ListLine(line), blend: blend, opacity: opacity)
     }
 }

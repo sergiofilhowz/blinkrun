@@ -5,7 +5,6 @@ public struct ProposedViewSize: Equatable, Sendable {
     public static let zero = Self(width: 0, height: 0), unspecified = Self(width: nil, height: nil), infinity = Self(width: .infinity, height: .infinity)
     public func replacingUnspecifiedDimensions(by s: CGSize = CGSize(width: 10, height: 10)) -> CGSize { CGSize(width: width ?? s.width, height: height ?? s.height) }
 }
-public struct ViewSpacing: Sendable { public init() {}; public static let zero = Self(); public func distance(to: ViewSpacing, along: Axis) -> CGFloat { 8 }; public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {}; public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { self } }
 public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// One of the views that a layout places. The tree will answer for it.
 @MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
@@ -38,7 +37,7 @@ public protocol Layout: Animatable {
 extension Layout {
     public static var layoutProperties: LayoutProperties { LayoutProperties() }
     public func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
-    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { ViewSpacing() }
+    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { .over(subviews.map(\.spacing)) }
     public func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
     public func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
     public func callAsFunction<V: View>(@ViewBuilder _ content: () -> V) -> some View { LaidOut(layout: self, content: content()) }

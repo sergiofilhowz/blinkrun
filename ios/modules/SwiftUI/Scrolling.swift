@@ -31,23 +31,6 @@ final class HostingScrollView: UIScrollView {
 extension ScrollView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ScrollNode(Self.self, up, host, env, { ($0 as! Self).content }) { v in let v = v as! Self; return (v.axes, v.showsIndicators) } } }
 extension List: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
 extension Form: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ListNode(Self.self, up, host, env, { ($0 as! Self).content }) { _ in (.vertical, true) } } }
-final class ListNode: ScrollNode, Listing, Lazy, Settling {
-    var lazyBox: Box? { boxes.first?.inside.first }
-    var lazyAxis: Axis { .vertical }
-    override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); host?.watch(self) }
-    func settle(_ h: Host) { rouse(h) }
-    /// Rows no shorter than a finger needs, with the room of a list around what they say.
-    override func content(_ all: [Box]) -> Box {
-        func row(_ b: Box) -> Box {
-            var own = EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20)
-            for one in sequence(first: b, next: { ($0 as? Around)?.own }) { if let m = one as? Marked, m.name == "listRowInsets", let i = m.values[0] as? EdgeInsets { own = i } }
-            return Flexible(.init(most: .infinity), .init(least: 44), .leading, Padded(own, b, self), self)
-        }
-        var rows: [Box] = []
-        for b in all { if let s = b.section { rows += s.header.map { Padded(EdgeInsets(top: 16, leading: 20, bottom: 6, trailing: 20), $0, self) } + s.rows.map(row) + s.footer.map { Padded(EdgeInsets(top: 6, leading: 20, bottom: 16, trailing: 20), $0, self) } } else { rows.append(row(b)) } }
-        return LazyStack(.vertical, HorizontalAlignment.leading.id, env.told("listRowSpacing") ?? 0, rows, self)
-    }
-}
 class ScrollNode: OneNode, Scrolls {
     private let view = HostingScrollView(frame: .zero), of: (Any) -> any View, about: (Any) -> (Axis.Set, Bool)
     private(set) var axes: Axis.Set = .vertical

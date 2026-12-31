@@ -38,11 +38,26 @@ extension Font {
             case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.file == nil ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
             case .mono: f = .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: (f.file == nil) ? f.weight : 0))
             case .digits: f = f.withEvenDigits
+            case .width(let w): if w != .standard { unready("letters wider or narrower than usual, Font.width") as Void }
             default: break
             }
         }
         if case .style(let s, _, _) = own, f.file == nil { f = f.leaded(s.uiKit) }
+        for c in changes { if case .leading(let l) = c, l != .standard { f = f.spread(l == .loose ? 2 : -2) } }
         return f
+    }
+}
+extension Font {
+    /// Letters written as small capitals: as capitals of a smaller size. Spaces keep theirs, and so the line its height.
+    @MainActor func capitals(_ s: String, _ a: [NSAttributedString.Key: Any]) -> NSAttributedString? {
+        var low = false, up = false
+        for c in changes { if case .caps = c { (low, up) = (true, true) } else if case .lowerCaps = c { low = true } else if case .upperCaps = c { up = true } }
+        guard low || up, let f = a[.font] as? UIFont else { return nil }
+        let m = NSMutableAttributedString(string: "\u{200B}", attributes: a)
+        var small = a
+        small[.font] = f.withSize(f.pointSize * 0.83)
+        for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
+        return m
     }
 }
 extension EnvironmentValues {
@@ -100,7 +115,10 @@ extension Text {
             }
         }
         if changed { a[.font] = font.uiKit(e) }
-        func said(_ s: String) -> NSAttributedString { NSAttributedString(string: wordCase == .uppercase ? s.uppercased() : wordCase == .lowercase ? s.lowercased() : s, attributes: a) }
+        func said(_ s: String) -> NSAttributedString {
+            let s = wordCase == .uppercase ? s.uppercased() : wordCase == .lowercase ? s.lowercased() : s
+            return font.capitals(s, a) ?? NSAttributedString(string: s, attributes: a)
+        }
         switch own {
         case .key(let k):
             let parts = k.inlines
@@ -214,6 +232,7 @@ final class TextBox: Box {
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
         return CGSize(width: (s.width * scale - 0.001).rounded(.up) / scale, height: (s.height * scale - 0.001).rounded(.up) / scale)
     }
+    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : env.words; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
         if id == VerticalAlignment.lastTextBaseline.id { return laid(p).lines.last?.baseline }
@@ -240,6 +259,8 @@ final class PictureBox: Box {
     let image: Image
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env); return image.stretches ? p.replacingUnspecifiedDimensions(by: s) : s }
+    /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
+    override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
         guard let n = image.symbolName, !image.stretches else { return nil }
