@@ -234,3 +234,27 @@ open class Pipe: NSObject, @unchecked Sendable {
     public let fileHandleForReading: FileHandle, fileHandleForWriting: FileHandle
     public override init() { unready("Pipe") }
 }
+
+extension FileHandle {
+    public struct AsyncBytes: AsyncSequence, @unchecked Sendable {
+        public typealias Element = UInt8
+        let from: FileHandle
+        public struct AsyncIterator: AsyncIteratorProtocol {
+            let from: FileHandle
+            var kept = Data(), at = 0, done = false
+            public mutating func next() async throws -> UInt8? {
+                if at == kept.count {
+                    guard !done else { return nil }
+                    try Task.checkCancellation()
+                    kept = from.availableData
+                    at = 0
+                    if kept.isEmpty { done = true; return nil }
+                }
+                defer { at += 1 }
+                return kept[kept.startIndex + at]
+            }
+        }
+        public func makeAsyncIterator() -> AsyncIterator { AsyncIterator(from: from) }
+    }
+    public var bytes: AsyncBytes { AsyncBytes(from: self) }
+}

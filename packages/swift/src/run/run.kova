@@ -303,6 +303,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.remainder", raw::at2(remainder))
     r->name("rt.fma", raw::at3(fma))
     r->name("rt.random", raw::at1(random))
+    r->name("rt.room", raw::at1(rt_room))
     r->name("rt.now", raw::at1(clock_now))
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))

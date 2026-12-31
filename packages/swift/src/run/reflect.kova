@@ -95,7 +95,8 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64) List<Part> {
                     held = r.m.w.types.at(held).a
                     place = raw::get64(at) + u64(r.m->box_at(held))
                 }
-                if r.m.kind_of(held) == lang::Kd.Tuple {
+                // What an optional has is one value, a tuple too.
+                if r.m.kind_of(held) == lang::Kd.Tuple && r.m.w.unwrapped(type) == 0 {
                     return r->parts_of(held, place)
                 }
                 out->push(Part{ name: r.case_label(one.decl), type: held, at: place })

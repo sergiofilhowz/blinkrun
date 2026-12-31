@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 // Values that arrive over time: the part of Combine that apps use, in memory and in order.
 

@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 // Endpoints, addresses and the state of the network. Connections and listeners are in Connection.swift.
 

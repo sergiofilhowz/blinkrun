@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
     private final class Box { let lock = NSLock(); var state: State; init(_ state: State) { self.state = state } }

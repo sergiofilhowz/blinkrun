@@ -618,7 +618,7 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
     match n.kind {
         Nk.NilLiteral => {
             // All there is in an `init?` that gives nothing
-            if w.decl(w.s.ctx).kind == Dk.Init {
+            if f.result == T_VOID && w.decl(w.s.ctx).kind == Dk.Init {
                 return scope
             }
             w->solve(node, 0, scope)
@@ -630,7 +630,11 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
-            if w.node(n.a).kind == Nk.NilLiteral && w.decl(w.s.ctx).kind == Dk.Init {
+            if (
+                f.result == T_VOID
+                && w.node(n.a).kind == Nk.NilLiteral
+                && w.decl(w.s.ctx).kind == Dk.Init
+            ) {
                 // `init?` that gives nothing
                 return scope
             }

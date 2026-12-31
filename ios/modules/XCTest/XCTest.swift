@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 // Tests as an iPhone runs them: on the main thread, one at a time, a new object for each. adapt.py writes down which there are,
 // as there is no Objective-C runtime to ask.

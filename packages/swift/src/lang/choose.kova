@@ -2754,6 +2754,13 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
             return first
         }
     }
+    if a.name == W_OP_COALESCE && b.name == W_OP_COALESCE {
+        // Of the two `??` the one that takes a level of `?` away
+        let first: bool = w.unwrapped(w.types.result(p)) == 0
+        if first != (w.unwrapped(w.types.result(q)) == 0) {
+            return first
+        }
+    }
     if a.kind == Dk.Init && ((a.flags ^ b.flags) & D_FAILABLE) != 0 {
         // `init(_:)` before `init?(exactly:)`
         return (b.flags & D_FAILABLE) != 0

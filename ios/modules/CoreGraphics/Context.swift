@@ -1,4 +1,4 @@
-import BlinkrunFoundation
+import Foundation
 
 /// How a mark is made: what stands in the state of the drawing when it is.
 public struct Pen: @unchecked Sendable {
