@@ -64,6 +64,7 @@ Go through the groups, biggest first. One reason often holds dozens.
 | A connection refused, `UnknownHostException`, a wait for a server's answer | the test wants a server | [The network](#the-network) |
 | `AssumptionViolatedException` (skipped) | the test asks for an argument or another screen | `-e`, `--screen`, or leave it |
 | Words, or something that only happens when words are long (a line that breaks, buttons one below the other) | another language or font size than the test was written for | `--locale`, `--font` |
+| A physical keyboard isn't there, or a shortcut of one | the device has the virtual keyboard only | `--keyboard` |
 | Sizes and places, by a px or a node that isn't on the screen | another screen, or another language | the `--screen`, `--locale` and `--font` of the emulator it was written on |
 | An assertion with none of the above | not known yet | [below](#when-nothing-explains-it) |
 
