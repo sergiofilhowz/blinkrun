@@ -27,9 +27,10 @@ extension CAMediaTimingFunction {
 }
 
 /// A mass on a spring: how far it has gone of 1 after some seconds, with a push at the start.
-@_spi(Modules) public func springs(_ t: Double, mass: Double, stiffness: Double, damping: Double, push: Double) -> Double {
+@_spi(Modules) public func springs(_ t: Double, mass: Double, stiffness: Double, damping: Double, push: Double, over: Bool = false) -> Double {
     guard t > 0 else { return 0 }
-    let w = (stiffness / mass).squareRoot(), z = damping / (2 * (stiffness * mass).squareRoot())
+    // One that is held back more than it takes not to swing isn't slower for it, unless that is asked for.
+    let w = (stiffness / mass).squareRoot(), all = damping / (2 * (stiffness * mass).squareRoot()), z = over ? all : min(1, all)
     if z < 1 { let d = w * (1 - z * z).squareRoot(); return 1 - exp(-z * w * t) * (cos(d * t) + (z * w - push) / d * sin(d * t)) }
     if z == 1 { return 1 - exp(-w * t) * (1 + (w - push) * t) }
     let s = w * (z * z - 1).squareRoot(), a = -z * w + s, b = -z * w - s
@@ -197,13 +198,16 @@ extension CAAnimation {
     }
     /// Which part of it there is at a time of the clock it goes by, how often it went before, and the seconds in it. Nothing before and after, if it doesn't say that it holds on.
     func moment(_ outside: Double) -> (part: Double, turns: Double, seconds: Double)? {
-        var t = (outside - beginTime) * Double(speed) + timeOffset
+        var t = (outside - beginTime) * Double(speed)
         if t < 0 { guard fillMode == .backwards || fillMode == .both else { return nil }; t = 0 }
         let end = t >= whole
         if end { guard fillMode == .forwards || fillMode == .both else { return nil }; t = whole }
         guard duration > 0 else { return (1, 0, 0) }
-        let once = duration * (autoreverses ? 2 : 1)
+        // What is left out at the start comes after the end.
+        let once = duration * (autoreverses ? 2 : 1), begun = t
+        t += timeOffset
         var turns = (t / once).rounded(.down)
+        if t > whole, begun < whole { turns = 0; t = t.truncatingRemainder(dividingBy: once) }
         // At its very end it is where the last turn ends, not where another begins.
         if end, turns > 0, turns * once == t { turns -= 1 }
         var s = t - turns * once
@@ -244,7 +248,7 @@ extension CALayer {
             }
         }
         for (_, a) in animations {
-            if a is CATransition { unready("a CATransition") as Void }
+            if a is CATransition { continue }
             any = any || a.speed != 0 && (t - a.beginTime) * Double(a.speed) + a.timeOffset < a.whole
             put(a, t)
         }
@@ -269,7 +273,7 @@ extension CAPropertyAnimation {
         if let k = self as? CAKeyframeAnimation { return k.at(timingFunction.map { $0.value(at: part) } ?? part) }
         guard let b = self as? CABasicAnimation else { return nil }
         let p: Double
-        if let s = self as? CASpringAnimation { p = springs(seconds, mass: s.mass, stiffness: s.stiffness, damping: s.damping, push: s.initialVelocity) }
+        if let s = self as? CASpringAnimation { p = springs(seconds, mass: s.mass, stiffness: s.stiffness, damping: s.damping, push: s.initialVelocity, over: s.allowsOverdamping) }
         else { p = timingFunction.map { $0.value(at: part) } ?? part }
         switch (b.fromValue, b.toValue, b.byValue) {
         case (let a?, let z?, _): return Parts.mix(a, z, p)

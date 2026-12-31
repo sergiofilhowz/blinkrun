@@ -1,0 +1,173 @@
+@_spi(Modules) import QuartzCore
+import SwiftUI
+import UIKit
+import XCTest
+@testable import App
+
+/// How things move. The numbers are those of Apple's simulator (iOS 27.2), and the clock stands where a test puts it.
+@MainActor final class MotionTests: XCTestCase {
+    override func tearDown() async throws { Frame.stands = nil }
+
+    // MARK: Curves and springs
+
+    /// Asks another animation where it would be, as one that an app makes can.
+    private struct Asks: CustomAnimation {
+        nonisolated(unsafe) static var all: [Double] = []
+        let base: Animation
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+            if Self.all.isEmpty { Self.all = (0...18).map { i in (base.animate(value: value, time: Double(i) * 0.025, context: &context)?.magnitudeSquared.squareRoot() ?? -1) / value.magnitudeSquared.squareRoot() } }
+            return nil
+        }
+    }
+    private func along(_ a: Animation) -> [Double] {
+        let say = Say(), w = window(Slides(say: say))
+        Asks.all = []
+        withAnimation(Animation(Asks(base: a))) { say.x = 1000 }
+        turn()
+        w.isHidden = true
+        return Asks.all.isEmpty ? [] : [2, 4, 8, 12, 18].map { Asks.all[$0] }
+    }
+    private func alike(_ a: [Double], _ b: [Double], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, line: line) } }
+    func testSpringsGoInTheStepsOfApples() {
+        alike(along(.default), [0.12770, 0.37076, 0.72128, 0.89004, 0.97423])
+        alike(along(.bouncy), [0.14048, 0.43869, 0.88047, 1.03138, 1.02431])
+        alike(along(.spring(response: 0.4, dampingFraction: 1.5)), [0.15263, 0.37136, 0.65145, 0.80719, 0.91910])
+        alike(along(.interpolatingSpring(mass: 1, stiffness: 100, damping: 10, initialVelocity: 5)), [0.29308, 0.60705, 1.05907, 1.19098, 1.07672])
+        alike(along(.linear(duration: 0.4).repeatCount(3)), [0.125, 0.25, 0.5, 0.75, 0.9375])
+    }
+    func testASpringSaysItsNumbers() {
+        XCTAssertEqual(Spring(duration: 0.5, bounce: 0.3).settlingDuration, 1.0447130905, accuracy: 1e-6)
+        XCTAssertEqual(Spring(duration: 0.5, bounce: 0).settlingDuration, 0.8, accuracy: 1e-6)
+        XCTAssertEqual(Spring(duration: 0.5, bounce: -0.3).stiffness, 486.6319231, accuracy: 1e-4)
+        XCTAssertEqual(Spring(duration: 0.5, bounce: -0.3).value(target: 1.0, initialVelocity: 2, time: 0.2), 0.5981788925, accuracy: 1e-8)
+        XCTAssertEqual(UnitCurve.circularEaseInOut.value(at: 0.2), 0.0417424305, accuracy: 1e-8)
+        XCTAssertEqual(UnitCurve.circularEaseInOut.inverse.value(at: UnitCurve.circularEaseInOut.value(at: 0.7)), 0.7, accuracy: 1e-8)
+        let a = CASpringAnimation()
+        XCTAssertEqual(a.settlingDuration, 1.4727003347, accuracy: 1e-6)
+        a.damping = 60
+        XCTAssertEqual(a.settlingDuration, 1, accuracy: 1e-6)
+    }
+
+    // MARK: Views on their way
+
+    private final class Say: ObservableObject { @Published var x = 0.0; @Published var on = true }
+    private struct Slides: View {
+        @ObservedObject var say: Say
+        var body: some View { Color.black.frame(width: 10, height: 10).offset(x: say.x).frame(width: 300, height: 20, alignment: .topLeading) }
+    }
+    private func window<V: View>(_ v: V) -> UIWindow {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 20)), c = UIHostingController(rootView: v)
+        c.view.backgroundColor = .white
+        c.safeAreaRegions = []
+        w.rootViewController = c
+        w.isHidden = false
+        w.layoutIfNeeded()
+        return w
+    }
+    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
+    /// Where something dark begins on the line at the top.
+    private func left(_ w: UIWindow) -> Int? { let p = seen(w); return (0..<300).first { p.at(Double($0) + 0.5, 5)[0] < 128 } }
+    private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+
+    func testAChangeGoesThereByAndByAndOneWithoutAnAnimationAtOnce() {
+        let say = Say(), w = window(Slides(say: say))
+        Frame.stands = 1000
+        withAnimation(.linear(duration: 1)) { say.x = 100 }
+        turn()
+        Frame.stands = 1000.5
+        XCTAssertEqual(left(w), 50)
+        // What was still to go goes on, from where it is to be now.
+        say.x = 200
+        turn()
+        XCTAssertEqual(left(w), 150)
+        Frame.stands = 1000.75
+        XCTAssertEqual(left(w), 175)
+        Frame.stands = 1001.1
+        XCTAssertEqual(left(w), 200)
+        w.isHidden = true
+    }
+    func testANewCurveTakesOverLittleByLittle() {
+        let say = Say(), w = window(Slides(say: say))
+        Frame.stands = 1000
+        withAnimation(.linear(duration: 1)) { say.x = 100 }
+        turn()
+        Frame.stands = 1000.5
+        withAnimation(.linear(duration: 1)) { say.x = 0 }
+        turn()
+        XCTAssertEqual(left(w), 50)
+        // The old one is at 75 by then, and a quarter of the way back from there is done.
+        Frame.stands = 1000.75
+        XCTAssertEqual(left(w), 56)
+        w.isHidden = true
+    }
+
+    private struct Leaves: View {
+        @ObservedObject var say: Say
+        let gone: () -> Void
+        var body: some View { ZStack(alignment: .topLeading) { if say.on { Color.black.frame(width: 100, height: 20).transition(.move(edge: .leading)).onDisappear(perform: gone) } }.frame(width: 300, height: 20, alignment: .topLeading) }
+    }
+    func testAViewThatIsGoneIsSeenUntilItIsAway() {
+        var gone = false
+        let say = Say(), w = window(Leaves(say: say) { gone = true })
+        Frame.stands = 1000
+        withAnimation(.linear(duration: 0.2)) { say.on = false }
+        turn()
+        Frame.stands = 1000.1
+        let p = seen(w)
+        XCTAssertEqual(p.at(45, 5)[0], 0)
+        XCTAssertEqual(p.at(55, 5)[0], 255)
+        XCTAssertFalse(gone)
+        Frame.stands = nil
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertTrue(gone)
+        XCTAssertNil(left(w))
+        w.isHidden = true
+    }
+
+    // MARK: UIKit
+
+    func testAnAnimatedViewCarriesItsAnimations() throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 20)), v = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        w.backgroundColor = .white
+        v.backgroundColor = .black
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        UIView.animate(withDuration: 1, delay: 0, options: .curveLinear) { v.center.x += 100; v.alpha = 0.9 }
+        XCTAssertEqual(v.layer.animationKeys(), ["position", "opacity"])
+        XCTAssertEqual(v.frame.minX, 100, "it is there already for whoever asks")
+        Frame.stands = 1000.5
+        XCTAssertEqual(left(w), 50)
+        // Another one doesn't end the first: what both are short of adds up.
+        UIView.animate(withDuration: 1, delay: 0, options: .curveLinear) { v.center.x += 100 }
+        XCTAssertEqual(v.layer.animationKeys(), ["position", "opacity", "position-2"])
+        XCTAssertEqual(left(w), 50)
+        Frame.stands = 1000.75
+        XCTAssertEqual(left(w), 100)
+        w.isHidden = true
+    }
+    func testASpringOfUIKitIsAtRestWhenItsTimeIsOver() throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 20)), v = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        w.addSubview(v)
+        w.isHidden = false
+        UIView.animate(withDuration: 1, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 5) { v.center.x = 100 }
+        let a = try XCTUnwrap(v.layer.animation(forKey: "position") as? CASpringAnimation)
+        XCTAssertEqual(a.stiffness, 42.379578, accuracy: 1e-4)
+        XCTAssertEqual(a.damping, 9.113944, accuracy: 1e-4)
+        XCTAssertEqual(a.settlingDuration, 1.535840, accuracy: 1e-4)
+        w.isHidden = true
+    }
+    func testAViewDissolvesIntoWhatItIsNow() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 20)), v = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+        w.backgroundColor = .white
+        v.backgroundColor = .black
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        UIView.transition(with: v, duration: 1, options: [.transitionCrossDissolve, .curveLinear]) { v.backgroundColor = .white }
+        XCTAssertEqual(seen(w).at(50, 5)[0], 0)
+        Frame.stands = 1000.5
+        XCTAssertEqual(Double(seen(w).at(50, 5)[0]), 127, accuracy: 2)
+        w.isHidden = true
+    }
+}

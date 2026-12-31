@@ -28,6 +28,7 @@ struct GalleryApp: App {
         ("canvas", { AnyView(CanvasScreen()) }),
         ("layers", { AnyView(Hosted { LayersView() }) }),
         ("frozen", { AnyView(Hosted { FrozenView() }) }),
+        ("halves", { AnyView(HalvesScreen()) }), ("comes", { AnyView(ComesScreen()) }), ("fades", { AnyView(FadesScreen()) }), ("leaves", { AnyView(LeavesScreen()) }),
         ("calendar", { AnyView(CalendarScreen(both: false)) }),
         ("calendarboth", { AnyView(CalendarScreen(both: true)) }),
         ("contexts", { AnyView(Hosted { ContextsView() }) }),
@@ -122,8 +123,8 @@ struct GalleryApp: App {
         ("glass", { AnyView(GlassScreen()) }),
     ]
     static func view(_ name: String) -> AnyView {
-        #if !BLINKRUN_IOS
         if name == "motions" { return AnyView(MotionsScreen()) }
+        #if !BLINKRUN_IOS
         if name == "spaces" { return AnyView(SpacesScreen()) }
         if name.hasPrefix("ground") || name.hasPrefix("edges") { return AnyView(GroundsScreen(kind: name)) }
         #endif

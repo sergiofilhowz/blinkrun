@@ -1,6 +1,7 @@
 import Foundation
 @testable import Gallery
 import SwiftUI
+@_spi(Modules) import QuartzCore
 @_spi(Fingers) @_spi(Modules) import UIKit
 
 // The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
@@ -50,7 +51,7 @@ import SwiftUI
 
     for one in wanted.isEmpty ? Screens.all.map(\.name) : Array(wanted) {
         let parts = one.split(separator: ":", maxSplits: 1).map(String.init), name = parts[0].split(separator: "~").map(String.init)
-        guard Screens.all.contains(where: { $0.name == name[0] }) else { continue }
+        guard Screens.all.contains(where: { $0.name == name[0] }) || name[0] == "motions" else { continue }
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)
         window.backgroundColor = .systemBackground
         window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))
@@ -61,6 +62,9 @@ import SwiftUI
         let laid = Date()
         var down: [Finger] = []
         for s in parts.count > 1 ? parts[1].split(separator: ",") : [] { if let f = step(String(s), in: window) { down.append(f) } }
+        // What turns once a second is always seen in the same place.
+        Frame.stands = CACurrentMediaTime().rounded(.up)
+        defer { Frame.stands = nil }
         let ready = Date(), picture = window.screen.picture(), done = Date()
         try picture.pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name.joined() + (dark ? "-dark" : "") + ".png"))
         print(name.joined(), "laid out in \(Int(laid.timeIntervalSince(began) * 1000 - 50)) ms, painted in \(Int(done.timeIntervalSince(ready) * 1000)) ms")

@@ -1,0 +1,83 @@
+import CoreGraphics
+
+/// What UIView.animate has said of the changes that are made in it: every layer that is asked to change takes its animation from here.
+@MainActor final class Motion {
+    static var now: Motion?
+    let duration: Double, delay: Double, options: UIView.AnimationOptions
+    /// How it swings, if it is a spring: a mass of 1 with these.
+    let spring: (stiffness: Double, damping: Double, push: Double)?
+    private var used = false
+    init(_ d: Double, _ delay: Double, _ o: UIView.AnimationOptions, _ s: (Double, Double, Double)? = nil) { (duration, self.delay, options, spring) = (d, delay, o, s) }
+
+    private static let keys: Set<String> = ["position", "bounds", "opacity", "transform", "backgroundColor", "cornerRadius", "borderWidth", "borderColor", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "contentsRect", "zPosition", "anchorPoint", "sublayerTransform",
+                                            "path", "strokeEnd", "strokeStart", "fillColor", "strokeColor", "lineWidth", "colors", "locations", "startPoint", "endPoint"]
+    static func curve(_ o: UIView.AnimationOptions) -> CAMediaTimingFunction { CAMediaTimingFunction(name: [.easeInEaseOut, .easeIn, .easeOut, .linear][Int(o.rawValue >> 16 & 3)]) }
+    /// What two animations can move at the same time.
+    private static let sums: Set<String> = ["position", "bounds", "transform", "cornerRadius"]
+    func action(_ key: String) -> CAAnimation? {
+        guard duration > 0 || delay > 0, Self.keys.contains(key) else { return nil }
+        used = true
+        let a: CABasicAnimation
+        if let spring {
+            let s = CASpringAnimation(keyPath: key)
+            (s.stiffness, s.damping, s.initialVelocity) = (spring.stiffness, spring.damping, spring.push)
+            a = s
+        } else {
+            a = CABasicAnimation(keyPath: key)
+            a.timingFunction = Self.curve(options)
+        }
+        (a.duration, a.fillMode, a.isAdditive) = (max(duration, 1e-4), .both, Self.sums.contains(key))
+        if delay > 0 { a.beginTime = CACurrentMediaTime() + delay }
+        if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
+        return a
+    }
+    func run(_ body: () -> Void, _ done: ((Bool) -> Void)?) {
+        let was = Self.now
+        Self.now = self
+        body()
+        Self.now = was
+        guard let done else { return }
+        // Where nothing moves, the end is here already.
+        if !used || !UIView.areAnimationsEnabled { return DispatchQueue.main.async { done(true) } }
+        if !options.contains(.repeat) { DispatchQueue.main.asyncAfter(deadline: .now() + duration + delay) { done(true) } }
+    }
+    /// A spring by how much it swings of which a thousandth is left after a time, looked for as UIKit does it: from 5 a second, in twelve steps.
+    static func spring(_ d: Double, _ ratio: Double, _ push: Double) -> (Double, Double, Double) {
+        let z = max(0.001, ratio)
+        func over(_ w: Double) -> Double { z < 1 ? 0.001 - abs((z * w - push) / (w * (1 - z * z).squareRoot())) * exp(-z * w * d) : exp(-w * d) * ((w - push) * d + 1) - 0.001 }
+        var w = 5 / d
+        for _ in 0..<12 { let h = 1e-6 * w, slope = (over(w + h) - over(w - h)) / (2 * h); if slope == 0 || !slope.isFinite { break }; w -= over(w) / slope }
+        guard w.isFinite, w > 0 else { return (100, 10, push) }
+        return (w * w, 2 * min(z, 1) * w, push)
+    }
+}
+extension UIView {
+    public class func animate(withDuration d: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { Motion(d, delay, options).run(animations, completion) }
+    public class func animate(withDuration d: TimeInterval, animations: @escaping () -> Void) { Motion(d, 0, []).run(animations, nil) }
+    public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+        Motion(d, delay, options, d > 0 ? Motion.spring(d, z, v) : nil).run(animations, completion)
+    }
+    public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+        let w = 2 * .pi / max(d, 1e-4), z = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce), s = (w * w, 2 * z * w, Double(v)), a = CASpringAnimation()
+        (a.stiffness, a.damping, a.initialVelocity) = (s.0, s.1, s.2)
+        Motion(a.settlingDuration, delay, options, s).run(animations, completion)
+    }
+    public class func transition(with view: UIView, duration d: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
+        let kind = options.rawValue >> 20 & 7
+        guard view.window != nil, d > 0, kind != 0, areAnimationsEnabled else { return Motion(d, 0, options).run(animations ?? {}, completion) }
+        if kind != 5 { unready("a transition that turns a view over, or curls it away") as Void }
+        let t = CATransition()
+        (t.duration, t.timingFunction) = (d, Motion.curve(options))
+        view.layer.add(t, forKey: kCATransition)
+        // What is changed in it is there at once, under the picture of what was.
+        if options.contains(.allowAnimatedContent) { Motion(d, 0, options).run(animations ?? {}, nil) } else { performWithoutAnimation(animations ?? {}) }
+        if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + d) { completion(true) } }
+    }
+    public class func transition(from: UIView, to: UIView, duration d: TimeInterval, options: AnimationOptions = [], completion: ((Bool) -> Void)? = nil) {
+        guard let room = from.superview else { completion?(true); return }
+        transition(with: room, duration: d, options: options, animations: {
+            if options.contains(.showHideTransitionViews) { (from.isHidden, to.isHidden) = (true, false) } else { room.insertSubview(to, aboveSubview: from); from.removeFromSuperview() }
+        }, completion: completion)
+    }
+    public class var inheritedAnimationDuration: TimeInterval { Motion.now?.duration ?? 0 }
+}

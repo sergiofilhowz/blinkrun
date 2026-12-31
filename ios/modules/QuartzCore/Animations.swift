@@ -58,9 +58,17 @@ open class CABasicAnimation: CAPropertyAnimation, @unchecked Sendable {
     override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CABasicAnimation; (to.fromValue, to.toValue, to.byValue) = (fromValue, toValue, byValue) }
 }
 open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
-    open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0
-    open var settlingDuration: CFTimeInterval { unready("CASpringAnimation.settlingDuration") }
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity) = (mass, stiffness, damping, initialVelocity) }
+    open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0, allowsOverdamping = false
+    /// Until less than a thousandth is left of the way: one that swings by its bounds, any other looked at every tenth of a second.
+    open var settlingDuration: CFTimeInterval {
+        guard stiffness > 0, damping > 0, mass > 0 else { return .infinity }
+        let w = (stiffness / mass).squareRoot(), z = damping / (2 * (stiffness * mass).squareRoot())
+        if z < 1 { return log(1000 * (1 + abs(z * w - initialVelocity) / (w * (1 - z * z).squareRoot()))) / (z * w) }
+        var t = 0.1
+        while t < 1000, abs(1 - springs(t, mass: mass, stiffness: stiffness, damping: damping, push: initialVelocity, over: allowsOverdamping)) >= 0.001 { t += 0.1 }
+        return t
+    }
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity, to.allowsOverdamping) = (mass, stiffness, damping, initialVelocity, allowsOverdamping) }
 }
 public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic"), cubicPaced = Self(rawValue: "cubicPaced") }
 open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
@@ -71,7 +79,16 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
     override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-open class CATransition: CAAnimation, @unchecked Sendable { open var type = "fade", subtype: String? }
+public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
+public let kCATransition = "transition"
+/// From what a layer showed to what it shows now.
+open class CATransition: CAAnimation, @unchecked Sendable {
+    open var type = CATransitionType.fade, subtype: CATransitionSubtype?, startProgress: Float = 0, endProgress: Float = 1
+    /// What it showed, in the space of its superlayer.
+    var before: DisplayList?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before) = (type, subtype, startProgress, endProgress, before) }
+}
 
 public final class CATransaction: NSObject {
     private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)?, wait = 0.0 }

@@ -32,24 +32,33 @@ func alikeAll(_ a: [Any], _ b: [Any]) -> Bool {
 
 final class KeptNode<Content: View>: Node {
     private var name = "", values: [Any] = [], kid: Node?, side: [Node] = []
+    /// Kept for a transition of modifiers, which change around it.
+    private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (doing?.others ?? []) }
 
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Kept<Content>, old = doing
-        let same = name == v.name && alikeAll(values, v.values)
-        if name == "id", !same { kid?.end(); kid = nil }
+        let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
+        if name == "id", !same, let was = kid { lose(was, UUID()); kid = nil }
+        if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
+        if name == "animation", !first, let a = v.values[0] as? Animation?, v.values.count == 1 || !alikeAll(values, v.values) { host?.moves(under: self, a) }
+        if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !alikeAll([values[0]], [v.values[0]]) { host?.change(under: self, f) }
         (name, values, self.env) = (v.name, v.values, env)
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
-        kid = grow(kid, v.content, inner, self)
+        if name == "transition", case let t = AnyTransition.of(values[0]), t.isMade {
+            content = v.content
+            if now == nil { now = isComing ? .willAppear : .identity; if now == .willAppear { host?.settled(self) } }
+            kid = growAny(kid, t.around(v.content, now!), inner)
+        } else { kid = grow(kid, v.content, inner, self) }
         // A view given among the values has a place of its own.
         let views = Self.sided[name].map { n in v.values.indices.contains(n) ? [v.values[n]] : [] } ?? []
         var k = 0, aside = inner
         if name == "toolbar" { aside.dress(forBar: .automatic) }
         for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, aside, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
-        while side.count > k { side.removeLast().end() }
+        while side.count > k { lose(side.removeLast()) }
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
@@ -66,7 +75,7 @@ final class KeptNode<Content: View>: Node {
         if name == "listRowBackground", !side.isEmpty { return kid.boxes.map { b in Layered(side.flatMap(\.boxes), front: false, .center, b, self) } }
         return kid.boxes.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
     }
-    override func again() { doing?.again() }
+    override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
@@ -78,6 +87,18 @@ final class KeptNode<Content: View>: Node {
 }
 @MainActor protocol Settling: Node { func settle(_ h: Host) }
 extension KeptNode: Settling {}
+extension KeptNode: Phased {
+    func phase(_ p: TransitionPhase) {
+        guard let content, now != p else { return }
+        now = p
+        kid = growAny(kid, AnyTransition.of(values[0]).around(content, p), env)
+    }
+}
+/// Those whose values are somewhere between two while they change.
+private let onTheWay: Set<String> = [
+    "opacity", "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "blur", "shadow", "brightness", "contrast", "saturation", "grayscale", "colorMultiply", "hueRotation",
+    "cornerRadius", "clipShape", "border", "background", "overlay",
+]
 extension KeptNode: Sided { var beside: [Box] { side.flatMap(\.boxes) }; var sides: [Node] { side }; var inner: Node? { kid } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
 extension Told {
@@ -97,7 +118,7 @@ extension EnvironmentValues {
     func told<T>(_ name: String, _ i: Int = 0) -> T? { told[name].flatMap { i < $0.count ? $0[i] as? T : nil } }
 }
 private let inherited: Set<String> = [
-    "fontWeight", "fontDesign", "fontWidth", "bold", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
+    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "bold", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
     "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "speechSpellsOutCharacters",
@@ -170,7 +191,7 @@ private let marks: Set<String> = [
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
     "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "listRowSeparator", "swipeActions", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
     "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
-    "transition", "contentTransition", "sensoryFeedback", "privacySensitive", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
+    "transition", "sensoryFeedback", "privacySensitive", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
 private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "phaseAnimator", "keyframeAnimator", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope"]
@@ -201,6 +222,7 @@ private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "
         if let g = v[0] as? HorizontalAlignment { usesAcross(g); return said { $0.guides = [(g.id, f)] } }
         return said { $0.guides = [((v[0] as! VerticalAlignment).id, f)] }
     case "containerRelativeFrame": return Relative(v, b, n)
+    case "matchedGeometryEffect": return Matching(v, b, n)
     case _ where marks.contains(name): return Marked(name, v, b, n)
     case _ where quiet.contains(name) || inherited.contains(name) || forNext.contains(name): return b
     default: unready("the modifier \(name)")
@@ -342,10 +364,18 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node {
     private var view: ModifiedContent<Content, M>?, kid: Node?, slots: [AnyObject?] = [], last: M.Body?
     private let kept = Kept_.of(M.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
-    override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! ModifiedContent<Content, M>); self.env = env; waiting_ = false; again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) {
+        let v = v as! ModifiedContent<Content, M>
+        if let view, isStirred, M.self is any Animatable.Type { set(0, from: view.modifier, self.env, to: v.modifier, env) }
+        view = v; self.env = env; waiting_ = false
+        again()
+    }
+    override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {
         guard var view else { return }
+        if ways != nil { view.modifier = now(0, view.modifier); if ways != nil { host?.beat(self) } }
+        if M.self is any GeometryEffect.Type { kid = grow(kid, view.content, env, self); return reshaped() }
         if M.Body.self == Never.self { if let two = view.modifier as? any TwoModifiers { kid = growAny(kid, two.apply(view.content), env) } else { kid = grow(kid, view.content, env, self) }; return }
         var i = 0
         withUnsafeMutableBytes(of: &view.modifier) { if let base = $0.baseAddress { Kept_.install(kept, base, self, &slots, &i) } }

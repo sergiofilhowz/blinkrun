@@ -26,7 +26,11 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     public nonisolated struct AnimationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16), curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16), transitionCrossDissolve = Self(rawValue: 5 << 20)
+        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16)
+        public static let overrideInheritedDuration = Self(rawValue: 32), overrideInheritedCurve = Self(rawValue: 64), allowAnimatedContent = Self(rawValue: 128), showHideTransitionViews = Self(rawValue: 256), overrideInheritedOptions = Self(rawValue: 512)
+        public static let curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16)
+        public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
+        public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
     }
     public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
 
@@ -147,14 +151,14 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, mask: UIView?, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var mask: UIView? { didSet { layer.mask = mask?.layer } }
     open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { traitCollection.layoutDirection }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
     open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; draw(bounds) }
     open func display(_ layer: CALayer) {}
-    open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { NSNull() }
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     /// False where there is nothing to be seen, as in a view of no size.
@@ -264,15 +268,14 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watches.append(w); return w }
     public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
 
-    // MARK: Movement: the end is there at once
-    public class func animate(withDuration: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animations(); if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + withDuration + delay) { completion(true) } } }
-    public class func animate(withDuration: TimeInterval, animations: @escaping () -> Void) { animations() }
-    public class func animate(withDuration: TimeInterval, delay: TimeInterval, usingSpringWithDamping: CGFloat, initialSpringVelocity: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animate(withDuration: withDuration, delay: delay, options: options, animations: animations, completion: completion) }
-    public class func transition(with view: UIView, duration: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?, completion: ((Bool) -> Void)? = nil) { animate(withDuration: duration, options: options, animations: animations ?? {}, completion: completion) }
+    /// What moves only when its layer is told so by `Motion`.
+    open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        return a
+    }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
-    public class var inheritedAnimationDuration: TimeInterval { 0 }
 
     open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?

@@ -7,6 +7,8 @@
     let list: DisplayList, scale: CGFloat
     /// The part of the view that isn't cut off: rows outside of it aren't written.
     var seen: CGRect?
+    /// What the view that is being written says and hasn't come to yet.
+    var node: Node?
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
     /// The parts as one: faded together.
@@ -129,6 +131,8 @@ extension BlendMode {
     }
 }
 extension Pen {
+    /// The style of the view that is being written, or what it is on the way to it.
+    func dye(_ s: any ShapeStyle, _ e: EnvironmentValues) -> Dye { if let w = node?.ways?[0], let now = w.now() as? any ShapeStyle { return e.dye(now) }; return e.dye(s) }
     func fill(_ s: Outline, in room: CGRect, _ d: Dye, _ e: EnvironmentValues, rule: CGPathFillRule = .winding, smooth: Bool = true) {
         for one in d.shadows where !one.inner { list.shadow(s, CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.resolve(in: e).cgColor, rule: rule) }
         if case .material(let level) = d.own { material(level, in: s, e, rule: rule) }
@@ -172,16 +176,16 @@ extension Outline {
 @MainActor protocol Leafy: Node { var leaf: any View { get } }
 extension LeafNode: Leafy { var leaf: any View { view } }
 
-extension Color: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: r, e.dye(self), e) } }
-extension LinearGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
+extension Color: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: r, pen.dye(self, e), e) } }
+extension LinearGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), pen.dye(self, e), e) } }
 extension RadialGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension AngularGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension _ShapeView: Painted {
     func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         let r = pen.snap(r)
         (under?.own as? any Painted)?.paint(r, e, pen)
-        let s = Outline.path(shape.path(in: r).cgPath), d = e.dye(style)
-        if let line { pen.stroke(s, in: r, d, line, smooth: fill.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: fill.isEOFilled ? .evenOdd : .winding, smooth: fill.isAntialiased) }
+        let s = Outline.path((pen.node?.now(1, shape) ?? shape).path(in: r).cgPath), d = pen.dye(style, e)
+        if let line = line.map({ pen.node?.now(2, $0) ?? $0 }) { pen.stroke(s, in: r, d, line, smooth: fill.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: fill.isEOFilled ? .evenOdd : .winding, smooth: fill.isAntialiased) }
     }
 }
 
@@ -190,6 +194,14 @@ extension Box {
     final func write(_ pen: Pen) {
         // One that nobody put anywhere, as those of a tab that isn't shown.
         guard canvas != nil else { return }
+        if !(self is Arranged) { for one in left { one.write(pen) } }
+        guard let c = coming else { return draw(pen) }
+        c.look(self, pen) { draw($0) }
+        if !c.goes, !c.isMoving { coming = nil }
+    }
+    /// Those that were in it and are on their way out.
+    private var left: [Box] { guard let host = node?.host, !host.leaving.isEmpty else { return [] }; return host.leaving.filter { $0.was(in: self) }.flatMap(\.boxes) }
+    private final func draw(_ pen: Pen) {
         switch self {
         case let b as PressBox where b.node?.isAway == true: break
         case let b as Marked: b.look(pen)
@@ -202,21 +214,33 @@ extension Box {
                 b.own.write(pen)
                 pen.layer(blend: .destinationIn) { pen in for one in b.other { one.write(pen) } }
             }
-        case let b as Arranged: for (_, one) in b.all.enumerated().sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
+        case let b as Arranged:
+            // One that is going is under all others, if it wasn't said to be over them.
+            for (_, one) in (b.left + b.all).enumerated().sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as LazyStack:
+            for one in b.own.left { one.write(pen) }
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
-        case let b as HostedBox: pen.one { b.view.layer.write(into: $0.list, scale: $0.scale) }
+        case let b as HostedBox: b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
         case let b as ScrollNode.ScrollBox:
-            pen.one { b.view.layer.write(into: $0.list, scale: $0.scale) }
+            b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
             b.fades(pen)
         case let b as TextBox: pen.one { b.paint($0) }
-        case let b as PictureBox: pen.one { b.image.paint($0.snap(b.frame), b.env, $0) }
+        case let b as PictureBox: pen.one { b.paint($0) }
         case let b as InkBox: pen.one { b.paint($0) }
         case is LineBox: pen.one { $0.fill(.rect($0.snap(frame)), in: frame, env.dye(SeparatorShapeStyle()), env) }
-        case is Filling: if let leaf = (node as? any Leafy)?.leaf as? any Painted { pen.one { leaf.paint(frame, env, $0) } }
+        case is Filling: if let leaf = (node as? any Leafy)?.leaf as? any Painted { pen.one { var p = $0; p.node = node; leaf.paint(frame, env, p) } }
         default: for one in inside { one.write(pen) }
         }
+    }
+    /// A view of UIKit is where it is to be: it is drawn where it is now.
+    private final func lent(_ pen: Pen, _ body: (Pen) -> Void) {
+        guard going != nil else { return pen.one(body) }
+        let d = CGPoint(x: frame.minX - spot.minX, y: frame.minY - spot.minY)
+        pen.list.save()
+        pen.list.transform(CGAffineTransform(translationX: d.x, y: d.y))
+        pen.one(body)
+        pen.list.restore()
     }
     /// All that it and those in it may draw on.
     final var reach: CGRect {
@@ -235,9 +259,23 @@ extension Box {
 
 // MARK: What modifiers do to the look
 
+extension Around {
+    /// What is inside, seen through a turn in space.
+    final func turn3(_ t: CATransform3D, _ pen: Pen) {
+        if t.isFlat { pen.list.save(); pen.list.transform(t.flat) } else { pen.list.turned(own.reach, t.onPlane) }
+        own.write(pen)
+        pen.list.restore()
+    }
+}
 extension Marked {
+    /// All that a background covers that goes on under the edges, as far as it is on its way.
+    private var reachWide: CGRect {
+        guard let wide else { return frame }
+        let (now, end) = (frame, spot)
+        return CGRect(x: now.minX + wide.minX - end.minX, y: now.minY + wide.minY - end.minY, width: now.width + wide.width - end.width, height: now.height + wide.height - end.height)
+    }
     func look(_ pen: Pen) {
-        let v = values, list = pen.list, e = env
+        let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env
         func change(_ filters: ListFilter...) { pen.layer(filters: filters) { own.write($0) } }
         func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(CGAffineTransform(translationX: -at.x, y: -at.y).concatenating(t).concatenating(CGAffineTransform(translationX: at.x, y: at.y))); own.write(pen); list.restore() }
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
@@ -247,7 +285,7 @@ extension Marked {
         case "background" where v.count > 1, "overlay" where v.count > 1:
             guard let s = v[0] as? any ShapeStyle else { return own.write(pen) }
             if name == "overlay" { own.write(pen) }
-            let r = pen.snap(v[1] is Edge.Set ? wide ?? frame : frame), d = e.dye(s)
+            let r = pen.snap(v[1] is Edge.Set ? reachWide : frame), d = e.dye(s)
             pen.one { pen in
                 if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(.path(shape.path(in: r).cgPath), in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
             }
@@ -293,11 +331,6 @@ extension Marked {
         default: own.write(pen)
         }
     }
-    private func turn3(_ t: CATransform3D, _ pen: Pen) {
-        if t.isFlat { pen.list.save(); pen.list.transform(t.flat) } else { pen.list.turned(own.reach, t.onPlane) }
-        own.write(pen)
-        pen.list.restore()
-    }
     /// Where it is on its way through the scroll view: wholly in sight, or partly gone at one of the ends.
     private func phase(_ a: Axis?) -> ScrollTransitionPhase {
         guard let room = scrolledRoom else { return .identity }
@@ -330,22 +363,63 @@ extension ProjectionTransform { var solid: CATransform3D { var t = CATransform3D
 extension TextBox {
     func paint(_ pen: Pen) {
         let e = env, (text, lines) = drawn(proposal)
+        var p = pen
+        p.node = node
+        let d = p.dye(ForegroundStyle(), e), now = frame
+        // Letters aren't stretched on their way: they are in the middle of where they are to be.
+        func room(_ s: CGSize) -> CGRect { going == nil && s == now.size ? now : CGRect(x: now.midX - s.width / 2, y: now.midY - s.height / 2, width: s.width, height: s.height) }
+        guard let w = node?.ways?[3] as? MovesWords else { return paint(text, lines, room(spot.size), d, e, pen) }
+        let k = w.part
+        if !w.isMoving { node!.ways![3] = nil }
+        if k >= 1 { return paint(text, lines, room(spot.size), d, e, pen) }
+        if let (between, lines) = w.between(text, lines, k, e) { return paint(between, lines, room(lines.size), d, e, pen) }
+        pen.list.layer()
+        pen.list.layer(opacity: 1 - k, blend: .plusLighter)
+        paint(w.text, w.lines, room(w.size), d, w.env, pen)
+        pen.list.restore()
+        pen.list.layer(opacity: k, blend: .plusLighter)
+        paint(text, lines, room(spot.size), d, e, pen)
+        pen.list.restore()
+        pen.list.restore()
+    }
+    private func paint(_ text: NSAttributedString, _ lines: TextLines, _ room: CGRect, _ d: Dye, _ e: EnvironmentValues, _ pen: Pen) {
         guard text.length > 0 else { return }
-        let r = CGRect(x: pen.snap(frame.minX), y: pen.snap(frame.minY), width: frame.width, height: frame.height), d = e.dye(ForegroundStyle())
+        let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
         // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
         if e.redactionReasons.contains(.placeholder) {
             let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
             for one in lines.lines {
-                let bar = CGRect(x: r.minX + (frame.width - one.width) * k, y: pen.snap(r.minY + one.baseline) - high, width: one.width, height: high)
+                let bar = CGRect(x: r.minX + (r.width - one.width) * k, y: pen.snap(r.minY + one.baseline) - high, width: one.width, height: high)
                 pen.list.fill(.rounded(bar, [2, 2, 2, 2], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
             }
             return
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(frame.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: frame.width + 0.01, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
+    }
+}
+extension PictureBox {
+    func paint(_ pen: Pen) {
+        var pen = pen
+        pen.node = node
+        let r = pen.snap(frame)
+        guard let w = node?.ways?[3] as? MovesPicture else { return image.paint(r, env, pen) }
+        let k = w.part
+        if !w.isMoving { node!.ways![3] = nil }
+        if k >= 1 { return image.paint(r, env, pen) }
+        // Each as large as it is itself, both in the same middle.
+        func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
+        pen.list.layer()
+        pen.list.layer(opacity: 1 - k, blend: .plusLighter)
+        w.image.paint(room(w.size), w.env, pen)
+        pen.list.restore()
+        pen.list.layer(opacity: k, blend: .plusLighter)
+        image.paint(room(spot.size), env, pen)
+        pen.list.restore()
+        pen.list.restore()
     }
 }
 extension Image {
@@ -366,7 +440,7 @@ extension Image {
     @MainActor func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         guard !r.isEmpty else { return }
         let mode: TemplateRenderingMode? = look("renderingMode"), quality: CGInterpolationQuality = switch look("interpolation") ?? Interpolation.medium { case .none: .none; case .low: .low; case .high: .high; default: .default }
-        let ink = e.dye(ForegroundStyle())
+        let ink = pen.dye(ForegroundStyle(), e)
         if e.redactionReasons.contains(.placeholder) { return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16) }
         func symbol(_ name: String) {
             if mode == .original { unready("a symbol in its own colours") as Void }

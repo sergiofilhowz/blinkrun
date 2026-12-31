@@ -148,7 +148,8 @@ extension CALayerDelegate {
 
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
-    open var isHidden = false, masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
+    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -245,6 +246,12 @@ extension CALayerDelegate {
         if own.duration == 0 { own.duration = CATransaction.animationDuration() }
         if own.timingFunction == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
         if own.beginTime == 0 { own.beginTime = clock(Frame.time) }
+        var key = key
+        if let t = own as? CATransition {
+            if t.type != .fade { unready("a CATransition of the type \(t.type.rawValue)") as Void }
+            key = kCATransition
+            if t.before == nil { t.before = DisplayList(); write(into: t.before!, scale: Self.lastScale) }
+        }
         if let key { stop { $0 == key } }
         animations.append((key ?? UUID().uuidString, own))
         CATransaction.waits(left(own) ?? 0)
@@ -254,7 +261,7 @@ extension CALayerDelegate {
     /// The seconds until an animation is over, if ever.
     private func left(_ a: CAAnimation) -> Double? {
         guard a.speed != 0, a.whole < 1e7 else { return nil }
-        let end = (a.whole - a.timeOffset) / Double(a.speed) + a.beginTime, now = Frame.time
+        let end = a.whole / Double(a.speed) + a.beginTime, now = Frame.time
         // A clock that stands never comes to it.
         guard clock(now + 1) != clock(now) else { return nil }
         return max(0, unclock(end) - now)
@@ -286,6 +293,7 @@ extension CALayerDelegate {
     open class func defaultValue(forKey key: String) -> Any? { nil }
     /// What moves by itself when it is set, in a quarter of a second, on a layer that is no view's.
     private func own(_ event: String) -> (any CAAction)? {
+        if event == "hidden" { let t = CATransition(); t.timingFunction = CAMediaTimingFunction(name: .default); t.duration = CATransaction.animationDuration(); return t }
         guard movesAlone.contains(event) else { return nil }
         let a = CABasicAnimation(keyPath: event)
         (a.duration, a.timingFunction) = (CATransaction.animationDuration(), CATransaction.animationTimingFunction() ?? CAMediaTimingFunction(name: .default))
@@ -295,7 +303,19 @@ extension CALayerDelegate {
     var movesAlone: Set<String> { ["position", "bounds", "opacity", "transform", "sublayerTransform", "backgroundColor", "cornerRadius", "contents", "contentsRect", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "borderWidth", "borderColor", "zPosition", "anchorPoint"] }
     /// A value has become another: it gets there along the action for it, if there is one.
     final func turned(_ key: String, _ old: Any?) {
+        // A view's own way of coming and going is another one.
+        if key == "hidden", delegate != nil { return }
         guard !Self.isQuiet, delegate != nil || isSeen, !CATransaction.disableActions(), let action = action(forKey: key), !(action is NSNull) else { return }
+        if let a = action as? CABasicAnimation, a.isAdditive, a.fromValue == nil, let old, let new = shown(key) {
+            // What it is short of where it is to be goes away little by little, whatever else moves it at the same time.
+            for (key, from, none) in Self.short(key, old, new) {
+                let a = a.copied() as! CABasicAnimation
+                (a.keyPath, a.fromValue, a.toValue) = (key, from, none)
+                let n = (2...).first { n in !animations.contains { $0.key == (n == 2 ? key : "\(key)-\(n - 1)") } }!
+                a.run(forKey: n == 2 ? key : "\(key)-\(n - 1)", object: self, arguments: nil)
+            }
+            return
+        }
         if let a = action as? CABasicAnimation, a.fromValue == nil, a.toValue == nil, a.byValue == nil {
             // From where it is seen to be, which is on the way if it was moving.
             let new = shown(key), a = a.copied() as! CABasicAnimation
@@ -311,7 +331,27 @@ extension CALayerDelegate {
             a.fromValue = from
             return a.run(forKey: key, object: self, arguments: nil)
         }
+        if let t = action as? CATransition {
+            let new = shown(key), t = t.copied() as! CATransition
+            Self.quietly { show(old, key) }
+            t.before = DisplayList()
+            write(into: t.before!, scale: Self.lastScale)
+            Self.quietly { show(new, key) }
+            return t.run(forKey: key, object: self, arguments: nil)
+        }
         action.run(forKey: key, object: self, arguments: nil)
+    }
+    private static func short(_ key: String, _ old: Any, _ new: Any) -> [(String, Any, Any)] {
+        if let a = old as? CGRect, let b = new as? CGRect {
+            var all: [(String, Any, Any)] = []
+            if a.size != b.size { all.append((key + ".size", CGSize(width: a.width - b.width, height: a.height - b.height), CGSize.zero)) }
+            if a.origin != b.origin { all.append((key + ".origin", CGPoint(x: a.minX - b.minX, y: a.minY - b.minY), CGPoint.zero)) }
+            return all
+        }
+        if let a = old as? CATransform3D, let b = new as? CATransform3D { return [(key, a.then(CATransform3DInvert(b)), CATransform3DIdentity)] }
+        if let a = old as? CGPoint, let b = new as? CGPoint { return [(key, CGPoint(x: a.x - b.x, y: a.y - b.y), CGPoint.zero)] }
+        if let a = number(old), let b = number(new) { return [(key, CGFloat(a - b), CGFloat(0))] }
+        return []
     }
     /// The layer as it shows now: itself, while nothing moves it.
     open func presentation() -> Self? {

@@ -68,6 +68,27 @@ extension CALayer {
 
     /// Writes it and all it holds, in the space of its superlayer. `scale`: how many px a point there has.
     public func write(into list: DisplayList, scale: CGFloat, under: CATransform3D? = nil) {
+        Self.lastScale = scale
+        for (_, a) in animations where !Self.isStill {
+            guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
+            let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
+            if speed != 0 { Frame.moves = true }
+            // Both at once, as much of each as makes one whole.
+            list.layer()
+            list.layer(opacity: 1 - p, blend: .plusLighter)
+            list.append(before)
+            list.restore()
+            list.layer(opacity: p, blend: .plusLighter)
+            show(into: list, scale: scale, under: under)
+            list.restore()
+            list.restore()
+            return
+        }
+        show(into: list, scale: scale, under: under)
+    }
+    /// The px of a point in the last picture, for one that is to be made between two.
+    nonisolated(unsafe) static var lastScale: CGFloat = 3
+    private func show(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
         guard !isHidden, !away, opacity > 0 else { return }

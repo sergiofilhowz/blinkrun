@@ -17,14 +17,14 @@ public struct Angle: Hashable, Comparable, Sendable, Animatable {
     public static func -= (a: inout Angle, b: Angle) { a = a - b }
     public static func * (a: Angle, k: Double) -> Angle { Angle(radians: a.radians * k) }
     public static func / (a: Angle, k: Double) -> Angle { Angle(radians: a.radians / k) }
-    public var animatableData: Double { get { radians } set { radians = newValue } }
+    public var animatableData: Double { get { radians * 128 } set { radians = newValue / 128 } }
 }
 public struct UnitPoint: Hashable, Sendable, Animatable {
     public var x: CGFloat, y: CGFloat
     public init() { (x, y) = (0, 0) }
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
     public static let zero = Self(), center = Self(x: 0.5, y: 0.5), leading = Self(x: 0, y: 0.5), trailing = Self(x: 1, y: 0.5), top = Self(x: 0.5, y: 0), bottom = Self(x: 0.5, y: 1), topLeading = Self(x: 0, y: 0), topTrailing = Self(x: 1, y: 0), bottomLeading = Self(x: 0, y: 1), bottomTrailing = Self(x: 1, y: 1)
-    public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x, y) } set { (x, y) = (newValue.first, newValue.second) } }
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x * 128, y * 128) } set { (x, y) = (newValue.first / 128, newValue.second / 128) } }
 }
 public enum Axis: Int8, CaseIterable, Sendable { case horizontal, vertical; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
 public enum Edge: Int8, CaseIterable, Sendable {
@@ -105,19 +105,25 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
         public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
         public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, min(1, $0)) * 255).rounded())) }.joined() }
         public typealias Resolved = Never
-        public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> { get { AnimatablePair(linearRed, AnimatablePair(linearGreen, AnimatablePair(linearBlue, opacity))) } set { (linearRed, linearGreen, linearBlue, opacity) = (newValue.first, newValue.second.first, newValue.second.second.first, newValue.second.second.second) } }
-        /// Between two by how the eye takes them: in Oklab.
+        /// By how the eye takes it: the roots of what its three kinds of cells get, which is Oklab before its hues are told apart. As much
+        /// of it as can be seen, and in 128ths, as Apple's has it.
+        public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> {
+            get { let c = lms, k = 128 * opacity; return AnimatablePair(c.0 * k, AnimatablePair(c.1 * k, AnimatablePair(c.2 * k, k))) }
+            set { self = Self(way: newValue) }
+        }
+        init(way v: AnimatableData) { let o = v.second.second.second, k = o > 0 ? 1 / o : 0; self.init(lms: (v.first * k, v.second.first * k, v.second.second.first * k), max(0, min(1, o / 128))) }
+        var lms: (Float, Float, Float) {
+            (cbrtf(0.4122214708 * linearRed + 0.5363325363 * linearGreen + 0.0514459929 * linearBlue), cbrtf(0.2119034982 * linearRed + 0.6806995451 * linearGreen + 0.1073969566 * linearBlue), cbrtf(0.0883024619 * linearRed + 0.2817188376 * linearGreen + 0.6299787005 * linearBlue))
+        }
+        init(lms v: (Float, Float, Float), _ o: Float) {
+            let l = v.0 * v.0 * v.0, m = v.1 * v.1 * v.1, s = v.2 * v.2 * v.2
+            self.init(colorSpace: .sRGBLinear, red: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, green: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, blue: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s, opacity: o)
+        }
+        /// Between two by how the eye takes them.
         static func between(_ a: Self, _ b: Self, _ t: Float) -> Self {
-            func lab(_ c: Self) -> (Float, Float, Float) {
-                let l = cbrtf(0.4122214708 * c.linearRed + 0.5363325363 * c.linearGreen + 0.0514459929 * c.linearBlue), m = cbrtf(0.2119034982 * c.linearRed + 0.6806995451 * c.linearGreen + 0.1073969566 * c.linearBlue), s = cbrtf(0.0883024619 * c.linearRed + 0.2817188376 * c.linearGreen + 0.6299787005 * c.linearBlue)
-                return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-            }
             // One that can't be seen has no say in the colour.
-            let x = lab(a), y = lab(b), o = a.opacity + (b.opacity - a.opacity) * t, k = o > 0 ? b.opacity * t / o : t
-            let (p, q, r) = (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k)
-            func cube(_ v: Float) -> Float { v * v * v }
-            let l = cube(p + 0.3963377774 * q + 0.2158037573 * r), m = cube(p - 0.1055613458 * q - 0.0638541728 * r), s = cube(p - 0.0894841775 * q - 1.2914855480 * r)
-            return Self(colorSpace: .sRGBLinear, red: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, green: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, blue: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s, opacity: o)
+            let x = a.lms, y = b.lms, o = a.opacity + (b.opacity - a.opacity) * t, k = o > 0 ? b.opacity * t / o : t
+            return Self(lms: (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k), o)
         }
     }
     indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String), accent }
@@ -210,7 +216,8 @@ public struct ImagePaint: ShapeStyle { let image: Image, rect: CGRect, scale: CG
 extension ShapeStyle where Self == ImagePaint { public static func image(_ i: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(image: i, sourceRect: sourceRect, scale: scale) } }
 public enum BlendMode: Hashable, Sendable { case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker, plusLighter }
 public struct FillStyle: Hashable, Sendable { public var isEOFilled: Bool, isAntialiased: Bool; public init(eoFill: Bool = false, antialiased: Bool = true) { (isEOFilled, isAntialiased) = (eoFill, antialiased) } }
-public struct StrokeStyle: Hashable, Sendable {
+public struct StrokeStyle: Hashable, Sendable, Animatable {
+    public var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> { get { AnimatablePair(lineWidth, AnimatablePair(miterLimit, dashPhase)) } set { (lineWidth, miterLimit, dashPhase) = (newValue.first, newValue.second.first, newValue.second.second) } }
     public var lineWidth: CGFloat, lineCap: CGLineCap, lineJoin: CGLineJoin, miterLimit: CGFloat, dash: [CGFloat], dashPhase: CGFloat
     public init(lineWidth: CGFloat = 1, lineCap: CGLineCap = .butt, lineJoin: CGLineJoin = .miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0) { (self.lineWidth, self.lineCap, self.lineJoin, self.miterLimit, self.dash, self.dashPhase) = (lineWidth, lineCap, lineJoin, miterLimit, dash, dashPhase) }
 }

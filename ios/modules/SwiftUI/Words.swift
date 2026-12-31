@@ -208,8 +208,8 @@ final class TextBox: Box {
         let width = p.width.map { $0.isFinite ? $0 : .infinity } ?? .infinity, limit = env.lineLimit ?? 0
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
-            guard let h = p.height, h.isFinite, l.size.height > h + 0.5, l.lines.count > 1 else { return (limit, !l.truncated) }
-            return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.5 }.count), false)
+            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated) }
+            return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.17 }.count), false)
         }
         var k: CGFloat = 1, now = most(1)
         // Smaller letters, if they may be, when not all fits.

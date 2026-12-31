@@ -1,4 +1,5 @@
 import CoreGraphics
+@_spi(Modules) import QuartzCore
 
 // What the system's own controls look like, in the sizes and colours that Apple's simulator shows (iOS 27.2). A view of UIKit and
 // the control of SwiftUI that is made of it write the same.
@@ -111,8 +112,11 @@ import CoreGraphics
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
     public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
         let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
+        // Round once a second, from one of the eight to the next.
+        let step = Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
+        Frame.moves = true
         for i in 0..<8 {
-            let a = CGFloat(i) * .pi / 4 - .pi / 2, p = CGMutablePath()
+            let a = CGFloat(i + step) * .pi / 4 - .pi / 2, p = CGMutablePath()
             p.move(to: CGPoint(x: r.midX + cos(a) * (out - long + wide / 2), y: r.midY + sin(a) * (out - long + wide / 2)))
             p.addLine(to: CGPoint(x: r.midX + cos(a) * (out - wide / 2), y: r.midY + sin(a) * (out - wide / 2)))
             list.stroke(.path(p), .color(color.copy(alpha: color.alpha * [0.27, 0.27, 0.27, 0.417, 0.56, 0.705, 0.85, 0.27][i])!), ListLine(wide, cap: .round))

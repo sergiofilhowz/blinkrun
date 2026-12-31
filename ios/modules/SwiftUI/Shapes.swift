@@ -113,7 +113,7 @@ public struct Circle: InsettableShape {
 }
 public struct Ellipse: InsettableShape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Path(ellipseIn: r) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
 public struct ContainerRelativeShape: InsettableShape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Path(r) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
-public struct InsetOf<S: Shape>: InsettableShape { let base: S, by: CGFloat; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { base.path(in: r.insetBy(dx: by, dy: by)) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
+public struct InsetOf<S: Shape>: InsettableShape { var base: S, by: CGFloat; public nonisolated var animatableData: AnimatablePair<S.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { base.path(in: r.insetBy(dx: by, dy: by)) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
 public struct AnyShape: Shape { let own: any Shape; public nonisolated init<S: Shape>(_ s: S) { own = s }; public nonisolated func path(in r: CGRect) -> Path { own.path(in: r) }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { own.sizeThatFits(p) } }
 extension Shape where Self == Rectangle { public nonisolated static var rect: Rectangle { Rectangle() } }
 extension Shape where Self == Circle { public nonisolated static var circle: Circle { Circle() } }
@@ -122,25 +122,32 @@ extension Shape where Self == Ellipse { public nonisolated static var ellipse: E
 extension Shape where Self == RoundedRectangle { public nonisolated static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: style) } }
 extension Shape where Self == UnevenRoundedRectangle { public nonisolated static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }; public nonisolated static func rect(topLeadingRadius a: CGFloat = 0, bottomLeadingRadius b: CGFloat = 0, bottomTrailingRadius c: CGFloat = 0, topTrailingRadius d: CGFloat = 0, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(topLeadingRadius: a, bottomLeadingRadius: b, bottomTrailingRadius: c, topTrailingRadius: d, style: style) } }
 
-/// A shape made by changing the path of another one.
-public struct Redrawn<S: Shape>: Shape { let base: S, change: @Sendable (Path, CGRect) -> Path; nonisolated init(_ s: S, _ c: @escaping @Sendable (Path, CGRect) -> Path) { (base, change) = (s, c) }; public nonisolated func path(in r: CGRect) -> Path { change(base.path(in: r), r) }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { base.sizeThatFits(p) } }
+/// A shape made by changing the path of another one, by numbers that can be between two others.
+public struct Redrawn<S: Shape, D: VectorArithmetic & Sendable>: Shape {
+    var base: S, by: D
+    let change: @Sendable (Path, CGRect, D) -> Path
+    nonisolated init(_ s: S, _ d: D, _ c: @escaping @Sendable (Path, CGRect, D) -> Path) { (base, by, change) = (s, d, c) }
+    public nonisolated var animatableData: AnimatablePair<S.AnimatableData, D> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }
+    public nonisolated func path(in r: CGRect) -> Path { change(base.path(in: r), r, by) }
+    public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { base.sizeThatFits(p) }
+}
 extension Shape {
     public nonisolated func fill<S: ShapeStyle>(_ s: S, style: FillStyle = FillStyle()) -> _ShapeView<Self, S> { _ShapeView(shape: self, style: s, fill: style) }
     public nonisolated func fill<S: ShapeStyle>(_ s: S = .foreground, eoFill: Bool, antialiased: Bool = true) -> _ShapeView<Self, S> { _ShapeView(shape: self, style: s, fill: FillStyle(eoFill: eoFill, antialiased: antialiased)) }
     public nonisolated func fill(style: FillStyle = FillStyle()) -> _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle(), fill: style) }
     public nonisolated func stroke<S: ShapeStyle>(_ s: S, style: StrokeStyle, antialiased: Bool = true) -> _ShapeView<Self, S> { _ShapeView(shape: self, style: s, fill: FillStyle(antialiased: antialiased), line: style) }
     public nonisolated func stroke<S: ShapeStyle>(_ s: S, lineWidth: CGFloat = 1, antialiased: Bool = true) -> _ShapeView<Self, S> { stroke(s, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
-    public nonisolated func stroke(style: StrokeStyle) -> some Shape { Redrawn(self) { p, _ in p.strokedPath(style) } }
+    public nonisolated func stroke(style: StrokeStyle) -> some Shape { Redrawn(self, style.animatableData) { p, _, d in var s = style; s.animatableData = d; return p.strokedPath(s) } }
     public nonisolated func stroke(lineWidth: CGFloat = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
-    public nonisolated func trim(from a: CGFloat = 0, to b: CGFloat = 1) -> some Shape { Redrawn(self) { p, _ in p.trimmedPath(from: a, to: b) } }
-    public nonisolated func offset(_ p: CGPoint) -> some Shape { Redrawn(self) { q, _ in q.offsetBy(dx: p.x, dy: p.y) } }
-    public nonisolated func offset(_ s: CGSize) -> some Shape { Redrawn(self) { q, _ in q.offsetBy(dx: s.width, dy: s.height) } }
-    public nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some Shape { Redrawn(self) { q, _ in q.offsetBy(dx: x, dy: y) } }
-    public nonisolated func scale(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some Shape { Redrawn(self) { q, r in let (cx, cy) = (r.minX + r.width * anchor.x, r.minY + r.height * anchor.y); return q.applying(CGAffineTransform(translationX: cx, y: cy).scaledBy(x: x, y: y).translatedBy(x: -cx, y: -cy)) } }
+    public nonisolated func trim(from a: CGFloat = 0, to b: CGFloat = 1) -> some Shape { Redrawn(self, AnimatablePair(a, b)) { p, _, d in p.trimmedPath(from: d.first, to: d.second) } }
+    public nonisolated func offset(_ p: CGPoint) -> some Shape { Redrawn(self, p.animatableData) { q, _, d in q.offsetBy(dx: d.first, dy: d.second) } }
+    public nonisolated func offset(_ s: CGSize) -> some Shape { offset(CGPoint(x: s.width, y: s.height)) }
+    public nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some Shape { offset(CGPoint(x: x, y: y)) }
+    public nonisolated func scale(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some Shape { Redrawn(self, AnimatablePair(x, y)) { q, r, d in let (cx, cy) = (r.minX + r.width * anchor.x, r.minY + r.height * anchor.y); return q.applying(CGAffineTransform(translationX: cx, y: cy).scaledBy(x: d.first, y: d.second).translatedBy(x: -cx, y: -cy)) } }
     public nonisolated func scale(_ k: CGFloat, anchor: UnitPoint = .center) -> some Shape { scale(x: k, y: k, anchor: anchor) }
-    public nonisolated func rotation(_ a: Angle, anchor: UnitPoint = .center) -> some Shape { Redrawn(self) { q, r in let (cx, cy) = (r.minX + r.width * anchor.x, r.minY + r.height * anchor.y); return q.applying(CGAffineTransform(translationX: cx, y: cy).rotated(by: a.radians).translatedBy(x: -cx, y: -cy)) } }
-    public nonisolated func transform(_ t: CGAffineTransform) -> some Shape { Redrawn(self) { q, _ in q.applying(t) } }
-    public nonisolated func size(_ s: CGSize) -> some Shape { let base = self; return Redrawn(self) { _, r in base.path(in: CGRect(origin: r.origin, size: s)) } }
+    public nonisolated func rotation(_ a: Angle, anchor: UnitPoint = .center) -> some Shape { Redrawn(self, a.radians) { q, r, d in let (cx, cy) = (r.minX + r.width * anchor.x, r.minY + r.height * anchor.y); return q.applying(CGAffineTransform(translationX: cx, y: cy).rotated(by: d).translatedBy(x: -cx, y: -cy)) } }
+    public nonisolated func transform(_ t: CGAffineTransform) -> some Shape { Redrawn(self, EmptyAnimatableData()) { q, _, _ in q.applying(t) } }
+    public nonisolated func size(_ s: CGSize) -> some Shape { let base = self; return Redrawn(self, s.animatableData) { _, r, d in base.path(in: CGRect(origin: r.origin, size: CGSize(width: d.first, height: d.second))) } }
     public nonisolated func size(width: CGFloat, height: CGFloat) -> some Shape { size(CGSize(width: width, height: height)) }
 }
 extension InsettableShape {

@@ -27,11 +27,36 @@
 @MainActor let nowhere = UIView()
 /// Where a box is put: the view under it, all the room there and the part of it that nothing covers; and, when the keyboard covers
 /// some of it, where that part would end without.
-struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false }
+struct Ground {
+    var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false
+}
 
 @MainActor class Box {
     private(set) weak var node: Node?
-    final private(set) var frame = CGRect.zero, proposal = ProposedViewSize.unspecified
+    final private(set) var spot = CGRect.zero, proposal = ProposedViewSize.unspecified
+    /// Where it is: in the end, or for who draws, now.
+    final var frame: CGRect { if Self.isDrawn, let going { return going.now }; return spot }
+    static var isDrawn = false
+    static func drawn(_ f: () -> Void) { let was = isDrawn; isDrawn = true; f(); isDrawn = was }
+    /// What of it is on its way.
+    final var going: Going?, coming: Coming?
+    final var past: Past?
+    final var before: CGRect?
+    private var turn = -1
+    final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
+    /// The view that it is around, if it is around one.
+    final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
+    /// It is in another place than before the turn: it goes there, if anything is to move it.
+    final func moved(_ host: Host) {
+        guard turn == host.turn, let was = before else { return }
+        let now = spot
+        before = now
+        guard was != now, let node else { return }
+        let a = host.motion(for: node)
+        if going == nil { guard a != nil else { return }; going = Going(was) }
+        going!.flow.go(to: now.animatableData, a)
+        if !going!.flow.isMoving { going = nil }
+    }
     /// Who put it, and the canvas that `frame` is of.
     final private(set) weak var over: Box?
     final private(set) weak var canvas: Board?
@@ -56,8 +81,15 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = 
         var at = at
         // Everything is laid out from the leading edge: where that is the right one, it is turned over here.
         if let over, over.turned { let r = over.canvas === g.canvas ? over.frame : g.whole; at.x = r.minX + r.maxX - at.x - s.width }
-        (frame, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
-        node?.host?.count()
+        if let host = node?.host {
+            host.count()
+            if turn != host.turn {
+                turn = host.turn
+                if let past { self.past = nil; if past.canvas === g.canvas { (before, coming, going) = (past.at, past.coming, past.going) } }
+                else { before = canvas === g.canvas ? spot : nil; if before == nil { going = nil } }
+            }
+        }
+        (spot, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
         place(g)
     }
     /// Puts those inside it, by its `frame`.
@@ -329,6 +361,15 @@ final class Cells: Arranged {
         }
         var size = CGSize.zero
         size[axis] = max(0, pen - gap); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        // It is as wide as it may be, and its columns are in there as it says.
+        if let whole = p[across], whole.isFinite, whole > size[across] {
+            var all = size
+            all[across] = whole
+            let a = ViewDimensions(width: all.width, height: all.height, own: { _ in nil }), b = ViewDimensions(width: size.width, height: size.height, own: { _ in nil })
+            let by = across == .horizontal ? a[alignment.horizontal.id] - b[alignment.horizontal.id] : a[alignment.vertical.id] - b[alignment.vertical.id]
+            for i in spots.indices { spots[i].at[across] += by }
+            size = all
+        }
         return (size, spots)
     }
 }
