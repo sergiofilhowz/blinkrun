@@ -1,0 +1,73 @@
+@_exported import UIKit
+@_exported import Combine
+@_exported import Observation
+
+// The tree an app describes. Each view keeps what it was given, by name; nothing asks for a body yet.
+
+@MainActor @preconcurrency public protocol View {
+    associatedtype Body: View
+    @ViewBuilder @MainActor @preconcurrency var body: Self.Body { get }
+}
+extension Never: View { public typealias Body = Never; public var body: Never { fatalError() } }
+/// A view that the module draws itself, so it has no body.
+public protocol Basic: View where Body == Never {}
+extension Basic { public var body: Never { unready("the body of \(Self.self)") } }
+
+public struct EmptyView: Basic { public nonisolated init() {} }
+public struct TupleView<T>: Basic { public var value: T; public nonisolated init(_ value: T) { self.value = value } }
+public struct _ConditionalContent<A, B>: Basic { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; nonisolated init(_ s: Storage) { storage = s } }
+extension Optional: View where Wrapped: View { public typealias Body = Never; public var body: Never { unready("the body of an optional view") } }
+public struct AnyView: Basic {
+    let own: any View
+    public nonisolated init<V: View>(_ view: V) { own = view }
+    public nonisolated init<V: View>(erasing view: V) { own = view }
+}
+
+@resultBuilder public struct ViewBuilder {
+    public static func buildExpression<C: View>(_ c: C) -> C { c }
+    public static func buildBlock() -> EmptyView { EmptyView() }
+    public static func buildBlock<C: View>(_ c: C) -> C { c }
+    public static func buildBlock<each C: View>(_ c: repeat each C) -> TupleView<(repeat each C)> { TupleView((repeat each c)) }
+    public static func buildIf<C: View>(_ c: C?) -> C? { c }
+    public static func buildEither<A: View, B: View>(first: A) -> _ConditionalContent<A, B> { _ConditionalContent(.trueContent(first)) }
+    public static func buildEither<A: View, B: View>(second: B) -> _ConditionalContent<A, B> { _ConditionalContent(.falseContent(second)) }
+    public static func buildLimitedAvailability<C: View>(_ c: C) -> AnyView { AnyView(c) }
+}
+
+public struct Group<Content> { let content: Content }
+extension Group: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a group") }; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
+
+@MainActor @preconcurrency public protocol DynamicViewContent: View { associatedtype Data: Collection; var data: Data { get } }
+public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> { public var data: Data; let id: (Data.Element) -> ID, content: (Data.Element) -> Content }
+extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
+extension ForEach where Content: View {
+    public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
+    public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    public nonisolated init<C>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content) where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C: MutableCollection & RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable, ID == C.Element.ID {
+        let all = data.wrappedValue
+        self.init(data: all.indices.lazy.map { ($0, all[$0].id) }, id: { $0.1 }, content: { at in content(data[at.0]) })
+    }
+    public nonisolated init<C>(_ data: Binding<C>, id: KeyPath<C.Element, ID>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content) where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C: MutableCollection & RandomAccessCollection, C.Index: Hashable {
+        let all = data.wrappedValue
+        self.init(data: all.indices.lazy.map { ($0, all[$0][keyPath: id]) }, id: { $0.1 }, content: { at in content(data[at.0]) })
+    }
+}
+extension ForEach where Data == Range<Int>, ID == Int, Content: View { public nonisolated init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) { self.init(data: data, id: { $0 }, content: content) } }
+
+@MainActor @preconcurrency public protocol ViewModifier { associatedtype Body: View; typealias Content = _ViewModifier_Content<Self>; @ViewBuilder @MainActor @preconcurrency func body(content: Self.Content) -> Self.Body }
+public struct _ViewModifier_Content<M: ViewModifier>: Basic { let own: AnyView }
+extension ViewModifier where Body == Never { public func body(content: Self.Content) -> Never { unready("the body of \(Self.self)") } }
+public struct ModifiedContent<Content, Modifier> { public var content: Content, modifier: Modifier; public nonisolated init(content: Content, modifier: Modifier) { (self.content, self.modifier) = (content, modifier) } }
+extension ModifiedContent: View where Content: View, Modifier: ViewModifier { public typealias Body = Never; public var body: Never { unready("the body of a modified view") } }
+extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier { public func body(content: _ViewModifier_Content<Self>) -> Never { unready("the body of two modifiers") } }
+extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: m) } }
+public struct EmptyModifier: ViewModifier { public typealias Body = Never; public nonisolated init() {}; public static let identity = EmptyModifier() }
+
+/// A view with one more thing said of it: the modifier's name and what it was given.
+public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
+extension View {
+    nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }
+    public nonisolated func modifier<M>(_ m: M) -> ModifiedContent<Self, M> { ModifiedContent(content: self, modifier: m) }
+}
+public struct EquatableView<Content: Equatable & View>: Basic { public var content: Content; public nonisolated init(content: Content) { self.content = content } }
+extension View where Self: Equatable { public nonisolated func equatable() -> EquatableView<Self> { EquatableView(content: self) } }

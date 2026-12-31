@@ -1,0 +1,153 @@
+public struct ProposedViewSize: Equatable, Sendable {
+    public var width: CGFloat?, height: CGFloat?
+    public init(width: CGFloat?, height: CGFloat?) { (self.width, self.height) = (width, height) }
+    public init(_ s: CGSize) { (width, height) = (s.width, s.height) }
+    public static let zero = Self(width: 0, height: 0), unspecified = Self(width: nil, height: nil), infinity = Self(width: .infinity, height: .infinity)
+    public func replacingUnspecifiedDimensions(by s: CGSize = CGSize(width: 10, height: 10)) -> CGSize { CGSize(width: width ?? s.width, height: height ?? s.height) }
+}
+public struct ViewSpacing: Sendable { public init() {}; public static let zero = Self(); public func distance(to: ViewSpacing, along: Axis) -> CGFloat { 8 }; public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {}; public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { self } }
+public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
+/// One of the views that a layout places. The tree will answer for it.
+@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
+public struct LayoutSubview: Equatable {
+    let own: any Placed
+    public static func == (a: Self, b: Self) -> Bool { a.own === b.own }
+    private func ask<T>(_ f: @MainActor (any Placed) -> T) -> T { nonisolated(unsafe) let own = own; return MainActor.assumeIsolated { UnsafeGiven(v: f(own)) }.v }
+    public subscript<K: LayoutValueKey>(key: K.Type) -> K.Value { ask { $0.value(ObjectIdentifier(key)) } as? K.Value ?? K.defaultValue }
+    public var priority: Double { ask { $0.priority } }
+    public var spacing: ViewSpacing { ask { $0.spacing } }
+    public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { ask { $0.size(p) } }
+    public func dimensions(in p: ProposedViewSize) -> ViewDimensions { let s = sizeThatFits(p); return ViewDimensions(width: s.width, height: s.height) }
+    public func place(at p: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) { ask { $0.put(p, anchor, proposal) } }
+}
+struct UnsafeGiven<T>: @unchecked Sendable { let v: T }
+public struct LayoutSubviews: Equatable, RandomAccessCollection { let all: [LayoutSubview]; public var layoutDirection: LayoutDirection; public var startIndex: Int { 0 }; public var endIndex: Int { all.count }; public subscript(i: Int) -> LayoutSubview { all[i] }; public subscript(r: Range<Int>) -> LayoutSubviews { LayoutSubviews(all: Array(all[r]), layoutDirection: layoutDirection) } }
+public struct LayoutProperties: Sendable { public var stackOrientation: Axis?; public init() {} }
+public protocol Layout: Animatable {
+    typealias Subviews = LayoutSubviews
+    associatedtype Cache = Void
+    static var layoutProperties: LayoutProperties { get }
+    func makeCache(subviews: Subviews) -> Cache
+    func updateCache(_ cache: inout Cache, subviews: Subviews)
+    func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache)
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat?
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat?
+}
+extension Layout {
+    public static var layoutProperties: LayoutProperties { LayoutProperties() }
+    public func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
+    public func spacing(subviews: Subviews, cache: inout Cache) -> ViewSpacing { ViewSpacing() }
+    public func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
+    public func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
+    public func callAsFunction<V: View>(@ViewBuilder _ content: () -> V) -> some View { LaidOut(layout: self, content: content()) }
+}
+extension Layout where Cache == Void { public func makeCache(subviews: Subviews) {} }
+public struct LaidOut<L: Layout, Content: View>: Basic { let layout: L, content: Content; nonisolated init(layout: L, content: Content) { (self.layout, self.content) = (layout, content) } }
+/// The usual stacks as layouts. Their places aren't worked out yet.
+public protocol UsualLayout: Layout where Cache == Void {}
+extension UsualLayout { public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize { unready("the size of \(Self.self)") }; public func placeSubviews(in: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) { unready("the places of \(Self.self)") as Void } }
+public struct HStackLayout: UsualLayout { public var alignment: VerticalAlignment, spacing: CGFloat?; public init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil) { (self.alignment, self.spacing) = (alignment, spacing) } }
+public struct VStackLayout: UsualLayout { public var alignment: HorizontalAlignment, spacing: CGFloat?; public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil) { (self.alignment, self.spacing) = (alignment, spacing) } }
+public struct ZStackLayout: UsualLayout { public var alignment: Alignment; public init(alignment: Alignment = .center) { self.alignment = alignment } }
+public struct GridLayout: UsualLayout { public var alignment: Alignment, horizontalSpacing: CGFloat?, verticalSpacing: CGFloat?; public init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil) { (self.alignment, self.horizontalSpacing, self.verticalSpacing) = (alignment, horizontalSpacing, verticalSpacing) } }
+public struct AnyLayout: Layout {
+    public final class Cache { var own: Any; init(_ o: Any) { own = o } }
+    let own: any Layout
+    public init<L: Layout>(_ l: L) { own = l }
+    private func size<L: Layout>(_ l: L, _ p: ProposedViewSize, _ s: Subviews, _ c: Cache) -> CGSize { var k = c.own as! L.Cache; defer { c.own = k }; return l.sizeThatFits(proposal: p, subviews: s, cache: &k) }
+    private func put<L: Layout>(_ l: L, _ r: CGRect, _ p: ProposedViewSize, _ s: Subviews, _ c: Cache) { var k = c.own as! L.Cache; l.placeSubviews(in: r, proposal: p, subviews: s, cache: &k); c.own = k }
+    public func makeCache(subviews: Subviews) -> Cache { Cache(own.makeCache(subviews: subviews)) }
+    public func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize { size(own, p, subviews, cache) }
+    public func placeSubviews(in r: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout Cache) { put(own, r, p, subviews, cache) }
+}
+
+public struct HStack<Content: View>: Basic { let alignment: VerticalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, self.content) = (alignment, spacing, content()) } }
+public struct VStack<Content: View>: Basic { let alignment: HorizontalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, self.content) = (alignment, spacing, content()) } }
+public struct ZStack<Content: View>: Basic { let alignment: Alignment, content: Content; public nonisolated init(alignment: Alignment = .center, @ViewBuilder content: () -> Content) { (self.alignment, self.content) = (alignment, content()) } }
+public struct PinnedScrollableViews: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let sectionHeaders = Self(rawValue: 1), sectionFooters = Self(rawValue: 2) }
+public struct LazyVStack<Content: View>: Basic { let alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, pinned, self.content) = (alignment, spacing, pinnedViews, content()) } }
+public struct LazyHStack<Content: View>: Basic { let alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, pinned, self.content) = (alignment, spacing, pinnedViews, content()) } }
+public struct GridItem: Sendable { public enum Size: Sendable { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size, spacing: CGFloat?, alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { (self.size, self.spacing, self.alignment) = (size, spacing, alignment) } }
+public struct LazyVGrid<Content: View>: Basic { let columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.columns, self.alignment, self.spacing, self.content) = (columns, alignment, spacing, content()) } }
+public struct LazyHGrid<Content: View>: Basic { let rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.rows, self.alignment, self.spacing, self.content) = (rows, alignment, spacing, content()) } }
+public struct Grid<Content: View>: Basic { let layout: GridLayout, content: Content; public nonisolated init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (layout, self.content) = (GridLayout(alignment: alignment, horizontalSpacing: horizontalSpacing, verticalSpacing: verticalSpacing), content()) } }
+public struct GridRow<Content: View>: Basic { let alignment: VerticalAlignment?, content: Content; public nonisolated init(alignment: VerticalAlignment? = nil, @ViewBuilder content: () -> Content) { (self.alignment, self.content) = (alignment, content()) } }
+public struct Spacer: Basic { public var minLength: CGFloat?; public nonisolated init(minLength: CGFloat? = nil) { self.minLength = minLength } }
+public struct Divider: Basic { public nonisolated init() {} }
+public struct ViewThatFits<Content: View>: Basic { let axes: Axis.Set, content: Content; public nonisolated init(in axes: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> Content) { (self.axes, self.content) = (axes, content()) } }
+
+// MARK: Places
+
+public protocol CoordinateSpaceProtocol: Sendable { var coordinateSpace: CoordinateSpace { get } }
+public enum CoordinateSpace: Hashable, @unchecked Sendable { case global, local, named(AnyHashable); public var isGlobal: Bool { self == .global }; public var isLocal: Bool { self == .local } }
+public struct NamedCoordinateSpace: CoordinateSpaceProtocol, Equatable { let own: CoordinateSpace; public var coordinateSpace: CoordinateSpace { own } }
+public struct LocalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .local } }
+public struct GlobalCoordinateSpace: CoordinateSpaceProtocol { public init() {}; public var coordinateSpace: CoordinateSpace { .global } }
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace { public static func named(_ n: some Hashable) -> Self { Self(own: .named(AnyHashable(n))) }; public static var scrollView: Self { named("scrollView") }; public static func scrollView(axis: Axis) -> Self { named("scrollView") } }
+extension CoordinateSpaceProtocol where Self == LocalCoordinateSpace { public static var local: Self { Self() } }
+extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace { public static var global: Self { Self() } }
+public struct GeometryProxy: Sendable {
+    public let size: CGSize, safeAreaInsets: EdgeInsets
+    public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { unready("where a view is") }
+    @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { unready("where a view is") }
+    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { unready("where a view is") }
+    public subscript<T>(a: Anchor<T>) -> T { unready("where an anchor is") }
+    /// The parts of a screen that folds.
+    public struct ReservedRegion: Sendable { public enum Kind: Sendable { case division, occlusion }; public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }; public let frame: CGRect, kind: Kind }
+    public enum LayoutDirectionBehavior: Sendable { case fixed, mirrors }
+    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.Options = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
+}
+public struct GeometryReader<Content: View>: Basic { public var content: (GeometryProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content } }
+
+// MARK: Scrolling
+
+public struct ScrollView<Content: View>: Basic { public var content: Content, axes: Axis.Set, showsIndicators: Bool; public nonisolated init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { (self.axes, self.showsIndicators, self.content) = (axes, showsIndicators, content()) } }
+@MainActor @preconcurrency public struct ScrollViewProxy { public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { unready("scrolling to a view") as Void } }
+public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
+public struct ScrollPosition: Equatable, Sendable {
+    private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?
+    struct UncheckedHashable: Equatable, @unchecked Sendable { let v: AnyHashable }
+    public init(idType: (some Hashable & Sendable).Type = Never.self) {}
+    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self.id = UncheckedHashable(v: AnyHashable(id)) }
+    public init(edge: Edge) { side = edge }
+    public init(point: CGPoint) { spot = point }
+    public var viewID: (any Hashable & Sendable)? { nil }
+    public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v.base as? T }
+    public var edge: Edge? { side }
+    public var point: CGPoint? { spot }
+    public var x: CGFloat? { spot?.x }
+    public var y: CGFloat? { spot?.y }
+    public var isPositionedByUser: Bool { false }
+    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self = ScrollPosition(id: id, anchor: anchor) }
+    public mutating func scrollTo(edge: Edge) { self = ScrollPosition(edge: edge) }
+    public mutating func scrollTo(point: CGPoint) { self = ScrollPosition(point: point) }
+    public mutating func scrollTo(x: CGFloat, y: CGFloat) { self = ScrollPosition(point: CGPoint(x: x, y: y)) }
+    public mutating func scrollTo(x: CGFloat) { scrollTo(x: x, y: spot?.y ?? 0) }
+    public mutating func scrollTo(y: CGFloat) { scrollTo(x: spot?.x ?? 0, y: y) }
+}
+public enum ScrollPhase: Hashable, Sendable { case idle, tracking, interacting, decelerating, animating; public var isScrolling: Bool { self != .idle } }
+public struct ScrollGeometry: Equatable, Sendable {
+    public var contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize
+    public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { (self.contentOffset, self.contentSize, self.contentInsets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize) }
+    public var visibleRect: CGRect { CGRect(origin: contentOffset, size: containerSize) }
+    public var bounds: CGRect { visibleRect }
+}
+public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
+public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
+@dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { EnvironmentValues()[keyPath: p] } }
+public protocol ScrollTargetBehavior { typealias TargetContext = ScrollTargetBehaviorContext; func updateTarget(_ t: inout ScrollTarget, context: TargetContext) }
+public struct PagingScrollTargetBehavior: ScrollTargetBehavior { public init() {}; public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { unready("scrolling by pages") as Void } }
+public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }; public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { unready("scrolling by views") as Void } }
+extension ScrollTargetBehavior where Self == PagingScrollTargetBehavior { public static var paging: Self { Self() } }
+extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior { public static var viewAligned: Self { Self() }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { Self(limitBehavior: limitBehavior) }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior = .automatic, anchor: UnitPoint?) -> Self { Self(limitBehavior: limitBehavior, anchor: anchor) } }
+public struct ScrollBounceBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), basedOnSize = Self(own: 2) }
+public struct ScrollIndicatorVisibility: Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), hidden = Self(own: 2), never = Self(own: 3) }
+public struct ScrollDismissesKeyboardMode: Sendable { let own: Int; public static let automatic = Self(own: 0), immediately = Self(own: 1), interactively = Self(own: 2), never = Self(own: 3) }
+public struct ScrollAnchorRole: Hashable, Sendable { let own: Int; public static let initialOffset = Self(own: 0), sizeChanges = Self(own: 1), alignment = Self(own: 2) }
+public struct ScrollTransitionConfiguration: Sendable { public struct Threshold: Sendable { public static let visible = Self(), hidden = Self(), centered = Self(); public static func visible(_ a: Double) -> Self { Self() } }; public static let animated = Self(), interactive = Self(), identity = Self() }
+public enum ScrollTransitionPhase: Sendable { case topLeading, identity, bottomTrailing; public var isIdentity: Bool { self == .identity }; public var value: Double { self == .identity ? 0 : self == .topLeading ? -1 : 1 } }
+public struct ContentMarginPlacement: Sendable { let own: Int; public static let automatic = Self(own: 0), scrollContent = Self(own: 1), scrollIndicators = Self(own: 2) }
+public struct SafeAreaRegions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let container = Self(rawValue: 1), keyboard = Self(rawValue: 2), all = Self(rawValue: .max) }
+public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }

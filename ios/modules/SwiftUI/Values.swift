@@ -1,0 +1,194 @@
+// Angles, places, edges and colours.
+
+public struct Angle: Hashable, Comparable, Sendable, Animatable {
+    public var radians: Double
+    public init() { radians = 0 }
+    public init(radians: Double) { self.radians = radians }
+    public init(degrees: Double) { radians = degrees * .pi / 180 }
+    public var degrees: Double { get { radians * 180 / .pi } set { radians = newValue * .pi / 180 } }
+    public static func radians(_ r: Double) -> Angle { Angle(radians: r) }
+    public static func degrees(_ d: Double) -> Angle { Angle(degrees: d) }
+    public static let zero = Angle()
+    public static func < (a: Angle, b: Angle) -> Bool { a.radians < b.radians }
+    public static func + (a: Angle, b: Angle) -> Angle { Angle(radians: a.radians + b.radians) }
+    public static func - (a: Angle, b: Angle) -> Angle { Angle(radians: a.radians - b.radians) }
+    public static prefix func - (a: Angle) -> Angle { Angle(radians: -a.radians) }
+    public static func += (a: inout Angle, b: Angle) { a = a + b }
+    public static func -= (a: inout Angle, b: Angle) { a = a - b }
+    public static func * (a: Angle, k: Double) -> Angle { Angle(radians: a.radians * k) }
+    public static func / (a: Angle, k: Double) -> Angle { Angle(radians: a.radians / k) }
+    public var animatableData: Double { get { radians } set { radians = newValue } }
+}
+public struct UnitPoint: Hashable, Sendable, Animatable {
+    public var x: CGFloat, y: CGFloat
+    public init() { (x, y) = (0, 0) }
+    public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
+    public static let zero = Self(), center = Self(x: 0.5, y: 0.5), leading = Self(x: 0, y: 0.5), trailing = Self(x: 1, y: 0.5), top = Self(x: 0.5, y: 0), bottom = Self(x: 0.5, y: 1), topLeading = Self(x: 0, y: 0), topTrailing = Self(x: 1, y: 0), bottomLeading = Self(x: 0, y: 1), bottomTrailing = Self(x: 1, y: 1)
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(x, y) } set { (x, y) = (newValue.first, newValue.second) } }
+}
+public enum Axis: Int8, CaseIterable, Sendable { case horizontal, vertical; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2) } }
+public enum Edge: Int8, CaseIterable, Sendable {
+    case top, leading, bottom, trailing
+    public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public init(_ e: Edge) { rawValue = 1 << e.rawValue }; public static let top = Self(.top), leading = Self(.leading), bottom = Self(.bottom), trailing = Self(.trailing), all: Self = [.top, .leading, .bottom, .trailing], horizontal: Self = [.leading, .trailing], vertical: Self = [.top, .bottom] }
+}
+public enum HorizontalEdge: Int8, CaseIterable, Sendable { case leading, trailing; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let leading = Self(rawValue: 1), trailing = Self(rawValue: 2), all: Self = [.leading, .trailing] } }
+public enum VerticalEdge: Int8, CaseIterable, Sendable { case top, bottom; public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), bottom = Self(rawValue: 2), all: Self = [.top, .bottom] } }
+public struct EdgeInsets: Hashable, Sendable {
+    public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
+    public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
+    public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }
+    public init(_ i: NSDirectionalEdgeInsets) { self.init(top: i.top, leading: i.leading, bottom: i.bottom, trailing: i.trailing) }
+}
+
+// MARK: Lines that views meet on
+
+public protocol AlignmentID { static func defaultValue(in context: ViewDimensions) -> CGFloat }
+public struct ViewDimensions { public let width: CGFloat, height: CGFloat; public subscript(g: HorizontalAlignment) -> CGFloat { g.id.defaultValue(in: self) }; public subscript(g: VerticalAlignment) -> CGFloat { g.id.defaultValue(in: self) }; public subscript(explicit g: HorizontalAlignment) -> CGFloat? { nil }; public subscript(explicit g: VerticalAlignment) -> CGFloat? { nil } }
+private enum Start: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+private enum MiddleX: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width / 2 } }
+private enum EndX: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
+private enum MiddleY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
+private enum EndY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+private enum FirstLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+private enum LastLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(Start.self) }
+public struct VerticalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let top = Self(Start.self), center = Self(MiddleY.self), bottom = Self(EndY.self), firstTextBaseline = Self(FirstLine.self), lastTextBaseline = Self(LastLine.self) }
+public struct Alignment: Equatable, Sendable {
+    public var horizontal: HorizontalAlignment, vertical: VerticalAlignment
+    public init(horizontal: HorizontalAlignment, vertical: VerticalAlignment) { (self.horizontal, self.vertical) = (horizontal, vertical) }
+    public static let center = Self(horizontal: .center, vertical: .center), leading = Self(horizontal: .leading, vertical: .center), trailing = Self(horizontal: .trailing, vertical: .center), top = Self(horizontal: .center, vertical: .top), bottom = Self(horizontal: .center, vertical: .bottom), topLeading = Self(horizontal: .leading, vertical: .top), topTrailing = Self(horizontal: .trailing, vertical: .top), bottomLeading = Self(horizontal: .leading, vertical: .bottom), bottomTrailing = Self(horizontal: .trailing, vertical: .bottom)
+    public static let centerFirstTextBaseline = Self(horizontal: .center, vertical: .firstTextBaseline), leadingFirstTextBaseline = Self(horizontal: .leading, vertical: .firstTextBaseline), trailingFirstTextBaseline = Self(horizontal: .trailing, vertical: .firstTextBaseline), centerLastTextBaseline = Self(horizontal: .center, vertical: .lastTextBaseline), leadingLastTextBaseline = Self(horizontal: .leading, vertical: .lastTextBaseline)
+}
+public enum TextAlignment: Int, CaseIterable, Hashable, Sendable { case leading, center, trailing }
+
+// MARK: What fills a shape
+
+public protocol ShapeStyle: Sendable { associatedtype Resolved: ShapeStyle = Never; func resolve(in environment: EnvironmentValues) -> Resolved }
+extension ShapeStyle where Resolved == Never { public func resolve(in environment: EnvironmentValues) -> Never { unready("the ink of \(Self.self)") } }
+extension Never: ShapeStyle {}
+public struct AnyShapeStyle: ShapeStyle { let own: any ShapeStyle; public init<S: ShapeStyle>(_ s: S) { own = s } }
+/// An ink that is some change of another one.
+public struct ChangedStyle<S: ShapeStyle>: ShapeStyle { let own: S, name: String, values: [any Sendable] }
+extension ShapeStyle {
+    public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
+    public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
+    public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
+}
+public struct ShadowStyle: Equatable, Sendable { let color: Color, radius: CGFloat, x: CGFloat, y: CGFloat, inner: Bool; public static func drop(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: false) }; public static func inner(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.55), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(color: color, radius: radius, x: x, y: y, inner: true) } }
+public struct HierarchicalShapeStyle: ShapeStyle { let level: Int; public static let primary = Self(level: 0), secondary = Self(level: 1), tertiary = Self(level: 2), quaternary = Self(level: 3), quinary = Self(level: 4) }
+extension ShapeStyle where Self == HierarchicalShapeStyle { public static var primary: Self { .primary }; public static var secondary: Self { .secondary }; public static var tertiary: Self { .tertiary }; public static var quaternary: Self { .quaternary } }
+public struct ForegroundStyle: ShapeStyle { public init() {} }
+public struct BackgroundStyle: ShapeStyle { public init() {} }
+public struct TintShapeStyle: ShapeStyle { public init() {} }
+public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
+extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
+extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }
+extension ShapeStyle where Self == TintShapeStyle { public static var tint: Self { Self() } }
+extension ShapeStyle where Self == SeparatorShapeStyle { public static var separator: Self { Self() } }
+public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
+extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
+
+public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
+    public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
+    /// The four numbers, each in the straight scale of light that SwiftUI gives and in sRGB.
+    public struct Resolved: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
+        public var linearRed: Float, linearGreen: Float, linearBlue: Float, opacity: Float
+        private static func up(_ v: Float) -> Float { abs(v) <= 0.0031308 ? v * 12.92 : (v < 0 ? -1 : 1) * (1.055 * pow(abs(v), 1 / 2.4) - 0.055) }
+        private static func down(_ v: Float) -> Float { abs(v) <= 0.04045 ? v / 12.92 : (v < 0 ? -1 : 1) * pow((abs(v) + 0.055) / 1.055, 2.4) }
+        public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
+            if colorSpace == .sRGBLinear { (linearRed, linearGreen, linearBlue) = (red, green, blue) } else { (linearRed, linearGreen, linearBlue) = (Self.down(red), Self.down(green), Self.down(blue)) }
+            self.opacity = opacity
+        }
+        public var red: Float { get { Self.up(linearRed) } set { linearRed = Self.down(newValue) } }
+        public var green: Float { get { Self.up(linearGreen) } set { linearGreen = Self.down(newValue) } }
+        public var blue: Float { get { Self.up(linearBlue) } set { linearBlue = Self.down(newValue) } }
+        public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
+        public var description: String { "#" + [red, green, blue, opacity].map { String(format: "%02X", Int((max(0, min(1, $0)) * 255).rounded())) }.joined() }
+        public typealias Resolved = Never
+        public var animatableData: AnimatablePair<Float, AnimatablePair<Float, AnimatablePair<Float, Float>>> { get { AnimatablePair(linearRed, AnimatablePair(linearGreen, AnimatablePair(linearBlue, opacity))) } set { (linearRed, linearGreen, linearBlue, opacity) = (newValue.first, newValue.second.first, newValue.second.second.first, newValue.second.second.second) } }
+    }
+    indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String), accent }
+    let own: Own
+    init(_ own: Own) { self.own = own }
+    public init(_ c: UIColor) { own = .ui(c) }
+    public init(uiColor: UIColor) { own = .ui(uiColor) }
+    public init(cgColor: CGColor) { own = .ui(UIColor(cgColor: cgColor)) }
+    public init(_ c: CGColor) { self.init(cgColor: c) }
+    public init(_ r: Resolved) { own = .fixed(r) }
+    public init(_ name: String, bundle: Bundle? = nil) { own = .named(name) }
+    public init(_ space: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) { own = .fixed(Resolved(colorSpace: space, red: Float(red), green: Float(green), blue: Float(blue), opacity: Float(opacity))) }
+    public init(_ space: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) { self.init(space, red: white, green: white, blue: white, opacity: opacity) }
+    public init(hue: Double, saturation: Double, brightness: Double, opacity: Double = 1) { own = .ui(UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: opacity)) }
+    public func opacity(_ o: Double) -> Color { Color(.faded(self, o)) }
+    public func mix(with c: Color, by t: Double, in space: Gradient.ColorSpace = .perceptual) -> Color { Color(.mixed(self, c, t)) }
+    public func resolve(in e: EnvironmentValues) -> Resolved {
+        switch own {
+        case .fixed(let r): return r
+        case .ui(let c):
+            let v = c.resolvedColor(with: UITraitCollection { $0.userInterfaceStyle = e.colorScheme == .dark ? .dark : .light }).cgColor.rgba
+            return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
+        case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
+        case .mixed: unready("two colours mixed")
+        case .named(let name): unready("the colour \(name) of the assets")
+        case .accent: return Color(UIColor.systemBlue).resolve(in: e)
+        }
+    }
+    public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
+    public var description: String { "\(own)" }
+    public var gradient: AnyGradient { AnyGradient(Gradient(colors: [self])) }
+    public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(UIColor.label), secondary = Color(UIColor.secondaryLabel), accentColor = Color(.accent)
+    public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
+}
+extension ShapeStyle where Self == Color {
+    public static var clear: Color { .clear }; public static var black: Color { .black }; public static var white: Color { .white }; public static var red: Color { .red }; public static var orange: Color { .orange }; public static var yellow: Color { .yellow }; public static var green: Color { .green }; public static var mint: Color { .mint }; public static var teal: Color { .teal }; public static var cyan: Color { .cyan }
+    public static var blue: Color { .blue }; public static var indigo: Color { .indigo }; public static var purple: Color { .purple }; public static var pink: Color { .pink }; public static var brown: Color { .brown }; public static var gray: Color { .gray }
+}
+extension UIColor {
+    public convenience init(_ c: Color) {
+        switch c.own {
+        case .fixed(let r): self.init(cgColor: r.cgColor)
+        case .ui(let u): self.init(dynamicProvider: { u.resolvedColor(with: $0) })
+        default: self.init(dynamicProvider: { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) })
+        }
+    }
+}
+
+public struct Gradient: Hashable, ShapeStyle, Sendable {
+    public struct Stop: Hashable, Sendable { public var color: Color, location: CGFloat; public init(color: Color, location: CGFloat) { (self.color, self.location) = (color, location) } }
+    public struct ColorSpace: Hashable, Sendable { let own: Int; public static let device = Self(own: 0), perceptual = Self(own: 1) }
+    public var stops: [Stop]
+    public init(stops: [Stop]) { self.stops = stops }
+    public init(colors: [Color]) { stops = colors.enumerated().map { Stop(color: $1, location: colors.count < 2 ? 0 : CGFloat($0) / CGFloat(colors.count - 1)) } }
+}
+public struct AnyGradient: Hashable, ShapeStyle, Sendable { let own: Gradient; public init(_ g: Gradient) { own = g } }
+public struct LinearGradient: Basic, ShapeStyle, Sendable {
+    let gradient: Gradient, from: UnitPoint, to: UnitPoint
+    public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { (self.gradient, from, to) = (gradient, startPoint, endPoint) }
+    public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint) }
+    public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(stops: stops), startPoint: startPoint, endPoint: endPoint) }
+}
+public struct RadialGradient: Basic, ShapeStyle, Sendable {
+    let gradient: Gradient, center: UnitPoint, from: CGFloat, to: CGFloat
+    public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { (self.gradient, self.center, from, to) = (gradient, center, startRadius, endRadius) }
+    public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius) }
+    public init(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(stops: stops), center: center, startRadius: startRadius, endRadius: endRadius) }
+}
+public struct AngularGradient: Basic, ShapeStyle, Sendable {
+    let gradient: Gradient, center: UnitPoint, from: Angle, to: Angle
+    public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { (self.gradient, self.center, from, to) = (gradient, center, startAngle, endAngle) }
+    public init(gradient: Gradient, center: UnitPoint, angle: Angle) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }
+    public init(colors: [Color], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(colors: colors), center: center, angle: angle) }
+    public init(stops: [Gradient.Stop], center: UnitPoint, angle: Angle = .zero) { self.init(gradient: Gradient(stops: stops), center: center, angle: angle) }
+    public init(colors: [Color], center: UnitPoint, startAngle: Angle, endAngle: Angle) { self.init(gradient: Gradient(colors: colors), center: center, startAngle: startAngle, endAngle: endAngle) }
+}
+extension ShapeStyle where Self == LinearGradient { public static func linearGradient(_ g: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(gradient: g, startPoint: startPoint, endPoint: endPoint) }; public static func linearGradient(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) -> Self { Self(colors: colors, startPoint: startPoint, endPoint: endPoint) } }
+extension ShapeStyle where Self == RadialGradient { public static func radialGradient(_ g: Gradient, center: UnitPoint = .center, startRadius: CGFloat = 0, endRadius: CGFloat) -> Self { Self(gradient: g, center: center, startRadius: startRadius, endRadius: endRadius) } }
+public struct ImagePaint: ShapeStyle { let image: Image, rect: CGRect, scale: CGFloat; public init(image: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) { (self.image, rect, self.scale) = (image, sourceRect, scale) } }
+extension ShapeStyle where Self == ImagePaint { public static func image(_ i: Image, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(image: i, sourceRect: sourceRect, scale: scale) } }
+public enum BlendMode: Hashable, Sendable { case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity, sourceAtop, destinationOver, destinationOut, plusDarker, plusLighter }
+public struct FillStyle: Hashable, Sendable { public var isEOFilled: Bool, isAntialiased: Bool; public init(eoFill: Bool = false, antialiased: Bool = true) { (isEOFilled, isAntialiased) = (eoFill, antialiased) } }
+public struct StrokeStyle: Hashable, Sendable {
+    public var lineWidth: CGFloat, lineCap: CGLineCap, lineJoin: CGLineJoin, miterLimit: CGFloat, dash: [CGFloat], dashPhase: CGFloat
+    public init(lineWidth: CGFloat = 1, lineCap: CGLineCap = .butt, lineJoin: CGLineJoin = .miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0) { (self.lineWidth, self.lineCap, self.lineJoin, self.miterLimit, self.dash, self.dashPhase) = (lineWidth, lineCap, lineJoin, miterLimit, dash, dashPhase) }
+}
+public enum ColorRenderingMode: Sendable { case nonLinear, linear, extendedLinear }

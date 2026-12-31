@@ -1,0 +1,242 @@
+// What a view keeps and what it is given. Outside a tree, which is where everything is for now, a state is a box of its
+// own and the environment has the usual values.
+
+@preconcurrency public protocol DynamicProperty { mutating func update() }
+extension DynamicProperty { public mutating func update() {} }
+final class Box<T> { var value: T; init(_ v: T) { value = v } }
+
+@propertyWrapper public struct State<Value>: DynamicProperty {
+    private let make: () -> Value, own: Box<Value?>
+    public init(wrappedValue: Value) { make = { wrappedValue }; own = Box(wrappedValue) }
+    public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
+    public var wrappedValue: Value { get { own.value ?? make() } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }
+}
+extension State where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) } }
+extension State: @unchecked Sendable where Value: Sendable {}
+
+@propertyWrapper @dynamicMemberLookup public struct Binding<Value>: DynamicProperty {
+    let get: () -> Value, put: (Value, Transaction) -> Void
+    public var transaction = Transaction()
+    public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) { self.get = get; put = { v, _ in set(v) } }
+    public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) { self.get = get; put = set }
+    public static func constant(_ v: Value) -> Binding { Binding(get: { v }, set: { _ in }) }
+    public var wrappedValue: Value { get { get() } nonmutating set { put(newValue, transaction) } }
+    public var projectedValue: Binding<Value> { self }
+    public init(projectedValue: Binding<Value>) { self = projectedValue }
+    public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }
+    public func transaction(_ t: Transaction) -> Binding { var b = self; b.transaction = t; return b }
+    public func animation(_ a: Animation? = .default) -> Binding { var b = self; b.transaction.animation = a; return b }
+    public init<V>(_ b: Binding<V>) where Value == V? { self.init(get: { b.wrappedValue }, set: { if let v = $0 { b.wrappedValue = v } }) }
+    public init?(_ b: Binding<Value?>) { guard let now = b.wrappedValue else { return nil }; self.init(get: { b.wrappedValue ?? now }, set: { b.wrappedValue = $0 }) }
+    public init<V: Hashable>(_ b: Binding<V>) where Value == AnyHashable { self.init(get: { b.wrappedValue }, set: { b.wrappedValue = $0.base as! V }) }
+}
+extension Binding: @unchecked Sendable where Value: Sendable {}
+extension Binding: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
+extension Binding where Value: MutableCollection { public subscript(i: Value.Index) -> Binding<Value.Element> { Binding<Value.Element>(get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 }) } }
+
+@propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
+    public var wrappedValue: Value
+    public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
+    public init(_ v: Value) where Value: AnyObject & Observable { wrappedValue = v }
+    public var projectedValue: Bindable<Value> { self }
+    public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
+}
+@propertyWrapper public struct StateObject<T: ObservableObject>: DynamicProperty {
+    private let make: () -> T, own = Box<T?>(nil)
+    public init(wrappedValue: @autoclosure @escaping () -> T) { make = wrappedValue }
+    public var wrappedValue: T { if let v = own.value { return v }; let v = make(); own.value = v; return v }
+    public var projectedValue: ObservedObject<T>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
+}
+@propertyWrapper public struct ObservedObject<T: ObservableObject>: DynamicProperty {
+    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
+    public var wrappedValue: T
+    public init(wrappedValue: T) { self.wrappedValue = wrappedValue }
+    public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
+}
+@propertyWrapper public struct EnvironmentObject<T: ObservableObject>: DynamicProperty { public init() {}; public var wrappedValue: T { unready("an object out of the environment") } }
+
+// MARK: The environment
+
+public protocol EnvironmentKey { associatedtype Value; static var defaultValue: Value { get } }
+public struct EnvironmentValues: CustomStringConvertible {
+    private var own: [ObjectIdentifier: Any] = [:]
+    public init() {}
+    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } }
+    public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { own[ObjectIdentifier(type)] = newValue } }
+    public var description: String { "\(own)" }
+    subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { own[ObjectIdentifier(name)] = newValue } }
+}
+final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual = u } }
+
+@propertyWrapper public struct Environment<Value>: DynamicProperty {
+    enum Own { case path(KeyPath<EnvironmentValues, Value>), object(() -> Value) }
+    let own: Own
+    public init(_ path: KeyPath<EnvironmentValues, Value>) { own = .path(path) }
+    public init(_ type: Value.Type) where Value: AnyObject & Observable { own = .object { unready("the \(type) of the environment") } }
+    public init<T: AnyObject & Observable>(_ type: T.Type) where Value == T? { own = .object { nil } }
+    public var wrappedValue: Value { switch own { case .path(let p): EnvironmentValues()[keyPath: p]; case .object(let get): get() } }
+}
+
+public enum ScenePhase: Int, Comparable, Sendable { case background, inactive, active; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
+public enum ColorScheme: CaseIterable, Sendable { case light, dark; public init?(_ s: UIUserInterfaceStyle) { switch s { case .light: self = .light; case .dark: self = .dark; default: return nil } } }
+public enum ColorSchemeContrast: CaseIterable, Sendable { case standard, increased }
+public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft }
+public enum UserInterfaceSizeClass: Sendable { case compact, regular; public init?(_ c: UIUserInterfaceSizeClass) { switch c { case .compact: self = .compact; case .regular: self = .regular; default: return nil } } }
+public enum LegibilityWeight: Sendable { case regular, bold }
+public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
+    case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
+    public var isAccessibilitySize: Bool { self >= .accessibility1 }
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
+}
+extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
+public struct DismissAction { public func callAsFunction() {} }
+public struct RefreshAction { let run: () async -> Void; public func callAsFunction() async { await run() } }
+@MainActor @preconcurrency public struct OpenURLAction {
+    public struct Result: Sendable { enum Own: Sendable { case handled, discarded, system(URL?) }; let own: Own; public static let handled = Self(own: .handled), discarded = Self(own: .discarded), systemAction = Self(own: .system(nil)); public static func systemAction(_ url: URL) -> Self { Self(own: .system(url)) } }
+    let handler: (URL) -> Result
+    public nonisolated init(handler: @escaping (URL) -> Result) { self.handler = handler }
+    public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
+    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
+}
+public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
+public struct EditMode: Equatable, Sendable { public static let active = Self(), inactive = Self() }
+public struct PresentationMode { public var isPresented: Bool { false }; public mutating func dismiss() {} }
+
+private nonisolated(unsafe) let keys = (
+    phase: OwnKey(ScenePhase.active), scheme: OwnKey(ColorScheme.light), contrast: OwnKey(ColorSchemeContrast.standard), way: OwnKey(LayoutDirection.leftToRight), across: OwnKey(UserInterfaceSizeClass?.some(.compact)), down: OwnKey(UserInterfaceSizeClass?.some(.regular)),
+    type: OwnKey(DynamicTypeSize.large), scale: OwnKey(CGFloat(3)), locale: OwnKey(Locale.current), calendar: OwnKey(Calendar.current), zone: OwnKey(TimeZone.current), weight: OwnKey(LegibilityWeight?.none),
+    enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
+    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(44)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
+private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
+private nonisolated(unsafe) let settings = OwnKey(Settings())
+private func now(_ get: @MainActor (UIAccessibility.Type) -> Bool) -> Bool { MainActor.assumeIsolated { get(UIAccessibility.self) } }
+extension EnvironmentValues {
+    public var scenePhase: ScenePhase { get { self[own: keys.phase] } set { self[own: keys.phase] = newValue } }
+    public var colorScheme: ColorScheme { get { self[own: keys.scheme] } set { self[own: keys.scheme] = newValue } }
+    public var colorSchemeContrast: ColorSchemeContrast { get { self[own: keys.contrast] } set { self[own: keys.contrast] = newValue } }
+    public var _colorSchemeContrast: ColorSchemeContrast { get { colorSchemeContrast } set { colorSchemeContrast = newValue } }
+    public var layoutDirection: LayoutDirection { get { self[own: keys.way] } set { self[own: keys.way] = newValue } }
+    public var horizontalSizeClass: UserInterfaceSizeClass? { get { self[own: keys.across] } set { self[own: keys.across] = newValue } }
+    public var verticalSizeClass: UserInterfaceSizeClass? { get { self[own: keys.down] } set { self[own: keys.down] = newValue } }
+    public var dynamicTypeSize: DynamicTypeSize { get { self[own: keys.type] } set { self[own: keys.type] = newValue } }
+    public var displayScale: CGFloat { get { self[own: keys.scale] } set { self[own: keys.scale] = newValue } }
+    public var pixelLength: CGFloat { 1 / displayScale }
+    public var locale: Locale { get { self[own: keys.locale] } set { self[own: keys.locale] = newValue } }
+    public var calendar: Calendar { get { self[own: keys.calendar] } set { self[own: keys.calendar] = newValue } }
+    public var timeZone: TimeZone { get { self[own: keys.zone] } set { self[own: keys.zone] = newValue } }
+    public var legibilityWeight: LegibilityWeight? { get { self[own: keys.weight] } set { self[own: keys.weight] = newValue } }
+    public var isEnabled: Bool { get { self[own: keys.enabled] } set { self[own: keys.enabled] = newValue } }
+    public var isFocused: Bool { get { self[own: keys.focused] } set { self[own: keys.focused] = newValue } }
+    public var font: Font? { get { self[own: keys.font] } set { self[own: keys.font] = newValue } }
+    public var lineLimit: Int? { get { self[own: keys.limit] } set { self[own: keys.limit] = newValue } }
+    public var lineSpacing: CGFloat { get { self[own: keys.spacing] } set { self[own: keys.spacing] = newValue } }
+    public var minimumScaleFactor: CGFloat { get { self[own: keys.least] } set { self[own: keys.least] = newValue } }
+    public var multilineTextAlignment: TextAlignment { get { self[own: keys.align] } set { self[own: keys.align] = newValue } }
+    public var truncationMode: Text.TruncationMode { get { self[own: keys.truncation] } set { self[own: keys.truncation] = newValue } }
+    public var isScrollEnabled: Bool { get { self[own: keys.scrolls] } set { self[own: keys.scrolls] = newValue } }
+    public var dismiss: DismissAction { self[own: keys.dismiss] }
+    public var refresh: RefreshAction? { self[own: keys.refresh] }
+    public var isPresented: Bool { self[own: keys.presented] }
+    public var presentationMode: Binding<PresentationMode> { .constant(self[own: keys.show]) }
+    public var openURL: OpenURLAction { get { self[own: keys.url] } set { self[own: keys.url] = newValue } }
+    public var openWindow: OpenWindowAction { self[own: keys.window] }
+    public var dismissWindow: DismissWindowAction { self[own: keys.close] }
+    public var resetFocus: ResetFocusAction { self[own: keys.focus] }
+    public var undoManager: UndoManager? { self[own: keys.undo] }
+    public var redactionReasons: RedactionReasons { get { self[own: keys.redacted] } set { self[own: keys.redacted] = newValue } }
+    public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
+    public var supportsMultipleWindows: Bool { self[own: keys.several] }
+    public var defaultMinListRowHeight: CGFloat { get { self[own: keys.row] } set { self[own: keys.row] = newValue } }
+    public var defaultMinListHeaderHeight: CGFloat? { get { self[own: keys.header] } set { self[own: keys.header] = newValue } }
+    // What VoiceOver and the settings say, unless a test puts its own.
+    public var accessibilityReduceMotion: Bool { self[own: settings].motion ?? now { $0.isReduceMotionEnabled } }
+    public var _accessibilityReduceMotion: Bool { get { accessibilityReduceMotion } set { self[own: settings].motion = newValue } }
+    public var accessibilityReduceTransparency: Bool { self[own: settings].transparency ?? now { $0.isReduceTransparencyEnabled } }
+    public var _accessibilityReduceTransparency: Bool { get { accessibilityReduceTransparency } set { self[own: settings].transparency = newValue } }
+    public var accessibilityVoiceOverEnabled: Bool { self[own: settings].voice ?? now { $0.isVoiceOverRunning } }
+    public var _accessibilityVoiceOverEnabled: Bool { get { accessibilityVoiceOverEnabled } set { self[own: settings].voice = newValue } }
+    public var accessibilityDifferentiateWithoutColor: Bool { self[own: settings].differentiate ?? now { $0.shouldDifferentiateWithoutColor } }
+    public var _accessibilityDifferentiateWithoutColor: Bool { get { accessibilityDifferentiateWithoutColor } set { self[own: settings].differentiate = newValue } }
+    public var accessibilitySwitchControlEnabled: Bool { self[own: settings].switcher ?? now { $0.isSwitchControlRunning } }
+    public var accessibilityInvertColors: Bool { self[own: settings].invert ?? now { $0.isInvertColorsEnabled } }
+    public var accessibilityPlayAnimatedImages: Bool { self[own: settings].animated ?? true }
+    public var accessibilityShowButtonShapes: Bool { false }
+}
+
+/// A key of UIKit's traits and SwiftUI's environment at once.
+public protocol UITraitBridgedEnvironmentKey: EnvironmentKey { associatedtype Trait: UITraitDefinition = Never; static func read(from: UITraitCollection) -> Value; static func write(to: inout any UIMutableTraits, value: Value) }
+extension Never: UITraitDefinition { public static var defaultValue: Never { fatalError() } }
+
+extension View {
+    public nonisolated func environment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View { kept("environment", path, value) }
+    public nonisolated func environment<T: AnyObject & Observable>(_ object: T?) -> some View { kept("environment", object as Any) }
+    public nonisolated func environmentObject<T: ObservableObject>(_ object: T) -> some View { kept("environmentObject", object) }
+    public nonisolated func transformEnvironment<V>(_ path: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some View { kept("transformEnvironment", path, transform) }
+}
+
+// MARK: Others a view may keep
+
+@propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {
+    @propertyWrapper public struct Binding { let own: Box<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
+    let own: Box<Value>
+    public init() where Value == Bool { own = Box(false) }
+    public init<T: Hashable>() where Value == T? { own = Box(nil) }
+    public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding { Binding(own: own) }
+}
+@propertyWrapper public struct AccessibilityFocusState<Value: Hashable>: DynamicProperty {
+    @propertyWrapper public struct Binding { let own: Box<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
+    let own: Box<Value>
+    public init() where Value == Bool { own = Box(false) }
+    public init<T: Hashable>() where Value == T? { own = Box(nil) }
+    public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
+    public var projectedValue: Binding { Binding(own: own) }
+}
+@propertyWrapper public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
+    let base: Value, style: Font.TextStyle
+    public init(wrappedValue: Value) { (base, style) = (wrappedValue, .body) }
+    public init(wrappedValue: Value, relativeTo: Font.TextStyle) { (base, style) = (wrappedValue, relativeTo) }
+    public var wrappedValue: Value { Value(UIFontMetrics(forTextStyle: style.uiKit).scaledValue(for: CGFloat(base), compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(EnvironmentValues().dynamicTypeSize)))) }
+}
+@propertyWrapper public struct Namespace: DynamicProperty { public struct ID: Hashable, Sendable { let own: UUID }; let id = ID(own: UUID()); public init() {}; public var wrappedValue: ID { id } }
+@propertyWrapper public struct AppStorage<Value>: DynamicProperty {
+    private let read: () -> Value, write: (Value) -> Void
+    private init(_ r: @escaping () -> Value, _ w: @escaping (Value) -> Void) { (read, write) = (r, w) }
+    public var wrappedValue: Value { get { read() } nonmutating set { write(newValue) } }
+    public var projectedValue: Binding<Value> { Binding(get: read, set: write) }
+    private static func plain(_ usual: Value, _ key: String, _ store: UserDefaults?) -> Self { let s = store ?? .standard; return Self({ s.object(forKey: key) as? Value ?? usual }, { s.set($0, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self = Self.plain(wrappedValue, key, store) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { let s = store ?? .standard; self.init({ s.string(forKey: key) }, { s.set($0, forKey: key) }) }
+}
+@propertyWrapper public struct SceneStorage<Value>: DynamicProperty { let own: Box<Value>; public init(wrappedValue: Value, _ key: String) { own = Box(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
+public protocol FocusedValueKey { associatedtype Value }
+public struct FocusedValues { public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { nil } set {} } }
+@propertyWrapper public struct FocusedValue<Value>: DynamicProperty { public init(_ path: KeyPath<FocusedValues, Value?>) {}; public var wrappedValue: Value? { nil } }
+@MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public init(_ type: D.Type = D.self) {}; public var wrappedValue: D { unready("the delegate of an app") } }
+
+public protocol PreferenceKey { associatedtype Value; static var defaultValue: Value { get }; static func reduce(value: inout Value, nextValue: () -> Value) }
+extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }
+public struct _PreferenceValue<K: PreferenceKey> {}
+extension View {
+    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { kept("preference", key, value) }
+    public nonisolated func transformPreference<K: PreferenceKey>(_ key: K.Type = K.self, _ change: @escaping (inout K.Value) -> Void) -> some View { kept("transformPreference", key, change) }
+    public nonisolated func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { kept("anchorPreference", key, value, transform) }
+    public nonisolated func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { kept("transformAnchorPreference", key, value, transform) }
+    public nonisolated func onPreferenceChange<K: PreferenceKey>(_ key: K.Type = K.self, perform: @escaping (K.Value) -> Void) -> some View where K.Value: Equatable { kept("onPreferenceChange", key, perform) }
+    public nonisolated func overlayPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("overlayPreferenceValue", key, alignment, content) }
+    public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", key, alignment, content) }
+}
+public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] } }
+extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { true } }
+extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
+extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) } }
