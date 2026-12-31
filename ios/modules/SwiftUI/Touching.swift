@@ -184,6 +184,8 @@ extension Box {
             }
         }
         if let s = self as? ScrollNode.ScrollBox { return s.frame.contains(p) || (s.node as? ScrollNode)?.scroll?.frame.contains(p) == true ? s : nil }
+        // A button in a bar is all of its room.
+        if let s = self as? ScreenBox, let c = s.cell(at: p) { return c.hit(CGPoint(x: c.frame.midX, y: c.frame.midY), e) }
         switch self {
         case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil

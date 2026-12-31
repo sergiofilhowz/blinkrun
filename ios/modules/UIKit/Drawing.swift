@@ -220,6 +220,7 @@ extension UIScreen {
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))
         for w in all { w.layer.write(into: list, scale: scale) }
+        Looks.status(into: list, all.last { $0.windowLevel == .normal }, width: bounds.width)
         return UIImage(cgImage: list.image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
     }
 }

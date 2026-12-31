@@ -1,0 +1,203 @@
+@_spi(Modules) import UIKit
+
+// Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
+
+public protocol TabContent: View {}
+public typealias TabContentBuilder = ViewBuilder
+extension TupleView: TabContent {}
+extension Group: TabContent where Content: View {}
+public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0) }
+public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
+    let value: Value?, content: Content, label: Label
+    public nonisolated init(value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.value, self.content, self.label) = (value, content(), label()) }
+}
+extension Tab where Value == Never { public nonisolated init(role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (value, self.content, self.label) = (nil, content(), label()) } }
+extension Tab where Label == SwiftUI.Label<Text, Image> {
+    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
+}
+extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
+    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
+}
+extension Tab: Made { func made(_ n: Node) -> some View { let l = label; if let value { content.tabItem { l }.tag(value) } else { content.tabItem { l } } } }
+
+public struct TabView<Selection: Hashable, Content: View>: Basic {
+    let selection: Binding<Selection>?, content: Content
+    public nonisolated init(selection: Binding<Selection>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+    public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+}
+extension TabView where Selection == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
+public protocol TabViewStyle {}
+public struct DefaultTabViewStyle: TabViewStyle { public nonisolated init() {} }
+public struct PageTabViewStyle: TabViewStyle {
+    public struct IndexDisplayMode: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), never = Self(own: 2) }
+    let dots: IndexDisplayMode
+    public nonisolated init(indexDisplayMode: IndexDisplayMode = .automatic) { dots = indexDisplayMode }
+}
+extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated static var automatic: Self { Self() } }
+extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
+
+/// Has a row of tabs of its own.
+@MainActor protocol Tabbed: Node {}
+extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
+
+/// What the row shows of a tab.
+struct TabFace: Equatable { var words = "", picture: String?, badge: String? }
+
+final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
+    private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], count = 0
+    private var pages: PageTabViewStyle? { env.told("tabViewStyle") }
+    override var kids: [Node] { [kid, row].compactMap { $0 } }
+    override func passes(_ kid: Node) -> Bool { false }
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
+
+    private var tabs: [Box] { kid?.boxes ?? [] }
+    /// What is said of a tab, by the modifiers right around it.
+    private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
+    private func tag(_ i: Int) -> S? { let b = tabs[i]; return Self.said(b, "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+    private static func face(_ b: Box) -> TabFace {
+        var f = TabFace()
+        func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil { f.picture = p.image.symbolName; if f.picture == nil { unready("a picture that is no symbol in a tab") } }; b.inside.forEach(look) }
+        if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
+        if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : "\($0)" } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.key }
+        return f
+    }
+    override func again() {
+        guard let view else { return }
+        var inner = env
+        for name in ["tabViewStyle", "largeTitle", "inStack"] { inner[told: name] = nil }
+        func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
+        if pages != nil {
+            open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
+            Reading.by(self) { _ = view.selection?.wrappedValue }
+            return
+        }
+        open(view.content)
+        faces = tabs.map(Self.face)
+        let was = at
+        Reading.by(self) { if let s = view.selection?.wrappedValue { at = tabs.indices.first { tag($0) == s } ?? 0 } }
+        at = max(0, min(at, tabs.count - 1))
+        if faces.count > 5 { unready("more tabs than five") as Void }
+        var e = env
+        e.dress(forBar: .bottom)
+        row = grow(row, TabRow(faces: faces, at: at, tint: Color(cgColor: env.tintInk)) { [weak self] in self?.pick($0) }, e, self)
+        if was != at { reshaped() }
+    }
+    private func pick(_ i: Int) { if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }; changed(); reshaped() }
+    func covers(_ n: Node) -> Bool {
+        guard pages == nil else { return false }
+        let ups = Array(n.ups())
+        return tabs.enumerated().contains { i, b in i != at && ups.contains { $0 === b.node } }
+    }
+    /// Pages go with the finger, and with what the app says.
+    private var last: (page: Int, asked: S?)?
+    private var page: Int { guard let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return 0 }; return Int((v.contentOffset.x / v.bounds.width).rounded()) }
+    func settle(_ h: Host) {
+        guard pages != nil, let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
+        let all = turned, asked = view?.selection?.wrappedValue
+        func tag(_ i: Int) -> S? { Self.said(all[i], "tag")?.values.first as? S ?? (S.self == Int.self ? i as? S : nil) }
+        if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
+            if to != page { v.setContentOffset(CGPoint(x: CGFloat(to) * v.bounds.width, y: v.contentOffset.y), animated: last != nil) }
+            last = (to, asked)
+        } else if !v.isTracking, !v.isDecelerating, !v.isScrollAnimating, page != last?.page ?? 0, all.indices.contains(page) {
+            let now = tag(page)
+            last = (page, now ?? asked)
+            if let now, now != asked { view?.selection?.wrappedValue = now }
+        } else if last == nil { last = (page, asked) }
+    }
+    /// The pages, inside of what makes each as large as the screen.
+    private var turned: [Box] {
+        var out: [Box] = []
+        func look(_ b: Box) { if let r = b as? Marked, r.name == "page" { out.append(r.own) } else { b.inside.forEach(look) } }
+        tabs.forEach(look)
+        return out
+    }
+    override func makeBoxes() -> [Box] {
+        if let style = pages { return tabs.map { PagesBox($0, dots: style.dots.own != 2 && turned.count > 1 ? turned.count : 0, self) } }
+        // One that has another name or badge since the row was made.
+        if tabs.map(Self.face) != faces { changed() }
+        guard tabs.indices.contains(at) else { return [Filling_([], self)] }
+        var hidden = false
+        func look(_ n: Node) {
+            if (n as? any Covers)?.covers(n) == true { return }
+            if let t = n as? any Told, t.toldName == "toolbar", t.toldValues.first as? Visibility == .hidden, t.toldValues.dropFirst().contains(where: { ($0 as? [ToolbarPlacement])?.contains { $0.own == 1 } == true }) { hidden = true }
+            n.kids.forEach { look($0) }
+        }
+        if let n = tabs[at].node { look(n) }
+        return [TabsBox(tabs[at], row: hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, self)]
+    }
+    override func ended() { view = nil }
+}
+final class TabsBox: Box {
+    let own: Box, row: Box?
+    init(_ own: Box, row: Box?, _ n: Node) { (self.own, self.row) = (own, row); super.init(n) }
+    override var inside: [Box] { [own] + (row.map { [$0] } ?? []) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
+    override func place(_ g: Ground) {
+        let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY
+        var room = frame, g2 = g
+        if row != nil { room.size.height = max(0, min(frame.maxY, end - 83) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY }
+        let p = ProposedViewSize(room.size), s = own.size(p)
+        own.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self)
+        if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - 83), p, g, by: self) }
+    }
+}
+/// The row itself: 62 high, each tab as wide as its name asks, and all of them no wider than the screen lets.
+struct TabRow: View {
+    let faces: [TabFace], at: Int, tint: Color, pick: (Int) -> Void
+    @Environment(\.colorScheme) private var scheme
+    private static let font = UIFont.systemFont(ofSize: 10, weight: .medium)
+    private var sizes: (one: CGFloat, step: CGFloat) {
+        let widest = faces.map { NSAttributedString(string: $0.words, attributes: [.font: Self.font]).lines(font: Self.font).size.width }.max() ?? 0, n = CGFloat(faces.count)
+        if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
+        let one = max(94, widest + 56)
+        return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
+    }
+    var body: some View {
+        let (one, step) = sizes, dark = scheme == .dark
+        HStack(spacing: step - one) {
+            ForEach(Array(faces.enumerated()), id: \.offset) { i, face in
+                Button { pick(i) } label: { TabFaceView(face: face, on: i == at, tint: tint).frame(width: one, height: 54) }
+                    .buttonStyle(QuietButtonStyle())
+                    .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
+                    .accessibilityAddTraits(i == at ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
+    }
+}
+struct TabFaceView: View {
+    let face: TabFace, on: Bool, tint: Color
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(width: 1, height: 34.5)
+                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18.4)).padding(.top, 5.5) } }
+                .overlay(alignment: .topLeading) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12.33, y: 2) } }
+            Text(verbatim: face.words).font(.system(size: 10, weight: on ? .semibold : .medium)).frame(height: 12)
+        }
+        .foregroundStyle(on ? tint : Color(uiColor: .label))
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+struct TabBadge: View {
+    let words: String
+    var body: some View {
+        Text(verbatim: words).font(.system(size: 12, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 4).frame(minWidth: 18.333, minHeight: 18.333).background(Color(uiColor: .systemRed), in: Capsule())
+    }
+}
+/// The pages with a dot for each under them, the one that shows whiter than the others.
+final class PagesBox: Around, Drawn {
+    let dots: Int
+    init(_ own: Box, dots: Int, _ n: Node) { self.dots = dots; super.init(own, n) }
+    func look(_ pen: Pen) {
+        own.write(pen)
+        guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
+        let at = max(0, min(dots - 1, Int((v.contentOffset.x / v.bounds.width).rounded())))
+        for i in 0..<dots {
+            let x = frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.67, d: CGFloat = 7.67
+            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x - d / 2, y: frame.maxY - 20.83 - d / 2, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
+        }
+    }
+}

@@ -88,7 +88,7 @@
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers)?.covers(n) ?? false } }
     /// The room that `containerRelativeFrame` is part of.
     func room(for box: Box) -> CGSize {
         if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: v.adjustedContentInset).size } } }

@@ -192,6 +192,7 @@ extension Box {
         guard canvas != nil else { return }
         switch self {
         case let b as Marked: b.look(pen)
+        case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
         case is LentBox: break
         case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
@@ -205,7 +206,9 @@ extension Box {
             for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
         case let b as HostedBox: pen.one { b.view.layer.write(into: $0.list, scale: $0.scale) }
-        case let b as ScrollNode.ScrollBox: pen.one { b.view.layer.write(into: $0.list, scale: $0.scale) }
+        case let b as ScrollNode.ScrollBox:
+            pen.one { b.view.layer.write(into: $0.list, scale: $0.scale) }
+            b.fades(pen)
         case let b as TextBox: pen.one { b.paint($0) }
         case let b as PictureBox: pen.one { b.image.paint($0.snap(b.frame), b.env, $0) }
         case let b as InkBox: pen.one { b.paint($0) }

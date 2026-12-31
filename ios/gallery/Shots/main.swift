@@ -9,6 +9,9 @@ import SwiftUI
     let words = Array(CommandLine.arguments.dropFirst()), dark = words.contains("dark"), wanted = words.dropFirst().filter { $0 != "dark" }
     guard let folder = words.first else { print("which folder?"); exit(2) }
     UIScreen.main.style = dark ? .dark : .light
+    // As the pictures from Apple's simulator have it.
+    Status.now.hour = "09:41"
+    Status.now.charging = true
 
     for (name, _) in Screens.all where wanted.isEmpty || wanted.contains(name) {
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)

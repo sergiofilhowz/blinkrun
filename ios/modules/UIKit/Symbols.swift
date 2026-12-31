@@ -8,6 +8,7 @@ public nonisolated struct Symbol: Sendable {
     public struct Look: Hashable, Sendable {
         public var size: CGFloat, weight: CGFloat, scale: Scale
         public init(size: CGFloat = 17, weight: CGFloat = 0, scale: Scale = .medium) { (self.size, self.weight, self.scale) = (size, weight, scale) }
+        /// How much larger a picture is than one of the usual scale.
         var zoom: CGFloat { switch scale { case .small: 0.788; case .medium: 1; case .large: 1.28 } }
     }
     public let name: String

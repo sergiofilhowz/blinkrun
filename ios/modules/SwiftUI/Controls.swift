@@ -206,17 +206,22 @@ extension ListStyle where Self == GroupedListStyle { public nonisolated static v
 extension ListStyle where Self == SidebarListStyle { public nonisolated static var sidebar: Self { Self() } }
 extension ListStyle where Self == InsetListStyle { public nonisolated static var inset: Self { Self() } }
 public struct Form<Content: View>: Basic { let content: Content; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
-public struct NavigationStack<Content: View>: Basic { let content: Content; public nonisolated init(@ViewBuilder root: () -> Content) { content = root() }; public nonisolated init<D>(path: Binding<D>, @ViewBuilder root: () -> Content) { content = root() } }
-public struct NavigationLink<Label: View, Destination: View>: Basic { let to: Destination, label: Label; public nonisolated init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, self.label) = (destination(), label()) } }
+/// To a view of its own, or to the one that the stack has for a value.
+public struct NavigationLink<Label: View, Destination: View>: Basic {
+    let to: Destination?, value: AnyHashable?, label: Label
+    public nonisolated init(@ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { (to, value, self.label) = (destination(), nil, label()) }
+}
+extension NavigationLink where Destination == Never {
+    public nonisolated init<P: Hashable>(value: P?, @ViewBuilder label: () -> Label) { (to, self.value, self.label) = (nil, value.map { AnyHashable($0) }, label()) }
+}
+extension NavigationLink where Label == Text, Destination == Never {
+    public nonisolated init<P: Hashable>(_ k: LocalizedStringKey, value: P?) { self.init(value: value) { Text(k) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol, P: Hashable>(_ s: S, value: P?) { self.init(value: value) { Text(s) } }
+}
 extension NavigationLink where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder destination: () -> Destination) { self.init(destination: destination) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder destination: () -> Destination) { self.init(destination: destination) { Text(s) } }
 }
-public struct TabView<Selection: Hashable, Content: View>: Basic { let selection: Binding<Selection>?, content: Content; public nonisolated init(selection: Binding<Selection>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) } }
-extension TabView where Selection == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
-public protocol TabViewStyle {}
-public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), never = Self(own: 2) }; public init(indexDisplayMode: IndexDisplayMode = .automatic) {} }
-extension TabViewStyle where Self == PageTabViewStyle { public static var page: Self { Self() }; public static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 public struct ContentUnavailableView<L: View, D: View, A: View>: Basic { let label: L, about: D, actions: A; public nonisolated init(@ViewBuilder label: () -> L, @ViewBuilder description: () -> D = { EmptyView() }, @ViewBuilder actions: () -> A = { EmptyView() }) { (self.label, about, self.actions) = (label(), description(), actions()) } }
 
 extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Text?, A == EmptyView {

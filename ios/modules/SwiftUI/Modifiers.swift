@@ -276,18 +276,24 @@ extension View {
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try data.write(to: file) } catch { onCompletion(.failure(error)); return nil }
         return UIDocumentPickerViewController(forExporting: [file])
     }) { if let one = $0.first { onCompletion(.success(one)) } }) }
-    public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", k) }
-    @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", String(s)) }
+    public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
+    public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
+    @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
-    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", destination) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
+    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
-    public nonisolated func toolbar(_ v: Visibility, for: ToolbarPlacement...) -> some View { kept("toolbar", v) }
+    public nonisolated func toolbar(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
+    public nonisolated func toolbarVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
+    public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
 }
 public struct HingeContext: Equatable, Sendable { public struct Hinge: Equatable, Sendable { public enum Status: Sendable { case closed, partiallyOpen, open }; public let status: Status, angle: Angle }; public let hinge: Hinge? }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
-public struct ToolbarPlacement: Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
+public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
+public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }

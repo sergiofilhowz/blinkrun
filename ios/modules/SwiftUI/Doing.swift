@@ -45,14 +45,15 @@ final class KeptNode<Content: View>: Node {
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
         kid = grow(kid, v.content, inner, self)
         // A view given among the values has a place of its own.
-        let views = Self.sides[name].map { n in v.values.indices.contains(n) ? [v.values[n]] : [] } ?? []
-        var k = 0
-        for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, inner, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
+        let views = Self.sided[name].map { n in v.values.indices.contains(n) ? [v.values[n]] : [] } ?? []
+        var k = 0, aside = inner
+        if name == "toolbar" { aside.dress(forBar: .automatic) }
+        for one in views { if let view = one as? any View { let had = k < side.count ? side[k] : nil; let n = Self.growAny(had, view, aside, self); if k < side.count { side[k] = n } else { side.append(n) }; k += 1 } }
         while side.count > k { side.removeLast().end() }
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
-    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
+    private static var sided: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "listRowBackground": 0, "safeAreaInset": 3, "toolbar": 0, "tabItem": 0, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     override func passes(_ from: Node) -> Bool { from === kid }
     override func makeBoxes() -> [Box] {
@@ -77,7 +78,7 @@ final class KeptNode<Content: View>: Node {
 }
 @MainActor protocol Settling: Node { func settle(_ h: Host) }
 extension KeptNode: Settling {}
-extension KeptNode: Sided { var beside: [Box] { side.flatMap(\.boxes) } }
+extension KeptNode: Sided { var beside: [Box] { side.flatMap(\.boxes) }; var sides: [Node] { side }; var inner: Node? { kid } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
 extension Told {
     var keyed: [Any]? { toldName == "onKeyPress" ? toldValues : nil }
@@ -137,6 +138,7 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
+    case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
     case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
     case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
     case "animation", "phaseAnimator", "keyframeAnimator": if v.last is any View { e[told: "placeholder"] = [content] }
@@ -167,7 +169,7 @@ private let marks: Set<String> = [
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
     "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "listRowSeparator", "swipeActions", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "interactiveDismissDisabled", "navigationTitle", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "contentTransition", "sensoryFeedback", "privacySensitive", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.

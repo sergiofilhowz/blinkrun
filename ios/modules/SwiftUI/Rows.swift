@@ -42,7 +42,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, self)
                 before?.next = row
                 before = row
-                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? 35 : 17.5
+                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? (env.told["largeTitle"] != nil ? 0 : 35) : 17.5
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }

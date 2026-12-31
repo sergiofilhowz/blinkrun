@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Whole screens of an app: lists, bars, and what comes over them.
 
@@ -32,7 +33,6 @@ struct FormScreen: View {
         }
     }
 }
-#if !BLINKRUN_IOS
 struct BarScreen: View {
     let inline: Bool
     var body: some View {
@@ -48,6 +48,161 @@ struct BarScreen: View {
         }
     }
 }
+struct BareBarScreen: View { var body: some View { NavigationStack { List(0..<20) { Text("Row \($0)") } } } }
+struct BarItemsScreen: View {
+    var body: some View {
+        NavigationStack {
+            List(0..<20) { Text("Row \($0)") }
+                .navigationTitle("A title that is long")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarLeading) { Button { } label: { Image(systemName: "star") }; Button { } label: { Image(systemName: "heart") } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") {} }
+                    ToolbarItemGroup(placement: .bottomBar) { Button { } label: { Image(systemName: "square.and.arrow.up") }; Button { } label: { Image(systemName: "folder") }; Spacer(); Text("Said"); Spacer(); Button { } label: { Image(systemName: "trash") } }
+                }
+        }
+    }
+}
+struct PushedScreen: View {
+    @State private var path = [1]
+    var body: some View {
+        NavigationStack(path: $path) {
+            List(0..<20) { NavigationLink("Row \($0)", value: $0) }
+                .navigationTitle("The first")
+                .navigationDestination(for: Int.self) { n in
+                    ScrollView { VStack(alignment: .leading, spacing: 12) { ForEach(0..<30) { Text("Line \($0) of the screen \(n)") } }.padding() }.navigationTitle("Number \(n)").navigationBarTitleDisplayMode(.inline)
+                }
+        }
+    }
+}
+struct ScrolledScreen: View {
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { p in
+                List(0..<40) { Text("Row \($0)").id($0) }.onAppear { p.scrollTo(12, anchor: .top) }
+            }
+            .navigationTitle("Title")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { } label: { Image(systemName: "plus") } } }
+        }
+    }
+}
+struct TabsMoreScreen: View {
+    @State private var at = 1
+    var body: some View {
+        TabView(selection: $at) {
+            Text("The first").tabItem { Label("Home", systemImage: "house") }.tag(0)
+            NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Letters") }.tabItem { Label("Letters", systemImage: "envelope") }.tag(1).badge(3)
+            Text("The third").tabItem { Label("People", systemImage: "person") }.tag(2)
+            Text("The fourth").tabItem { Label("Settings", systemImage: "gear") }.tag(3)
+        }
+        .tint(.orange)
+    }
+}
+struct PagesScreen: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView { ForEach(0..<4) { Text("Page \($0)").font(.largeTitle).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.teal) } }.tabViewStyle(.page)
+            TabView { Text("One of two").frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.yellow); Text("Two") }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: 200)
+        }
+    }
+}
+struct KeyBarScreen: View {
+    @State private var words = ""
+    @FocusState private var here: Bool
+    var body: some View {
+        VStack { TextField("Name", text: $words).textFieldStyle(.roundedBorder).focused($here); Text("Above the keys") }
+            .padding().frame(maxHeight: .infinity, alignment: .top)
+            .toolbar { ToolbarItemGroup(placement: .keyboard) { Button { } label: { Image(systemName: "chevron.up") }; Button { } label: { Image(systemName: "chevron.down") }; Spacer(); Button("Done") {} } }
+            .onAppear { here = true }
+    }
+}
+struct KeysScreen: View {
+    let kind: UIKeyboardType
+    @State private var words = ""
+    @FocusState private var here: Bool
+    var body: some View {
+        VStack { TextField("Name", text: $words).textFieldStyle(.roundedBorder).focused($here).keyboardType(kind).submitLabel(kind == .default ? .search : .return); Text("Above the keys") }.padding().frame(maxHeight: .infinity, alignment: .top).onAppear { here = true }
+    }
+}
+struct MenuScreen: View {
+    @State private var fruit = 1
+    var body: some View {
+        VStack(spacing: 24) {
+            Menu("Open") {
+                Button("Copy", systemImage: "doc.on.doc") {}
+                Button("Rename") {}
+                Divider()
+                Toggle("Pinned", isOn: .constant(true))
+                Menu("More") { Button("Inside") {} }
+                Button("Delete", systemImage: "trash", role: .destructive) {}
+            }
+            Picker("Fruit", selection: $fruit) { Text("Apple").tag(0); Text("Pear").tag(1); Text("Plum").tag(2) }
+            Text("Held").padding().background(Color.yellow).contextMenu { Button("Copy") {}; Button("Delete", role: .destructive) {} }
+            HStack { Button("Bordered") {}.buttonStyle(.bordered); Button("Prominent") {}.buttonStyle(.borderedProminent); Button("Plain") {} }
+            Color.teal.frame(height: 200)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+struct PopoverScreen: View {
+    @State private var shown = false
+    var body: some View {
+        VStack(spacing: 24) { Text("Over it"); Button("From here") { shown = true }.popover(isPresented: $shown) { Text("In a popover").padding().presentationCompactAdaptation(.popover) }; Color.teal.frame(height: 200) }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .onAppear { shown = true }
+    }
+}
+struct MixedBarScreen: View {
+    var body: some View {
+        NavigationStack {
+            Text("All of it").frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.yellow)
+                .navigationTitle("Mixed").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") {} }
+                    ToolbarItemGroup(placement: .topBarTrailing) { Button("Edit") {}; Button { } label: { Image(systemName: "plus") }; Button { } label: { Image(systemName: "ellipsis") } }
+                    ToolbarItemGroup(placement: .bottomBar) { Button("One") {}; Button("Two") {}.disabled(true) }
+                }
+        }
+    }
+}
+struct PrincipalScreen: View {
+    var body: some View {
+        NavigationStack {
+            VStack { Text("Top"); Spacer(); Text("Bottom") }
+                .toolbar {
+                    ToolbarItem(placement: .principal) { VStack { Text("Two").font(.headline); Text("lines").font(.caption) } }
+                    ToolbarItem(placement: .primaryAction) { Button("Delete", role: .destructive) {} }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) {} }
+                }
+        }
+    }
+}
+struct ManyTabsScreen: View {
+    let count: Int
+    private let all = ["star", "folder", "trash", "bell", "gear", "house"]
+    var body: some View { TabView { ForEach(0..<count, id: \.self) { n in List(0..<30) { Text("Row \($0)") }.tabItem { Label("Tab \(n)", systemImage: all[n]) } } } }
+}
+struct ScrolledBareScreen: View {
+    var body: some View { ScrollViewReader { p in List(0..<40) { Text("Row \($0)").id($0) }.onAppear { p.scrollTo(12, anchor: .top) } } }
+}
+struct TallSheetScreen: View {
+    @State private var shown = false
+    var body: some View {
+        VStack { Text("What is below"); Color.orange.frame(height: 100) }.frame(maxHeight: .infinity, alignment: .top)
+            .sheet(isPresented: $shown) { VStack { Text("At the top"); Spacer(); Text("At the bottom") }.frame(maxWidth: .infinity).background(Color.yellow.opacity(0.3)) }
+            .onAppear { shown = true }
+    }
+}
+struct AskingScreen: View {
+    @State private var shown = false
+    @State private var words = ""
+    let many: Bool
+    var body: some View {
+        Color.teal.frame(height: 300).frame(maxHeight: .infinity, alignment: .top)
+            .alert(many ? "Which of them?" : "A name", isPresented: $shown) { if many { Button("First") {}; Button("Second") {}; Button("Cancel", role: .cancel) {} } else { TextField("Name", text: $words); Button("Save") {}; Button("Cancel", role: .cancel) {} } }
+            .onAppear { shown = true }
+    }
+}
 struct TabsScreen: View {
     var body: some View {
         TabView {
@@ -57,7 +212,6 @@ struct TabsScreen: View {
         }
     }
 }
-#endif
 struct SheetScreen: View {
     @State private var shown = false
     var body: some View {
@@ -67,7 +221,6 @@ struct SheetScreen: View {
             .onAppear { shown = true }
     }
 }
-#if !BLINKRUN_IOS
 struct FullSheetScreen: View {
     @State private var shown = false
     var body: some View {
@@ -76,7 +229,6 @@ struct FullSheetScreen: View {
             .onAppear { shown = true }
     }
 }
-#endif
 struct AlertScreen: View {
     @State private var shown = false
     let one: Bool
@@ -127,8 +279,3 @@ struct GlassScreen: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }
-#if BLINKRUN_IOS
-struct BarScreen: View { let inline: Bool; var body: some View { Text("Not yet") } }
-struct TabsScreen: View { var body: some View { Text("Not yet") } }
-struct FullSheetScreen: View { var body: some View { Text("Not yet") } }
-#endif

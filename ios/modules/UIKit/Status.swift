@@ -1,0 +1,84 @@
+import CoreGraphics
+
+// What the system shows over every app at the top of the screen: the hour, how good the signal is, the battery.
+
+/// What the phone says there. Whoever holds the phone sets it; the hour is that of now unless it is said.
+@_spi(Modules) public struct Status {
+    public var hour: String?, cells = 4, waves = 3, battery: CGFloat = 1, charging = false
+    public init() {}
+    @MainActor public static var now = Status()
+}
+
+extension UIWindow {
+    /// The controller that covers all of the window: who says how the top of the screen looks.
+    var front: UIViewController? {
+        var at = rootViewController
+        while let c = at?.presentedViewController, c.modalPresentationStyle == .fullScreen || c.modalPresentationStyle == .overFullScreen && c.modalPresentationCapturesStatusBarAppearance { at = c }
+        while let c = at?.childForStatusBarStyle { at = c }
+        return at
+    }
+}
+extension Looks {
+    static func status(into list: DisplayList, _ w: UIWindow?, width: CGFloat) {
+        let front = w?.front
+        guard front?.prefersStatusBarHidden != true else { return }
+        let style = front?.preferredStatusBarStyle ?? .default, traits = front?.traitCollection ?? w?.traitCollection ?? .current
+        let light = style == .lightContent || style == .default && traits.userInterfaceStyle == .dark, ink = CGColor(gray: light ? 1 : 0, alpha: 1), s = Status.now
+        // The hour, in the middle of what is left of the camera.
+        let font = UIFont.systemFont(ofSize: 17, weight: .semibold), words = NSAttributedString(string: s.hour ?? hour(), attributes: [.font: font]), l = words.lines(font: font)
+        words.write(l, at: CGPoint(x: 73.67 - l.size.width / 2, y: 39 - font.ascender), font: font, color: ink, into: list)
+        let x = width - 402
+        // Four columns for the signal: those that it doesn't reach are pale.
+        for (i, high) in [6.33, 8.33, 10.67, 13].enumerated() {
+            let r = CGRect(x: x + 288 + CGFloat(i) * 16 / 3, y: 38.67 - high, width: 10.0 / 3, height: high)
+            list.fill(.rounded(r, [1.33, 1.33, 1.33, 1.33], smooth: false), .color(ink.copy(alpha: i < s.cells ? 1 : 0.3)!))
+        }
+        // Three waves around a point.
+        let from = CGPoint(x: x + 322.87, y: 39), half: CGFloat = 0.728
+        for (i, r) in [11.97, 7.2].enumerated() {
+            let p = CGMutablePath()
+            p.addArc(center: from, radius: r, startAngle: -.pi / 2 - half, endAngle: -.pi / 2 + half, clockwise: false)
+            list.stroke(.path(p), .color(ink.copy(alpha: s.waves > 2 - i ? 1 : 0.3)!), ListLine(2.75, cap: .round))
+        }
+        let dot = CGMutablePath()
+        dot.move(to: CGPoint(x: from.x, y: from.y - 1))
+        dot.addArc(center: from, radius: 2.95, startAngle: -.pi / 2 - half * 0.8, endAngle: -.pi / 2 + half * 0.8, clockwise: false)
+        dot.closeSubpath()
+        list.fill(.path(dot), .color(ink.copy(alpha: s.waves > 0 ? 1 : 0.3)!))
+        list.stroke(.path(dot), .color(ink.copy(alpha: s.waves > 0 ? 1 : 0.3)!), ListLine(1.6, join: .round))
+        battery(into: list, CGRect(x: x + 339, y: 26.33, width: 25, height: 13), s, ink)
+    }
+    private static func battery(into list: DisplayList, _ r: CGRect, _ s: Status, _ ink: CGColor) {
+        let body = Outline.rounded(r, [4, 4, 4, 4], smooth: true), full = s.charging ? CGColor(red: 52.0 / 255, green: 199.0 / 255, blue: 89.0 / 255, alpha: 1) : s.battery <= 0.2 ? CGColor(red: 1, green: 56.0 / 255, blue: 60.0 / 255, alpha: 1) : ink
+        let tip = CGMutablePath(), pale = ink.copy(alpha: 0.35)!
+        tip.move(to: CGPoint(x: r.maxX + 0.67, y: r.midY - 2.5))
+        tip.addCurve(to: CGPoint(x: r.maxX + 0.67, y: r.midY + 2.5), control1: CGPoint(x: r.maxX + 3.33, y: r.midY - 2), control2: CGPoint(x: r.maxX + 3.33, y: r.midY + 2))
+        tip.closeSubpath()
+        list.layer()
+        list.fill(body, .color(pale))
+        list.save()
+        list.clip(.rect(CGRect(x: r.minX, y: r.minY, width: r.width * max(0.08, min(1, s.battery)), height: r.height)))
+        list.fill(body, .color(full))
+        list.restore()
+        list.fill(.path(tip), .color(s.battery >= 1 ? full : pale))
+        if s.charging {
+            let bolt = CGMutablePath(), at: [(CGFloat, CGFloat)] = [(14.33, 0.2), (8, 7.33), (12, 7.33), (10.67, 12.8), (17.33, 5.5), (13.33, 5.5)]
+            for (i, p) in at.enumerated() { let q = CGPoint(x: r.minX + p.0, y: r.minY + p.1); if i == 0 { bolt.move(to: q) } else { bolt.addLine(to: q) } }
+            bolt.closeSubpath()
+            list.layer(blend: .destinationOut)
+            list.stroke(.path(bolt), .color(CGColor(gray: 0, alpha: 1)), ListLine(2.4, join: .round))
+            list.fill(.path(bolt), .color(CGColor(gray: 0, alpha: 1)))
+            list.restore()
+            list.fill(.path(bolt), .color(pale))
+            list.stroke(.path(bolt), .color(pale), ListLine(0.5, join: .round))
+        }
+        list.restore()
+    }
+    /// As the region writes it, without the half of the day.
+    private static func hour() -> String {
+        let f = DateFormatter()
+        f.locale = .current
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return f.string(from: Date()).filter { $0.isNumber || $0 == ":" || $0 == "." }
+    }
+}

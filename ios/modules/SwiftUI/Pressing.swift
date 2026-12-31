@@ -31,7 +31,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
-        default: plate(.bare(env, view.role, down: down))
+        default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down))
         }
         if was != byStyle { reshaped() }
     }
@@ -85,7 +85,11 @@ extension ShareLink: Made { func made(_ n: Node) -> some View { Button(action: {
 extension NavigationLink: Made {
     /// Outside of a stack there is nowhere to go.
     func made(_ n: Node) -> some View {
-        let go: @MainActor () -> Void = { unready("going to another screen by a NavigationLink") as Void }, still = n.env.told["inStack"] == nil
+        let to = to, value = value, still = n.env.told["inStack"] == nil || to == nil && value == nil
+        let go: @MainActor () -> Void = { [weak n] in
+            guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first else { return }
+            if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
+        }
         if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(.plain).disabled(still) } else { Button(action: go) { label }.disabled(still) }
     }
 }
@@ -117,7 +121,6 @@ private struct Disclosing: View {
     }
     var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }
 }
-extension TabView: Holding { var said: [Any] { [] }; func box(_ all: [Box], _ n: Node) -> Box { Filling_(all, n) } }
 /// All the room there is, with the first of them in it.
 final class Filling_: Box {
     let all: [Box]

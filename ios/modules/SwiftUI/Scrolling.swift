@@ -197,7 +197,11 @@ extension Node {
     func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first, let v = own.scroll else { return nil }
         var r = CGRect.null
-        for b in late.map({ [$0] }) ?? it.boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
+        for b in late.map({ [$0] }) ?? it.boxes {
+            // In a list it is all of the row.
+            let b = sequence(first: b as Box, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b
+            if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) }
+        }
         return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {

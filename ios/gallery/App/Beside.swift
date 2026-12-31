@@ -7,10 +7,13 @@ enum Beside {
     static func go() async {
         guard let folder = ProcessInfo.processInfo.environment["MEASURE"] else { return }
         if ProcessInfo.processInfo.environment["SCREEN"] == nil { return Measures.write() }
-        try? await Task.sleep(for: .seconds(1.2))
-        var out = ""
-        for w in UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows }).joined() { say(w.layer, w.layer, 0, &out) }
-        try? out.write(toFile: folder + "/" + ProcessInfo.processInfo.environment["SCREEN"]! + ".txt", atomically: true, encoding: .utf8)
+        // While somebody taps on it, again and again: the last one is what the picture shows.
+        repeat {
+            try? await Task.sleep(for: .seconds(1.2))
+            var out = ""
+            for w in UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows }).joined() { say(w.layer, w.layer, 0, &out) }
+            try? out.write(toFile: folder + "/" + ProcessInfo.processInfo.environment["SCREEN"]! + ".txt", atomically: true, encoding: .utf8)
+        } while ProcessInfo.processInfo.environment["LATE"] != nil
     }
     private static func say(_ l: CALayer, _ root: CALayer, _ depth: Int, _ out: inout String) {
         guard !l.isHidden, l.opacity > 0, depth < 60 else { return }

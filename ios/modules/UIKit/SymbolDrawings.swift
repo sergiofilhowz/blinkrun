@@ -11,6 +11,8 @@ import CoreGraphics
 //   x, y                                         taken out of what is there: filled, stroked
 
 nonisolated let symbolDrawings: [String: String] = [
+    "envelope": "R 4.5 4.5 109 76 14 s M 9 11 L 51 47 Q 59 53.5 67 47 L 109 11 s",
+    "envelope.fill": "R 0 0 118 85 16 f M 3 9 L 50 48 Q 59 55.5 68 48 L 115 9 y",
     "checkmark": "M 4.5 49 L 29 79 L 79.5 5 s",
     "xmark": "M 4.5 4.5 L 73.5 74.5 M 73.5 4.5 L 4.5 74.5 s",
     "plus": "M 40.5 4.5 L 40.5 76.5 M 4.5 40.5 L 76.5 40.5 s",
@@ -76,7 +78,8 @@ extension Symbol {
 
     /// Writes the drawing over the ink that Apple's has. False when there is none.
     func writeDrawing(into list: DisplayList, ink box: CGRect, per hundred: CGFloat, look: Look, _ ink: Ink, opacity: CGFloat, blend: CGBlendMode) -> Bool {
-        let line = Self.thick(look.weight) * hundred
+        // A larger scale has larger pictures, and lines no thicker than the letters'.
+        let line = Self.thick(look.weight) * hundred / look.zoom
         // Lines cross, and an ink that lets something through would show it.
         if case .color(let c) = ink, c.alpha < 1 {
             list.layer(opacity: opacity * c.alpha, blend: blend)
