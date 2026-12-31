@@ -110,7 +110,7 @@ class ScrollNode: OneNode, Scrolls {
         func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + max(0, size.width - (room.width - i.left - i.right)) * u.x, y: -i.top + max(0, size.height - (room.height - i.top - i.bottom)) * u.y) }
         if fresh {
             if room.width > 0, room.height > 0 { fresh = false }
-            view.contentOffset = end(size, room.size, under, anchor(.initialOffset) ?? .topLeading)
+            view.contentOffset = end(size, room.size, under, anchor(.initialOffset) ?? (env.layoutDirection == .rightToLeft && axes.contains(.horizontal) ? .topTrailing : .topLeading))
         } else if was.size != size || was.inset != under || was.bounds != room.size {
             // Where it was, unless that was an end that it holds on to.
             let hold = anchor(.sizeChanges)

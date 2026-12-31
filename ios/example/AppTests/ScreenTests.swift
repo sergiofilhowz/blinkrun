@@ -221,6 +221,28 @@ import XCTest
         hand.set?(nil); settle()
         XCTAssertFalse(fields[0].isFirstResponder)
     }
+    func testFromTheRight() {
+        show(HStack(spacing: 0) {
+            Mark(name: "a").frame(width: 50, height: 20)
+            Mark(name: "b").frame(width: 70, height: 20).padding(.leading, 10)
+            Mark(name: "c").frame(width: 20, height: 20).offset(x: 5)
+        }.frame(width: 300, alignment: .leading).frame(width: 400, height: 800).environment(\.layoutDirection, .rightToLeft))
+        XCTAssertEqual(place("a"), CGRect(x: 300, y: 390, width: 50, height: 20))
+        XCTAssertEqual(place("b"), CGRect(x: 220, y: 390, width: 70, height: 20))
+        XCTAssertEqual(place("c"), CGRect(x: 205, y: 390, width: 20, height: 20))
+    }
+
+    // MARK: The app itself
+
+    func testTheAppIsOpenBehindTheTests() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = try XCTUnwrap(scene.windows.first { $0.rootViewController != nil && $0 !== self.window })
+        XCTAssertFalse(window.isHidden)
+        XCTAssertEqual(window.bounds.size, UIScreen.main.bounds.size)
+        window.layoutIfNeeded()
+        XCTAssertFalse((window.rootViewController?.view.accessibilityElements ?? []).isEmpty, "its first screen shows")
+    }
+
     // MARK: Lazy
 
     func testALazyStackMakesOnlyWhatShows() throws {

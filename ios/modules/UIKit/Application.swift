@@ -76,6 +76,7 @@ public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable
     func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
     func applicationDidReceiveMemoryWarning(_ a: UIApplication)
     func applicationWillTerminate(_ a: UIApplication)
+    func applicationDidBecomeActive(_ a: UIApplication)
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
 }
 extension UIApplicationDelegate {
@@ -83,6 +84,7 @@ extension UIApplicationDelegate {
     public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { .allButUpsideDown }
     public func applicationDidReceiveMemoryWarning(_ a: UIApplication) {}
     public func applicationWillTerminate(_ a: UIApplication) {}
+    public func applicationDidBecomeActive(_ a: UIApplication) {}
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
 }
 
@@ -92,6 +94,9 @@ extension UIApplicationDelegate {
     public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene()]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
+    /// Its own delegate, which nobody else holds.
+    @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }
+    fileprivate var opened_: UIWindow?
     open internal(set) var connectedScenes: Set<UIScene> = []
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
     open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
@@ -138,8 +143,52 @@ extension UIApplicationDelegate {
     public weak var scene: UIScene?
     public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
 }
-@MainActor @preconcurrency public protocol UISceneDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate {}
+@MainActor @preconcurrency public protocol UISceneDelegate: NSObjectProtocol {
+    func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions)
+    func sceneWillEnterForeground(_ s: UIScene)
+    func sceneDidBecomeActive(_ s: UIScene)
+    func sceneWillResignActive(_ s: UIScene)
+    func sceneDidEnterBackground(_ s: UIScene)
+    func sceneDidDisconnect(_ s: UIScene)
+}
+extension UISceneDelegate {
+    public func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {}
+    public func sceneWillEnterForeground(_ s: UIScene) {}
+    public func sceneDidBecomeActive(_ s: UIScene) {}
+    public func sceneWillResignActive(_ s: UIScene) {}
+    public func sceneDidEnterBackground(_ s: UIScene) {}
+    public func sceneDidDisconnect(_ s: UIScene) {}
+}
+@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { var window: UIWindow? { get set } }
+extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set {} } }
+
+// MARK: Opening an app
+
+extension UIApplication {
+    /// Opens the app: its delegate hears of it, its scene gets the window that `window` makes, and it goes on for as long as the
+    /// process does. Under tests it goes back to them.
+    @_spi(Modules) public static func open(_ window: (UIWindowScene) -> UIWindow?) {
+        let app = shared, scene = app.connectedScenes.first as! UIWindowScene
+        _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
+        NotificationCenter.default.post(name: didFinishLaunchingNotification, object: app)
+        let how = app.delegate?.application(app, configurationForConnecting: scene.session, options: UIScene.ConnectionOptions())
+        if let made = window(scene) { made.makeKeyAndVisible(); app.opened_ = made }
+        else if how?.delegateClass != nil { unready("the delegate of a scene") }
+        scene.delegate?.sceneWillEnterForeground(scene)
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        scene.delegate?.sceneDidBecomeActive(scene)
+        app.delegate?.applicationDidBecomeActive(app)
+        NotificationCenter.default.post(name: didBecomeActiveNotification, object: app)
+        // The first screen: what was asked for once it shows is done, too.
+        for _ in 0..<3 { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        while true { RunLoop.main.run(until: .distantFuture) }
+    }
+}
+extension UIApplication {
+    /// An app whose `@main` is its delegate: what adapt.py writes for one calls this.
+    public static func open(_ own: any UIApplicationDelegate) { shared.own = own; open { _ in nil } }
+}
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }

@@ -47,7 +47,11 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
     /// The size it takes when offered this one. Nil is "as much as you like best".
     func measure(_ p: ProposedViewSize) -> CGSize { .zero }
     final func put(_ at: CGPoint, _ p: ProposedViewSize, _ g: Ground, by over: Box?) {
-        (frame, proposal, self.over, canvas) = (CGRect(origin: at, size: size(p)), p, over, g.canvas)
+        let s = size(p)
+        var at = at
+        // Everything is laid out from the leading edge: where that is the right one, it is turned over here.
+        if let over, over.turned { let r = over.canvas === g.canvas ? over.frame : g.whole; at.x = r.minX + r.maxX - at.x - s.width }
+        (frame, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
         node?.host?.count()
         place(g)
     }
@@ -69,6 +73,8 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
         let s = size(p)
         return ViewDimensions(width: s.width, height: s.height, own: { [weak self] in self?.guide($0, p) })
     }
+    /// Whether it is laid out from the right.
+    final var turned: Bool { EnvironmentValues.everTurned && env.layoutDirection == .rightToLeft }
     final var env: EnvironmentValues { node?.env ?? EnvironmentValues() }
 }
 
@@ -504,14 +510,14 @@ final class Aspect: Around {
 final class Moved: Around {
     let by: CGSize
     init(_ by: CGSize, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
-    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + by.width, y: frame.minY + by.height), proposal, g, by: self) }
+    override func place(_ g: Ground) { own.put(CGPoint(x: frame.minX + (turned ? -by.width : by.width), y: frame.minY + by.height), proposal, g, by: self) }
 }
 final class Centred: Around {
     let at: CGPoint
     init(_ at: CGPoint, _ own: Box, _ n: Node) { self.at = at; super.init(own, n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(p); return CGSize(width: p.width ?? s.width, height: p.height ?? s.height) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
-    override func place(_ g: Ground) { let s = own.size(proposal); own.put(CGPoint(x: frame.minX + at.x - s.width / 2, y: frame.minY + at.y - s.height / 2), proposal, g, by: self) }
+    override func place(_ g: Ground) { let s = own.size(proposal); own.put(CGPoint(x: frame.minX + (turned ? frame.width - at.x : at.x) - s.width / 2, y: frame.minY + at.y - s.height / 2), proposal, g, by: self) }
 }
 /// The same place and size, with something more said of it.
 final class Said: Around {

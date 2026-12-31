@@ -415,6 +415,11 @@ def adapt(text, path, known):
         edits = []
         kinds(text, known, edits)
         text = change(text, edits)
+    # An object of a class whose `init()` isn't `required` is only made where the class has its name.
+    text = re.sub(r'@UIApplicationDelegateAdaptor\(\s*(\w+)\.self\s*\)', r'@UIApplicationDelegateAdaptor(\1.self, make: { \1() })', text)
+    text = re.sub(r'@UIApplicationDelegateAdaptor(\s+(?:\w+(?:\(set\))?\s+)*var\s+\w+\s*:\s*(\w+))', r'@UIApplicationDelegateAdaptor(\2.self, make: { \2() })\1', text)
+    if m := re.search(r'^[ \t]*@(?:main|UIApplicationMain)\s+(?:@\w+\s+|\w+\s+)*?class\s+(\w+)', text, re.M):
+        text = re.sub(r'^([ \t]*)@UIApplicationMain\b', r'\1@main', text, flags=re.M) + f'\nextension {m[1]} {{ @MainActor static func main() {{ UIApplication.open({m[1]}()) }} }}\n'
     return gather(text, path)
 
 
@@ -469,7 +474,7 @@ class Known:
 
 
 def main():
-    out, written, kept, seen = sys.argv[1], 0, 0, set()
+    out, written, kept, seen, opens = sys.argv[1], 0, 0, set(), []
 
     def write(to, new):
         nonlocal written, kept
@@ -502,21 +507,30 @@ def main():
             said += [who] if who else []
             head = 'import BlinkrunFoundation; import XCTest' if who else 'import BlinkrunFoundation'
             write(os.path.join(out, name, within), f'{head}\n#sourceLocation(file: "{path}", line: 1)\n{text}{more}')
+        opens += [name] if not said and any(re.search(r'^\s*@(main|UIApplicationMain)\b', text, re.M) for text in texts.values()) else []
         if said:
             write(os.path.join(out, name, 'Main__.swift'), '''import BlinkrunFoundation
 import Testing
 import XCTest
 
 // Written by adapt.py: every test of XCTest there is. With `--testing-library swift-testing`, Swift Testing finds its own.
+''' + ''.join(f'@_silgen_name("{app}_main") private func open_{app}(_ n: Int32, _ words: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32\n' for app in opens) + '''
 @main enum Main__ {
+    /// Opens the app, unless BLINKRUN_APP is "no".
+    @MainActor static func open() {
+        guard getenv("BLINKRUN_APP").map({ String(cString: $0) }) != "no" else { return }
+''' + ''.join(f'        _ = open_{app}(CommandLine.argc, CommandLine.unsafeArgv)\n' for app in opens) + '''        print("blinkrun: the app is open")
+    }
     @MainActor static func main() {
         setenv("XCTestConfigurationFilePath", "blinkrun", 0)
+        setvbuf(stdout, nil, _IOLBF, 0)
         if CommandLine.arguments.contains("swift-testing") {
+            if !CommandLine.arguments.contains("--list-tests") { open() }
             Task { await Testing.__swiftPMEntryPoint() as Never }
             while true { RunLoop.main.run(until: .distantFuture) }
         }
         var all: [XCTSuite] = []
-''' + ''.join(f'        {who}(&all)\n' for who in said) + '        XCTMain(all)\n    }\n}\n')
+''' + ''.join(f'        {who}(&all)\n' for who in said) + '        XCTMain(all, app: open)\n    }\n}\n')
         for folder, _, files in os.walk(os.path.join(out, name)):
             for file in files:
                 if file.endswith('.swift') and os.path.join(folder, file) not in seen:

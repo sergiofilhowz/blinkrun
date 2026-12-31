@@ -28,6 +28,7 @@ STARTED = re.compile(r"Test Case '([\w.]+)' started")
 ENDED = re.compile(r"Test Case '([\w.]+)' (passed|failed|skipped) \(([\d.]+) seconds\)")
 WRONG = re.compile(r'(\S+?:\d+): error: ([\w.]+) : (.*)')
 UNREADY = re.compile(r'blinkrun: not ready yet: (.*)')
+OPEN = 'blinkrun: the app is open'
 FATAL = re.compile(r'(?:Fatal error|fatal error|Precondition failed)[^\n]*|[^\n]*: Fatal error[^\n]*')
 
 
@@ -35,6 +36,8 @@ class Runner:
     def __init__(self, own, most):
         self.own, self.most = own, most
         self.done, self.why, self.took = {}, {}, {}
+        # Why the app itself doesn't open, if it doesn't: the tests run without it, then.
+        self.shut = None
         self.lock = threading.Lock()
 
     def listed(self):
@@ -44,7 +47,7 @@ class Runner:
         return [one for one in ask('--list') if re.fullmatch(r'\w+/\w+', one)], [one.strip() for one in ask('--testing-library', 'swift-testing', '--list-tests') if one.strip()]
 
     def begin(self, home, words):
-        where = {'SWIFT_BACKTRACE': 'enable=no', **os.environ, 'HOME': home, 'CFFIXED_USER_HOME': home, 'TMPDIR': home, 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'XDG_DATA_HOME': home + '/data', 'TZ': os.environ.get('TZ', 'UTC')}
+        where = {'SWIFT_BACKTRACE': 'enable=no', **os.environ, **({'BLINKRUN_APP': 'no'} if self.shut else {}), 'HOME': home, 'CFFIXED_USER_HOME': home, 'TMPDIR': home, 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'XDG_DATA_HOME': home + '/data', 'TZ': os.environ.get('TZ', 'UTC')}
         return subprocess.Popen([*self.own, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=where, cwd=home, bufsize=1)
 
     def says(self, one, how, why=None, took=None):
@@ -90,7 +93,9 @@ class Runner:
         process = self.begin(home, ['@' + home + '/tests'])
         on, tail, wrong = [(None, 0)], collections.deque(maxlen=60), []
         late = self.watched(process, on)
+        opened = False
         for line in process.stdout:
+            opened = opened or line.startswith(OPEN)
             if m := STARTED.search(line):
                 on[0], wrong = (place[m[1]], time.time()), []
                 tail.clear()
@@ -101,7 +106,7 @@ class Runner:
                 tail.append(line.rstrip('\n'))
                 if m := WRONG.search(line):
                     wrong.append(f'{m[1]}: {m[3]}')
-        return self.over(tests, process, on, late, tail, home)
+        return self.over(tests, process, on, late, tail, home, opened)
 
     def new(self, tests):
         """Tests of Swift Testing, one at a time, as it writes down what happens."""
@@ -135,7 +140,9 @@ class Runner:
                         on[0] = (None, 0)
         hear = threading.Thread(target=heard, daemon=True)
         hear.start()
+        opened = False
         for line in process.stdout:
+            opened = opened or line.startswith(OPEN)
             tail.append(line.rstrip('\n'))
         process.wait()
         # A process that ended before it opened the events leaves the other side waiting for them.
@@ -144,11 +151,16 @@ class Runner:
         except OSError:
             pass
         hear.join(5)
-        return self.over(tests, process, on, late, tail, home)
+        return self.over(tests, process, on, late, tail, home, opened)
 
-    def over(self, tests, process, on, late, tail, home):
+    def over(self, tests, process, on, late, tail, home, opened):
         code, one = process.wait(), on[0][0]
         shutil.rmtree(home, ignore_errors=True)
+        if not opened and not self.shut:
+            said = '\n'.join(tail)
+            asked, fatal = UNREADY.findall(said), FATAL.search(said)
+            self.shut = asked[-1] if asked else fatal[0].strip() if fatal else f'exit {code}: ' + ' | '.join(list(tail)[-2:])
+            return tests
         left = [t for t in tests if t not in self.done and t != one]
         # It ended between two tests, or never began one: the first is the one to answer for it.
         if one or left:
@@ -204,6 +216,8 @@ def main():
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     print(f'{len(runner.done)} tests in {time.time() - began:.0f} s: ' + ', '.join(f'{n} {k}' for k, n in count.most_common()))
     print(f'{used.ru_utime + used.ru_stime:.0f} s of processor, {used.ru_maxrss / 1024:.0f} MB at most in one process')
+    if runner.shut:
+        print(f'\nThe app itself did not open, and the tests ran without it: {runner.shut}')
     asked = collections.Counter(runner.why[one][0] for one, how in runner.done.items() if how == 'unready')
     if asked:
         print('\nAsked for, and not ready:')

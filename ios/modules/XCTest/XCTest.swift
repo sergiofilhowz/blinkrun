@@ -118,8 +118,9 @@ enum Going {
 }
 
 /// `--list` says which tests there are; `Class/test,Class/test…` or a file of them after `@` runs those, and nothing runs them all.
-/// It is called on the main thread, outside of any task: so a test may wait for one, as on an iPhone.
-public func XCTMain(_ suites: [XCTSuite]) -> Never {
+/// It is called on the main thread, outside of any task: so a test may wait for one, as on an iPhone. `app` opens the app that
+/// they are inside of, before the first of them.
+public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     setvbuf(stdout, nil, _IOLBF, 0)
     signal(SIGPIPE, SIG_IGN)
     let asked = CommandLine.arguments.dropFirst().first
@@ -127,6 +128,7 @@ public func XCTMain(_ suites: [XCTSuite]) -> Never {
         if asked == "--list" { for s in suites { for t in s.tests { print("\(s.name)/\(t.name)") } }; return 0 }
         let words = asked.map { $0.hasPrefix("@") ? (try? String(contentsOfFile: String($0.dropFirst()), encoding: .utf8)) ?? "" : $0 }
         let wanted = words.map { Set($0.split(whereSeparator: { $0 == "," || $0.isNewline }).map(String.init)) }
+        app()
         var failed = 0
         for s in suites {
             let tests = s.tests.filter { wanted == nil || wanted!.contains(s.name) || wanted!.contains("\(s.name)/\($0.name)") }

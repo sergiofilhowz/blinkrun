@@ -1,5 +1,6 @@
-// What a view keeps and what it is given. Outside a tree, which is where everything is for now, a state is a box of its
-// own and the environment has the usual values.
+@_spi(Modules) import UIKit
+
+// What a view keeps and what it is given. Outside a tree a state is a box of its own, and the environment has the usual values.
 
 @preconcurrency public protocol DynamicProperty { mutating func update() }
 extension DynamicProperty { public mutating func update() {} }
@@ -128,7 +129,9 @@ extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { self[own: keys.scheme] } set { self[own: keys.scheme] = newValue } }
     public var colorSchemeContrast: ColorSchemeContrast { get { self[own: keys.contrast] } set { self[own: keys.contrast] = newValue } }
     public var _colorSchemeContrast: ColorSchemeContrast { get { colorSchemeContrast } set { colorSchemeContrast = newValue } }
-    public var layoutDirection: LayoutDirection { get { self[own: keys.way] } set { self[own: keys.way] = newValue } }
+    public var layoutDirection: LayoutDirection { get { self[own: keys.way] } set { if newValue == .rightToLeft { Self.everTurned = true }; self[own: keys.way] = newValue } }
+    /// Whether anything was ever laid out from the right: most apps never are, and don't pay for it.
+    nonisolated(unsafe) static var everTurned = false
     public var horizontalSizeClass: UserInterfaceSizeClass? { get { self[own: keys.across] } set { self[own: keys.across] = newValue } }
     public var verticalSizeClass: UserInterfaceSizeClass? { get { self[own: keys.down] } set { self[own: keys.down] = newValue } }
     public var dynamicTypeSize: DynamicTypeSize { get { self[own: keys.type] } set { self[own: keys.type] = newValue } }
@@ -233,7 +236,8 @@ extension View {
 public protocol FocusedValueKey { associatedtype Value }
 public struct FocusedValues { public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { nil } set {} } }
 @propertyWrapper public struct FocusedValue<Value>: DynamicProperty { public init(_ path: KeyPath<FocusedValues, Value?>) {}; public var wrappedValue: Value? { nil } }
-@MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public init(_ type: D.Type = D.self) {}; public var wrappedValue: D { unready("the delegate of an app") } }
+@MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: D; /// adapt.py says how one is made: a class of Swift doesn't, without its name.
+    public init(_ type: D.Type = D.self, make: () -> D) { wrappedValue = make(); UIApplication.shared.own = wrappedValue } }
 
 public protocol PreferenceKey { associatedtype Value; static var defaultValue: Value { get }; static func reduce(value: inout Value, nextValue: () -> Value) }
 extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }

@@ -60,17 +60,17 @@ extension UIHostingConfiguration where Background == EmptyView { public nonisola
 extension Never: Scene {}
 public protocol BasicScene: Scene where Body == Never {}
 extension BasicScene { public var body: Never { unready("the body of \(Self.self)") } }
-@resultBuilder public struct SceneBuilder { public static func buildBlock<S: Scene>(_ s: S) -> S { s }; public static func buildExpression<S: Scene>(_ s: S) -> S { s }; public static func buildBlock<A: Scene, B: Scene>(_ a: A, _ b: B) -> KeptScene<A> { KeptScene(own: a, name: "and", values: [b]) } }
-public struct KeptScene<S: Scene>: BasicScene { let own: S, name: String, values: [Any] }
+@resultBuilder public struct SceneBuilder { public static func buildBlock<S: Scene>(_ s: S) -> S { s }; public static func buildExpression<S: Scene>(_ s: S) -> S { s }; public static func buildBlock<A: Scene, B: Scene>(_ a: A, _ b: B) -> KeptScene<A> { KeptScene(own: a) { $0 } } }
+/// A scene with something said about it, as what that does to its view. A phone has no menu to put commands in.
+public struct KeptScene<S: Scene>: BasicScene { let own: S, over: @MainActor (AnyView) -> any View; nonisolated init(own: S, _ over: @escaping @MainActor (AnyView) -> any View) { (self.own, self.over) = (own, over) } }
 public struct WindowGroup<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content }; public nonisolated init(id: String, @ViewBuilder content: @escaping () -> Content) { self.content = content } }
 extension Scene {
-    public nonisolated func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { KeptScene(own: self, name: "commands", values: [content()]) }
-    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some Scene { KeptScene(own: self, name: "onChange", values: [v, f]) }
-    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some Scene { KeptScene(own: self, name: "onChange", values: [v, f]) }
-    public nonisolated func environment<V>(_ p: WritableKeyPath<EnvironmentValues, V>, _ v: V) -> some Scene { KeptScene(own: self, name: "environment", values: [p, v]) }
+    public nonisolated func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { KeptScene(own: self) { $0 } }
+    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }
+    public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }
+    public nonisolated func environment<V>(_ p: WritableKeyPath<EnvironmentValues, V>, _ v: V) -> some Scene { KeptScene(own: self) { $0.environment(p, v) } }
 }
 @MainActor @preconcurrency public protocol App { associatedtype Body: Scene; @SceneBuilder @MainActor @preconcurrency var body: Body { get }; init() }
-extension App { public static func main() { unready("starting an app") as Void } }
 @MainActor @preconcurrency public protocol Commands { associatedtype Body: Commands; @CommandsBuilder @MainActor @preconcurrency var body: Body { get } }
 extension Never: Commands {}
 public protocol BasicCommands: Commands where Body == Never {}
