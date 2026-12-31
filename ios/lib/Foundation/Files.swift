@@ -142,7 +142,7 @@ extension Data {
         return Data(said.utf8)
     }
     public func write(to url: URL, options: WritingOptions = []) throws {
-        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
+        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
         precondition(!(options.contains(.atomic) && options.contains(.withoutOverwriting)), "withoutOverwriting is not supported with atomic")
         try withUnsafeBytes { try Files.save($0, url.path, atomic: options.contains(.atomic), new: options.contains(.withoutOverwriting)) }
     }

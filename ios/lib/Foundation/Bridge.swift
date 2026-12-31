@@ -10,6 +10,13 @@ extension ObjectBridged {
     public static func _unconditionallyBridgeFromObjectiveC(_ o: _ObjectiveCType?) -> Self { from(o!)! }
 }
 
+/// A name that is a text and no more, as those of files' attributes: its object is the text's.
+public protocol NamedText: ObjectBridged, RawRepresentable where RawValue == String, _ObjectiveCType == NSString {}
+extension NamedText {
+    public func _bridgeToObjectiveC() -> NSString { NSString(holding: rawValue) }
+    public static func from(_ o: NSString) -> Self? { Self(rawValue: o.held) }
+}
+
 extension String: ObjectBridged { public func _bridgeToObjectiveC() -> NSString { NSString(holding: self) }; public static func from(_ o: NSString) -> String? { o.held } }
 extension Substring: ObjectBridged { public func _bridgeToObjectiveC() -> NSString { NSString(holding: String(self)) }; public static func from(_ o: NSString) -> Substring? { o.held[...] } }
 extension Data: ObjectBridged { public func _bridgeToObjectiveC() -> NSData { NSData(data: self) }; public static func from(_ o: NSData) -> Data? { Data(referencing: o) } }

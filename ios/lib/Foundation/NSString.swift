@@ -101,7 +101,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public func copy(with zone: NSZone? = nil) -> Any { type(of: self) == NSString.self ? self : NSString(holding: held) }
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableString(string: held) }
 
-    open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || (o as? NSString).map { $0.held == held } ?? (o as? String).map { $0 == held } ?? false }
+    open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || ((o as? NSString)?.held ?? o as? String).map { isEqual(to: $0) } ?? false }
     open override var hash: Int { held.hashValue }
     open override var description: String { held }
     public static func < (a: NSString, b: NSString) -> Bool { a.held < b.held }
@@ -129,7 +129,11 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = []) -> NSRange { said(held.rangeOfCharacter(from: set, options: options)) }
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = [], range r: NSRange) -> NSRange { said(held.rangeOfCharacter(from: set, options: options, range: range(r))) }
     open func rangeOfComposedCharacterSequence(at i: Int) -> NSRange { said(held.rangeOfComposedCharacterSequence(at: places.index(i, held))) }
-    open func rangeOfComposedCharacterSequences(for r: NSRange) -> NSRange { said(held.rangeOfComposedCharacterSequences(for: range(r))) }
+    open func rangeOfComposedCharacterSequences(for r: NSRange) -> NSRange {
+        // Its ends may be inside of a character.
+        let a = rangeOfComposedCharacterSequence(at: r.location)
+        return r.length < 2 ? a : NSUnionRange(a, rangeOfComposedCharacterSequence(at: r.upperBound - 1))
+    }
     open func lineRange(for r: NSRange) -> NSRange { said(held.lineRange(for: range(r))) }
     open func paragraphRange(for r: NSRange) -> NSRange { said(held.paragraphRange(for: range(r))) }
     open func getLineStart(_ start: UnsafeMutablePointer<Int>?, end: UnsafeMutablePointer<Int>?, contentsEnd: UnsafeMutablePointer<Int>?, for r: NSRange) {
@@ -149,7 +153,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
     }
 
-    open func isEqual(to s: String) -> Bool { held == s }
+    /// Letter by letter: an é in two parts isn't the one in one, as it is for Swift.
+    open func isEqual(to s: String) -> Bool { held == s && held.utf8.elementsEqual(s.utf8) }
     open func compare(_ s: String, options: CompareOptions = []) -> ComparisonResult { held.compare(s, options: options) }
     open func compare(_ s: String, options: CompareOptions, range r: NSRange, locale: Any? = nil) -> ComparisonResult { held.compare(s, options: options, range: range(r), locale: locale as? Locale) }
     open func caseInsensitiveCompare(_ s: String) -> ComparisonResult { held.caseInsensitiveCompare(s) }
@@ -245,7 +250,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     open var lastPathComponent: String { Paths.last(held) }
     open var pathExtension: String { Paths.ext(held) }
-    open var deletingLastPathComponent: String { Paths.parent(held) }
+    open var deletingLastPathComponent: String { Paths.parent(Paths.squeezed(held)) }
     open var deletingPathExtension: String { Paths.withoutExt(held) }
     open func appendingPathComponent(_ s: String) -> String { Paths.join(held, s) }
     open func appendingPathExtension(_ s: String) -> String? { Paths.last(held).isEmpty || held == "/" ? nil : Paths.trimmed(Paths.squeezed(held)) + "." + s }
@@ -254,9 +259,10 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open var pathComponents: [String] { Paths.parts(held) }
     open var isAbsolutePath: Bool { held.utf8.first == 47 || held.utf8.first == 126 }
     open var expandingTildeInPath: String { Paths.expanded(held) }
+    public func appendingFormat(_ f: NSString, _ args: any CVarArg...) -> NSString { NSString(holding: held + String(format: f.held, arguments: args)) }
     open var abbreviatingWithTildeInPath: String { let home = NSHomeDirectory(); return held == home ? "~" : held.hasPrefix(home + "/") ? "~" + held.dropFirst(home.count) : held }
     open var standardizingPath: String { Paths.standard(held) }
-    open var resolvingSymlinksInPath: String { let p = Paths.expanded(held); return p.utf8.first == 47 ? Paths.real(p) : Paths.trimmed(Paths.squeezed(p)) }
+    open var resolvingSymlinksInPath: String { Paths.followed(held) }
     open class func path(withComponents all: [String]) -> String { all.reduce("") { $1 == "/" && $0.isEmpty ? "/" : Paths.join($0, $1) } }
 }
 

@@ -121,7 +121,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     open override func isEqual(_ o: Any?) -> Bool { o as AnyObject? === self || (o as? NSArray).map { isEqual(to: $0.held) } ?? (o as? [Any]).map { isEqual(to: $0) } ?? false }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { OldStyle.text(held, indent) }
+    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
 open class NSMutableArray: NSArray, @unchecked Sendable {
@@ -164,6 +164,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     convenience init(_ plain: [String: Any]) { self.init(held: Dictionary(uniqueKeysWithValues: plain.lazy.map { (AnyHashable($0.key), $0.value) })) }
     public convenience init(dictionary: [AnyHashable: Any], copyItems: Bool) { self.init(dictionary: copyItems ? dictionary.mapValues { ($0 as? NSCopying)?.copy(with: nil) ?? $0 } : dictionary) }
+    public convenience init(dictionary: NSDictionary) { self.init(held: dictionary.held) }
     public convenience init(object: Any, forKey key: any NSCopying) { self.init(held: [plainKey(key): object]) }
     public convenience init(objects: [Any], forKeys keys: [Any]) { self.init(held: Dictionary(zip(keys.map(plainKey), objects)) { a, _ in a }) }
     public required convenience init(dictionaryLiteral all: (Any, Any)...) { self.init(held: Dictionary(all.map { (plainKey($0), $1) }) { $1 }) }
@@ -210,7 +211,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { OldStyle.text(held, indent) }
+    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
     open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
 }
 
@@ -378,9 +379,11 @@ enum OldStyle {
         let pad = String(repeating: "    ", count: indent)
         switch v {
         case let v as NSArray: return list(v.held, pad, indent, "(", ")")
-        case let v as NSSet: return set(v.allObjects, indent)
+        case let v as NSSet: return quoted(v.description)
         case let v as NSDictionary: return pairs(v.held, pad, indent)
         case let v as String: return quoted(v)
+        case let v as Data: return NSData(data: v).description
+        case let v as NSData: return v.description
         case let v as [Any]: return list(v, pad, indent, "(", ")")
         case let v as [AnyHashable: Any]: return pairs(v, pad, indent)
         default: return quoted(Formatted.shown(v, nil))
@@ -397,12 +400,11 @@ enum OldStyle {
     /// A collection in another starts on a line of its own after some spaces, which is how it has always been.
     private static func whole(_ v: Any, _ indent: Int) -> String {
         let t = text(v, indent)
-        return v is NSArray || v is NSDictionary || v is NSSet || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
+        return v is NSArray || v is NSDictionary || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
     }
     static func set(_ all: [Any], _ indent: Int) -> String { list(all, String(repeating: "    ", count: indent), indent, "{(", ")}") }
     static func quoted(_ s: String) -> String {
-        if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 || $0 == 95 || $0 == 36 || $0 == 47 || $0 == 58 || $0 == 46 }) { return s }
-        if s.hasPrefix("<"), s.hasSuffix(">") { return "\"\(s)\"" }
+        if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 }) { return s }
         var out = "\""
         for u in s.utf16 {
             switch u {
@@ -410,13 +412,11 @@ enum OldStyle {
             case 92: out += "\\\\"
             case 10: out += "\\n"
             case 9: out += "\\t"
-            case 13: out += "\\r"
             case 7: out += "\\a"
             case 8: out += "\\b"
             case 11: out += "\\v"
             case 12: out += "\\f"
-            case 32..<127: out.unicodeScalars.append(Unicode.Scalar(UInt8(u)))
-            case 0..<128: let o = String(u, radix: 8); out += "\\" + String(repeating: "0", count: 3 - o.count) + o
+            case 0..<128: out.unicodeScalars.append(Unicode.Scalar(UInt8(u)))
             default: let h = String(u, radix: 16); out += "\\U" + String(repeating: "0", count: 4 - h.count) + h
             }
         }

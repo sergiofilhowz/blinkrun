@@ -1,5 +1,5 @@
 open class NSNotification: NSObject, NSCopying, @unchecked Sendable {
-    public struct Name: RawRepresentable, Hashable, Sendable, CustomStringConvertible {
+    public struct Name: NamedText, Hashable, Sendable, CustomStringConvertible {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue: String) { self.rawValue = rawValue }

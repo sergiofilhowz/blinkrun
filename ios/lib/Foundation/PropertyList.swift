@@ -6,17 +6,38 @@ struct ArchiveID: Hashable { var index: Int }
 enum PlistText {
     static func failed(_ s: String) -> NSError { NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: s]) }
 
-    static func read(_ data: Data) throws -> (Any, PropertyListSerialization.PropertyListFormat) {
+    static func read(_ data: Data, coder: Bool = false) throws -> (Any, PropertyListSerialization.PropertyListFormat) {
         let b = data.array
         if b.isEmpty { throw failed("Cannot parse a NULL or zero-length data") }
-        if b.starts(with: "bplist".utf8) { return (try PlistBinary(b).top(), .binary) }
+        // Bytes that aren't one after all are read as if they were text.
+        if b.starts(with: "bplist".utf8), let v = try? PlistBinary(b).top() { return (v, .binary) }
         var text = b
         if b.starts(with: [0xff, 0xfe]) || b.starts(with: [0xfe, 0xff]) { text = Array((String(data: data, encoding: .utf16) ?? "").utf8) }
-        var r = PlistXML(b: text)
-        if r.isXML { return (try r.top(), .xml) }
-        guard let s = String(data: Data(text), encoding: .utf8) else { throw failed("Unexpected character at line 1") }
-        var old = PlistOld(b: Array(s.utf8))
-        return (try old.top(), .openStep)
+        // Apple's reads all of it as XML first, and what it says when neither way does is what was wrong with that.
+        let said: any Error
+        do {
+            if let e = try encoding(text) { text = Array((String(data: Data(text), encoding: e) ?? "").utf8) }
+            var r = PlistXML(b: text)
+            return (try r.top(), .xml)
+        } catch { said = error }
+        var old = PlistOld(b: text)
+        do { return (try old.top(), .openStep) } catch { throw (said as NSError).userInfo[NSDebugDescriptionErrorKey] as? String == PlistXML.cut || coder ? error : said }
+    }
+    /// What `<?xml encoding="…"?>` says, or nil when it is UTF-8.
+    private static func encoding(_ b: [UInt8]) throws -> String.Encoding? {
+        guard b.starts(with: "<?xml".utf8), let end = b.firstIndex(of: 62) else { return nil }
+        if end + 1 == b.count { throw failed("End of buffer while looking for encoding name") }
+        let s = String(decoding: b[..<end], as: UTF8.self)
+        guard let r = s.range(of: "encoding="), let q = s[r.upperBound...].first, q == "\"" || q == "'" else { return nil }
+        let name = s[r.upperBound...].dropFirst().prefix { $0 != q }.lowercased()
+        switch name {
+        // UTF-16 has been read by now.
+        case "utf-8", "utf8", "utf-16", "us-ascii", "ascii": return nil
+        case "iso-8859-1", "latin1": return .isoLatin1
+        case "windows-1252": return .windowsCP1252
+        case "macintosh": return .macOSRoman
+        default: throw failed("Encountered unknown encoding (\(name))")
+        }
     }
 }
 
@@ -25,7 +46,7 @@ struct PlistXML {
     var i = 0
     init(b: [UInt8]) { self.b = b; if b.starts(with: [0xef, 0xbb, 0xbf]) { i = 3 } }
 
-    var isXML: Bool { var k = i; while k < b.count, b[k] <= 32 { k += 1 }; return k < b.count && b[k] == 60 }
+    static let cut = "Encountered unexpected EOF"
     private var line: Int { b[..<min(i, b.count)].reduce(1) { $1 == 10 ? $0 + 1 : $0 } }
     private func failed(_ s: String) -> NSError { PlistText.failed(s) }
     private func at(_ s: StaticString) -> Bool { let n = s.utf8CodeUnitCount; guard i + n <= b.count else { return false }; for k in 0..<n where b[i + k] != s.utf8Start[k] { return false }; return true }
@@ -36,9 +57,9 @@ struct PlistXML {
             if at("<!--") { i += 4; while !at("-->") { i += 1; if i >= b.count { throw failed("Unterminated comment started on line \(line)") } }; i += 3; continue }
             if at("<?") { while !at("?>") { i += 1; if i >= b.count { throw failed("Encountered unexpected EOF while parsing the processing instruction") } }; i += 2; continue }
             if at("<!DOCTYPE") {
-                var depth = 0
-                while i < b.count { if b[i] == 91 { depth += 1 } else if b[i] == 93 { depth -= 1 } else if b[i] == 62, depth == 0 { break }; i += 1 }
+                while i < b.count, b[i] != 62, b[i] != 91 { i += 1 }
                 if i >= b.count { throw failed("Encountered unexpected EOF while parsing DTD") }
+                if b[i] == 91 { throw failed("Encountered unexpected character [ on line \(line) while parsing DTD") }
                 i += 1; continue
             }
             return
@@ -68,12 +89,12 @@ struct PlistXML {
             while i < b.count, b[i] != 60, b[i] != 38 { i += 1 }
             out += b[from..<i]
             guard i < b.count else { throw failed("Encountered unexpected EOF") }
-            if at("<![CDATA[") {
+            if at("<![CDATA["), name != "integer" {
                 i += 9
                 let k = i
                 while !at("]]>") { i += 1; if i >= b.count { throw failed("Encountered unexpected EOF") } }
                 out += b[k..<i]; i += 3
-            } else if at("<!--") { try skip() } else if b[i] == 38 { try entity(&out) } else { break }
+            } else if at("<!"), name == "integer" { throw failed("Encountered unexpected character ! on line \(line) while looking for close tag") } else if at("<!") { throw failed("Encountered improper CDATA opening at line \(line)") } else if b[i] == 38 { try entity(&out) } else { break }
         }
         let end = try tag()
         guard end.closes, end.name == name else { throw failed("Close tag on line \(line) does not match open tag \(name)") }
@@ -100,6 +121,8 @@ struct PlistXML {
 
     mutating func top() throws -> Any {
         try skip()
+        if i + 1 >= b.count { throw failed("No XML content found") }
+        if b[i] != 60 { throw failed("Unexpected character \(Character(UnicodeScalar(b[i]))) at line \(line)") }
         let open = try tag()
         if open.name != "plist" { guard let v = try value(open) else { throw failed("Encountered unknown tag \(open.name) on line \(line)") }; return v }
         if open.empty { throw failed("Encountered empty plist tag") }
@@ -139,35 +162,78 @@ struct PlistXML {
                 try skip()
                 let open = try tag()
                 if open.closes, open.name == "array" { return out }
-                guard let v = try value(open) else { throw failed("Encountered unexpected close tag \(open.name) on line \(line)") }
+                guard let v = try value(open) else { throw failed("Close tag on line \(line) does not match open tag array") }
                 out.append(v)
             }
         case "string", "key": return t.empty ? "" : try inside(t.name)
-        case "true": if !t.empty { _ = try inside("true") }; return NSNumber(value: true)
-        case "false": if !t.empty { _ = try inside("false") }; return NSNumber(value: false)
+        case "true": if !t.empty { try nothing("true") }; return NSNumber(value: true)
+        case "false": if !t.empty { try nothing("false") }; return NSNumber(value: false)
         case "integer":
-            let s = try t.empty ? "" : inside("integer").trimmingCharacters(in: .whitespacesAndNewlines)
-            var u = s[...], minus = false
-            if u.hasPrefix("-") { minus = true; u = u.dropFirst() } else if u.hasPrefix("+") { u = u.dropFirst() }
-            guard let v = u.hasPrefix("0x") || u.hasPrefix("0X") ? UInt64(u.dropFirst(2), radix: 16) : UInt64(u) else { throw failed(s.isEmpty ? "Encountered empty <integer> on line \(line)" : "Encountered misplaced text or invalid <integer> on line \(line)") }
-            if minus { return NSNumber(value: Int64(truncatingIfNeeded: 0 &- v)) }
-            return v <= UInt64(Int64.max) ? NSNumber(value: Int64(v)) : NSNumber(value: v)
+            return try t.empty ? { throw failed("Encountered empty <integer> on line \(line)") }() : integer(Array(inside("integer").utf8))
         case "real":
-            let s = try t.empty ? "" : inside("real").trimmingCharacters(in: .whitespacesAndNewlines)
+            if t.empty { throw failed("Encountered empty <real> on line \(line)") }
+            let s = try inside("real")
             let low = s.lowercased()
             if ["nan"].contains(low) { return NSNumber(value: Double.nan) }
             if ["inf", "+inf", "infinity", "+infinity"].contains(low) { return NSNumber(value: Double.infinity) }
             if ["-inf", "-infinity"].contains(low) { return NSNumber(value: -Double.infinity) }
-            guard let v = Double(s) else { throw failed("Encountered misplaced text or invalid <real> on line \(line)") }
+            guard !low.contains("x"), let v = Double(s) else { throw failed("Encountered misformatted real on line \(line)") }
             return NSNumber(value: v)
         case "date":
-            guard let d = ISODate.read(try t.empty ? "" : inside("date").trimmingCharacters(in: .whitespacesAndNewlines)) else { throw failed("Could not interpret <date> at line \(line)") }
+            guard let d = PlistXML.date(try t.empty ? [] : Array(inside("date").utf8)) else { throw failed("Could not interpret <date> at line \(line)") }
             return d
         case "data":
-            guard let d = Data(base64Encoded: try t.empty ? "" : inside("data"), options: .ignoreUnknownCharacters) else { throw failed("Could not interpret <data> at line \(line) (should be base64-encoded)") }
+            if t.empty { throw failed("Encountered empty <data> on line \(line)") }
+            // What doesn't make a whole group at the end is left out, and others may follow one that ends.
+            let s = Array(try inside("data").utf8.filter { $0 >= 48 && $0 <= 57 || $0 | 32 >= 97 && $0 | 32 <= 122 || $0 == 43 || $0 == 47 || $0 == 61 })
+            var d = Data(), k = 0
+            while k + 4 <= s.count {
+                var e = k
+                while e + 4 <= s.count, e == k || s[e - 1] != 61 { e += 4 }
+                guard let one = Data(base64Encoded: Data(s[k..<e])) else { throw failed("Could not interpret <data> at line \(line) (should be base64-encoded)") }
+                d += one; k = e
+            }
             return d
         default: throw failed("Encountered unknown tag \(t.name) on line \(line)")
         }
+    }
+
+    private mutating func nothing(_ name: String) throws { if try inside(name) != "" { throw failed("Encountered non-empty <\(name)> on line \(line)") } }
+    private func integer(_ s: [UInt8]) throws -> NSNumber {
+        var k = 0, hex = false, minus = false, zero = false, v: UInt64 = 0
+        while k < s.count, s[k] <= 32 { k += 1 }
+        guard k < s.count else { throw failed("Encountered empty <integer> on line \(line)") }
+        if s[k] == 45 || s[k] == 43 { minus = s[k] == 45; k += 1; while k < s.count, s[k] <= 32 { k += 1 } }
+        if k + 1 < s.count, s[k] == 48, s[k + 1] | 32 == 120 { hex = true; k += 2 }
+        while k < s.count, s[k] == 48 { zero = true; k += 1 }
+        guard k < s.count || zero else { throw failed("Incomplete <integer> on line \(line)") }
+        while k < s.count {
+            guard let d = hexDigit(s[k]) else { throw failed("Unknown character '\(Character(UnicodeScalar(s[k])))' (0x\(String(s[k], radix: 16))) in <integer> on line \(line)") }
+            if !hex, d > 9 { throw failed("Hex digit in non-hex <integer> on line \(line)") }
+            let (a, over) = v.multipliedReportingOverflow(by: hex ? 16 : 10), (b, more) = a.addingReportingOverflow(UInt64(d))
+            if over || more { throw failed("Integer overflow in <integer> on line \(line)") }
+            if minus, b > 1 << 63 { throw failed("Integer underflow in <integer> on line \(line)") }
+            v = b; k += 1
+        }
+        if v == 0 { return NSNumber(value: Int32(0)) }
+        return minus ? NSNumber(value: Int64(bitPattern: 0 &- v)) : v <= UInt64(Int64.max) ? NSNumber(value: Int64(v)) : NSNumber(value: v)
+    }
+    /// Only `2024-07-01T12:34:56Z`, with a year of any length.
+    private static func date(_ s: [UInt8]) -> Date? {
+        var k = 0, year = 0
+        let minus = s.first == 45
+        if minus { k = 1 }
+        while k < s.count, s[k] >= 48, s[k] <= 57, k < 10 { year = year * 10 + Int(s[k] - 48); k += 1 }
+        guard s.count == k + 16 else { return nil }
+        var parts: [Int] = []
+        for mark in [45, 45, 84, 58, 58] as [UInt8] {
+            guard s[k] == mark, s[k + 1] >= 48, s[k + 1] <= 57, s[k + 2] >= 48, s[k + 2] <= 57 else { return nil }
+            parts.append(Int(s[k + 1] - 48) * 10 + Int(s[k + 2] - 48)); k += 3
+        }
+        guard s[k] == 90 else { return nil }
+        // A month past the last goes on into the next year, and so for the rest.
+        let y = (minus ? -year : year) + (parts[0] - 1) / 12, m = (parts[0] + 11) % 12 + 1
+        return Date(timeIntervalSinceReferenceDate: Double((Civil.day(y, m, 1, julian: false) + parts[1] - 1) * 86400 + parts[2] * 3600 + parts[3] * 60 + parts[4]))
     }
 
     // MARK: Writing
@@ -190,7 +256,7 @@ struct PlistXML {
         case let .bool(b): out += (b ? "<true/>\n" : "<false/>\n").utf8
         case let .int(v): out += "<integer>\(v)</integer>\n".utf8
         case let .uint(v): out += "<integer>\(v)</integer>\n".utf8
-        case let .real(d, float): out += "<real>\(d.isNaN ? "nan" : d.isInfinite ? d > 0 ? "+infinity" : "-infinity" : plain(d, float))</real>\n".utf8
+        case let .real(d, _): out += "<real>\(d.isNaN ? "nan" : d.isInfinite ? d > 0 ? "+infinity" : "-infinity" : String(format: "%.17g", d))</real>\n".utf8
         case let .date(d): out += "<date>\(ISODate.text(d))</date>\n".utf8
         case let .data(d):
             out += "<data>\n".utf8
@@ -212,7 +278,6 @@ struct PlistXML {
         case let .id(n): out += "<dict>\n".utf8; tabs(depth + 1); out += "<key>CF$UID</key>\n".utf8; tabs(depth + 1); out += "<integer>\(n)</integer>\n".utf8; tabs(depth); out += "</dict>\n".utf8
         }
     }
-    private static func plain(_ d: Double, _ float: Bool) -> String { let s = float ? "\(Float(d))" : "\(d)"; return s.hasSuffix(".0") ? String(s.dropLast(2)) : s }
 }
 
 struct PlistBinary {
@@ -443,7 +508,7 @@ struct PlistOld {
             var out: [UInt8] = [], half: UInt8?
             while i < b.count, b[i] != 62 {
                 if b[i] <= 32 { i += 1; continue }
-                guard let d = hexDigit(b[i]) else { throw failed("Malformed data byte group; invalid hex") }
+                guard let d = hexDigit(b[i]) else { throw PlistText.failed("Malformed data byte group at line \(line); invalid hex") }
                 if let h = half { out.append(h << 4 | d); half = nil } else { half = d }
                 i += 1
             }
@@ -471,7 +536,7 @@ struct PlistOld {
             i += 1
             out[k] = try value()
             skip()
-            if i < b.count, b[i] == 59 { i += 1 } else if i < b.count, b[i] == end {} else { throw PlistText.failed("Missing ';' on line \(line)") }
+            if i < b.count, b[i] == 59 { i += 1 } else { throw PlistText.failed("Missing ';' on line \(line)") }
         }
     }
     private mutating func quoted() throws -> String {

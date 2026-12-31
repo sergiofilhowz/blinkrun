@@ -46,7 +46,14 @@ public func _convertErrorToNSError(_ error: any Error) -> NSError {
     if let own = error as? NSError { return own }
     if let one = error as? any _BridgedNSError { return one._nsError }
     if let own = error as? any CustomNSError { return NSError(of: error, type(of: own).errorDomain, own.errorCode, own.errorUserInfo) }
-    return NSError(of: error, error._domain, error._code, [:])
+    // What a coder couldn't read or write says where.
+    var at: ([any CodingKey], String, (any Error)?)?
+    if let e = error as? DecodingError {
+        switch e { case let .typeMismatch(_, c), let .valueNotFound(_, c), let .keyNotFound(_, c), let .dataCorrupted(c): at = (c.codingPath, c.debugDescription, c.underlyingError); @unknown default: break }
+    } else if let e = error as? EncodingError, case let .invalidValue(_, c) = e { at = (c.codingPath, c.debugDescription, c.underlyingError) }
+    var info: [String: Any] = [:]
+    if let at { info = ["NSCodingPath": at.0, NSDebugDescriptionErrorKey: at.1]; if let e = at.2 { info[NSUnderlyingErrorKey] = _convertErrorToNSError(e) } }
+    return NSError(of: error, error._domain, error._code, info)
 }
 /// And the other way.
 public func _convertNSErrorToError(_ error: NSError?) -> any Error { error?.origin ?? error ?? NSError(domain: "Foundation._GenericObjCError", code: 0) }
@@ -105,7 +112,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
 
     open override var description: String {
         if let origin { return String(reflecting: origin) }
-        let said = info[NSLocalizedDescriptionKey] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : nil)
+        let said = info[NSLocalizedDescriptionKey] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
         var all = "Error Domain=\(domain) Code=\(code) \"\(said ?? "(null)")\""
         if !info.isEmpty { all += " UserInfo={" + NSError.inOrder(info).map { "\($0)=\(NSError.said($1))" }.joined(separator: ", ") + "}" }
         return all
@@ -146,10 +153,11 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
             default: break
             }
         }
+        if code == 518, info[NSFilePathErrorKey] != nil, let name, let url = info[NSURLErrorKey] as? URL { return "The file “\(name)” couldn’t be saved because URL type \(url.scheme ?? "") isn’t supported." }
         if code == 2048, let value = info["NSInvalidValue"] { return "The value “\(value)” is invalid." }
-        guard let line = NSError.cocoaTexts.first(where: { $0.code == code }) else { return nil }
-        guard let name, let named = line.named else { return line.plain }
-        return named.replacingOccurrences(of: "%N", with: name).replacingOccurrences(of: "%F", with: folder ?? "")
+        guard let line = ownLine else { return nil }
+        guard let name, !line[2].isEmpty else { return String(line[1]) }
+        return line[2].replacingOccurrences(of: "%N", with: name).replacingOccurrences(of: "%F", with: folder ?? "")
     }
     private var ownReason: String? {
         if domain == NSPOSIXErrorDomain {
@@ -158,84 +166,78 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         }
         guard domain == NSCocoaErrorDomain else { return nil }
         switch code {
-        case 4, 260: return (info["NSUserStringVariant"] as? [String])?.contains("Folder") == true ? "The folder doesn’t exist." : "The file doesn’t exist."
-        case 257, 513: return "You don’t have permission."
-        case 259: return "The file isn’t in the correct format."
-        case 516: return (info[NSFilePathErrorKey] as? String).map { "A file with the name “\(Paths.last($0))” already exists." } ?? "A file with the same name already exists."
-        case 261, 517: return "The specified text encoding isn’t applicable."
-        case 640: return "There isn’t enough space."
-        case 642: return "The volume is read only."
+        case 4 where (info["NSUserStringVariant"] as? [String])?.contains("Folder") == true, 260 where (info["NSUserStringVariant"] as? [String])?.contains("Folder") == true: return "The folder doesn’t exist."
+        case 516: if let p = info[NSFilePathErrorKey] as? String { return "A file with the name “\(Paths.last(p))” already exists." }
         case 2048: return ownDescription
-        case 3840: return "The data is not in the correct format."
-        case 4864, 4866: return "The data isn’t in the correct format."
-        case 4865: return "The data is missing."
-        default: return nil
+        default: break
         }
+        return ownLine.flatMap { $0.count > 3 && !$0[3].isEmpty ? String($0[3]) : nil }
     }
     private var ownSuggestion: String? {
         guard domain == NSCocoaErrorDomain else { return nil }
-        switch code {
-        case 259: return "The file might be corrupted, truncated, or in an unexpected format."
-        case 516: return "To save the file, either provide a different name, or move aside or delete the existing file, and try again."
-        case 261, 517: return "If possible, select a different text encoding."
-        case 2048: return "Please provide a valid value."
-        default: return nil
-        }
+        return ownLine.flatMap { $0.count > 4 ? String($0[4]) : nil }
     }
-    /// Without a file, and with one: %N is its name and %F that of its folder.
-    private static let cocoaTexts: [(code: Int, plain: String, named: String?)] = """
-        4|The file doesn’t exist.|The file “%N” doesn’t exist.
-        255|The file couldn’t be locked.|The file “%N” couldn’t be locked.
+    private var ownLine: [Substring]? {
+        let mark = "\(code)|"
+        return NSError.cocoaTexts.split(separator: "\n").first { $0.hasPrefix(mark) }?.split(separator: "|", omittingEmptySubsequences: false)
+    }
+    /// The code, what is said without a file and with one (%N is its name and %F that of its folder), the reason, and what to do.
+    private static let cocoaTexts = """
+        4|The file doesn’t exist.|The file “%N” doesn’t exist.|The file doesn’t exist.
+        255|The file couldn’t be locked.|The file “%N” couldn’t be locked.|The file couldn’t be locked.|The file might already be locked, or you may not have permission to lock it.
         256|The file couldn’t be opened.|The file “%N” couldn’t be opened.
-        257|The file couldn’t be opened because you don’t have permission to view it.|The file “%N” couldn’t be opened because you don’t have permission to view it.
-        258|The file name is invalid.|The item couldn’t be opened because the file name “%N” is invalid.
-        259|The file couldn’t be opened because it isn’t in the correct format.|The file “%N” couldn’t be opened because it isn’t in the correct format.
-        260|The file couldn’t be opened because it doesn’t exist.|The file “%N” couldn’t be opened because there is no such file.
-        261|The file couldn’t be opened using the specified text encoding.
-        262|The file couldn’t be opened because the specified URL type isn’t supported.
-        263|The item couldn’t be opened because it is too large.|The item “%N” couldn’t be opened because it is too large.
-        264|The file couldn’t be opened because the text encoding of the contents couldn’t be determined.|The file “%N” couldn’t be opened because the text encoding of its contents can’t be determined.
+        257|The file couldn’t be opened because you don’t have permission to view it.|The file “%N” couldn’t be opened because you don’t have permission to view it.|You don’t have permission.|To view or change permissions, select the item in the Finder and choose File > Get Info.
+        258|The file name is invalid.|The item couldn’t be opened because the file name “%N” is invalid.|The file name is invalid.
+        259|The file couldn’t be opened because it isn’t in the correct format.|The file “%N” couldn’t be opened because it isn’t in the correct format.|The file isn’t in the correct format.|The file might be corrupted, truncated, or in an unexpected format.
+        260|The file couldn’t be opened because it doesn’t exist.|The file “%N” couldn’t be opened because there is no such file.|The file doesn’t exist.
+        261|The file couldn’t be opened using the specified text encoding.||The specified text encoding isn’t applicable.|The file may have been saved using a different text encoding, or it may not be a text file.
+        262|The file couldn’t be opened because the specified URL type isn’t supported.||The specified URL type isn’t supported.
+        263|The item couldn’t be opened because it is too large.|The item “%N” couldn’t be opened because it is too large.|The item is too large.
+        264|The file couldn’t be opened because the text encoding of the contents couldn’t be determined.|The file “%N” couldn’t be opened because the text encoding of its contents can’t be determined.|The text encoding of the contents couldn’t be determined.|You may be able to open the file by specifying a text encoding.
         512|The file couldn’t be saved.|The file “%N” couldn’t be saved in the folder “%F”.
-        513|The file couldn’t be saved because you don’t have permission.|You don’t have permission to save the file “%N” in the folder “%F”.
-        514|The item couldn’t be saved because the file name is invalid.|The item couldn’t be saved because the file name “%N” is invalid.
-        516|The file couldn’t be saved because a file with the same name already exists.|The file “%N” couldn’t be saved in the folder “%F” because a file with the same name already exists.
-        517|The file couldn’t be saved using the specified text encoding.
-        518|The file couldn’t be saved because the specified URL type isn’t supported.
-        640|The file couldn’t be saved because there isn’t enough space.|You can’t save the file “%N” because there isn’t enough space.
-        642|The file couldn’t be saved because the volume is read only.|You can’t save the file “%N” because the volume is read only.
-        768|The disk could not be ejected because it is in use.
-        769|The disk could not be ejected.
-        1024|The value is invalid.
-        2048|The value is invalid.
-        3072|The operation was cancelled.
-        3328|The requested operation couldn’t be completed because the feature is not supported.
-        3840|The data couldn’t be read because it isn’t in the correct format.
-        3841|The data couldn’t be read because it is in a format that this application doesn’t understand.
-        3842|The data couldn’t be read because of an error in the source of the data.
-        3851|The data couldn’t be written because of an error in the destination for the data.
-        3852|The data couldn’t be written because of an error in the content of the data.
-        4097|Couldn’t communicate with a helper application.
-        4099|Couldn’t communicate with a helper application.
-        4101|Couldn’t communicate with a helper application.
-        4102|Couldn’t communicate with a helper application.
-        4353|Couldn’t retrieve the contents of the file because it is not available on iCloud yet.|Couldn’t retrieve the contents of “%N” because it is not available on iCloud yet.
-        4354|Couldn’t upload the file to iCloud because there isn’t enough space in your account.|Couldn’t upload “%N” to iCloud because there isn’t enough space in your account.
-        4355|Couldn’t access your iCloud account. The iCloud servers might be unreachable or your settings might be incorrect.
-        4608|Handoff couldn’t be completed.
-        4609|Handoff couldn’t be completed because the network is not available.
-        4610|Handoff couldn’t be completed because the application on your other device did not respond in time.
-        4611|Handoff couldn’t be completed because the application on your other device sent too much information.
-        4864|The data couldn’t be read because it isn’t in the correct format.
-        4865|The data couldn’t be read because it is missing.
-        4866|The data couldn’t be written because it isn’t in the correct format.
-        4992|The requested application data could not be downloaded because there is not enough storage on the device.
-        4993|The requested application data will exceed the size limit allowed for this application.
-        4994|The requested application data doesn’t exist.
-        4995|The App Store is temporarily unavailable.
-        """.split(separator: "\n").map { line in
-            let parts = line.split(separator: "|")
-            return (Int(parts[0])!, String(parts[1]), parts.count > 2 ? String(parts[2]) : nil)
-        }
+        513|The file couldn’t be saved because you don’t have permission.|You don’t have permission to save the file “%N” in the folder “%F”.|You don’t have permission.|To view or change permissions, select the item in the Finder and choose File > Get Info.
+        514|The item couldn’t be saved because the file name is invalid.|The item couldn’t be saved because the file name “%N” is invalid.|The file name is invalid.
+        516|The file couldn’t be saved because a file with the same name already exists.|The file “%N” couldn’t be saved in the folder “%F” because a file with the same name already exists.|A file with the same name already exists.|To save the file, either provide a different name, or move aside or delete the existing file, and try again.
+        517|The file couldn’t be saved using the specified text encoding.||The specified text encoding isn’t applicable.|If possible, select a different text encoding.
+        518|The file couldn’t be saved because the specified URL type isn’t supported.||The specified URL type isn’t supported.
+        640|The file couldn’t be saved because there isn’t enough space.|You can’t save the file “%N” because there isn’t enough space.|There isn’t enough space.|Remove some files from the volume, and then try again.
+        642|The file couldn’t be saved because the volume is read only.|You can’t save the file “%N” because the volume is read only.|The volume is read only.|Try saving the file to another volume.
+        768|The disk could not be ejected because it is in use.|
+        769|The disk could not be ejected.|
+        1024|The value is invalid.||The value is invalid.|Please provide a valid value.
+        2048|The value is invalid.||The value is invalid.|Please provide a valid value.
+        3072|The operation was cancelled.||The operation was cancelled.
+        3328|The requested operation couldn’t be completed because the feature is not supported.||The requested operation is not supported.
+        3840|The data couldn’t be read because it isn’t in the correct format.||The data is not in the correct format.
+        3841|The data couldn’t be read because it is in a format that this application doesn’t understand.||The data is in a format that this application doesn’t understand.
+        3842|The data couldn’t be read because of an error in the source of the data.||An error occurred in the source of the data.
+        3851|The data couldn’t be written because of an error in the destination for the data.||An error occurred in the destination for the data.
+        3852|The data couldn’t be written because of an error in the content of the data.||An error occurred in the content of the data.
+        4097|Couldn’t communicate with a helper application.|||Try your operation again. If that fails, quit and relaunch the application and try again.
+        4099|Couldn’t communicate with a helper application.|||Try your operation again. If that fails, quit and relaunch the application and try again.
+        4101|Couldn’t communicate with a helper application.|||Try your operation again. If that fails, quit and relaunch the application and try again.
+        4102|Couldn’t communicate with a helper application.|
+        4353|Couldn’t retrieve the contents of the file because it is not available on iCloud yet.|Couldn’t retrieve the contents of “%N” because it is not available on iCloud yet.|The file is not available on iCloud yet.|Please wait for the device which created this document to upload it to iCloud.
+        4354|Couldn’t upload the file to iCloud because there isn’t enough space in your account.|Couldn’t upload “%N” to iCloud because there isn’t enough space in your account.|There isn’t enough space in your account.|Please visit iCloud settings to make more space available on your account.
+        4355|Couldn’t access your iCloud account. The iCloud servers might be unreachable or your settings might be incorrect.||The iCloud servers might be unreachable or your settings might be incorrect.|Please check your network and your iCloud settings.
+        4608|Handoff couldn’t be completed.|
+        4609|Handoff couldn’t be completed because the network is not available.|||Please enable network connectivity and try again.
+        4610|Handoff couldn’t be completed because the application on your other device did not respond in time.|
+        4611|Handoff couldn’t be completed because the application on your other device sent too much information.|
+        4864|The data couldn’t be read because it isn’t in the correct format.||The data isn’t in the correct format.
+        4865|The data couldn’t be read because it is missing.||The data is missing.
+        4866|The data couldn’t be written because it isn’t in the correct format.||The data isn’t in the correct format.
+        4992|The requested application data could not be downloaded because there is not enough storage on the device.||There isn’t enough storage on the device.|Remove some data or applications from your device and try again.
+        4993|The requested application data will exceed the size limit allowed for this application.|
+        4994|The requested application data doesn’t exist.|
+        4995|The App Store is temporarily unavailable.|||Try again later.
+        5120|Your invitation couldn’t be sent.|||There may be a problem with the server. Please try again later.
+        5121|Your invitation couldn’t be sent.|||You don’t have enough iCloud storage to share this. Upgrade your storage plan, or delete other items from iCloud.
+        5122|You’ve reached the maximum number of invites.|||New invitations can’t be sent. Reduce the number of people you’re inviting or have previously invited, then try again.
+        5123|Your invitation couldn’t be sent.|||Changes were made on another device. Please try again.
+        5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
+        5375|Sorry, your invitation couldn’t be sent.|
+        """
 }
 public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?
 
@@ -247,7 +249,7 @@ public protocol _BridgedNSError: Error {
 public protocol _ErrorCodeProtocol: Equatable {
     associatedtype _ErrorType: _BridgedStoredNSError where _ErrorType.Code == Self
 }
-public protocol _BridgedStoredNSError: _BridgedNSError, CustomNSError, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
+public protocol _BridgedStoredNSError: _BridgedNSError, CustomNSError, Hashable, CustomStringConvertible, CustomDebugStringConvertible, ObjectBridged where _ObjectiveCType == NSError {
     associatedtype Code: _ErrorCodeProtocol, RawRepresentable where Code.RawValue: FixedWidthInteger, Code._ErrorType == Self
     init(_nsError: NSError)
 }
@@ -258,10 +260,14 @@ extension _ErrorCodeProtocol {
 extension _BridgedStoredNSError {
     public init(_ code: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(code.rawValue), userInfo: userInfo)) }
     /// From an NSError of the same domain.
+    public func _bridgeToObjectiveC() -> NSError { _nsError }
+    public static func from(_ o: NSError) -> Self? { o.domain == errorDomain ? Self(_nsError: o) : nil }
     public init?(bridged error: any Error) {
         guard let error = error as? NSError, error.domain == Self.errorDomain else { return nil }
         self.init(_nsError: error)
     }
+    /// What takes its place as an `any Error`, as Apple's has it: what is caught prints as an NSError.
+    public func _getEmbeddedNSError() -> AnyObject? { _nsError }
     public var code: Code { Code(rawValue: Code.RawValue(_nsError.code))! }
     public var errorCode: Int { _nsError.code }
     public var userInfo: [String: Any] { _nsError.userInfo }

@@ -1,4 +1,4 @@
-public struct URLResourceKey: RawRepresentable, Hashable, Sendable {
+public struct URLResourceKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -37,7 +37,7 @@ public struct URLResourceKey: RawRepresentable, Hashable, Sendable {
     public static let volumeURLForRemountingKey = Self(rawValue: "NSURLVolumeURLForRemountingKey"), volumeURLKey = Self(rawValue: "NSURLVolumeURLKey"), volumeUUIDStringKey = Self(rawValue: "NSURLVolumeUUIDStringKey")
     public static let volumeAvailableCapacityForImportantUsageKey = Self(rawValue: "NSURLVolumeAvailableCapacityForImportantUsageKey"), volumeAvailableCapacityForOpportunisticUsageKey = Self(rawValue: "NSURLVolumeAvailableCapacityForOpportunisticUsageKey"), contentTypeKey = Self(rawValue: "NSURLContentTypeKey")
 }
-public struct URLFileResourceType: RawRepresentable, Hashable, Sendable {
+public struct URLFileResourceType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let namedPipe = Self(rawValue: "NSURLFileResourceTypeNamedPipe"), characterSpecial = Self(rawValue: "NSURLFileResourceTypeCharacterSpecial"), directory = Self(rawValue: "NSURLFileResourceTypeDirectory"), blockSpecial = Self(rawValue: "NSURLFileResourceTypeBlockSpecial")

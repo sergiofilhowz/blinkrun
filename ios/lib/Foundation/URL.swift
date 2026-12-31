@@ -220,7 +220,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     public var standardizedFileURL: URL { isFileURL ? URL(filePath: Paths.standard(path), directoryHint: hasDirectoryPath ? .isDirectory : .notDirectory) : self }
     public func resolvingSymlinksInPath() -> URL {
         guard isFileURL else { return self }
-        let real = Paths.standard(Paths.real(path))
+        let real = Paths.followed(path)
         return URL(filePath: real, directoryHint: hasDirectoryPath ? .isDirectory : .checkFileSystem)
     }
     public mutating func resolveSymlinksInPath() { self = resolvingSymlinksInPath() }

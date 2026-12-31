@@ -69,9 +69,22 @@ enum Paths {
     /// As `standardizingPath`: `~` opened up, `.` and `..` taken away, and links followed where a `..` would go through one.
     static func standard(_ path: String) -> String {
         let p = trimmed(squeezed(expanded(path)))
-        let done = p.utf8.first == 47 && p.utf8.split(separator: 47).contains { $0.elementsEqual("..".utf8) } ? real(p) : resolved(p)
-        return done.hasPrefix("/private/var/") || done.hasPrefix("/private/tmp") ? String(done.dropFirst(8)) : done
+        guard p.utf8.first == 47 else { return dotless(p) }
+        return short(p.utf8.split(separator: 47).contains { $0.elementsEqual("..".utf8) } ? real(p) : resolved(p))
     }
+    /// Where the links of a path lead; one that ends nowhere stays as it is.
+    static func followed(_ path: String) -> String {
+        let p = trimmed(squeezed(expanded(path)))
+        guard p.utf8.first == 47 else { return dotless(p) }
+        let to = real(p)
+        return Files.stat(to, follow: false) != nil ? short(to) : resolved(p)
+    }
+    private static func short(_ path: String) -> String {
+        guard path.hasPrefix("/private/") else { return path }
+        let less = String(path.dropFirst(8))
+        return Files.stat(less, follow: false) != nil ? less : path
+    }
+    private static func dotless(_ path: String) -> String { path.utf8.split(separator: 47).map { Substring($0) }.filter { $0 != "." }.joined(separator: "/") }
     /// What the folder of links leads to, one after the other; a path that isn't there stays as it is from there on.
     static func real(_ path: String) -> String {
         var left = Array(path.utf8.split(separator: 47).map { String(Substring($0)) }.reversed()), at = "", turns = 0

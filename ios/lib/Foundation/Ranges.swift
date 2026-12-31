@@ -271,6 +271,10 @@ open class NSIndexSet: NSObject, NSCopying, NSMutableCopying, @unchecked Sendabl
     open var count: Int { held.count }
     open var firstIndex: Int { held.first ?? NSNotFound }
     open var lastIndex: Int { held.last ?? NSNotFound }
+    open override var description: String {
+        let all = held.rangeView.map { $0.count == 1 ? "\($0.lowerBound)" : "\($0.lowerBound)-\($0.upperBound - 1)" }
+        return "<\(type(of: self)): \(ObjectBox.at(self))>" + (all.isEmpty ? "(no indexes)" : "[number of indexes: \(held.count) (in \(all.count) ranges), indexes: (\(all.joined(separator: " ")))]")
+    }
     open func contains(_ i: Int) -> Bool { held.contains(i) }
     open func contains(in r: NSRange) -> Bool { held.contains(integersIn: r.location..<r.upperBound) }
     open func indexGreaterThanIndex(_ i: Int) -> Int { held.integerGreaterThan(i) ?? NSNotFound }
@@ -369,8 +373,10 @@ open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
     let held: IndexPath
     public init(indexPath: IndexPath) { held = indexPath }
     public convenience init(index: Int) { self.init(indexPath: IndexPath(index: index)) }
+    public convenience init(indexes: UnsafePointer<Int>?, length: Int) { self.init(indexPath: IndexPath(indexes: Array(UnsafeBufferPointer(start: indexes, count: indexes == nil ? 0 : length)))) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open var length: Int { held.count }
+    open override var description: String { "<\(type(of: self)): \(ObjectBox.at(self))> {length = \(held.count), path = \(held.map { "\($0)" }.joined(separator: " - "))}" }
     open func index(atPosition p: Int) -> Int { p < held.count ? held[p] : NSNotFound }
     open func compare(_ o: IndexPath) -> ComparisonResult { held.compare(o) }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSIndexPath)?.held == held || o as? IndexPath == held }

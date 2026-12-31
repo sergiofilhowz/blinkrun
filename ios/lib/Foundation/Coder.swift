@@ -149,6 +149,7 @@ open class NSKeyedUnarchiver: NSCoder {
     public init(forReadingFrom data: Data) throws {
         guard let d = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any], d["$archiver"] as? String == "NSKeyedArchiver", let o = d["$objects"] as? [Any], let t = d["$top"] as? [String: Any] else {
             let head = (0..<8).map { "0x" + String($0 < data.count ? data[data.startIndex + $0] : 0, radix: 16) }.joined(separator: ", ")
+            if data.isEmpty { throw NSKeyedUnarchiver.bad("*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: data is empty; did you forget to send -finishEncoding to the NSKeyedArchiver?") }
             throw NSKeyedUnarchiver.bad("*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (\(head))")
         }
         (objects, top) = (o, t)

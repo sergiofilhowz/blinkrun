@@ -3,9 +3,12 @@ open class PropertyListEncoder: @unchecked Sendable {
     open var userInfo: [CodingUserInfoKey: any Sendable] = [:]
     public init() {}
     open func encode<T: Encodable>(_ value: T) throws -> Data {
-        guard let v = try PlistWriting(self, nil).part(value, nil, nil) else { throw EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(T.self) did not encode any values.")) }
+        func no(_ why: String) -> EncodingError {
+            .invalidValue(value, .init(codingPath: [], debugDescription: "Unable to encode the given top-level value as a property list", underlyingError: EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(T.self) \(why)"))))
+        }
+        guard let v = try PlistWriting(self, nil).part(value, nil, nil) else { throw no("did not encode any values.") }
         guard v is PlistList || v is PlistDict else {
-            throw EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(T.self) encoded as \(v is String ? "string" : v is Date ? "date" : (v as? NSNumber)?.isBool ?? false ? "boolean" : v is Data ? "data" : "number") property list fragment."))
+            throw no("encoded as \(v is String ? "string" : v is Date ? "date" : (v as? NSNumber)?.isBool ?? false ? "boolean" : v is Data ? "data" : "number") property list fragment.")
         }
         return try PropertyListSerialization.data(fromPropertyList: PlistWriting.plain(v), format: outputFormat, options: 0)
     }
@@ -73,22 +76,25 @@ open class PropertyListDecoder: @unchecked Sendable {
     open func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T { var f = PropertyListSerialization.PropertyListFormat.xml; return try decode(type, from: data, format: &f) }
     open func decode<T: Decodable>(_ type: T.Type, from data: Data, format: inout PropertyListSerialization.PropertyListFormat) throws -> T {
         let v: Any
-        do { v = try PropertyListSerialization.propertyList(from: data, options: [], format: &format) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not a valid property list.", underlyingError: error)) }
-        return try PlistReading(self, v, nil).decode(type, v, nil, nil)
+        do { (v, format) = try PlistText.read(data, coder: true) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not a valid property list.", underlyingError: error)) }
+        let r = PlistReading(self, v, nil)
+        r.xml = format != .binary
+        return try r.decode(type, v, nil, nil)
     }
 }
 final class PlistReading: Decoder {
     let options: PropertyListDecoder
-    var at: Any, trail: CodingTrail?
+    var at: Any, trail: CodingTrail?, xml = true
     var codingPath: [any CodingKey] { CodingTrail.path(trail) }
     var userInfo: [CodingUserInfoKey: Any] { options.userInfo }
     init(_ o: PropertyListDecoder, _ v: Any, _ t: CodingTrail?) { (options, at, trail) = (o, v, t) }
+    func like(_ v: Any, _ t: CodingTrail?) -> PlistReading { let n = PlistReading(options, v, t); n.xml = xml; return n }
     static func isNull(_ v: Any) -> Bool { v as? String == "$null" }
 
     func mismatch(_ type: Any.Type, _ v: Any, _ trail: CodingTrail?, _ key: (any CodingKey)?) -> DecodingError {
         let path = CodingTrail.path(trail, key)
-        if PlistReading.isNull(v) { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Expected \(type) but found null value instead.")) }
-        let found = v is String ? "a string" : v is Date ? "a date" : v is Data ? "a data value" : v is [Any] ? "an array" : v is [String: Any] ? "a dictionary" : (v as? NSNumber)?.isBool ?? false ? "a boolean" : "a number"
+        if PlistReading.isNull(v) { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of \(type) -- found null value instead")) }
+        let found = v is String ? "a string" : v is Date ? "a date" : v is Data ? "a data value" : v is [Any] ? "an array" : v is [String: Any] ? "a dictionary" : (v as? NSNumber)?.isBool ?? false ? "a boolean" : (v as? NSNumber)?.isReal ?? false ? "a real number" : "an integer"
         return .typeMismatch(type, .init(codingPath: path, debugDescription: "Expected to decode \(type) but found \(found) instead."))
     }
     func decode<T: Decodable>(_ type: T.Type, _ v: Any, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> T {
@@ -108,13 +114,13 @@ struct PlistSingle: SingleValueDecodingContainer {
     func decodeNil() -> Bool { PlistReading.isNull(v) }
     private func number<T>(_ t: T.Type, _ f: (NSNumber) -> T?) throws -> T {
         guard let n = v as? NSNumber, !n.isBool else { throw r.mismatch(t, v, trail, nil) }
-        guard let x = f(n) else { throw DecodingError.dataCorrupted(.init(codingPath: codingPath, debugDescription: "Parsed property list number <\(n)> does not fit in \(t).")) }
+        guard let x = f(n) else { throw DecodingError.dataCorrupted(.init(codingPath: codingPath, debugDescription: r.xml && !n.isReal ? "Invalid <integer> value on line 1" : "\(r.xml || !n.isReal ? "Parsed property" : "Property") list number <\(n)> does not fit in \(t).")) }
         return x
     }
     func decode(_ t: Bool.Type) throws -> Bool { guard let n = v as? NSNumber, n.isBool else { throw r.mismatch(t, v, trail, nil) }; return n.boolValue }
     func decode(_ t: String.Type) throws -> String { guard let s = v as? String, s != "$null" else { throw r.mismatch(t, v, trail, nil) }; return s }
     func decode(_ t: Double.Type) throws -> Double { try number(t) { $0.doubleValue } }
-    func decode(_ t: Float.Type) throws -> Float { try number(t) { Float($0.doubleValue) } }
+    func decode(_ t: Float.Type) throws -> Float { try number(t) { r.xml || !$0.isReal ? Float($0.doubleValue) : Float(exactly: $0.doubleValue) } }
     func decode(_ t: Int.Type) throws -> Int { try number(t, Int.from) }
     func decode(_ t: Int8.Type) throws -> Int8 { try number(t, Int8.from) }
     func decode(_ t: Int16.Type) throws -> Int16 { try number(t, Int16.from) }
@@ -142,7 +148,7 @@ struct PlistUnkeyed: UnkeyedDecodingContainer {
     mutating func decode<T: Decodable>(_ t: T.Type) throws -> T { let v = try r.decode(t, try here(t), trail, IndexKey(currentIndex)); currentIndex += 1; return v }
     mutating func nestedContainer<K: CodingKey>(keyedBy: K.Type) throws -> KeyedDecodingContainer<K> { let c = try PlistKeyed<K>(r, try here(KeyedDecodingContainer<K>.self), trail, IndexKey(currentIndex)); currentIndex += 1; return KeyedDecodingContainer(c) }
     mutating func nestedUnkeyedContainer() throws -> any UnkeyedDecodingContainer { let c = try PlistUnkeyed(r, try here((any UnkeyedDecodingContainer).self), trail, IndexKey(currentIndex)); currentIndex += 1; return c }
-    mutating func superDecoder() throws -> any Decoder { let d = PlistReading(r.options, try here((any Decoder).self), CodingTrail(IndexKey(currentIndex), trail)); currentIndex += 1; return d }
+    mutating func superDecoder() throws -> any Decoder { let d = r.like(try here((any Decoder).self), CodingTrail(IndexKey(currentIndex), trail)); currentIndex += 1; return d }
 }
 struct PlistKeyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let r: PlistReading, trail: CodingTrail?, all: [String: Any]
@@ -158,6 +164,6 @@ struct PlistKeyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     func decode<T: Decodable>(_ t: T.Type, forKey k: Key) throws -> T { try r.decode(t, try at(k), trail, k) }
     func nestedContainer<K: CodingKey>(keyedBy: K.Type, forKey k: Key) throws -> KeyedDecodingContainer<K> { KeyedDecodingContainer(try PlistKeyed<K>(r, try at(k), trail, k)) }
     func nestedUnkeyedContainer(forKey k: Key) throws -> any UnkeyedDecodingContainer { try PlistUnkeyed(r, try at(k), trail, k) }
-    func superDecoder() throws -> any Decoder { PlistReading(r.options, all["super"] ?? "$null", CodingTrail(IndexKey(name: "super"), trail)) }
-    func superDecoder(forKey k: Key) throws -> any Decoder { PlistReading(r.options, all[k.stringValue] ?? "$null", CodingTrail(k, trail)) }
+    func superDecoder() throws -> any Decoder { r.like(all["super"] ?? "$null", CodingTrail(IndexKey(name: "super"), trail)) }
+    func superDecoder(forKey k: Key) throws -> any Decoder { r.like(all[k.stringValue] ?? "$null", CodingTrail(k, trail)) }
 }

@@ -1,4 +1,4 @@
-public struct FileAttributeKey: RawRepresentable, Hashable, Sendable {
+public struct FileAttributeKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -17,7 +17,7 @@ public struct FileAttributeKey: RawRepresentable, Hashable, Sendable {
     public static let ownerAccountName = Self(rawValue: "NSFileOwnerAccountName")
     public static let posixPermissions = Self(rawValue: "NSFilePosixPermissions")
     public static let protectionKey = Self(rawValue: "NSFileProtectionKey")
-    public static let referenceCount = Self(rawValue: "NSFileCount")
+    public static let referenceCount = Self(rawValue: "NSFileReferenceCount")
     public static let size = Self(rawValue: "NSFileSize")
     public static let systemFileNumber = Self(rawValue: "NSFileSystemFileNumber")
     public static let systemFreeNodes = Self(rawValue: "NSFileSystemFreeNodes")
@@ -27,7 +27,7 @@ public struct FileAttributeKey: RawRepresentable, Hashable, Sendable {
     public static let systemSize = Self(rawValue: "NSFileSystemSize")
     public static let type = Self(rawValue: "NSFileType")
 }
-public struct FileAttributeType: RawRepresentable, Hashable, Sendable {
+public struct FileAttributeType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -39,7 +39,7 @@ public struct FileAttributeType: RawRepresentable, Hashable, Sendable {
     public static let typeSymbolicLink = Self(rawValue: "NSFileTypeSymbolicLink")
     public static let typeUnknown = Self(rawValue: "NSFileTypeUnknown")
 }
-public struct FileProtectionType: RawRepresentable, Hashable, Sendable {
+public struct FileProtectionType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let complete = Self(rawValue: "NSFileProtectionComplete")
@@ -164,7 +164,7 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func isReadableFile(atPath p: String) -> Bool { _native_access(p, 4) == 0 }
     open func isWritableFile(atPath p: String) -> Bool { _native_access(p, 2) == 0 }
     open func isExecutableFile(atPath p: String) -> Bool { _native_access(p, 1) == 0 }
-    open func isDeletableFile(atPath p: String) -> Bool { _native_access(Paths.parent(p).isEmpty ? "." : Paths.parent(p), 3) == 0 }
+    open func isDeletableFile(atPath p: String) -> Bool { _native_access(Paths.parent(p).isEmpty ? "." : Paths.parent(p), 2) == 0 }
     open func contents(atPath p: String) -> Data? { Files.read(p).map { Data($0) } }
     @discardableResult open func createFile(atPath p: String, contents: Data?, attributes: [FileAttributeKey: Any]? = nil) -> Bool {
         do {
@@ -190,7 +190,13 @@ open class FileManager: NSObject, @unchecked Sendable {
     // MARK: Folders
 
     open func contentsOfDirectory(atPath p: String) throws -> [String] {
-        guard let s = Files.stat(p) else { let e = _native_error(); throw CocoaError.file(e, p, reading: true, how: "Folder") }
+        guard let s = Files.stat(p) else {
+            let e = _native_error()
+            var info = CocoaError.file(e, p, reading: true, how: "Folder").userInfo
+            guard e == 2 else { throw CocoaError.file(e, p, reading: true, how: "Folder") }
+            info[NSUnderlyingErrorKey] = NSError(domain: NSOSStatusErrorDomain, code: -43)
+            throw CocoaError(.fileReadNoSuchFile, userInfo: info)
+        }
         guard Files.type(s) == Files.folderBit else { throw CocoaError.file(20, p, reading: true, how: "Folder") }
         guard _native_access(p, 4) == 0 else { throw CocoaError.file(13, p, reading: true, how: "Folder") }
         return _native_list(p)
@@ -207,6 +213,7 @@ open class FileManager: NSObject, @unchecked Sendable {
     }
     open func subpathsOfDirectory(atPath p: String) throws -> [String] {
         var out: [String] = []
+        guard Files.stat(p) != nil else { throw CocoaError.file(_native_error(), p, reading: true) }
         func go(_ inside: String) throws {
             for name in try contentsOfDirectory(atPath: inside.isEmpty ? p : "\(p)/\(inside)") {
                 let sub = inside.isEmpty ? name : "\(inside)/\(name)"
@@ -263,12 +270,14 @@ open class FileManager: NSObject, @unchecked Sendable {
         var e = -_native_mkdir(p, 0o777)
         if e == 2, all { try createDirectory(atPath: Paths.parent(p), withIntermediateDirectories: true, attributes: attributes); e = -_native_mkdir(p, 0o777) }
         if e == 17, all, Files.isFolder(p) { return }
+        // What isn't a folder on the way is what the error is about.
+        if e == 20, all, Files.stat(Paths.parent(p), follow: true) != nil { throw CocoaError.file(e, Paths.parent(p), reading: false) }
         // One that is there says that, and not that nobody may write by it.
         if e != 0 { throw CocoaError.file(e == 21 ? 17 : e, p, reading: false) }
         if let attributes { try setAttributes(attributes, ofItemAtPath: p) }
     }
     open func createDirectory(at url: URL, withIntermediateDirectories all: Bool, attributes: [FileAttributeKey: Any]? = nil) throws {
-        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
+        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme, userInfo: [NSURLErrorKey: url, NSFilePathErrorKey: url.path]) }
         try createDirectory(atPath: url.path, withIntermediateDirectories: all, attributes: attributes)
     }
 
@@ -312,7 +321,7 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func removeItem(at url: URL) throws { try removeItem(atPath: try own(url, false)) }
     open func trashItem(at url: URL, resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
     @discardableResult open func replaceItemAt(_ old: URL, withItemAt new: URL, backupItemName: String? = nil, options: ItemReplacementOptions = []) throws -> URL? {
-        func failed(_ e: any Error) -> any Error { CocoaError(.fileWriteUnknown, userInfo: ["NSFileOriginalItemLocationKey": old, NSURLErrorKey: old, "NSFileNewItemLocationKey": new, NSUnderlyingErrorKey: e]) }
+        func failed(_ e: any Error) -> any Error { CocoaError(.fileWriteUnknown, userInfo: ["NSFileOriginalItemLocationKey": old, NSURLErrorKey: old, "NSFileNewItemLocationKey": new, NSUnderlyingErrorKey: _convertErrorToNSError(e)]) }
         let a = old.path, b = new.path
         guard Files.stat(b, follow: false) != nil else { throw failed(CocoaError.file(_native_error(), b, reading: true)) }
         let had = Files.stat(a), aside = Paths.join(Paths.parent(a), backupItemName ?? ".\(UUID().uuidString)")
@@ -348,15 +357,20 @@ open class FileManager: NSObject, @unchecked Sendable {
         default: type = .typeUnknown
         }
         var out: [FileAttributeKey: Any] = [
-            .type: type, .size: NSNumber(value: UInt64(s[1])), .modificationDate: Files.date(s, 10), .creationDate: Files.date(s, 14), .posixPermissions: NSNumber(value: s[0] & 0o7777), .referenceCount: NSNumber(value: s[4]),
+            .type: type.rawValue as NSString, .size: NSNumber(value: UInt64(s[1])), .modificationDate: Files.date(s, 10), .creationDate: Files.date(s, 14), .posixPermissions: NSNumber(value: s[0] & 0o7777), .referenceCount: NSNumber(value: s[4]),
             .systemNumber: NSNumber(value: s[3]), .systemFileNumber: NSNumber(value: UInt64(s[2])), .ownerAccountID: NSNumber(value: s[5]), .groupOwnerAccountID: NSNumber(value: s[6]),
         ]
         if let n = Files.owner(s[5], "/etc/passwd") { out[.ownerAccountName] = n }
         if let n = Files.owner(s[6], "/etc/group") { out[.groupOwnerAccountName] = n }
-        if type == .typeRegular || type == .typeDirectory { out[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication; out[.extensionHidden] = false }
+        if type == .typeRegular || type == .typeDirectory {
+            out[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication.rawValue as NSString
+            out[.extensionHidden] = NSNumber(value: false); out[.appendOnly] = NSNumber(value: false); out[.immutable] = NSNumber(value: false)
+        }
+        if type == .typeRegular { out[.hfsCreatorCode] = NSNumber(value: 0); out[.hfsTypeCode] = NSNumber(value: 0) }
         return out
     }
     open func setAttributes(_ attributes: [FileAttributeKey: Any], ofItemAtPath p: String) throws {
+        if attributes.isEmpty { return }
         guard let s = Files.stat(p) else { throw CocoaError.file(_native_error(), p, reading: false) }
         if let mode = attributes[.posixPermissions] as? NSNumber { let e = -_native_chmod(p, mode.int32Value); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
         if let d = attributes[.modificationDate] as? Date { let e = -_native_utimes(p, s[8] * 1_000_000_000 + s[9], Files.nanoseconds(d)); if e != 0 { throw CocoaError.file(e, p, reading: false) } }

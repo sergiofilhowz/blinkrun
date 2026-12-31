@@ -1,7 +1,7 @@
 // A text with its looks. All of it stands on four: `string`, `attributes(at:effectiveRange:)`, `replaceCharacters(in:with:)` and `setAttributes(_:range:)`. A class that keeps its text elsewhere overrides those.
 
 open class NSAttributedString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
-    public struct Key: RawRepresentable, Hashable, Sendable {
+    public struct Key: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue s: String) { rawValue = s }
