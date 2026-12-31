@@ -2338,7 +2338,9 @@ fn (w: mut Program)->search() bool {
         Sk.Give => {
             let c: Con = w.s.cons[usize(step.at)]
             w->close(step.at)
-            w->convert(c.a, c.b, c.node)
+            if w->head(c.b) != T_VOID {
+                w->convert(c.a, c.b, c.node)
+            }
             return w->search()
         }
         Sk.Named => {

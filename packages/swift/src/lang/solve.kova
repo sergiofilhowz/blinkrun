@@ -741,7 +741,17 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Give => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
-            if b == T_VOID || w.is_core(a, W_BIG_NEVER) {
+            if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
+                return true
+            }
+            if b == T_VOID {
+                if w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN {
+                    w.s.cons[usize(con)].done = false
+                    w->wait_on(con, a)
+                } else {
+                    // Its value is let go of: `{ 1 }` is rather one that gives a number.
+                    w->cost(SC_FUNCTION)
+                }
                 return true
             }
             if w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN && !c.now {

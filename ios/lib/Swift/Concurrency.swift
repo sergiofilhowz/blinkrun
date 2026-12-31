@@ -22,6 +22,8 @@ class _Job {
     var locals: [ObjectIdentifier: Any] = [:]
     var priority = TaskPriority.medium
     var sleeping = 0
+    /// It is one of the main actor's
+    var main = false
     init() {}
     func cancel() {
         if cancelled { return }
@@ -51,8 +53,8 @@ final class _Work<Success>: _Job {
         let work = _Work<Success>()
         if let parent = _currentJob() {
             work.priority = parent.priority
-            if inherits { work.locals = parent.locals }
-        }
+            if inherits { work.locals = parent.locals; work.main = parent.main }
+        } else if inherits && _currentStack() == 1 { work.main = true }
         if let one = priority { work.priority = one }
         _ = _spawn {
             _setJob(work)
@@ -436,7 +438,12 @@ protocol GlobalActor {
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()
     init() {}
-    static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { return try body() }
+    static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T {
+        let job = _currentJob(), before = job?.main ?? true
+        job?.main = true
+        defer { job?.main = before }
+        return try body()
+    }
     static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T { return try operation() }
     static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}
     static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {}

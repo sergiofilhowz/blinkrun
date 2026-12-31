@@ -37,6 +37,9 @@ pub const CURRENT: u64 = 152
 
 pub const JOB: u64 = 160
 
+// Which of all the stacks there have been it is
+pub const SERIAL: u64 = 232
+
 // What is watched for when a program goes wrong: where its stack begins and ends, where to go on
 // then, and with which stack; and what is found then
 pub const WATCHED: u64 = 168

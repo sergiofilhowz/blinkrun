@@ -50,6 +50,12 @@ public func _native_write(_ file: Int32, _ from: UnsafeRawPointer, _ count: Int)
 }
 public func _native_seek(_ file: Int32, _ to: Int, _ from: Int32) -> Int { system(8, Int(file), to, Int(from)) }
 public func _native_truncate(_ file: Int32, _ size: Int) -> Int32 { Int32(system(77, Int(file), size)) }
+/// How many bytes can be read at once, or -errno
+public func _native_waiting(_ file: Int32) -> Int {
+    var count: Int32 = 0
+    let r = withUnsafeMutablePointer(to: &count) { system(16, Int(file), 0x541B, Int(bitPattern: $0)) }
+    return r < 0 ? r : Int(count)
+}
 public func _native_sync(_ file: Int32) -> Int32 { Int32(system(74, Int(file))) }
 
 /// Words of `struct statx`.
