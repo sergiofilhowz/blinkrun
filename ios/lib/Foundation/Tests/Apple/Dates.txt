@@ -1,0 +1,1204 @@
+style en_US 00: [Optional(""), ""]
+style en_US 01: [Optional("h:mm·a"), "12:00·AM"]
+style en_US 02: [Optional("h:mm:ss·a"), "12:00:00·AM"]
+style en_US 03: [Optional("h:mm:ss·a z"), "12:00:00·AM GMT"]
+style en_US 04: [Optional("h:mm:ss·a zzzz"), "12:00:00·AM Greenwich Mean Time"]
+style en_US 10: [Optional("M/d/yy"), "3/5/24"]
+style en_US 11: [Optional("M/d/yy, h:mm·a"), "3/5/24, 1:24·PM"]
+style en_US 12: [Optional("M/d/yy, h:mm:ss·a"), "3/5/24, 1:24:05·PM"]
+style en_US 13: [Optional("M/d/yy, h:mm:ss·a z"), "3/5/24, 1:24:05·PM GMT"]
+style en_US 14: [Optional("M/d/yy, h:mm:ss·a zzzz"), "3/5/24, 1:24:05·PM Greenwich Mean Time"]
+style en_US 20: [Optional("MMM d, y"), "Mar 1, 2023"]
+style en_US 21: [Optional("MMM d, y \'at\' h:mm·a"), "Mar 1, 2023 at 7:00·AM"]
+style en_US 22: [Optional("MMM d, y \'at\' h:mm:ss·a"), "Mar 1, 2023 at 7:00:00·AM"]
+style en_US 23: [Optional("MMM d, y \'at\' h:mm:ss·a z"), "Mar 1, 2023 at 7:00:00·AM GMT"]
+style en_US 24: [Optional("MMM d, y \'at\' h:mm:ss·a zzzz"), "Mar 1, 2023 at 7:00:00·AM Greenwich Mean Time"]
+style en_US 30: [Optional("MMMM d, y"), "January 1, 2024"]
+style en_US 31: [Optional("MMMM d, y \'at\' h:mm·a"), "January 1, 2024 at 11:59·PM"]
+style en_US 32: [Optional("MMMM d, y \'at\' h:mm:ss·a"), "January 1, 2024 at 11:59:59·PM"]
+style en_US 33: [Optional("MMMM d, y \'at\' h:mm:ss·a z"), "January 1, 2024 at 11:59:59·PM GMT"]
+style en_US 34: [Optional("MMMM d, y \'at\' h:mm:ss·a zzzz"), "January 1, 2024 at 11:59:59·PM Greenwich Mean Time"]
+style en_US 40: [Optional("EEEE, MMMM d, y"), "Wednesday, February 26, 2025"]
+style en_US 41: [Optional("EEEE, MMMM d, y \'at\' h:mm·a"), "Wednesday, February 26, 2025 at 12:00·AM"]
+style en_US 42: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a"), "Wednesday, February 26, 2025 at 12:00:00·AM"]
+style en_US 43: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a z"), "Wednesday, February 26, 2025 at 12:00:00·AM GMT"]
+style en_US 44: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a zzzz"), "Wednesday, February 26, 2025 at 12:00:00·AM Greenwich Mean Time"]
+style en_US relative: ["Today at ", "Yesterday at ", "Tomorrow at "]
+style en_US template MMM d, yyyy: MMM d, yyyy
+style en_US template MMMd: MMM d
+style en_US template yMMMd: MMM d, y
+style en_US template jmm: h:mm·a
+style en_US template Hm: HH:mm
+style en_US template hm: h:mm·a
+style en_US template EEEMMMd: EEE, MMM d
+style en_US template yMMMM: MMMM y
+style en_US template EEEEMMMMd: EEEE, MMMM d
+style en_US template yyyyMMdd: MM/dd/yyyy
+style en_US template MMMdjmm: MMM d 'at' h:mm·a
+style en_US template jj: h·aaaa
+style en_US template ms: mm:ss
+style en_US template Hms: HH:mm:ss
+style en_US template yQQQ: QQQ y
+style en_US template E: ccc
+style en_US template MMMM: LLLL
+style en_US template d: d
+style en_US template yMd: M/d/y
+style en_US template EEEMMMdjmm: EEE, MMM d 'at' h:mm·a
+style en_US template yMMMEd: EEE, MMM d, y
+style en_US template GyMMMd: MMM d, y G
+style en_US template Md: M/d
+style en_US template MEd: EEE, M/d
+style en_US template ahmm: h:mm·a
+style en_US_POSIX 00: [Optional(""), ""]
+style en_US_POSIX 01: [Optional("h:mm·a"), "10:24·AM"]
+style en_US_POSIX 02: [Optional("h:mm:ss·a"), "10:24:05·AM"]
+style en_US_POSIX 03: [Optional("h:mm:ss·a z"), "10:24:05·AM GMT-3"]
+style en_US_POSIX 04: [Optional("h:mm:ss·a zzzz"), "10:24:05·AM Brasilia Standard Time"]
+style en_US_POSIX 10: [Optional("M/d/yy"), "3/1/23"]
+style en_US_POSIX 11: [Optional("M/d/yy, h:mm·a"), "3/1/23, 4:00·AM"]
+style en_US_POSIX 12: [Optional("M/d/yy, h:mm:ss·a"), "3/1/23, 4:00:00·AM"]
+style en_US_POSIX 13: [Optional("M/d/yy, h:mm:ss·a z"), "3/1/23, 4:00:00·AM GMT-3"]
+style en_US_POSIX 14: [Optional("M/d/yy, h:mm:ss·a zzzz"), "3/1/23, 4:00:00·AM Brasilia Standard Time"]
+style en_US_POSIX 20: [Optional("MMM d, y"), "Jan 1, 2024"]
+style en_US_POSIX 21: [Optional("MMM d, y \'at\' h:mm·a"), "Jan 1, 2024 at 8:59·PM"]
+style en_US_POSIX 22: [Optional("MMM d, y \'at\' h:mm:ss·a"), "Jan 1, 2024 at 8:59:59·PM"]
+style en_US_POSIX 23: [Optional("MMM d, y \'at\' h:mm:ss·a z"), "Jan 1, 2024 at 8:59:59·PM GMT-3"]
+style en_US_POSIX 24: [Optional("MMM d, y \'at\' h:mm:ss·a zzzz"), "Jan 1, 2024 at 8:59:59·PM Brasilia Standard Time"]
+style en_US_POSIX 30: [Optional("MMMM d, y"), "February 25, 2025"]
+style en_US_POSIX 31: [Optional("MMMM d, y \'at\' h:mm·a"), "February 25, 2025 at 9:00·PM"]
+style en_US_POSIX 32: [Optional("MMMM d, y \'at\' h:mm:ss·a"), "February 25, 2025 at 9:00:00·PM"]
+style en_US_POSIX 33: [Optional("MMMM d, y \'at\' h:mm:ss·a z"), "February 25, 2025 at 9:00:00·PM GMT-3"]
+style en_US_POSIX 34: [Optional("MMMM d, y \'at\' h:mm:ss·a zzzz"), "February 25, 2025 at 9:00:00·PM Brasilia Standard Time"]
+style en_US_POSIX 40: [Optional("EEEE, MMMM d, y"), "Friday, December 30, 1994"]
+style en_US_POSIX 41: [Optional("EEEE, MMMM d, y \'at\' h:mm·a"), "Friday, December 30, 1994 at 3:19·AM"]
+style en_US_POSIX 42: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a"), "Friday, December 30, 1994 at 3:19:30·AM"]
+style en_US_POSIX 43: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a z"), "Friday, December 30, 1994 at 3:19:30·AM GMT-2"]
+style en_US_POSIX 44: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a zzzz"), "Friday, December 30, 1994 at 3:19:30·AM Brasilia Summer Time"]
+style en_US_POSIX relative: ["Today at ", "Yesterday at ", "Tomorrow at "]
+style en_US_POSIX template MMM d, yyyy: MMM d, yyyy
+style en_US_POSIX template MMMd: MMM d
+style en_US_POSIX template yMMMd: MMM d, y
+style en_US_POSIX template jmm: h:mm·a
+style en_US_POSIX template Hm: HH:mm
+style en_US_POSIX template hm: h:mm·a
+style en_US_POSIX template EEEMMMd: EEE, MMM d
+style en_US_POSIX template yMMMM: MMMM y
+style en_US_POSIX template EEEEMMMMd: EEEE, MMMM d
+style en_US_POSIX template yyyyMMdd: MM/dd/yyyy
+style en_US_POSIX template MMMdjmm: MMM d 'at' h:mm·a
+style en_US_POSIX template jj: h·aaaa
+style en_US_POSIX template ms: mm:ss
+style en_US_POSIX template Hms: HH:mm:ss
+style en_US_POSIX template yQQQ: QQQ y
+style en_US_POSIX template E: ccc
+style en_US_POSIX template MMMM: LLLL
+style en_US_POSIX template d: d
+style en_US_POSIX template yMd: M/d/y
+style en_US_POSIX template EEEMMMdjmm: EEE, MMM d 'at' h:mm·a
+style en_US_POSIX template yMMMEd: EEE, MMM d, y
+style en_US_POSIX template GyMMMd: MMM d, y G
+style en_US_POSIX template Md: M/d
+style en_US_POSIX template MEd: EEE, M/d
+style en_US_POSIX template ahmm: h:mm·a
+style pt_BR 00: [Optional(""), ""]
+style pt_BR 01: [Optional("HH:mm"), "07:00"]
+style pt_BR 02: [Optional("HH:mm:ss"), "07:00:00"]
+style pt_BR 03: [Optional("HH:mm:ss z"), "07:00:00 GMT+0"]
+style pt_BR 04: [Optional("HH:mm:ss zzzz"), "07:00:00 Horário Padrão da Europa Ocidental"]
+style pt_BR 10: [Optional("dd/MM/y"), "01/01/2024"]
+style pt_BR 11: [Optional("dd/MM/y, HH:mm"), "01/01/2024, 23:59"]
+style pt_BR 12: [Optional("dd/MM/y, HH:mm:ss"), "01/01/2024, 23:59:59"]
+style pt_BR 13: [Optional("dd/MM/y, HH:mm:ss z"), "01/01/2024, 23:59:59 GMT+0"]
+style pt_BR 14: [Optional("dd/MM/y, HH:mm:ss zzzz"), "01/01/2024, 23:59:59 Horário Padrão da Europa Ocidental"]
+style pt_BR 20: [Optional("d \'de\' MMM \'de\' y"), "26 de fev. de 2025"]
+style pt_BR 21: [Optional("d \'de\' MMM \'de\' y, HH:mm"), "26 de fev. de 2025, 00:00"]
+style pt_BR 22: [Optional("d \'de\' MMM \'de\' y, HH:mm:ss"), "26 de fev. de 2025, 00:00:00"]
+style pt_BR 23: [Optional("d \'de\' MMM \'de\' y, HH:mm:ss z"), "26 de fev. de 2025, 00:00:00 GMT+0"]
+style pt_BR 24: [Optional("d \'de\' MMM \'de\' y, HH:mm:ss zzzz"), "26 de fev. de 2025, 00:00:00 Horário Padrão da Europa Ocidental"]
+style pt_BR 30: [Optional("d \'de\' MMMM \'de\' y"), "30 de dezembro de 1994"]
+style pt_BR 31: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm"), "30 de dezembro de 1994 às 06:19"]
+style pt_BR 32: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss"), "30 de dezembro de 1994 às 06:19:30"]
+style pt_BR 33: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss z"), "30 de dezembro de 1994 às 06:19:30 GMT+1"]
+style pt_BR 34: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss zzzz"), "30 de dezembro de 1994 às 06:19:30 Horário Padrão da Europa Central"]
+style pt_BR 40: [Optional("EEEE, d \'de\' MMMM \'de\' y"), "domingo, 7 de outubro de 2040"]
+style pt_BR 41: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm"), "domingo, 7 de outubro de 2040 às 19:10"]
+style pt_BR 42: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss"), "domingo, 7 de outubro de 2040 às 19:10:13"]
+style pt_BR 43: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss z"), "domingo, 7 de outubro de 2040 às 19:10:13 GMT+1"]
+style pt_BR 44: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss zzzz"), "domingo, 7 de outubro de 2040 às 19:10:13 Horário de Verão da Europa Ocidental"]
+style pt_BR relative: ["Hoje, ", "Ontem, ", "Amanhã, "]
+style pt_BR template MMM d, yyyy: d 'de' MMM 'de' yyyy
+style pt_BR template MMMd: d 'de' MMM
+style pt_BR template yMMMd: d 'de' MMM 'de' y
+style pt_BR template jmm: HH:mm
+style pt_BR template Hm: HH:mm
+style pt_BR template hm: h:mm·a
+style pt_BR template EEEMMMd: EEE, d 'de' MMM
+style pt_BR template yMMMM: MMMM 'de' y
+style pt_BR template EEEEMMMMd: EEEE, d 'de' MMMM
+style pt_BR template yyyyMMdd: dd/MM/yyyy
+style pt_BR template MMMdjmm: d 'de' MMM, HH:mm
+style pt_BR template jj: HH
+style pt_BR template ms: mm:ss
+style pt_BR template Hms: HH:mm:ss
+style pt_BR template yQQQ: QQQ 'de' y
+style pt_BR template E: ccc
+style pt_BR template MMMM: LLLL
+style pt_BR template d: d
+style pt_BR template yMd: dd/MM/y
+style pt_BR template EEEMMMdjmm: EEE, d 'de' MMM, HH:mm
+style pt_BR template yMMMEd: EEE, d 'de' MMM 'de' y
+style pt_BR template GyMMMd: d 'de' MMM 'de' y G
+style pt_BR template Md: dd/MM
+style pt_BR template MEd: EEE, dd/MM
+style pt_BR template ahmm: h:mm·a
+style en_GB 00: [Optional(""), ""]
+style en_GB 01: [Optional("HH:mm"), "05:29"]
+style en_GB 02: [Optional("HH:mm:ss"), "05:29:59"]
+style en_GB 03: [Optional("HH:mm:ss z"), "05:29:59 GMT+5:30"]
+style en_GB 04: [Optional("HH:mm:ss zzzz"), "05:29:59 India Standard Time"]
+style en_GB 10: [Optional("dd/MM/y"), "26/02/2025"]
+style en_GB 11: [Optional("dd/MM/y, HH:mm"), "26/02/2025, 05:30"]
+style en_GB 12: [Optional("dd/MM/y, HH:mm:ss"), "26/02/2025, 05:30:00"]
+style en_GB 13: [Optional("dd/MM/y, HH:mm:ss z"), "26/02/2025, 05:30:00 GMT+5:30"]
+style en_GB 14: [Optional("dd/MM/y, HH:mm:ss zzzz"), "26/02/2025, 05:30:00 India Standard Time"]
+style en_GB 20: [Optional("d MMM y"), "30 Dec 1994"]
+style en_GB 21: [Optional("d MMM y \'at\' HH:mm"), "30 Dec 1994 at 10:49"]
+style en_GB 22: [Optional("d MMM y \'at\' HH:mm:ss"), "30 Dec 1994 at 10:49:30"]
+style en_GB 23: [Optional("d MMM y \'at\' HH:mm:ss z"), "30 Dec 1994 at 10:49:30 GMT+5:30"]
+style en_GB 24: [Optional("d MMM y \'at\' HH:mm:ss zzzz"), "30 Dec 1994 at 10:49:30 India Standard Time"]
+style en_GB 30: [Optional("d MMMM y"), "7 October 2040"]
+style en_GB 31: [Optional("d MMMM y \'at\' HH:mm"), "7 October 2040 at 23:40"]
+style en_GB 32: [Optional("d MMMM y \'at\' HH:mm:ss"), "7 October 2040 at 23:40:13"]
+style en_GB 33: [Optional("d MMMM y \'at\' HH:mm:ss z"), "7 October 2040 at 23:40:13 GMT+5:30"]
+style en_GB 34: [Optional("d MMMM y \'at\' HH:mm:ss zzzz"), "7 October 2040 at 23:40:13 India Standard Time"]
+style en_GB 40: [Optional("EEEE, d MMMM y"), "Tuesday, 2 April 2075"]
+style en_GB 41: [Optional("EEEE, d MMMM y \'at\' HH:mm"), "Tuesday, 2 April 2075 at 13:04"]
+style en_GB 42: [Optional("EEEE, d MMMM y \'at\' HH:mm:ss"), "Tuesday, 2 April 2075 at 13:04:51"]
+style en_GB 43: [Optional("EEEE, d MMMM y \'at\' HH:mm:ss z"), "Tuesday, 2 April 2075 at 13:04:51 GMT+5:30"]
+style en_GB 44: [Optional("EEEE, d MMMM y \'at\' HH:mm:ss zzzz"), "Tuesday, 2 April 2075 at 13:04:51 India Standard Time"]
+style en_GB relative: ["Today at ", "Yesterday at ", "Tomorrow at "]
+style en_GB template MMM d, yyyy: d MMM yyyy
+style en_GB template MMMd: d MMM
+style en_GB template yMMMd: d MMM y
+style en_GB template jmm: HH:mm
+style en_GB template Hm: HH:mm
+style en_GB template hm: h:mm·a
+style en_GB template EEEMMMd: EEE d MMM
+style en_GB template yMMMM: MMMM y
+style en_GB template EEEEMMMMd: EEEE d MMMM
+style en_GB template yyyyMMdd: dd/MM/yyyy
+style en_GB template MMMdjmm: d MMM 'at' HH:mm
+style en_GB template jj: HH
+style en_GB template ms: mm:ss
+style en_GB template Hms: HH:mm:ss
+style en_GB template yQQQ: QQQ y
+style en_GB template E: ccc
+style en_GB template MMMM: LLLL
+style en_GB template d: d
+style en_GB template yMd: dd/MM/y
+style en_GB template EEEMMMdjmm: EEE d MMM 'at' HH:mm
+style en_GB template yMMMEd: EEE, d MMM y
+style en_GB template GyMMMd: d MMM y G
+style en_GB template Md: dd/MM
+style en_GB template MEd: EEE dd/MM
+style en_GB template ahmm: h:mm·a
+style pt_PT 00: [Optional(""), ""]
+style pt_PT 01: [Optional("HH:mm"), "19:00"]
+style pt_PT 02: [Optional("HH:mm:ss"), "19:00:00"]
+style pt_PT 03: [Optional("HH:mm:ss z"), "19:00:00 GMT-5"]
+style pt_PT 04: [Optional("HH:mm:ss zzzz"), "19:00:00 Hora padrão oriental norte-americana"]
+style pt_PT 10: [Optional("dd/MM/yy"), "30/12/94"]
+style pt_PT 11: [Optional("dd/MM/yy, HH:mm"), "30/12/94, 00:19"]
+style pt_PT 12: [Optional("dd/MM/yy, HH:mm:ss"), "30/12/94, 00:19:30"]
+style pt_PT 13: [Optional("dd/MM/yy, HH:mm:ss z"), "30/12/94, 00:19:30 GMT-5"]
+style pt_PT 14: [Optional("dd/MM/yy, HH:mm:ss zzzz"), "30/12/94, 00:19:30 Hora padrão oriental norte-americana"]
+style pt_PT 20: [Optional("dd/MM/y"), "07/10/2040"]
+style pt_PT 21: [Optional("dd/MM/y, HH:mm"), "07/10/2040, 14:10"]
+style pt_PT 22: [Optional("dd/MM/y, HH:mm:ss"), "07/10/2040, 14:10:13"]
+style pt_PT 23: [Optional("dd/MM/y, HH:mm:ss z"), "07/10/2040, 14:10:13 GMT-4"]
+style pt_PT 24: [Optional("dd/MM/y, HH:mm:ss zzzz"), "07/10/2040, 14:10:13 Hora de verão oriental norte-americana"]
+style pt_PT 30: [Optional("d \'de\' MMMM \'de\' y"), "2 de abril de 2075"]
+style pt_PT 31: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm"), "2 de abril de 2075 às 03:34"]
+style pt_PT 32: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss"), "2 de abril de 2075 às 03:34:51"]
+style pt_PT 33: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss z"), "2 de abril de 2075 às 03:34:51 GMT-4"]
+style pt_PT 34: [Optional("d \'de\' MMMM \'de\' y \'às\' HH:mm:ss zzzz"), "2 de abril de 2075 às 03:34:51 Hora de verão oriental norte-americana"]
+style pt_PT 40: [Optional("EEEE, d \'de\' MMMM \'de\' y"), "terça-feira, 20 de fevereiro de 2024"]
+style pt_PT 41: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm"), "terça-feira, 20 de fevereiro de 2024 às 07:04"]
+style pt_PT 42: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss"), "terça-feira, 20 de fevereiro de 2024 às 07:04:16"]
+style pt_PT 43: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss z"), "terça-feira, 20 de fevereiro de 2024 às 07:04:16 GMT-5"]
+style pt_PT 44: [Optional("EEEE, d \'de\' MMMM \'de\' y \'às\' HH:mm:ss zzzz"), "terça-feira, 20 de fevereiro de 2024 às 07:04:16 Hora padrão oriental norte-americana"]
+style pt_PT relative: ["Hoje, ", "Ontem, ", "Amanhã, "]
+style pt_PT template MMM d, yyyy: d/MM/yyyy
+style pt_PT template MMMd: d/MM
+style pt_PT template yMMMd: d/MM/y
+style pt_PT template jmm: HH:mm
+style pt_PT template Hm: HH:mm
+style pt_PT template hm: h:mm·a
+style pt_PT template EEEMMMd: EEE, d/MM
+style pt_PT template yMMMM: MMMM 'de' y
+style pt_PT template EEEEMMMMd: cccc, d 'de' MMMM
+style pt_PT template yyyyMMdd: dd/MM/yyyy
+style pt_PT template MMMdjmm: d/MM, HH:mm
+style pt_PT template jj: HH
+style pt_PT template ms: mm:ss
+style pt_PT template Hms: HH:mm:ss
+style pt_PT template yQQQ: QQQQ 'de' y
+style pt_PT template E: ccc
+style pt_PT template MMMM: LLLL
+style pt_PT template d: d
+style pt_PT template yMd: dd/MM/y
+style pt_PT template EEEMMMdjmm: EEE, d/MM, HH:mm
+style pt_PT template yMMMEd: EEE, d/MM/y
+style pt_PT template GyMMMd: d 'de' MMM 'de' y G
+style pt_PT template Md: dd/MM
+style pt_PT template MEd: EEE, dd/MM
+style pt_PT template ahmm: h:mm·a
+style es_ES 00: [Optional(""), ""]
+style es_ES 01: [Optional("H:mm"), "5:19"]
+style es_ES 02: [Optional("H:mm:ss"), "5:19:30"]
+style es_ES 03: [Optional("H:mm:ss z"), "5:19:30 GMT"]
+style es_ES 04: [Optional("H:mm:ss (zzzz)"), "5:19:30 (hora del meridiano de Greenwich)"]
+style es_ES 10: [Optional("d/M/yy"), "7/10/40"]
+style es_ES 11: [Optional("d/M/yy, H:mm"), "7/10/40, 18:10"]
+style es_ES 12: [Optional("d/M/yy, H:mm:ss"), "7/10/40, 18:10:13"]
+style es_ES 13: [Optional("d/M/yy, H:mm:ss z"), "7/10/40, 18:10:13 GMT"]
+style es_ES 14: [Optional("d/M/yy, H:mm:ss (zzzz)"), "7/10/40, 18:10:13 (hora del meridiano de Greenwich)"]
+style es_ES 20: [Optional("d MMM y"), "2 abr 2075"]
+style es_ES 21: [Optional("d MMM y, H:mm"), "2 abr 2075, 7:34"]
+style es_ES 22: [Optional("d MMM y, H:mm:ss"), "2 abr 2075, 7:34:51"]
+style es_ES 23: [Optional("d MMM y, H:mm:ss z"), "2 abr 2075, 7:34:51 GMT"]
+style es_ES 24: [Optional("d MMM y, H:mm:ss (zzzz)"), "2 abr 2075, 7:34:51 (hora del meridiano de Greenwich)"]
+style es_ES 30: [Optional("d \'de\' MMMM \'de\' y"), "20 de febrero de 2024"]
+style es_ES 31: [Optional("d \'de\' MMMM \'de\' y \'a\' \'las\' H:mm"), "20 de febrero de 2024 a las 12:04"]
+style es_ES 32: [Optional("d \'de\' MMMM \'de\' y \'a\' \'las\' H:mm:ss"), "20 de febrero de 2024 a las 12:04:16"]
+style es_ES 33: [Optional("d \'de\' MMMM \'de\' y \'a\' \'las\' H:mm:ss z"), "20 de febrero de 2024 a las 12:04:16 GMT"]
+style es_ES 34: [Optional("d \'de\' MMMM \'de\' y \'a\' \'las\' H:mm:ss (zzzz)"), "20 de febrero de 2024 a las 12:04:16 (hora del meridiano de Greenwich)"]
+style es_ES 40: [Optional("EEEE, d \'de\' MMMM \'de\' y"), "lunes, 1 de enero de 2001"]
+style es_ES 41: [Optional("EEEE, d \'de\' MMMM \'de\' y, H:mm"), "lunes, 1 de enero de 2001, 0:00"]
+style es_ES 42: [Optional("EEEE, d \'de\' MMMM \'de\' y, H:mm:ss"), "lunes, 1 de enero de 2001, 0:00:00"]
+style es_ES 43: [Optional("EEEE, d \'de\' MMMM \'de\' y, H:mm:ss z"), "lunes, 1 de enero de 2001, 0:00:00 GMT"]
+style es_ES 44: [Optional("EEEE, d \'de\' MMMM \'de\' y, H:mm:ss (zzzz)"), "lunes, 1 de enero de 2001, 0:00:00 (hora del meridiano de Greenwich)"]
+style es_ES relative: ["hoy, ", "ayer, ", "mañana, "]
+style es_ES template MMM d, yyyy: d MMM yyyy
+style es_ES template MMMd: d MMM
+style es_ES template yMMMd: d MMM y
+style es_ES template jmm: H:mm
+style es_ES template Hm: H:mm
+style es_ES template hm: h:mm·a
+style es_ES template EEEMMMd: EEE, d MMM
+style es_ES template yMMMM: MMMM 'de' y
+style es_ES template EEEEMMMMd: EEEE, d 'de' MMMM
+style es_ES template yyyyMMdd: dd/MM/yyyy
+style es_ES template MMMdjmm: d MMM, H:mm
+style es_ES template jj: H
+style es_ES template ms: mm:ss
+style es_ES template Hms: H:mm:ss
+style es_ES template yQQQ: QQQ y
+style es_ES template E: ccc
+style es_ES template MMMM: LLLL
+style es_ES template d: d
+style es_ES template yMd: d/M/y
+style es_ES template EEEMMMdjmm: EEE, d MMM, H:mm
+style es_ES template yMMMEd: EEE, d MMM y
+style es_ES template GyMMMd: d MMM y G
+style es_ES template Md: d/M
+style es_ES template MEd: EEE, d/M
+style es_ES template ahmm: h:mm·a
+style de_DE 00: [Optional(""), ""]
+style de_DE 01: [Optional("HH:mm"), "15:10"]
+style de_DE 02: [Optional("HH:mm:ss"), "15:10:13"]
+style de_DE 03: [Optional("HH:mm:ss z"), "15:10:13 GMT-3"]
+style de_DE 04: [Optional("HH:mm:ss zzzz"), "15:10:13 Brasília-Normalzeit"]
+style de_DE 10: [Optional("dd.MM.yy"), "02.04.75"]
+style de_DE 11: [Optional("dd.MM.yy, HH:mm"), "02.04.75, 04:34"]
+style de_DE 12: [Optional("dd.MM.yy, HH:mm:ss"), "02.04.75, 04:34:51"]
+style de_DE 13: [Optional("dd.MM.yy, HH:mm:ss z"), "02.04.75, 04:34:51 GMT-3"]
+style de_DE 14: [Optional("dd.MM.yy, HH:mm:ss zzzz"), "02.04.75, 04:34:51 Brasília-Normalzeit"]
+style de_DE 20: [Optional("dd.MM.y"), "20.02.2024"]
+style de_DE 21: [Optional("dd.MM.y, HH:mm"), "20.02.2024, 09:04"]
+style de_DE 22: [Optional("dd.MM.y, HH:mm:ss"), "20.02.2024, 09:04:16"]
+style de_DE 23: [Optional("dd.MM.y, HH:mm:ss z"), "20.02.2024, 09:04:16 GMT-3"]
+style de_DE 24: [Optional("dd.MM.y, HH:mm:ss zzzz"), "20.02.2024, 09:04:16 Brasília-Normalzeit"]
+style de_DE 30: [Optional("d. MMMM y"), "31. Dezember 2000"]
+style de_DE 31: [Optional("d. MMMM y \'um\' HH:mm"), "31. Dezember 2000 um 22:00"]
+style de_DE 32: [Optional("d. MMMM y \'um\' HH:mm:ss"), "31. Dezember 2000 um 22:00:00"]
+style de_DE 33: [Optional("d. MMMM y \'um\' HH:mm:ss z"), "31. Dezember 2000 um 22:00:00 GMT-2"]
+style de_DE 34: [Optional("d. MMMM y \'um\' HH:mm:ss zzzz"), "31. Dezember 2000 um 22:00:00 Brasília-Sommerzeit"]
+style de_DE 40: [Optional("EEEE, d. MMMM y"), "Dienstag, 5. März 2024"]
+style de_DE 41: [Optional("EEEE, d. MMMM y \'um\' HH:mm"), "Dienstag, 5. März 2024 um 10:24"]
+style de_DE 42: [Optional("EEEE, d. MMMM y \'um\' HH:mm:ss"), "Dienstag, 5. März 2024 um 10:24:05"]
+style de_DE 43: [Optional("EEEE, d. MMMM y \'um\' HH:mm:ss z"), "Dienstag, 5. März 2024 um 10:24:05 GMT-3"]
+style de_DE 44: [Optional("EEEE, d. MMMM y \'um\' HH:mm:ss zzzz"), "Dienstag, 5. März 2024 um 10:24:05 Brasília-Normalzeit"]
+style de_DE relative: ["Heute, ", "Gestern, ", "Morgen, "]
+style de_DE template MMM d, yyyy: d. MMM yyyy
+style de_DE template MMMd: d. MMM
+style de_DE template yMMMd: d. MMM y
+style de_DE template jmm: HH:mm
+style de_DE template Hm: HH:mm
+style de_DE template hm: h:mm·a
+style de_DE template EEEMMMd: EEE d. MMM
+style de_DE template yMMMM: MMMM y
+style de_DE template EEEEMMMMd: EEEE, d. MMMM
+style de_DE template yyyyMMdd: dd.MM.yyyy
+style de_DE template MMMdjmm: d. MMM, HH:mm
+style de_DE template jj: HH 'Uhr'
+style de_DE template ms: mm:ss
+style de_DE template Hms: HH:mm:ss
+style de_DE template yQQQ: QQQ y
+style de_DE template E: ccc
+style de_DE template MMMM: LLLL
+style de_DE template d: d
+style de_DE template yMd: d.M.y
+style de_DE template EEEMMMdjmm: EEE d. MMM, HH:mm
+style de_DE template yMMMEd: EEE d. MMM y
+style de_DE template GyMMMd: d. MMM y G
+style de_DE template Md: d.M.
+style de_DE template MEd: EEE d.M.
+style de_DE template ahmm: h:mm·a
+style fr_FR 00: [Optional(""), ""]
+style fr_FR 01: [Optional("HH:mm"), "08:34"]
+style fr_FR 02: [Optional("HH:mm:ss"), "08:34:51"]
+style fr_FR 03: [Optional("HH:mm:ss z"), "08:34:51 UTC+1"]
+style fr_FR 04: [Optional("HH:mm:ss zzzz"), "08:34:51 heure d’été d’Europe de l’Ouest"]
+style fr_FR 10: [Optional("dd/MM/y"), "20/02/2024"]
+style fr_FR 11: [Optional("dd/MM/y HH:mm"), "20/02/2024 12:04"]
+style fr_FR 12: [Optional("dd/MM/y HH:mm:ss"), "20/02/2024 12:04:16"]
+style fr_FR 13: [Optional("dd/MM/y HH:mm:ss z"), "20/02/2024 12:04:16 UTC+0"]
+style fr_FR 14: [Optional("dd/MM/y HH:mm:ss zzzz"), "20/02/2024 12:04:16 heure normale d’Europe de l’Ouest"]
+style fr_FR 20: [Optional("d MMM y"), "1 janv. 2001"]
+style fr_FR 21: [Optional("d MMM y \'à\' HH:mm"), "1 janv. 2001 à 00:00"]
+style fr_FR 22: [Optional("d MMM y \'à\' HH:mm:ss"), "1 janv. 2001 à 00:00:00"]
+style fr_FR 23: [Optional("d MMM y \'à\' HH:mm:ss z"), "1 janv. 2001 à 00:00:00 UTC+0"]
+style fr_FR 24: [Optional("d MMM y \'à\' HH:mm:ss zzzz"), "1 janv. 2001 à 00:00:00 heure normale d’Europe de l’Ouest"]
+style fr_FR 30: [Optional("d MMMM y"), "5 mars 2024"]
+style fr_FR 31: [Optional("d MMMM y \'à\' HH:mm"), "5 mars 2024 à 13:24"]
+style fr_FR 32: [Optional("d MMMM y \'à\' HH:mm:ss"), "5 mars 2024 à 13:24:05"]
+style fr_FR 33: [Optional("d MMMM y \'à\' HH:mm:ss z"), "5 mars 2024 à 13:24:05 UTC+0"]
+style fr_FR 34: [Optional("d MMMM y \'à\' HH:mm:ss zzzz"), "5 mars 2024 à 13:24:05 heure normale d’Europe de l’Ouest"]
+style fr_FR 40: [Optional("EEEE d MMMM y"), "mercredi 1 mars 2023"]
+style fr_FR 41: [Optional("EEEE d MMMM y \'à\' HH:mm"), "mercredi 1 mars 2023 à 07:00"]
+style fr_FR 42: [Optional("EEEE d MMMM y \'à\' HH:mm:ss"), "mercredi 1 mars 2023 à 07:00:00"]
+style fr_FR 43: [Optional("EEEE d MMMM y \'à\' HH:mm:ss z"), "mercredi 1 mars 2023 à 07:00:00 UTC+0"]
+style fr_FR 44: [Optional("EEEE d MMMM y \'à\' HH:mm:ss zzzz"), "mercredi 1 mars 2023 à 07:00:00 heure normale d’Europe de l’Ouest"]
+style fr_FR relative: ["aujourd’hui à ", "hier à ", "demain à "]
+style fr_FR template MMM d, yyyy: d MMM yyyy
+style fr_FR template MMMd: d MMM
+style fr_FR template yMMMd: d MMM y
+style fr_FR template jmm: HH:mm
+style fr_FR template Hm: HH:mm
+style fr_FR template hm: h:mm·a
+style fr_FR template EEEMMMd: EEE d MMM
+style fr_FR template yMMMM: MMMM y
+style fr_FR template EEEEMMMMd: EEEE d MMMM
+style fr_FR template yyyyMMdd: dd/MM/yyyy
+style fr_FR template MMMdjmm: d MMM 'à' HH:mm
+style fr_FR template jj: HH 'h'
+style fr_FR template ms: mm:ss
+style fr_FR template Hms: HH:mm:ss
+style fr_FR template yQQQ: QQQ y
+style fr_FR template E: EEE
+style fr_FR template MMMM: LLLL
+style fr_FR template d: d
+style fr_FR template yMd: dd/MM/y
+style fr_FR template EEEMMMdjmm: EEE d MMM 'à' HH:mm
+style fr_FR template yMMMEd: EEE d MMM y
+style fr_FR template GyMMMd: d MMM y G
+style fr_FR template Md: dd/MM
+style fr_FR template MEd: EEE dd/MM
+style fr_FR template ahmm: h:mm·a
+style it_IT 00: [Optional(""), ""]
+style it_IT 01: [Optional("HH:mm"), "17:34"]
+style it_IT 02: [Optional("HH:mm:ss"), "17:34:16"]
+style it_IT 03: [Optional("HH:mm:ss z"), "17:34:16 GMT+5:30"]
+style it_IT 04: [Optional("HH:mm:ss zzzz"), "17:34:16 Ora standard dell’India"]
+style it_IT 10: [Optional("dd/MM/yy"), "01/01/01"]
+style it_IT 11: [Optional("dd/MM/yy, HH:mm"), "01/01/01, 05:30"]
+style it_IT 12: [Optional("dd/MM/yy, HH:mm:ss"), "01/01/01, 05:30:00"]
+style it_IT 13: [Optional("dd/MM/yy, HH:mm:ss z"), "01/01/01, 05:30:00 GMT+5:30"]
+style it_IT 14: [Optional("dd/MM/yy, HH:mm:ss zzzz"), "01/01/01, 05:30:00 Ora standard dell’India"]
+style it_IT 20: [Optional("d MMM y"), "5 mar 2024"]
+style it_IT 21: [Optional("d MMM y, HH:mm"), "5 mar 2024, 18:54"]
+style it_IT 22: [Optional("d MMM y, HH:mm:ss"), "5 mar 2024, 18:54:05"]
+style it_IT 23: [Optional("d MMM y, HH:mm:ss z"), "5 mar 2024, 18:54:05 GMT+5:30"]
+style it_IT 24: [Optional("d MMM y, HH:mm:ss zzzz"), "5 mar 2024, 18:54:05 Ora standard dell’India"]
+style it_IT 30: [Optional("d MMMM y"), "1 marzo 2023"]
+style it_IT 31: [Optional("d MMMM y \'alle\' \'ore\' HH:mm"), "1 marzo 2023 alle ore 12:30"]
+style it_IT 32: [Optional("d MMMM y \'alle\' \'ore\' HH:mm:ss"), "1 marzo 2023 alle ore 12:30:00"]
+style it_IT 33: [Optional("d MMMM y \'alle\' \'ore\' HH:mm:ss z"), "1 marzo 2023 alle ore 12:30:00 GMT+5:30"]
+style it_IT 34: [Optional("d MMMM y \'alle\' \'ore\' HH:mm:ss zzzz"), "1 marzo 2023 alle ore 12:30:00 Ora standard dell’India"]
+style it_IT 40: [Optional("EEEE d MMMM y"), "martedì 2 gennaio 2024"]
+style it_IT 41: [Optional("EEEE d MMMM y \'alle\' \'ore\' HH:mm"), "martedì 2 gennaio 2024 alle ore 05:29"]
+style it_IT 42: [Optional("EEEE d MMMM y \'alle\' \'ore\' HH:mm:ss"), "martedì 2 gennaio 2024 alle ore 05:29:59"]
+style it_IT 43: [Optional("EEEE d MMMM y \'alle\' \'ore\' HH:mm:ss z"), "martedì 2 gennaio 2024 alle ore 05:29:59 GMT+5:30"]
+style it_IT 44: [Optional("EEEE d MMMM y \'alle\' \'ore\' HH:mm:ss zzzz"), "martedì 2 gennaio 2024 alle ore 05:29:59 Ora standard dell’India"]
+style it_IT relative: ["oggi, ", "ieri, ", "domani, "]
+style it_IT template MMM d, yyyy: d MMM yyyy
+style it_IT template MMMd: d MMM
+style it_IT template yMMMd: d MMM y
+style it_IT template jmm: HH:mm
+style it_IT template Hm: HH:mm
+style it_IT template hm: h:mm·a
+style it_IT template EEEMMMd: EEE d MMM
+style it_IT template yMMMM: MMMM y
+style it_IT template EEEEMMMMd: EEEE d MMMM
+style it_IT template yyyyMMdd: dd/MM/yyyy
+style it_IT template MMMdjmm: d MMM, HH:mm
+style it_IT template jj: H
+style it_IT template ms: mm:ss
+style it_IT template Hms: HH:mm:ss
+style it_IT template yQQQ: QQQ y
+style it_IT template E: ccc
+style it_IT template MMMM: LLLL
+style it_IT template d: d
+style it_IT template yMd: dd/MM/y
+style it_IT template EEEMMMdjmm: EEE d MMM, HH:mm
+style it_IT template yMMMEd: EEE d MMM y
+style it_IT template GyMMMd: d MMM y G
+style it_IT template Md: dd/MM
+style it_IT template MEd: EEE dd/MM
+style it_IT template ahmm: h:mm·a
+style ja_JP 00: [Optional(""), ""]
+style ja_JP 01: [Optional("H:mm"), "19:00"]
+style ja_JP 02: [Optional("H:mm:ss"), "19:00:00"]
+style ja_JP 03: [Optional("H:mm:ss z"), "19:00:00 GMT-5"]
+style ja_JP 04: [Optional("H時mm分ss秒 zzzz"), "19時00分00秒 米国東部標準時"]
+style ja_JP 10: [Optional("y/MM/dd"), "2024/03/05"]
+style ja_JP 11: [Optional("y/MM/dd H:mm"), "2024/03/05 8:24"]
+style ja_JP 12: [Optional("y/MM/dd H:mm:ss"), "2024/03/05 8:24:05"]
+style ja_JP 13: [Optional("y/MM/dd H:mm:ss z"), "2024/03/05 8:24:05 GMT-5"]
+style ja_JP 14: [Optional("y/MM/dd H時mm分ss秒 zzzz"), "2024/03/05 8時24分05秒 米国東部標準時"]
+style ja_JP 20: [Optional("y/MM/dd"), "2023/03/01"]
+style ja_JP 21: [Optional("y/MM/dd H:mm"), "2023/03/01 2:00"]
+style ja_JP 22: [Optional("y/MM/dd H:mm:ss"), "2023/03/01 2:00:00"]
+style ja_JP 23: [Optional("y/MM/dd H:mm:ss z"), "2023/03/01 2:00:00 GMT-5"]
+style ja_JP 24: [Optional("y/MM/dd H時mm分ss秒 zzzz"), "2023/03/01 2時00分00秒 米国東部標準時"]
+style ja_JP 30: [Optional("y年M月d日"), "2024年1月1日"]
+style ja_JP 31: [Optional("y年M月d日 H:mm"), "2024年1月1日 18:59"]
+style ja_JP 32: [Optional("y年M月d日 H:mm:ss"), "2024年1月1日 18:59:59"]
+style ja_JP 33: [Optional("y年M月d日 H:mm:ss z"), "2024年1月1日 18:59:59 GMT-5"]
+style ja_JP 34: [Optional("y年M月d日 H時mm分ss秒 zzzz"), "2024年1月1日 18時59分59秒 米国東部標準時"]
+style ja_JP 40: [Optional("y年M月d日 EEEE"), "2025年2月25日 火曜日"]
+style ja_JP 41: [Optional("y年M月d日 EEEE H:mm"), "2025年2月25日 火曜日 19:00"]
+style ja_JP 42: [Optional("y年M月d日 EEEE H:mm:ss"), "2025年2月25日 火曜日 19:00:00"]
+style ja_JP 43: [Optional("y年M月d日 EEEE H:mm:ss z"), "2025年2月25日 火曜日 19:00:00 GMT-5"]
+style ja_JP 44: [Optional("y年M月d日 EEEE H時mm分ss秒 zzzz"), "2025年2月25日 火曜日 19時00分00秒 米国東部標準時"]
+style ja_JP relative: ["今日 ", "昨日 ", "明日 "]
+style ja_JP template MMM d, yyyy: yyyy年M月d日
+style ja_JP template MMMd: M月d日
+style ja_JP template yMMMd: y年M月d日
+style ja_JP template jmm: H:mm
+style ja_JP template Hm: H:mm
+style ja_JP template hm: aK:mm
+style ja_JP template EEEMMMd: M月d日(EEE)
+style ja_JP template yMMMM: y年M月
+style ja_JP template EEEEMMMMd: M月d日 EEEE
+style ja_JP template yyyyMMdd: yyyy/MM/dd
+style ja_JP template MMMdjmm: M月d日 H:mm
+style ja_JP template jj: H時
+style ja_JP template ms: mm:ss
+style ja_JP template Hms: H:mm:ss
+style ja_JP template yQQQ: y/QQQ
+style ja_JP template E: ccc
+style ja_JP template MMMM: M月
+style ja_JP template d: d日
+style ja_JP template yMd: y/M/d
+style ja_JP template EEEMMMdjmm: M月d日(EEE) H:mm
+style ja_JP template yMMMEd: y年M月d日(EEE)
+style ja_JP template GyMMMd: Gy年M月d日
+style ja_JP template Md: M/d
+style ja_JP template MEd: M/d(EEE)
+style ja_JP template ahmm: aK:mm
+style zh_Hans_CN 00: [Optional(""), ""]
+style zh_Hans_CN 01: [Optional("HH:mm"), "13:24"]
+style zh_Hans_CN 02: [Optional("HH:mm:ss"), "13:24:05"]
+style zh_Hans_CN 03: [Optional("zHH:mm:ss"), "GMT+013:24:05"]
+style zh_Hans_CN 04: [Optional("zzzzHH:mm:ss"), "格林尼治标准时间13:24:05"]
+style zh_Hans_CN 10: [Optional("y/M/d"), "2023/3/1"]
+style zh_Hans_CN 11: [Optional("y/M/d HH:mm"), "2023/3/1 07:00"]
+style zh_Hans_CN 12: [Optional("y/M/d HH:mm:ss"), "2023/3/1 07:00:00"]
+style zh_Hans_CN 13: [Optional("y/M/d zHH:mm:ss"), "2023/3/1 GMT+007:00:00"]
+style zh_Hans_CN 14: [Optional("y/M/d zzzzHH:mm:ss"), "2023/3/1 格林尼治标准时间07:00:00"]
+style zh_Hans_CN 20: [Optional("y年M月d日"), "2024年1月1日"]
+style zh_Hans_CN 21: [Optional("y年M月d日 HH:mm"), "2024年1月1日 23:59"]
+style zh_Hans_CN 22: [Optional("y年M月d日 HH:mm:ss"), "2024年1月1日 23:59:59"]
+style zh_Hans_CN 23: [Optional("y年M月d日 zHH:mm:ss"), "2024年1月1日 GMT+023:59:59"]
+style zh_Hans_CN 24: [Optional("y年M月d日 zzzzHH:mm:ss"), "2024年1月1日 格林尼治标准时间23:59:59"]
+style zh_Hans_CN 30: [Optional("y年M月d日"), "2025年2月26日"]
+style zh_Hans_CN 31: [Optional("y年M月d日 HH:mm"), "2025年2月26日 00:00"]
+style zh_Hans_CN 32: [Optional("y年M月d日 HH:mm:ss"), "2025年2月26日 00:00:00"]
+style zh_Hans_CN 33: [Optional("y年M月d日 zHH:mm:ss"), "2025年2月26日 GMT+000:00:00"]
+style zh_Hans_CN 34: [Optional("y年M月d日 zzzzHH:mm:ss"), "2025年2月26日 格林尼治标准时间00:00:00"]
+style zh_Hans_CN 40: [Optional("y年M月d日 EEEE"), "1994年12月30日 星期五"]
+style zh_Hans_CN 41: [Optional("y年M月d日 EEEE HH:mm"), "1994年12月30日 星期五 05:19"]
+style zh_Hans_CN 42: [Optional("y年M月d日 EEEE HH:mm:ss"), "1994年12月30日 星期五 05:19:30"]
+style zh_Hans_CN 43: [Optional("y年M月d日 EEEE zHH:mm:ss"), "1994年12月30日 星期五 GMT+005:19:30"]
+style zh_Hans_CN 44: [Optional("y年M月d日 EEEE zzzzHH:mm:ss"), "1994年12月30日 星期五 格林尼治标准时间05:19:30"]
+style zh_Hans_CN relative: ["今天 ", "昨天 ", "明天 "]
+style zh_Hans_CN template MMM d, yyyy: yyyy年M月d日
+style zh_Hans_CN template MMMd: M月d日
+style zh_Hans_CN template yMMMd: y年M月d日
+style zh_Hans_CN template jmm: HH:mm
+style zh_Hans_CN template Hm: HH:mm
+style zh_Hans_CN template hm: Bh:mm
+style zh_Hans_CN template EEEMMMd: M月d日 EEE
+style zh_Hans_CN template yMMMM: y年M月
+style zh_Hans_CN template EEEEMMMMd: M月d日 EEEE
+style zh_Hans_CN template yyyyMMdd: yyyy/MM/dd
+style zh_Hans_CN template MMMdjmm: M月d日 HH:mm
+style zh_Hans_CN template jj: H时
+style zh_Hans_CN template ms: mm:ss
+style zh_Hans_CN template Hms: HH:mm:ss
+style zh_Hans_CN template yQQQ: y年第Q季度
+style zh_Hans_CN template E: ccc
+style zh_Hans_CN template MMMM: LLLL
+style zh_Hans_CN template d: d日
+style zh_Hans_CN template yMd: y/M/d
+style zh_Hans_CN template EEEMMMdjmm: M月d日 EEE HH:mm
+style zh_Hans_CN template yMMMEd: y年M月d日 EEE
+style zh_Hans_CN template GyMMMd: Gy年M月d日
+style zh_Hans_CN template Md: M/d
+style zh_Hans_CN template MEd: M/dEEE
+style zh_Hans_CN template ahmm: ah:mm
+style ko_KR 00: [Optional(""), ""]
+style ko_KR 01: [Optional("a h:mm"), "오전 4:00"]
+style ko_KR 02: [Optional("a h:mm:ss"), "오전 4:00:00"]
+style ko_KR 03: [Optional("a h시 m분 s초 z"), "오전 4시 0분 0초 GMT-3"]
+style ko_KR 04: [Optional("a h시 m분 s초 zzzz"), "오전 4시 0분 0초 브라질리아 표준시"]
+style ko_KR 10: [Optional("y. M. d."), "2024. 1. 1."]
+style ko_KR 11: [Optional("y. M. d. a h:mm"), "2024. 1. 1. 오후 8:59"]
+style ko_KR 12: [Optional("y. M. d. a h:mm:ss"), "2024. 1. 1. 오후 8:59:59"]
+style ko_KR 13: [Optional("y. M. d. a h시 m분 s초 z"), "2024. 1. 1. 오후 8시 59분 59초 GMT-3"]
+style ko_KR 14: [Optional("y. M. d. a h시 m분 s초 zzzz"), "2024. 1. 1. 오후 8시 59분 59초 브라질리아 표준시"]
+style ko_KR 20: [Optional("y. M. d."), "2025. 2. 25."]
+style ko_KR 21: [Optional("y. M. d. a h:mm"), "2025. 2. 25. 오후 9:00"]
+style ko_KR 22: [Optional("y. M. d. a h:mm:ss"), "2025. 2. 25. 오후 9:00:00"]
+style ko_KR 23: [Optional("y. M. d. a h시 m분 s초 z"), "2025. 2. 25. 오후 9시 0분 0초 GMT-3"]
+style ko_KR 24: [Optional("y. M. d. a h시 m분 s초 zzzz"), "2025. 2. 25. 오후 9시 0분 0초 브라질리아 표준시"]
+style ko_KR 30: [Optional("y년 MMMM d일"), "1994년 12월 30일"]
+style ko_KR 31: [Optional("y년 MMMM d일 a h:mm"), "1994년 12월 30일 오전 3:19"]
+style ko_KR 32: [Optional("y년 MMMM d일 a h:mm:ss"), "1994년 12월 30일 오전 3:19:30"]
+style ko_KR 33: [Optional("y년 MMMM d일 a h시 m분 s초 z"), "1994년 12월 30일 오전 3시 19분 30초 GMT-2"]
+style ko_KR 34: [Optional("y년 MMMM d일 a h시 m분 s초 zzzz"), "1994년 12월 30일 오전 3시 19분 30초 브라질리아 하계 표준시"]
+style ko_KR 40: [Optional("y년 MMMM d일 EEEE"), "2040년 10월 7일 일요일"]
+style ko_KR 41: [Optional("y년 MMMM d일 EEEE a h:mm"), "2040년 10월 7일 일요일 오후 3:10"]
+style ko_KR 42: [Optional("y년 MMMM d일 EEEE a h:mm:ss"), "2040년 10월 7일 일요일 오후 3:10:13"]
+style ko_KR 43: [Optional("y년 MMMM d일 EEEE a h시 m분 s초 z"), "2040년 10월 7일 일요일 오후 3시 10분 13초 GMT-3"]
+style ko_KR 44: [Optional("y년 MMMM d일 EEEE a h시 m분 s초 zzzz"), "2040년 10월 7일 일요일 오후 3시 10분 13초 브라질리아 표준시"]
+style ko_KR relative: ["오늘 오후 ", "어제 오후 ", "내일 오후 "]
+style ko_KR template MMM d, yyyy: yyyy년 MMM d일
+style ko_KR template MMMd: MMM d일
+style ko_KR template yMMMd: y년 MMM d일
+style ko_KR template jmm: a h:mm
+style ko_KR template Hm: HH:mm
+style ko_KR template hm: a h:mm
+style ko_KR template EEEMMMd: MMM d일 (EEE)
+style ko_KR template yMMMM: y년 MMMM
+style ko_KR template EEEEMMMMd: MMMM d일 EEEE
+style ko_KR template yyyyMMdd: yyyy. MM. dd.
+style ko_KR template MMMdjmm: MMM d일 a h:mm
+style ko_KR template jj: aaaa h시
+style ko_KR template ms: mm:ss
+style ko_KR template Hms: H시 m분 s초
+style ko_KR template yQQQ: y년 QQQ
+style ko_KR template E: ccc
+style ko_KR template MMMM: LLLL
+style ko_KR template d: d일
+style ko_KR template yMd: y. M. d.
+style ko_KR template EEEMMMdjmm: MMM d일 (EEE) a h:mm
+style ko_KR template yMMMEd: y년 MMM d일 (EEE)
+style ko_KR template GyMMMd: G y년 MMM d일
+style ko_KR template Md: M. d.
+style ko_KR template MEd: M. d. (EEE)
+style ko_KR template ahmm: a h:mm
+style nl_NL 00: [Optional(""), ""]
+style nl_NL 01: [Optional("HH:mm"), "23:59"]
+style nl_NL 02: [Optional("HH:mm:ss"), "23:59:59"]
+style nl_NL 03: [Optional("HH:mm:ss z"), "23:59:59 WET"]
+style nl_NL 04: [Optional("HH:mm:ss zzzz"), "23:59:59 West-Europese standaardtijd"]
+style nl_NL 10: [Optional("dd-MM-y"), "26-02-2025"]
+style nl_NL 11: [Optional("dd-MM-y, HH:mm"), "26-02-2025, 00:00"]
+style nl_NL 12: [Optional("dd-MM-y, HH:mm:ss"), "26-02-2025, 00:00:00"]
+style nl_NL 13: [Optional("dd-MM-y, HH:mm:ss z"), "26-02-2025, 00:00:00 WET"]
+style nl_NL 14: [Optional("dd-MM-y, HH:mm:ss zzzz"), "26-02-2025, 00:00:00 West-Europese standaardtijd"]
+style nl_NL 20: [Optional("d MMM y"), "30 dec 1994"]
+style nl_NL 21: [Optional("d MMM y, HH:mm"), "30 dec 1994, 06:19"]
+style nl_NL 22: [Optional("d MMM y, HH:mm:ss"), "30 dec 1994, 06:19:30"]
+style nl_NL 23: [Optional("d MMM y, HH:mm:ss z"), "30 dec 1994, 06:19:30 CET"]
+style nl_NL 24: [Optional("d MMM y, HH:mm:ss zzzz"), "30 dec 1994, 06:19:30 Midden-Europese standaardtijd"]
+style nl_NL 30: [Optional("d MMMM y"), "7 oktober 2040"]
+style nl_NL 31: [Optional("d MMMM y \'om\' HH:mm"), "7 oktober 2040 om 19:10"]
+style nl_NL 32: [Optional("d MMMM y \'om\' HH:mm:ss"), "7 oktober 2040 om 19:10:13"]
+style nl_NL 33: [Optional("d MMMM y \'om\' HH:mm:ss z"), "7 oktober 2040 om 19:10:13 WEST"]
+style nl_NL 34: [Optional("d MMMM y \'om\' HH:mm:ss zzzz"), "7 oktober 2040 om 19:10:13 West-Europese zomertijd"]
+style nl_NL 40: [Optional("EEEE d MMMM y"), "dinsdag 2 april 2075"]
+style nl_NL 41: [Optional("EEEE d MMMM y \'om\' HH:mm"), "dinsdag 2 april 2075 om 08:34"]
+style nl_NL 42: [Optional("EEEE d MMMM y \'om\' HH:mm:ss"), "dinsdag 2 april 2075 om 08:34:51"]
+style nl_NL 43: [Optional("EEEE d MMMM y \'om\' HH:mm:ss z"), "dinsdag 2 april 2075 om 08:34:51 WEST"]
+style nl_NL 44: [Optional("EEEE d MMMM y \'om\' HH:mm:ss zzzz"), "dinsdag 2 april 2075 om 08:34:51 West-Europese zomertijd"]
+style nl_NL relative: ["Vandaag, ", "Gisteren, ", "Morgen, "]
+style nl_NL template MMM d, yyyy: d MMM yyyy
+style nl_NL template MMMd: d MMM
+style nl_NL template yMMMd: d MMM y
+style nl_NL template jmm: HH:mm
+style nl_NL template Hm: HH:mm
+style nl_NL template hm: h:mm·a
+style nl_NL template EEEMMMd: EEE d MMM
+style nl_NL template yMMMM: MMMM y
+style nl_NL template EEEEMMMMd: EEEE d MMMM
+style nl_NL template yyyyMMdd: dd-MM-yyyy
+style nl_NL template MMMdjmm: d MMM, HH:mm
+style nl_NL template jj: HH
+style nl_NL template ms: mm:ss
+style nl_NL template Hms: HH:mm:ss
+style nl_NL template yQQQ: QQQ y
+style nl_NL template E: ccc
+style nl_NL template MMMM: LLLL
+style nl_NL template d: d
+style nl_NL template yMd: d-M-y
+style nl_NL template EEEMMMdjmm: EEE d MMM, HH:mm
+style nl_NL template yMMMEd: EEE d MMM y
+style nl_NL template GyMMMd: d MMM y G
+style nl_NL template Md: d-M
+style nl_NL template MEd: EEE d-M
+style nl_NL template ahmm: h:mm·a
+style ru_RU 00: [Optional(""), ""]
+style ru_RU 01: [Optional("HH:mm"), "05:30"]
+style ru_RU 02: [Optional("HH:mm:ss"), "05:30:00"]
+style ru_RU 03: [Optional("HH:mm:ss z"), "05:30:00 GMT+5:30"]
+style ru_RU 04: [Optional("HH:mm:ss zzzz"), "05:30:00 Индия, стандартное время"]
+style ru_RU 10: [Optional("dd.MM.y"), "30.12.1994"]
+style ru_RU 11: [Optional("dd.MM.y, HH:mm"), "30.12.1994, 10:49"]
+style ru_RU 12: [Optional("dd.MM.y, HH:mm:ss"), "30.12.1994, 10:49:30"]
+style ru_RU 13: [Optional("dd.MM.y, HH:mm:ss z"), "30.12.1994, 10:49:30 GMT+5:30"]
+style ru_RU 14: [Optional("dd.MM.y, HH:mm:ss zzzz"), "30.12.1994, 10:49:30 Индия, стандартное время"]
+style ru_RU 20: [Optional("d MMM y·\'г\'."), "7 окт. 2040·г."]
+style ru_RU 21: [Optional("d MMM y·\'г\'., HH:mm"), "7 окт. 2040·г., 23:40"]
+style ru_RU 22: [Optional("d MMM y·\'г\'., HH:mm:ss"), "7 окт. 2040·г., 23:40:13"]
+style ru_RU 23: [Optional("d MMM y·\'г\'., HH:mm:ss z"), "7 окт. 2040·г., 23:40:13 GMT+5:30"]
+style ru_RU 24: [Optional("d MMM y·\'г\'., HH:mm:ss zzzz"), "7 окт. 2040·г., 23:40:13 Индия, стандартное время"]
+style ru_RU 30: [Optional("d MMMM y·\'г\'."), "2 апреля 2075·г."]
+style ru_RU 31: [Optional("d MMMM y·\'г\'. \'в\' HH:mm"), "2 апреля 2075·г. в 13:04"]
+style ru_RU 32: [Optional("d MMMM y·\'г\'. \'в\' HH:mm:ss"), "2 апреля 2075·г. в 13:04:51"]
+style ru_RU 33: [Optional("d MMMM y·\'г\'. \'в\' HH:mm:ss z"), "2 апреля 2075·г. в 13:04:51 GMT+5:30"]
+style ru_RU 34: [Optional("d MMMM y·\'г\'. \'в\' HH:mm:ss zzzz"), "2 апреля 2075·г. в 13:04:51 Индия, стандартное время"]
+style ru_RU 40: [Optional("EEEE, d MMMM y·\'г\'."), "вторник, 20 февраля 2024·г."]
+style ru_RU 41: [Optional("EEEE, d MMMM y·\'г\'. \'в\' HH:mm"), "вторник, 20 февраля 2024·г. в 17:34"]
+style ru_RU 42: [Optional("EEEE, d MMMM y·\'г\'. \'в\' HH:mm:ss"), "вторник, 20 февраля 2024·г. в 17:34:16"]
+style ru_RU 43: [Optional("EEEE, d MMMM y·\'г\'. \'в\' HH:mm:ss z"), "вторник, 20 февраля 2024·г. в 17:34:16 GMT+5:30"]
+style ru_RU 44: [Optional("EEEE, d MMMM y·\'г\'. \'в\' HH:mm:ss zzzz"), "вторник, 20 февраля 2024·г. в 17:34:16 Индия, стандартное время"]
+style ru_RU relative: ["Сегодня, ", "Вчера, ", "Завтра, "]
+style ru_RU template MMM d, yyyy: d MMM yyyy·'г'.
+style ru_RU template MMMd: d MMM
+style ru_RU template yMMMd: d MMM y·'г'.
+style ru_RU template jmm: HH:mm
+style ru_RU template Hm: HH:mm
+style ru_RU template hm: h:mm·a
+style ru_RU template EEEMMMd: ccc, d MMM
+style ru_RU template yMMMM: LLLL y·'г'.
+style ru_RU template EEEEMMMMd: cccc, d MMMM
+style ru_RU template yyyyMMdd: dd.MM.yyyy
+style ru_RU template MMMdjmm: d MMM, HH:mm
+style ru_RU template jj: H
+style ru_RU template ms: mm:ss
+style ru_RU template Hms: HH:mm:ss
+style ru_RU template yQQQ: QQQ y·'г'.
+style ru_RU template E: ccc
+style ru_RU template MMMM: LLLL
+style ru_RU template d: d
+style ru_RU template yMd: dd.MM.y
+style ru_RU template EEEMMMdjmm: ccc, d MMM, HH:mm
+style ru_RU template yMMMEd: EEE, d MMM y·'г'.
+style ru_RU template GyMMMd: d MMM y·'г'. G
+style ru_RU template Md: dd.MM
+style ru_RU template MEd: EEE, dd.MM
+style ru_RU template ahmm: h:mm·a
+style sv_SE 00: [Optional(""), ""]
+style sv_SE 01: [Optional("HH:mm"), "00:19"]
+style sv_SE 02: [Optional("HH:mm:ss"), "00:19:30"]
+style sv_SE 03: [Optional("HH:mm:ss z"), "00:19:30 GMT−5"]
+style sv_SE 04: [Optional("\'kl\'. HH:mm:ss zzzz"), "kl. 00:19:30 östnordamerikansk normaltid"]
+style sv_SE 10: [Optional("y-MM-dd"), "2040-10-07"]
+style sv_SE 11: [Optional("y-MM-dd HH:mm"), "2040-10-07 14:10"]
+style sv_SE 12: [Optional("y-MM-dd HH:mm:ss"), "2040-10-07 14:10:13"]
+style sv_SE 13: [Optional("y-MM-dd HH:mm:ss z"), "2040-10-07 14:10:13 GMT−4"]
+style sv_SE 14: [Optional("y-MM-dd \'kl\'. HH:mm:ss zzzz"), "2040-10-07 kl. 14:10:13 östnordamerikansk sommartid"]
+style sv_SE 20: [Optional("d MMM y"), "2 apr. 2075"]
+style sv_SE 21: [Optional("d MMM y HH:mm"), "2 apr. 2075 03:34"]
+style sv_SE 22: [Optional("d MMM y HH:mm:ss"), "2 apr. 2075 03:34:51"]
+style sv_SE 23: [Optional("d MMM y HH:mm:ss z"), "2 apr. 2075 03:34:51 GMT−4"]
+style sv_SE 24: [Optional("d MMM y \'kl\'. HH:mm:ss zzzz"), "2 apr. 2075 kl. 03:34:51 östnordamerikansk sommartid"]
+style sv_SE 30: [Optional("d MMMM y"), "20 februari 2024"]
+style sv_SE 31: [Optional("d MMMM y HH:mm"), "20 februari 2024 07:04"]
+style sv_SE 32: [Optional("d MMMM y HH:mm:ss"), "20 februari 2024 07:04:16"]
+style sv_SE 33: [Optional("d MMMM y HH:mm:ss z"), "20 februari 2024 07:04:16 GMT−5"]
+style sv_SE 34: [Optional("d MMMM y \'kl\'. HH:mm:ss zzzz"), "20 februari 2024 kl. 07:04:16 östnordamerikansk normaltid"]
+style sv_SE 40: [Optional("EEEE d MMMM y"), "söndag 31 december 2000"]
+style sv_SE 41: [Optional("EEEE d MMMM y HH:mm"), "söndag 31 december 2000 19:00"]
+style sv_SE 42: [Optional("EEEE d MMMM y HH:mm:ss"), "söndag 31 december 2000 19:00:00"]
+style sv_SE 43: [Optional("EEEE d MMMM y HH:mm:ss z"), "söndag 31 december 2000 19:00:00 GMT−5"]
+style sv_SE 44: [Optional("EEEE d MMMM y \'kl\'. HH:mm:ss zzzz"), "söndag 31 december 2000 kl. 19:00:00 östnordamerikansk normaltid"]
+style sv_SE relative: ["idag ", "igår ", "imorgon "]
+style sv_SE template MMM d, yyyy: d MMM yyyy
+style sv_SE template MMMd: d MMM
+style sv_SE template yMMMd: d MMM y
+style sv_SE template jmm: HH:mm
+style sv_SE template Hm: HH:mm
+style sv_SE template hm: h:mm·a
+style sv_SE template EEEMMMd: EEE d MMM
+style sv_SE template yMMMM: MMMM y
+style sv_SE template EEEEMMMMd: EEEE d MMMM
+style sv_SE template yyyyMMdd: yyyy-MM-dd
+style sv_SE template MMMdjmm: d MMM HH:mm
+style sv_SE template jj: HH
+style sv_SE template ms: mm:ss
+style sv_SE template Hms: HH:mm:ss
+style sv_SE template yQQQ: QQQ y
+style sv_SE template E: ccc
+style sv_SE template MMMM: MMMM
+style sv_SE template d: d
+style sv_SE template yMd: y-MM-dd
+style sv_SE template EEEMMMdjmm: EEE d MMM HH:mm
+style sv_SE template yMMMEd: EEE d MMM y
+style sv_SE template GyMMMd: d MMM y G
+style sv_SE template Md: d/M
+style sv_SE template MEd: EEE d/M
+style sv_SE template ahmm: h:mm·a
+style pl_PL 00: [Optional(""), ""]
+style pl_PL 01: [Optional("HH:mm"), "18:10"]
+style pl_PL 02: [Optional("HH:mm:ss"), "18:10:13"]
+style pl_PL 03: [Optional("HH:mm:ss z"), "18:10:13 GMT+0"]
+style pl_PL 04: [Optional("HH:mm:ss zzzz"), "18:10:13 czas uniwersalny"]
+style pl_PL 10: [Optional("d.MM.y"), "2.04.2075"]
+style pl_PL 11: [Optional("d.MM.y, HH:mm"), "2.04.2075, 07:34"]
+style pl_PL 12: [Optional("d.MM.y, HH:mm:ss"), "2.04.2075, 07:34:51"]
+style pl_PL 13: [Optional("d.MM.y, HH:mm:ss z"), "2.04.2075, 07:34:51 GMT+0"]
+style pl_PL 14: [Optional("d.MM.y, HH:mm:ss zzzz"), "2.04.2075, 07:34:51 czas uniwersalny"]
+style pl_PL 20: [Optional("d MMM y"), "20 lut 2024"]
+style pl_PL 21: [Optional("d MMM y \'o\' HH:mm"), "20 lut 2024 o 12:04"]
+style pl_PL 22: [Optional("d MMM y \'o\' HH:mm:ss"), "20 lut 2024 o 12:04:16"]
+style pl_PL 23: [Optional("d MMM y \'o\' HH:mm:ss z"), "20 lut 2024 o 12:04:16 GMT+0"]
+style pl_PL 24: [Optional("d MMM y \'o\' HH:mm:ss zzzz"), "20 lut 2024 o 12:04:16 czas uniwersalny"]
+style pl_PL 30: [Optional("d MMMM y"), "1 stycznia 2001"]
+style pl_PL 31: [Optional("d MMMM y \'o\' HH:mm"), "1 stycznia 2001 o 00:00"]
+style pl_PL 32: [Optional("d MMMM y \'o\' HH:mm:ss"), "1 stycznia 2001 o 00:00:00"]
+style pl_PL 33: [Optional("d MMMM y \'o\' HH:mm:ss z"), "1 stycznia 2001 o 00:00:00 GMT+0"]
+style pl_PL 34: [Optional("d MMMM y \'o\' HH:mm:ss zzzz"), "1 stycznia 2001 o 00:00:00 czas uniwersalny"]
+style pl_PL 40: [Optional("EEEE, d MMMM y"), "wtorek, 5 marca 2024"]
+style pl_PL 41: [Optional("EEEE, d MMMM y \'o\' HH:mm"), "wtorek, 5 marca 2024 o 13:24"]
+style pl_PL 42: [Optional("EEEE, d MMMM y \'o\' HH:mm:ss"), "wtorek, 5 marca 2024 o 13:24:05"]
+style pl_PL 43: [Optional("EEEE, d MMMM y \'o\' HH:mm:ss z"), "wtorek, 5 marca 2024 o 13:24:05 GMT+0"]
+style pl_PL 44: [Optional("EEEE, d MMMM y \'o\' HH:mm:ss zzzz"), "wtorek, 5 marca 2024 o 13:24:05 czas uniwersalny"]
+style pl_PL relative: ["Dzisiaj o ", "Wczoraj o ", "Jutro o "]
+style pl_PL template MMM d, yyyy: d MMM yyyy
+style pl_PL template MMMd: d MMM
+style pl_PL template yMMMd: d MMM y
+style pl_PL template jmm: HH:mm
+style pl_PL template Hm: HH:mm
+style pl_PL template hm: h:mm·a
+style pl_PL template EEEMMMd: EEE, d MMM
+style pl_PL template yMMMM: LLLL y
+style pl_PL template EEEEMMMMd: EEEE, d MMMM
+style pl_PL template yyyyMMdd: dd.MM.yyyy
+style pl_PL template MMMdjmm: d MMM 'o' HH:mm
+style pl_PL template jj: HH
+style pl_PL template ms: mm:ss
+style pl_PL template Hms: HH:mm:ss
+style pl_PL template yQQQ: QQQ y
+style pl_PL template E: ccc
+style pl_PL template MMMM: LLLL
+style pl_PL template d: d
+style pl_PL template yMd: d.MM.y
+style pl_PL template EEEMMMdjmm: EEE, d MMM 'o' HH:mm
+style pl_PL template yMMMEd: EEE, d MMM y
+style pl_PL template GyMMMd: d MMM y G
+style pl_PL template Md: d.MM
+style pl_PL template MEd: EEE, d.MM
+style pl_PL template ahmm: h:mm·a
+style en 00: [Optional(""), ""]
+style en 01: [Optional("h:mm·a"), "4:34·AM"]
+style en 02: [Optional("h:mm:ss·a"), "4:34:51·AM"]
+style en 03: [Optional("h:mm:ss·a z"), "4:34:51·AM GMT-3"]
+style en 04: [Optional("h:mm:ss·a zzzz"), "4:34:51·AM Brasilia Standard Time"]
+style en 10: [Optional("M/d/yy"), "2/20/24"]
+style en 11: [Optional("M/d/yy, h:mm·a"), "2/20/24, 9:04·AM"]
+style en 12: [Optional("M/d/yy, h:mm:ss·a"), "2/20/24, 9:04:16·AM"]
+style en 13: [Optional("M/d/yy, h:mm:ss·a z"), "2/20/24, 9:04:16·AM GMT-3"]
+style en 14: [Optional("M/d/yy, h:mm:ss·a zzzz"), "2/20/24, 9:04:16·AM Brasilia Standard Time"]
+style en 20: [Optional("MMM d, y"), "Dec 31, 2000"]
+style en 21: [Optional("MMM d, y \'at\' h:mm·a"), "Dec 31, 2000 at 10:00·PM"]
+style en 22: [Optional("MMM d, y \'at\' h:mm:ss·a"), "Dec 31, 2000 at 10:00:00·PM"]
+style en 23: [Optional("MMM d, y \'at\' h:mm:ss·a z"), "Dec 31, 2000 at 10:00:00·PM GMT-2"]
+style en 24: [Optional("MMM d, y \'at\' h:mm:ss·a zzzz"), "Dec 31, 2000 at 10:00:00·PM Brasilia Summer Time"]
+style en 30: [Optional("MMMM d, y"), "March 5, 2024"]
+style en 31: [Optional("MMMM d, y \'at\' h:mm·a"), "March 5, 2024 at 10:24·AM"]
+style en 32: [Optional("MMMM d, y \'at\' h:mm:ss·a"), "March 5, 2024 at 10:24:05·AM"]
+style en 33: [Optional("MMMM d, y \'at\' h:mm:ss·a z"), "March 5, 2024 at 10:24:05·AM GMT-3"]
+style en 34: [Optional("MMMM d, y \'at\' h:mm:ss·a zzzz"), "March 5, 2024 at 10:24:05·AM Brasilia Standard Time"]
+style en 40: [Optional("EEEE, MMMM d, y"), "Wednesday, March 1, 2023"]
+style en 41: [Optional("EEEE, MMMM d, y \'at\' h:mm·a"), "Wednesday, March 1, 2023 at 4:00·AM"]
+style en 42: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a"), "Wednesday, March 1, 2023 at 4:00:00·AM"]
+style en 43: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a z"), "Wednesday, March 1, 2023 at 4:00:00·AM GMT-3"]
+style en 44: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a zzzz"), "Wednesday, March 1, 2023 at 4:00:00·AM Brasilia Standard Time"]
+style en relative: ["Today at ", "Yesterday at ", "Tomorrow at "]
+style en template MMM d, yyyy: MMM d, yyyy
+style en template MMMd: MMM d
+style en template yMMMd: MMM d, y
+style en template jmm: h:mm·a
+style en template Hm: HH:mm
+style en template hm: h:mm·a
+style en template EEEMMMd: EEE, MMM d
+style en template yMMMM: MMMM y
+style en template EEEEMMMMd: EEEE, MMMM d
+style en template yyyyMMdd: MM/dd/yyyy
+style en template MMMdjmm: MMM d 'at' h:mm·a
+style en template jj: h·aaaa
+style en template ms: mm:ss
+style en template Hms: HH:mm:ss
+style en template yQQQ: QQQ y
+style en template E: ccc
+style en template MMMM: LLLL
+style en template d: d
+style en template yMd: M/d/y
+style en template EEEMMMdjmm: EEE, MMM d 'at' h:mm·a
+style en template yMMMEd: EEE, MMM d, y
+style en template GyMMMd: MMM d, y G
+style en template Md: M/d
+style en template MEd: EEE, M/d
+style en template ahmm: h:mm·a
+style en_CA 00: [Optional(""), ""]
+style en_CA 01: [Optional("h:mm·a"), "12:04·PM"]
+style en_CA 02: [Optional("h:mm:ss·a"), "12:04:16·PM"]
+style en_CA 03: [Optional("h:mm:ss·a z"), "12:04:16·PM GMT+0"]
+style en_CA 04: [Optional("h:mm:ss·a zzzz"), "12:04:16·PM Western European Standard Time"]
+style en_CA 10: [Optional("y-MM-dd"), "2001-01-01"]
+style en_CA 11: [Optional("y-MM-dd, h:mm·a"), "2001-01-01, 12:00·AM"]
+style en_CA 12: [Optional("y-MM-dd, h:mm:ss·a"), "2001-01-01, 12:00:00·AM"]
+style en_CA 13: [Optional("y-MM-dd, h:mm:ss·a z"), "2001-01-01, 12:00:00·AM GMT+0"]
+style en_CA 14: [Optional("y-MM-dd, h:mm:ss·a zzzz"), "2001-01-01, 12:00:00·AM Western European Standard Time"]
+style en_CA 20: [Optional("MMM d, y"), "Mar 5, 2024"]
+style en_CA 21: [Optional("MMM d, y \'at\' h:mm·a"), "Mar 5, 2024 at 1:24·PM"]
+style en_CA 22: [Optional("MMM d, y \'at\' h:mm:ss·a"), "Mar 5, 2024 at 1:24:05·PM"]
+style en_CA 23: [Optional("MMM d, y \'at\' h:mm:ss·a z"), "Mar 5, 2024 at 1:24:05·PM GMT+0"]
+style en_CA 24: [Optional("MMM d, y \'at\' h:mm:ss·a zzzz"), "Mar 5, 2024 at 1:24:05·PM Western European Standard Time"]
+style en_CA 30: [Optional("MMMM d, y"), "March 1, 2023"]
+style en_CA 31: [Optional("MMMM d, y \'at\' h:mm·a"), "March 1, 2023 at 7:00·AM"]
+style en_CA 32: [Optional("MMMM d, y \'at\' h:mm:ss·a"), "March 1, 2023 at 7:00:00·AM"]
+style en_CA 33: [Optional("MMMM d, y \'at\' h:mm:ss·a z"), "March 1, 2023 at 7:00:00·AM GMT+0"]
+style en_CA 34: [Optional("MMMM d, y \'at\' h:mm:ss·a zzzz"), "March 1, 2023 at 7:00:00·AM Western European Standard Time"]
+style en_CA 40: [Optional("EEEE, MMMM d, y"), "Monday, January 1, 2024"]
+style en_CA 41: [Optional("EEEE, MMMM d, y \'at\' h:mm·a"), "Monday, January 1, 2024 at 11:59·PM"]
+style en_CA 42: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a"), "Monday, January 1, 2024 at 11:59:59·PM"]
+style en_CA 43: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a z"), "Monday, January 1, 2024 at 11:59:59·PM GMT+0"]
+style en_CA 44: [Optional("EEEE, MMMM d, y \'at\' h:mm:ss·a zzzz"), "Monday, January 1, 2024 at 11:59:59·PM Western European Standard Time"]
+style en_CA relative: ["Today at ", "Yesterday at ", "Tomorrow at "]
+style en_CA template MMM d, yyyy: MMM d, yyyy
+style en_CA template MMMd: MMM d
+style en_CA template yMMMd: MMM d, y
+style en_CA template jmm: h:mm·a
+style en_CA template Hm: HH:mm
+style en_CA template hm: h:mm·a
+style en_CA template EEEMMMd: EEE, MMM d
+style en_CA template yMMMM: MMMM y
+style en_CA template EEEEMMMMd: EEEE, MMMM d
+style en_CA template yyyyMMdd: yyyy-MM-dd
+style en_CA template MMMdjmm: MMM d 'at' h:mm·a
+style en_CA template jj: h·aaaa
+style en_CA template ms: mm:ss
+style en_CA template Hms: HH:mm:ss
+style en_CA template yQQQ: QQQ y
+style en_CA template E: ccc
+style en_CA template MMMM: LLLL
+style en_CA template d: d
+style en_CA template yMd: y-MM-dd
+style en_CA template EEEMMMdjmm: EEE, MMM d 'at' h:mm·a
+style en_CA template yMMMEd: EEE, MMM d, y
+style en_CA template GyMMMd: MMM d, y G
+style en_CA template Md: MM-dd
+style en_CA template MEd: EEE, MM-dd
+style en_CA template ahmm: h:mm·a
+pattern yyyyMMdd-HHmmss en_US_POSIX: ["20010101-000000", "20240305-132405", "20230301-070000", "20240101-235959", "20250226-000000"]
+pattern yyyyMMdd-HHmmss pt_BR: ["20001231-220000", "20240305-102405", "20230301-040000", "20240101-205959", "20250225-210000"]
+pattern HH:mm:ss en_US_POSIX: ["22:00:00", "10:24:05", "04:00:00", "20:59:59", "21:00:00"]
+pattern HH:mm:ss pt_BR: ["00:00:00", "13:24:05", "07:00:00", "23:59:59", "00:00:00"]
+pattern yyyy-MM-dd en_US_POSIX: ["2001-01-01", "2024-03-05", "2023-03-01", "2024-01-01", "2025-02-26"]
+pattern yyyy-MM-dd pt_BR: ["2001-01-01", "2024-03-05", "2023-03-01", "2024-01-02", "2025-02-26"]
+pattern yyyy-MM-dd'T'HH:mm:ss.SSSZ en_US_POSIX: ["2001-01-01T05:30:00.000+0530", "2024-03-05T18:54:05.123+0530", "2023-03-01T12:30:00.000+0530", "2024-01-02T05:29:59.999+0530", "2025-02-26T05:30:00.000+0530"]
+pattern yyyy-MM-dd'T'HH:mm:ss.SSSZ pt_BR: ["2000-12-31T19:00:00.000-0500", "2024-03-05T08:24:05.123-0500", "2023-03-01T02:00:00.000-0500", "2024-01-01T18:59:59.999-0500", "2025-02-25T19:00:00.000-0500"]
+pattern yyyy-MM-dd'T'HH:mm:ssXXXXX en_US_POSIX: ["2000-12-31T19:00:00-05:00", "2024-03-05T08:24:05-05:00", "2023-03-01T02:00:00-05:00", "2024-01-01T18:59:59-05:00", "2025-02-25T19:00:00-05:00"]
+pattern yyyy-MM-dd'T'HH:mm:ssXXXXX pt_BR: ["2001-01-01T00:00:00Z", "2024-03-05T13:24:05Z", "2023-03-01T07:00:00Z", "2024-01-01T23:59:59Z", "2025-02-26T00:00:00Z"]
+pattern EEE, MMM d yyyy · HH:mm en_US_POSIX: ["Mon, Jan 1 2001 · 00:00", "Tue, Mar 5 2024 · 13:24", "Wed, Mar 1 2023 · 07:00", "Mon, Jan 1 2024 · 23:59", "Wed, Feb 26 2025 · 00:00"]
+pattern EEE, MMM d yyyy · HH:mm pt_BR: ["dom., dez. 31 2000 · 22:00", "ter., mar. 5 2024 · 10:24", "qua., mar. 1 2023 · 04:00", "seg., jan. 1 2024 · 20:59", "ter., fev. 25 2025 · 21:00"]
+pattern MMM d 'at' HH:mm en_US_POSIX: ["Dec 31 at 22:00", "Mar 5 at 10:24", "Mar 1 at 04:00", "Jan 1 at 20:59", "Feb 25 at 21:00"]
+pattern MMM d 'at' HH:mm pt_BR: ["jan. 1 at 00:00", "mar. 5 at 13:24", "mar. 1 at 07:00", "jan. 1 at 23:59", "fev. 26 at 00:00"]
+pattern yyyy:MM:dd HH:mm:ss en_US_POSIX: ["2001:01:01 00:00:00", "2024:03:05 13:24:05", "2023:03:01 07:00:00", "2024:01:01 23:59:59", "2025:02:26 00:00:00"]
+pattern yyyy:MM:dd HH:mm:ss pt_BR: ["2001:01:01 05:30:00", "2024:03:05 18:54:05", "2023:03:01 12:30:00", "2024:01:02 05:29:59", "2025:02:26 05:30:00"]
+pattern yyyyMMddHHmm.ss en_US_POSIX: ["200101010530.00", "202403051854.05", "202303011230.00", "202401020529.59", "202502260530.00"]
+pattern yyyyMMddHHmm.ss pt_BR: ["200012311900.00", "202403050824.05", "202303010200.00", "202401011859.59", "202502251900.00"]
+pattern G GGGG GGGGG en_US_POSIX: ["AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A"]
+pattern G GGGG GGGGG pt_BR: ["d.C. depois de Cristo d.C.", "d.C. depois de Cristo d.C.", "d.C. depois de Cristo d.C.", "d.C. depois de Cristo d.C.", "d.C. depois de Cristo d.C."]
+pattern G GGGG GGGGG en_US: ["AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A", "AD Anno Domini A"]
+pattern G GGGG GGGGG ja_JP: ["西暦 西暦 AD", "西暦 西暦 AD", "西暦 西暦 AD", "西暦 西暦 AD", "西暦 西暦 AD"]
+pattern y yy yyy yyyy yyyyy en_US_POSIX: ["2001 01 2001 2001 02001", "2024 24 2024 2024 02024", "2023 23 2023 2023 02023", "2024 24 2024 2024 02024", "2025 25 2025 2025 02025"]
+pattern y yy yyy yyyy yyyyy pt_BR: ["2000 00 2000 2000 02000", "2024 24 2024 2024 02024", "2023 23 2023 2023 02023", "2024 24 2024 2024 02024", "2025 25 2025 2025 02025"]
+pattern y yy yyy yyyy yyyyy en_US: ["2001 01 2001 2001 02001", "2024 24 2024 2024 02024", "2023 23 2023 2023 02023", "2024 24 2024 2024 02024", "2025 25 2025 2025 02025"]
+pattern y yy yyy yyyy yyyyy ja_JP: ["2001 01 2001 2001 02001", "2024 24 2024 2024 02024", "2023 23 2023 2023 02023", "2024 24 2024 2024 02024", "2025 25 2025 2025 02025"]
+pattern Y YY YYYY w ww W en_US_POSIX: ["2001 01 2001 1 01 6", "2024 24 2024 10 10 2", "2023 23 2023 9 09 1", "2024 24 2024 1 01 1", "2025 25 2025 9 09 5"]
+pattern Y YY YYYY w ww W pt_BR: ["2001 01 2001 1 01 1", "2024 24 2024 10 10 2", "2023 23 2023 9 09 1", "2024 24 2024 1 01 1", "2025 25 2025 9 09 5"]
+pattern Y YY YYYY w ww W en_US: ["2001 01 2001 1 01 1", "2024 24 2024 10 10 2", "2023 23 2023 9 09 1", "2024 24 2024 1 01 1", "2025 25 2025 9 09 5"]
+pattern Y YY YYYY w ww W ja_JP: ["2001 01 2001 1 01 6", "2024 24 2024 10 10 2", "2023 23 2023 9 09 1", "2024 24 2024 1 01 1", "2025 25 2025 9 09 5"]
+pattern M MM MMM MMMM MMMMM en_US_POSIX: ["1 01 Jan January J", "3 03 Mar March M", "3 03 Mar March M", "1 01 Jan January J", "2 02 Feb February F"]
+pattern M MM MMM MMMM MMMMM pt_BR: ["1 01 jan. janeiro J", "3 03 mar. março M", "3 03 mar. março M", "1 01 jan. janeiro J", "2 02 fev. fevereiro F"]
+pattern M MM MMM MMMM MMMMM en_US: ["12 12 Dec December D", "3 03 Mar March M", "3 03 Mar March M", "1 01 Jan January J", "2 02 Feb February F"]
+pattern M MM MMM MMMM MMMMM ja_JP: ["1 01 1月 1月 1", "3 03 3月 3月 3", "3 03 3月 3月 3", "1 01 1月 1月 1", "2 02 2月 2月 2"]
+pattern L LL LLL LLLL LLLLL en_US_POSIX: ["1 01 Jan January J", "3 03 Mar March M", "3 03 Mar March M", "1 01 Jan January J", "2 02 Feb February F"]
+pattern L LL LLL LLLL LLLLL pt_BR: ["12 12 dez. dezembro D", "3 03 mar. março M", "3 03 mar. março M", "1 01 jan. janeiro J", "2 02 fev. fevereiro F"]
+pattern L LL LLL LLLL LLLLL en_US: ["1 01 Jan January J", "3 03 Mar March M", "3 03 Mar March M", "1 01 Jan January J", "2 02 Feb February F"]
+pattern L LL LLL LLLL LLLLL ja_JP: ["12 12 12月 12月 12", "3 03 3月 3月 3", "3 03 3月 3月 3", "1 01 1月 1月 1", "2 02 2月 2月 2"]
+pattern d dd D DDD F en_US_POSIX: ["31 31 366 366 5", "5 05 65 065 1", "1 01 60 060 1", "1 01 1 001 1", "25 25 56 056 4"]
+pattern d dd D DDD F pt_BR: ["1 01 1 001 1", "5 05 65 065 1", "1 01 60 060 1", "1 01 1 001 1", "26 26 57 057 4"]
+pattern d dd D DDD F en_US: ["31 31 366 366 5", "5 05 65 065 1", "1 01 60 060 1", "1 01 1 001 1", "25 25 56 056 4"]
+pattern d dd D DDD F ja_JP: ["1 01 1 001 1", "5 05 65 065 1", "1 01 60 060 1", "1 01 1 001 1", "26 26 57 057 4"]
+pattern E EE EEE EEEE EEEEE EEEEEE en_US_POSIX: ["Mon Mon Mon Monday M Mo", "Tue Tue Tue Tuesday T Tu", "Wed Wed Wed Wednesday W We", "Mon Mon Mon Monday M Mo", "Wed Wed Wed Wednesday W We"]
+pattern E EE EEE EEEE EEEEE EEEEEE pt_BR: ["dom. dom. dom. domingo D dom.", "ter. ter. ter. terça-feira T ter.", "qua. qua. qua. quarta-feira Q qua.", "seg. seg. seg. segunda-feira S seg.", "ter. ter. ter. terça-feira T ter."]
+pattern E EE EEE EEEE EEEEE EEEEEE en_US: ["Mon Mon Mon Monday M Mo", "Tue Tue Tue Tuesday T Tu", "Wed Wed Wed Wednesday W We", "Mon Mon Mon Monday M Mo", "Wed Wed Wed Wednesday W We"]
+pattern E EE EEE EEEE EEEEE EEEEEE ja_JP: ["月 月 月 月曜日 月 月", "火 火 火 火曜日 火 火", "水 水 水 水曜日 水 水", "火 火 火 火曜日 火 火", "水 水 水 水曜日 水 水"]
+pattern e ee eee eeee eeeee eeeeee en_US_POSIX: ["1 01 Sun Sunday S Su", "3 03 Tue Tuesday T Tu", "4 04 Wed Wednesday W We", "2 02 Mon Monday M Mo", "3 03 Tue Tuesday T Tu"]
+pattern e ee eee eeee eeeee eeeeee pt_BR: ["2 02 seg. segunda-feira S seg.", "3 03 ter. terça-feira T ter.", "4 04 qua. quarta-feira Q qua.", "2 02 seg. segunda-feira S seg.", "4 04 qua. quarta-feira Q qua."]
+pattern e ee eee eeee eeeee eeeeee en_US: ["2 02 Mon Monday M Mo", "3 03 Tue Tuesday T Tu", "4 04 Wed Wednesday W We", "3 03 Tue Tuesday T Tu", "4 04 Wed Wednesday W We"]
+pattern e ee eee eeee eeeee eeeeee ja_JP: ["1 01 日 日曜日 日 日", "3 03 火 火曜日 火 火", "4 04 水 水曜日 水 水", "2 02 月 月曜日 月 月", "3 03 火 火曜日 火 火"]
+pattern c ccc cccc ccccc cccccc en_US_POSIX: ["2 Mon Monday M Mo", "3 Tue Tuesday T Tu", "4 Wed Wednesday W We", "2 Mon Monday M Mo", "4 Wed Wednesday W We"]
+pattern c ccc cccc ccccc cccccc pt_BR: ["2 seg. segunda-feira S seg.", "3 ter. terça-feira T ter.", "4 qua. quarta-feira Q qua.", "3 ter. terça-feira T ter.", "4 qua. quarta-feira Q qua."]
+pattern c ccc cccc ccccc cccccc en_US: ["1 Sun Sunday S Su", "3 Tue Tuesday T Tu", "4 Wed Wednesday W We", "2 Mon Monday M Mo", "3 Tue Tuesday T Tu"]
+pattern c ccc cccc ccccc cccccc ja_JP: ["2 月 月曜日 月 月", "3 火 火曜日 火 火", "4 水 水曜日 水 水", "2 月 月曜日 月 月", "4 水 水曜日 水 水"]
+pattern a aa aaaa aaaaa en_US_POSIX: ["AM AM AM a", "PM PM PM p", "PM PM PM p", "AM AM AM a", "AM AM AM a"]
+pattern a aa aaaa aaaaa pt_BR: ["PM PM PM PM", "AM AM AM AM", "AM AM AM AM", "PM PM PM PM", "PM PM PM PM"]
+pattern a aa aaaa aaaaa en_US: ["AM AM AM a", "PM PM PM p", "AM AM AM a", "PM PM PM p", "AM AM AM a"]
+pattern a aa aaaa aaaaa ja_JP: ["午後 午後 午後 午後", "午前 午前 午前 午前", "午前 午前 午前 午前", "午後 午後 午後 午後", "午後 午後 午後 午後"]
+pattern h hh H HH K KK k kk en_US_POSIX: ["7 07 19 19 7 07 19 19", "8 08 8 08 8 08 8 08", "2 02 2 02 2 02 2 02", "6 06 18 18 6 06 18 18", "7 07 19 19 7 07 19 19"]
+pattern h hh H HH K KK k kk pt_BR: ["12 12 0 00 0 00 24 24", "1 01 13 13 1 01 13 13", "7 07 7 07 7 07 7 07", "11 11 23 23 11 11 23 23", "12 12 0 00 0 00 24 24"]
+pattern h hh H HH K KK k kk en_US: ["10 10 22 22 10 10 22 22", "10 10 10 10 10 10 10 10", "4 04 4 04 4 04 4 04", "8 08 20 20 8 08 20 20", "9 09 21 21 9 09 21 21"]
+pattern h hh H HH K KK k kk ja_JP: ["12 12 0 00 0 00 24 24", "1 01 13 13 1 01 13 13", "7 07 7 07 7 07 7 07", "11 11 23 23 11 11 23 23", "12 12 0 00 0 00 24 24"]
+pattern m mm s ss en_US_POSIX: ["0 00 0 00", "24 24 5 05", "0 00 0 00", "59 59 59 59", "0 00 0 00"]
+pattern m mm s ss pt_BR: ["0 00 0 00", "24 24 5 05", "0 00 0 00", "59 59 59 59", "0 00 0 00"]
+pattern m mm s ss en_US: ["0 00 0 00", "24 24 5 05", "0 00 0 00", "59 59 59 59", "0 00 0 00"]
+pattern m mm s ss ja_JP: ["30 30 0 00", "54 54 5 05", "30 30 0 00", "29 29 59 59", "30 30 0 00"]
+pattern S SS SSS SSSS SSSSSS SSSSSSSSS en_US_POSIX: ["0 00 000 0000 000000 000000000", "1 12 123 1230 123000 123000000", "0 00 000 0000 000000 000000000", "9 99 999 9990 999000 999000000", "0 00 000 0000 000000 000000000"]
+pattern S SS SSS SSSS SSSSSS SSSSSSSSS pt_BR: ["0 00 000 0000 000000 000000000", "1 12 123 1230 123000 123000000", "0 00 000 0000 000000 000000000", "9 99 999 9990 999000 999000000", "0 00 000 0000 000000 000000000"]
+pattern S SS SSS SSSS SSSSSS SSSSSSSSS en_US: ["0 00 000 0000 000000 000000000", "1 12 123 1230 123000 123000000", "0 00 000 0000 000000 000000000", "9 99 999 9990 999000 999000000", "0 00 000 0000 000000 000000000"]
+pattern S SS SSS SSSS SSSSSS SSSSSSSSS ja_JP: ["0 00 000 0000 000000 000000000", "1 12 123 1230 123000 123000000", "0 00 000 0000 000000 000000000", "9 99 999 9990 999000 999000000", "0 00 000 0000 000000 000000000"]
+pattern A en_US_POSIX: ["0", "48245123", "25200000", "86399999", "0"]
+pattern A pt_BR: ["19800000", "68045123", "45000000", "19799999", "19800000"]
+pattern A en_US: ["68400000", "30245123", "7200000", "68399999", "68400000"]
+pattern A ja_JP: ["0", "48245123", "25200000", "86399999", "0"]
+pattern z zz zzz zzzz en_US_POSIX: ["GMT+5:30 GMT+5:30 GMT+5:30 India Standard Time", "GMT+5:30 GMT+5:30 GMT+5:30 India Standard Time", "GMT+5:30 GMT+5:30 GMT+5:30 India Standard Time", "GMT+5:30 GMT+5:30 GMT+5:30 India Standard Time", "GMT+5:30 GMT+5:30 GMT+5:30 India Standard Time"]
+pattern z zz zzz zzzz pt_BR: ["GMT-5 GMT-5 GMT-5 Horário Padrão do Leste", "GMT-5 GMT-5 GMT-5 Horário Padrão do Leste", "GMT-5 GMT-5 GMT-5 Horário Padrão do Leste", "GMT-5 GMT-5 GMT-5 Horário Padrão do Leste", "GMT-5 GMT-5 GMT-5 Horário Padrão do Leste"]
+pattern z zz zzz zzzz en_US: ["GMT GMT GMT Greenwich Mean Time", "GMT GMT GMT Greenwich Mean Time", "GMT GMT GMT Greenwich Mean Time", "GMT GMT GMT Greenwich Mean Time", "GMT GMT GMT Greenwich Mean Time"]
+pattern z zz zzz zzzz ja_JP: ["GMT-2 GMT-2 GMT-2 ブラジリア夏時間", "GMT-3 GMT-3 GMT-3 ブラジリア標準時", "GMT-3 GMT-3 GMT-3 ブラジリア標準時", "GMT-3 GMT-3 GMT-3 ブラジリア標準時", "GMT-3 GMT-3 GMT-3 ブラジリア標準時"]
+pattern Z ZZ ZZZ ZZZZ ZZZZZ en_US_POSIX: ["-0500 -0500 -0500 GMT-05:00 -05:00", "-0500 -0500 -0500 GMT-05:00 -05:00", "-0500 -0500 -0500 GMT-05:00 -05:00", "-0500 -0500 -0500 GMT-05:00 -05:00", "-0500 -0500 -0500 GMT-05:00 -05:00"]
+pattern Z ZZ ZZZ ZZZZ ZZZZZ pt_BR: ["+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z"]
+pattern Z ZZ ZZZ ZZZZ ZZZZZ en_US: ["-0200 -0200 -0200 GMT-02:00 -02:00", "-0300 -0300 -0300 GMT-03:00 -03:00", "-0300 -0300 -0300 GMT-03:00 -03:00", "-0300 -0300 -0300 GMT-03:00 -03:00", "-0300 -0300 -0300 GMT-03:00 -03:00"]
+pattern Z ZZ ZZZ ZZZZ ZZZZZ ja_JP: ["+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z", "+0000 +0000 +0000 GMT+00:00 Z"]
+pattern O OOOO en_US_POSIX: ["GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00"]
+pattern O OOOO pt_BR: ["GMT-2 GMT-02:00", "GMT-3 GMT-03:00", "GMT-3 GMT-03:00", "GMT-3 GMT-03:00", "GMT-3 GMT-03:00"]
+pattern O OOOO en_US: ["GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00", "GMT+0 GMT+00:00"]
+pattern O OOOO ja_JP: ["GMT+5:30 GMT+05:30", "GMT+5:30 GMT+05:30", "GMT+5:30 GMT+05:30", "GMT+5:30 GMT+05:30", "GMT+5:30 GMT+05:30"]
+pattern VV VVV VVVV en_US_POSIX: ["Europe/Lisbon Lisbon Portugal Time", "Europe/Lisbon Lisbon Portugal Time", "Europe/Lisbon Lisbon Portugal Time", "Europe/Lisbon Lisbon Portugal Time", "Europe/Lisbon Lisbon Portugal Time"]
+pattern VV VVV VVVV en_US: ["America/New_York New York New York Time", "America/New_York New York New York Time", "America/New_York New York New York Time", "America/New_York New York New York Time", "America/New_York New York New York Time"]
+pattern X XX XXX XXXX XXXXX en_US_POSIX: ["+0530 +0530 +05:30 +0530 +05:30", "+0530 +0530 +05:30 +0530 +05:30", "+0530 +0530 +05:30 +0530 +05:30", "+0530 +0530 +05:30 +0530 +05:30", "+0530 +0530 +05:30 +0530 +05:30"]
+pattern X XX XXX XXXX XXXXX pt_BR: ["-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00"]
+pattern X XX XXX XXXX XXXXX en_US: ["Z Z Z Z Z", "Z Z Z Z Z", "Z Z Z Z Z", "Z Z Z Z Z", "Z Z Z Z Z"]
+pattern X XX XXX XXXX XXXXX ja_JP: ["-02 -0200 -02:00 -0200 -02:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00"]
+pattern x xx xxx xxxx xxxxx en_US_POSIX: ["-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00", "-05 -0500 -05:00 -0500 -05:00"]
+pattern x xx xxx xxxx xxxxx pt_BR: ["+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00"]
+pattern x xx xxx xxxx xxxxx en_US: ["-02 -0200 -02:00 -0200 -02:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00", "-03 -0300 -03:00 -0300 -03:00"]
+pattern x xx xxx xxxx xxxxx ja_JP: ["+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00", "+00 +0000 +00:00 +0000 +00:00"]
+pattern q qq qqq qqqq en_US_POSIX: ["1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter"]
+pattern q qq qqq qqqq pt_BR: ["4 04 T4 4º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre"]
+pattern q qq qqq qqqq en_US: ["1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter"]
+pattern q qq qqq qqqq ja_JP: ["1 01 Q1 第1四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期"]
+pattern Q QQ QQQ QQQQ en_US_POSIX: ["4 04 Q4 4th quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter"]
+pattern Q QQ QQQ QQQQ pt_BR: ["1 01 T1 1º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre", "1 01 T1 1º trimestre"]
+pattern Q QQ QQQ QQQQ en_US: ["1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter", "1 01 Q1 1st quarter"]
+pattern Q QQ QQQ QQQQ ja_JP: ["4 04 Q4 第4四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期", "1 01 Q1 第1四半期"]
+pattern 'o''clock' h 'o''clock' en_US_POSIX: ["o\'clock 12 o\'clock", "o\'clock 1 o\'clock", "o\'clock 7 o\'clock", "o\'clock 11 o\'clock", "o\'clock 12 o\'clock"]
+pattern 'o''clock' h 'o''clock' pt_BR: ["o\'clock 5 o\'clock", "o\'clock 6 o\'clock", "o\'clock 12 o\'clock", "o\'clock 5 o\'clock", "o\'clock 5 o\'clock"]
+pattern 'o''clock' h 'o''clock' en_US: ["o\'clock 7 o\'clock", "o\'clock 8 o\'clock", "o\'clock 2 o\'clock", "o\'clock 6 o\'clock", "o\'clock 7 o\'clock"]
+pattern 'o''clock' h 'o''clock' ja_JP: ["o\'clock 12 o\'clock", "o\'clock 1 o\'clock", "o\'clock 7 o\'clock", "o\'clock 11 o\'clock", "o\'clock 12 o\'clock"]
+pattern '' en_US_POSIX: ["\'", "\'", "\'", "\'", "\'"]
+pattern '' pt_BR: ["\'", "\'", "\'", "\'", "\'"]
+pattern '' en_US: ["\'", "\'", "\'", "\'", "\'"]
+pattern '' ja_JP: ["\'", "\'", "\'", "\'", "\'"]
+pattern u uuuu en_US_POSIX: ["2000 2000", "2024 2024", "2023 2023", "2024 2024", "2025 2025"]
+pattern u uuuu pt_BR: ["2001 2001", "2024 2024", "2023 2023", "2024 2024", "2025 2025"]
+pattern u uuuu en_US: ["2000 2000", "2024 2024", "2023 2023", "2024 2024", "2025 2025"]
+pattern u uuuu ja_JP: ["2001 2001", "2024 2024", "2023 2023", "2024 2024", "2025 2025"]
+pattern b bbbb B BBBB en_US_POSIX: ["AM AM in the morning in the morning", "PM PM in the afternoon in the afternoon", "AM AM in the morning in the morning", "PM PM at night at night", "AM AM in the morning in the morning"]
+pattern b bbbb B BBBB pt_BR: ["PM PM da noite da noite", "AM AM da manhã da manhã", "AM AM da madrugada da madrugada", "PM PM da noite da noite", "PM PM da noite da noite"]
+pattern b bbbb B BBBB en_US: ["AM AM in the morning in the morning", "PM PM in the afternoon in the afternoon", "AM AM in the morning in the morning", "PM PM at night at night", "AM AM in the morning in the morning"]
+pattern b bbbb B BBBB ja_JP: ["午前 午前 朝 朝", "午後 午後 夕方 夕方", "正午 正午 正午 正午", "午前 午前 朝 朝", "午前 午前 朝 朝"]
+pattern yyyy年M月d日 en_US_POSIX: ["2000年12月31日", "2024年3月5日", "2023年3月1日", "2024年1月1日", "2025年2月25日"]
+pattern yyyy年M月d日 pt_BR: ["2001年1月1日", "2024年3月5日", "2023年3月1日", "2024年1月1日", "2025年2月26日"]
+pattern yyyy年M月d日 en_US: ["2001年1月1日", "2024年3月5日", "2023年3月1日", "2024年1月2日", "2025年2月26日"]
+pattern yyyy年M月d日 ja_JP: ["2000年12月31日", "2024年3月5日", "2023年3月1日", "2024年1月1日", "2025年2月25日"]
+pattern EEEE, d 'de' MMMM 'de' y en_US_POSIX: ["Monday, 1 de January de 2001", "Tuesday, 5 de March de 2024", "Wednesday, 1 de March de 2023", "Monday, 1 de January de 2024", "Wednesday, 26 de February de 2025"]
+pattern EEEE, d 'de' MMMM 'de' y pt_BR: ["segunda-feira, 1 de janeiro de 2001", "terça-feira, 5 de março de 2024", "quarta-feira, 1 de março de 2023", "terça-feira, 2 de janeiro de 2024", "quarta-feira, 26 de fevereiro de 2025"]
+pattern EEEE, d 'de' MMMM 'de' y en_US: ["Sunday, 31 de December de 2000", "Tuesday, 5 de March de 2024", "Wednesday, 1 de March de 2023", "Monday, 1 de January de 2024", "Tuesday, 25 de February de 2025"]
+pattern EEEE, d 'de' MMMM 'de' y ja_JP: ["月曜日, 1 de 1月 de 2001", "火曜日, 5 de 3月 de 2024", "水曜日, 1 de 3月 de 2023", "月曜日, 1 de 1月 de 2024", "水曜日, 26 de 2月 de 2025"]
+read yyyy-MM-dd 2024-02-30: nil
+read yyyy-MM-dd 2024-2-3: 728629200.0
+read yyyy-MM-dd 24-02-03: -62385447838.0
+read yyyy-MM-dd 2024-02-03x: nil
+read yyyy-MM-dd  2024-02-03: 728629200.0
+read yyyy-MM-dd 2024/02/03: 728629200.0
+read yyyy-MM-dd : nil
+read yyyy-MM-dd abc: nil
+read yyyy-MM-dd 2024-13-01: nil
+read yyyy-MM-dd 20240-01-01: 575567182800.0
+read yyyy-MM-dd -2024-01-01: nil
+read lenient yyyy-MM-dd 2024-02-30: 730962000.0
+read lenient yyyy-MM-dd 2024-2-3: 728629200.0
+read lenient yyyy-MM-dd 24-02-03: -62385447838.0
+read yyyy-MM-dd HH:mm:ss 2024-03-10 02:30:00: nil
+read yyyy-MM-dd HH:mm:ss 2024-03-10  02:30:00: nil
+read yyyy-MM-dd HH:mm:ss 2024-03-10 24:00:00: nil
+read yyyy-MM-dd HH:mm:ss 2024-03-10 2:3:4: nil
+read yyyy-MM-dd HH:mm:ss 2024-03-10T02:30:00: nil
+read yyyy-MM-dd HH:mm:ss 2024-03-10 02:30:60: nil
+read lenient yyyy-MM-dd HH:mm:ss 2024-03-10 02:30:00: 731748600.0
+read lenient yyyy-MM-dd HH:mm:ss 2024-03-10  02:30:00: 731748600.0
+read lenient yyyy-MM-dd HH:mm:ss 2024-03-10 24:00:00: 731822400.0
+read yyyyMMdd-HHmmss 20240310-023000: nil
+read yyyyMMdd-HHmmss 2024031-023000: nil
+read yyyyMMdd-HHmmss 20240310023000: nil
+read lenient yyyyMMdd-HHmmss 20240310-023000: 731748600.0
+read lenient yyyyMMdd-HHmmss 2024031-023000: 730971000.0
+read lenient yyyyMMdd-HHmmss 20240310023000: 731748600.0
+read HH:mm 12:34: -31559160.0
+read HH:mm 24:00: nil
+read HH:mm 7:5: -31578900.0
+read HH:mm 12:34 PM: nil
+read lenient HH:mm 12:34: -31559160.0
+read lenient HH:mm 24:00: -31518000.0
+read lenient HH:mm 7:5: -31578900.0
+read hh:mm a 12:34 PM: -31559160.0
+read hh:mm a 12:34 am: -31602360.0
+read hh:mm a 12:34PM: nil
+read hh:mm a 13:00 PM: nil
+read hh:mm a 1:00 p.m.: nil
+read lenient hh:mm a 12:34 PM: -31559160.0
+read lenient hh:mm a 12:34 am: -31602360.0
+read lenient hh:mm a 12:34PM: -31559160.0
+read h:mm a 12:34 PM: -31559160.0
+read h:mm a 12:34 PM: -31559160.0
+read h:mm a 3:04 pm: -31550160.0
+read lenient h:mm a 12:34 PM: -31559160.0
+read lenient h:mm a 12:34 PM: -31559160.0
+read lenient h:mm a 3:04 pm: -31550160.0
+read EEE, dd MMM yyyy HH:mm:ss zzz Tue, 05 Mar 2024 14:07:09 GMT: 731340429.0
+read EEE, dd MMM yyyy HH:mm:ss zzz Tue, 05 Mar 2024 14:07:09 EST: 731358429.0
+read EEE, dd MMM yyyy HH:mm:ss zzz Mon, 05 Mar 2024 14:07:09 +0300: 731329629.0
+read EEE, dd MMM yyyy HH:mm:ss zzz tue, 5 mar 2024 14:07:09 PST: 731369229.0
+read lenient EEE, dd MMM yyyy HH:mm:ss zzz Tue, 05 Mar 2024 14:07:09 GMT: 731340429.0
+read lenient EEE, dd MMM yyyy HH:mm:ss zzz Tue, 05 Mar 2024 14:07:09 EST: 731358429.0
+read lenient EEE, dd MMM yyyy HH:mm:ss zzz Mon, 05 Mar 2024 14:07:09 +0300: 731329629.0
+read yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123+0000: 731340429.1229999
+read yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123Z: 731340429.1229999
+read yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123-03:00: 731351229.1229999
+read yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.1+0000: 731340429.0999999
+read yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09+0000: nil
+read lenient yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123+0000: 731340429.1229999
+read lenient yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123Z: 731340429.1229999
+read lenient yyyy-MM-dd'T'HH:mm:ss.SSSZ 2024-03-05T14:07:09.123-03:00: 731351229.1229999
+read yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09Z: 731340429.0
+read yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09-03:00: 731351229.0
+read yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09+0530: 731320629.0
+read lenient yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09Z: 731340429.0
+read lenient yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09-03:00: 731351229.0
+read lenient yyyy-MM-dd'T'HH:mm:ssXXXXX 2024-03-05T14:07:09+0530: 731320629.0
+read d 'de' MMMM 'de' yyyy 5 de março de 2024: 731307600.0
+read d 'de' MMMM 'de' yyyy 5 de marco de 2024: nil
+read d 'de' MMMM 'de' yyyy 05 de Março de 2024: 731307600.0
+read lenient d 'de' MMMM 'de' yyyy 5 de março de 2024: 731307600.0
+read lenient d 'de' MMMM 'de' yyyy 5 de marco de 2024: nil
+read lenient d 'de' MMMM 'de' yyyy 05 de Março de 2024: 731307600.0
+read MMM d, yyyy Mar 5, 2024: 731307600.0
+read MMM d, yyyy March 5, 2024: 731307600.0
+read MMM d, yyyy mar 5, 2024: 731307600.0
+read MMM d, yyyy Mar 5 2024: 731307600.0
+read lenient MMM d, yyyy Mar 5, 2024: 731307600.0
+read lenient MMM d, yyyy March 5, 2024: 731307600.0
+read lenient MMM d, yyyy mar 5, 2024: 731307600.0
+read yy 24: 725778000.0
+read yy 99: -63140400.0
+read yy 2024: 725778000.0
+read yy 5: -62987828638.0
+read lenient yy 24: 725778000.0
+read lenient yy 99: -63140400.0
+read lenient yy 2024: 725778000.0
+read dd/MM/yyyy 05/03/2024: 731307600.0
+read dd/MM/yyyy 5/3/2024: 731307600.0
+read dd/MM/yyyy 05-03-2024: 731307600.0
+read lenient dd/MM/yyyy 05/03/2024: 731307600.0
+read lenient dd/MM/yyyy 5/3/2024: 731307600.0
+read lenient dd/MM/yyyy 05-03-2024: 731307600.0
+read yyyy 2024: 725778000.0
+read yyyy 24: -62388299038.0
+read yyyy 0: nil
+read lenient yyyy 2024: 725778000.0
+read lenient yyyy 24: -62388299038.0
+read lenient yyyy 0: -63145681438.0
+read D yyyy 60 2024: 730875600.0
+read lenient D yyyy 60 2024: 730875600.0
+read ww YYYY 10 2024: 731134800.0
+read lenient ww YYYY 10 2024: 731134800.0
+names all: [Optional(["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]), Optional(["dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."]), Optional("AM"), Optional("PM"), Optional(["1º trimestre", "2º trimestre", "3º trimestre", "4º trimestre"]), Optional(["a.C.", "d.C."]), Optional(["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"])]
+names template: d 'de' MMM
+names own: x
+names default: Optional(2024-05-06 13:24:05 +0000)
+names default time: Optional(2024-03-05 05:06:05 +0000)
+names no default: Optional(2000-01-01 05:06:00 +0000)
+iso 1907: ["2001-01-01T00:00:00Z", "2024-03-05T13:24:05Z", "2023-03-01T07:00:00Z", "2024-01-01T23:59:59Z", "2025-02-26T00:00:00Z", "1994-12-30T05:19:30Z", "2040-10-07T18:10:13Z", "2075-04-02T07:34:51Z", "2024-02-20T12:04:16Z"]
+iso 1907 back: [Optional(0.0), Optional(731337845.0), Optional(699346800.0), Optional(725846399.0), Optional(762220800.0), Optional(-189542430.0), Optional(1254939013.0), Optional(2343108891.0), Optional(730123456.0)]
+iso 3955: ["2001-01-01T05:30:00.000+05:30", "2024-03-05T18:54:05.123+05:30", "2023-03-01T12:30:00.000+05:30", "2024-01-02T05:29:59.999+05:30", "2025-02-26T05:30:00.000+05:30", "1994-12-30T10:49:30.125+05:30", "2040-10-07T23:40:13.500+05:30", "2075-04-02T13:04:51.500+05:30", "2024-02-20T17:34:16.000+05:30"]
+iso 3955 back: [Optional(0.0), Optional(731337845.1229999), Optional(699346800.0), Optional(725846399.9990001), Optional(762220800.0), Optional(-189542429.875), Optional(1254939013.5), Optional(2343108891.5), Optional(730123456.0)]
+iso 275: ["2001-01-01", "2024-03-05", "2023-03-01", "2024-01-01", "2025-02-26", "1994-12-30", "2040-10-07", "2075-04-02", "2024-02-20"]
+iso 275 back: [Optional(0.0), Optional(731289600.0), Optional(699321600.0), Optional(725760000.0), Optional(762220800.0), Optional(-189561600.0), Optional(1254873600.0), Optional(2343081600.0), Optional(730080000.0)]
+iso 1632: ["05:30:00+05:30", "18:54:05+05:30", "12:30:00+05:30", "05:29:59+05:30", "05:30:00+05:30", "10:49:30+05:30", "23:40:13+05:30", "13:04:51+05:30", "17:34:16+05:30"]
+iso 1632 back: [Optional(-31622400.0), Optional(-31574155.0), Optional(-31597200.0), Optional(-31622401.0), Optional(-31622400.0), Optional(-31603230.0), Optional(-31556987.0), Optional(-31595109.0), Optional(-31578944.0)]
+iso 3: ["200101", "202403", "202303", "202401", "202502", "199412", "204010", "207504", "202402"]
+iso 3 back: [Optional(0.0), Optional(730944000.0), Optional(699321600.0), Optional(725760000.0), Optional(760060800.0), Optional(-192067200.0), Optional(1254355200.0), Optional(2342995200.0), Optional(728438400.0)]
+iso 21: ["2001W0101", "2024W1002", "2023W0903", "2024W0102", "2025W0903", "1994W5205", "2040W4007", "2075W1402", "2024W0802"]
+iso 21 back: [Optional(-19800.0), Optional(731269800.0), Optional(699301800.0), Optional(725826600.0), Optional(762201000.0), Optional(-189581400.0), Optional(1254853800.0), Optional(2343061800.0), Optional(730060200.0)]
+iso 17: ["2001001", "2024065", "2023060", "2024001", "2025057", "1994364", "2040281", "2075092", "2024051"]
+iso 17 back: [Optional(0.0), Optional(731289600.0), Optional(699321600.0), Optional(725760000.0), Optional(762220800.0), Optional(-189561600.0), Optional(1254873600.0), Optional(2343081600.0), Optional(730080000.0)]
+iso 819: ["2001-01-01T05:30:00", "2024-03-05T18:54:05", "2023-03-01T12:30:00", "2024-01-02T05:29:59", "2025-02-26T05:30:00", "1994-12-30T10:49:30", "2040-10-07T23:40:13", "2075-04-02T13:04:51", "2024-02-20T17:34:16"]
+iso 819 back: [Optional(0.0), Optional(731337845.0), Optional(699346800.0), Optional(725846399.0), Optional(762220800.0), Optional(-189542430.0), Optional(1254939013.0), Optional(2343108891.0), Optional(730123456.0)]
+iso 499: ["2001-01-01 000000Z", "2024-03-05 132405Z", "2023-03-01 070000Z", "2024-01-01 235959Z", "2025-02-26 000000Z", "1994-12-30 051930Z", "2040-10-07 181013Z", "2075-04-02 073451Z", "2024-02-20 120416Z"]
+iso 499 back: [Optional(0.0), Optional(731337845.0), Optional(699346800.0), Optional(725846399.0), Optional(762220800.0), Optional(-189542430.0), Optional(1254939013.0), Optional(2343108891.0), Optional(730123456.0)]
+iso 115: ["20010101T053000+0530", "20240305T185405+0530", "20230301T123000+0530", "20240102T052959+0530", "20250226T053000+0530", "19941230T104930+0530", "20401007T234013+0530", "20750402T130451+0530", "20240220T173416+0530"]
+iso 115 back: [Optional(0.0), Optional(731337845.0), Optional(699346800.0), Optional(725846399.0), Optional(762220800.0), Optional(-189542430.0), Optional(1254939013.0), Optional(2343108891.0), Optional(730123456.0)]
+iso 1907: ["2001-01-01T00:00:00Z", "2024-03-05T13:24:05Z", "2023-03-01T07:00:00Z", "2024-01-01T23:59:59Z", "2025-02-26T00:00:00Z", "1994-12-30T05:19:30Z", "2040-10-07T18:10:13Z", "2075-04-02T07:34:51Z", "2024-02-20T12:04:16Z"]
+iso 1907 back: [Optional(0.0), Optional(731337845.0), Optional(699346800.0), Optional(725846399.0), Optional(762220800.0), Optional(-189542430.0), Optional(1254939013.0), Optional(2343108891.0), Optional(730123456.0)]
+iso 275: ["2001-01-01", "2024-03-05", "2023-03-01", "2024-01-02", "2025-02-26", "1994-12-30", "2040-10-07", "2075-04-02", "2024-02-20"]
+iso 275 back: [Optional(-19800.0), Optional(731269800.0), Optional(699301800.0), Optional(725826600.0), Optional(762201000.0), Optional(-189581400.0), Optional(1254853800.0), Optional(2343061800.0), Optional(730060200.0)]
+iso options: 1907
+iso 2024-03-05T14:07:09Z: ["731340429.0", "nil", "731340429.0", "731340429.0"]
+iso 2024-03-05T14:07:09.123Z: ["nil", "731340429.1229999", "731340429.123", "731340429.123"]
+iso 2024-03-05T14:07:09+01:00: ["731336829.0", "nil", "731336829.0", "731336829.0"]
+iso 2024-03-05T14:07:09+0100: ["731336829.0", "nil", "731336829.0", "731336829.0"]
+iso 2024-03-05 14:07:09Z: ["nil", "nil", "nil", "nil"]
+iso 2024-03-05T14:07:09: ["nil", "nil", "nil", "nil"]
+iso 20240305T140709Z: ["nil", "nil", "nil", "nil"]
+iso 2024-03-05: ["nil", "nil", "nil", "nil"]
+iso 2024-02-30T00:00:00Z: ["730944000.0", "nil", "730944000.0", "730944000.0"]
+iso 2024-03-05T24:00:00Z: ["731376000.0", "nil", "731376000.0", "731376000.0"]
+iso 2024-03-05T14:07:60Z: ["nil", "nil", "731340480.0", "731340480.0"]
+iso  2024-03-05T14:07:09Z: ["731340429.0", "nil", "nil", "nil"]
+iso 2024-03-05T14:07:09Zx: ["731340429.0", "nil", "731340429.0", "731340429.0"]
+iso 2024-03-05t14:07:09z: ["nil", "nil", "nil", "nil"]
+iso 2024-03-05T14:07:09.123456789Z: ["nil", "731340429.1229999", "731340429.1234568", "731340429.1234568"]
+iso 2024-03-05T14:07:09-00:00: ["731340429.0", "nil", "731340429.0", "731340429.0"]
+iso 2024-3-5T1:2:3Z: ["731293323.0", "nil", "731293323.0", "731293323.0"]
+iso +2024-03-05T14:07:09Z: ["nil", "nil", "nil", "nil"]
+iso 2024-03-05T14:07:09.Z: ["nil", "nil", "nil", "nil"]
+iso styles: ["2024-03-05T13:24:05Z", "2024-03-05T13:24:05Z", "2024-03-05T18:54:05.123", "2024-03-05", "2024-W10-02", "13:24:05.123", "20240305T132405", "2024-03-05 13:24:05"]

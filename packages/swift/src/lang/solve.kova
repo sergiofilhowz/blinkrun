@@ -741,7 +741,17 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Give => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
-            if b == T_VOID || w.is_core(a, W_BIG_NEVER) {
+            if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
+                return true
+            }
+            if b == T_VOID {
+                if w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN {
+                    w.s.cons[usize(con)].done = false
+                    w->wait_on(con, a)
+                } else {
+                    // Its value is let go of: `{ 1 }` is rather one that gives a number.
+                    w->cost(SC_FUNCTION)
+                }
                 return true
             }
             if w.types.kind(a) == Kd.Var && w.info(a).kind == V_PLAIN && !c.now {
@@ -1175,6 +1185,10 @@ fn (w: mut Program)->relate_any(a: u32, b: u32, node: u32) bool {
         if !w->relate_heads(a, y.a, Ck.Convert, node) {
             return false
         }
+    }
+    if w.types.kind(a) == Kd.Meta {
+        // A class as an object: rather as the type that it is.
+        w->cost(SC_USER)
     }
     for i in 0..<(usize(y.count) / 2) {
         let protocol: u32 = w.types.part(b, 2 * i)

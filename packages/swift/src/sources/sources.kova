@@ -1,0 +1,186 @@
+import std
+import std::fs
+import swiftc::lang
+
+// The modules that a program is made of. A folder of modules has one in each folder that is in it,
+// by that name: all `.swift` files of it, however deep, but those under a folder `Tests`. Only the
+// modules that somebody imports are read into the program.
+
+pub struct Module {
+    pub name: String,
+    pub files: List<File>,
+    // What it imports
+    needs: List<String>,
+    wanted: bool,
+}
+
+pub struct File {
+    pub path: String,
+    pub text: String,
+}
+
+pub struct Sources {
+    pub modules: List<Module>,
+}
+
+// What `#if` asks for
+const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+
+const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+
+const MOST_BYTES: usize = 64_000_000
+
+pub fn Sources.new() Sources {
+    return Sources{ modules: List<Module>.new() }
+}
+
+// Adds all modules of a folder. One that is there already stays as it is.
+pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
+    let found: ?List<fs::DirEntry> = try fs::readdir(folder, io)
+    if found == null {
+        return
+    }
+    for one in found {
+        if one.kind != fs::Kind.Dir || s.index_of(one.name) != null {
+            continue
+        }
+        var files = List<File>.new()
+        try read_folder("${folder}/${one.name}", mut files, io)
+        if files.len() > 0 {
+            s->add_module(one.name, own files)
+        }
+    }
+}
+
+pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {
+    var needs = List<String>.new()
+    for one in files {
+        imports_of(one.text, mut needs)
+    }
+    s.modules->push(Module{ name: name.clone(), files: own files, needs: own needs, wanted: false })
+}
+
+fn (s: Sources).index_of(name: String) ?usize {
+    for i, one in s.modules {
+        if one.name == name {
+            return i
+        }
+    }
+    return null
+}
+
+fn read_folder(folder: String, files: mut List<File>, io: std::Io) !std::IoError {
+    let found: ?List<fs::DirEntry> = try fs::readdir(folder, io)
+    if found == null {
+        return
+    }
+    for one in found {
+        let at = "${folder}/${one.name}"
+        if one.kind == fs::Kind.Dir {
+            if one.name != "Tests" {
+                try read_folder(at, mut files, io)
+            }
+        } else if one.name.ends_with(".swift") {
+            files->push(try File.read(at, io))
+        }
+    }
+}
+
+pub fn File.read(at: String, io: std::Io) File!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(at, io)
+    return File{ path: at.clone(), text: try file->read_all(MOST_BYTES, io) }
+}
+
+// The modules that a file's `import` lines name.
+fn imports_of(text: String, needs: mut List<String>) {
+    for line in text.split("\n") {
+        if !line.contains("import ") {
+            continue
+        }
+        var next = false
+        for word in line.split(" ") {
+            if word.len() == 0 {
+                continue
+            }
+            if next {
+                if KINDS_OF.contains(word) {
+                    continue
+                }
+                let name: String = first_name(word)
+                if !needs.contains(name) {
+                    needs->push(own name)
+                }
+                break
+            }
+            if word == "import" {
+                next = true
+            } else if !word.starts_with("@") && !BEFORE.contains(word) {
+                break
+            }
+        }
+    }
+}
+
+// `Foo` of `Foo.Bar` and `Foo;`
+fn first_name(word: String) String {
+    for i, c in word.bytes() {
+        if c == '.' || c == ';' || c == '\r' {
+            return word[..<i].clone()
+        }
+    }
+    return word.clone()
+}
+
+// What may be between `import` and the name, and before `import`
+const KINDS_OF: [8]String = [
+    "struct",
+    "class",
+    "enum",
+    "protocol",
+    "typealias",
+    "func",
+    "let",
+    "var",
+]
+
+const BEFORE: [5]String = ["public", "internal", "private", "fileprivate", "package"]
+
+fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
+    let i: ?usize = s.index_of(name)
+    if i == null || s.modules[i].wanted {
+        return
+    }
+    s.modules[i].wanted = true
+    for one in s.modules[i].needs.clone() {
+        s->want(one, mut order)
+    }
+    order->push(i)
+}
+
+// The program of these modules and all that they import.
+pub fn (s: mut Sources)->program(names: []String) lang::Program {
+    var atoms: lang::Atoms = lang::Atoms.new()
+    var config = lang::Config{ .. }
+    for word in FLAGS {
+        config.flags->add(atoms->intern(word.bytes()))
+    }
+    for word in TARGET {
+        config.target->add(atoms->intern(word.bytes()))
+    }
+    for one in s.modules {
+        config.modules->add(atoms->intern(one.name.bytes()))
+    }
+    var order = List<usize>.new()
+    s->want("Swift", mut order)
+    for name in names {
+        s->want(name, mut order)
+    }
+    var w: lang::Program = lang::Program.new(own config, own atoms)
+    for i in order {
+        let module: u32 = w->module_named(s.modules[i].name)
+        for one in s.modules[i].files {
+            w->add_file(one.path, one.text, module)
+        }
+    }
+    return w
+}

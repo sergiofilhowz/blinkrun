@@ -1,6 +1,5 @@
 import std
 import std::fs
-import std::time
 import swiftc::code
 import swiftc::lang
 import swiftc::make
@@ -20,28 +19,6 @@ const DOOR_BYTES: u64 = 64 << 20
 
 // The stack of the program's main task, and of each other one
 const MAIN_STACK: u64 = 64 << 20
-
-const TASK_STACK_BYTES: u64 = 1 << 20
-
-const GUARD: u64 = 64 << 10
-
-struct Stack {
-    // Where its memory is, and how much
-    at: u64,
-    bytes: u64,
-    pointer: u64,
-    job: u64,
-    // It waits to be woken
-    parked: bool,
-    // It was woken before it came to wait
-    woken: bool,
-    ended: bool,
-}
-
-struct Alarm {
-    at: u64,
-    stack: u32,
-}
 
 // Where the code of an instance is
 struct Made {
@@ -72,6 +49,12 @@ pub struct Runner {
     ready: List<u32>,
     first: usize,
     alarms: List<Alarm>,
+    // Files that stacks wait for, and where the kernel is told of them
+    watches: List<Watch>,
+    told: u64,
+    looked_at: u64,
+    // How many stacks there have been
+    serials: u64,
     out: List<u8>,
     // What the program is given: its arguments, its environment, where it is
     pub arguments: List<String>,
@@ -81,6 +64,8 @@ pub struct Runner {
     code: u8,
     over: bool,
     names: Map<u32, String>,
+    // The methods that were asked for by name
+    messages: Map<String, u64>,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -132,6 +117,10 @@ pub fn Runner.new(w: own lang::Program) Runner {
         ready: List<u32>.new(),
         first: 0,
         alarms: List<Alarm>.new(),
+        watches: List<Watch>.new(),
+        told: 0,
+        looked_at: 0,
+        serials: 0,
         out: List<u8>.new(),
         arguments: List<String>.new(),
         environment: List<String>.new(),
@@ -139,6 +128,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         code: 0,
         over: false,
         names: Map<u32, String>.new(),
+        messages: Map<String, u64>.new(),
     }
     r.m.make_stub = ways.make
     // A little stack for the one step from there to here
@@ -223,6 +213,11 @@ c fn co_current(_: u64) u64 {
     return kept(CURRENT)
 }
 
+// A number that no other stack has had: `co_current` is used again.
+c fn co_serial(_: u64) u64 {
+    return kept(SERIAL)
+}
+
 // The job is kept by who set it, for as long as it is here.
 c fn co_job(_: u64) u64 {
     let job: u64 = kept(JOB)
@@ -238,7 +233,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [22]String = [
+const ASKS: [25]String = [
     "trap",
     "unready",
     "try_failed",
@@ -257,7 +252,10 @@ const ASKS: [22]String = [
     "rt.co_wake",
     "rt.co_wake_at",
     "rt.co_yield",
+    "rt.co_watch",
+    "rt.co_watched",
     "rt.scalar_name",
+    "rt.message",
     "rt.flush",
     "rt.exit",
     "rt.given",
@@ -305,9 +303,11 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.remainder", raw::at2(remainder))
     r->name("rt.fma", raw::at3(fma))
     r->name("rt.random", raw::at1(random))
+    r->name("rt.room", raw::at1(rt_room))
     r->name("rt.now", raw::at1(clock_now))
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
+    r->name("rt.co_serial", raw::at1(co_serial))
     r->name("rt.co_job", raw::at1(co_job))
     r->name("rt.co_set_job", raw::at1(co_set_job))
     for i, name in ASKS {
@@ -471,6 +471,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             let case: String = r->reflect_case(asked(1), asked(2))
             put_kova_text(asked(0), case)
         }
+        "rt.message" => return r->message(asked(0), asked(1), text_of(asked(3), asked(4)), asked(5))
         "rt.co_spawn" => return r->begin_stack(asked(0), asked(1))
         "rt.co_park" => {
             let me: usize = usize(kept(CURRENT))
@@ -483,6 +484,8 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
         }
         "rt.co_wake" => r->wake(u32(asked(0)))
         "rt.co_wake_at" => r->set_alarm(Alarm{ at: asked(1), stack: u32(asked(0)) })
+        "rt.co_watch" => r->watch_file(i32.wrap(i64.wrap(asked(0))), u16.wrap(asked(1)))
+        "rt.co_watched" => return u64(r->watched())
         "rt.co_yield" => {
             r.ready->push(u32(kept(CURRENT)))
             try r->go_on(io)
@@ -567,140 +570,6 @@ fn (r: mut Runner)->dispatch(cell: u64, info: u64) u64 {
     raw::set64(place + 8, u64(question))
     raw::set64(place + 16, at)
     return at
-}
-
-// ---- stacks ----
-
-fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
-    var id: u32 = 0
-    if bytes == TASK_STACK_BYTES && r.free.len() > 0 {
-        id = r.free->pop() ?? 0
-    } else {
-        let room: u64 = raw::pages(bytes, false)
-        if room == 0 {
-            panic("there is no memory for another task")
-        }
-        raw::guard(room, GUARD)
-        r.stacks->push(
-            Stack{
-                at: room,
-                bytes: bytes,
-                pointer: 0,
-                job: 0,
-                parked: false,
-                woken: false,
-                ended: false,
-            },
-        )
-        id = u32(r.stacks.len())
-    }
-    let i: usize = usize(id) - 1
-    let top: u64 = r.stacks[i].at + r.stacks[i].bytes
-    r.stacks[i].pointer = r.ways.new_stack(top, r.begin, at, held)
-    r.stacks[i].job = 0
-    r.stacks[i].parked = false
-    r.stacks[i].woken = false
-    r.stacks[i].ended = false
-    return id
-}
-
-fn (r: Runner).go_to(id: u32) {
-    let s: Stack = r.stacks[usize(id) - 1]
-    set_kept(TASK_STACK, s.pointer)
-    set_kept(JOB, s.job)
-    set_kept(CURRENT, u64(id))
-    set_kept(WATCHED, s.at)
-    set_kept(WATCHED + 8, s.at + s.bytes)
-}
-
-// A stack for a closure, which this one keeps until it has ended.
-fn (r: mut Runner)->begin_stack(at: u64, held: u64) u64 {
-    if held != 0 {
-        raw::set32(held + COUNT, raw::get32(held + COUNT) + 1)
-    }
-    let id: u32 = r->new_stack(TASK_STACK_BYTES, at, held)
-    r.ready->push(id)
-    return u64(id)
-}
-
-fn (r: mut Runner)->wake(id: u32) {
-    if id == 0 || usize(id) > r.stacks.len() || r.stacks[usize(id) - 1].ended {
-        return
-    }
-    let i: usize = usize(id) - 1
-    if r.stacks[i].parked {
-        r.stacks[i].parked = false
-        r.ready->push(id)
-    } else {
-        r.stacks[i].woken = true
-    }
-}
-
-fn (r: mut Runner)->set_alarm(a: Alarm) {
-    var i: usize = r.alarms.len()
-    for i > 0 && r.alarms[i - 1].at < a.at {
-        i -= 1
-    }
-    // The next one is the last.
-    r.alarms->insert_at(i, a)
-}
-
-// Leaves the stack that has asked, and goes on with the next that is ready: if none is, waits for
-// the time that one waits for.
-fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
-    let me: usize = usize(kept(CURRENT)) - 1
-    r.stacks[me].pointer = kept(TASK_STACK)
-    r.stacks[me].job = kept(JOB)
-    for {
-        r->ring()
-        if r.first < r.ready.len() {
-            let id: u32 = r.ready[r.first]
-            r.first += 1
-            if r.first == r.ready.len() {
-                r.ready->clear()
-                r.first = 0
-            }
-            r.go_to(id)
-            return
-        }
-        try r->flush(io)
-        let left: usize = r.alarms.len()
-        if left == 0 {
-            try r->fail("all tasks wait, and nothing is left that wakes one", 0, io)
-            return
-        }
-        let now: u64 = raw::clock(false)
-        let until: u64 = r.alarms[left - 1].at
-        if until > now {
-            try time::sleep(i64(until - now) * 1ns, io)
-        }
-    }
-}
-
-// Wakes those whose time has come.
-fn (r: mut Runner)->ring() {
-    if r.alarms.len() == 0 {
-        return
-    }
-    let now: u64 = raw::clock(false)
-    for r.alarms.len() > 0 && r.alarms[r.alarms.len() - 1].at <= now {
-        let one: ?Alarm = r.alarms->pop()
-        if one != null {
-            r->wake(one.stack)
-        }
-    }
-}
-
-fn (r: mut Runner)->stack_ended(io: std::Io) !std::IoError {
-    let me: u32 = u32(kept(CURRENT))
-    if me == 1 {
-        // The main task has ended, and the program with it.
-        r.over = true
-        return
-    }
-    r.stacks[usize(me) - 1].ended = true
-    r.free->push(me)
-    try r->go_on(io)
 }
 
 // ---- the end ----

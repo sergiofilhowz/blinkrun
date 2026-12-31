@@ -1,0 +1,435 @@
+// The styles of dates: `date.formatted(.dateTime.day().month())` and what goes with it.
+
+extension Date {
+    public func formatted() -> String { FormatStyle(date: .numeric, time: .shortened).format(self) }
+    public func formatted(date: FormatStyle.DateStyle, time: FormatStyle.TimeStyle) -> String { FormatStyle(date: date, time: time).format(self) }
+    public func formatted<S: Foundation.FormatStyle>(_ s: S) -> S.FormatOutput where S.FormatInput == Date { s.format(self) }
+    public init<S: Foundation.ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput == Date { self = try strategy.parse(v) }
+    public func ISO8601Format(_ s: ISO8601FormatStyle = .init()) -> String { s.format(self) }
+
+    public struct FormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
+        public struct DateStyle: Codable, Hashable, Sendable {
+            let fields: [Int: String]
+            public static let omitted = Self(fields: [:]), numeric = Self(fields: [1: "y", 4: "M", 6: "d"]), abbreviated = Self(fields: [1: "y", 4: "MMM", 6: "d"]), long = Self(fields: [1: "y", 4: "MMMM", 6: "d"]), complete = Self(fields: [1: "y", 4: "MMMM", 6: "d", 8: "EEEE"])
+        }
+        public struct TimeStyle: Codable, Hashable, Sendable {
+            let fields: [Int: String]
+            public static let omitted = Self(fields: [:]), shortened = Self(fields: [9: "j", 10: "mm"]), standard = Self(fields: [9: "j", 10: "mm", 11: "ss"]), complete = Self(fields: [9: "j", 10: "mm", 11: "ss", 13: "z"])
+        }
+        /// Which fields there are, by where each goes in a skeleton.
+        var fields: [Int: String] = [:]
+        public var locale: Locale, calendar: Calendar, timeZone: TimeZone, capitalizationContext: FormatStyleCapitalizationContext
+        public init(date: DateStyle? = nil, time: TimeStyle? = nil, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) {
+            (self.locale, self.calendar, self.timeZone, self.capitalizationContext) = (locale, calendar, timeZone, capitalizationContext)
+            if let date { fields = date.fields }
+            if let time { fields.merge(time.fields) { $1 } }
+        }
+        private func with(_ i: Int, _ s: String) -> Self { var o = self; o.fields[i] = s.isEmpty ? nil : s; return o }
+        public func locale(_ l: Locale) -> Self { var o = self; o.locale = l; return o }
+        public func era(_ f: Symbol.Era = .abbreviated) -> Self { with(0, f.said) }
+        public func year(_ f: Symbol.Year = .defaultDigits) -> Self { with(1, f.said) }
+        public func quarter(_ f: Symbol.Quarter = .abbreviated) -> Self { with(3, f.said) }
+        public func month(_ f: Symbol.Month = .abbreviated) -> Self { with(4, f.said) }
+        public func week(_ f: Symbol.Week = .defaultDigits) -> Self { with(5, f.said) }
+        public func day(_ f: Symbol.Day = .defaultDigits) -> Self { with(6, f.said) }
+        public func dayOfYear(_ f: Symbol.DayOfYear = .defaultDigits) -> Self { with(7, f.said) }
+        public func weekday(_ f: Symbol.Weekday = .abbreviated) -> Self { with(8, f.said) }
+        public func hour(_ f: Symbol.Hour = .defaultDigits(amPM: .abbreviated)) -> Self { with(9, f.said) }
+        public func minute(_ f: Symbol.Minute = .defaultDigits) -> Self { with(10, f.said) }
+        public func second(_ f: Symbol.Second = .defaultDigits) -> Self { with(11, f.said) }
+        public func secondFraction(_ f: Symbol.SecondFraction) -> Self { with(12, f.said) }
+        public func timeZone(_ f: Symbol.TimeZone = .specificName(.short)) -> Self { with(13, f.said) }
+
+        private var pattern: DatePattern {
+            let all = fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields
+            // An hour alone that says no half of the day is only its number.
+            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
+            return DatePattern.held(locale.held.pattern(all.sorted { $0.key < $1.key }.map { $0.value }.joined(), exact: true))
+        }
+        private var used: Calendar {
+            var c = calendar
+            let (first, least) = (c.firstWeekday, c.minimumDaysInFirstWeek)
+            (c.timeZone, c.locale) = (timeZone, locale)
+            (c.firstWeekday, c.minimumDaysInFirstWeek) = (first, least)
+            return c
+        }
+        public func format(_ d: Date) -> String { let s = pattern.text(d, used, locale); return capitalizationContext == .beginningOfSentence ? capitalizationContext.apply(s) : s }
+        public var parseStrategy: Self { self }
+        public func parse(_ s: String) throws -> Date {
+            var end = 0
+            guard let d = pattern.read(s, used, locale, lenient: true, year: 1970, end: &end) else { throw unformatted(s, format(.now)) }
+            return d
+        }
+    }
+}
+extension Date.FormatStyle {
+    /// A field and how wide it is, as CLDR's letters.
+    public struct Symbol: Hashable, Sendable {
+        public struct Era: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), abbreviated = Self(said: "G"), wide = Self(said: "GGGG"), narrow = Self(said: "GGGGG")
+        }
+        public struct Year: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "y"), twoDigits = Self(said: "yy")
+            public static func padded(_ n: Int) -> Self { Self(said: String(repeating: "y", count: max(1, n))) }
+            public static func relatedGregorian(minimumLength n: Int = 1) -> Self { Self(said: String(repeating: "r", count: max(1, n))) }
+            public static func extended(minimumLength n: Int = 1) -> Self { Self(said: String(repeating: "u", count: max(1, n))) }
+        }
+        public struct YearForWeekOfYear: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "Y"), twoDigits = Self(said: "YY")
+            public static func padded(_ n: Int) -> Self { Self(said: String(repeating: "Y", count: max(1, n))) }
+        }
+        public struct CyclicYear: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), abbreviated = Self(said: "U"), wide = Self(said: "UUUU"), narrow = Self(said: "UUUUU")
+        }
+        public struct Quarter: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), oneDigit = Self(said: "Q"), twoDigits = Self(said: "QQ"), abbreviated = Self(said: "QQQ"), wide = Self(said: "QQQQ"), narrow = Self(said: "QQQQQ")
+        }
+        public struct StandaloneQuarter: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), oneDigit = Self(said: "q"), twoDigits = Self(said: "qq"), abbreviated = Self(said: "qqq"), wide = Self(said: "qqqq"), narrow = Self(said: "qqqqq")
+        }
+        public struct Month: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "M"), twoDigits = Self(said: "MM"), abbreviated = Self(said: "MMM"), wide = Self(said: "MMMM"), narrow = Self(said: "MMMMM")
+        }
+        public struct StandaloneMonth: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "L"), twoDigits = Self(said: "LL"), abbreviated = Self(said: "LLL"), wide = Self(said: "LLLL"), narrow = Self(said: "LLLLL")
+        }
+        public struct Week: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "w"), twoDigits = Self(said: "ww"), weekOfMonth = Self(said: "W")
+        }
+        public struct Day: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "d"), twoDigits = Self(said: "dd"), ordinalOfDayInMonth = Self(said: "F")
+            public static func julianModified(minimumLength n: Int = 1) -> Self { Self(said: String(repeating: "g", count: max(1, n))) }
+        }
+        public struct DayOfYear: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "D"), twoDigits = Self(said: "DD"), threeDigits = Self(said: "DDD")
+        }
+        public struct Weekday: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), abbreviated = Self(said: "EEE"), wide = Self(said: "EEEE"), narrow = Self(said: "EEEEE"), short = Self(said: "EEEEEE"), oneDigit = Self(said: "e"), twoDigits = Self(said: "ee")
+        }
+        public struct StandaloneWeekday: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), oneDigit = Self(said: "c"), abbreviated = Self(said: "ccc"), wide = Self(said: "cccc"), narrow = Self(said: "ccccc"), short = Self(said: "cccccc")
+        }
+        public struct Minute: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "m"), twoDigits = Self(said: "mm")
+        }
+        public struct Second: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: ""), defaultDigits = Self(said: "s"), twoDigits = Self(said: "ss")
+        }
+        public struct Hour: Codable, Hashable, Sendable {
+            public struct AMPMStyle: Codable, Hashable, Sendable {
+                let how: Int
+                public static let omitted = Self(how: 0), abbreviated = Self(how: 1), wide = Self(how: 2), narrow = Self(how: 3)
+            }
+            let said: String
+            public static let omitted = Self(said: "")
+            public static func defaultDigits(amPM: AMPMStyle) -> Self { Self(said: ["J", "j", "jjj", "jjjjj"][amPM.how]) }
+            public static func twoDigits(amPM: AMPMStyle) -> Self { Self(said: ["JJ", "jj", "jjjj", "jjjjjj"][amPM.how]) }
+            public static func conversationalDefaultDigits(amPM: AMPMStyle) -> Self { defaultDigits(amPM: amPM) }
+            public static func conversationalTwoDigits(amPM: AMPMStyle) -> Self { twoDigits(amPM: amPM) }
+            public static var defaultDigitsNoAMPM: Self { defaultDigits(amPM: .omitted) }
+            public static var twoDigitsNoAMPM: Self { twoDigits(amPM: .omitted) }
+        }
+        public struct VerbatimHour: Codable, Hashable, Sendable {
+            public struct Clock: Codable, Hashable, Sendable { let twelve: Bool; public static let twelveHour = Self(twelve: true), twentyFourHour = Self(twelve: false) }
+            public struct HourCycle: Codable, Hashable, Sendable { let zero: Bool; public static let zeroBased = Self(zero: true), oneBased = Self(zero: false) }
+            let said: String
+            private static func letter(_ c: Clock, _ h: HourCycle) -> String { c.twelve ? h.zero ? "K" : "h" : h.zero ? "H" : "k" }
+            public static func defaultDigits(clock: Clock, hourCycle: HourCycle) -> Self { Self(said: letter(clock, hourCycle)) }
+            public static func twoDigits(clock: Clock, hourCycle: HourCycle) -> Self { let l = letter(clock, hourCycle); return Self(said: l + l) }
+        }
+        public struct DayPeriod: Codable, Hashable, Sendable {
+            public enum Width: Int, Codable, Sendable { case abbreviated, wide, narrow }
+            let said: String
+            private static func of(_ c: String, _ w: Width) -> Self { Self(said: String(repeating: c, count: [1, 4, 5][w.rawValue])) }
+            public static let omitted = Self(said: "")
+            public static func standard(_ w: Width) -> Self { of("a", w) }
+            public static func with12s(_ w: Width) -> Self { of("b", w) }
+            public static func conversational(_ w: Width) -> Self { of("B", w) }
+        }
+        public struct SecondFraction: Codable, Hashable, Sendable {
+            let said: String
+            public static let omitted = Self(said: "")
+            public static func fractional(_ n: Int) -> Self { Self(said: String(repeating: "S", count: max(1, n))) }
+            public static func milliseconds(_ n: Int) -> Self { Self(said: String(repeating: "A", count: max(1, n))) }
+        }
+        public struct TimeZone: Codable, Hashable, Sendable {
+            public enum Width: Int, Codable, Sendable { case short, long }
+            let said: String
+            public static let omitted = Self(said: "")
+            public static func specificName(_ w: Width) -> Self { Self(said: w == .short ? "z" : "zzzz") }
+            public static func genericName(_ w: Width) -> Self { Self(said: w == .short ? "v" : "vvvv") }
+            public static func iso8601(_ w: Width) -> Self { Self(said: w == .short ? "Z" : "ZZZZZ") }
+            public static func localizedGMT(_ w: Width) -> Self { Self(said: w == .short ? "O" : "OOOO") }
+            public static func identifier(_ w: Width) -> Self { Self(said: w == .short ? "V" : "VV") }
+            public static var exemplarLocation: Self { Self(said: "VVV") }
+            public static var genericLocation: Self { Self(said: "VVVV") }
+        }
+    }
+}
+extension Date {
+    /// A pattern put together of fields: `"\(year: .defaultDigits)-\(month: .twoDigits)"`.
+    public struct FormatString: ExpressibleByStringInterpolation, Hashable, Sendable {
+        var said: String
+        public init(stringLiteral v: String) { said = StringInterpolation.quoted(v) }
+        public init(stringInterpolation v: StringInterpolation) { said = v.said }
+        public struct StringInterpolation: StringInterpolationProtocol, Sendable {
+            var said = ""
+            public init(literalCapacity: Int, interpolationCount: Int) {}
+            static func quoted(_ s: String) -> String { s.isEmpty ? "" : "'" + s.replacingOccurrences(of: "'", with: "''") + "'" }
+            public mutating func appendLiteral(_ s: String) { said += StringInterpolation.quoted(s) }
+            public mutating func appendInterpolation(era: FormatStyle.Symbol.Era) { said += era.said }
+            public mutating func appendInterpolation(year: FormatStyle.Symbol.Year) { said += year.said }
+            public mutating func appendInterpolation(yearForWeekOfYear: FormatStyle.Symbol.YearForWeekOfYear) { said += yearForWeekOfYear.said }
+            public mutating func appendInterpolation(cyclicYear: FormatStyle.Symbol.CyclicYear) { said += cyclicYear.said }
+            public mutating func appendInterpolation(quarter: FormatStyle.Symbol.Quarter) { said += quarter.said }
+            public mutating func appendInterpolation(standaloneQuarter: FormatStyle.Symbol.StandaloneQuarter) { said += standaloneQuarter.said }
+            public mutating func appendInterpolation(month: FormatStyle.Symbol.Month) { said += month.said }
+            public mutating func appendInterpolation(standaloneMonth: FormatStyle.Symbol.StandaloneMonth) { said += standaloneMonth.said }
+            public mutating func appendInterpolation(week: FormatStyle.Symbol.Week) { said += week.said }
+            public mutating func appendInterpolation(day: FormatStyle.Symbol.Day) { said += day.said }
+            public mutating func appendInterpolation(dayOfYear: FormatStyle.Symbol.DayOfYear) { said += dayOfYear.said }
+            public mutating func appendInterpolation(weekday: FormatStyle.Symbol.Weekday) { said += weekday.said }
+            public mutating func appendInterpolation(standaloneWeekday: FormatStyle.Symbol.StandaloneWeekday) { said += standaloneWeekday.said }
+            public mutating func appendInterpolation(dayPeriod: FormatStyle.Symbol.DayPeriod) { said += dayPeriod.said }
+            public mutating func appendInterpolation(hour: FormatStyle.Symbol.VerbatimHour) { said += hour.said }
+            public mutating func appendInterpolation(minute: FormatStyle.Symbol.Minute) { said += minute.said }
+            public mutating func appendInterpolation(second: FormatStyle.Symbol.Second) { said += second.said }
+            public mutating func appendInterpolation(secondFraction: FormatStyle.Symbol.SecondFraction) { said += secondFraction.said }
+            public mutating func appendInterpolation(timeZone: FormatStyle.Symbol.TimeZone) { said += timeZone.said }
+        }
+    }
+    public struct VerbatimFormatStyle: Foundation.FormatStyle, Sendable {
+        let said: String
+        public var locale: Locale?, timeZone: TimeZone, calendar: Calendar
+        public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) { (said, self.locale, self.timeZone, self.calendar) = (format.said, locale, timeZone, calendar) }
+        public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
+        public func format(_ d: Date) -> String { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).text(d, c, locale ?? Locale(identifier: "")) }
+    }
+    public struct ParseStrategy: Foundation.ParseStrategy, Sendable {
+        public let format: String
+        public var locale: Locale?, timeZone: TimeZone, calendar: Calendar, isLenient: Bool, twoDigitStartDate: Date
+        public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar = Calendar(identifier: .gregorian), isLenient: Bool = true, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) { (self.format, self.locale, self.timeZone, self.calendar, self.isLenient, self.twoDigitStartDate) = (format.said, locale, timeZone, calendar, isLenient, twoDigitStartDate) }
+        public func parse(_ s: String) throws -> Date {
+            var c = calendar, end = 0
+            c.timeZone = timeZone
+            guard let d = DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, century: twoDigitStartDate, end: &end), end == s.utf8.count else {
+                throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))."])
+            }
+            return d
+        }
+    }
+}
+extension DatePattern {
+    nonisolated(unsafe) private static var all: [String: DatePattern] = [:]
+    static func held(_ s: String) -> DatePattern { if let p = all[s] { return p }; let p = DatePattern(s); if all.count > 64 { all = [:] }; all[s] = p; return p }
+}
+extension FormatStyle where Self == Date.FormatStyle { public static var dateTime: Self { Self() } }
+extension ParseStrategy where Self == Date.FormatStyle { public static var dateTime: Self { Self() } }
+extension FormatStyle where Self == Date.VerbatimFormatStyle { public static func verbatim(_ f: Date.FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) -> Self { Self(format: f, locale: locale, timeZone: timeZone, calendar: calendar) } }
+extension ParseStrategy where Self == Date.ParseStrategy { public static func fixed(format: Date.FormatString, timeZone: TimeZone, locale: Locale? = nil) -> Self { Self(format: format, locale: locale, timeZone: timeZone) } }
+
+// MARK: ISO 8601
+
+extension Date {
+    public struct ISO8601FormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
+        public enum DateSeparator: String, Codable, Sendable { case omitted = "", dash = "-" }
+        public enum TimeSeparator: String, Codable, Sendable { case omitted = "", colon = ":" }
+        public enum TimeZoneSeparator: String, Codable, Sendable { case omitted = "", colon = ":" }
+        public enum DateTimeSeparator: String, Codable, Sendable { case space = " ", standard = "'T'" }
+        public var dateSeparator: DateSeparator, dateTimeSeparator: DateTimeSeparator, timeSeparator = TimeSeparator.colon, timeZoneSeparator = TimeZoneSeparator.omitted, includingFractionalSeconds = false, timeZone: TimeZone
+        private var said: UInt = 0
+        public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeZone: TimeZone = .gmt) { (self.dateSeparator, self.dateTimeSeparator, self.timeZone) = (dateSeparator, dateTimeSeparator, timeZone) }
+        public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeSeparator: TimeSeparator = .colon, timeZoneSeparator: TimeZoneSeparator = .omitted, includingFractionalSeconds: Bool = false, timeZone: TimeZone = .gmt) {
+            self.init(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeZone: timeZone)
+            (self.timeSeparator, self.timeZoneSeparator, self.includingFractionalSeconds) = (timeSeparator, timeZoneSeparator, includingFractionalSeconds)
+        }
+        private func with(_ f: (inout Self) -> Void) -> Self { var s = self; f(&s); return s }
+        private func adding(_ o: ISO8601DateFormatter.Options) -> Self { with { $0.said |= o.rawValue } }
+        public func year() -> Self { adding(.withYear) }
+        public func month() -> Self { adding(.withMonth) }
+        public func day() -> Self { adding(.withDay) }
+        public func weekOfYear() -> Self { adding(.withWeekOfYear) }
+        public func time(includingFractionalSeconds: Bool) -> Self { adding(.withTime).with { $0.includingFractionalSeconds = includingFractionalSeconds } }
+        public func timeZone(separator: TimeZoneSeparator) -> Self { adding(.withTimeZone).with { $0.timeZoneSeparator = separator } }
+        public func dateSeparator(_ s: DateSeparator) -> Self { with { $0.dateSeparator = s } }
+        public func dateTimeSeparator(_ s: DateTimeSeparator) -> Self { with { $0.dateTimeSeparator = s } }
+        public func timeSeparator(_ s: TimeSeparator) -> Self { with { $0.timeSeparator = s } }
+        public func timeZoneSeparator(_ s: TimeZoneSeparator) -> Self { with { $0.timeZoneSeparator = s } }
+        private var options: ISO8601DateFormatter.Options {
+            var o = said == 0 ? [.withYear, .withMonth, .withDay, .withTime, .withTimeZone] : ISO8601DateFormatter.Options(rawValue: said)
+            if dateSeparator == .dash { o.insert(.withDashSeparatorInDate) }
+            if timeSeparator == .colon { o.insert(.withColonSeparatorInTime) }
+            if timeZoneSeparator == .colon { o.insert(.withColonSeparatorInTimeZone) }
+            if dateTimeSeparator == .space { o.insert(.withSpaceBetweenDateAndTime) }
+            if includingFractionalSeconds { o.insert(.withFractionalSeconds) }
+            return o
+        }
+        public func format(_ d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, options, strict: true) }
+        public var parseStrategy: Self { self }
+        public func parse(_ s: String) throws -> Date { var r = ISOReader(Array(s.utf8), options, timeZone, strict: true); guard let d = r.date() else { throw unformatted(s, format(.now)) }; return d }
+    }
+    /// `Tue, 15 Nov 1994 08:12:31 GMT`
+    public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
+        public init() {}
+        private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
+        private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
+        public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
+        public var parseStrategy: Self { self }
+        public func parse(_ s: String) throws -> Date { guard let d = HTTPFormatStyle.pattern.read(s, calendar, Locale(identifier: "en_US_POSIX")) else { throw unformatted(s, format(.now)) }; return d }
+    }
+}
+extension FormatStyle where Self == Date.ISO8601FormatStyle {
+    public static var iso8601: Self { Self() }
+    public static func iso8601(timeZone: TimeZone, includingFractionalSeconds: Bool = false, dateSeparator: Self.DateSeparator = .dash, dateTimeSeparator: Self.DateTimeSeparator = .standard, timeSeparator: Self.TimeSeparator = .colon) -> Self {
+        // It says its parts, which don't have the time zone among them.
+        Self(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeSeparator: timeSeparator, timeZone: timeZone).year().month().day().time(includingFractionalSeconds: includingFractionalSeconds)
+    }
+}
+extension ParseStrategy where Self == Date.ISO8601FormatStyle { public static var iso8601: Self { Self() } }
+extension FormatStyle where Self == Date.HTTPFormatStyle { public static var http: Self { Self() } }
+extension ParseStrategy where Self == Date.HTTPFormatStyle { public static var http: Self { Self() } }
+
+// MARK: How long ago
+
+/// The largest field that differs, and by how many: `-3 day`.
+struct RelativeText {
+    static let names: [Calendar.Component: String] = [.year: "year", .month: "month", .weekOfMonth: "week", .weekOfYear: "week", .day: "day", .hour: "hour", .minute: "minute", .second: "second", .quarter: "quarter"]
+    static func text(_ n: Double, _ unit: String, named: Bool, _ width: String, _ l: LocaleData, back: Bool? = nil, words: Bool = false) -> String {
+        let all = l.list("r" + width + unit), d = NumberDigits(abs(n)), whole = Int(n)
+        if named, Double(whole) == n, let s = all.first(where: { $0.hasPrefix("\(whole)~") }) { return String(s.drop { $0 != "~" }.dropFirst()) }
+        var out: [UInt8] = [], layout = NumberLayout()
+        let s = l.symbols
+        (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
+        layout.put(d, &out)
+        return (l.form(all, abs(n), digits: d.fraction, after: back ?? (n < 0 || n.sign == .minus) ? "-" : "+") ?? "{0}").replacingOccurrences(of: "{0}", with: words ? inWords(abs(whole), l) : String(decoding: out, as: UTF8.self))
+    }
+}
+open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
+    public enum DateTimeStyle: Int, Sendable { case numeric, named }
+    public enum UnitsStyle: Int, Sendable { case full, spellOut, short, abbreviated }
+    open var dateTimeStyle = DateTimeStyle.numeric
+    open var unitsStyle = UnitsStyle.full
+    open var formattingContext = Context.unknown
+    open var calendar: Calendar! = .autoupdatingCurrent
+    open var locale: Locale! = .autoupdatingCurrent
+    private func text(_ n: Double, _ unit: String, back: Bool? = nil) -> String {
+        let s = RelativeText.text(n, unit, named: dateTimeStyle == .named, ["w", "w", "s", "n"][unitsStyle.rawValue], (locale ?? .current).held, back: back, words: unitsStyle == .spellOut)
+        return formattingContext == .beginningOfSentence || formattingContext == .standalone || formattingContext == .listItem ? s.prefix(1).uppercased() + s.dropFirst() : s
+    }
+    open func localizedString(for d: Date, relativeTo from: Date) -> String {
+        let c = calendar ?? .current, parts = c.dateComponents([.year, .month, .weekOfMonth, .day, .hour, .minute, .second], from: from.seconds == from.timeIntervalSinceReferenceDate.rounded(.down).asInt ? from : from, to: d)
+        for (v, u) in [(parts.year, "year"), (parts.month, "month"), (parts.weekOfMonth, "week"), (parts.day, "day"), (parts.hour, "hour"), (parts.minute, "minute")] { if let v, v != 0 { return text(Double(v), u) } }
+        let s = parts.second ?? 0
+        return text(Double(s), "second", back: s < 0)
+    }
+    open func localizedString(fromTimeInterval t: TimeInterval) -> String { let now = Date(); return localizedString(for: now + t, relativeTo: now) }
+    open func localizedString(from c: DateComponents) -> String {
+        for (v, u) in [(c.year, "year"), (c.month, "month"), (c.weekOfMonth ?? c.weekOfYear, "week"), (c.day, "day"), (c.hour, "hour"), (c.minute, "minute"), (c.second, "second")] { if let v, v != 0 { return text(Double(v), u) } }
+        for (v, u) in [(c.second, "second"), (c.minute, "minute"), (c.hour, "hour"), (c.day, "day"), (c.weekOfMonth ?? c.weekOfYear, "week"), (c.month, "month"), (c.year, "year")] { if v != nil { return text(0, u) } }
+        return ""
+    }
+    open override func string(for v: Any?) -> String? { (v as? Date).map { localizedString(for: $0, relativeTo: Date()) } }
+}
+extension Double { var asInt: Int { abs(self) < 9e18 ? Int(self) : 0 } }
+
+extension Date {
+    public struct RelativeFormatStyle: Foundation.FormatStyle, Sendable {
+        public struct UnitsStyle: Codable, Hashable, Sendable {
+            let how: Int
+            public static var wide: Self { Self(how: 0) }
+            public static var spellOut: Self { Self(how: 1) }
+            public static var abbreviated: Self { Self(how: 2) }
+            public static var narrow: Self { Self(how: 3) }
+        }
+        public struct Presentation: Codable, Hashable, Sendable {
+            let named: Bool
+            public static var numeric: Self { Self(named: false) }
+            public static var named: Self { Self(named: true) }
+        }
+        public enum Field: Int, Codable, Sendable, CaseIterable { case year, month, week, day, hour, minute, second }
+        public var presentation: Presentation, unitsStyle: UnitsStyle, locale: Locale, calendar: Calendar, capitalizationContext: FormatStyleCapitalizationContext, allowedFields: Set<Field>
+        public init(allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) { (self.allowedFields, self.presentation, self.unitsStyle, self.locale, self.calendar, self.capitalizationContext) = (allowedFields, presentation, unitsStyle, locale, calendar, capitalizationContext) }
+        public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
+        public func format(_ d: Date) -> String { format(d, from: .now) }
+        func format(_ date: Date, from now: Date) -> String {
+            let d = now + (date.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate).rounded()
+            let all: [(Field, Calendar.Component, Int)] = [(.year, .year, 0), (.month, .month, 12), (.week, .weekOfMonth, 5), (.day, .day, 7), (.hour, .hour, 24), (.minute, .minute, 60), (.second, .second, 60)], kept = all.filter { allowedFields.contains($0.0) }
+            if kept.isEmpty { return "" }
+            var (n, unit) = (0, kept.count - 1)
+            func far(_ from: Date, _ to: Date) -> [Int] { let c = calendar.dateComponents(Set(kept.map { $0.1 }), from: from, to: to); return kept.map { c.value(for: $0.1) ?? 0 } }
+            var parts = far(now, d)
+            if let i = parts.firstIndex(where: { $0 != 0 }) {
+                (n, unit) = (parts[i], i)
+                if kept[i].0.rawValue <= 3, let own = calendar.dateInterval(of: kept[i].1, for: now) {
+                    // Days and what is longer are counted from where the one of now starts, or ends: what is 14 hours ahead may be tomorrow.
+                    parts = far(d > now ? own.start : own.end - 1, date)
+                    if let k = parts.firstIndex(where: { $0 != 0 }) { (n, unit) = (parts[k], k) }
+                } else if i + 1 < kept.count, abs(parts[i + 1]) * 2 >= kept[i + 1].2 {
+                    // The rest is rounded to the nearest, and as many as the next one has are one of it.
+                    n += n < 0 ? -1 : 1
+                    if i > 0, abs(n) == kept[i].2 { (n, unit) = (n < 0 ? -1 : 1, i - 1) }
+                }
+            }
+            let s = RelativeText.text(Double(n), ["year", "month", "week", "day", "hour", "minute", "second"][kept[unit].0.rawValue], named: presentation.named, ["w", "w", "s", "n"][unitsStyle.how], locale.held, back: n < 0, words: unitsStyle.how == 1)
+            return capitalizationContext.apply(s)
+        }
+    }
+}
+extension Date {
+    /// How far a moment that stays is from the one that is given.
+    public struct AnchoredRelativeFormatStyle: Foundation.FormatStyle, Sendable {
+        public typealias Field = RelativeFormatStyle.Field
+        public typealias Presentation = RelativeFormatStyle.Presentation
+        public typealias UnitsStyle = RelativeFormatStyle.UnitsStyle
+        public var anchor: Date
+        private var style: RelativeFormatStyle
+        public init(anchor: Date, allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) {
+            self.anchor = anchor
+            style = RelativeFormatStyle(allowedFields: allowedFields, presentation: presentation, unitsStyle: unitsStyle, locale: locale, calendar: calendar, capitalizationContext: capitalizationContext)
+        }
+        public var presentation: Presentation { get { style.presentation } set { style.presentation = newValue } }
+        public var unitsStyle: UnitsStyle { get { style.unitsStyle } set { style.unitsStyle = newValue } }
+        public var locale: Locale { get { style.locale } set { style.locale = newValue } }
+        public var calendar: Calendar { get { style.calendar } set { style.calendar = newValue } }
+        public var capitalizationContext: FormatStyleCapitalizationContext { get { style.capitalizationContext } set { style.capitalizationContext = newValue } }
+        public var allowedFields: Set<Field> { get { style.allowedFields } set { style.allowedFields = newValue } }
+        public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
+        public func format(_ d: Date) -> String { style.format(anchor, from: d) }
+    }
+}
+extension FormatStyle where Self == Date.RelativeFormatStyle { public static func relative(presentation: Date.RelativeFormatStyle.Presentation, unitsStyle: Date.RelativeFormatStyle.UnitsStyle = .wide) -> Self { Self(presentation: presentation, unitsStyle: unitsStyle) } }
+
+// MARK: From one to another
+
+extension Date {
+    /// `10:00 – 11:30 AM`: what both ends have in common is said once.
+    public struct IntervalFormatStyle: Foundation.FormatStyle, Sendable {
+        public typealias DateStyle = FormatStyle.DateStyle
+        public typealias TimeStyle = FormatStyle.TimeStyle
+        public typealias Symbol = FormatStyle.Symbol
+        var style: FormatStyle
+        public init(date: DateStyle? = nil, time: TimeStyle? = nil, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) { style = FormatStyle(date: date, time: time, locale: locale, calendar: calendar, timeZone: timeZone) }
+        public func locale(_ l: Locale) -> Self { var s = self; s.style.locale = l; return s }
+        public func format(_ v: Range<Date>) -> String { unready("Date.IntervalFormatStyle") }
+    }
+}
+extension Range where Bound == Date {
+    public func formatted() -> String { Date.IntervalFormatStyle().format(self) }
+    public func formatted(date: Date.IntervalFormatStyle.DateStyle, time: Date.IntervalFormatStyle.TimeStyle) -> String { Date.IntervalFormatStyle(date: date, time: time).format(self) }
+    public func formatted<S: FormatStyle>(_ s: S) -> S.FormatOutput where S.FormatInput == Range<Date> { s.format(self) }
+}

@@ -3,64 +3,36 @@ import std::fs
 import std::time
 import swiftc::lang
 import swiftc::run
+import swiftc::sources
 
 // Runs a Swift program:
 //
-//     kova run --release cmd/swift -- std.txt main.swift [more.swift]...
+//     kova run --release cmd/swift -- --lib=../../ios/lib main.swift [more.swift]...
 //
-// `std.txt` has `module Name` on a line and the paths of its files on those after it: the standard
-// library, and whatever else the program imports. The file called `main.swift`, or the only one,
-// has the program's statements.
-
-const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
-
-const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+// A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
+// file called `main.swift`, or the only one, has the program's statements.
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     let begun: std::Instant = time::monotonic(io)
-    let names: String = try read_all(args[1], io)
-    var atoms: lang::Atoms = lang::Atoms.new()
-    var config = lang::Config{ .. }
-    for word in FLAGS {
-        config.flags->add(atoms->intern(word.bytes()))
-    }
-    for word in TARGET {
-        config.target->add(atoms->intern(word.bytes()))
-    }
-    for line in names.split("\n") {
-        if line.starts_with("module ") {
-            config.modules->add(atoms->intern(line[7..].bytes()))
-        }
-    }
-    var w: lang::Program = lang::Program.new(own config, own atoms)
-    var module: u32 = 0
-    for line in names.split("\n") {
-        if line.len() == 0 {
-            continue
-        }
-        if line.starts_with("module ") {
-            module = w->module_named(line[7..])
-            continue
-        }
-        w->add_file(line, try read_all(line, io), module)
-    }
-    module = w->module_named("main")
+    var all: sources::Sources = sources::Sources.new()
     var timed = false
     var look = ""
-    var sources: usize = 0
-    for path in args[2..] {
+    var given = List<sources::File>.new()
+    for path in args[1..] {
         if path == "--time" {
             timed = true
-            continue
-        }
-        if path.starts_with("--look=") {
+        } else if path.starts_with("--look=") {
             look = path[7..].clone()
-            continue
+        } else if path.starts_with("--lib=") {
+            try all->add_folder(path[6..], io)
+        } else {
+            given->push(try sources::File.read(path, io))
         }
-        w->add_file(path, try read_all(path, io), module)
-        sources += 1
     }
-    if sources == 1 {
+    let count: usize = given.len()
+    all->add_module("main", own given)
+    var w: lang::Program = all->program(["main"])
+    if count == 1 {
         // A file by itself has the program's statements, whatever its name is.
         w.files[w.files.len() - 1].main = true
     }

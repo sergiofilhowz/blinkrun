@@ -312,6 +312,9 @@ pub struct Program {
     // `$n.Element` and the variable that stands for it
     member_vars: Map<u32, u32>,
     new_members: List<u32>,
+    // The declarations with an `@objc(name)`, once somebody has asked
+    objc_read: bool,
+    objc_named: List<u32>,
     pub scopes: List<Scope>,
     // before and declaration: the scope that has both
     scope_at: Map<u64, u32>,
@@ -392,6 +395,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         s: Solver.new(0),
         member_vars: Map<u32, u32>.new(),
         new_members: List<u32>.new(),
+        objc_read: false,
+        objc_named: List<u32>.new(),
         scopes: List<Scope>.new(),
         scope_at: Map<u64, u32>.new(),
         locals: Map<u64, u32>.new(),

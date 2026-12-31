@@ -1,0 +1,15 @@
+square 4.0 shape 12.0
+square 1.0
+shape 3.0
+[1, 2] true
+true [1|2]
+6 4.0
+9 b
+3 x
+[2, 4, 6] 3
+Pair<String, Int>(a: "x", b: 1) Pair<String, Int>
+[1, 2, 3, 5, 8, 9]
+["woof", "yip"]
+int generic
+HEY!
+exit 0

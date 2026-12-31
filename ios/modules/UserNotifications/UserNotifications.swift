@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 // Notifications, as a list that is really kept: asked for, waiting, delivered, removed. A test says what the person answers.
 

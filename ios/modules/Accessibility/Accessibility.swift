@@ -1,4 +1,4 @@
-@_exported import BlinkrunFoundation
+@_exported import Foundation
 
 /// What an app says to who listens. Each one is kept, in order, for a test to read.
 public protocol AccessibilityNotificationPosting { func post() }

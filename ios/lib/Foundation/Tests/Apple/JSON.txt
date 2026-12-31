@@ -1,0 +1,536 @@
+read object : threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to parse empty data." UserInfo={NSDebugDescription=Unable to parse empty data.}
+read fragment : threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to parse empty data." UserInfo={NSDebugDescription=Unable to parse empty data.}
+read object  : threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not have any content around line 1, column 1." UserInfo={NSDebugDescription=JSON text did not have any content around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment  : threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not have any content around line 1, column 1." UserInfo={NSDebugDescription=JSON text did not have any content around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object {}: {}
+read fragment {}: {}
+read object []: []
+read fragment []: []
+read object [1]: [1]
+read fragment [1]: [1]
+read object [1,]: [1]
+read fragment [1,]: [1]
+read object [,1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [,1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object {"a"}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No value for key in object around line 1, column 4." UserInfo={NSDebugDescription=No value for key in object around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read fragment {"a"}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No value for key in object around line 1, column 4." UserInfo={NSDebugDescription=No value for key in object around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read object {"a":}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 5." UserInfo={NSDebugDescription=Invalid value around line 1, column 5., NSJSONSerializationErrorIndex=5}
+read fragment {"a":}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 5." UserInfo={NSDebugDescription=Invalid value around line 1, column 5., NSJSONSerializationErrorIndex=5}
+read object {"a":1,}: {a: 1}
+read fragment {"a":1,}: {a: 1}
+read object {a:1}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No string key for value in object around line 1, column 1." UserInfo={NSDebugDescription=No string key for value in object around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment {a:1}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No string key for value in object around line 1, column 1." UserInfo={NSDebugDescription=No string key for value in object around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object {"a":1 "b":2}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Badly formed object around line 1, column 7." UserInfo={NSDebugDescription=Badly formed object around line 1, column 7., NSJSONSerializationErrorIndex=7}
+read fragment {"a":1 "b":2}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Badly formed object around line 1, column 7." UserInfo={NSDebugDescription=Badly formed object around line 1, column 7., NSJSONSerializationErrorIndex=7}
+read object [1 2]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Badly formed array around line 1, column 3." UserInfo={NSDebugDescription=Badly formed array around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1 2]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Badly formed array around line 1, column 3." UserInfo={NSDebugDescription=Badly formed array around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object [: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment [: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object {: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment {: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object {"a": threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 4." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read fragment {"a": threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 4." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read object {"a":: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 4." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read fragment {"a":: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 4." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read object {"a":1: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 6." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 6., NSJSONSerializationErrorIndex=6}
+read fragment {"a":1: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 6." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 6., NSJSONSerializationErrorIndex=6}
+read object [1: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment [1: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object "a: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment "a: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unterminated string around line 1, column 0." UserInfo={NSDebugDescription=Unterminated string around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object "a": threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment "a": "a"
+read object 1: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment 1: 1
+read object null: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment null: null
+read object true: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment true: 1
+read object nul: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment nul: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object tru: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment tru: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during JSON parse. around line 1, column 0." UserInfo={NSDebugDescription=Unexpected end of file during JSON parse. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object [tru]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'true' but wasn't around line 1, column 1." UserInfo={NSDebugDescription=Something looked like a 'true' but wasn't around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [tru]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'true' but wasn't around line 1, column 1." UserInfo={NSDebugDescription=Something looked like a 'true' but wasn't around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [nulL]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'null' but wasn't around line 1, column 1." UserInfo={NSDebugDescription=Something looked like a 'null' but wasn't around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [nulL]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'null' but wasn't around line 1, column 1." UserInfo={NSDebugDescription=Something looked like a 'null' but wasn't around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [1]x: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1]x: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object {} {}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment {} {}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object [01]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with leading zero around line 1, column 2." UserInfo={NSDebugDescription=Number with leading zero around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment [01]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with leading zero around line 1, column 2." UserInfo={NSDebugDescription=Number with leading zero around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object [-]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with minus sign but no digits around line 1, column 2." UserInfo={NSDebugDescription=Number with minus sign but no digits around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment [-]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with minus sign but no digits around line 1, column 2." UserInfo={NSDebugDescription=Number with minus sign but no digits around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object [-1]: [-1]
+read fragment [-1]: [-1]
+read object [1.]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with decimal point but no additional digits around line 1, column 3." UserInfo={NSDebugDescription=Number with decimal point but no additional digits around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1.]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with decimal point but no additional digits around line 1, column 3." UserInfo={NSDebugDescription=Number with decimal point but no additional digits around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object [.5]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [.5]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [1e]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with 'e' but no additional digits around line 1, column 3." UserInfo={NSDebugDescription=Number with 'e' but no additional digits around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1e]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number with 'e' but no additional digits around line 1, column 3." UserInfo={NSDebugDescription=Number with 'e' but no additional digits around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object [1e5]: [100000]
+read fragment [1e5]: [100000]
+read object [1E+5]: [100000]
+read fragment [1E+5]: [100000]
+read object [1e-5]: [1e-05]
+read fragment [1e-5]: [1e-05]
+read object [1.5]: [1.5]
+read fragment [1.5]: [1.5]
+read object [1.0]: [1]
+read fragment [1.0]: [1]
+read object [100]: [100]
+read fragment [100]: [100]
+read object [-0]: [0]
+read fragment [-0]: [0]
+read object [-0.0]: [-0]
+read fragment [-0.0]: [-0]
+read object [+1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [+1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [1.5e300]: [1.5e+300]
+read fragment [1.5e300]: [1.5e+300]
+read object [1e400]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number wound up as NaN around line 1, column 1." UserInfo={NSDebugDescription=Number wound up as NaN around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [1e400]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Number wound up as NaN around line 1, column 1." UserInfo={NSDebugDescription=Number wound up as NaN around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [9223372036854775807]: [9223372036854775807]
+read fragment [9223372036854775807]: [9223372036854775807]
+read object [9223372036854775808]: [9223372036854775808]
+read fragment [9223372036854775808]: [9223372036854775808]
+read object [18446744073709551615]: [18446744073709551615]
+read fragment [18446744073709551615]: [18446744073709551615]
+read object [18446744073709551616]: [18446744073709551616]
+read fragment [18446744073709551616]: [18446744073709551616]
+read object [-9223372036854775808]: [-9223372036854775808]
+read fragment [-9223372036854775808]: [-9223372036854775808]
+read object [-9223372036854775809]: [-9223372036854775809]
+read fragment [-9223372036854775809]: [-9223372036854775809]
+read object [0.1]: [0.1]
+read fragment [0.1]: [0.1]
+read object [0.30000000000000004]: [0.3]
+read fragment [0.30000000000000004]: [0.3]
+read object [123456789012345678901234567890]: [123456789012345678901234567890]
+read fragment [123456789012345678901234567890]: [123456789012345678901234567890]
+read object [3.141592653589793238462643]: [3.141592653589793238462643]
+read fragment [3.141592653589793238462643]: [3.141592653589793238462643]
+read object ["\n\t\r\b\f\/\\\""]: ["⏎	␍/\""]
+read fragment ["\n\t\r\b\f\/\\\""]: ["⏎	␍/\""]
+read object ["\u00e9"]: ["é"]
+read fragment ["\u00e9"]: ["é"]
+read object ["\ud83d\ude00"]: ["😀"]
+read fragment ["\ud83d\ude00"]: ["😀"]
+read object ["\ud83d"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment ["\ud83d"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object ["\ude00"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert hex escape sequence (no high character) to UTF8-encoded character. around line 1, column 2." UserInfo={NSDebugDescription=Unable to convert hex escape sequence (no high character) to UTF8-encoded character. around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment ["\ude00"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert hex escape sequence (no high character) to UTF8-encoded character. around line 1, column 2." UserInfo={NSDebugDescription=Unable to convert hex escape sequence (no high character) to UTF8-encoded character. around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object ["\ud83dx"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment ["\ud83dx"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2." UserInfo={NSDebugDescription=Unexpected end of file during string parse (expected low-surrogate code point but did not find one). around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object ["\u12"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unterminated string around line 1, column 1." UserInfo={NSDebugDescription=Unterminated string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment ["\u12"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unterminated string around line 1, column 1." UserInfo={NSDebugDescription=Unterminated string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object ["\uzzzz"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid hex digit in unicode escape sequence around line 1, column 4." UserInfo={NSDebugDescription=Invalid hex digit in unicode escape sequence around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read fragment ["\uzzzz"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid hex digit in unicode escape sequence around line 1, column 4." UserInfo={NSDebugDescription=Invalid hex digit in unicode escape sequence around line 1, column 4., NSJSONSerializationErrorIndex=4}
+read object ["\x"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid escape sequence around line 1, column 2." UserInfo={NSDebugDescription=Invalid escape sequence around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read fragment ["\x"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid escape sequence around line 1, column 2." UserInfo={NSDebugDescription=Invalid escape sequence around line 1, column 2., NSJSONSerializationErrorIndex=2}
+read object ["\: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unterminated string around line 1, column 1." UserInfo={NSDebugDescription=Unterminated string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment ["\: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unterminated string around line 1, column 1." UserInfo={NSDebugDescription=Unterminated string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object ["a
+b"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unescaped control character around line 1, column 3." UserInfo={NSDebugDescription=Unescaped control character around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment ["a
+b"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unescaped control character around line 1, column 3." UserInfo={NSDebugDescription=Unescaped control character around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object ["a	b"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unescaped control character around line 1, column 3." UserInfo={NSDebugDescription=Unescaped control character around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment ["a	b"]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unescaped control character around line 1, column 3." UserInfo={NSDebugDescription=Unescaped control character around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object ["é😀"]: ["é😀"]
+read fragment ["é😀"]: ["é😀"]
+read object ["\u0000"]: [" "]
+read fragment ["\u0000"]: [" "]
+read object {"a":1,"a":2}: {a: 1}
+read fragment {"a":1,"a":2}: {a: 1}
+read object {"a":{"b":[1,{"c":null}]}}: {a: {b: [1, {c: null}]}}
+read fragment {"a":{"b":[1,{"c":null}]}}: {a: {b: [1, {c: null}]}}
+read object  
+	{ "a" : [ true , false , null ] } 
+: {a: [1, 0, null]}
+read fragment  
+	{ "a" : [ true , false , null ] } 
+: {a: [1, 0, null]}
+read object [NaN]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [NaN]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [Infinity]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment [Infinity]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object ['a']: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment ['a']: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 1." UserInfo={NSDebugDescription=Invalid value around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object [1]//x: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1]//x: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object /*x*/[1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0." UserInfo={NSDebugDescription=JSON text did not start with array or object and option to allow fragments not set. around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read fragment /*x*/[1]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 1, column 0." UserInfo={NSDebugDescription=Invalid value around line 1, column 0., NSJSONSerializationErrorIndex=0}
+read object {"":1}: {: 1}
+read fragment {"":1}: {: 1}
+read object {1:2}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No string key for value in object around line 1, column 1." UserInfo={NSDebugDescription=No string key for value in object around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read fragment {1:2}: threw Error Domain=NSCocoaErrorDomain Code=3840 "No string key for value in object around line 1, column 1." UserInfo={NSDebugDescription=No string key for value in object around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read object {"a":1}}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 7." UserInfo={NSDebugDescription=Garbage at end around line 1, column 7., NSJSONSerializationErrorIndex=7}
+read fragment {"a":1}}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 7." UserInfo={NSDebugDescription=Garbage at end around line 1, column 7., NSJSONSerializationErrorIndex=7}
+read object [1]]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read fragment [1]]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Garbage at end around line 1, column 3." UserInfo={NSDebugDescription=Garbage at end around line 1, column 3., NSJSONSerializationErrorIndex=3}
+read object [[[[1]]]]: [[[[1]]]]
+read fragment [[[[1]]]]: [[[[1]]]]
+read object ﻿[1]: [1]
+read fragment ﻿[1]: [1]
+read object {"a":nope}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'null' but wasn't around line 1, column 5." UserInfo={NSDebugDescription=Something looked like a 'null' but wasn't around line 1, column 5., NSJSONSerializationErrorIndex=5}
+read fragment {"a":nope}: threw Error Domain=NSCocoaErrorDomain Code=3840 "Something looked like a 'null' but wasn't around line 1, column 5." UserInfo={NSDebugDescription=Something looked like a 'null' but wasn't around line 1, column 5., NSJSONSerializationErrorIndex=5}
+read object [1,
+2,
+  x]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 3, column 2." UserInfo={NSDebugDescription=Invalid value around line 3, column 2., NSJSONSerializationErrorIndex=9}
+read fragment [1,
+2,
+  x]: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 3, column 2." UserInfo={NSDebugDescription=Invalid value around line 3, column 2., NSJSONSerializationErrorIndex=9}
+read object {"a": 1,
+ "b": }: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 2, column 6." UserInfo={NSDebugDescription=Invalid value around line 2, column 6., NSJSONSerializationErrorIndex=15}
+read fragment {"a": 1,
+ "b": }: threw Error Domain=NSCocoaErrorDomain Code=3840 "Invalid value around line 2, column 6." UserInfo={NSDebugDescription=Invalid value around line 2, column 6., NSJSONSerializationErrorIndex=15}
+read bad byte: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to string around line 1, column 1." UserInfo={NSDebugDescription=Unable to convert data to string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read decoder bad byte: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to a string around line 1, column 3." UserInfo={NSDebugDescription=Unable to convert data to a string around line 1, column 3., NSJSONSerializationErrorIndex=2}
+read cut: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to string around line 1, column 1." UserInfo={NSDebugDescription=Unable to convert data to string around line 1, column 1., NSJSONSerializationErrorIndex=1}
+read decoder cut: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to a string around line 1, column 3." UserInfo={NSJSONSerializationErrorIndex=2, NSDebugDescription=Unable to convert data to a string around line 1, column 3.}
+read utf16le: [1]
+read decoder utf16le: threw DecodingError.typeMismatch: Expected value of type String. Path: [0]. Debug description: Expected to decode String but found number instead.
+read utf16 bare: [1]
+read decoder utf16 bare: threw DecodingError.typeMismatch: Expected value of type String. Path: [0]. Debug description: Expected to decode String but found number instead.
+decode Array<Int> : threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
+decode Array<Int> {: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
+decode Array<Int> [1,]: [1]
+decode Array<Int> x: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'x' around line 1, column 1." UserInfo={NSJSONSerializationErrorIndex=0, NSDebugDescription=Unexpected character 'x' around line 1, column 1.}
+decode Array<Int> nul: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
+decode Array<Int> {"a":1]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character ']' in object around line 1, column 7." UserInfo={NSDebugDescription=Unexpected character ']' in object around line 1, column 7., NSJSONSerializationErrorIndex=6}
+decode Array<Int> "abc: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
+decode Array<Int> [1] 2: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character '2' after top-level value around line 1, column 5." UserInfo={NSJSONSerializationErrorIndex=4, NSDebugDescription=Unexpected character '2' after top-level value around line 1, column 5.}
+decode Array<Int> {"a" 1}: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character '1' in object around line 1, column 6." UserInfo={NSDebugDescription=Unexpected character '1' in object around line 1, column 6., NSJSONSerializationErrorIndex=5}
+decode Array<Int> ["\q"]: threw DecodingError.typeMismatch: Expected value of type Int. Path: [0]. Debug description: Expected to decode Int but found a string instead.
+decode Array<Int> [1,
+ 2,
+ x]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'x' around line 3, column 2." UserInfo={NSDebugDescription=Unexpected character 'x' around line 3, column 2., NSJSONSerializationErrorIndex=9}
+decode Array<Int> [tru]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character ']' in expected boolean value around line 1, column 5." UserInfo={NSDebugDescription=Unexpected character ']' in expected boolean value around line 1, column 5., NSJSONSerializationErrorIndex=4}
+decode Array<Int> [01]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number with leading zero around line 1, column 3." UserInfo={NSJSONSerializationErrorIndex=2, NSDebugDescription=Number with leading zero around line 1, column 3.}
+decode Array<Int> [1.]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character '.' at end of number around line 1, column 3." UserInfo={NSDebugDescription=Unexpected character '.' at end of number around line 1, column 3., NSJSONSerializationErrorIndex=2}
+decode Array<Int> ["\ud83d"]: threw DecodingError.typeMismatch: Expected value of type Int. Path: [0]. Debug description: Expected to decode Int but found a string instead.
+decode Int 1: 1
+decode Int8 1: 1
+decode UInt 1: 1
+decode Double 1: 1.0
+decode Float 1: 1.0
+decode Bool 1: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1: Optional(1)
+decode NSDecimal 1: 1
+decode UInt64 1: 1
+decode Int 1.0: 1
+decode Int8 1.0: 1
+decode UInt 1.0: 1
+decode Double 1.0: 1.0
+decode Float 1.0: 1.0
+decode Bool 1.0: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1.0: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1.0: Optional(1)
+decode NSDecimal 1.0: 1
+decode UInt64 1.0: 1
+decode Int 1.5: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1.5 is not representable in Swift." UserInfo={NSDebugDescription=Number 1.5 is not representable in Swift.}
+decode Int8 1.5: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1.5 is not representable in Swift." UserInfo={NSDebugDescription=Number 1.5 is not representable in Swift.}
+decode UInt 1.5: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1.5 is not representable in Swift." UserInfo={NSDebugDescription=Number 1.5 is not representable in Swift.}
+decode Double 1.5: 1.5
+decode Float 1.5: 1.5
+decode Bool 1.5: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1.5: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1.5: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1.5 is not representable in Swift." UserInfo={NSDebugDescription=Number 1.5 is not representable in Swift.}
+decode NSDecimal 1.5: 1.5
+decode UInt64 1.5: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1.5 is not representable in Swift." UserInfo={NSDebugDescription=Number 1.5 is not representable in Swift.}
+decode Int -1: -1
+decode Int8 -1: -1
+decode UInt -1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number -1 is not representable in Swift." UserInfo={NSDebugDescription=Number -1 is not representable in Swift.}
+decode Double -1: -1.0
+decode Float -1: -1.0
+decode Bool -1: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String -1: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> -1: Optional(-1)
+decode NSDecimal -1: -1
+decode UInt64 -1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number -1 is not representable in Swift." UserInfo={NSDebugDescription=Number -1 is not representable in Swift.}
+decode Int 300: 300
+decode Int8 300: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 300 is not representable in Swift." UserInfo={NSDebugDescription=Number 300 is not representable in Swift.}
+decode UInt 300: 300
+decode Double 300: 300.0
+decode Float 300: 300.0
+decode Bool 300: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 300: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 300: Optional(300)
+decode NSDecimal 300: 300
+decode UInt64 300: 300
+decode Int 128: 128
+decode Int8 128: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 128 is not representable in Swift." UserInfo={NSDebugDescription=Number 128 is not representable in Swift.}
+decode UInt 128: 128
+decode Double 128: 128.0
+decode Float 128: 128.0
+decode Bool 128: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 128: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 128: Optional(128)
+decode NSDecimal 128: 128
+decode UInt64 128: 128
+decode Int "1": threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found a string instead.
+decode Int8 "1": threw DecodingError.typeMismatch: Expected value of type Int8. Debug description: Expected to decode Int8 but found a string instead.
+decode UInt "1": threw DecodingError.typeMismatch: Expected value of type UInt. Debug description: Expected to decode UInt but found a string instead.
+decode Double "1": threw DecodingError.typeMismatch: Expected value of type Double. Debug description: Expected to decode Double but found a string instead.
+decode Float "1": threw DecodingError.typeMismatch: Expected value of type Float. Debug description: Expected to decode Float but found a string instead.
+decode Bool "1": threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found a string instead.
+decode String "1": 1
+decode Optional<Int> "1": threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found a string instead.
+decode NSDecimal "1": threw DecodingError.typeMismatch: Expected value of type NSDecimal
+decode UInt64 "1": threw DecodingError.typeMismatch: Expected value of type UInt64. Debug description: Expected to decode UInt64 but found a string instead.
+decode Int true: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found bool instead.
+decode Int8 true: threw DecodingError.typeMismatch: Expected value of type Int8. Debug description: Expected to decode Int8 but found bool instead.
+decode UInt true: threw DecodingError.typeMismatch: Expected value of type UInt. Debug description: Expected to decode UInt but found bool instead.
+decode Double true: threw DecodingError.typeMismatch: Expected value of type Double. Debug description: Expected to decode Double but found bool instead.
+decode Float true: threw DecodingError.typeMismatch: Expected value of type Float. Debug description: Expected to decode Float but found bool instead.
+decode Bool true: true
+decode String true: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found bool instead.
+decode Optional<Int> true: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found bool instead.
+decode NSDecimal true: threw DecodingError.typeMismatch: Expected value of type NSDecimal
+decode UInt64 true: threw DecodingError.typeMismatch: Expected value of type UInt64. Debug description: Expected to decode UInt64 but found bool instead.
+decode Int null: threw DecodingError.valueNotFound: Expected value of type Int. Debug description: Cannot get value of type Int -- found null value instead
+decode Int8 null: threw DecodingError.valueNotFound: Expected value of type Int8. Debug description: Cannot get value of type Int8 -- found null value instead
+decode UInt null: threw DecodingError.valueNotFound: Expected value of type UInt. Debug description: Cannot get value of type UInt -- found null value instead
+decode Double null: threw DecodingError.valueNotFound: Expected value of type Double. Debug description: Cannot get value of type Double -- found null value instead
+decode Float null: threw DecodingError.valueNotFound: Expected value of type Float. Debug description: Cannot get value of type Float -- found null value instead
+decode Bool null: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found null instead.
+decode String null: threw DecodingError.valueNotFound: Expected value of type String. Debug description: Cannot get value of type String -- found null value instead
+decode Optional<Int> null: nil
+decode NSDecimal null: threw DecodingError.valueNotFound: Expected value of type NSDecimal. Debug description: Cannot get value of type NSDecimal -- found null value instead
+decode UInt64 null: threw DecodingError.valueNotFound: Expected value of type UInt64. Debug description: Cannot get value of type UInt64 -- found null value instead
+decode Int [1]: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found an array instead.
+decode Int8 [1]: threw DecodingError.typeMismatch: Expected value of type Int8. Debug description: Expected to decode Int8 but found an array instead.
+decode UInt [1]: threw DecodingError.typeMismatch: Expected value of type UInt. Debug description: Expected to decode UInt but found an array instead.
+decode Double [1]: threw DecodingError.typeMismatch: Expected value of type Double. Debug description: Expected to decode Double but found an array instead.
+decode Float [1]: threw DecodingError.typeMismatch: Expected value of type Float. Debug description: Expected to decode Float but found an array instead.
+decode Bool [1]: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found an array instead.
+decode String [1]: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found an array instead.
+decode Optional<Int> [1]: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found an array instead.
+decode NSDecimal [1]: threw DecodingError.typeMismatch: Expected value of type NSDecimal
+decode UInt64 [1]: threw DecodingError.typeMismatch: Expected value of type UInt64. Debug description: Expected to decode UInt64 but found an array instead.
+decode Int {}: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found a dictionary instead.
+decode Int8 {}: threw DecodingError.typeMismatch: Expected value of type Int8. Debug description: Expected to decode Int8 but found a dictionary instead.
+decode UInt {}: threw DecodingError.typeMismatch: Expected value of type UInt. Debug description: Expected to decode UInt but found a dictionary instead.
+decode Double {}: threw DecodingError.typeMismatch: Expected value of type Double. Debug description: Expected to decode Double but found a dictionary instead.
+decode Float {}: threw DecodingError.typeMismatch: Expected value of type Float. Debug description: Expected to decode Float but found a dictionary instead.
+decode Bool {}: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found a dictionary instead.
+decode String {}: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found a dictionary instead.
+decode Optional<Int> {}: threw DecodingError.typeMismatch: Expected value of type Int. Debug description: Expected to decode Int but found a dictionary instead.
+decode NSDecimal {}: threw DecodingError.typeMismatch: Expected value of type NSDecimal
+decode UInt64 {}: threw DecodingError.typeMismatch: Expected value of type UInt64. Debug description: Expected to decode UInt64 but found a dictionary instead.
+decode Int 1e2: 100
+decode Int8 1e2: 100
+decode UInt 1e2: 100
+decode Double 1e2: 100.0
+decode Float 1e2: 100.0
+decode Bool 1e2: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1e2: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1e2: Optional(100)
+decode NSDecimal 1e2: 100
+decode UInt64 1e2: 100
+decode Int 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode Int8 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode UInt 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode Double 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode Float 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode Bool 1e400: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1e400: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode NSDecimal 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode UInt64 1e400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e400 is not representable in Swift.}
+decode Int 1e-400: 0
+decode Int8 1e-400: 0
+decode UInt 1e-400: 0
+decode Double 1e-400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e-400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e-400 is not representable in Swift.}
+decode Float 1e-400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e-400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e-400 is not representable in Swift.}
+decode Bool 1e-400: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1e-400: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1e-400: Optional(0)
+decode NSDecimal 1e-400: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 1e-400 is not representable in Swift." UserInfo={NSDebugDescription=Number 1e-400 is not representable in Swift.}
+decode UInt64 1e-400: 0
+decode Int 18446744073709551615: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 18446744073709551615 is not representable in Swift." UserInfo={NSDebugDescription=Number 18446744073709551615 is not representable in Swift.}
+decode Int8 18446744073709551615: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 18446744073709551615 is not representable in Swift." UserInfo={NSDebugDescription=Number 18446744073709551615 is not representable in Swift.}
+decode UInt 18446744073709551615: 18446744073709551615
+decode Double 18446744073709551615: 1.8446744073709552e+19
+decode Float 18446744073709551615: 1.8446744e+19
+decode Bool 18446744073709551615: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 18446744073709551615: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 18446744073709551615: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 18446744073709551615 is not representable in Swift." UserInfo={NSDebugDescription=Number 18446744073709551615 is not representable in Swift.}
+decode NSDecimal 18446744073709551615: 18446744073709551615
+decode UInt64 18446744073709551615: 18446744073709551615
+decode Int 9007199254740993: 9007199254740993
+decode Int8 9007199254740993: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 9007199254740993 is not representable in Swift." UserInfo={NSDebugDescription=Number 9007199254740993 is not representable in Swift.}
+decode UInt 9007199254740993: 9007199254740993
+decode Double 9007199254740993: 9007199254740992.0
+decode Float 9007199254740993: 9.007199e+15
+decode Bool 9007199254740993: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 9007199254740993: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 9007199254740993: Optional(9007199254740993)
+decode NSDecimal 9007199254740993: 9007199254740993
+decode UInt64 9007199254740993: 9007199254740993
+decode Int 0.1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 0.1 is not representable in Swift." UserInfo={NSDebugDescription=Number 0.1 is not representable in Swift.}
+decode Int8 0.1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 0.1 is not representable in Swift." UserInfo={NSDebugDescription=Number 0.1 is not representable in Swift.}
+decode UInt 0.1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 0.1 is not representable in Swift." UserInfo={NSDebugDescription=Number 0.1 is not representable in Swift.}
+decode Double 0.1: 0.1
+decode Float 0.1: 0.1
+decode Bool 0.1: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 0.1: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 0.1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 0.1 is not representable in Swift." UserInfo={NSDebugDescription=Number 0.1 is not representable in Swift.}
+decode NSDecimal 0.1: 0.1
+decode UInt64 0.1: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 0.1 is not representable in Swift." UserInfo={NSDebugDescription=Number 0.1 is not representable in Swift.}
+decode Int 1.0e0: 1
+decode Int8 1.0e0: 1
+decode UInt 1.0e0: 1
+decode Double 1.0e0: 1.0
+decode Float 1.0e0: 1.0
+decode Bool 1.0e0: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 1.0e0: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 1.0e0: Optional(1)
+decode NSDecimal 1.0e0: 1
+decode UInt64 1.0e0: 1
+decode Int -0: 0
+decode Int8 -0: 0
+decode UInt -0: 0
+decode Double -0: -0.0
+decode Float -0: -0.0
+decode Bool -0: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String -0: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> -0: Optional(0)
+decode NSDecimal -0: 0
+decode UInt64 -0: 0
+decode Int 123456789.123456789: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 123456789.123456789 is not representable in Swift." UserInfo={NSDebugDescription=Number 123456789.123456789 is not representable in Swift.}
+decode Int8 123456789.123456789: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 123456789.123456789 is not representable in Swift." UserInfo={NSDebugDescription=Number 123456789.123456789 is not representable in Swift.}
+decode UInt 123456789.123456789: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 123456789.123456789 is not representable in Swift." UserInfo={NSDebugDescription=Number 123456789.123456789 is not representable in Swift.}
+decode Double 123456789.123456789: 123456789.12345679
+decode Float 123456789.123456789: 1.2345679e+08
+decode Bool 123456789.123456789: threw DecodingError.typeMismatch: Expected value of type Bool. Debug description: Expected to decode Bool but found number instead.
+decode String 123456789.123456789: threw DecodingError.typeMismatch: Expected value of type String. Debug description: Expected to decode String but found number instead.
+decode Optional<Int> 123456789.123456789: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 123456789.123456789 is not representable in Swift." UserInfo={NSDebugDescription=Number 123456789.123456789 is not representable in Swift.}
+decode NSDecimal 123456789.123456789: 123456789.123456789
+decode UInt64 123456789.123456789: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number 123456789.123456789 is not representable in Swift." UserInfo={NSDebugDescription=Number 123456789.123456789 is not representable in Swift.}
+decode One<Int> {}: threw DecodingError.keyNotFound: Key 'a' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "a", intValue: nil) ("a").
+decode One<Int> {"a":null}: threw DecodingError.valueNotFound: Expected value of type Int. Path: a. Debug description: Cannot get value of type Int -- found null value instead
+decode One<Optional<Int>> {}: threw DecodingError.keyNotFound: Key 'a' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "a", intValue: nil) ("a").
+decode One<Optional<Int>> {"a":null}: One<Optional<Int>>(a: nil)
+decode One<Int> {"a":"x"}: threw DecodingError.typeMismatch: Expected value of type Int. Path: a. Debug description: Expected to decode Int but found a string instead.
+decode One<Int> [1]: threw DecodingError.typeMismatch: Expected value of type Dictionary<String, Any>. Debug description: Expected to decode Dictionary<String, Any> but found an array instead.
+decode One<Int> {"a":1,"a":2}: One<Int>(a: 1)
+decode One<Array<Int>> {"a":[1,"x"]}: threw DecodingError.typeMismatch: Expected value of type Int. Path: a[1]. Debug description: Expected to decode Int but found a string instead.
+decode One<One<Array<One<Int>>>> {"a":{"a":[{"a":1},{"b":1}]}}: threw DecodingError.keyNotFound: Key 'a' not found in keyed decoding container. Path: a.a[1]. Debug description: No value associated with key CodingKeys(stringValue: "a", intValue: nil) ("a").
+decode One<Kind> {"a":"three"}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Cannot initialize Kind from invalid String value three
+decode One<Kind> {"a":"two"}: One<Kind>(a: JSON.Kind.two)
+decode One<URL> {"a":""}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Invalid URL string.
+decode One<URL> {"a":"http://a b"}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Invalid URL string.
+decode One<UUID> {"a":"x"}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Attempted to decode UUID from invalid UUID string.
+decode One<Date> {"a":"x"}: threw DecodingError.typeMismatch: Expected value of type Double. Path: a. Debug description: Expected to decode Double but found a string instead.
+decode One<Date> {"a":1.5}: One<Date>(a: 2001-01-01 00:00:01 +0000)
+decode One<Data> {"a":"aGk="}: One<Data>(a: 2 bytes)
+decode One<Data> {"a":"a"}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Encountered Data is not valid Base64.
+decode One<Data> {"a":1}: threw DecodingError.typeMismatch: Expected value of type String. Path: a. Debug description: Expected to decode String but found number instead.
+decode Dictionary<String, Int> {"a":1,"b":"x"}: threw DecodingError.typeMismatch: Expected value of type Int. Path: b. Debug description: Expected to decode Int but found a string instead.
+decode Dictionary<Int, Int> {"1":1}: [1: 1]
+decode Dictionary<Int, Int> {"x":1}: threw DecodingError.typeMismatch: Expected value of type Int. Path: x. Debug description: Expected Int key but found String key instead.
+decode One<Array<String>> {"a":"x"}: threw DecodingError.typeMismatch: Expected value of type Array<Any>. Path: a. Debug description: Expected to decode Array<Any> but found a string instead.
+decode One<Range<Int>> {"a":[3,1]}: threw DecodingError.dataCorrupted: Data was corrupted. Path: a. Debug description: Cannot initialize Range<Int> with a lowerBound (3) greater than upperBound (1)
+decode Shape {"circle":{"radius":1}}: circle(radius: 1.0)
+decode Shape {"square":{"_0":1,"_1":2}}: square(1, 2)
+decode Shape {"none":{}}: none
+decode Shape {"other":{}}: threw DecodingError.typeMismatch: Expected value of type Shape. Debug description: Invalid number of keys found, expected one.
+decode Shape {}: threw DecodingError.typeMismatch: Expected value of type Shape. Debug description: Invalid number of keys found, expected one.
+decode Shape {"none":{},"circle":{}}: threw DecodingError.typeMismatch: Expected value of type Shape. Debug description: Invalid number of keys found, expected one.
+decode Both {"id":1,"list":[1,2.5],"in":{"t":true}}: Both(id: 1, name: nil, list: [1.0, 2.5], in_: ["t": true])
+decode Both {"id":1,"list":[1,true],"in":{}}: threw DecodingError.typeMismatch: Expected value of type Double. Path: list[1]. Debug description: Expected to decode Double but found bool instead.
+decode Set<Int> [1,1]: [1]
+decode Array<Optional<Int>> [1,null]: [Optional(1), nil]
+decode Array<Int> [1,null]: threw DecodingError.valueNotFound: Expected value of type Int. Path: [1]. Debug description: Cannot get value of type Int -- found null value instead
+decode NSDecimal 12345678901234567890.123456789: 12345678901234567890.123456789
+decode Array<Date> ["2024-01-02T03:04:05Z"]: [2024-01-02 03:04:05 +0000]
+decode Array<Date> ["2024-01-02T03:04:05.123Z"]: [2024-01-02 03:04:05 +0000]
+decode Array<Date> ["x"]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: Expected date string to be ISO8601-formatted.
+decode Array<Date> [1.5]: [1970-01-01 00:00:01 +0000]
+decode Array<Date> [1500]: [1970-01-01 00:00:01 +0000]
+decode Array<Date> ["2024-02-03"]: [2024-02-03 00:00:00 +0000]
+decode Array<Date> ["2024"]: threw DecodingError.dataCorrupted: Data was corrupted. Path: [0]. Debug description: Date string does not match format expected by formatter.
+decode Array<Date> [1]: [1970-01-01 00:00:10 +0000]
+decode Array<Double> ["inf","-inf","nan",1]: [inf, -inf, nan, 1.0]
+decode Array<Double> ["inf"]: threw DecodingError.typeMismatch: Expected value of type Double. Path: [0]. Debug description: Expected to decode Double but found a string instead.
+decode Array<Double> ["foo"]: threw DecodingError.typeMismatch: Expected value of type Double. Path: [0]. Debug description: Expected to decode Double but found a string instead.
+decode Snake {"first_name":"a","my_url_value":1}: threw DecodingError.keyNotFound: Key 'myURLValue' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "myURLValue", intValue: nil) ("myURLValue").
+decode Dictionary<String, Int> {"first_name":1}: ["first_name": 1]
+decode Loose {"first_name":1,"_a_b_":2,"__":3,"aB_cD":4,"a__b":5,"abc_d1_e":6,"_":7}: ["_", "__", "_aB_", "aB", "abCd", "abcD1E", "firstName"]
+decode One<Int> {"xa":5}: One<Int>(a: 5)
+decode walk: Optional(2) 2 true 1 true false
+decode Walk [1,{"n":null}]: threw DecodingError.valueNotFound: Expected value of type Int. Path: [2]. Debug description: Unkeyed container is at end.
+decode walk: Optional(3) 2 false 1 true false
+decode Walk [1,{"n":null},"q"]: threw DecodingError.typeMismatch: Expected value of type Int. Path: [2]. Debug description: Expected to decode Int but found a string instead.
+decode Walk [1]: threw DecodingError.valueNotFound: Expected value of type KeyedDecodingContainer<Any_>. Path: [1]. Debug description: Unkeyed container is at end.
+decode Walk [1,2]: threw DecodingError.typeMismatch: Expected value of type Dictionary<String, Any>. Path: [1]. Debug description: Expected to decode Dictionary<String, Any> but found number instead.
+encode ints: [1,-1,9223372036854775807,-9223372036854775808]
+encode doubles: [1,1.5,0.1,1e+100,1e-07,1.2345678901234568e+17,-0,1e+16,1000000000000000,5e-324,3.141592653589793]
+encode floats: [1.5,0.1,1e+10,16777216]
+encode nan: threw EncodingError.invalidValue: nan (Double). Debug description: Unable to encode Double.nan directly in JSON.
+encode inf in key: threw EncodingError.invalidValue: inf (Double). Path: a. Debug description: Unable to encode Double.inf directly in JSON.
+encode bools: [true,false]
+encode nulls: [1,null,2]
+encode strings: ["a\"b\\c\/d","\n\t\r\b\f\u0000\u001f","é😀 "]
+encode slashes: ["a/b"]
+encode top string: "x"
+encode top int: 1
+encode top nil: null
+encode top date: 1.25
+encode dict: {"B":3,"a":2,"a10":5,"a9":6,"b":1,"á":4}
+encode int dict: {"1":2}
+encode struct: {"id":1,"in":{"t":true},"list":[1,2.5]}
+encode struct 2: {"id":1,"in":{},"list":[],"name":"x"}
+encode pretty: {⏎  "id" : 1,⏎  "in" : {⏎⏎  },⏎  "list" : [⏎    1,⏎    2⏎  ],⏎  "name" : "x"⏎}
+encode pretty empty: [⏎⏎]
+encode pretty nested: {⏎  "a" : [⏎    [⏎      1⏎    ],⏎    [⏎⏎    ]⏎  ],⏎  "b" : [⏎    [⏎      2,⏎      3⏎    ]⏎  ]⏎}
+encode pretty empty dict: {⏎  "x" : {⏎⏎  }⏎}
+encode shape: [{"circle":{"radius":1}},{"square":{"_0":1,"_1":2}},{"none":{}}]
+encode sub: {"super":{"x":1},"y":2}
+encode url: ["http:\/\/a\/b?c"]
+encode uuid: ["E621E1F8-C36C-495A-93FC-0C247A3E6E5F"]
+encode data: ["aGk="]
+encode data deferred: [[104,105]]
+encode data custom: [2]
+encode date: [725857445.1229999]
+encode date 1970: [1704164645.123]
+encode date ms: [1704164645123]
+encode date iso: ["2024-01-02T03:04:05Z"]
+encode date formatted: ["2024-01-02"]
+encode date custom nothing: [{}]
+encode snake: {"_x":2,"first_name":"a","my_url_value":1}
+encode snake dict: {"firstName":1}
+encode nonconforming: ["+","-","?"]
+encode decimal: [12345678901234567890.123456789,5]
+encode nested error: threw EncodingError.invalidValue: nan (Double). Path: a[0].a. Debug description: Unable to encode Double.nan directly in JSON.
+encode optional struct: {"a":null}
+encode key nil: {"a":null}
+encode range: [[1,3]]
+encode big: [18446744073709551615]
+encode locale: [{"current":0,"identifier":"en_US"}]
+encode set: [1]
+encode nothing: threw EncodingError.invalidValue: JSON.Nothing() (Nothing). Debug description: Top-level Nothing did not encode any values.
+encode nothing in: [{}]
+encode nothing key: {"a":{}}
+write valid plain: true
+write plain: {"a":1,"b":[true,false,null,1.5,"x\/y",-3,0.10000000000000001,1e+30,1],"c":{"z":1}}
+write valid pretty: true
+write pretty: {⏎  "a" : 1,⏎  "b" : [⏎    1,⏎    2⏎  ],⏎  "c" : {⏎⏎  },⏎  "d" : [⏎⏎  ]⏎}
+write valid order: true
+write order: {"a":2,"á":4,"a9":6,"a10":5,"b":1,"B":3}
+write valid slash: true
+write slash: ["a/b"]
+write valid escapes: true
+write escapes: ["\n\t\r\b\f\u0001\"\\é"]
+write fragment: "x"
+write fragment number: 5
+write valid number: false
+write valid date: false
+write valid nan: false
+write valid key: false
+write valid numbers: true
+write numbers: [true,1,1.5,18446744073709551615,0.10000000149011612,100,1e+21,1e-10,123456.789,-5,1.5]

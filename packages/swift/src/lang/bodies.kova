@@ -470,7 +470,7 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
                     w->statement(last, at, mut f)
                     return w->core_of(W_BIG_NEVER, [])
                 }
-                _ => return w->solve(last, to, at)
+                _ => return w->branch_value(last, at, to)
             }
         }
         Nk.If => {
@@ -523,8 +523,17 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
             }
             return given
         }
-        _ => return w->solve(node, to, scope)
+        _ => return w->branch_value(node, scope, to)
     }
+}
+
+// What a way ends with goes to the type wanted, or never comes back.
+fn (w: mut Program)->branch_value(node: u32, scope: u32, to: u32) u32 {
+    if to == 0 {
+        return w->solve(node, 0, scope)
+    }
+    w->solve_given(node, to, scope)
+    return to
 }
 
 // ---- statements ----
@@ -609,7 +618,7 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
     match n.kind {
         Nk.NilLiteral => {
             // All there is in an `init?` that gives nothing
-            if w.decl(w.s.ctx).kind == Dk.Init {
+            if f.result == T_VOID && w.decl(w.s.ctx).kind == Dk.Init {
                 return scope
             }
             w->solve(node, 0, scope)
@@ -621,7 +630,11 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
-            if w.node(n.a).kind == Nk.NilLiteral && w.decl(w.s.ctx).kind == Dk.Init {
+            if (
+                f.result == T_VOID
+                && w.node(n.a).kind == Nk.NilLiteral
+                && w.decl(w.s.ctx).kind == Dk.Init
+            ) {
                 // `init?` that gives nothing
                 return scope
             }

@@ -1,0 +1,241 @@
+url http://a/%zz is: s=http://a/%25zz | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/%zz | path%=/%25zz | query=nil | query%=nil | fragment=nil | last=%zz | ext= | parts=["/", "%zz"] | dir=false | file=false
+url http://a/%zz made: up=http://a/ | x y=http://a/%25zz/x%20y | /z/=http://a/%25zz/z/ | e f=http://a/%25zz.e%20f | -ext=http://a/%25zz | standard=http://a/%25zz | path=http://a/%25zz/a/b%3Fc | component=http://a/%25zz/a%2Fb | items=http://a/%25zz?a%20b=c%26d | dir=http://a/%25zz/d/
+url http://exämple.com/ä?q=é#ö is: s=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9#%C3%B6 | scheme=http | host=xn--exmple-cua.com | host%=ex%C3%A4mple.com | port=nil | user=nil | password=nil | path=/ä | path%=/%C3%A4 | query=q=%C3%A9 | query%=q=%C3%A9 | fragment=%C3%B6 | last=ä | ext= | parts=["/", "ä"] | dir=false | file=false
+url http://exämple.com/ä?q=é#ö made: up=http://xn--exmple-cua.com/?q=%C3%A9#%C3%B6 | x y=http://xn--exmple-cua.com/%C3%A4/x%20y?q=%C3%A9#%C3%B6 | /z/=http://xn--exmple-cua.com/%C3%A4/z/?q=%C3%A9#%C3%B6 | e f=http://xn--exmple-cua.com/%C3%A4.e%20f?q=%C3%A9#%C3%B6 | -ext=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9#%C3%B6 | standard=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9#%C3%B6 | path=http://xn--exmple-cua.com/%C3%A4/a/b%3Fc?q=%C3%A9#%C3%B6 | component=http://xn--exmple-cua.com/%C3%A4/a%2Fb?q=%C3%A9#%C3%B6 | items=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9&a%20b=c%26d#%C3%B6 | dir=http://xn--exmple-cua.com/%C3%A4/d/?q=%C3%A9#%C3%B6
+url http://a b/c made: nil
+url http://a/b c is: s=http://a/b%20c | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/b c | path%=/b%20c | query=nil | query%=nil | fragment=nil | last=b c | ext= | parts=["/", "b c"] | dir=false | file=false
+url http://a/b c made: up=http://a/ | x y=http://a/b%20c/x%20y | /z/=http://a/b%20c/z/ | e f=http://a/b%20c.e%20f | -ext=http://a/b%20c | standard=http://a/b%20c | path=http://a/b%20c/a/b%3Fc | component=http://a/b%20c/a%2Fb | items=http://a/b%20c?a%20b=c%26d | dir=http://a/b%20c/d/
+url  made: nil
+url   is: s=%20 | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path=  | path%=%20 | query=nil | query%=nil | fragment=nil | last=  | ext= | parts=[" "] | dir=false | file=false
+url   made: up=./ | x y=%20/x%20y | /z/=%20/z/ | e f=%20.e%20f | -ext=%20 | standard=%20 | path=%20/a/b%3Fc | component=%20/a%2Fb | items=%20?a%20b=c%26d | dir=%20/d/
+url a b is: s=a%20b | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path=a b | path%=a%20b | query=nil | query%=nil | fragment=nil | last=a b | ext= | parts=["a b"] | dir=false | file=false
+url a b made: up=./ | x y=a%20b/x%20y | /z/=a%20b/z/ | e f=a%20b.e%20f | -ext=a%20b | standard=a%20b | path=a%20b/a/b%3Fc | component=a%20b/a%2Fb | items=a%20b?a%20b=c%26d | dir=a%20b/d/
+url http://[::1]:80/x is: s=http://[::1]:80/x | scheme=http | host=::1 | host%=::1 | port=80 | user=nil | password=nil | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | last=x | ext= | parts=["/", "x"] | dir=false | file=false
+url http://[::1]:80/x made: up=http://[::1]:80/ | x y=http://[::1]:80/x/x%20y | /z/=http://[::1]:80/x/z/ | e f=http://[::1]:80/x.e%20f | -ext=http://[::1]:80/x | standard=http://[::1]:80/x | path=http://[::1]:80/x/a/b%3Fc | component=http://[::1]:80/x/a%2Fb | items=http://[::1]:80/x?a%20b=c%26d | dir=http://[::1]:80/x/d/
+url http://u:p@h:8080/p/a/t/h?q=1&r=2#frag is: s=http://u:p@h:8080/p/a/t/h?q=1&r=2#frag | scheme=http | host=h | host%=h | port=8080 | user=u | password=p | path=/p/a/t/h | path%=/p/a/t/h | query=q=1&r=2 | query%=q=1&r=2 | fragment=frag | last=h | ext= | parts=["/", "p", "a", "t", "h"] | dir=false | file=false
+url http://u:p@h:8080/p/a/t/h?q=1&r=2#frag made: up=http://u:p@h:8080/p/a/t/?q=1&r=2#frag | x y=http://u:p@h:8080/p/a/t/h/x%20y?q=1&r=2#frag | /z/=http://u:p@h:8080/p/a/t/h/z/?q=1&r=2#frag | e f=http://u:p@h:8080/p/a/t/h.e%20f?q=1&r=2#frag | -ext=http://u:p@h:8080/p/a/t/h?q=1&r=2#frag | standard=http://u:p@h:8080/p/a/t/h?q=1&r=2#frag | path=http://u:p@h:8080/p/a/t/h/a/b%3Fc?q=1&r=2#frag | component=http://u:p@h:8080/p/a/t/h/a%2Fb?q=1&r=2#frag | items=http://u:p@h:8080/p/a/t/h?q=1&r=2&a%20b=c%26d#frag | dir=http://u:p@h:8080/p/a/t/h/d/?q=1&r=2#frag
+url mailto:a@b.c is: s=mailto:a@b.c | scheme=mailto | host=nil | host%=nil | port=nil | user=nil | password=nil | path=a@b.c | path%=a@b.c | query=nil | query%=nil | fragment=nil | last=a@b.c | ext=c | parts=["a@b.c"] | dir=false | file=false
+url mailto:a@b.c made: up=mailto: | x y=mailto:a@b.c/x%20y | /z/=mailto:a@b.c/z/ | e f=mailto:a@b.c.e%20f | -ext=mailto:a@b | standard=mailto:a@b.c | path=mailto:a@b.c/a/b%3Fc | component=mailto:a@b.c/a%2Fb | items=mailto:a@b.c?a%20b=c%26d | dir=mailto:a@b.c/d/
+url file:///tmp is: s=file:///tmp | scheme=file | host=nil | host%=nil | port=nil | user=nil | password=nil | path=/tmp | path%=/tmp | query=nil | query%=nil | fragment=nil | last=tmp | ext= | parts=["/", "tmp"] | dir=false | file=true
+url file:///tmp made: up=file:/// | x y=file:///tmp/x%20y | /z/=file:///tmp/z/ | e f=file:///tmp.e%20f | -ext=file:///tmp | standard=file:///tmp | path=file:///tmp/a/b%3Fc | component=file:///tmp/a/b | items=file:///tmp?a%20b=c%26d | dir=file:///tmp/d/
+url file:///tmp/ is: s=file:///tmp/ | scheme=file | host=nil | host%=nil | port=nil | user=nil | password=nil | path=/tmp | path%=/tmp/ | query=nil | query%=nil | fragment=nil | last=tmp | ext= | parts=["/", "tmp"] | dir=true | file=true
+url file:///tmp/ made: up=file:/// | x y=file:///tmp/x%20y | /z/=file:///tmp/z/ | e f=file:///tmp.e%20f/ | -ext=file:///tmp/ | standard=file:///tmp/ | path=file:///tmp/a/b%3Fc | component=file:///tmp/a/b | items=file:///tmp/?a%20b=c%26d | dir=file:///tmp/d/
+url //host/x is: s=//host/x | scheme=nil | host=host | host%=host | port=nil | user=nil | password=nil | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | last=x | ext= | parts=["/", "x"] | dir=false | file=false
+url //host/x made: up=//host/ | x y=//host/x/x%20y | /z/=//host/x/z/ | e f=//host/x.e%20f | -ext=//host/x | standard=//host/x | path=//host/x/a/b%3Fc | component=//host/x/a%2Fb | items=//host/x?a%20b=c%26d | dir=//host/x/d/
+url /abs/path is: s=/abs/path | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path=/abs/path | path%=/abs/path | query=nil | query%=nil | fragment=nil | last=path | ext= | parts=["/", "abs", "path"] | dir=false | file=false
+url /abs/path made: up=/abs/ | x y=/abs/path/x%20y | /z/=/abs/path/z/ | e f=/abs/path.e%20f | -ext=/abs/path | standard=/abs/path | path=/abs/path/a/b%3Fc | component=/abs/path/a%2Fb | items=/abs/path?a%20b=c%26d | dir=/abs/path/d/
+url rel/path/ is: s=rel/path/ | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path=rel/path | path%=rel/path/ | query=nil | query%=nil | fragment=nil | last=path | ext= | parts=["rel", "path"] | dir=true | file=false
+url rel/path/ made: up=rel/ | x y=rel/path/x%20y | /z/=rel/path/z/ | e f=rel/path.e%20f/ | -ext=rel/path/ | standard=rel/path/ | path=rel/path/a/b%3Fc | component=rel/path/a%2Fb | items=rel/path/?a%20b=c%26d | dir=rel/path/d/
+url http://host is: s=http://host | scheme=http | host=host | host%=host | port=nil | user=nil | password=nil | path= | path%= | query=nil | query%=nil | fragment=nil | last= | ext= | parts=[] | dir=false | file=false
+url http://host made: up=http://host | x y=http://host/x%20y | /z/=http://host/z/ | e f=http://host | -ext=http://host | standard=http://host | path=http://host/a/b%3Fc | component=http://host/a%2Fb | items=http://host?a%20b=c%26d | dir=http://host/d/
+url http://host/ is: s=http://host/ | scheme=http | host=host | host%=host | port=nil | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://host/ made: up=http://host/ | x y=http://host/x%20y | /z/=http://host/z/ | e f=http://host/.e%20f | -ext=http://host/ | standard=http://host/ | path=http://host/a/b%3Fc | component=http://host/a%2Fb | items=http://host/?a%20b=c%26d | dir=http://host/d/
+url http://host?x is: s=http://host?x | scheme=http | host=host | host%=host | port=nil | user=nil | password=nil | path= | path%= | query=x | query%=x | fragment=nil | last= | ext= | parts=[] | dir=false | file=false
+url http://host?x made: up=http://host?x | x y=http://host/x%20y?x | /z/=http://host/z/?x | e f=http://host?x | -ext=http://host?x | standard=http://host?x | path=http://host/a/b%3Fc?x | component=http://host/a%2Fb?x | items=http://host?x&a%20b=c%26d | dir=http://host/d/?x
+url HTTP://HOST/A/../b is: s=HTTP://HOST/A/../b | scheme=HTTP | host=HOST | host%=HOST | port=nil | user=nil | password=nil | path=/A/../b | path%=/A/../b | query=nil | query%=nil | fragment=nil | last=b | ext= | parts=["/", "A", "..", "b"] | dir=false | file=false
+url HTTP://HOST/A/../b made: up=HTTP://HOST/A/../ | x y=HTTP://HOST/A/../b/x%20y | /z/=HTTP://HOST/A/../b/z/ | e f=HTTP://HOST/A/../b.e%20f | -ext=HTTP://HOST/A/../b | standard=HTTP://HOST/b | path=HTTP://HOST/A/../b/a/b%3Fc | component=HTTP://HOST/A/../b/a%2Fb | items=HTTP://HOST/A/../b?a%20b=c%26d | dir=HTTP://HOST/A/../b/d/
+url http://a:99999/ is: s=http://a:99999/ | scheme=http | host=a | host%=a | port=99999 | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://a:99999/ made: up=http://a:99999/ | x y=http://a:99999/x%20y | /z/=http://a:99999/z/ | e f=http://a:99999/.e%20f | -ext=http://a:99999/ | standard=http://a:99999/ | path=http://a:99999/a/b%3Fc | component=http://a:99999/a%2Fb | items=http://a:99999/?a%20b=c%26d | dir=http://a:99999/d/
+url http://a:x/ made: nil
+url http://a/b%2Fc/d%20e is: s=http://a/b%2Fc/d%20e | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/b/c/d e | path%=/b%2Fc/d%20e | query=nil | query%=nil | fragment=nil | last=d e | ext= | parts=["/", "b/c", "d e"] | dir=false | file=false
+url http://a/b%2Fc/d%20e made: up=http://a/b%2Fc/ | x y=http://a/b%2Fc/d%20e/x%20y | /z/=http://a/b%2Fc/d%20e/z/ | e f=http://a/b%2Fc/d%20e.e%20f | -ext=http://a/b%2Fc/d%20e | standard=http://a/b%2Fc/d%20e | path=http://a/b%2Fc/d%20e/a/b%3Fc | component=http://a/b%2Fc/d%20e/a%2Fb | items=http://a/b%2Fc/d%20e?a%20b=c%26d | dir=http://a/b%2Fc/d%20e/d/
+url 1http://x made: nil
+url a:b:c is: s=a:b:c | scheme=a | host=nil | host%=nil | port=nil | user=nil | password=nil | path=b:c | path%=b:c | query=nil | query%=nil | fragment=nil | last=b:c | ext= | parts=["b:c"] | dir=false | file=false
+url a:b:c made: up=a: | x y=a:b:c/x%20y | /z/=a:b:c/z/ | e f=a:b:c.e%20f | -ext=a:b:c | standard=a:b:c | path=a:b:c/a/b%3Fc | component=a:b:c/a%2Fb | items=a:b:c?a%20b=c%26d | dir=a:b:c/d/
+url http://a/{x}|y is: s=http://a/%7Bx%7D%7Cy | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/{x}|y | path%=/%7Bx%7D%7Cy | query=nil | query%=nil | fragment=nil | last={x}|y | ext= | parts=["/", "{x}|y"] | dir=false | file=false
+url http://a/{x}|y made: up=http://a/ | x y=http://a/%7Bx%7D%7Cy/x%20y | /z/=http://a/%7Bx%7D%7Cy/z/ | e f=http://a/%7Bx%7D%7Cy.e%20f | -ext=http://a/%7Bx%7D%7Cy | standard=http://a/%7Bx%7D%7Cy | path=http://a/%7Bx%7D%7Cy/a/b%3Fc | component=http://a/%7Bx%7D%7Cy/a%2Fb | items=http://a/%7Bx%7D%7Cy?a%20b=c%26d | dir=http://a/%7Bx%7D%7Cy/d/
+url http://a/?q={x}|y^` is: s=http://a/?q=%7Bx%7D%7Cy%5E%60 | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/ | path%=/ | query=q=%7Bx%7D%7Cy%5E%60 | query%=q=%7Bx%7D%7Cy%5E%60 | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://a/?q={x}|y^` made: up=http://a/?q=%7Bx%7D%7Cy%5E%60 | x y=http://a/x%20y?q=%7Bx%7D%7Cy%5E%60 | /z/=http://a/z/?q=%7Bx%7D%7Cy%5E%60 | e f=http://a/.e%20f?q=%7Bx%7D%7Cy%5E%60 | -ext=http://a/?q=%7Bx%7D%7Cy%5E%60 | standard=http://a/?q=%7Bx%7D%7Cy%5E%60 | path=http://a/a/b%3Fc?q=%7Bx%7D%7Cy%5E%60 | component=http://a/a%2Fb?q=%7Bx%7D%7Cy%5E%60 | items=http://a/?q=%7Bx%7D%7Cy%5E%60&a%20b=c%26d | dir=http://a/d/?q=%7Bx%7D%7Cy%5E%60
+url http://a/#a#b is: s=http://a/#a%23b | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=a%23b | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://a/#a#b made: up=http://a/#a%23b | x y=http://a/x%20y#a%23b | /z/=http://a/z/#a%23b | e f=http://a/.e%20f#a%23b | -ext=http://a/#a%23b | standard=http://a/#a%23b | path=http://a/a/b%3Fc#a%23b | component=http://a/a%2Fb#a%23b | items=http://a/?a%20b=c%26d#a%23b | dir=http://a/d/#a%23b
+url x:// is: s=x:// | scheme=x | host=nil | host%=nil | port=nil | user=nil | password=nil | path= | path%= | query=nil | query%=nil | fragment=nil | last= | ext= | parts=[] | dir=false | file=false
+url x:// made: up=x:// | x y=x:///x%20y | /z/=x:///z/ | e f=x:// | -ext=x:// | standard=x:/// | path=x:///a/b%3Fc | component=x:///a%2Fb | items=x://?a%20b=c%26d | dir=x:///d/
+url data:text/plain;base64,SGk= is: s=data:text/plain;base64,SGk= | scheme=data | host=nil | host%=nil | port=nil | user=nil | password=nil | path=text/plain;base64,SGk= | path%=text/plain;base64,SGk= | query=nil | query%=nil | fragment=nil | last=plain;base64,SGk= | ext= | parts=["text", "plain;base64,SGk="] | dir=false | file=false
+url data:text/plain;base64,SGk= made: up=data:text/ | x y=data:text/plain;base64,SGk=/x%20y | /z/=data:text/plain;base64,SGk=/z/ | e f=data:text/plain;base64,SGk=.e%20f | -ext=data:text/plain;base64,SGk= | standard=data:text/plain;base64,SGk= | path=data:text/plain;base64,SGk=/a/b%3Fc | component=data:text/plain;base64,SGk=/a%2Fb | items=data:text/plain;base64,SGk=?a%20b=c%26d | dir=data:text/plain;base64,SGk=/d/
+url http://a//b///c is: s=http://a//b///c | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=//b///c | path%=//b///c | query=nil | query%=nil | fragment=nil | last=c | ext= | parts=["/", "b", "c"] | dir=false | file=false
+url http://a//b///c made: up=http://a//b/ | x y=http://a//b///c/x%20y | /z/=http://a//b///c/z/ | e f=http://a//b///c.e%20f | -ext=http://a//b///c | standard=http://a//b///c | path=http://a//b///c/a/b%3Fc | component=http://a//b///c/a%2Fb | items=http://a//b///c?a%20b=c%26d | dir=http://a//b///c/d/
+url http://%41/ is: s=http://%41/ | scheme=http | host=A | host%=%41 | port=nil | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://%41/ made: up=http://%41/ | x y=http://%41/x%20y | /z/=http://%41/z/ | e f=http://%41/.e%20f | -ext=http://%41/ | standard=http://%41/ | path=http://%41/a/b%3Fc | component=http://%41/a%2Fb | items=http://%41/?a%20b=c%26d | dir=http://%41/d/
+url http://a%20b/ is: s=http://a%20b/ | scheme=http | host=a b | host%=a%20b | port=nil | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://a%20b/ made: up=http://a%20b/ | x y=http://a%20b/x%20y | /z/=http://a%20b/z/ | e f=http://a%20b/.e%20f | -ext=http://a%20b/ | standard=http://a%20b/ | path=http://a%20b/a/b%3Fc | component=http://a%20b/a%2Fb | items=http://a%20b/?a%20b=c%26d | dir=http://a%20b/d/
+url a/b:c is: s=a/b:c | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path=a/b:c | path%=a/b:c | query=nil | query%=nil | fragment=nil | last=b:c | ext= | parts=["a", "b:c"] | dir=false | file=false
+url a/b:c made: up=a/ | x y=a/b:c/x%20y | /z/=a/b:c/z/ | e f=a/b:c.e%20f | -ext=a/b:c | standard=a/b:c | path=a/b:c/a/b%3Fc | component=a/b:c/a%2Fb | items=a/b:c?a%20b=c%26d | dir=a/b:c/d/
+url :x is: s=:x | scheme= | host=nil | host%=nil | port=nil | user=nil | password=nil | path=x | path%=x | query=nil | query%=nil | fragment=nil | last=x | ext= | parts=["x"] | dir=false | file=false
+url :x made: up=: | x y=:x/x%20y | /z/=:x/z/ | e f=:x.e%20f | -ext=:x | standard=:x | path=:x/a/b%3Fc | component=:x/a%2Fb | items=:x?a%20b=c%26d | dir=:x/d/
+url http://user@/ is: s=http://user@/ | scheme=http | host= | host%= | port=nil | user=user | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://user@/ made: up=http://user@/ | x y=http://user@/x%20y | /z/=http://user@/z/ | e f=http://user@/.e%20f | -ext=http://user@/ | standard=http://user@/ | path=http://user@/a/b%3Fc | component=http://user@/a%2Fb | items=http://user@/?a%20b=c%26d | dir=http://user@/d/
+url tel:+1 22 is: s=tel:+1%2022 | scheme=tel | host=nil | host%=nil | port=nil | user=nil | password=nil | path=+1 22 | path%=+1%2022 | query=nil | query%=nil | fragment=nil | last=+1 22 | ext= | parts=["+1 22"] | dir=false | file=false
+url tel:+1 22 made: up=tel: | x y=tel:+1%2022/x%20y | /z/=tel:+1%2022/z/ | e f=tel:+1%2022.e%20f | -ext=tel:+1%2022 | standard=tel:+1%2022 | path=tel:+1%2022/a/b%3Fc | component=tel:+1%2022/a%2Fb | items=tel:+1%2022?a%20b=c%26d | dir=tel:+1%2022/d/
+url http://日本.jp/ is: s=http://xn--wgv71a.jp/ | scheme=http | host=xn--wgv71a.jp | host%=%E6%97%A5%E6%9C%AC.jp | port=nil | user=nil | password=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | last=/ | ext= | parts=["/"] | dir=true | file=false
+url http://日本.jp/ made: up=http://xn--wgv71a.jp/ | x y=http://xn--wgv71a.jp/x%20y | /z/=http://xn--wgv71a.jp/z/ | e f=http://xn--wgv71a.jp/.e%20f | -ext=http://xn--wgv71a.jp/ | standard=http://xn--wgv71a.jp/ | path=http://xn--wgv71a.jp/a/b%3Fc | component=http://xn--wgv71a.jp/a%2Fb | items=http://xn--wgv71a.jp/?a%20b=c%26d | dir=http://xn--wgv71a.jp/d/
+url about:blank is: s=about:blank | scheme=about | host=nil | host%=nil | port=nil | user=nil | password=nil | path=blank | path%=blank | query=nil | query%=nil | fragment=nil | last=blank | ext= | parts=["blank"] | dir=false | file=false
+url about:blank made: up=about: | x y=about:blank/x%20y | /z/=about:blank/z/ | e f=about:blank.e%20f | -ext=about:blank | standard=about:blank | path=about:blank/a/b%3Fc | component=about:blank/a%2Fb | items=about:blank?a%20b=c%26d | dir=about:blank/d/
+url iii://storage/b/k is: s=iii://storage/b/k | scheme=iii | host=storage | host%=storage | port=nil | user=nil | password=nil | path=/b/k | path%=/b/k | query=nil | query%=nil | fragment=nil | last=k | ext= | parts=["/", "b", "k"] | dir=false | file=false
+url iii://storage/b/k made: up=iii://storage/b/ | x y=iii://storage/b/k/x%20y | /z/=iii://storage/b/k/z/ | e f=iii://storage/b/k.e%20f | -ext=iii://storage/b/k | standard=iii://storage/b/k | path=iii://storage/b/k/a/b%3Fc | component=iii://storage/b/k/a%2Fb | items=iii://storage/b/k?a%20b=c%26d | dir=iii://storage/b/k/d/
+url http://a/b;p=1;q is: s=http://a/b;p=1;q | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/b;p=1;q | path%=/b;p=1;q | query=nil | query%=nil | fragment=nil | last=b;p=1;q | ext= | parts=["/", "b;p=1;q"] | dir=false | file=false
+url http://a/b;p=1;q made: up=http://a/ | x y=http://a/b;p=1;q/x%20y | /z/=http://a/b;p=1;q/z/ | e f=http://a/b;p=1;q.e%20f | -ext=http://a/b;p=1;q | standard=http://a/b;p=1;q | path=http://a/b;p=1;q/a/b%3Fc | component=http://a/b;p=1;q/a%2Fb | items=http://a/b;p=1;q?a%20b=c%26d | dir=http://a/b;p=1;q/d/
+url http://a/% is: s=http://a/%25 | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/% | path%=/%25 | query=nil | query%=nil | fragment=nil | last=% | ext= | parts=["/", "%"] | dir=false | file=false
+url http://a/% made: up=http://a/ | x y=http://a/%25/x%20y | /z/=http://a/%25/z/ | e f=http://a/%25.e%20f | -ext=http://a/%25 | standard=http://a/%25 | path=http://a/%25/a/b%3Fc | component=http://a/%25/a%2Fb | items=http://a/%25?a%20b=c%26d | dir=http://a/%25/d/
+url http://a/b%20c%zz d is: s=http://a/b%2520c%25zz%20d | scheme=http | host=a | host%=a | port=nil | user=nil | password=nil | path=/b%20c%zz d | path%=/b%2520c%25zz%20d | query=nil | query%=nil | fragment=nil | last=b%20c%zz d | ext= | parts=["/", "b%20c%zz d"] | dir=false | file=false
+url http://a/b%20c%zz d made: up=http://a/ | x y=http://a/b%2520c%25zz%20d/x%20y | /z/=http://a/b%2520c%25zz%20d/z/ | e f=http://a/b%2520c%25zz%20d.e%20f | -ext=http://a/b%2520c%25zz%20d | standard=http://a/b%2520c%25zz%20d | path=http://a/b%2520c%25zz%20d/a/b%3Fc | component=http://a/b%2520c%25zz%20d/a%2Fb | items=http://a/b%2520c%25zz%20d?a%20b=c%26d | dir=http://a/b%2520c%25zz%20d/d/
+url ?q is: s=?q | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path= | path%= | query=q | query%=q | fragment=nil | last= | ext= | parts=[] | dir=false | file=false
+url ?q made: up=../?q | x y=./x%20y?q | /z/=./z/?q | e f=?q | -ext=?q | standard=?q | path=./a/b%3Fc?q | component=./a%2Fb?q | items=?q&a%20b=c%26d | dir=./d/?q
+url #f is: s=#f | scheme=nil | host=nil | host%=nil | port=nil | user=nil | password=nil | path= | path%= | query=nil | query%=nil | fragment=f | last= | ext= | parts=[] | dir=false | file=false
+url #f made: up=../#f | x y=./x%20y#f | /z/=./z/#f | e f=#f | -ext=#f | standard=#f | path=./a/b%3Fc#f | component=./a%2Fb#f | items=?a%20b=c%26d#f | dir=./d/#f
+url http://EXAMPLE.com:/x is: s=http://EXAMPLE.com:/x | scheme=http | host=EXAMPLE.com | host%=EXAMPLE.com | port=nil | user=nil | password=nil | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | last=x | ext= | parts=["/", "x"] | dir=false | file=false
+url http://EXAMPLE.com:/x made: up=http://EXAMPLE.com:/ | x y=http://EXAMPLE.com:/x/x%20y | /z/=http://EXAMPLE.com:/x/z/ | e f=http://EXAMPLE.com:/x.e%20f | -ext=http://EXAMPLE.com:/x | standard=http://EXAMPLE.com:/x | path=http://EXAMPLE.com:/x/a/b%3Fc | component=http://EXAMPLE.com:/x/a%2Fb | items=http://EXAMPLE.com/x?a%20b=c%26d | dir=http://EXAMPLE.com:/x/d/
+beside g:h is: s=g:h | relative=g:h | path=h | relativePath=h | said=g:h | base=nil | whole=g:h
+beside g is: s=http://a/b/c/g | relative=g | path=/b/c/g | relativePath=g | said=g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g
+beside ./g is: s=http://a/b/c/g | relative=./g | path=/b/c/g | relativePath=./g | said=./g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g
+beside g/ is: s=http://a/b/c/g/ | relative=g/ | path=/b/c/g | relativePath=g | said=g/ -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g/
+beside /g is: s=http://a/g | relative=/g | path=/g | relativePath=/g | said=/g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/g
+beside //g is: s=http://g | relative=//g | path= | relativePath= | said=//g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://g
+beside ?y is: s=http://a/b/c/d;p?y | relative=?y | path=/b/c/d;p | relativePath= | said=?y -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/d;p?y
+beside g?y is: s=http://a/b/c/g?y | relative=g?y | path=/b/c/g | relativePath=g | said=g?y -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g?y
+beside #s is: s=http://a/b/c/d;p?q#s | relative=#s | path=/b/c/d;p | relativePath= | said=#s -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/d;p?q#s
+beside g#s is: s=http://a/b/c/g#s | relative=g#s | path=/b/c/g | relativePath=g | said=g#s -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g#s
+beside ;x is: s=http://a/b/c/;x | relative=;x | path=/b/c/;x | relativePath=;x | said=;x -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/;x
+beside  is: s=nil | relative=nil | path=nil | relativePath=nil | said=nil | base=nil | whole=nil
+beside . is: s=http://a/b/c/ | relative=. | path=/b/c | relativePath=. | said=. -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/
+beside ./ is: s=http://a/b/c/ | relative=./ | path=/b/c | relativePath=. | said=./ -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/
+beside .. is: s=http://a/b/ | relative=.. | path=/b | relativePath=.. | said=.. -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/
+beside ../ is: s=http://a/b/ | relative=../ | path=/b | relativePath=.. | said=../ -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/
+beside ../g is: s=http://a/b/g | relative=../g | path=/b/g | relativePath=../g | said=../g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/g
+beside ../.. is: s=http://a/ | relative=../.. | path=/ | relativePath=../.. | said=../.. -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/
+beside ../../g is: s=http://a/g | relative=../../g | path=/g | relativePath=../../g | said=../../g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/g
+beside ../../../g is: s=http://a/g | relative=../../../g | path=/g | relativePath=../../../g | said=../../../g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/g
+beside /./g is: s=http://a/g | relative=/./g | path=/g | relativePath=/./g | said=/./g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/g
+beside /../g is: s=http://a/g | relative=/../g | path=/g | relativePath=/../g | said=/../g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/g
+beside g. is: s=http://a/b/c/g. | relative=g. | path=/b/c/g. | relativePath=g. | said=g. -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g.
+beside ..g is: s=http://a/b/c/..g | relative=..g | path=/b/c/..g | relativePath=..g | said=..g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/..g
+beside ./../g is: s=http://a/b/g | relative=./../g | path=/b/g | relativePath=./../g | said=./../g -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/g
+beside g/./h is: s=http://a/b/c/g/h | relative=g/./h | path=/b/c/g/h | relativePath=g/./h | said=g/./h -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/g/h
+beside g/../h is: s=http://a/b/c/h | relative=g/../h | path=/b/c/h | relativePath=g/../h | said=g/../h -- http://a/b/c/d;p?q | base=http://a/b/c/d;p?q | whole=http://a/b/c/h
+beside http:g is: s=http:g | relative=http:g | path=g | relativePath=g | said=http:g | base=nil | whole=http:g
+file /usr is: s=file:///usr/ | path=/usr | relative=/usr | last=usr | parts=["/", "usr"] | ext= | up=/ | -ext=/usr | standard=/usr | bin=file:///usr/ | dir=true | base=nil
+file /usr hinted: dir=file:///usr/ | not=file:///usr | asked=file:///usr | /q/=file:///usr/q/ | q=file:///usr/q/ | two=file:///usr/a/b%20c | same=false | isDirectory=file:///usr/
+file /usr/ is: s=file:///usr/ | path=/usr | relative=/usr | last=usr | parts=["/", "usr"] | ext= | up=/ | -ext=/usr | standard=/usr | bin=file:///usr/ | dir=true | base=nil
+file /usr/ hinted: dir=file:///usr/ | not=file:///usr | asked=file:///usr/ | /q/=file:///usr/q/ | q=file:///usr/q/ | two=file:///usr/a/b%20c | same=false | isDirectory=file:///usr/
+file /nope/x is: s=file:///nope/x | path=/nope/x | relative=/nope/x | last=x | parts=["/", "nope", "x"] | ext= | up=/nope | -ext=/nope/x | standard=/nope/x | bin=file:///nope/usr | dir=false | base=nil
+file /nope/x hinted: dir=file:///nope/x/ | not=file:///nope/x | asked=file:///nope/x | /q/=file:///nope/x/q/ | q=file:///nope/x/q/ | two=file:///nope/x/a/b%20c | same=false | isDirectory=file:///nope/x/
+file /tmp/a b% is: s=file:///tmp/a%20b%25 | path=/tmp/a b% | relative=/tmp/a b% | last=a b% | parts=["/", "tmp", "a b%"] | ext= | up=/tmp | -ext=/tmp/a b% | standard=/tmp/a b% | bin=file:///tmp/usr | dir=false | base=nil
+file /tmp/a b% hinted: dir=file:///tmp/a%20b%25/ | not=file:///tmp/a%20b%25 | asked=file:///tmp/a%20b%25 | /q/=file:///tmp/a%20b%25/q/ | q=file:///tmp/a%20b%25/q/ | two=file:///tmp/a%20b%25/a/b%20c | same=false | isDirectory=file:///tmp/a%20b%25/
+file /a/../b/./c is: s=file:///a/../b/./c | path=/a/../b/./c | relative=/a/../b/./c | last=c | parts=["/", "a", "..", "b", ".", "c"] | ext= | up=/a/../b/. | -ext=/a/../b/./c | standard=/b/c | bin=file:///a/../b/./usr | dir=false | base=nil
+file /a/../b/./c hinted: dir=file:///a/../b/./c/ | not=file:///a/../b/./c | asked=file:///a/../b/./c | /q/=file:///a/../b/./c/q/ | q=file:///a/../b/./c/q/ | two=file:///a/../b/./c/a/b%20c | same=false | isDirectory=file:///a/../b/./c/
+file / is: s=file:/// | path=/ | relative=/ | last=/ | parts=["/"] | ext= | up=/ | -ext=/ | standard=/ | bin=file:///usr/ | dir=true | base=nil
+file / hinted: dir=file:/// | not=file:/// | asked=file:/// | /q/=file:///q/ | q=file:///q/ | two=file:///a/b%20c | same=true | isDirectory=file:///
+file //x is: s=file:////x | path=//x | relative=//x | last=x | parts=["/", "x"] | ext= | up=/ | -ext=//x | standard=/x | bin=file:///usr/ | dir=false | base=nil
+file //x hinted: dir=file:////x/ | not=file:////x | asked=file:////x | /q/=file:////x/q/ | q=file:////x/q/ | two=file:////x/a/b%20c | same=false | isDirectory=file:////x/
+file /tmp/ß is: s=file:///tmp/%C3%9F | path=/tmp/ß | relative=/tmp/ß | last=ß | parts=["/", "tmp", "ß"] | ext= | up=/tmp | -ext=/tmp/ß | standard=/tmp/ß | bin=file:///tmp/usr | dir=false | base=nil
+file /tmp/ß hinted: dir=file:///tmp/%C3%9F/ | not=file:///tmp/%C3%9F | asked=file:///tmp/%C3%9F | /q/=file:///tmp/%C3%9F/q/ | q=file:///tmp/%C3%9F/q/ | two=file:///tmp/%C3%9F/a/b%20c | same=false | isDirectory=file:///tmp/%C3%9F/
+file /a:b;c?d#e&f=g+h,i@j[k] is: s=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D | path=/a:b;c?d#e&f=g+h,i@j[k] | relative=/a:b;c?d#e&f=g+h,i@j[k] | last=a:b;c?d#e&f=g+h,i@j[k] | parts=["/", "a:b;c?d#e&f=g+h,i@j[k]"] | ext= | up=/ | -ext=/a:b;c?d#e&f=g+h,i@j[k] | standard=/a:b;c?d#e&f=g+h,i@j[k] | bin=file:///usr/ | dir=false | base=nil
+file /a:b;c?d#e&f=g+h,i@j[k] hinted: dir=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D/ | not=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D | asked=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D | /q/=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D/q/ | q=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D/q/ | two=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D/a/b%20c | same=false | isDirectory=file:///a:b;c%3Fd%23e&f=g+h,i@j%5Bk%5D/
+file /x.tar.gz is: s=file:///x.tar.gz | path=/x.tar.gz | relative=/x.tar.gz | last=x.tar.gz | parts=["/", "x.tar.gz"] | ext=gz | up=/ | -ext=/x.tar | standard=/x.tar.gz | bin=file:///usr/ | dir=false | base=nil
+file /x.tar.gz hinted: dir=file:///x.tar.gz/ | not=file:///x.tar.gz | asked=file:///x.tar.gz | /q/=file:///x.tar.gz/q/ | q=file:///x.tar.gz/q/ | two=file:///x.tar.gz/a/b%20c | same=false | isDirectory=file:///x.tar.gz/
+file /a/ is: s=file:///a/ | path=/a | relative=/a | last=a | parts=["/", "a"] | ext= | up=/ | -ext=/a | standard=/a | bin=file:///usr/ | dir=true | base=nil
+file /a/ hinted: dir=file:///a/ | not=file:///a | asked=file:///a/ | /q/=file:///a/q/ | q=file:///a/q/ | two=file:///a/a/b%20c | same=false | isDirectory=file:///a/
+parts http://a/%zz are: s=http://a/%25zz | scheme=http | host=a | host%=a | port=nil | path=/%zz | path%=/%25zz | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/%25zz
+parts http://exämple.com/ä?q=é#ö are: s=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9#%C3%B6 | scheme=http | host=exämple.com | host%=xn--exmple-cua.com | port=nil | path=/ä | path%=/%C3%A4 | query=q=é | query%=q=%C3%A9 | fragment=ö | items=[q=é] | items%=[q=%C3%A9] | url=http://xn--exmple-cua.com/%C3%A4?q=%C3%A9#%C3%B6
+parts http://a b/c made: nil
+parts http://a/b c are: s=http://a/b%20c | scheme=http | host=a | host%=a | port=nil | path=/b c | path%=/b%20c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/b%20c
+parts  are: s= | scheme=nil | host=nil | host%=nil | port=nil | path= | path%= | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=
+parts   are: s=%20 | scheme=nil | host=nil | host%=nil | port=nil | path=  | path%=%20 | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=%20
+parts a b are: s=a%20b | scheme=nil | host=nil | host%=nil | port=nil | path=a b | path%=a%20b | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=a%20b
+parts http://[::1]:80/x are: s=http://[::1]:80/x | scheme=http | host=[::1] | host%=[::1] | port=80 | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://[::1]:80/x
+parts http://u:p@h:8080/p/a/t/h?q=1&r=2#frag are: s=http://u:p@h:8080/p/a/t/h?q=1&r=2#frag | scheme=http | host=h | host%=h | port=8080 | path=/p/a/t/h | path%=/p/a/t/h | query=q=1&r=2 | query%=q=1&r=2 | fragment=frag | items=[q=1, r=2] | items%=[q=1, r=2] | url=http://u:p@h:8080/p/a/t/h?q=1&r=2#frag
+parts mailto:a@b.c are: s=mailto:a@b.c | scheme=mailto | host=nil | host%=nil | port=nil | path=a@b.c | path%=a@b.c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=mailto:a@b.c
+parts file:///tmp are: s=file:///tmp | scheme=file | host= | host%= | port=nil | path=/tmp | path%=/tmp | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=file:///tmp
+parts file:///tmp/ are: s=file:///tmp/ | scheme=file | host= | host%= | port=nil | path=/tmp/ | path%=/tmp/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=file:///tmp/
+parts //host/x are: s=//host/x | scheme=nil | host=host | host%=host | port=nil | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=//host/x
+parts /abs/path are: s=/abs/path | scheme=nil | host=nil | host%=nil | port=nil | path=/abs/path | path%=/abs/path | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=/abs/path
+parts rel/path/ are: s=rel/path/ | scheme=nil | host=nil | host%=nil | port=nil | path=rel/path/ | path%=rel/path/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=rel/path/
+parts http://host are: s=http://host | scheme=http | host=host | host%=host | port=nil | path= | path%= | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://host
+parts http://host/ are: s=http://host/ | scheme=http | host=host | host%=host | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://host/
+parts http://host?x are: s=http://host?x | scheme=http | host=host | host%=host | port=nil | path= | path%= | query=x | query%=x | fragment=nil | items=[x] | items%=[x] | url=http://host?x
+parts HTTP://HOST/A/../b are: s=HTTP://HOST/A/../b | scheme=HTTP | host=HOST | host%=HOST | port=nil | path=/A/../b | path%=/A/../b | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=HTTP://HOST/A/../b
+parts http://a:99999/ are: s=http://a:99999/ | scheme=http | host=a | host%=a | port=99999 | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a:99999/
+parts http://a:x/ made: nil
+parts http://a/b%2Fc/d%20e are: s=http://a/b%2Fc/d%20e | scheme=http | host=a | host%=a | port=nil | path=/b/c/d e | path%=/b%2Fc/d%20e | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/b%2Fc/d%20e
+parts 1http://x made: nil
+parts a:b:c are: s=a:b:c | scheme=a | host=nil | host%=nil | port=nil | path=b:c | path%=b:c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=a:b:c
+parts http://a/{x}|y are: s=http://a/%7Bx%7D%7Cy | scheme=http | host=a | host%=a | port=nil | path=/{x}|y | path%=/%7Bx%7D%7Cy | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/%7Bx%7D%7Cy
+parts http://a/?q={x}|y^` are: s=http://a/?q=%7Bx%7D%7Cy%5E%60 | scheme=http | host=a | host%=a | port=nil | path=/ | path%=/ | query=q={x}|y^` | query%=q=%7Bx%7D%7Cy%5E%60 | fragment=nil | items=[q={x}|y^`] | items%=[q=%7Bx%7D%7Cy%5E%60] | url=http://a/?q=%7Bx%7D%7Cy%5E%60
+parts http://a/#a#b are: s=http://a/#a%23b | scheme=http | host=a | host%=a | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=a#b | items=nil | items%=nil | url=http://a/#a%23b
+parts x:// are: s=x:// | scheme=x | host= | host%= | port=nil | path= | path%= | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=x://
+parts data:text/plain;base64,SGk= are: s=data:text/plain;base64,SGk= | scheme=data | host=nil | host%=nil | port=nil | path=text/plain;base64,SGk= | path%=text/plain;base64,SGk= | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=data:text/plain;base64,SGk=
+parts http://a//b///c are: s=http://a//b///c | scheme=http | host=a | host%=a | port=nil | path=//b///c | path%=//b///c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a//b///c
+parts http://%41/ are: s=http://%41/ | scheme=http | host=A | host%=%41 | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://%41/
+parts http://a%20b/ are: s=http://a%20b/ | scheme=http | host=a b | host%=a%20b | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a%20b/
+parts a/b:c are: s=a/b:c | scheme=nil | host=nil | host%=nil | port=nil | path=a/b:c | path%=a/b:c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=a/b:c
+parts :x are: s=:x | scheme=nil | host=nil | host%=nil | port=nil | path=:x | path%=:x | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=:x
+parts http://user@/ are: s=http://user@/ | scheme=http | host= | host%= | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://user@/
+parts tel:+1 22 are: s=tel:+1%2022 | scheme=tel | host=nil | host%=nil | port=nil | path=+1 22 | path%=+1%2022 | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=tel:+1%2022
+parts http://日本.jp/ are: s=http://xn--wgv71a.jp/ | scheme=http | host=日本.jp | host%=xn--wgv71a.jp | port=nil | path=/ | path%=/ | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://xn--wgv71a.jp/
+parts about:blank are: s=about:blank | scheme=about | host=nil | host%=nil | port=nil | path=blank | path%=blank | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=about:blank
+parts iii://storage/b/k are: s=iii://storage/b/k | scheme=iii | host=storage | host%=storage | port=nil | path=/b/k | path%=/b/k | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=iii://storage/b/k
+parts http://a/b;p=1;q are: s=http://a/b;p=1;q | scheme=http | host=a | host%=a | port=nil | path=/b;p=1;q | path%=/b;p=1;q | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/b;p=1;q
+parts http://a/% are: s=http://a/%25 | scheme=http | host=a | host%=a | port=nil | path=/% | path%=/%25 | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/%25
+parts http://a/b%20c%zz d are: s=http://a/b%2520c%25zz%20d | scheme=http | host=a | host%=a | port=nil | path=/b%20c%zz d | path%=/b%2520c%25zz%20d | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://a/b%2520c%25zz%20d
+parts ?q are: s=?q | scheme=nil | host=nil | host%=nil | port=nil | path= | path%= | query=q | query%=q | fragment=nil | items=[q] | items%=[q] | url=?q
+parts #f are: s=#f | scheme=nil | host=nil | host%=nil | port=nil | path= | path%= | query=nil | query%=nil | fragment=f | items=nil | items%=nil | url=#f
+parts http://EXAMPLE.com:/x are: s=http://EXAMPLE.com:/x | scheme=http | host=EXAMPLE.com | host%=EXAMPLE.com | port=nil | path=/x | path%=/x | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=http://EXAMPLE.com:/x
+parts /a are: s=/a | scheme=nil | host=nil | host%=nil | port=nil | path=/a | path%=/a | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=/a
+parts a:b/c are: s=a:b/c | scheme=a | host=nil | host%=nil | port=nil | path=b/c | path%=b/c | query=nil | query%=nil | fragment=nil | items=nil | items%=nil | url=a:b/c
+parts http://h/?a=1&b&c=&=d&a=2 are: s=http://h/?a=1&b&c=&=d&a=2 | scheme=http | host=h | host%=h | port=nil | path=/ | path%=/ | query=a=1&b&c=&=d&a=2 | query%=a=1&b&c=&=d&a=2 | fragment=nil | items=[a=1, b, c=, =d, a=2] | items%=[a=1, b, c=, =d, a=2] | url=http://h/?a=1&b&c=&=d&a=2
+parts http://h/?a=%20+%2B are: s=http://h/?a=%20+%2B | scheme=http | host=h | host%=h | port=nil | path=/ | path%=/ | query=a= ++ | query%=a=%20+%2B | fragment=nil | items=[a= ++] | items%=[a=%20+%2B] | url=http://h/?a=%20+%2B
+built empty: [Optional(""), Optional(), ""]
+built scheme: [Optional("https:"), Optional(https:), "https:"]
+built host: [Optional("https://xn--9ca.com"), Optional(https://xn--9ca.com), "https://xn--9ca.com"]
+built path: [Optional("https://xn--9ca.com/a%20b/%C3%BC%3F%23"), Optional(https://xn--9ca.com/a%20b/%C3%BC%3F%23), "https://xn--9ca.com/a%20b/%C3%BC%3F%23"]
+built items: [Optional("https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&="), Optional(https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=), "https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&="]
+built items are: [a b=1&2=3+4#;/?, n, =]
+built fragment: [Optional("https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y"), Optional(https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y), "https://xn--9ca.com/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y"]
+built user: [Optional("https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y"), Optional(https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y), "https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?a%20b=1%262%3D3+4%23;/?&n&=#x%23y"]
+built no items: [Optional("https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?#x%23y"), Optional(https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?#x%23y), "https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23?#x%23y"]
+built nil items: [Optional("https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23#x%23y"), Optional(https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23#x%23y), "https://u%3A%40:p%2F%3A@xn--9ca.com:5/a%20b/%C3%BC%3F%23#x%23y"]
+built rel: [nil, nil, "scheme: https user: u:@ password: p/: host: é.com port: 5 path: rel fragment: x#y "]
+built no host: [Optional("https://u%3A%40:p%2F%3A@:5/rel#x%23y"), Optional(https://u%3A%40:p%2F%3A@:5/rel#x%23y), "https://u%3A%40:p%2F%3A@:5/rel#x%23y"]
+built no user: [Optional("https:/rel#x%23y"), Optional(https:/rel#x%23y), "https:/rel#x%23y"]
+built //x: [nil, nil, "scheme: https path: //x fragment: x#y "]
+built query: [nil, nil, "scheme: https path: //x queryItems: [a b=ç, d] fragment: x#y "]
+built query%: [nil, nil, "scheme: https path: //x queryItems: [a b] fragment: x#y "]
+built query is: a b
+said item: a=b
+said item: a
+said whole: http://a/b/c/x
+said debug: ["x -- http://a/b/c/d;p?q", "[http://a/b?c]", "Optional(http://a/b?c)"]
+said strict: [nil, Optional(http://a/b)]
+said same: [false, false, true]
+said coded: ["http://a/b?c","http://a/b/c/x"]
+said read: threw DecodingError.dataCorrupted: Data was corrupted. Path: [0]. Debug description: Invalid URL string.
+said read empty: threw DecodingError.dataCorrupted: Data was corrupted. Path: [0]. Debug description: Invalid URL string.
+said parts coded: {"fragment":"d","host":"a","path":"/b","query":"c","scheme":"http","user":"u"}
+request new: [Optional("GET"), 60.0, 0, nil, nil, true, "http://a/b"]
+request set: [Optional("a,b"), Optional("POST"), Optional(2 bytes), ["X-One=a,b", "two=c"]]
+request gone: 1
+request again: Optional(["x-ONE": "z"])
+request answer: [404, Optional("text/plain"), Optional("utf-8"), 12, Optional("c.txt"), Optional("1"), 3]
+request 100: continue
+request 200: no error
+request 201: created
+request 204: no content
+request 301: moved permanently
+request 302: found
+request 304: not modified
+request 307: temporarily redirected
+request 400: bad request
+request 401: unauthorized
+request 403: forbidden
+request 404: not found
+request 405: method not allowed
+request 409: conflict
+request 410: no longer exists
+request 413: request too large
+request 418: client error
+request 429: client error
+request 500: internal server error
+request 501: unimplemented
+request 502: bad gateway
+request 503: service unavailable
+request 504: gateway timed out
+request 599: server error

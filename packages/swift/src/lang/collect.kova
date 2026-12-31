@@ -449,8 +449,17 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
         }
+        if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
+            // Who watches it by its name is told.
+            flags |= D_OBSERVED
+        }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
     }
+}
+
+// `dynamic`
+pub fn (w: Program).is_watched(mods: u32) bool {
+    return mods != 0 && (w.node(mods).a & MOD_DYNAMIC) != 0
 }
 
 // An attribute that may be a property wrapper's: the name of a type that isn't one of the

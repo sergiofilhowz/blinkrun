@@ -1117,6 +1117,22 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)
         W_DSOHANDLE => return w->core_of(W_BIG_UNSAFE_RAW_POINTER, [])
         W_ISOLATION => return w->literal(node, LIT_NIL)
+        W_SELECTOR => {
+            if w.p.tree.count(n.b) != 1 {
+                w->fail(node, "`#selector` has one method")
+                return T_ERROR
+            }
+            let arg: Node = w.node(w.p.tree.item(n.b, 0))
+            if !w->variable_of(arg.b) {
+                w->visit(arg.b)
+            }
+            let of: u32 = w->type_named(W_BIG_SELECTOR, w.s.ctx, w.decl(w.s.ctx).file)
+            if of == 0 {
+                w->fail(node, "there is no type `Selector` here")
+                return T_ERROR
+            }
+            return w->own_type(of)
+        }
         _ => {}
     }
     // Others are functions of that name with a mark before it.
@@ -1142,6 +1158,29 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         return T_ERROR
     }
     return w->result_of(Ck.Apply, f, call, 0, node)
+}
+
+// `getter: Some.name`: a variable of an object, by its class. Whether it is one.
+fn (w: mut Program)->variable_of(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Member {
+        return false
+    }
+    let base: u32 = w->head(w->visit(n.a))
+    if w.types.kind(base) != Kd.Meta {
+        return false
+    }
+    var at: u32 = w->head(w.types.at(base).a)
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        for one in w->members_of(w.types.at(at).a, n.b) {
+            if w.decl(one).kind == Dk.Var && (w.decl(one).flags & D_STATIC) == 0 {
+                w->note(Nt.Pick, node, one, 0, 0, HOW_PLAIN)
+                return true
+            }
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
+    return false
 }
 
 // ---- key paths ----
@@ -1808,7 +1847,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         if w.types.kind(head) == Kd.Var {
             let goal: u32 = w->clear(w->whole_goal(head, 0))
             let kind: Kd = w.types.kind(goal)
-            if goal != 0 && !w.types.has(goal, HAS_VAR) && kind != Kd.Any && kind != Kd.Var {
+            let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
+            if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
                 result = goal
                 let con: Con = Program.plain(Ck.Give, goal, head, 0, 0, c.node)
                 w->add(con)

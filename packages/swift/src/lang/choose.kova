@@ -2207,7 +2207,9 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
         }
         let info: CallInfo = w.s.calls[usize(call) - 1]
         for k in 0..<usize(info.count) {
-            if w->head(w.s.args[usize(info.first) + k].type) == v {
+            // `append((x, [y]))` too
+            let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
+            if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
             }
         }
@@ -2338,7 +2340,9 @@ fn (w: mut Program)->search() bool {
         Sk.Give => {
             let c: Con = w.s.cons[usize(step.at)]
             w->close(step.at)
-            w->convert(c.a, c.b, c.node)
+            if w->head(c.b) != T_VOID {
+                w->convert(c.a, c.b, c.node)
+            }
             return w->search()
         }
         Sk.Named => {
@@ -2747,6 +2751,13 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     if w.extends_protocol(holder_x) && w.extends_protocol(holder_y) {
         let first: bool = w->self_goes(x.decl, y.decl)
         if first != w->self_goes(y.decl, x.decl) {
+            return first
+        }
+    }
+    if a.name == W_OP_COALESCE && b.name == W_OP_COALESCE {
+        // Of the two `??` the one that takes a level of `?` away
+        let first: bool = w.unwrapped(w.types.result(p)) == 0
+        if first != (w.unwrapped(w.types.result(q)) == 0) {
             return first
         }
     }

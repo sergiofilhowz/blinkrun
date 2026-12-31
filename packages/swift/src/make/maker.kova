@@ -51,6 +51,9 @@ pub enum Ik implements std::Equality, std::Hash {
     PathRead,
     PathWrite,
     PathPut,
+    // A method of a class, found by its name: type: the class, b: the type of the function that
+    // this is, node: 0 calls, 1 reads a variable, 2 writes it
+    Message,
     // The program itself: the statements of its main file
     Main,
 }
@@ -99,6 +102,9 @@ pub struct Maker {
     witnesses: Map<Key, Found>,
     // For each call or macro, the parameter each argument goes to: a list in `lists`
     fits: Map<u32, u32>,
+    // The value of the `let (a, b) = …` whose names are being given theirs, and which that is; or 0
+    whole: Val,
+    whole_of: u32,
     lists: List<u32>,
     // Closures and local functions: what they see of what is around them, and whether they stay
     seen: Map<u32, u32>,
@@ -229,6 +235,8 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         to_open: Map<u64, u32>.new(),
         witnesses: Map<Key, Found>.new(),
         fits: Map<u32, u32>.new(),
+        whole: Val.nothing(lang::T_VOID),
+        whole_of: 0,
         lists: List<u32>.new(),
         seen: Map<u32, u32>.new(),
         named: Map<u32, u32>.new(),

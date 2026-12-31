@@ -554,12 +554,60 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
             _ => {}
         }
     }
+    if m.kind_of(from) == lang::Kd.Tuple && m.kind_of(to) == lang::Kd.Tuple {
+        return m->cast_tuple(v, to, out)
+    }
     if m.kind_of(from) == lang::Kd.Function && m.kind_of(to) == lang::Kd.Function {
         if m->same_calls(from, to) {
             return m->some(v.as_type(to))
         }
     }
     return m->nil(out)
+}
+
+// A tuple goes to another one if each value does, and no two names stand against each other.
+fn (m: mut Maker)->cast_tuple(v: Val, to: u32, out: u32) Val {
+    let count: usize = usize(m.w.types.at(to).count)
+    if usize(m.w.types.at(v.type).count) != count {
+        return m->nil(out)
+    }
+    for i in 0..<(count / 2) {
+        let given: u32 = m.w.types.part(v.type, 2 * i)
+        let asked: u32 = m.w.types.part(to, 2 * i)
+        if given != asked && given != 0 && asked != 0 {
+            return m->nil(out)
+        }
+    }
+    let kept: Val = m->steady(v)
+    var parts = List<Val>.new()
+    for i in 0..<(count / 2) {
+        let one: Val = m->part_number(kept, i)
+        let made: Val = m->cast(one, m.w.types.part(to, 2 * i + 1))
+        parts->push(m->owed(m->take(made)))
+    }
+    let home: Val = m->home(out)
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->nest()
+    for one in parts {
+        let next: u32 = m.c->label()
+        m->when_case(one, CASE_SOME, next, no)
+        m.c->put(next)
+    }
+    let mark: u32 = m.mark()
+    var inner = List<Val>.new()
+    for one in parts {
+        let held: Val = m->inside(one)
+        inner->push(m->owed(m->take(held)))
+    }
+    m->settle(m->some(m->join(to, inner)), home)
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(no)
+    m->settle(m->nil(out), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->owed(home)
 }
 
 // The object that stands for a value, if it is a `to`.

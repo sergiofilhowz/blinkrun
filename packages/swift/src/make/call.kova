@@ -372,6 +372,9 @@ fn (m: mut Maker)->join_fields(r: Request, args: []Val) Val {
     let l: Layout = m->layout(r.self_type)
     var parts = List<Val>.new()
     let at: usize = m.at
+    let held: Val = m.whole
+    let whole_of: u32 = m.whole_of
+    m.whole_of = 0
     for i in 0..<usize(l.fields) {
         let f: FieldAt = m.field_at(l, i)
         var given: i32 = -1
@@ -389,6 +392,8 @@ fn (m: mut Maker)->join_fields(r: Request, args: []Val) Val {
         }
     }
     m.at = at
+    m.whole = held
+    m.whole_of = whole_of
     let whole: Val = m->join(r.self_type, parts)
     return whole
 }

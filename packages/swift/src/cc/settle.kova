@@ -1,5 +1,4 @@
 import std::math
-import swiftc::code
 import swiftc::raw
 
 // First values of variables that stay: computed here, and written where the variable is.

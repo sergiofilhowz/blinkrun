@@ -76,3 +76,9 @@ class ReferenceWritableKeyPath<Root, Value>: WritableKeyPath<Root, Value> {
         })
     }
 }
+
+// ---- watched ----
+
+// Who is told of a new value of a `dynamic` variable; nobody, until somebody watches one.
+var _dynamicTold: ((AnyObject, String, Any, Any) -> Void)? = nil
+func _dynamicSet<T>(_ object: AnyObject, _ name: String, _ old: T, _ new: T) { if let told = _dynamicTold { told(object, name, old, new) } }

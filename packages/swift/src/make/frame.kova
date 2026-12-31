@@ -104,7 +104,7 @@ pub struct Frame {
     pub marked: bool,
     // The name of the `self` that is made
     pub self_decl: u32,
-    // What a closure or a function inside of another one holds, or 0
+    // What a function inside of another one holds, or 0
     pub context: u32,
 }
 

@@ -1,0 +1,74 @@
+bundle said: ["x.y.a", "HERE/a.bundle", "HERE/a.bundle", "HERE/a.bundle", "5", "A in English", "A", "nil"]
+bundle url one txt: HERE/a.bundle/one.txt
+bundle path one txt: HERE/a.bundle/one.txt
+bundle url one .txt: HERE/a.bundle/one.txt
+bundle path one .txt: HERE/a.bundle/one.txt
+bundle url one.txt nil: HERE/a.bundle/one.txt
+bundle path one.txt nil: HERE/a.bundle/one.txt
+bundle url one.txt : HERE/a.bundle/one.txt
+bundle path one.txt : HERE/a.bundle/one.txt
+bundle url one nil: nil
+bundle path one nil: nil
+bundle url noext nil: HERE/a.bundle/noext
+bundle path noext nil: HERE/a.bundle/noext
+bundle url noext : HERE/a.bundle/noext
+bundle path noext : HERE/a.bundle/noext
+bundle url two json: HERE/a.bundle/two.json
+bundle path two json: HERE/a.bundle/two.json
+bundle url none txt: nil
+bundle path none txt: nil
+bundle url nil json: HERE/a.bundle/two.json
+bundle path nil json: HERE/a.bundle/two.json
+bundle url a.b c: HERE/a.bundle/a.b.c
+bundle path a.b c: HERE/a.bundle/a.b.c
+bundle url a.b.c nil: HERE/a.bundle/a.b.c
+bundle path a.b.c nil: HERE/a.bundle/a.b.c
+bundle url said txt: HERE/a.bundle/en.lproj/said.txt
+bundle path said txt: HERE/a.bundle/en.lproj/said.txt
+bundle url sub/deep txt: HERE/a.bundle/sub/deep.txt
+bundle path sub/deep txt: HERE/a.bundle/sub/deep.txt
+bundle url deep txt: nil
+bundle path deep txt: nil
+bundle url ONE txt: nil
+bundle path ONE txt: nil
+bundle url  nil: nil
+bundle path  nil: nil
+bundle url sub nil: HERE/a.bundle/sub
+bundle path sub nil: HERE/a.bundle/sub
+bundle url one TXT: nil
+bundle path one TXT: nil
+bundle url .hidden nil: HERE/a.bundle/.hidden
+bundle path .hidden nil: HERE/a.bundle/.hidden
+bundle in a folder: ["HERE/a.bundle/sub/deep.txt", "HERE/a.bundle/sub/deep.txt", "nil", "HERE/a.bundle/pt-BR.lproj/said.txt"]
+bundle all of a kind: [["one.txt", "said.txt", "two.txt"], ["one.txt", "said.txt", "two.txt"], ["HERE/a.bundle/two.json"], ["HERE/a.bundle/sub/deep.txt"], []]
+bundle languages: [["en", "pt-BR"], ["en"], ["en"]]
+bundle in words: ["Hello", "other", "none", "v", "none", "v", "", "v", "English", "dflt", "3 things"]
+bundle of languages: [["pt-BR"], ["pt-BR"], ["en"], ["en-GB", "en"], ["de"], ["en"]]
+bundle others: [true, true, true, true, true, true]
+bundle without a list: ["nil", "true", "HERE/b.bundle/x.txt", "k"]
+archive pet: ["Rex 3 [] (alone)", "Rex 3 [] (alone)"]
+archive two pets: ["Tom 5 [\"x\", \"y\"] (Rex 3 [] (alone))", "Tom 5 [\"x\", \"y\"] (Rex 3 [] (alone))"]
+archive read: ["2.5 true 2 true false 0 nil", "2.5 true 2 true false 0 nil", "2.5 true 2 true false 0 nil"]
+archive text: ["a é", "a é"]
+archive number: ["7", "7"]
+archive real: ["2.5", "2.5"]
+archive date: ["1000000000.0", "1000000000.0"]
+archive data: ["2", "2"]
+archive url: ["http://a/b", "http://a/b"]
+archive uuid: ["00112233-4455-6677-8899-AABBCCDDEEFF", "00112233-4455-6677-8899-AABBCCDDEEFF"]
+archive null: ["null", "null"]
+archive array: [3, "a", 1]
+archive table: 1
+archive texts: ["a", "b"]
+archive tree of a pet: 'NSKeyedArchiver' / 100000 / {root: ref1} / ['$null', {$class: ref8, age: 5, b: 1, d: 2.5, data: ref12, friend: ref3, name: ref2, tags: ref9}, 'Tom', {$class: ref8, age: 3, b: 1, d: 2.5, data: ref7, friend: ref0, name: ref4, tags: ref5}, 'Rex', {$class: ref6, NS.objects: []}, {$classes: ['NSArray', 'NSObject'], $classname: 'NSArray'}, <2>, {$classname: 'Pet'}, {$class: ref6, NS.objects: [ref10, ref11]}, 'x', 'y', <2>]
+archive tree of values: 'NSKeyedArchiver' / 100000 / {root: ref1} / ['$null', {$class: ref15, NS.keys: [ref2], NS.objects: [ref3]}, 'k', {$class: ref14, NS.objects: [ref4, ref5, ref5, ref6, ref8, ref10, ref13]}, 1, 'a', {$class: ref7}, {$classes: ['NSNull', 'NSObject'], $classname: 'NSNull'}, {$class: ref9, NS.time: 5}, {$classes: ['NSDate', 'NSObject'], $classname: 'NSDate'}, {$class: ref12, NS.base: ref0, NS.relative: ref11}, 'http://a', {$classes: ['NSURL', 'NSObject'], $classname: 'NSURL'}, <1>, {$classes: ['NSArray', 'NSObject'], $classname: 'NSArray'}, {$classes: ['NSDictionary', 'NSObject'], $classname: 'NSDictionary'}]
+archive by hand: 'NSKeyedArchiver' / 100000 / {k: ref1, n: 4} / ['$null', 'v']
+archive read by hand: ["v", "4", "nil", "true"]
+archive garbage: threw Error Domain=NSCocoaErrorDomain Code=4864 "*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (0x6a, 0x75, 0x6e, 0x6b, 0x0, 0x0, 0x0, 0x0)" UserInfo={NSDebugDescription=*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (0x6a, 0x75, 0x6e, 0x6b, 0x0, 0x0, 0x0, 0x0)}
+archive another list: threw Error Domain=NSCocoaErrorDomain Code=4864 "*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30)" UserInfo={NSDebugDescription=*** -[NSKeyedUnarchiver _initForReadingFromData:error:throwLegacyExceptions:]: incomprehensible archive (0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30)}
+cache kept: true
+cache gone: true
+cache all gone: true
+cache limits: [0, 0]
+cache name: n
+cache no more than two: true

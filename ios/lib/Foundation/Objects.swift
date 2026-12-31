@@ -1,0 +1,416 @@
+@_exported import Native
+
+// What every class of Apple's has in common. There is no Objective-C: an object is a Swift one, and what it bridges to is in Bridge.swift.
+
+public protocol NSObjectProtocol: AnyObject {
+    func isEqual(_ object: Any?) -> Bool
+    var hash: Int { get }
+    func `self`() -> Self
+    func isProxy() -> Bool
+    var description: String { get }
+    var debugDescription: String { get }
+}
+extension NSObjectProtocol {
+    public var debugDescription: String { description }
+}
+
+public struct NSZone: Sendable { public init() {} }
+
+public protocol NSCopying { func copy(with zone: NSZone?) -> Any }
+extension NSCopying { public func copy() -> Any { copy(with: nil) } }
+public protocol NSMutableCopying { func mutableCopy(with zone: NSZone?) -> Any }
+extension NSMutableCopying { public func mutableCopy() -> Any { mutableCopy(with: nil) } }
+
+/// The name that Apple has for a class: that of a class of Foundation goes without its module.
+func className(_ type: Any.Type) -> String {
+    let name = String(reflecting: type), own = String(reflecting: NSObject.self)
+    let module = own.utf8.count - "NSObject".utf8.count
+    return name.utf8.starts(with: own.utf8.prefix(module)) ? String(decoding: name.utf8.dropFirst(module), as: UTF8.self) : name
+}
+public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
+
+open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
+    public init() {}
+
+    open func isEqual(_ object: Any?) -> Bool {
+        guard let object = object as? NSObject else { return false }
+        return self === object
+    }
+    open var hash: Int { Int(bitPattern: UInt(bitPattern: ObjectIdentifier(self)) >> 4) }
+    open var description: String { "<\(className(type(of: self))): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))>" }
+    open var debugDescription: String { description }
+
+    open func copy() -> Any { (self as? NSCopying)?.copy(with: nil) ?? unready("copy() of \(className(type(of: self))), which isn't NSCopying") }
+    open func mutableCopy() -> Any { (self as? NSMutableCopying)?.mutableCopy(with: nil) ?? unready("mutableCopy() of \(className(type(of: self))), which isn't NSMutableCopying") }
+
+    public func `self`() -> Self { self }
+    open func isProxy() -> Bool { false }
+    open func isKind(of type: AnyClass) -> Bool { Self.isSubclass(of: type) }
+    open func isMember(of type: AnyClass) -> Bool { Swift.type(of: self) == type }
+    open class func isSubclass(of type: AnyClass) -> Bool {
+        var at: AnyClass? = self
+        while let one = at { if one == type { return true }; at = _native_superclass(one) }
+        return false
+    }
+    open class var superclass: AnyClass? { _native_superclass(self) }
+    open class func description() -> String { className(self) }
+    open class func initialize() {}
+
+    // By name: `Runtime.swift` has how.
+    open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
+    open func value(forKey key: String) -> Any? { _message(self, key, 1).map { $0(self, nil, nil) } ?? value(forUndefinedKey: key) }
+    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    open func value(forKeyPath path: String) -> Any? { path.split(separator: ".").reduce(self as Any?) { ($0 as? NSObject)?.value(forKey: String($1)) } }
+    open func setValue(_ value: Any?, forKeyPath path: String) {
+        guard let dot = path.lastIndex(of: ".") else { return setValue(value, forKey: path) }
+        (self.value(forKeyPath: String(path[..<dot])) as? NSObject)?.setValue(value, forKey: String(path[path.index(after: dot)...]))
+    }
+    open func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(className(type(of: self)))> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(className(type(of: self)))> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func willChangeValue(forKey key: String) { KeyWatchers.willChange(self, key) }
+    open func didChangeValue(forKey key: String) { KeyWatchers.didChange(self, key) }
+    open func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
+
+    open var classForCoder: AnyClass { type(of: self) }
+    open var classForKeyedArchiver: AnyClass? { classForCoder }
+    open func replacementObject(for coder: NSCoder) -> Any? { self }
+
+    public static func == (a: NSObject, b: NSObject) -> Bool { a === b || a.isEqual(b) }
+    public final func hash(into hasher: inout Hasher) { hasher.combine(hash) }
+    public final var hashValue: Int { hash }
+}
+
+public protocol NSCoding {
+    func encode(with coder: NSCoder)
+    init?(coder: NSCoder)
+}
+public protocol NSSecureCoding: NSCoding { static var supportsSecureCoding: Bool { get } }
+
+public struct ObjCBool: ExpressibleByBooleanLiteral, CustomStringConvertible, Sendable {
+    var held: Bool
+    public init(_ value: Bool) { held = value }
+    public init(booleanLiteral value: Bool) { held = value }
+    public var boolValue: Bool { held }
+    public var description: String { held.description }
+}
+
+@discardableResult public func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
+
+open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public override init() {}
+    public required init?(coder: NSCoder) {}
+    public func encode(with coder: NSCoder) {}
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    open override func isEqual(_ object: Any?) -> Bool { object is NSNull }
+    open override var hash: Int { 0 }
+    open override var description: String { "<null>" }
+}
+
+/// A Swift value that no class of Apple's stands for, where only an object will do.
+final class SwiftValue: NSObject, NSCopying {
+    let held: Any
+    init(_ value: Any) { held = value }
+    func copy(with zone: NSZone?) -> Any { self }
+    override func isEqual(_ object: Any?) -> Bool {
+        let other = (object as? SwiftValue)?.held ?? object
+        guard let a = held as? AnyHashable, let b = other as? AnyHashable else { return self === object as AnyObject? }
+        return a == b
+    }
+    override var hash: Int { (held as? AnyHashable)?.hashValue ?? super.hash }
+    override var description: String { String(describing: held) }
+}
+
+// MARK: Values in an object
+
+public typealias NSPoint = CGPoint
+public typealias NSSize = CGSize
+public typealias NSRect = CGRect
+public typealias NSPointPointer = UnsafeMutablePointer<NSPoint>
+public typealias NSSizePointer = UnsafeMutablePointer<NSSize>
+public typealias NSRectPointer = UnsafeMutablePointer<NSRect>
+
+func cString(_ s: StaticString) -> UnsafePointer<Int8> { UnsafeRawPointer(s.utf8Start).assumingMemoryBound(to: Int8.self) }
+
+open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// A range, a point, a size, a rectangle or whatever else a module of ours puts there.
+    public let held: Any
+    public init(holding value: Any) { held = value }
+    public required init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) { unready("NSValue(bytes:objCType:)") }
+    public required init?(coder: NSCoder) {
+        switch coder.decodeInteger(forKey: "NS.special") {
+        case 4: held = NSRange(location: coder.decodeInteger(forKey: "NS.rangeval.location"), length: coder.decodeInteger(forKey: "NS.rangeval.length"))
+        default: unready("an NSValue of this kind from an archive")
+        }
+    }
+    public func encode(with coder: NSCoder) {
+        guard let range = held as? NSRange else { unready("an NSValue of this kind in an archive") }
+        coder.encode(4, forKey: "NS.special")
+        coder.encode(range.location, forKey: "NS.rangeval.location")
+        coder.encode(range.length, forKey: "NS.rangeval.length")
+    }
+    public static var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+
+    public convenience init(range: NSRange) { self.init(holding: range) }
+    public convenience init(point: NSPoint) { self.init(holding: point) }
+    public convenience init(size: NSSize) { self.init(holding: size) }
+    public convenience init(rect: NSRect) { self.init(holding: rect) }
+    public convenience init(pointer: UnsafeRawPointer?) { self.init(holding: UInt(bitPattern: pointer)) }
+    public convenience init(nonretainedObject object: Any?) { self.init(holding: (object as AnyObject?).map { Unowned($0) } as Any) }
+
+    public var rangeValue: NSRange { held as? NSRange ?? NSRange() }
+    public var pointValue: NSPoint { held as? CGPoint ?? .zero }
+    public var sizeValue: NSSize { held as? CGSize ?? .zero }
+    public var rectValue: NSRect { held as? CGRect ?? .zero }
+    public var pointerValue: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: held as? UInt ?? 0) }
+    public var nonretainedObjectValue: Any? { (held as? Unowned)?.object }
+
+    struct Unowned: Hashable {
+        unowned let object: AnyObject
+        init(_ object: AnyObject) { self.object = object }
+        static func == (a: Unowned, b: Unowned) -> Bool { a.object === b.object }
+        func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(object)) }
+    }
+
+    open var objCType: UnsafePointer<Int8> {
+        switch held {
+        case is NSRange: return cString("{_NSRange=QQ}")
+        case is CGPoint: return cString("{CGPoint=dd}")
+        case is CGSize: return cString("{CGSize=dd}")
+        case is CGRect: return cString("{CGRect={CGPoint=dd}{CGSize=dd}}")
+        default: return cString("^v")
+        }
+    }
+    open func getValue(_ to: UnsafeMutableRawPointer) {
+        switch held {
+        case let v as NSRange: to.storeBytes(of: v, as: NSRange.self)
+        case let v as CGPoint: to.storeBytes(of: v, as: CGPoint.self)
+        case let v as CGSize: to.storeBytes(of: v, as: CGSize.self)
+        case let v as CGRect: to.storeBytes(of: v, as: CGRect.self)
+        case let v as UInt: to.storeBytes(of: v, as: UInt.self)
+        default: unready("getValue of \(type(of: held))")
+        }
+    }
+    open override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? NSValue, let a = held as? AnyHashable, let b = other.held as? AnyHashable else { return self === object as AnyObject? }
+        return a == b
+    }
+    open override var hash: Int { (held as? AnyHashable)?.hashValue ?? 0 }
+    open override var description: String {
+        switch held {
+        case let v as NSRange: return "NSRange: {\(v.location), \(v.length)}"
+        case let v as CGPoint: return "NSPoint: {\(shortest(v.x)), \(shortest(v.y))}"
+        case let v as CGSize: return "NSSize: {\(shortest(v.width)), \(shortest(v.height))}"
+        case let v as CGRect: return "NSRect: {{\(shortest(v.minX)), \(shortest(v.minY))}, {\(shortest(v.width)), \(shortest(v.height))}}"
+        default: return "\(held)"
+        }
+    }
+    private func shortest(_ v: CGFloat) -> String { plainNumber(Double(v)) }
+}
+
+/// As `%.17g` with no more digits than are needed: 1 and not 1.0.
+func plainNumber(_ v: Double) -> String {
+    if v == v.rounded(), abs(v) < 1e15 { return v == 0 && v.sign == .minus ? "-0" : String(Int64(v)) }
+    if v.isNaN { return "nan" }
+    if v.isInfinite { return v < 0 ? "-inf" : "inf" }
+    return v.description
+}
+
+// MARK: Numbers in an object
+
+open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral, Comparable, @unchecked Sendable {
+    /// Objective-C's letters: B bool, c s i q whole ones, C S I Q those without a sign, f d real ones, D a Decimal.
+    let kind: UInt8
+    let bits: UInt64
+
+    init(kind: Character, bits: UInt64) {
+        (self.kind, self.bits) = (kind.asciiValue!, bits)
+        super.init(holding: ())
+    }
+    init(decimal: Decimal) {
+        (kind, bits) = (68, 0)
+        super.init(holding: decimal)
+    }
+    public convenience init(value: Bool) { self.init(kind: "B", bits: value ? 1 : 0) }
+    public convenience init(value: Int8) { self.init(kind: "c", bits: UInt64(bitPattern: Int64(value))) }
+    public convenience init(value: UInt8) { self.init(kind: "C", bits: UInt64(value)) }
+    public convenience init(value: Int16) { self.init(kind: "s", bits: UInt64(bitPattern: Int64(value))) }
+    public convenience init(value: UInt16) { self.init(kind: "S", bits: UInt64(value)) }
+    public convenience init(value: Int32) { self.init(kind: "i", bits: UInt64(bitPattern: Int64(value))) }
+    public convenience init(value: UInt32) { self.init(kind: "I", bits: UInt64(value)) }
+    public convenience init(value: Int) { self.init(kind: "q", bits: UInt64(bitPattern: Int64(value))) }
+    public convenience init(value: UInt) { self.init(kind: "Q", bits: UInt64(value)) }
+    public convenience init(value: Int64) { self.init(kind: "q", bits: UInt64(bitPattern: value)) }
+    public convenience init(value: UInt64) { self.init(kind: "Q", bits: value) }
+    public convenience init(value: Float) { self.init(kind: "f", bits: Double(value).bitPattern) }
+    public convenience init(value: Double) { self.init(kind: "d", bits: value.bitPattern) }
+    public convenience init(value: CGFloat) { self.init(value: Double(value)) }
+    public required convenience init(integerLiteral value: Int) { self.init(value: value) }
+    public required convenience init(floatLiteral value: Double) { self.init(value: value) }
+    public required convenience init(booleanLiteral value: Bool) { self.init(value: value) }
+    public required convenience init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) {
+        switch UInt8(bitPattern: type.pointee) {
+        case 66: self.init(value: bytes.load(as: UInt8.self) != 0)
+        case 99: self.init(value: bytes.load(as: Int8.self))
+        case 67: self.init(value: bytes.load(as: UInt8.self))
+        case 115: self.init(value: bytes.loadUnaligned(as: Int16.self))
+        case 83: self.init(value: bytes.loadUnaligned(as: UInt16.self))
+        case 105: self.init(value: bytes.loadUnaligned(as: Int32.self))
+        case 73: self.init(value: bytes.loadUnaligned(as: UInt32.self))
+        case 113, 108: self.init(value: bytes.loadUnaligned(as: Int64.self))
+        case 81, 76: self.init(value: bytes.loadUnaligned(as: UInt64.self))
+        case 102: self.init(value: bytes.loadUnaligned(as: Float.self))
+        case 100: self.init(value: bytes.loadUnaligned(as: Double.self))
+        default: unready("a number of this Objective-C type")
+        }
+    }
+    public required convenience init?(coder: NSCoder) {
+        if coder.containsValue(forKey: "NS.boolval") { self.init(value: coder.decodeBool(forKey: "NS.boolval")) }
+        else if coder.containsValue(forKey: "NS.intval") { self.init(value: coder.decodeInt64(forKey: "NS.intval")) }
+        else if coder.containsValue(forKey: "NS.dblval") { self.init(value: coder.decodeDouble(forKey: "NS.dblval")) }
+        else { return nil }
+    }
+    public override func encode(with coder: NSCoder) {
+        if isBool { coder.encode(boolValue, forKey: "NS.boolval") } else if isReal { coder.encode(doubleValue, forKey: "NS.dblval") } else { coder.encode(int64Value, forKey: "NS.intval") }
+    }
+
+    public var isBool: Bool { kind == 66 }
+    public var isReal: Bool { kind == 100 || kind == 102 }
+    public var isDecimal: Bool { kind == 68 }
+    var hasSign: Bool { kind == 99 || kind == 115 || kind == 105 || kind == 113 }
+    var real: Double { Double(bitPattern: bits) }
+    var decimal: Decimal { held as? Decimal ?? 0 }
+
+    /// The value as Swift has it.
+    var value: Any {
+        switch kind {
+        case 66: return bits != 0
+        case 100, 102: return real
+        case 68: return decimal
+        case 81 where bits > UInt64(Int64.max): return bits
+        default: return Int(truncatingIfNeeded: bits)
+        }
+    }
+
+    public var int64Value: Int64 {
+        if isReal { return real.isNaN ? 0 : real >= 0x1p63 ? .max : real <= -0x1p63 ? .min : Int64(real) }
+        return isDecimal ? decimal.int64 : Int64(bitPattern: bits)
+    }
+    public var uint64Value: UInt64 {
+        if isReal { return real.isNaN ? 0 : real >= 0x1p64 ? .max : real < 0 ? UInt64(bitPattern: int64Value) : UInt64(real) }
+        return isDecimal ? decimal.uint64 : bits
+    }
+    public var intValue: Int { Int(int64Value) }
+    public var uintValue: UInt { UInt(uint64Value) }
+    public var int32Value: Int32 { Int32(truncatingIfNeeded: int64Value) }
+    public var uint32Value: UInt32 { UInt32(truncatingIfNeeded: int64Value) }
+    public var int16Value: Int16 { Int16(truncatingIfNeeded: int64Value) }
+    public var uint16Value: UInt16 { UInt16(truncatingIfNeeded: int64Value) }
+    public var int8Value: Int8 { Int8(truncatingIfNeeded: int64Value) }
+    public var uint8Value: UInt8 { UInt8(truncatingIfNeeded: int64Value) }
+    public var doubleValue: Double { isReal ? real : isDecimal ? decimal.doubleValue : hasSign ? Double(Int64(bitPattern: bits)) : Double(bits) }
+    public var floatValue: Float { Float(doubleValue) }
+    public var boolValue: Bool { isReal ? real != 0 : isDecimal ? decimal != 0 : bits != 0 }
+    public var decimalValue: Decimal { isDecimal ? decimal : isReal ? (real.isFinite ? Decimal(string: stringValue) ?? .nan : real < 0 ? 0 : .nan) : hasSign ? Decimal(Int64(bitPattern: bits)) : Decimal(bits) }
+    public var stringValue: String { description(withLocale: nil) }
+
+    open override var objCType: UnsafePointer<Int8> {
+        switch kind {
+        case 66, 99: return cString("c")
+        case 67, 115: return cString("s")
+        case 83, 105: return cString("i")
+        case 102: return cString("f")
+        case 100, 68: return cString("d")
+        case 81 where bits > UInt64(Int64.max): return cString("Q")
+        default: return cString("q")
+        }
+    }
+    open override func getValue(_ to: UnsafeMutableRawPointer) {
+        switch kind {
+        case 66: to.storeBytes(of: boolValue, as: Bool.self)
+        case 99, 67: to.storeBytes(of: uint8Value, as: UInt8.self)
+        case 115, 83: to.storeBytes(of: uint16Value, as: UInt16.self)
+        case 105, 73: to.storeBytes(of: uint32Value, as: UInt32.self)
+        case 102: to.storeBytes(of: floatValue, as: Float.self)
+        case 100: to.storeBytes(of: real, as: Double.self)
+        default: to.storeBytes(of: bits, as: UInt64.self)
+        }
+    }
+
+    open func compare(_ other: NSNumber) -> ComparisonResult {
+        if isDecimal || other.isDecimal { return decimalValue < other.decimalValue ? .orderedAscending : decimalValue == other.decimalValue ? .orderedSame : .orderedDescending }
+        if isReal || other.isReal {
+            let a = doubleValue, b = other.doubleValue
+            if a.isNaN || b.isNaN { return a.isNaN && b.isNaN ? .orderedSame : a.isNaN ? (b < 0 ? .orderedDescending : .orderedAscending) : (a < 0 ? .orderedAscending : .orderedDescending) }
+            if a != b { return a < b ? .orderedAscending : .orderedDescending }
+            // Whole numbers that Double can't tell apart.
+            if isReal && other.isReal || abs(a) < 0x1p53 { return .orderedSame }
+            return a >= 0x1p63 ? .orderedSame : int64Value < other.int64Value ? .orderedAscending : int64Value == other.int64Value ? .orderedSame : .orderedDescending
+        }
+        let a = hasSign && Int64(bitPattern: bits) < 0, b = other.hasSign && Int64(bitPattern: other.bits) < 0
+        if a != b { return a ? .orderedAscending : .orderedDescending }
+        return bits < other.bits ? .orderedAscending : bits == other.bits ? .orderedSame : .orderedDescending
+    }
+    public static func < (a: NSNumber, b: NSNumber) -> Bool { a.compare(b) == .orderedAscending }
+    open func isEqual(to other: NSNumber) -> Bool { compare(other) == .orderedSame }
+    open override func isEqual(_ object: Any?) -> Bool {
+        guard let object, let other = object as? NSNumber ?? boxed(object) as? NSNumber else { return false }
+        return compare(other) == .orderedSame
+    }
+    open override var hash: Int {
+        let v = doubleValue
+        return v == v.rounded() && abs(v) < 0x1p62 ? Int(v) : v.hashValue
+    }
+    open func description(withLocale locale: Locale?) -> String {
+        if isBool { return bits != 0 ? "1" : "0" }
+        if isDecimal { return locale?.decimalSeparator.map { decimal.description.replacingOccurrences(of: ".", with: $0) } ?? decimal.description }
+        if let locale {
+            if isReal { return Formatted.text(kind == 102 ? "%.7g" : "%.16g", [real], locale) }
+            return Formatted.text(hasSign ? "%ld" : "%lu", [Int64(bitPattern: bits)], locale)
+        }
+        if !isReal { return hasSign ? String(Int64(bitPattern: bits)) : String(bits) }
+        return kind == 102 ? realText(real, digits: 7) : realText(real, digits: 17)
+    }
+    open override var description: String { description(withLocale: nil) }
+    private func realText(_ v: Double, digits: Int) -> String {
+        if v.isNaN { return "nan" }
+        if v.isInfinite { return v < 0 ? "-inf" : "inf" }
+        if v == 0 { return v.sign == .minus ? "-0" : "0" }
+        // Apple's is `%.16g`, that the shortest text is too when it has no 17th digit.
+        let short = shortestText(digits == 7 ? Float(v).description : v.description, digits: digits == 7 ? 7 : 16)
+        return digits == 17 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) > 16 ? String(format: "%.16g", v) : short
+    }
+}
+
+/// Lays Swift's shortest digits out as C's `%.*g` does: plain between 1e-4 and 10^digits, with an exponent beyond.
+func shortestText(_ said: String, digits: Int) -> String {
+    var minus = false, number: [UInt8] = [], point = 0, exponent = 0, seenPoint = false, bytes = Array(said.utf8)[...]
+    if bytes.first == 45 { minus = true; bytes = bytes.dropFirst() }
+    while let c = bytes.first, c != 101 {
+        if c == 46 { seenPoint = true } else { number.append(c); if !seenPoint { point += 1 } }
+        bytes = bytes.dropFirst()
+    }
+    if !bytes.isEmpty { exponent = Int(String(decoding: bytes.dropFirst(), as: UTF8.self)) ?? 0 }
+    point += exponent
+    while number.first == 48 { number.removeFirst(); point -= 1 }
+    while number.last == 48 { number.removeLast() }
+    if number.isEmpty { return minus ? "-0" : "0" }
+    var out: [UInt8] = minus ? [45] : []
+    let e = point - 1
+    if e < -4 || e >= digits {
+        out.append(number[0])
+        if number.count > 1 { out.append(46); out += number[1...] }
+        out += [101, e < 0 ? 45 : 43]
+        if abs(e) < 10 { out.append(48) }
+        out += Array(String(abs(e)).utf8)
+    } else if point <= 0 {
+        out += [48, 46] + [UInt8](repeating: 48, count: -point) + number
+    } else if number.count <= point {
+        out += number + [UInt8](repeating: 48, count: point - number.count)
+    } else {
+        out += number[..<point]; out.append(46); out += number[point...]
+    }
+    return String(decoding: out, as: UTF8.self)
+}
+enum ObjectBox { static func at(_ o: AnyObject) -> String { "0x" + String(UInt(bitPattern: ObjectIdentifier(o)), radix: 16) } }

@@ -330,7 +330,10 @@ fn (m: mut Maker)->look_at_call(node: u32, n: lang::Node) {
     }
     if decl != 0 {
         let type: u32 = m.w->type_of(decl)
-        if m.kind_of(type) != lang::Kd.Function || m.w.decl(decl).kind == lang::Dk.Case {
+        let d: lang::Decl = m.w.decl(decl)
+        // What the `init` of a struct's own fields gets stays, and nothing says it.
+        let keeps: bool = d.kind == lang::Dk.Case || (d.flags & lang::D_SYNTHETIC) != 0
+        if m.kind_of(type) != lang::Kd.Function || keeps {
             return
         }
         let made: List<u32> = m.w->fit_of(n.b, usize(n.c & 255), decl, type)
