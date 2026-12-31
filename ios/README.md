@@ -50,6 +50,9 @@ An app of 554 Swift files and its 10,619 tests, on December 31, 2026:
 | Before the first test | nothing to start | 17 s for a device never used, 2 s for one that has been |
 | A build from nothing, 8 jobs | 252 s | **160 s** |
 | The app and its tests again, the open packages kept | 74 s | not measured |
+| On disk, to build | 5.6 GB, Swift's own container | 12.3 GB: Xcode 4.0, iOS 8.3 |
+| On disk, a build, debug | 3.3 GB | 3.3 GB |
+| On disk, to run what is built | 81 MB, Swift's libraries | the same 12.3 GB |
 | Pass | 9,839 | **10,387** |
 | Fail / too long | 51 / 8 | 15 / 0 |
 | Not ready yet | 506 | – |
