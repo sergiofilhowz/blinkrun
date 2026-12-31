@@ -103,39 +103,81 @@ extension StringProtocol {
                 return (true, nil)
             }
         }
-        if quick.known { return quick.at.map { place($0.lowerBound)..<place($0.upperBound) } }
-        return findByCharacter(needle, o, from: from, to: to, loose)
+        return (quick.known ? quick.at : findByCharacter(needle, o, from: a, to: z, loose)).map { place($0.lowerBound)..<place($0.upperBound) }
     }
 
-    private func findByCharacter(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, _ loose: Bool) -> Range<Index>? {
-        // What each character is once the options have let go of what they don't look at; nothing of one that is only marks.
-        func places(_ s: some StringProtocol) -> [Index] {
-            if o.contains(.literal) { return Array(s.unicodeScalars.indices) }
-            return loose ? s.unicodeScalars.indices.filter { $0 == s.startIndex || !isMark(s.unicodeScalars[$0]) } : Array(s.indices)
-        }
-        func seen(_ s: String) -> String {
-            let all = folded(o.contains(.literal) ? s : s.precomposedStringWithCanonicalMapping, o)
-            // The colour of a skin is taken for a mark here, and nowhere else.
-            guard o.contains(.diacriticInsensitive), all.utf8.contains(0xF0) else { return all }
-            return String(all.unicodeScalars.filter { !(0x1F3FB...0x1F3FF).contains($0.value) })
-        }
-        let wanted = seen(String(needle))
+    private func findByCharacter(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Int, to: Int, _ loose: Bool) -> Range<Int>? {
+        let wanted = FoldedSearch.seen(String(needle), o)
         guard !wanted.isEmpty else { return nil }
-        let part = self[from..<to], marks = places(part) + [part.endIndex], size = wanted.unicodeScalars.count
-        let have = marks.indices.dropLast().map { i in seen(String(part[marks[i]..<marks[i + 1]])) }
-        // One may stand for many: `ß` is found as `ss`.
-        func match(_ i: Int) -> Int? {
-            if have[i].isEmpty { return nil }
-            var i = i, got = ""
-            while got.unicodeScalars.count < size { guard i < have.count else { return nil }; got.unicodeScalars += have[i].unicodeScalars; i += 1 }
-            return got.unicodeScalars.elementsEqual(wanted.unicodeScalars) ? i : nil
+        return withBytes(self) { text in var s = FoldedSearch(text: text, from: from, to: to, o: o, loose: loose, wanted: wanted); return s.find() }
+    }
+}
+
+/// Looks character by character at what is left of each once the options have let go of what they don't look at.
+private struct FoldedSearch {
+    let text: UnsafeBufferPointer<UInt8>, from: Int, to: Int, o: String.CompareOptions, loose: Bool, wanted: [UInt32]
+    /// What single ones come to: a text has few, many times each.
+    private var known: [UInt32: [UInt32]] = [:]
+
+    init(text: UnsafeBufferPointer<UInt8>, from: Int, to: Int, o: String.CompareOptions, loose: Bool, wanted: [UInt32]) { (self.text, self.from, self.to, self.o, self.loose, self.wanted) = (text, from, to, o, loose, wanted) }
+
+    /// Nothing of a character that is only marks.
+    static func seen(_ s: String, _ o: String.CompareOptions) -> [UInt32] {
+        let all = folded(o.contains(.literal) ? s : s.precomposedStringWithCanonicalMapping, o).unicodeScalars
+        // The colour of a skin is taken for a mark here, and nowhere else.
+        return o.contains(.diacriticInsensitive) ? all.compactMap { (0x1F3FB...0x1F3FF).contains($0.value) ? nil : $0.value } : all.map { $0.value }
+    }
+    private func string(_ a: Int, _ z: Int) -> String { String(decoding: UnsafeBufferPointer(rebasing: text[a..<z]), as: UTF8.self) }
+    private func next(_ i: Int) -> Int { let c = text[i]; return min(i + (c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4), to) }
+    /// Where the character that starts here ends.
+    private func end(_ i: Int) -> Int {
+        let c = text[i], n = next(i)
+        if o.contains(.literal) || n >= to { return n }
+        let d = text[n]
+        if loose { var e = n; while e < to, text[e] >= 0xCC, isMark(string(e, next(e)).unicodeScalars.first!) { e = next(e) }; return e }
+        if c < 0xCC || c >= 0xE4 && c <= 0xE9, d < 0xCC || d >= 0xE4 && d <= 0xE9 { return c == 13 && d == 10 ? n + 1 : n }
+        var wide = 32
+        while true {
+            var z = min(i + wide, to)
+            while z < to, text[z] & 0xC0 == 0x80 { z -= 1 }
+            let s = string(i, z), e = i + s[..<s.index(after: s.startIndex)].utf8.count
+            // One that fills what was looked at may go on.
+            if e < z || z == to { return e }
+            wide *= 2
         }
-        if o.contains(.anchored) {
-            if !o.contains(.backwards) { return match(0).map { marks[0]..<marks[$0] } }
-            for i in stride(from: have.count - 1, through: 0, by: -1) { if let end = match(i) { return end == have.count ? marks[i]..<marks[end] : nil } }
+    }
+    /// Where a match that starts here ends. One may stand for many: `ß` is found as `ss`.
+    private mutating func match(_ start: Int) -> Int? {
+        var i = start, k = 0
+        while k < wanted.count {
+            guard i < to else { return nil }
+            let e = end(i), c = text[i]
+            if e == i + 1 {
+                guard wanted[k] == UInt32(o.contains(.caseInsensitive) ? lower(c) : c) else { return nil }
+                k += 1
+            } else {
+                var all: [UInt32]
+                if e == next(i) {
+                    var v = UInt32(c & (c < 0xE0 ? 0x1F : c < 0xF0 ? 0x0F : 0x07))
+                    for j in i + 1..<e { v = v << 6 | UInt32(text[j] & 0x3F) }
+                    if let one = known[v] { all = one } else { all = FoldedSearch.seen(string(i, e), o); known[v] = all }
+                } else { all = FoldedSearch.seen(string(i, e), o) }
+                if all.isEmpty, k == 0 { return nil }
+                for x in all { guard k < wanted.count, wanted[k] == x else { return nil }; k += 1 }
+            }
+            i = e
+        }
+        return i
+    }
+    mutating func find() -> Range<Int>? {
+        if !o.contains(.backwards) {
+            var i = from
+            while i < to { if let e = match(i) { return i..<e }; if o.contains(.anchored) { return nil }; i = end(i) }
             return nil
         }
-        if o.contains(.backwards) { for i in stride(from: have.count - 1, through: 0, by: -1) { if let end = match(i) { return marks[i]..<marks[end] } } } else { for i in 0..<have.count { if let end = match(i) { return marks[i]..<marks[end] } } }
+        var marks: [Int] = [], i = from
+        while i < to { marks.append(i); i = end(i) }
+        for i in marks.reversed() { if let e = match(i) { return !o.contains(.anchored) || e == to ? i..<e : nil } }
         return nil
     }
 }

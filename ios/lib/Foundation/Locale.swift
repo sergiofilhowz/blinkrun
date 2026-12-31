@@ -406,16 +406,23 @@ final class LocaleData: @unchecked Sendable {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
         return list("n")
     }()
+    private var coins: [String: (symbol: String, narrow: String, name: String, plural: String)] = [:]
     func currency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
+        if let one = coins[code] { return one }
+        let one = readCurrency(code)
+        coins[code] = one
+        return one
+    }
+    private func readCurrency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
         guard let c = find("c" + code) else { return (code, code, code, code) }
         return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
     }
-    var money: String? {
+    lazy var money: String? = {
         let r = place
         guard region != nil || keywords["rg"] != nil else { return nil }
         for one in LocaleTables.money.split(separator: "|") { if one.dropFirst(4).split(separator: ",").contains(where: { $0 == r }) { return String(one.prefix(3)) } }
         return nil
-    }
+    }()
     lazy var week: (first: Int, days: Int, start: Int, end: Int) = {
         let r = place, all = LocaleTables.weeks.split(separator: "|")
         let v = (all.first { $0.hasPrefix(r + "~") } ?? all[0]).drop { $0 != "~" }.dropFirst().split(separator: ",").map { Int($0)! }
