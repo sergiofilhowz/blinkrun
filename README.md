@@ -63,7 +63,7 @@ One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (
 | [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |
 | [docs/SUITES.md](docs/SUITES.md) | the public suites and the fonts that the tests want, and where to get them |
 | [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again, and a push to `main` puts it on GitHub Pages |
-| [launch-video/](launch-video/README.md) | the 60-second launch film, drawn by code; `launch-video/make.sh SONG.mp3 OUT.mp4` makes it |
+| [launch-video/](launch-video/README.md) | the launch films, one about Playwright and one about Android, drawn by code; `launch-video/make.sh SONG.mp3 OUT.mp4` makes them |
 
 ## Licence
 
