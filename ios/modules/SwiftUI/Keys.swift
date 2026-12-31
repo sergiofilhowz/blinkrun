@@ -11,6 +11,19 @@ extension KeyEquivalent {
         self.init(c)
     }
 }
+extension KeyEquivalent {
+    /// What UIKit calls it.
+    var input: String {
+        let own: [KeyEquivalent: String] = [.upArrow: UIKeyCommand.inputUpArrow, .downArrow: UIKeyCommand.inputDownArrow, .leftArrow: UIKeyCommand.inputLeftArrow, .rightArrow: UIKeyCommand.inputRightArrow, .escape: UIKeyCommand.inputEscape, .home: UIKeyCommand.inputHome, .end: UIKeyCommand.inputEnd, .pageUp: UIKeyCommand.inputPageUp, .pageDown: UIKeyCommand.inputPageDown]
+        return own[self] ?? String(character)
+    }
+}
+extension UIKeyModifierFlags {
+    init(_ m: EventModifiers) {
+        self = []
+        for (a, b) in [(EventModifiers.shift, UIKeyModifierFlags.shift), (.control, .control), (.option, .alternate), (.command, .command), (.capsLock, .alphaShift), (.numericPad, .numericPad)] where m.contains(a) { insert(b) }
+    }
+}
 extension EventModifiers {
     init(_ f: UIKeyModifierFlags) {
         self = []
@@ -56,17 +69,27 @@ extension Host {
         if let f = v.last as? () -> KeyPress.Result { return f() }
         return (v.last as? (KeyPress) -> KeyPress.Result)?(p) ?? .ignored
     }
-    private func shortcut(_ p: KeyPress) -> Bool {
-        var found: (any Pressed)?
+    /// The shortcuts that can be pressed now, each with the button that it presses: of two that are the same, the first.
+    private var shortcuts: [(said: KeyboardShortcut, on: any Pressed)] {
+        var all: [(said: KeyboardShortcut, on: any Pressed)] = []
         root.each { n in
-            guard found == nil, let s = (n as? any Told)?.shortcut, s.key == p.key || s.key.character.lowercased() == p.key.character.lowercased(), s.modifiers == p.modifiers.subtracting([.numericPad, .capsLock]) else { return }
+            guard let s = (n as? any Told)?.shortcut, !all.contains(where: { $0.said == s }) else { return }
             var q: (any Pressed)?
             n.each { if q == nil { q = $0 as? any Pressed } }
-            if let q, !q.isOff, shows(q) { found = q }
+            if let q, !q.isOff, shows(q) { all.append((s, q)) }
         }
-        found?.fire()
-        return found != nil
+        return all
     }
+    private func shortcut(_ p: KeyPress) -> Bool {
+        let held = p.modifiers.subtracting([.numericPad, .capsLock])
+        guard let it = shortcuts.first(where: { ($0.said.key == p.key || $0.said.key.character.lowercased() == p.key.character.lowercased()) && $0.said.modifiers == held }) else { return false }
+        it.on.fire()
+        return true
+    }
+    /// The same as UIKit asks for them.
+    static let pressing = Selector("_performShortcutKeyCommand:")
+    var commands: [UIKeyCommand] { shortcuts.map { UIKeyCommand(input: $0.said.key.input, modifierFlags: UIKeyModifierFlags($0.said.modifiers), action: Self.pressing) } }
+    func press(_ c: UIKeyCommand) { shortcuts.first { $0.said.key.input == c.input && UIKeyModifierFlags($0.said.modifiers) == c.modifierFlags }?.on.fire() }
     /// Gives the focus to a view that isn't a field, or takes it away.
     func focus(_ n: Node?) {
         guard focused !== n else { return }

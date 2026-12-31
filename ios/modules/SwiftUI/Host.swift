@@ -119,6 +119,10 @@ final class HostView: UIView {
     override func pressesChanged(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .repeat); if !rest.isEmpty { super.pressesChanged(rest, with: e) } }
     override func pressesEnded(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .up); if !rest.isEmpty { super.pressesEnded(rest, with: e) } }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
+    override func method(named n: String) -> ((Any?) -> Any?)? {
+        guard n == Host.pressing.name else { return super.method(named: n) }
+        return { [weak self] c in if let c = c as? UIKeyCommand { self?.host.press(c) }; return nil }
+    }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return host.root.box.under(p, self, event)
@@ -155,6 +159,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
         view = own
     }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
+    open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
@@ -185,7 +190,7 @@ extension UIHostingConfiguration: Showing { var shown: any View { ZStack { under
 // MARK: What a view keeps, in its node
 
 extension State: Kept__ {}
-extension State: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension State: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = own.fresh; slot = own } } }
 extension SceneStorage: Kept__ {}
 extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension FocusState: Kept__ {}
@@ -249,9 +254,15 @@ extension Box {
                 guard let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s else { continue }
                 return converted(to: m)
             }
-            if n == AnyHashable("scrollView"), let v = canvas?.view as? UIScrollView { return frame.offsetBy(dx: -v.contentOffset.x, dy: -v.contentOffset.y) }
+            if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
+    }
+    /// What the scroll view it is in shows, from where this box is.
+    var scrolledRoom: CGRect? {
+        guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first else { return nil }
+        let r = v.bounds.inset(by: v.contentInset)
+        return (here === v ? r : v.convert(r, to: here)).offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
     func converted(to other: Box) -> CGRect {
         guard let a = canvas?.view, let b = other.canvas?.view else { return frame }

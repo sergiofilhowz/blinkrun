@@ -230,11 +230,11 @@ protocol Lying {}
 extension LazyHStack: Lying {}
 extension LazyHGrid: Lying {}
 extension Node {
-    /// The box of this node that the lazy stack above it puts.
+    /// The box that the lazy container above it puts, of those that this node is in.
     func lone(under top: Node) -> Box? {
-        var last: Box? = boxes.first
-        for n in ups() { if n === top { break }; if let b = n.boxes.first(where: { b in boxes.contains { mine in mine === b || sequence(first: mine, next: \.over).contains { $0 === b } } }) { last = b } }
-        return last
+        var at = boxes.first
+        while let b = at, let over = b.over, over.node !== top { at = over }
+        return at
     }
 }
 /// Across, it takes all the room there is.

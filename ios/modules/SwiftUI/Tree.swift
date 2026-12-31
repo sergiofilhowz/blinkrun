@@ -50,18 +50,32 @@ enum Reading {
     /// Its shape is no longer what the boxes above it were told.
     final func reshaped() {
         var at: Node? = self
-        while let n = at, !n.closed { n.shown = nil; n.resized(); at = n.up }
+        while let n = at, !n.closed, n === self || n.shown != nil || n.forgot != Self.asked { n.resized(); n.shown = nil; at = n.up }
         host?.unplaced()
     }
     /// The same boxes, of other sizes.
     final func resize() {
         var at: Node? = self
-        while let n = at, !n.closed { n.resized(); at = n.up }
+        while let n = at, !n.closed, n.forgot != Self.asked { n.resized(); at = n.up }
         host?.unplaced()
     }
+    /// Counts the times that sizes were asked for after some were forgotten. A node that forgot since the last one has nothing
+    /// more to forget, and neither does what is above it: many that change together go up the tree once.
+    private static var asked = 0, forgotten = false
+    private var forgot = -1
+    static func asks() { if forgotten { forgotten = false; asked += 1 } }
     /// Its own size and boxes don't come from what is under it.
     var closed: Bool { false }
-    func resized() { for box in shown ?? [] { box.forget() } }
+    private func resized() {
+        (forgot, Self.forgotten) = (Self.asked, true)
+        for box in shown ?? [] { drop(box) }
+    }
+    /// Those that this node made: what is in them of others knows for itself.
+    private func drop(_ box: Box) {
+        guard box.node === self else { return }
+        box.forget()
+        for one in box.inside { drop(one) }
+    }
 
     /// To be asked again before the next frame.
     final func changed() {
@@ -159,17 +173,26 @@ struct Kept_ {
 struct WeakNode { weak var node: Node? }
 /// A value that nodes read: a change of it asks them again.
 final class Cell<T>: @unchecked Sendable {
-    private var own: T
-    private var readers: [WeakNode] = []
-    init(_ v: T) { own = v }
+    private var made: T?, make: (() -> T)?
+    private var readers: [ObjectIdentifier: WeakNode] = [:]
+    init(_ v: T) { made = .some(v) }
+    /// A value that is made when somebody asks for it: that of a view which never shows isn't.
+    init(later make: @escaping () -> T) { self.make = make }
+    private var own: T {
+        get { if let made { return made }; let v = make!(); made = .some(v); make = nil; return v }
+        set { made = .some(newValue); make = nil }
+    }
+    /// One of its own for a place in the tree, with the same value to begin with.
+    var fresh: Cell { if made == nil, let make { return Cell(later: make) }; return Cell(own) }
     var value: T {
-        get { if let now = Reading.now, Thread.isMainThread, !readers.contains(where: { $0.node === now }) { readers.append(WeakNode(node: now)) }; return own }
+        get { if let now = Reading.now, Thread.isMainThread, readers[ObjectIdentifier(now)]?.node !== now { readers[ObjectIdentifier(now)] = WeakNode(node: now) }; return own }
         set {
+            guard !readers.isEmpty else { own = newValue; return }
             let was = own
             own = newValue
-            guard !readers.isEmpty, !alike(was, newValue) else { return }
-            let all = readers
-            readers = []
+            guard !alike(was, newValue) else { return }
+            let all = readers.values
+            readers = [:]
             for one in all { one.node?.changedFromAnywhere() }
         }
     }

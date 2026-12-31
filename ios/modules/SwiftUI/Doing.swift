@@ -241,7 +241,7 @@ final class Changes<V: Equatable>: Doing {
     let value: V, first: Bool, tell_: (V, V) -> Void
     private var was: V?
     nonisolated init(_ v: V, first: Bool, _ f: @escaping (V, V) -> Void) { (value, self.first, tell_) = (v, first, f) }
-    override func began(after old: Doing?) { was = (old as? Changes<V>).map { $0.was ?? $0.value } }
+    override func began(after old: Doing?) { was = (old as? Changes<V>)?.was }
     private var begun = false
     override func settle(_ h: Host) {
         guard let was else { was = value; if first, !begun { begun = true; tell_(value, value) }; return }
@@ -311,7 +311,7 @@ final class Measures<T: Equatable>: Doing {
     override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
     override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
     override func settle(_ h: Host) {
-        guard let box, box.over != nil else { return }
+        guard let box, box.canvas != nil else { return }
         let now = of(GeometryProxy(box))
         if let was, was == now { return }
         let old = was ?? now

@@ -39,6 +39,7 @@ struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat =
     func forget() { sizes = [] }
     final func size(_ p: ProposedViewSize) -> CGSize {
         if let known = sizes.first(where: { $0.p == p }) { return known.size }
+        Node.asks()
         let s = measure(p)
         if sizes.count > 7 { sizes.removeFirst() }
         sizes.append((p, s))
@@ -126,6 +127,7 @@ class Arranged: Box {
     func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) { (.zero, []) }
     final func arranged(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         if let k = known.first(where: { $0.p == p }) { return (k.size, k.spots) }
+        Node.asks()
         let a = arrange(p)
         if known.count > 3 { known.removeFirst() }
         known.append((p, a.size, a.spots))
@@ -229,6 +231,7 @@ final class Custom<L: Layout>: Arranged {
     /// What a layout keeps is made again when it is next asked, however much has changed until then.
     override func forget() { super.forget(); old = true }
     private func kept<T>(_ f: (LayoutSubviews, inout L.Cache) -> T) -> T {
+        Node.asks()
         let subs = subviews
         var c: L.Cache
         if var had = cache { if old { layout.updateCache(&had, subviews: subs) }; c = had } else { c = layout.makeCache(subviews: subs) }

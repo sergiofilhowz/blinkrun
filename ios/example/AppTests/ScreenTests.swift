@@ -221,6 +221,12 @@ import XCTest
         hand.set?(nil); settle()
         XCTAssertFalse(fields[0].isFirstResponder)
     }
+    func testAPlaceIsToldOfTheOutermostViewToo() {
+        final class Told { var all: [CGRect] = [] }
+        let told = Told()
+        show(Color.red.frame(width: 50, height: 20).onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { told.all.append($0) })
+        XCTAssertEqual(told.all, [CGRect(x: 175, y: 390, width: 50, height: 20)])
+    }
     func testFromTheRight() {
         show(HStack(spacing: 0) {
             Mark(name: "a").frame(width: 50, height: 20)
@@ -230,6 +236,34 @@ import XCTest
         XCTAssertEqual(place("a"), CGRect(x: 300, y: 390, width: 50, height: 20))
         XCTAssertEqual(place("b"), CGRect(x: 220, y: 390, width: 70, height: 20))
         XCTAssertEqual(place("c"), CGRect(x: 205, y: 390, width: 20, height: 20))
+    }
+
+    func testAStateIsMadeOnceTheViewShows() {
+        final class Made { nonisolated(unsafe) static var count = 0; let n: Int; init() { Made.count += 1; n = Made.count } }
+        struct One: View { let k: Int; @State private var made = Made(); var body: some View { Text("\(k) \(made.n)") } }
+        _ = One(k: 0)
+        XCTAssertEqual(Made.count, 0)
+        let v = show(VStack { One(k: 1); One(k: 1) })
+        XCTAssertEqual(Made.count, 2)
+        (window?.rootViewController as? UIHostingController<VStack<TupleView<(One, One)>>>)?.rootView = VStack { One(k: 2); One(k: 2) }
+        v.layoutIfNeeded()
+        XCTAssertEqual(Made.count, 2)
+    }
+
+    func testWhatAScrollViewShowsOfAView() throws {
+        final class Told { var seen: CGRect?, at: CGRect? }
+        let told = Told()
+        show(ScrollView {
+            VStack(spacing: 0) {
+                Color.red.frame(height: 500)
+                Color.blue.frame(height: 700).onGeometryChange(for: [CGRect?].self, of: { [$0.bounds(of: .scrollView), $0.frame(in: .scrollView)] }) { (told.seen, told.at) = ($0[0], $0[1]) }
+            }
+        }.frame(width: 400, height: 300))
+        XCTAssertEqual(told.seen, CGRect(x: 0, y: -500, width: 400, height: 300))
+        XCTAssertEqual(told.at, CGRect(x: 0, y: 500, width: 400, height: 700))
+        try XCTUnwrap(first(UIScrollView.self)).contentOffset.y = 600; settle()
+        XCTAssertEqual(told.seen, CGRect(x: 0, y: 100, width: 400, height: 300))
+        XCTAssertEqual(told.at, CGRect(x: 0, y: -100, width: 400, height: 700))
     }
 
     // MARK: The app itself

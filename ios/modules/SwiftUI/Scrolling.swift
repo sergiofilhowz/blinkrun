@@ -83,6 +83,7 @@ class ScrollNode: OneNode, Scrolls {
         private unowned let scroll: ScrollNode
         init(_ own: Box, _ n: ScrollNode) { (self.own, scroll) = (own, n); super.init(n) }
         override var inside: [Box] { [own] }
+        var view: UIScrollView { scroll.view }
         private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: scroll.axes.contains(.horizontal) ? nil : p.width, height: scroll.axes.contains(.vertical) ? nil : p.height) }
         /// All it is offered the way it scrolls; the other way, as large as what is in it.
         override func measure(_ p: ProposedViewSize) -> CGSize {

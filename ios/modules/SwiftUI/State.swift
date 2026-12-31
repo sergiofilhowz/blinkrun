@@ -8,8 +8,9 @@ final class Box_<T> { var value: T; init(_ v: T) { value = v } }
 
 @propertyWrapper public struct State<Value>: DynamicProperty {
     var own: Cell<Value>
-    public init(wrappedValue: Value) { own = Cell(wrappedValue) }
-    public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
+    /// Made once, when the view is first shown, however often the view itself is.
+    public init(wrappedValue: @autoclosure @escaping () -> Value) { own = Cell(later: wrappedValue) }
+    public init(initialValue: Value) { own = Cell(initialValue) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }
