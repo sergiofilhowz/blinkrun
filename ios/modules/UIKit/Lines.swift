@@ -87,6 +87,12 @@ import CoreGraphics
         if way.alignment == .center || way.alignment == .right { for i in lines.indices { lines[i].x += (whole - lines[i].x - lines[i].width) / (way.alignment == .center ? 2 : 1) } }
     }
 
+    fileprivate func lean(to end: Int) -> Self {
+        var l = self
+        (l.pens, l.advances) = ([], [])
+        if truncated, let last = l.lines.last { l.lines[l.lines.count - 1].range = last.range.lowerBound..<end }
+        return l
+    }
     /// Whether a line may end before the unit at `i`.
     static func breaks(_ u: [UInt16], _ i: Int) -> Bool {
         let a = u[i - 1], b = u[i]
@@ -126,6 +132,17 @@ import CoreGraphics
 }
 
 extension NSAttributedString {
+    /// Its lines, for who only wants to know how large they are: where each letter is isn't kept, and of a long text no more is measured than
+    /// the lines it may have can hold.
+    @_spi(Modules) @MainActor public func measured(width: CGFloat, atMost: Int, font usual: CTFont) -> TextLines {
+        var many = atMost > 0 && width.isFinite ? 4096 * min(atMost, length) : length
+        while many < length {
+            let l = attributedSubstring(from: NSRange(location: 0, length: many)).lines(width: width, atMost: atMost, font: usual)
+            if l.truncated { return l.lean(to: length) }
+            many *= 4
+        }
+        return lines(width: width, atMost: atMost, font: usual).lean(to: length)
+    }
     /// The lines of this text in a width, by what its letters say of themselves.
     @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12), hidden: [Bool]? = nil) -> TextLines {
         let units = Array(string.utf16)

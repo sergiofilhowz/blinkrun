@@ -142,6 +142,11 @@ def bundle(plan, base, out, program):
     with open(os.path.join(there, 'Info.plist'), 'wb') as f:
         plistlib.dump(info, f)
     os.link(program, os.path.join(there, os.path.basename(program)))
+    # Swift's own libraries go along, as the program looks beside itself too: it runs on any Linux as new as this one, with no Swift there.
+    for line in subprocess.run(['ldd', program], capture_output=True, text=True, check=True).stdout.splitlines():
+        found = line.partition('=> ')[2].split(' ')[0]
+        if '/lib/swift/' in found:
+            shutil.copy(found, there)
 
 
 def main():

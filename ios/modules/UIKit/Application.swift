@@ -205,7 +205,11 @@ extension UIApplication {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
     public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { .portrait }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
-    open internal(set) var windows: [UIWindow] = []
+    /// Whoever made a window keeps it: one that nobody has is gone, here too.
+    private struct There { weak var window: UIWindow? }
+    private var there: [There] = []
+    open var windows: [UIWindow] { there.compactMap(\.window) }
+    func has(_ w: UIWindow, _ on: Bool) { there.removeAll { $0.window == nil || !on && $0.window === w }; if on, !windows.contains(w) { there.append(There(window: w)) } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var traitCollection: UITraitCollection { screen.traitCollection }
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
@@ -227,13 +231,13 @@ extension UIApplication {
     }
     weak var first: UIResponder?
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { oldValue?.windows.removeAll { $0 === self }; if let windowScene, !windowScene.windows.contains(self) { windowScene.windows.append(self) } } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
-    public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.windows.append(self) }
+    public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.has(self, true) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var next: UIResponder? { windowScene ?? UIApplication.shared }
     open var rootViewController: UIViewController? {

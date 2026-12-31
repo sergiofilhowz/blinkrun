@@ -110,7 +110,7 @@ final class TextBox: Box {
         if let k = laid.first(where: { $0.width == width && $0.lines == most }) { return k.of }
         var t = string
         if env.lineSpacing > 0, t.length > 0 { let m = NSMutableAttributedString(attributedString: t), p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: m.length)); t = m }
-        let l = t.lines(width: width, atMost: most, font: env.words)
+        let l = t.measured(width: width, atMost: most, font: env.words)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, l))
         return l

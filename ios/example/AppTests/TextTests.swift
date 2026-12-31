@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -48,5 +49,19 @@ import XCTest
         let two = l.sizeThatFits(CGSize(width: 200, height: 0))
         XCTAssertLessThanOrEqual(two.width, 200)
         XCTAssertEqual(two.height, 2 * h, accuracy: 1)
+    }
+
+    /// A limit of lines is all that is measured, however long the text is.
+    func testALongTextIsMeasuredOnlyWhereItShows() {
+        func size(_ t: String, _ lines: Int?) -> CGSize { UIHostingController(rootView: Text(t).font(.system(size: 16)).lineLimit(lines)).sizeThatFits(in: CGSize(width: 300, height: 1e9)) }
+        let some = String(repeating: "one word after another ", count: 200), many = String(repeating: "one word after another ", count: 200_000)
+        let began = ProcessInfo.processInfo.systemUptime
+        for lines in [1, 3, 20] { XCTAssertEqual(size(many, lines), size(some, lines), "\(lines) lines") }
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - began, 2)
+        XCTAssertEqual(size(some, .max), size(some, nil))
+        XCTAssertGreaterThan(size(some, nil).height, size(some, 20).height)
+        // The first letters take no room: more has to be looked at before the lines are full.
+        let hollow = String(repeating: "\u{200B}", count: 20_000)
+        XCTAssertEqual(size(hollow + some, 2), size(some, 2))
     }
 }

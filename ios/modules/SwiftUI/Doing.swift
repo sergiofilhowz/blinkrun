@@ -236,6 +236,8 @@ final class Working: Doing {
         if now != shown || restart && now { restart = false; shown = now; task?.cancel(); task = now ? start() : nil }
     }
     override func ended() { task?.cancel(); task = nil; shown = false }
+    /// Of a tree that goes with its window, and never said that it ended.
+    isolated deinit { if node?.gone != false { task?.cancel() } }
 }
 final class Changes<V: Equatable>: Doing {
     let value: V, first: Bool, tell_: (V, V) -> Void

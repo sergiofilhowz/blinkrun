@@ -26,16 +26,17 @@ blinkrun: not ready yet: the pixels of a view (AppTests/CartTests.swift:41)
 ## Use
 
 ```
-docker build -t blinkrun-ios ios                              # swift:6.4.2 and Python
+docker build -t blinkrun-ios ios                              # the parts of swift:6.4.2 that build, and Python
 docker run --rm -it -v $PWD:/blinkrun -u $(id -u) -e HOME=/tmp -w /blinkrun blinkrun-ios bash
 
 ios/tools/build.py plan.json                                  # the three builds; what plan.json has: build.py --help
 ios/tools/test.py build/run --jobs 8 --json results.json      # the app's own tests, XCTest and Swift Testing
 ```
 
-Run both tools inside that container, or wherever there is a Swift 6.4 for Linux, and always by the same path: a build isn't good for another.
+The container is only a way to have the compiler: `build.py` runs wherever there is a Swift 6.4 for Linux, always by the same path, as a build isn't good for another. `test.py` needs neither. `build/run` has Swift's
+libraries beside the program, and any Linux as new as Ubuntu 24.04 that has Python and libcurl runs it.
 
-`example/` is a small app with 49 tests. 48 pass, and one asks for pixels: `cd ios/example && ../tools/build.py plan.json && ../tools/test.py build/run`.
+`example/` is a small app with 67 tests. 66 pass, and one asks for pixels: `cd ios/example && ../tools/build.py plan.json && ../tools/test.py build/run`.
 
 ## Beside Apple's simulator
 
