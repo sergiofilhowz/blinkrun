@@ -39,6 +39,7 @@ pub struct Entry {
 const ENOENT: i32 = 2
 const EINVAL: i32 = 22
 const EXDEV: i32 = 18
+const ENOTEMPTY: i32 = 39
 
 fn c_path(path: String) ptr::CString!OsError {
     let text: ?ptr::CString = ptr::CString.from(path.clone())
@@ -292,19 +293,43 @@ pub fn unlink(path: String) !OsError {
     try checked(c::kv_unlink(text))
 }
 
-// A file, or a directory with all in it; nothing there is fine.
+// How often a directory is emptied that somebody else fills meanwhile. Node tries as often for
+// Playwright.
+const MOST_TIMES: u32 = 11
+
+// A file, or a directory with all in it; nothing there is fine, also when somebody else takes it
+// away meanwhile: two runs in one project clear the same folder.
 pub fn remove(path: String) !OsError {
     let there: ?FileStat = try stat(path, false)
     if there == null {
         return
     }
     if !there.is_directory() {
-        return try unlink(path)
+        let gone: !OsError = unlink(path)
+        if gone.error != null && gone.error.number != ENOENT {
+            return gone.error
+        }
+        return
     }
-    for entry in try read_directory(path) {
-        try remove("${path}/${entry.name}")
+    for time in 1..=MOST_TIMES {
+        let entries: List<Entry>!OsError = read_directory(path)
+        if entries.error != null {
+            if entries.error.number == ENOENT {
+                return
+            }
+            return entries.error
+        }
+        for entry in entries {
+            try remove("${path}/${entry.name}")
+        }
+        let gone: !OsError = remove_directory(path)
+        if gone.error == null || gone.error.number == ENOENT {
+            return
+        }
+        if gone.error.number != ENOTEMPTY || time == MOST_TIMES {
+            return gone.error
+        }
     }
-    try remove_directory(path)
 }
 
 #c(never_blocks)

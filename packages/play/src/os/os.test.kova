@@ -1,3 +1,4 @@
+import std
 import std::testing
 
 fn fresh_directory() String!OsError {
@@ -46,6 +47,39 @@ test "files" {
     try close(next ?? -1)
     try remove(dir)
     testing::expect(try stat(dir, true) == null)
+}
+
+// Whether all of them could be removed, and nothing was left.
+fn remove_all(trees: []String, failed: std::Sender<String>, cpu: std::Cpu) {
+    for tree in trees {
+        let done: !OsError = remove(tree)
+        if done.error != null && failed.send("${tree}: ${done.error.code()}", cpu).error != null {
+            return
+        }
+    }
+}
+
+test "two remove the same folders at once" (io: std::Io) {
+    let dir: String = try fresh_directory()
+    var trees = List<String>.new()
+    for i in 0..<60 {
+        let tree: String = "${dir}/${i}"
+        for j in 0..<6 {
+            try make_directories("${tree}/${j}/x")
+            try write_file("${tree}/${j}/x/a", "a", open_flags("w") ?? 0, 0o644)
+        }
+        trees->push(own tree)
+    }
+    let failed = std::Channel<String>.new(1000)
+    let cpu: std::Cpu = io.cpu()
+    taskgroup (cpu) {
+        spawn remove_all(trees, failed.sender, cpu)
+        spawn remove_all(trees, failed.sender, cpu)
+    }
+    testing::expect((try read_directory(dir)).len() == 0)
+    (own failed.sender).close()
+    testing::expect(failed.receiver.receive(io) == null)
+    try remove(dir)
 }
 
 fn shell(script: String) Program {
