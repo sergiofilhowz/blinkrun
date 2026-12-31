@@ -948,8 +948,26 @@ fn (w: mut Program)->unify(a: u32, b: u32) bool {
     if w.types.kind(whole) == Kd.Inout {
         return false
     }
+    if w.types.kind(whole) == Kd.Var {
+        w->keep_source(from, whole)
+    }
     w->bind(from, whole)
     return true
+}
+
+// What is still to say what `from` is says it of `to` from now on.
+fn (w: mut Program)->keep_source(from: u32, to: u32) {
+    let source: u32 = w.info(from).source
+    let other: u32 = w.info(to).source
+    if source == 0 || w.s.cons[usize(source - 1)].done {
+        return
+    }
+    if other != 0 && !w.s.cons[usize(other - 1)].done {
+        return
+    }
+    let i: usize = usize(w.types.at(to).a - w.s.base)
+    w.s.trail->push(Undo{ what: Uk.Source, at: u32(i), old: other })
+    w.s.infos[i].source = source
 }
 
 fn (w: Program).occurs(var_type: u32, type: u32) bool {

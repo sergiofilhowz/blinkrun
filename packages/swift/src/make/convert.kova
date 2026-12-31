@@ -240,6 +240,16 @@ fn (m: mut Maker)->to_nominal(v: Val, to: u32) Val {
         // Others by asking for each of what they have, which can't fail.
         return m->unwrap(m->cast(v, to), code::TRAP_CAST)
     }
+    if m.w.is_core(v.type, lang::W_BIG_STRING) || m.w.is_core(v.type, lang::W_BIG_ARRAY) {
+        // Seen by its address for as long as the call lasts
+        var all: Val = v
+        if m.w.is_core(v.type, lang::W_BIG_STRING) {
+            let bytes: u32 = m.w->core_of(lang::W_BIG_INT8, [])
+            let list: u32 = m.w->core_of(lang::W_BIG_ARRAY, [bytes])
+            all = m->by_function(lang::W_X_C_TEXT, [], v, Val.nothing(lang::T_VOID), list)
+        }
+        return m->property(all, lang::W_X_BASE).as_type(to)
+    }
     // `Double` and `CGFloat`: the same number
     let l: Layout = m->layout(v.type)
     let k: Layout = m->layout(to)
@@ -552,7 +562,7 @@ fn (m: mut Maker)->object_of_value(v: Val, to: u32, out: u32) Val {
         if to != any_object && m.w->as_type(of, m.decl_of(to), lang::NO_GENERICS) == 0 {
             return m->nil(out)
         }
-        if of == m.w.error_class() {
+        if of == m.w->error_class() {
             let decl: u32 = m.w.global_named(
                 m.w.module_of(m.decl_of(of)),
                 lang::W_X_CONVERT_ERROR_TO_NSERROR,
@@ -596,7 +606,7 @@ fn (m: mut Maker)->value_of_object(v: Val, to: u32, out: u32) Val {
         return none
     }
     let of: u32 = m.w->object_of(to, lang::NO_GENERICS)
-    if of == 0 || of == m.w.error_class() {
+    if of == 0 || of == m.w->error_class() {
         return none
     }
     if m.w->as_type(v.type, m.decl_of(of), lang::NO_GENERICS) == 0 {

@@ -1,0 +1,136 @@
+import std::math
+import std::utf8
+import swiftc::raw
+import text::collation
+import text::segment
+import text::unicode
+import text::utf16
+
+// What Foundation asks of the system (`ios/lib/Native/System.swift`): the kernel's own calls, the
+// tables of Unicode, and functions on numbers.
+
+c fn system_call(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u64) u64 {
+    return raw::system(n, a, b, c, d, e, f)
+}
+
+c fn class_above(info: u64) u64 {
+    return raw::get64(info + 8)
+}
+
+c fn math_of(what: u64, a: u64, b: u64) u64 {
+    let x: f64 = f64.from_bits(a)
+    let y: f64 = f64.from_bits(b)
+    var out: f64 = 0.0
+    match what {
+        0 => out = math::pow(x, y)
+        1 => out = math::exp(x)
+        2 => out = math::log(x)
+        3 => out = math::sin(x)
+        4 => out = math::cos(x)
+        5 => out = math::atan2(x, y)
+        _ => {}
+    }
+    return f64.to_bits(out)
+}
+
+// Without what a comparison doesn't look at: 1 case, 2 marks, 4 width
+c fn fold_text(out: u64, low: u64, high: u64, what: u64) u64 {
+    put_kova_text(out, folded(text_of(low, high), what))
+    return 0
+}
+
+fn folded(text: String, what: u64) String {
+    var s: String = text.clone()
+    if (what & 4) != 0 {
+        var narrow = ""
+        for x in utf8::code_points(s) {
+            var one = ""
+            utf16::push_text(mut one, x)
+            if (x >= 0xFF00 && x <= 0xFFEF) || x == 0x3000 {
+                narrow->append(unicode::normalize_text(one, unicode::Form.Nfkd))
+            } else {
+                narrow->append(one)
+            }
+        }
+        s = own narrow
+    }
+    if (what & 2) != 0 {
+        var plain = ""
+        for x in utf8::code_points(unicode::normalize_text(s, unicode::Form.Nfd)) {
+            if unicode::category(x) != unicode::GC_MN {
+                utf16::push_text(mut plain, x)
+            }
+        }
+        s = unicode::normalize_text(plain, unicode::Form.Nfc)
+    }
+    if (what & 1) != 0 {
+        s = unicode::fold_text(s)
+    }
+    return s
+}
+
+// How two texts are ordered. Not looked at: 1 case, 2 marks, 4 width; 8: digits count as numbers;
+// 16: signs count less than letters.
+c fn collate(a: u64, a2: u64, b: u64, b2: u64, l: u64, l2: u64, ignore: u64, _: u64) u64 {
+    var x: String = text_of(a, a2)
+    var y: String = text_of(b, b2)
+    let language: String = text_of(l, l2)
+    if (ignore & 4) != 0 {
+        x = folded(x, 4)
+        y = folded(y, 4)
+    }
+    var order = collation::Order{
+        has_case_level: (ignore & 3) == 2,
+        is_numeric: (ignore & 8) != 0,
+        skips_punctuation: (ignore & 16) != 0,
+        ..
+    }
+    if (ignore & 2) != 0 {
+        order.levels = 1
+    } else if (ignore & 1) != 0 {
+        order.levels = 2
+    }
+    if language == "es" || language.starts_with("es-") || language.starts_with("es_") {
+        order.tailoring = collation::Tailoring.Spanish
+    }
+    var out: i32 = order.compare(x, y)
+    if out == 0 && order.skips_punctuation {
+        order.skips_punctuation = false
+        out = order.compare(x, y)
+    }
+    return u64.wrap(i64(math::clamp(out, -1, 1)))
+}
+
+// Where each piece of a text ends, in UTF-16 units: 0 its words, those that are one with the end
+// negated, 1 its sentences, 2 where its lines may end.
+c fn breaks(low: u64, high: u64, kind: u64, into: u64, room: u64) u64 {
+    let units: List<u16> = utf16::from_text(text_of(low, high))
+    var count: u64 = 0
+    if kind == 0 {
+        for w in segment::words(units) {
+            var end: i64 = i64(w.end)
+            if w.word_like {
+                end = -end
+            }
+            if count < room {
+                raw::set64(into + count * 8, u64.wrap(end))
+                count += 1
+            }
+        }
+        return count
+    }
+    var ends: List<usize> = segment::sentences(units)
+    if kind == 2 {
+        ends = segment::standard_line_breaks(units)
+        if units.len() > 0 && (ends.len() == 0 || ends[ends.len() - 1] != units.len()) {
+            ends->push(units.len())
+        }
+    }
+    for end in ends {
+        if count < room {
+            raw::set64(into + count * 8, u64(end))
+            count += 1
+        }
+    }
+    return count
+}

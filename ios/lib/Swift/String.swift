@@ -148,11 +148,15 @@ extension StringProtocol {
         return try body(UnsafePointer(_address: at))
     }
     func write<T: TextOutputStream>(to target: inout T) { target.write(_whole) }
-    var utf8CString: [CChar] {
-        var out = [CChar]()
-        for one in utf8 { out.append(CChar(bitPattern: one)) }
-        out.append(0)
-        return out
+    var utf8CString: [CChar] { return _cText(_whole) }
+}
+// A text as C has it, for as long as somebody keeps the list
+func _cText(_ s: String) -> [CChar] {
+    let n = s._count
+    return [CChar](unsafeUninitializedCapacity: n + 1) { all, count in
+        _strCopy(s, 0, n, all._from)
+        all[n] = 0
+        count = n + 1
     }
 }
 

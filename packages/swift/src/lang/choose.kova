@@ -932,7 +932,13 @@ fn (w: mut Program)->takes_labels(c: Choice, call: u32) bool {
         return true
     }
     let kind: Dk = w.decl(c.decl).kind
-    if kind.names_type() || kind == Dk.Var || kind == Dk.Module {
+    if kind == Dk.Var {
+        // `x.description(with: y)` isn't the property.
+        let type: u32 = w->type_of(c.decl)
+        let of: Ty = w.types.at(type)
+        return of.kind != Kd.Nominal || of.a == 0 || !w.is_plain_value(of.a)
+    }
+    if kind.names_type() || kind == Dk.Module {
         return true
     }
     let type: u32 = w->type_of(c.decl)
@@ -999,6 +1005,16 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
     return true
 }
 
+// One of the library's own that nobody can call
+fn (w: Program).is_plain_value(decl: u32) bool {
+    match w.decl(decl).name {
+        W_BIG_STRING, W_BIG_INT, W_BIG_BOOL, W_BIG_DOUBLE, W_BIG_ARRAY, W_BIG_DICTIONARY => {
+            return w.core_type(w.decl(decl).name) == decl
+        }
+        _ => return false
+    }
+}
+
 // Whether a value of type `a` can go where `b`, as its declaration has it, is wanted. Yes when it
 // can't be said.
 fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
@@ -1033,6 +1049,14 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
                 return false
             }
             if y.kind == Kd.Nominal {
+                if (
+                    u32(v.lit) == LIT_TEXT
+                    && (
+                        w.is_core(b, W_BIG_UNSAFE_POINTER) || w.is_core(b, W_BIG_UNSAFE_RAW_POINTER)
+                    )
+                ) {
+                    return true
+                }
                 return into != 0 || w->takes_literal(b, u32(v.lit), v.node)
             }
             return true
@@ -1956,8 +1980,19 @@ fn (w: mut Program)->next_step() Step {
                     if b.lower == 0 && b.upper == 0 {
                         if b.conforms {
                             best = Step{ kind: Sk.Implicit, at: u32(i), rank: 30 }
-                        } else if best.rank > 320 && w->asked_of(base, 0) != 0 {
-                            best = Step{ kind: Sk.Implicit, at: u32(i), rank: 320 }
+                        } else {
+                            // `.percent.rounded(…)`: what is asked for is asked of the last one.
+                            let asked: u32 = w->asked_of(base, 0)
+                            if asked != 0 {
+                                let there: Bounds = w->bounds_of(asked)
+                                var rank: u32 = 320
+                                if there.lower == 0 && there.upper == 0 && there.below < 2 {
+                                    rank = 30
+                                }
+                                if best.rank > rank {
+                                    best = Step{ kind: Sk.Implicit, at: u32(i), rank: rank }
+                                }
+                            }
                         }
                     }
                 }
@@ -2017,10 +2052,15 @@ fn (w: mut Program)->next_step() Step {
             }
             if b.open {
                 rank = 120
-                if w.types.kind(b.upper) == Kd.Any && info.kind == V_PLAIN {
-                    // Whatever comes goes to an `any`, and is what it is before that.
-                    rank = 460
-                }
+            }
+            if (
+                info.kind == V_PLAIN
+                && b.literals == 0
+                && (w.takes_all(b.upper) || w.is_pointer(b.upper))
+            ) {
+                // Whatever comes goes to an `any`, and is what it is before that. So do texts and
+                // lists to where a pointer is wanted.
+                rank = 460
             }
         }
         if (
@@ -2039,7 +2079,7 @@ fn (w: mut Program)->next_step() Step {
             if info.lit == u8(LIT_ARRAY) || info.lit == u8(LIT_DICTIONARY) {
                 // Its elements can say more once it is known what it is.
                 rank = 35
-                if b.open {
+                if b.open || w->is_given_away(v) {
                     rank = 290
                 }
             }
@@ -2094,6 +2134,54 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
         _ => {}
     }
     return 195
+}
+
+// `Any`, `any P`, and their optionals
+fn (w: Program).takes_all(type: u32) bool {
+    let inner: u32 = w.unwrapped(type)
+    if inner != 0 {
+        return w.takes_all(inner)
+    }
+    return w.types.kind(type) == Kd.Any
+}
+
+fn (w: Program).is_pointer(type: u32) bool {
+    return w.is_core(type, W_BIG_UNSAFE_POINTER) || w.is_core(type, W_BIG_UNSAFE_RAW_POINTER)
+}
+
+// Whether this is given to something that isn't chosen yet: `options == []`, `f([.a])` with more
+// than one `f`
+fn (w: mut Program)->is_given_away(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done {
+            continue
+        }
+        var call: u32 = 0
+        match c.kind {
+            Ck.Convert, Ck.Argument => {
+                // `[("a", x), ("b", [])]`: a part of what goes there
+                let from: u32 = w->head(c.a)
+                if from != v && w.occurs(v, from) {
+                    return true
+                }
+            }
+            Ck.Pick => call = c.b
+            Ck.Operator => call = c.d + 1
+            Ck.Member, Ck.Implicit => call = c.d
+            _ => {}
+        }
+        if call == 0 {
+            continue
+        }
+        let info: CallInfo = w.s.calls[usize(call) - 1]
+        for k in 0..<usize(info.count) {
+            if w->head(w.s.args[usize(info.first) + k].type) == v {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a member of this variable is waited for
@@ -2405,8 +2493,18 @@ fn (w: mut Program)->try_types(v: u32) bool {
             ways->push(other)
         }
     }
+    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 {
+        // `[1, "a"]`: what has nothing in common is in an `any`.
+        ways->push(T_ANY)
+    }
     for type in ways {
+        if type == T_ANY && w.s.best != null {
+            break
+        }
         let m: Mark = w.mark()
+        if type == T_ANY && b.lower != T_ANY && b.upper != T_ANY {
+            w->cost(SC_DISFAVORED)
+        }
         if w->unify(v, type) && w->search() {
             w->undo(m)
             return true

@@ -946,23 +946,37 @@ pub fn (w: mut Program)->object_of(type: u32, g: u32) u32 {
             }
         }
     }
-    if w->satisfies(type, w.core_type(W_BIG_ERROR), g) {
-        return w.error_class()
+    let error: u32 = w.core_type(W_BIG_ERROR)
+    if t.kind == Kd.Any {
+        for i in 0..<(usize(t.count) / 2) {
+            if w.types.part(type, 2 * i) == error {
+                return w->error_class()
+            }
+        }
+        return 0
+    }
+    if w->satisfies(type, error, g) {
+        return w->error_class()
     }
     return 0
 }
 
 // `NSError`, or 0 where there is none.
-pub fn (w: Program).error_class() u32 {
+pub fn (w: mut Program)->error_class() u32 {
+    var at: u32 = 0
     for i, m in w.modules {
         if m.name == W_BIG_FOUNDATION {
-            let decl: u32 = w.global_named(u32(i), W_BIG_NSERROR)
-            if decl != 0 {
-                return w.nominal(decl).type
-            }
+            at = u32(i) + 1
         }
     }
-    return 0
+    if at == 0 {
+        return 0
+    }
+    let decl: u32 = w.global_named(at - 1, W_BIG_NSERROR)
+    if decl == 0 {
+        return 0
+    }
+    return w->own_type(decl)
 }
 
 fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {

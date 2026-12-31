@@ -73,6 +73,10 @@ pub struct Runner {
     first: usize,
     alarms: List<Alarm>,
     out: List<u8>,
+    // What the program is given: its arguments, its environment, where it is
+    pub arguments: List<String>,
+    pub environment: List<String>,
+    pub program: String,
     // What the program ends with
     code: u8,
     over: bool,
@@ -129,6 +133,9 @@ pub fn Runner.new(w: own lang::Program) Runner {
         first: 0,
         alarms: List<Alarm>.new(),
         out: List<u8>.new(),
+        arguments: List<String>.new(),
+        environment: List<String>.new(),
+        program: "",
         code: 0,
         over: false,
         names: Map<u32, String>.new(),
@@ -231,7 +238,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [19]String = [
+const ASKS: [22]String = [
     "trap",
     "unready",
     "try_failed",
@@ -251,6 +258,9 @@ const ASKS: [19]String = [
     "rt.co_wake_at",
     "rt.co_yield",
     "rt.scalar_name",
+    "rt.flush",
+    "rt.exit",
+    "rt.given",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -274,6 +284,12 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_copy", raw::at5(str_copy))
     r->name("rt.str_normal", raw::at6(str_normal))
     r->name("rt.scalar_info", raw::at2(scalar_info))
+    r->name("rt.system", raw::at8(system_call))
+    r->name("rt.class_above", raw::at1(class_above))
+    r->name("rt.math", raw::at3(math_of))
+    r->name("rt.fold", raw::at4(fold_text))
+    r->name("rt.collate", raw::at8(collate))
+    r->name("rt.breaks", raw::at5(breaks))
     r->name("rt.static_bytes", raw::at2(static_bytes))
     r->name("rt.hash_bytes", raw::at2(hash_bytes))
     r->name("rt.text_of_int", raw::at2(text_of_int))
@@ -470,6 +486,31 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
         "rt.co_yield" => {
             r.ready->push(u32(kept(CURRENT)))
             try r->go_on(io)
+        }
+        "rt.flush" => try r->flush(io)
+        "rt.exit" => {
+            try r->flush(io)
+            r.over = true
+            r.code = u8(asked(0) & 0xFF)
+        }
+        "rt.given" => {
+            let i: usize = usize(asked(2))
+            var list: List<String> = r.arguments.clone()
+            match asked(1) {
+                1 => list = r.environment.clone()
+                2 => {
+                    list->clear()
+                    list->push(r.program.clone())
+                }
+                _ => {}
+            }
+            if i >= list.len() {
+                return 0
+            }
+            let old: u64 = raw::get64(asked(0) + 8)
+            put_kova_text(asked(0), list[i])
+            let_go_text(old)
+            return 1
         }
         "rt.scalar_name" => set_words(asked(0), 0, ASCII)
         _ => panic("`${name}` isn't answered")

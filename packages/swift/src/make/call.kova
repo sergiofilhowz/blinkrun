@@ -905,8 +905,13 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     } else if d.kind != a.kind || !both_static {
         return none
     }
-    if d.kind != lang::Dk.Var && d.kind != lang::Dk.Case && !m.w.same_labels(one, asked) {
-        return none
+    if d.kind != lang::Dk.Var && d.kind != lang::Dk.Case {
+        // Parameters are read with the type.
+        m.w->type_of(one)
+        m.w->type_of(asked)
+        if !m.w.same_labels(one, asked) {
+            return none
+        }
     }
     // The arguments of what is around it are known.
     let g: u32 = m.w->generics_of(one)

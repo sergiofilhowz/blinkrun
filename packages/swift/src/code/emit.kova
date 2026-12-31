@@ -1232,7 +1232,13 @@ fn (e: mut Emitter)->copy_memory(c: Code, one: Ins) {
                 e.asm->store(kind, to, 15)
             } else {
                 // One or two bytes: `r10` and `r11` are both in use.
-                e.asm->push(RAX)
+                var by: u8 = RAX
+                for r in [_]u8([RCX, RDX]) {
+                    if by == from.base || by == to.base {
+                        by = r
+                    }
+                }
+                e.asm->push(by)
                 var x: Mem = from
                 var y: Mem = to
                 if x.base == RSP {
@@ -1241,9 +1247,9 @@ fn (e: mut Emitter)->copy_memory(c: Code, one: Ins) {
                 if y.base == RSP {
                     y.disp += 8
                 }
-                e.asm->load(w, RAX, x)
-                e.asm->store(w, y, RAX)
-                e.asm->pop(RAX)
+                e.asm->load(w, by, x)
+                e.asm->store(w, y, by)
+                e.asm->pop(by)
             }
         } else {
             e.asm->load(w, R_11, from)

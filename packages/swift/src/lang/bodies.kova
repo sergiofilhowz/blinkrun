@@ -695,7 +695,12 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
     let over: u32 = w.field(record, FOR_OVER)
     let pattern: u32 = w.field(record, FOR_PATTERN)
     let flags: u32 = w.field(record, FOR_FLAGS)
-    let type: u32 = w->solve(over, 0, scope)
+    var goal: u32 = 0
+    if w.node(pattern).kind == Nk.PatternTyped && w.node(over).kind == Nk.ArrayLiteral {
+        // `for all: Set<Int> in [[1], [2, 3]]`
+        goal = w->core_of(W_BIG_ARRAY, [w->type_at(w.node(pattern).b, w.s.ctx)])
+    }
+    let type: u32 = w->solve(over, goal, scope)
     var element: u32 = T_ERROR
     if type != T_ERROR {
         element = w->member_type(type, W_BIG_ELEMENT, w.env)
@@ -1451,6 +1456,12 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
         }
         if p.name == W_WILD {
             continue
+        }
+        if w.node(p.node).kind == Nk.Parameter {
+            let written: u32 = w.field(w.node(p.node).c, PA_TYPE)
+            if written != 0 && w.node(written).kind == Nk.TypeForced {
+                flags |= D_FORCED
+            }
         }
         let made: u32 = w->local(p.node, p.name, type, flags, u32(i))
         w.log->push(Note{ what: Nt.Pick, how: HOW_LOCAL, node: p.node, a: made, b: 0, c: 0 })

@@ -202,6 +202,13 @@ pub fn chance() u64 {
     return c::sw_chance()
 }
 
+// One of the kernel's own calls. What goes wrong is below zero. A call that waits has the program
+// wait: it has one thread.
+#c(never_blocks)
+pub fn system(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
+    return c::sw_system(n, a, b, c, d, e, f)
+}
+
 // ---- a program that goes wrong ----
 
 // Has what stops a program noted in the eight words at an address: see `c.h`.

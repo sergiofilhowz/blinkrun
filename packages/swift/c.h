@@ -11,6 +11,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <errno.h>
 #include <time.h>
 #include <ucontext.h>
 
@@ -166,6 +169,13 @@ static inline uint64_t sw_chance(void) {
     uint64_t x = 0;
     if (getrandom(&x, 8, 0) != 8) x = sw_clock(true);
     return x;
+}
+
+// One of the kernel's own calls: what it gives, or the number of what went wrong below zero.
+static inline uint64_t sw_system(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                                 uint64_t e, uint64_t f) {
+    long out = syscall((long)n, a, b, c, d, e, f);
+    return out == -1 ? (uint64_t)(-(int64_t)errno) : (uint64_t)out;
 }
 
 // ---- a program that goes wrong ----

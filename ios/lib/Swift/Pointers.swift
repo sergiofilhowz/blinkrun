@@ -20,7 +20,7 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     return String(repeating: "0", count: width - text.utf8.count) + text
 }
 
-@frozen @_native("ptr") struct OpaquePointer: _Pointer {
+@frozen @_native("ptr") struct OpaquePointer: _Pointer, CVarArg {
     typealias Stride = Int
     @_native("same_bits") init(_address: Int)
     @_native("same_bits") var _address: Int { get }
@@ -33,7 +33,7 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     func distance(to other: OpaquePointer) -> Int { return other._address - _address }
     func advanced(by n: Int) -> OpaquePointer { return OpaquePointer(_address: _address + n) }
 }
-@frozen @_native("ptr") struct UnsafePointer<Pointee>: _Pointer {
+@frozen @_native("ptr") struct UnsafePointer<Pointee>: _Pointer, CVarArg {
     typealias Stride = Int
     @_native("same_bits") init(_address: Int)
     @_native("same_bits") var _address: Int { get }
@@ -53,7 +53,7 @@ func _paddedHex(_ x: UInt64, _ width: Int) -> String {
     static func += (a: inout UnsafePointer<Pointee>, n: Int) { a = a.advanced(by: n) }
     static func -= (a: inout UnsafePointer<Pointee>, n: Int) { a = a.advanced(by: 0 - n) }
 }
-@frozen @_native("ptr") struct UnsafeMutablePointer<Pointee>: _Pointer {
+@frozen @_native("ptr") struct UnsafeMutablePointer<Pointee>: _Pointer, CVarArg {
     typealias Stride = Int
     @_native("same_bits") init(_address: Int)
     @_native("same_bits") var _address: Int { get }
