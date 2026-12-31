@@ -34,7 +34,7 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
         public.json|public.text|json|application/json|JSON
         public.yaml|public.text|yaml yml|application/x-yaml|YAML
         public.css|public.text|css|text/css|CSS
-        net.daringfireball.markdown|public.text|md markdown mdown||Markdown document
+        net.daringfireball.markdown|public.text|md markdown mdown|text/markdown|Markdown document
         public.source-code|public.plain-text|||source code
         public.swift-source|public.source-code|swift||Swift source
         public.c-source|public.source-code|c||C source

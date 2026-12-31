@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Runs an app's own tests, built with Blinkrun's modules, some in each process and several processes at once.
 
-    test.py RUNNER [--jobs N] [--only WORDS] [--time SECONDS] [--json FILE]
+    test.py RUN [--jobs N] [--only WORDS] [--time SECONDS] [--json FILE]
 
-RUNNER is the program that was built from the tests adapt.py wrote. Those of XCTest and those of Swift Testing are both run:
-the first with a process that goes on after each test, the second with Swift Testing's own way in. A test that asks for something not ready yet ends its process
-(`unready`, exit 86): it is counted by what it asked for, and the tests after it go on in a new one. The same for a test that
-crashes or that takes longer than --time. Each process has its own home, so no two write the same settings.
+RUN is the folder that build.py made, OUT/run, or a program and its first words. The tests of XCTest and those of Swift Testing
+are both run. A test that asks for something not ready yet ends its process (`unready`, exit 86): it is counted by what it asked
+for, and the tests after it go on in a new one. The same for a test that crashes or that takes longer than --time. Each process has its own home, so no two write the same settings.
 Where a crash was is not said, as it takes half a minute each: SWIFT_BACKTRACE=enable=yes says it.
 """
 import argparse
 import collections
 import json
 import os
+import plistlib
 import queue
 import re
 import resource
@@ -158,13 +158,16 @@ class Runner:
 
 def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ask.add_argument('runner', nargs='+')
+    ask.add_argument('run', nargs='+')
     ask.add_argument('--jobs', type=int, default=os.cpu_count())
     ask.add_argument('--only', default='')
     ask.add_argument('--time', type=float, default=60)
     ask.add_argument('--json')
     ask = ask.parse_args()
-    runner, began = Runner(ask.runner, ask.time), time.time()
+    if os.path.isdir(ask.run[0]):
+        with open(os.path.join(ask.run[0], 'Info.plist'), 'rb') as f:
+            ask.run[0] = os.path.join(ask.run[0], plistlib.load(f)['CFBundleExecutable'])
+    runner, began = Runner([os.path.abspath(ask.run[0]), *ask.run[1:]], ask.time), time.time()
     classes = collections.defaultdict(list)
     old, new = runner.listed()
     for one in old:

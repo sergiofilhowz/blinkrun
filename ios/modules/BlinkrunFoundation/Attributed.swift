@@ -48,8 +48,3 @@ extension AttributedString {
     }
 }
 
-extension NSMutableAttributedString {
-    /// Linux's own ends the process where the range has a value of the name already and neither is of Core Foundation's types;
-    /// its `addAttributes` does not. An object goes here before it goes there, as this asks for more.
-    public func addAttribute(_ name: NSAttributedString.Key, value: NSObject, range: NSRange) { addAttributes([name: value], range: range) }
-}

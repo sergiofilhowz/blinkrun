@@ -50,6 +50,23 @@ extension CALayerDelegate {
     public func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { nil }
 }
 
+/// The turn in which what is on the screen is laid out: after what asked for it, and 120 times a second at most. UIKit says what
+/// `pass` is once a window shows. It lays out, and draws nothing yet.
+@_spi(Modules) public enum Frame {
+    nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
+    nonisolated(unsafe) private static var asked = false, last = 0.0
+    public static func ask() {
+        guard pass != nil, Thread.isMainThread, !asked else { return }
+        asked = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, last + 1 / 120 - CACurrentMediaTime())) { now() }
+    }
+    static func now() {
+        guard let pass, Thread.isMainThread else { return }
+        (asked, last) = (false, CACurrentMediaTime())
+        MainActor.assumeIsolated { pass() }
+    }
+}
+
 @MainActor @preconcurrency open class CALayer: NSObject, KeyValueObserving, NamedValues, NamedPaths, @unchecked Sendable {
     public let watchers = KeyWatchers()
     public required override init() { super.init() }
@@ -139,7 +156,7 @@ extension CALayerDelegate {
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
     open func render(in ctx: CGContext) { unready("CALayer.render(in:)") }
 
-    open func setNeedsLayout() { layout_ = true }
+    open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
         if let superlayer, superlayer.layout_ { return superlayer.layoutIfNeeded() }
@@ -173,7 +190,8 @@ extension CALayerDelegate {
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
     open class func defaultValue(forKey key: String) -> Any? { nil }
-    open func presentation() -> Self? { self }
+    /// The layer as it shows now: itself, while nothing moves it.
+    open func presentation() -> Self? { if !animations.isEmpty { unready("a layer in the middle of an animation") as Void }; return self }
     open func model() -> Self { self }
     open func convertTime(_ t: CFTimeInterval, from: CALayer?) -> CFTimeInterval { t }
     open func convertTime(_ t: CFTimeInterval, to: CALayer?) -> CFTimeInterval { t }

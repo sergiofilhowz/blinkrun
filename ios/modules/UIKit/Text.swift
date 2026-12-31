@@ -126,13 +126,9 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
     }
     open func ensureAttributesAreFixed(in: NSRange) {}
-    // The usual text keeps the words and the looks; every way of changing them ends in one of these.
+    // The usual text keeps the words and the looks; every way of changing them ends in one of these two.
     open override func replaceCharacters(in range: NSRange, with s: String) { beginEditing(); super.replaceCharacters(in: range, with: s); edited(.editedCharacters, range: range, changeInLength: s.utf16.count - range.length); endEditing() }
     open override func setAttributes(_ a: [NSAttributedString.Key: Any]?, range: NSRange) { beginEditing(); super.setAttributes(a, range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }
-    open override func addAttribute(_ name: NSAttributedString.Key, value: Any, range: NSRange) { beginEditing(); super.addAttributes([name: value], range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }
-    open override func addAttributes(_ a: [NSAttributedString.Key: Any], range: NSRange) { beginEditing(); super.addAttributes(a, range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }
-    open override func removeAttribute(_ name: NSAttributedString.Key, range: NSRange) { beginEditing(); super.removeAttribute(name, range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }
-    open override func replaceCharacters(in range: NSRange, with t: NSAttributedString) { beginEditing(); super.replaceCharacters(in: range, with: t); edited([.editedCharacters, .editedAttributes], range: range, changeInLength: t.length - range.length); endEditing() }
 }
 
 // MARK: The layout

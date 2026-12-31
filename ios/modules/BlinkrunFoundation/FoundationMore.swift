@@ -33,6 +33,11 @@ public final class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
     public func localizedString(from c: DateComponents) -> String {
         let all: [(Int?, TimeInterval)] = [(c.year, 31_536_000), (c.month, 2_592_000), (c.weekOfMonth, 604_800), (c.day, 86_400), (c.hour, 3_600), (c.minute, 60), (c.second, 1)]
         let one = all.first { $0.0 ?? 0 != 0 }
+        // None of a unit is that unit of now.
+        if dateTimeStyle == .named, one == nil, locale.language.languageCode?.identifier ?? "en" == "en", let at = all.firstIndex(where: { $0.0 != nil }) {
+            let said = ["this year", "this month", "this week", "today", "this hour", "this minute", "now"][at]
+            return formattingContext == .beginningOfSentence ? said.prefix(1).uppercased() + said.dropFirst() : said
+        }
         return localizedString(fromTimeInterval: Double(one?.0 ?? 0) * (one?.1 ?? 1))
     }
     /// In English, as the iPhone of a test speaks it.

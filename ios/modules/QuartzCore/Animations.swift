@@ -79,7 +79,7 @@ public final class CATransaction: NSObject {
     private static func change(_ body: (inout Open) -> Void) { if stack.isEmpty { stack.append(Open()) }; body(&stack[stack.count - 1]) }
     public class func begin() { stack.append(Open()) }
     public class func commit() { stack.popLast()?.done?() }
-    public class func flush() { while !stack.isEmpty { commit() } }
+    public class func flush() { while !stack.isEmpty { commit() }; Frame.now() }
     public class func setDisableActions(_ on: Bool) { change { $0.still = on } }
     public class func disableActions() -> Bool { stack.last { $0.still != nil }?.still ?? false }
     public class func setAnimationDuration(_ d: CFTimeInterval) { change { $0.duration = d } }

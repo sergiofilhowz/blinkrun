@@ -1,62 +1,8 @@
-import BlinkrunFoundation
+@_spi(Modules) import BlinkrunFoundation
 
 // Connections and listeners, over the computer's own sockets: TCP, and WebSocket on it. TLS and UDP say that they aren't ready.
 
-/// A socket's work, all on one queue: `out` waits to go, `got` has come and wasn't asked for yet.
-private final class Wire: @unchecked Sendable {
-    let fd: Int32, queue: DispatchQueue
-    private var reads: DispatchSourceRead?, writes: DispatchSourceWrite?, writing = false, open = 2
-    private var out: [(data: Data, done: (NWError?) -> Void)] = []
-    var heard: (Data?) -> Void = { _ in }, connected: ((NWError?) -> Void)?
-    init(_ fd: Int32, _ q: DispatchQueue) { (self.fd, queue) = (fd, q); _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) }
-    func start() {
-        let r = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue), w = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-        r.setEventHandler { [weak self] in self?.read() }
-        w.setEventHandler { [weak self] in self?.write() }
-        // The number is closed once both have let go of it: another socket may be given the same one.
-        for s in [r, w] as [any DispatchSourceProtocol] { s.setCancelHandler { [self] in open -= 1; if open == 0 { close(fd) } } }
-        (reads, writes) = (r, w)
-        if connected == nil { r.resume() } else { writing = true; w.resume() }
-    }
-    private func read() {
-        var b = [UInt8](repeating: 0, count: 65_536)
-        while reads != nil {
-            let n = recv(fd, &b, b.count, 0)
-            if n > 0 { heard(Data(b[..<n])); continue }
-            if n < 0, errno == EAGAIN || errno == EINTR { return }
-            reads?.suspend(); eof = true
-            return heard(nil)
-        }
-    }
-    private var eof = false
-    private func write() {
-        if let c = connected {
-            var e: Int32 = 0, n = socklen_t(4)
-            getsockopt(fd, SOL_SOCKET, Int32(SO_ERROR), &e, &n)
-            connected = nil
-            if e == 0 { reads?.resume() } else { eof = true }
-            c(e == 0 ? nil : .posix(POSIXErrorCode(rawValue: e) ?? .EIO))
-        }
-        while let first = out.first, writes != nil {
-            if first.data.isEmpty { out.removeFirst(); first.done(nil); continue }
-            let n = first.data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL)) }
-            if n < 0 { if errno == EAGAIN || errno == EINTR { return }; let e = NWError.posix(POSIXErrorCode(rawValue: errno) ?? .EIO), all = out; out = []; all.forEach { $0.done(e) }; break }
-            if n == first.data.count { out.removeFirst(); first.done(nil) } else { out[0].data = Data(first.data.dropFirst(n)) }
-        }
-        if writing, writes != nil { writing = false; writes?.suspend() }
-    }
-    func send(_ d: Data, _ done: @escaping (NWError?) -> Void) { guard writes != nil else { return done(.posix(.ECANCELED)) }; out.append((d, done)); if !writing { writing = true; writes?.resume() } }
-    func finish() { shutdown(fd, SHUT_WR) }
-    func end() {
-        guard let r = reads, let w = writes else { return }
-        (reads, writes) = (nil, nil)
-        let all = out; out = []
-        // A source that waits is woken to be let go.
-        r.cancel(); if eof || connected != nil { r.resume() }
-        w.cancel(); if !writing { w.resume() }
-        all.forEach { $0.done(.posix(.ECANCELED)) }
-    }
-}
+private func number(_ e: Int32) -> NWError { .posix(POSIXErrorCode(rawValue: e) ?? .EIO) }
 
 public final class NWConnection: @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled }
@@ -83,11 +29,14 @@ public final class NWConnection: @unchecked Sendable {
 
     private func become(_ s: State) { lock.withLock { now = s }; if let q = to { q.async { [weak self] in self?.stateUpdateHandler?(s) } } }
     private var over: Bool { switch state { case .cancelled, .failed: true; default: false } }
+    /// One that has started lives until it ends, whether or not anybody else keeps it.
+    private var alive: NWConnection?
     public func start(queue q: DispatchQueue) {
         queue = q
         work.async { [self] in
             to = q
             guard case .setup = state else { return }
+            alive = self
             if parameters.tls { unready("a connection with TLS") as Void }
             if parameters.udp { unready("a connection by UDP") as Void }
             become(.preparing)
@@ -98,32 +47,21 @@ public final class NWConnection: @unchecked Sendable {
             case .url(let u): if u.scheme == "wss" || u.scheme == "https" { unready("a connection with TLS") as Void }; (host, port) = (u.host ?? "", UInt16(u.port ?? 80))
             default: unready("a connection to \(endpoint)")
             }
-            DispatchQueue.global().async { [weak self] in
-                var hints = addrinfo(), list: UnsafeMutablePointer<addrinfo>?
-                hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
-                let e = getaddrinfo(host, "\(port)", &hints, &list)
-                let found = sequence(first: list, next: { $0?.pointee.ai_next }).prefix { $0 != nil }.compactMap { p in p.map { (Int32($0.pointee.ai_family), Data(bytes: $0.pointee.ai_addr, count: Int($0.pointee.ai_addrlen))) } }
-                if let list { freeaddrinfo(list) }
-                self?.work.async { [weak self] in self?.dial(found[...], e == 0 ? nil : .dns(e)) }
+            dial(host, port, on: work) { [weak self] found in
+                guard let self, !over else { if case .success(let w) = found { w.end() }; return }
+                switch found {
+                case .success(let w): wire = w; begin(w, true)
+                // When none answers it waits, as a phone's does, until it is cancelled.
+                case .failure(.name(let e)): become(.waiting(.dns(e == 0 ? -2 : e)))
+                case .failure(.socket(let e)): become(.waiting(number(e)))
+                }
             }
         }
     }
-    /// Each address in its turn. When none answers it waits, as a phone's does, until it is cancelled.
-    private func dial(_ all: ArraySlice<(Int32, Data)>, _ e: NWError?) {
-        guard !over else { return }
-        guard let (family, address) = all.first else { return become(.waiting(e ?? .dns(-2))) }
-        let fd = Darwin.socket(family, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0), w = Wire(fd, work)
-        let r = address.withUnsafeBytes { connect(fd, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t($0.count)) }
-        if r != 0, errno != EINPROGRESS { let e = NWError.posix(POSIXErrorCode(rawValue: errno) ?? .EIO); close(fd); return dial(all.dropFirst(), e) }
-        wire = w
-        w.connected = { [weak self] e in guard let self else { return }; if let e { wire?.end(); wire = nil; dial(all.dropFirst(), e) } else { begin(w, true) } }
-        w.start()
-    }
     private func begin(_ w: Wire, _ dialled: Bool) {
-        var one: Int32 = 1
-        setsockopt(w.fd, IPPROTO_TCP, Int32(TCP_NODELAY), &one, 4)
-        w.heard = { [weak self] in self?.heard($0) }
-        client = dialled
+        if !dialled { var one: Int32 = 1; setsockopt(w.fd, IPPROTO_TCP, Int32(TCP_NODELAY), &one, 4) }
+        w.heard = { [weak self] d in guard let self else { return }; heard(d) }
+        came = WebSocketFrames(client: dialled)
         shaking = parameters.webSocket != nil
         if !dialled { wire = w; w.start() }
         if shaking { if dialled { hello(w) } } else { become(.ready); feed() }
@@ -135,23 +73,27 @@ public final class NWConnection: @unchecked Sendable {
         if s == .cancelled, socket != nil, !shaking, !saidBye { wire?.finish() }
         wire?.end(); wire = nil
         become(s)
-        let all = asked; asked = []
+        let all = asked, unsent = early
+        (asked, early) = ([], [])
         for a in all { answer(a, nil, nil, false, e) }
+        for one in unsent { one.1(e) }
         if let t = taken { close(t); taken = nil }
+        alive = nil
     }
 
     // MARK: What comes
 
     private struct Asked { let least: Int, most: Int, whole: Bool, done: Received }
-    private var asked: [Asked] = [], got = Data(), ended = false, client = false, shaking = false, saidBye = false
-    private var messages: [(NWProtocolWebSocket.Opcode, Data)] = [], part: (NWProtocolWebSocket.Opcode, Data)?
+    private var got: Data { get { came.got } set { came.got = newValue } }
+    private var asked: [Asked] = [], ended = false, shaking = false, saidBye = false
+    private var came = WebSocketFrames(client: false), messages: [(NWProtocolWebSocket.Opcode, Data)] = []
     private var socket: NWProtocolWebSocket.Options? { parameters.webSocket }
     private func answer(_ a: Asked, _ d: Data?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { to?.async { a.done(d, c, whole, e) } }
     public func receive(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping Received) { ask(Asked(least: least, most: most, whole: false, done: completion)) }
     public func receiveMessage(completion: @escaping Received) { ask(Asked(least: 1, most: .max, whole: true, done: completion)) }
     private func ask(_ a: Asked) { work.async { [self] in if over { return answer(a, nil, nil, false, .posix(.ECANCELED)) }; asked.append(a); feed() } }
     private func heard(_ d: Data?) {
-        if let d { got += d } else { ended = true }
+        if let d { came.got += d } else { ended = true; alive = nil }
         if shaking { shake() }
         if socket != nil, !shaking { frames() }
         feed()
@@ -177,84 +119,52 @@ public final class NWConnection: @unchecked Sendable {
         work.async { [self] in
             let done: (NWError?) -> Void = { [weak self] e in if case .contentProcessed(let f) = completion { (self?.to ?? .global()).async { f(e) } } }
             guard !over, let w = wire else { return done(.posix(.ECANCELED)) }
-            guard socket != nil else { w.send(content ?? Data()) { e in if contentContext.isFinal { w.finish() }; done(e) }; return }
+            guard socket != nil else { w.send(content ?? Data()) { e in if contentContext.isFinal { w.finish() }; done(e.map(number)) }; return }
             let m = contentContext.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
             var d = content ?? Data()
             if m?.opcode == .close { saidBye = true; let c: UInt16 = switch m!.closeCode { case .protocolCode(let k): k.rawValue; case .applicationCode(let k), .privateCode(let k): k }; d = Data([UInt8(c >> 8), UInt8(c & 255)]) + d }
-            w.send(frame(m?.opcode ?? .binary, d), done)
+            let f = frame(m?.opcode ?? .binary, d)
+            // What is sent before the greeting is over goes after it.
+            if shaking { early.append((f, done)) } else { w.send(f) { done($0.map(number)) } }
         }
     }
-    private func frame(_ o: NWProtocolWebSocket.Opcode, _ d: Data) -> Data {
-        var f = Data([0x80 | UInt8(o.rawValue)]), n = d.count, mask: UInt8 = client ? 0x80 : 0
-        switch n { case ..<126: f.append(mask | UInt8(n)); case ..<65_536: f += [mask | 126, UInt8(n >> 8), UInt8(n & 255)]; default: f.append(mask | 127); for i in stride(from: 56, through: 0, by: -8) { f.append(UInt8(n >> i & 255)) } }
-        guard client else { return f + d }
-        let key = (0..<4).map { _ in UInt8.random(in: 0...255) }
-        (n, mask) = (0, 0)
-        return f + key + Data(d.enumerated().map { $1 ^ key[$0 & 3] })
-    }
+    private var early: [(Data, (NWError?) -> Void)] = []
+    private func frame(_ o: NWProtocolWebSocket.Opcode, _ d: Data) -> Data { came.frame(o.rawValue, d) }
     private func frames() {
-        while got.count >= 2 {
-            let b = [UInt8](got.prefix(14)), masked = b[1] & 0x80 != 0
-            var n = Int(b[1] & 0x7F), at = 2
-            if n == 126 { guard b.count >= 4 else { return }; n = Int(b[2]) << 8 | Int(b[3]); at = 4 } else if n == 127 { guard b.count >= 10 else { return }; n = b[2..<10].reduce(0) { $0 << 8 | Int($1) }; at = 10 }
-            guard n >= 0, got.count >= at + (masked ? 4 : 0) + n else { return }
-            var d = Data(got.dropFirst(at + (masked ? 4 : 0)).prefix(n))
-            if masked { let key = [UInt8](got.dropFirst(at).prefix(4)); d = Data(d.enumerated().map { $1 ^ key[$0 & 3] }) }
-            got = Data(got.dropFirst(at + (masked ? 4 : 0) + n))
-            guard let o = NWProtocolWebSocket.Opcode(rawValue: Int(b[0] & 0x0F)) else { return end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) }
-            switch o {
-            case .ping: if socket?.autoReplyPing == true { wire?.send(frame(.pong, d)) { _ in } } else { messages.append((o, d)) }
-            case .pong: messages.append((o, d))
-            case .close: messages.append((o, Data(d.dropFirst(2)))); if !saidBye { saidBye = true; wire?.send(frame(.close, Data(d.prefix(2)))) { _ in } }
-            default:
-                let whole = part.map { ($0.0, $0.1 + d) } ?? (o, d)
-                if b[0] & 0x80 != 0 { messages.append(whole); part = nil } else { part = whole }
+        do {
+            while let (code, d) = try came.next() {
+                let o = NWProtocolWebSocket.Opcode(rawValue: code)!
+                switch o {
+                case .ping where socket?.autoReplyPing == true: wire?.send(frame(.pong, d)) { _ in }
+                case .close: messages.append((o, Data(d.dropFirst(2)))); if !saidBye { saidBye = true; wire?.send(frame(.close, Data(d.prefix(2)))) { _ in } }
+                default: messages.append((o, d))
+                }
             }
-        }
+        } catch { end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) }
     }
 
     // MARK: The WebSocket's greeting
 
     private var key = ""
     private func hello(_ w: Wire) {
-        key = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
+        key = WebSocketFrames.key()
         var (host, path) = ("\(endpoint)", "/")
         if case .url(let u) = endpoint { host = (u.host ?? "") + (u.port.map { ":\($0)" } ?? ""); path = (u.path.isEmpty ? "/" : u.path) + (u.query.map { "?\($0)" } ?? "") }
-        w.send(Data("GET \(path) HTTP/1.1\r\nHost: \(host)\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: \(key)\r\nSec-WebSocket-Version: 13\r\n\r\n".utf8)) { _ in }
+        w.send(WebSocketFrames.hello(host, path, key)) { _ in }
     }
     private func shake() {
-        guard let r = got.range(of: Data("\r\n\r\n".utf8)) else { if ended { end(.failed(.posix(.ECONNABORTED)), .posix(.ECONNABORTED)) }; return }
-        let lines = String(decoding: got[..<r.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-        got = Data(got[r.upperBound...])
-        let said = Dictionary(lines.dropFirst().compactMap { l in l.firstIndex(of: ":").map { (l[..<$0].lowercased(), l[l.index(after: $0)...].trimmingCharacters(in: .whitespaces)) } }, uniquingKeysWith: { a, _ in a })
-        func word(_ k: String) -> String { Data(sha1([UInt8]((k + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString() }
-        if client { guard lines[0].contains(" 101"), said["sec-websocket-accept"] == word(key) else { return end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) } }
+        guard let (line, said) = came.greeting() else { if ended { end(.failed(.posix(.ECONNABORTED)), .posix(.ECONNABORTED)) }; return }
+        if came.client { guard line.contains(" 101"), said["sec-websocket-accept"] == WebSocketFrames.word(key) else { return end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) } }
         else {
             guard let k = said["sec-websocket-key"] else { wire?.send(Data("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)) { [weak self] _ in self?.end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) }; return }
-            wire?.send(Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(word(k))\r\n\r\n".utf8)) { _ in }
+            wire?.send(Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(WebSocketFrames.word(k))\r\n\r\n".utf8)) { _ in }
         }
         shaking = false
+        for (f, done) in early { wire?.send(f) { done($0.map(number)) } }
+        early = []
         become(.ready)
     }
 }
-private func sha1(_ m: [UInt8]) -> [UInt8] {
-    var h: [UInt32] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0], b = m + [0x80]
-    while b.count % 64 != 56 { b.append(0) }
-    for i in stride(from: 56, through: 0, by: -8) { b.append(UInt8(m.count * 8 >> i & 255)) }
-    func turn(_ x: UInt32, _ n: UInt32) -> UInt32 { x << n | x >> (32 - n) }
-    for s in stride(from: 0, to: b.count, by: 64) {
-        var w = (0..<16).map { i in (0..<4).reduce(UInt32(0)) { $0 << 8 | UInt32(b[s + i * 4 + $1]) } }
-        for i in 16..<80 { w.append(turn(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)) }
-        var (a, c1, c, d, e) = (h[0], h[1], h[2], h[3], h[4])
-        for i in 0..<80 {
-            let (f, k): (UInt32, UInt32) = i < 20 ? (c1 & c | ~c1 & d, 0x5A827999) : i < 40 ? (c1 ^ c ^ d, 0x6ED9EBA1) : i < 60 ? (c1 & c | c1 & d | c & d, 0x8F1BBCDC) : (c1 ^ c ^ d, 0xCA62C1D6)
-            (a, c1, c, d, e) = (turn(a, 5) &+ f &+ e &+ k &+ w[i], a, turn(c1, 30), c, d)
-        }
-        h = zip(h, [a, c1, c, d, e]).map { $0 &+ $1 }
-    }
-    return h.flatMap { x in stride(from: UInt32(24), through: 0, by: -8).map { UInt8(x >> $0 & 255) } }
-}
-
 public final class NWListener: @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
     public struct Service: Sendable { public let name: String?, type: String; public init(name: String? = nil, type: String) { (self.name, self.type) = (name, type) } }

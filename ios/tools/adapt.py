@@ -503,12 +503,14 @@ def main():
             head = 'import BlinkrunFoundation; import XCTest' if who else 'import BlinkrunFoundation'
             write(os.path.join(out, name, within), f'{head}\n#sourceLocation(file: "{path}", line: 1)\n{text}{more}')
         if said:
-            write(os.path.join(out, name, 'Main__.swift'), '''import Testing
+            write(os.path.join(out, name, 'Main__.swift'), '''import BlinkrunFoundation
+import Testing
 import XCTest
 
 // Written by adapt.py: every test of XCTest there is. With `--testing-library swift-testing`, Swift Testing finds its own.
 @main enum Main__ {
     @MainActor static func main() {
+        setenv("XCTestConfigurationFilePath", "blinkrun", 0)
         if CommandLine.arguments.contains("swift-testing") {
             Task { await Testing.__swiftPMEntryPoint() as Never }
             while true { RunLoop.main.run(until: .distantFuture) }

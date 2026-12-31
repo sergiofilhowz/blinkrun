@@ -1,4 +1,5 @@
 import CoreGraphics
+@_spi(Modules) import QuartzCore
 
 public nonisolated enum UIInterfaceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft = 4, landscapeRight = 3; public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }; public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown } }
 public nonisolated struct UIInterfaceOrientationMask: OptionSet, Sendable {
@@ -102,9 +103,13 @@ extension UIApplicationDelegate {
     open var statusBarOrientation: UIInterfaceOrientation { .portrait }
     /// What the app asked to open outside, in order.
     public private(set) var opened: [URL] = []
-    open func canOpenURL(_ url: URL) -> Bool { ["http", "https", "mailto", "tel"].contains(url.scheme) }
-    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { opened.append(url); completionHandler?(true) }
-    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { opened.append(url); return true }
+    /// What there is an app for, as on a simulator: Safari, Settings and the app itself. No Mail, and no Phone.
+    open func canOpenURL(_ url: URL) -> Bool {
+        let own = (Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        return (["http", "https", "app-settings"] + own).contains(url.scheme?.lowercased())
+    }
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = canOpenURL(url); if can { opened.append(url) }; completionHandler?(can) }
+    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url) }; return can }
     private var tasks = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)?) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
@@ -192,7 +197,18 @@ extension UIApplicationDelegate {
             if !isHidden { root.appear() }
         }
     }
-    open override var isHidden: Bool { didSet { if oldValue != isHidden { isHidden ? rootViewController?.disappear() : rootViewController?.appear() } } }
+    open override var isHidden: Bool {
+        didSet {
+            guard oldValue != isHidden else { return }
+            isHidden ? rootViewController?.disappear() : rootViewController?.appear()
+            Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
+            Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
+            setNeedsLayout()
+        }
+    }
+    private struct Shown { weak var window: UIWindow? }
+    /// The windows that show, each laid out in the frame's turn. None is kept by being here.
+    private static var shown: [Shown] = []
     open func makeKey() {
         guard canBecomeKey, !isKeyWindow else { return }
         for one in windowScene?.windows ?? [] where one !== self && one.isKeyWindow { one.resignKey() }

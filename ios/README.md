@@ -28,7 +28,7 @@ blinkrun: not ready yet: a finger on the screen (AppTests/CartTests.swift:41)
 ```
 docker build -t blinkrun-ios ios                              # swift:6.4.2 and Python
 ios/tools/build.py plan.json                                  # the three builds; what plan.json has: build.py --help
-ios/tools/test.py build/app/run --jobs 8 --json results.json  # the app's own tests, XCTest and Swift Testing
+ios/tools/test.py build/run --jobs 8 --json results.json  # the app's own tests, XCTest and Swift Testing
 ```
 
 Run both tools inside that container, or wherever there is a Swift 6.4 for Linux.
@@ -43,7 +43,8 @@ Run both tools inside that container, or wherever there is a Swift 6.4 for Linux
 
 ## What it doesn't do
 
-- **Screens.** Views keep what they were given, and that is all for now.
+- **Screens.** Views keep what they were given. A window that shows lays its views out, by frames and by constraints, once a turn as an iPhone does; a SwiftUI view in it
+  says that it isn't ready, and so does whatever needs a picture or the width of a text.
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). A test that uses them has to be changed or left out.
 - **An app that comes compiled.** It wants the sources: an `.ipa` or `.app` has Apple's code in it.
 - **Being the judge.** What passes here and fails on an iPhone is a bug here.

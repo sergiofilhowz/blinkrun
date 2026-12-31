@@ -41,12 +41,12 @@ JOBS = str(os.cpu_count())
 LINK = ['-use-ld=lld', '-Xlinker', '-z', '-Xlinker', 'nostart-stop-gc', '-lz', '-lstdc++']
 
 
-def swift(folder, scratch, **more):
-    subprocess.run(['swift', 'build', '-j', JOBS, '--disable-sandbox', '-debug-info-format', 'none', '--scratch-path', scratch, '-Xcc', f'-I{IOS}/include'], cwd=folder, env={**os.environ, **more}, check=True)
+def swift(folder, scratch, kind='debug', **more):
+    subprocess.run(['swift', 'build', '-c', kind, '-j', JOBS, '--disable-sandbox', '-debug-info-format', 'none', '--scratch-path', scratch, '-Xcc', f'-I{IOS}/include'], cwd=folder, env={**os.environ, **more}, check=True)
 
 
-def products(scratch):
-    found = glob.glob(f'{scratch}/out/Products/Debug-linux-*')
+def products(scratch, kind='Debug'):
+    found = glob.glob(f'{scratch}/out/Products/{kind}-linux-*')
     if not found:
         raise SystemExit(f'nothing is built in {scratch} yet')
     return found[0]
@@ -78,8 +78,8 @@ def maps(scratch):
 
 def package(plan, there, own, opened):
     say = json.dumps
-    flags = ['-suppress-warnings', '-gline-tables-only', '-I', own, '-I', products(opened), '-I', f'{IOS}/modules/zlib', *maps(opened), *plan.get('flags', [])]
-    objects = [o for place in (own, products(opened)) for o in sorted(glob.glob(place + '/*.o')) if os.path.basename(o) != 'Open.o']
+    flags = ['-suppress-warnings', '-gline-tables-only', '-I', own, '-I', products(opened, 'Release'), '-I', f'{IOS}/modules/zlib', *maps(opened), *plan.get('flags', [])]
+    objects = [o for place in (own, products(opened, 'Release')) for o in sorted(glob.glob(place + '/*.o')) if os.path.basename(o) != 'Open.o']
     lines = []
     for one in plan['targets']:
         settings = ['.define("BLINKRUN_IOS")', '.define("DEBUG")', '.enableUpcomingFeature("BareSlashRegexLiterals")', '.unsafeFlags(flags)']
@@ -116,12 +116,13 @@ def bundle(plan, base, out, program):
                 shutil.copytree(more, os.path.join(there, os.path.basename(more)), dirs_exist_ok=True)
             else:
                 shutil.copy(more, there)
-    info = {'CFBundleExecutable': os.path.basename(program), 'CFBundleName': plan['targets'][0]['name'], 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1'}
+    info = {'CFBundleName': [t['name'] for t in plan['targets'] if not t.get('runs')][-1], 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1'}
     for part in plan['info'] if isinstance(plan.get('info'), list) else [plan.get('info', {})]:
         if isinstance(part, str):
             with open(os.path.join(base, part), 'rb') as f:
                 part = plistlib.load(f)
         info.update(part)
+    info['CFBundleExecutable'] = os.path.basename(program)
     with open(os.path.join(there, 'Info.plist'), 'wb') as f:
         plistlib.dump(info, f)
     os.link(program, os.path.join(there, os.path.basename(program)))
@@ -130,17 +131,20 @@ def bundle(plan, base, out, program):
 def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument('plan')
-    ask.add_argument('parts', nargs='*', choices=['open', 'own', 'app', []])
+    ask.add_argument('parts', nargs='*', metavar='open|own|app')
     ask = ask.parse_args()
+    if wrong := set(ask.parts) - {'open', 'own', 'app'}:
+        raise SystemExit(f'no such part: {", ".join(sorted(wrong))}')
     with open(ask.plan, encoding='utf-8') as f:
         plan = json.load(f)
     base = os.path.dirname(os.path.abspath(ask.plan))
     out, parts = os.path.join(base, plan.get('out', 'build')), ask.parts or ['open', 'own', 'app']
     opened, own, app = (os.path.join(out, name) for name in ('open', 'own', 'app'))
     if 'open' in parts:
-        swift(os.path.join(base, plan['open']), opened)
+        # Optimised, as an app never steps into them: a fourth of the size, and stacks that fit an iPhone's threads.
+        swift(os.path.join(base, plan['open']), opened, 'release')
     if 'own' in parts:
-        swift(IOS, own, BLINKRUN_OPEN=products(opened))
+        swift(IOS, own, BLINKRUN_OPEN=products(opened, 'Release'))
     if 'app' in parts:
         os.makedirs(app, exist_ok=True)
         subprocess.run([sys.executable, '-B', f'{HERE}/adapt.py', app, *(f'{t["name"]}={os.path.join(base, t["path"])}' for t in plan['targets'])], check=True)

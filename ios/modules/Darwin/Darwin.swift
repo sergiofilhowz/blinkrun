@@ -13,8 +13,8 @@ public let CLOCK_UPTIME_RAW: Int32 = 1, CLOCK_MONOTONIC_RAW_APPROX: Int32 = 4
 
 public func clock_gettime_nsec_np(_ c: Int32) -> UInt64 { var t = timespec(); clock_gettime(c, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
 @_silgen_name("malloc_trim") private func trim(_ keep: Int) -> Int32
-/// Everything there is, and what comes next, have other numbers here.
-public func dlsym(_ from: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>!) -> UnsafeMutableRawPointer! {
+/// Everything there is, and what comes next, have other numbers here. It takes a String to go before glibc's, which Foundation brings too.
+public func dlsym(_ from: UnsafeMutableRawPointer?, _ name: String) -> UnsafeMutableRawPointer! {
     switch Int(bitPattern: from) { case -2, -3, -5: Glibc.dlsym(nil, name); default: Glibc.dlsym(from, name) }
 }
 @_silgen_name("malloc_usable_size") private func usable(_ p: UnsafeRawPointer?) -> Int
