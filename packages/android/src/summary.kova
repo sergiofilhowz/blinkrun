@@ -4,7 +4,9 @@ import std
 
 pub struct Failed {
     title: String,
+    // What failures are put together by, and what this one says itself.
     reason: String,
+    message: String,
     stack: String,
 }
 
@@ -40,11 +42,18 @@ pub fn summary_of(classes: []ClassResult, known: Set<String>) Summary {
                 s.expected += 1
             } else {
                 var reason: String = reason_of(one.stack)
+                var message: String = message_of(one.stack)
                 if one.verdict == Verdict.Crashed {
                     reason = "It began and never ended: ${end_text(class.code)}"
+                    message = reason.clone()
                 }
                 s.failures->push(
-                    Failed{ title: own title, reason: own reason, stack: one.stack.clone() },
+                    Failed{
+                        title: own title,
+                        reason: own reason,
+                        message: own message,
+                        stack: one.stack.clone(),
+                    },
                 )
             }
         }
@@ -52,10 +61,12 @@ pub fn summary_of(classes: []ClassResult, known: Set<String>) Summary {
         if rest > 0 && known.contains(class.name) {
             s.expected += rest
         } else if rest > 0 {
+            let reason: String = "Never ran: ${end_text(class.code)}"
             s.failures->push(
                 Failed{
                     title: "${class.name}: ${plural(rest, "test", "tests")}",
-                    reason: "Never ran: ${end_text(class.code)}",
+                    reason: reason.clone(),
+                    message: own reason,
                     stack: "",
                 },
             )
@@ -69,6 +80,8 @@ const STACK_LINES: usize = 16
 
 struct Reason {
     text: String,
+    // What the first of them says, numbers and all.
+    message: String,
     titles: List<String>,
 }
 
@@ -85,7 +98,11 @@ fn (s: Summary).reasons() List<Reason> {
         }
         if !found {
             out->push(
-                Reason{ text: one.reason.clone(), titles: List<String>.from([one.title.clone()]) },
+                Reason{
+                    text: one.reason.clone(),
+                    message: one.message.clone(),
+                    titles: List<String>.from([one.title.clone()]),
+                },
             )
         }
     }
@@ -114,7 +131,12 @@ pub fn (s: Summary).text(output: String, wall: std::Duration) String {
     if s.failures.len() > 0 {
         out->append("\n  ${s.failures.len()} failed, by reason:\n")
         for reason in s.reasons() {
-            out->append("\n    ${reason.titles.len()} × ${reason.text}\n")
+            // A single one hides nothing by its numbers.
+            var said: String = reason.text.clone()
+            if reason.titles.len() == 1 {
+                said = reason.message.clone()
+            }
+            out->append("\n    ${reason.titles.len()} × ${said}\n")
             for title in reason.titles {
                 out->append("        ${title}\n")
             }
