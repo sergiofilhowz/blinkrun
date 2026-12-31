@@ -53,6 +53,8 @@ pub struct Flow {
     pub words_used: u32,
     // Registers that a function gives back as they were, and that are used here
     pub kept: u32,
+    // `rbp` holds the frame, as the stack pointer moves while the function runs.
+    pub based: bool,
     // Where the registers that a call doesn't keep are lost
     calls: List<u32>,
     // Where `rax` and `rdx` are, and where `rcx`
@@ -83,6 +85,7 @@ pub fn Flow.new() Flow {
         at: List<i32>.new(),
         words_used: 0,
         kept: 0,
+        based: false,
         calls: List<u32>.new(),
         divisions: List<u32>.new(),
         shifts: List<u32>.new(),
@@ -101,7 +104,7 @@ pub fn (c: Code).reads_of(i: Ins, out: mut List<u32>) {
     out->clear()
     match i.op {
         Op.Nop, Op.Entry, Op.Label, Op.Jump, Op.Const, Op.FloatConst, Op.Trap, Op.TakeError => {}
-        Op.Address => {}
+        Op.Address, Op.LabelAddress => {}
         Op.Switch => out->push(i.a)
         Op.Return => out->append(c.items(i.c))
         Op.Call, Op.CallC => out->append(c.items(i.c))
@@ -182,7 +185,9 @@ pub fn (c: Code).writes_of(i: Ins, out: mut List<u32>) {
         Op.CountOnes,
         Op.LeadingZeros,
         Op.TrailingZeros,
-        Op.SwapBytes => out->push(i.dst)
+        Op.SwapBytes,
+        Op.LabelAddress,
+        Op.Reserve => out->push(i.dst)
         _ => {}
     }
 }
@@ -220,7 +225,8 @@ fn (i: Ins).idle() bool {
         Op.CountOnes,
         Op.LeadingZeros,
         Op.TrailingZeros,
-        Op.SwapBytes => return true
+        Op.SwapBytes,
+        Op.LabelAddress => return true
         _ => return false
     }
 }
@@ -394,6 +400,7 @@ fn (f: mut Flow)->find_blocks(c: Code) {
             Op.Jump => f->end_block(from, u32(i) + 1, label, [one.a, 0], 0)
             Op.Branch, Op.FloatBranch => f->end_block(from, u32(i) + 1, label, [one.dst, one.c], 0)
             Op.Switch => f->end_block(from, u32(i) + 1, label, [one.c, 0], one.b)
+            Op.JumpTo => f->end_block(from, u32(i) + 1, label, [0, 0], one.c)
             Op.Return, Op.Throw, Op.Trap => f->end_block(from, u32(i) + 1, label, [0, 0], 0)
             _ => continue
         }
@@ -537,6 +544,7 @@ fn (f: Flow).read_through(c: mut Code, one: mut Ins) {
         Op.FloatConst,
         Op.Trap,
         Op.TakeError,
+        Op.LabelAddress,
         Op.Address => return
         Op.Return, Op.Call, Op.CallC, Op.CallTo, Op.CallCell => {
             if one.c != 0 {
@@ -821,6 +829,10 @@ pub fn (f: mut Flow)->give_registers(c: mut Code) {
     f.at->append(List<i32>.filled(count, NO_PLACE))
     f.words_used = 0
     f.kept = 0
+    f.based = c.reserves()
+    if f.based {
+        f.kept = u32(1) << u32(RBP)
+    }
     f->sort_spans(2 * c.ins.len() + 2)
     f.active->clear()
     for i in 0..<f.order.len() {
@@ -850,6 +862,16 @@ fn (f: mut Flow)->sort_spans(places: usize) {
             f.work[usize(s.from)] += 1
         }
     }
+}
+
+// Whether the function takes memory of the stack that nobody knows the size of before.
+fn (c: Code).reserves() bool {
+    for one in c.ins {
+        if one.op == Op.Reserve {
+            return true
+        }
+    }
+    return false
 }
 
 fn (f: mut Flow)->place_one(c: Code, v: u32) {
@@ -884,6 +906,9 @@ fn (f: mut Flow)->place_one(c: Code, v: u32) {
         }
     }
     if !real {
+        if f.based {
+            free &= ~(u32(1) << u32(RBP))
+        }
         if crosses(f.divisions, s) {
             free &= ~u32(0b101)
         }

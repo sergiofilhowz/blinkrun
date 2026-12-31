@@ -94,6 +94,12 @@ pub enum Op implements std::Equality {
     TrapIf,
     // a: which trap
     Trap,
+    // To the address in a, which is that of one of the labels in list c
+    JumpTo,
+    // The address of a label: a
+    LabelAddress,
+    // The address of a bytes on the stack that stay until the function returns
+    Reserve,
 }
 
 // The base of an address is a slot
@@ -310,6 +316,7 @@ pub fn (c: Code).ended() bool {
 pub fn (op: Op).ends() bool {
     match op {
         Op.Jump, Op.Branch, Op.FloatBranch, Op.Switch, Op.Return, Op.Throw, Op.Trap => return true
+        Op.JumpTo => return true
         _ => return false
     }
 }
