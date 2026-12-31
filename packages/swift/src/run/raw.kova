@@ -1,0 +1,103 @@
+import c
+import std::ptr
+
+// Memory by its address. What generated code works on is all outside of what Kova keeps.
+
+#c(never_blocks)
+pub fn get64(at: u64) u64 {
+    return c::sw_get64(at)
+}
+
+#c(never_blocks)
+pub fn get32(at: u64) u32 {
+    return c::sw_get32(at)
+}
+
+#c(never_blocks)
+pub fn get16(at: u64) u16 {
+    return c::sw_get16(at)
+}
+
+#c(never_blocks)
+pub fn get8(at: u64) u8 {
+    return c::sw_get8(at)
+}
+
+#c(never_blocks)
+pub fn set64(at: u64, x: u64) {
+    c::sw_set64(at, x)
+}
+
+#c(never_blocks)
+pub fn set32(at: u64, x: u32) {
+    c::sw_set32(at, x)
+}
+
+#c(never_blocks)
+pub fn set16(at: u64, x: u16) {
+    c::sw_set16(at, x)
+}
+
+#c(never_blocks)
+pub fn set8(at: u64, x: u8) {
+    c::sw_set8(at, x)
+}
+
+// The two may overlap.
+#c(never_blocks)
+pub fn move_bytes(to: u64, from: u64, count: u64) {
+    c::sw_move(to, from, count)
+}
+
+#c(never_blocks)
+pub fn fill(at: u64, byte: u8, count: u64) {
+    c::sw_fill(at, byte, count)
+}
+
+#c(never_blocks)
+pub fn compare(a: u64, b: u64, count: u64) i32 {
+    return c::sw_compare(a, b, count)
+}
+
+#c(never_blocks)
+pub fn put(to: u64, bytes: []u8) {
+    if bytes.len() > 0 {
+        c::sw_put(to, ptr::of(bytes[0]), u64(bytes.len()))
+    }
+}
+
+// The bytes at an address, after those of `out`
+#c(never_blocks)
+pub fn take(from: u64, count: u64, out: mut List<u8>) {
+    if count == 0 {
+        return
+    }
+    let at: usize = out.len()
+    out->append(List<u8>.filled(usize(count), 0))
+    c::sw_take(ptr::of(mut out[at]), from, count)
+}
+
+#c(never_blocks)
+pub fn pages(bytes: u64, code: bool) u64 {
+    let at: u64 = c::sw_pages(bytes, code)
+    if at == 0 {
+        panic("no memory")
+    }
+    return at
+}
+
+#c(never_blocks)
+pub fn give_pages(at: u64, bytes: u64) {
+    c::sw_give_pages(at, bytes)
+}
+
+#c(never_blocks)
+pub fn guard(at: u64, bytes: u64) {
+    c::sw_guard(at, bytes)
+}
+
+// Calls code with two words.
+#c(never_blocks)
+pub fn enter(code: u64, a: u64, b: u64) u64 {
+    return c::sw_enter(code, a, b)
+}

@@ -1,0 +1,428 @@
+// Instructions of x86-64 as bytes. `base` is where the first of them will stand.
+
+pub const RAX: u8 = 0
+
+pub const RCX: u8 = 1
+
+pub const RDX: u8 = 2
+
+pub const RBX: u8 = 3
+
+pub const RSP: u8 = 4
+
+pub const RBP: u8 = 5
+
+pub const RSI: u8 = 6
+
+pub const RDI: u8 = 7
+
+pub const R_8: u8 = 8
+
+pub const R_9: u8 = 9
+
+pub const R_10: u8 = 10
+
+pub const R_11: u8 = 11
+
+pub const R_12: u8 = 12
+
+pub const R_13: u8 = 13
+
+pub const R_14: u8 = 14
+
+pub const R_15: u8 = 15
+
+// No register: the number that comes with it is an address as such.
+pub const NOWHERE: u8 = 255
+
+pub struct Asm {
+    pub bytes: List<u8>,
+    pub base: u64,
+}
+
+// [base + disp]
+pub struct Mem {
+    pub base: u8,
+    pub disp: i64,
+}
+
+pub fn Asm.new(base: u64) Asm {
+    return Asm{ bytes: List<u8>.new(), base: base }
+}
+
+pub fn (a: Asm).here() u64 {
+    return a.base + u64(a.bytes.len())
+}
+
+pub fn (a: mut Asm)->byte(b: u8) {
+    a.bytes->push(b)
+}
+
+pub fn (a: mut Asm)->half(x: u32) {
+    a.bytes->push(u8.wrap(x))
+    a.bytes->push(u8.wrap(x >> 8))
+    a.bytes->push(u8.wrap(x >> 16))
+    a.bytes->push(u8.wrap(x >> 24))
+}
+
+pub fn (a: mut Asm)->word(x: u64) {
+    a->half(u32.wrap(x))
+    a->half(u32.wrap(x >> 32))
+}
+
+pub fn (a: mut Asm)->set_half(at: usize, x: u32) {
+    a.bytes[at] = u8.wrap(x)
+    a.bytes[at + 1] = u8.wrap(x >> 8)
+    a.bytes[at + 2] = u8.wrap(x >> 16)
+    a.bytes[at + 3] = u8.wrap(x >> 24)
+}
+
+// `op`: up to three bytes, the first one lowest; `lead`: 0x66, 0xF2, 0xF3 or 0; `wide`: 64 bits.
+fn (a: mut Asm)->start(lead: u8, wide: bool, reg: u8, base: u8, low: bool) {
+    if lead != 0 {
+        a->byte(lead)
+    }
+    var rex: u8 = 0
+    if wide {
+        rex |= 8
+    }
+    if reg >= 8 && reg != NOWHERE {
+        rex |= 4
+    }
+    if base >= 8 && base != NOWHERE {
+        rex |= 1
+    }
+    if rex != 0 || low {
+        a->byte(0x40 | rex)
+    }
+}
+
+fn (a: mut Asm)->opcode(op: u32) {
+    var left: u32 = op
+    for {
+        a->byte(u8.wrap(left))
+        left = left >> 8
+        if left == 0 {
+            return
+        }
+    }
+}
+
+// Two registers; `low`: one of them is the lowest byte of `rsi` or the like.
+pub fn (a: mut Asm)->rr(lead: u8, wide: bool, op: u32, reg: u8, rm: u8, low: bool) {
+    a->start(lead, wide, reg, rm, low)
+    a->opcode(op)
+    a->byte(0xC0 | ((reg & 7) << 3) | (rm & 7))
+}
+
+// A register and memory; `after`: how many bytes of a number follow
+pub fn (a: mut Asm)->rm(lead: u8, wide: bool, op: u32, reg: u8, m: Mem, low: bool, after: u32) {
+    a->start(lead, wide, reg, m.base, low)
+    a->opcode(op)
+    let r: u8 = (reg & 7) << 3
+    if m.base == NOWHERE {
+        // From the next instruction on
+        a->byte(0x05 | r)
+        let next: i64 = i64(a.here()) + 4 + i64(after)
+        a->half(u32.wrap(m.disp - next))
+        return
+    }
+    let base: u8 = m.base & 7
+    var mode: u8 = 0x80
+    if m.disp == 0 && base != 5 {
+        mode = 0
+    } else if m.disp >= -128 && m.disp <= 127 {
+        mode = 0x40
+    }
+    if base == 4 {
+        a->byte(mode | r | 4)
+        a->byte(0x24)
+    } else {
+        a->byte(mode | r | base)
+    }
+    if mode == 0x40 {
+        a->byte(u8.wrap(m.disp))
+    } else if mode == 0x80 {
+        a->half(u32.wrap(m.disp))
+    }
+}
+
+// ---- moves ----
+
+pub fn (a: mut Asm)->move(to: u8, from: u8) {
+    if to != from {
+        a->rr(0, true, 0x8B, to, from, false)
+    }
+}
+
+pub fn (a: mut Asm)->number(to: u8, value: i64) {
+    if value == 0 {
+        a->rr(0, false, 0x33, to, to, false)
+    } else if value > 0 && value <= 0xFFFFFFFF {
+        a->start(0, false, 0, to, false)
+        a->byte(0xB8 | (to & 7))
+        a->half(u32.wrap(value))
+    } else if value < 0 && value >= -0x80000000 {
+        a->rr(0, true, 0xC7, 0, to, false)
+        a->half(u32.wrap(value))
+    } else {
+        a->start(0, true, 0, to, false)
+        a->byte(0xB8 | (to & 7))
+        a->word(u64.wrap(value))
+    }
+}
+
+// An address near the code
+pub fn (a: mut Asm)->near(to: u8, address: u64) {
+    a->rm(0, true, 0x8D, to, Mem{ base: NOWHERE, disp: i64(address) }, false, 0)
+}
+
+pub fn (a: mut Asm)->lea(to: u8, m: Mem) {
+    if m.disp == 0 && m.base != NOWHERE {
+        a->move(to, m.base)
+        return
+    }
+    a->rm(0, true, 0x8D, to, m, false, 0)
+}
+
+// Loads and extends to a whole word.
+pub fn (a: mut Asm)->load(w: u8, to: u8, m: Mem) {
+    match w {
+        AS_U8 => a->rm(0, false, 0xB60F, to, m, false, 0)
+        AS_U16 => a->rm(0, false, 0xB70F, to, m, false, 0)
+        AS_U32 => a->rm(0, false, 0x8B, to, m, false, 0)
+        AS_S8 => a->rm(0, true, 0xBE0F, to, m, false, 0)
+        AS_S16 => a->rm(0, true, 0xBF0F, to, m, false, 0)
+        AS_S32 => a->rm(0, true, 0x63, to, m, false, 0)
+        AS_F64 => a->rm(0xF2, false, 0x100F, to, m, false, 0)
+        AS_F32 => a->rm(0xF3, false, 0x100F, to, m, false, 0)
+        _ => a->rm(0, true, 0x8B, to, m, false, 0)
+    }
+}
+
+pub fn (a: mut Asm)->store(w: u8, m: Mem, from: u8) {
+    match w {
+        AS_U8, AS_S8 => a->rm(0, false, 0x88, from, m, from >= 4, 0)
+        AS_U16, AS_S16 => a->rm(0x66, false, 0x89, from, m, false, 0)
+        AS_U32, AS_S32 => a->rm(0, false, 0x89, from, m, false, 0)
+        AS_F64 => a->rm(0xF2, false, 0x110F, from, m, false, 0)
+        AS_F32 => a->rm(0xF3, false, 0x110F, from, m, false, 0)
+        _ => a->rm(0, true, 0x89, from, m, false, 0)
+    }
+}
+
+// A number that fits into 32 bits
+pub fn (a: mut Asm)->store_number(w: u8, m: Mem, value: i64) {
+    match w {
+        AS_U8, AS_S8 => {
+            a->rm(0, false, 0xC6, 0, m, false, 1)
+            a->byte(u8.wrap(value))
+        }
+        AS_U16, AS_S16 => {
+            a->rm(0x66, false, 0xC7, 0, m, false, 2)
+            a->byte(u8.wrap(value))
+            a->byte(u8.wrap(value >> 8))
+        }
+        AS_U32, AS_S32 => {
+            a->rm(0, false, 0xC7, 0, m, false, 4)
+            a->half(u32.wrap(value))
+        }
+        _ => {
+            a->rm(0, true, 0xC7, 0, m, false, 4)
+            a->half(u32.wrap(value))
+        }
+    }
+}
+
+pub fn (a: mut Asm)->extend(w: u8, to: u8, from: u8) {
+    match w {
+        AS_U8 => a->rr(0, false, 0xB60F, to, from, from >= 4)
+        AS_U16 => a->rr(0, false, 0xB70F, to, from, false)
+        AS_U32 => a->rr(0, false, 0x8B, to, from, false)
+        AS_S8 => a->rr(0, true, 0xBE0F, to, from, false)
+        AS_S16 => a->rr(0, true, 0xBF0F, to, from, false)
+        AS_S32 => a->rr(0, true, 0x63, to, from, false)
+        _ => a->move(to, from)
+    }
+}
+
+// ---- arithmetic ----
+
+// The numbers of `add or adc sbb and sub xor cmp`
+pub const X_ADD: u8 = 0
+
+pub const X_OR: u8 = 1
+
+pub const X_AND: u8 = 4
+
+pub const X_SUB: u8 = 5
+
+pub const X_XOR: u8 = 6
+
+pub const X_COMPARE: u8 = 7
+
+pub fn (a: mut Asm)->math(op: u8, to: u8, from: u8) {
+    a->rr(0, true, u32(op) * 8 + 3, to, from, false)
+}
+
+pub fn (a: mut Asm)->math_memory(op: u8, to: u8, m: Mem) {
+    a->rm(0, true, u32(op) * 8 + 3, to, m, false, 0)
+}
+
+pub fn (a: mut Asm)->math_number(op: u8, to: u8, value: i64) {
+    if value >= -128 && value <= 127 {
+        a->rr(0, true, 0x83, op, to, false)
+        a->byte(u8.wrap(value))
+    } else {
+        a->rr(0, true, 0x81, op, to, false)
+        a->half(u32.wrap(value))
+    }
+}
+
+pub fn (a: mut Asm)->multiply(to: u8, from: u8) {
+    a->rr(0, true, 0xAF0F, to, from, false)
+}
+
+pub fn (a: mut Asm)->multiply_number(to: u8, from: u8, value: i64) {
+    if value >= -128 && value <= 127 {
+        a->rr(0, true, 0x6B, to, from, false)
+        a->byte(u8.wrap(value))
+    } else {
+        a->rr(0, true, 0x69, to, from, false)
+        a->half(u32.wrap(value))
+    }
+}
+
+// `/2 not /3 neg /4 mul /5 imul /6 div /7 idiv` of 64 bits
+pub fn (a: mut Asm)->group(which: u8, on: u8) {
+    a->rr(0, true, 0xF7, which, on, false)
+}
+
+// `/4 shl /5 shr /7 sar`, by `cl` or by a number
+pub fn (a: mut Asm)->shift(which: u8, on: u8) {
+    a->rr(0, true, 0xD3, which, on, false)
+}
+
+pub fn (a: mut Asm)->shift_number(which: u8, on: u8, by: u8) {
+    a->rr(0, true, 0xC1, which, on, false)
+    a->byte(by)
+}
+
+pub fn (a: mut Asm)->compare(x: u8, y: u8) {
+    a->math(X_COMPARE, x, y)
+}
+
+pub fn (a: mut Asm)->compare_number(x: u8, value: i64) {
+    if value == 0 {
+        a->rr(0, true, 0x85, x, x, false)
+    } else {
+        a->math_number(X_COMPARE, x, value)
+    }
+}
+
+// 1 or 0 by the condition
+pub fn (a: mut Asm)->set(cc: u8, to: u8) {
+    a->rr(0, false, 0x900F | (u32(cc) << 8), 0, to, to >= 4)
+    a->rr(0, false, 0xB60F, to, to, to >= 4)
+}
+
+// ---- real numbers ----
+
+// `lead` 0xF2 for f64, 0xF3 for f32
+pub fn lead_of(w: u8) u8 {
+    if w == AS_F32 {
+        return 0xF3
+    }
+    return 0xF2
+}
+
+pub fn (a: mut Asm)->move_real(to: u8, from: u8) {
+    if to != from {
+        // movaps
+        a->rr(0, false, 0x280F, to, from, false)
+    }
+}
+
+pub fn (a: mut Asm)->real(w: u8, op: u32, to: u8, from: u8) {
+    a->rr(lead_of(w), false, op, to, from, false)
+}
+
+// The bits of a real number to a word, and back
+pub fn (a: mut Asm)->bits_of(w: u8, to: u8, from: u8) {
+    a->rr(0x66, w == AS_F64, 0x7E0F, from, to, false)
+}
+
+pub fn (a: mut Asm)->from_bits(w: u8, to: u8, from: u8) {
+    a->rr(0x66, w == AS_F64, 0x6E0F, to, from, false)
+}
+
+pub fn (a: mut Asm)->clear_real(to: u8) {
+    a->rr(0, false, 0x570F, to, to, false)
+}
+
+pub fn (a: mut Asm)->compare_real(w: u8, x: u8, y: u8) {
+    if w == AS_F64 {
+        a->rr(0x66, false, 0x2E0F, x, y, false)
+    } else {
+        a->rr(0, false, 0x2E0F, x, y, false)
+    }
+}
+
+// ---- control ----
+
+pub fn (a: mut Asm)->push(r: u8) {
+    a->start(0, false, 0, r, false)
+    a->byte(0x50 | (r & 7))
+}
+
+pub fn (a: mut Asm)->pop(r: u8) {
+    a->start(0, false, 0, r, false)
+    a->byte(0x58 | (r & 7))
+}
+
+pub fn (a: mut Asm)->back() {
+    a->byte(0xC3)
+}
+
+pub fn (a: mut Asm)->call(target: u64) {
+    a->byte(0xE8)
+    let next: i64 = i64(a.here()) + 4
+    a->half(u32.wrap(i64(target) - next))
+}
+
+pub fn (a: mut Asm)->jump(target: u64) {
+    a->byte(0xE9)
+    let next: i64 = i64(a.here()) + 4
+    a->half(u32.wrap(i64(target) - next))
+}
+
+pub fn (a: mut Asm)->call_memory(m: Mem) {
+    a->rm(0, false, 0xFF, 2, m, false, 0)
+}
+
+pub fn (a: mut Asm)->call_register(r: u8) {
+    a->rr(0, false, 0xFF, 2, r, false)
+}
+
+pub fn (a: mut Asm)->jump_register(r: u8) {
+    a->rr(0, false, 0xFF, 4, r, false)
+}
+
+// A jump whose way is written later: the place of its four bytes.
+pub fn (a: mut Asm)->jump_when(cc: u8) usize {
+    a->byte(0x0F)
+    a->byte(0x80 | cc)
+    a->half(0)
+    return a.bytes.len() - 4
+}
+
+pub fn (a: mut Asm)->jump_on() usize {
+    a->byte(0xE9)
+    a->half(0)
+    return a.bytes.len() - 4
+}
+
+// Makes the jump at `at` go to the byte `to`.
+pub fn (a: mut Asm)->aim(at: usize, to: usize) {
+    a->set_half(at, u32.wrap(i64(to) - i64(at) - 4))
+}

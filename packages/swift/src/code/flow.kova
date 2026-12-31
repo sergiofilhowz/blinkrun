@@ -1,0 +1,987 @@
+import std::math
+
+// What is alive where, and which register each variable gets: a linear scan over whole intervals.
+
+struct Block {
+    // Instructions `from ..< to`
+    from: u32,
+    to: u32,
+    label: u32,
+    next: [2]u32,
+    // A list of labels in `Code.lists`, for a `Switch`
+    others: u32,
+    reached: bool,
+}
+
+// Where a variable is alive: `2 * i` is where instruction `i` reads, `2 * i + 1` where it writes.
+struct Span {
+    from: u32,
+    to: u32,
+    // How often it is used, loops counting more
+    weight: u32,
+    // A variable that had better have the same register, or 0
+    like: u32,
+    // A register that had better be it, or `NOWHERE`
+    hint: u8,
+}
+
+// Not in a register: the number of its place in memory follows from this on
+const IN_MEMORY: i32 = 1000
+
+const NO_PLACE: i32 = -1
+
+// A number that is written again wherever it is read
+const AGAIN: i32 = -2
+
+pub struct Flow {
+    blocks: List<Block>,
+    // label: its block + 1
+    block_of: List<u32>,
+    // Variables that live in more than one block have a bit in the sets
+    bit_of: List<u32>,
+    wide: List<u32>,
+    words: usize,
+    alive_in: List<u64>,
+    alive_out: List<u64>,
+    reads: List<u64>,
+    writes: List<u64>,
+    spans: List<Span>,
+    uses: List<u32>,
+    // Of each variable: its register, or a place in memory
+    pub at: List<i32>,
+    // How many words of memory variables take
+    pub words_used: u32,
+    // Registers that a function gives back as they were, and that are used here
+    pub kept: u32,
+    // Where the registers that a call doesn't keep are lost
+    calls: List<u32>,
+    // Where `rax` and `rdx` are, and where `rcx`
+    divisions: List<u32>,
+    shifts: List<u32>,
+    // The only instruction that writes it, or 0 if there are more
+    writer: List<u32>,
+    order: List<u32>,
+    active: List<u32>,
+    reading: List<u32>,
+    writing: List<u32>,
+    work: List<u32>,
+}
+
+pub fn Flow.new() Flow {
+    return Flow{
+        blocks: List<Block>.new(),
+        block_of: List<u32>.new(),
+        bit_of: List<u32>.new(),
+        wide: List<u32>.new(),
+        words: 0,
+        alive_in: List<u64>.new(),
+        alive_out: List<u64>.new(),
+        reads: List<u64>.new(),
+        writes: List<u64>.new(),
+        spans: List<Span>.new(),
+        uses: List<u32>.new(),
+        at: List<i32>.new(),
+        words_used: 0,
+        kept: 0,
+        calls: List<u32>.new(),
+        divisions: List<u32>.new(),
+        shifts: List<u32>.new(),
+        writer: List<u32>.new(),
+        order: List<u32>.new(),
+        active: List<u32>.new(),
+        reading: List<u32>.new(),
+        writing: List<u32>.new(),
+        work: List<u32>.new(),
+    }
+}
+
+// ---- what an instruction reads and writes ----
+
+pub fn (c: Code).reads_of(i: Ins, out: mut List<u32>) {
+    out->clear()
+    match i.op {
+        Op.Nop, Op.Entry, Op.Label, Op.Jump, Op.Const, Op.FloatConst, Op.Trap, Op.TakeError => {}
+        Op.Address => {}
+        Op.Return => out->append(c.items(i.c))
+        Op.Call, Op.CallC => out->append(c.items(i.c))
+        Op.CallTo, Op.CallCell => {
+            out->append(c.items(i.c))
+            out->push(i.a)
+        }
+        Op.Load, Op.StoreConst, Op.Clear => {
+            if i.a != 0 && (i.a & SLOT) == 0 {
+                out->push(i.a)
+            }
+        }
+        Op.Store => {
+            if i.a != 0 && (i.a & SLOT) == 0 {
+                out->push(i.a)
+            }
+            out->push(i.b)
+        }
+        Op.Copy => {
+            if (i.a & SLOT) == 0 {
+                out->push(i.a)
+            }
+            if (i.b & SLOT) == 0 {
+                out->push(i.b)
+            }
+        }
+        _ => {
+            if i.a != 0 {
+                out->push(i.a)
+            }
+            if i.b != 0 {
+                out->push(i.b)
+            }
+        }
+    }
+}
+
+pub fn (c: Code).writes_of(i: Ins, out: mut List<u32>) {
+    out->clear()
+    match i.op {
+        Op.Entry => out->append(c.items(i.c))
+        Op.Call, Op.CallTo, Op.CallCell, Op.CallC => out->append(c.items(i.b))
+        Op.TakeError, Op.MulWide => {
+            out->push(i.dst)
+            out->push(i.c)
+        }
+        Op.Const,
+        Op.FloatConst,
+        Op.Move,
+        Op.Add,
+        Op.Sub,
+        Op.Mul,
+        Op.And,
+        Op.Or,
+        Op.Xor,
+        Op.Shl,
+        Op.Shr,
+        Op.Div,
+        Op.Rem,
+        Op.Extend,
+        Op.Set,
+        Op.FloatSet,
+        Op.Load,
+        Op.Address,
+        Op.FloatAdd,
+        Op.FloatSub,
+        Op.FloatMul,
+        Op.FloatDiv,
+        Op.FloatSqrt,
+        Op.FloatNeg,
+        Op.FloatAbs,
+        Op.FloatRound,
+        Op.IntToFloat,
+        Op.FloatToInt,
+        Op.FloatToFloat,
+        Op.BitsToFloat,
+        Op.FloatToBits,
+        Op.CountOnes,
+        Op.LeadingZeros,
+        Op.TrailingZeros,
+        Op.SwapBytes => out->push(i.dst)
+        _ => {}
+    }
+}
+
+// Whether an instruction that nobody reads the result of may go.
+fn (i: Ins).idle() bool {
+    match i.op {
+        Op.Add, Op.Sub, Op.Mul => return i.c == 0
+        Op.Const,
+        Op.FloatConst,
+        Op.Move,
+        Op.And,
+        Op.Or,
+        Op.Xor,
+        Op.Shl,
+        Op.Shr,
+        Op.Extend,
+        Op.Set,
+        Op.FloatSet,
+        Op.Load,
+        Op.Address,
+        Op.FloatAdd,
+        Op.FloatSub,
+        Op.FloatMul,
+        Op.FloatDiv,
+        Op.FloatSqrt,
+        Op.FloatNeg,
+        Op.FloatAbs,
+        Op.FloatRound,
+        Op.IntToFloat,
+        Op.FloatToInt,
+        Op.FloatToFloat,
+        Op.BitsToFloat,
+        Op.FloatToBits,
+        Op.CountOnes,
+        Op.LeadingZeros,
+        Op.TrailingZeros,
+        Op.SwapBytes => return true
+        _ => return false
+    }
+}
+
+// The label where a call goes when it throws, or 0.
+fn (i: Ins).way_out() u32 {
+    match i.op {
+        Op.Call, Op.CallTo, Op.CallCell => return i.dst
+        _ => return 0
+    }
+}
+
+// ---- variables instead of memory ----
+
+// A slot that is only ever read and written in the same pieces becomes variables.
+pub fn (c: mut Code)->lift_slots() {
+    let count: usize = c.slots.len()
+    if count == 0 {
+        return
+    }
+    var lost = List<bool>.filled(count, false)
+    // For each slot the pieces it is used in: offset, width, variable, the next one
+    var first = List<u32>.filled(count, 0)
+    var pieces = List<[4]u32>.new()
+    pieces->push([0, 0, 0, 0])
+    for i in 0..<c.ins.len() {
+        let one: Ins = c.ins[i]
+        match one.op {
+            Op.Load, Op.Store, Op.StoreConst => {
+                if (one.a & SLOT) != 0 {
+                    let s: usize = usize(one.a & ~SLOT)
+                    if !lost[s] && !add_piece(mut first, mut pieces, s, one) {
+                        lost[s] = true
+                    }
+                }
+                if one.op == Op.Store && (one.b & SLOT) != 0 {
+                    lost[usize(one.b & ~SLOT)] = true
+                }
+            }
+            Op.Address => lost[usize(one.a & ~SLOT)] = true
+            Op.Copy => {
+                if (one.a & SLOT) != 0 {
+                    lost[usize(one.a & ~SLOT)] = true
+                }
+                if (one.b & SLOT) != 0 {
+                    lost[usize(one.b & ~SLOT)] = true
+                }
+            }
+            Op.Clear => {
+                if (one.a & SLOT) != 0 {
+                    lost[usize(one.a & ~SLOT)] = true
+                }
+            }
+            _ => {}
+        }
+    }
+    for s in 0..<count {
+        if lost[s] {
+            continue
+        }
+        c.slots[s].gone = true
+        var p: usize = usize(first[s])
+        for p != 0 {
+            var kind: u8 = AS_64
+            if pieces[p][1] >= u32(AS_F64) {
+                kind = u8(pieces[p][1])
+            }
+            pieces[p][2] = c->variable(kind)
+            p = usize(pieces[p][3])
+        }
+    }
+    for i in 0..<c.ins.len() {
+        let one: Ins = c.ins[i]
+        if (
+            (one.op != Op.Load && one.op != Op.Store && one.op != Op.StoreConst)
+            || (one.a & SLOT) == 0
+            || lost[usize(one.a & ~SLOT)]
+        ) {
+            continue
+        }
+        var p: usize = usize(first[usize(one.a & ~SLOT)])
+        for i64(pieces[p][0]) != one.imm {
+            p = usize(pieces[p][3])
+        }
+        let v: u32 = pieces[p][2]
+        var now: Ins = Op.Move.blank()
+        now.w = c.kinds[usize(v)]
+        match one.op {
+            Op.Load => {
+                now.dst = one.dst
+                now.a = v
+            }
+            Op.Store => {
+                now.dst = v
+                now.a = one.b
+                if one.w < AS_64 || (one.w > AS_64 && one.w < AS_S64) {
+                    // What is stored is cut, and comes back as it is read.
+                    now.op = Op.Extend
+                    now.w = one.w
+                }
+            }
+            _ => {
+                now.op = Op.Const
+                now.dst = v
+                now.imm = i64(i32.wrap(one.c))
+            }
+        }
+        c.ins[i] = now
+    }
+}
+
+fn add_piece(first: mut List<u32>, pieces: mut List<[4]u32>, s: usize, one: Ins) bool {
+    if one.imm < 0 || one.imm > 0x7FFFFFFF {
+        return false
+    }
+    let at: u32 = u32(one.imm)
+    let size: u32 = size_of(one.w)
+    var p: usize = usize(first[s])
+    for p != 0 {
+        let other: [4]u32 = pieces[p]
+        if other[0] == at {
+            return other[1] == u32(one.w)
+        }
+        let other_size: u32 = size_of(u8(other[1]))
+        if at < other[0] + other_size && other[0] < at + size {
+            return false
+        }
+        p = usize(other[3])
+    }
+    pieces->push([at, u32(one.w), 0, first[s]])
+    first[s] = u32(pieces.len()) - 1
+    return true
+}
+
+pub fn size_of(w: u8) u32 {
+    if w == AS_F64 {
+        return 8
+    }
+    if w == AS_F32 {
+        return 4
+    }
+    return u32(1) << u32(w & 3)
+}
+
+// ---- blocks ----
+
+fn (f: mut Flow)->find_blocks(c: Code) {
+    f.blocks->clear()
+    f.block_of->clear()
+    f.block_of->append(List<u32>.filled(usize(c.labels), 0))
+    var from: u32 = 0
+    var label: u32 = 0
+    for i in 0..<c.ins.len() {
+        let one: Ins = c.ins[i]
+        if one.op == Op.Label {
+            if usize(from) < i {
+                f->end_block(from, u32(i), label, [one.a, 0], 0)
+            }
+            from = u32(i)
+            label = one.a
+            continue
+        }
+        let out: u32 = one.way_out()
+        if out != 0 {
+            f->end_block(from, u32(i) + 1, label, [0xFFFFFFFF, out], 0)
+            from = u32(i) + 1
+            label = 0
+            continue
+        }
+        match one.op {
+            Op.Jump => f->end_block(from, u32(i) + 1, label, [one.a, 0], 0)
+            Op.Branch, Op.FloatBranch => f->end_block(from, u32(i) + 1, label, [one.dst, one.c], 0)
+            Op.Switch => f->end_block(from, u32(i) + 1, label, [one.c, 0], one.b)
+            Op.Return, Op.Throw, Op.Trap => f->end_block(from, u32(i) + 1, label, [0, 0], 0)
+            _ => continue
+        }
+        from = u32(i) + 1
+        label = 0
+    }
+    if usize(from) < c.ins.len() {
+        f->end_block(from, u32(c.ins.len()), label, [0, 0], 0)
+    }
+}
+
+fn (f: mut Flow)->end_block(from: u32, to: u32, label: u32, next: [2]u32, others: u32) {
+    if from == to {
+        return
+    }
+    f.blocks->push(
+        Block{ from: from, to: to, label: label, next: next, others: others, reached: false },
+    )
+    if label != 0 {
+        f.block_of[usize(label)] = u32(f.blocks.len())
+    }
+}
+
+// The blocks that one goes to, into `work`.
+fn (f: mut Flow)->push_next(c: Code, b: usize) {
+    let block: Block = f.blocks[b]
+    for n in block.next {
+        if n == 0xFFFFFFFF {
+            f.work->push(u32(b) + 1)
+        } else if n != 0 {
+            let to: u32 = f.block_of[usize(n)]
+            if to != 0 {
+                f.work->push(to - 1)
+            }
+        }
+    }
+    if block.others != 0 {
+        for n in c.items(block.others) {
+            let to: u32 = f.block_of[usize(n)]
+            if to != 0 {
+                f.work->push(to - 1)
+            }
+        }
+    }
+}
+
+fn (f: mut Flow)->mark_reached(c: Code) {
+    f.work->clear()
+    if f.blocks.len() == 0 {
+        return
+    }
+    f.work->push(0)
+    for f.work.len() > 0 {
+        let b: usize = usize(f.work->pop() ?? 0)
+        if b >= f.blocks.len() || f.blocks[b].reached {
+            continue
+        }
+        f.blocks[b].reached = true
+        f->push_next(c, b)
+    }
+}
+
+// ---- tidying ----
+
+// Where a variable is written once and by a move of another such one, that one is read instead;
+// then goes what nobody reads.
+fn (f: mut Flow)->tidy(c: mut Code) {
+    let count: usize = c.kinds.len()
+    f.writer->clear()
+    f.writer->append(List<u32>.filled(count, 0xFFFFFFFF))
+    f.uses->clear()
+    f.uses->append(List<u32>.filled(count, 0))
+    for b in 0..<f.blocks.len() {
+        if !f.blocks[b].reached {
+            for i in f.blocks[b].from..<f.blocks[b].to {
+                c.ins[usize(i)] = Op.Nop.blank()
+            }
+        }
+    }
+    for i in 0..<c.ins.len() {
+        c.writes_of(c.ins[i], mut f.writing)
+        for v in f.writing {
+            if f.writer[usize(v)] == 0xFFFFFFFF {
+                f.writer[usize(v)] = u32(i) + 1
+            } else {
+                f.writer[usize(v)] = 0
+            }
+        }
+    }
+    for i in 0..<c.ins.len() {
+        var one: Ins = c.ins[i]
+        f.read_through(mut c, mut one)
+        c.ins[i] = one
+        c.reads_of(one, mut f.reading)
+        for v in f.reading {
+            f.uses[usize(v)] += 1
+        }
+    }
+    var i: usize = c.ins.len()
+    for i > 0 {
+        i -= 1
+        let one: Ins = c.ins[i]
+        if one.idle() && f.uses[usize(one.dst)] == 0 {
+            c.reads_of(one, mut f.reading)
+            for v in f.reading {
+                f.uses[usize(v)] -= 1
+            }
+            c.ins[i] = Op.Nop.blank()
+        }
+    }
+}
+
+// What a variable is a mere copy of, or itself.
+fn (f: Flow).source(c: Code, v: u32) u32 {
+    var at: u32 = v
+    for _ in 0..<16 {
+        let w: u32 = f.writer[usize(at)]
+        if w == 0 || w == 0xFFFFFFFF {
+            return at
+        }
+        let one: Ins = c.ins[usize(w) - 1]
+        if one.op != Op.Move || c.kinds[usize(one.a)] != c.kinds[usize(at)] {
+            return at
+        }
+        let from: u32 = f.writer[usize(one.a)]
+        if from == 0 || from == 0xFFFFFFFF {
+            return at
+        }
+        at = one.a
+    }
+    return at
+}
+
+fn (f: Flow).read_through(c: mut Code, one: mut Ins) {
+    match one.op {
+        Op.Nop,
+        Op.Entry,
+        Op.Label,
+        Op.Jump,
+        Op.Const,
+        Op.FloatConst,
+        Op.Trap,
+        Op.TakeError,
+        Op.Address => return
+        Op.Return, Op.Call, Op.CallC, Op.CallTo, Op.CallCell => {
+            if one.c != 0 {
+                let from: usize = usize(one.c) + 1
+                for k in from..<(from + usize(c.lists[usize(one.c)])) {
+                    c.lists[k] = f.source(c, c.lists[k])
+                }
+            }
+            if one.op == Op.CallTo || one.op == Op.CallCell {
+                one.a = f.source(c, one.a)
+            }
+        }
+        _ => {
+            if one.a != 0 && (one.a & SLOT) == 0 {
+                one.a = f.source(c, one.a)
+            }
+            if one.b != 0 && (one.b & SLOT) == 0 && one.op != Op.Switch {
+                one.b = f.source(c, one.b)
+            }
+        }
+    }
+}
+
+// ---- alive ----
+
+fn (f: mut Flow)->find_alive(c: Code) {
+    let count: usize = c.kinds.len()
+    // Which variables leave their block
+    f.bit_of->clear()
+    f.bit_of->append(List<u32>.filled(count, 0))
+    f.wide->clear()
+    var seen = List<u32>.filled(count, 0)
+    for b in 0..<f.blocks.len() {
+        if !f.blocks[b].reached {
+            continue
+        }
+        for i in f.blocks[b].from..<f.blocks[b].to {
+            let one: Ins = c.ins[usize(i)]
+            c.reads_of(one, mut f.reading)
+            for k in 0..<f.reading.len() {
+                f->see(mut seen, f.reading[k], u32(b) + 1)
+            }
+            c.writes_of(one, mut f.writing)
+            for k in 0..<f.writing.len() {
+                f->see(mut seen, f.writing[k], u32(b) + 1)
+            }
+        }
+    }
+    f.words = (f.wide.len() + 63) / 64
+    let size: usize = f.words * f.blocks.len()
+    f.alive_in->clear()
+    f.alive_in->append(List<u64>.filled(size, 0))
+    f.alive_out->clear()
+    f.alive_out->append(List<u64>.filled(size, 0))
+    f.reads->clear()
+    f.reads->append(List<u64>.filled(size, 0))
+    f.writes->clear()
+    f.writes->append(List<u64>.filled(size, 0))
+    if f.words == 0 {
+        return
+    }
+    for b in 0..<f.blocks.len() {
+        if !f.blocks[b].reached {
+            continue
+        }
+        let row: usize = b * f.words
+        for i in f.blocks[b].from..<f.blocks[b].to {
+            let one: Ins = c.ins[usize(i)]
+            c.reads_of(one, mut f.reading)
+            for v in f.reading {
+                let bit: u32 = f.bit_of[usize(v)]
+                if bit != 0 {
+                    let mask: u64 = u64(1) << u64((bit - 1) & 63)
+                    if (f.writes[row + usize((bit - 1) >> 6)] & mask) == 0 {
+                        f.reads[row + usize((bit - 1) >> 6)] |= mask
+                    }
+                }
+            }
+            c.writes_of(one, mut f.writing)
+            for v in f.writing {
+                let bit: u32 = f.bit_of[usize(v)]
+                if bit != 0 {
+                    f.writes[row + usize((bit - 1) >> 6)] |= u64(1) << u64((bit - 1) & 63)
+                }
+            }
+        }
+    }
+    var changed = true
+    for changed {
+        changed = false
+        var b: usize = f.blocks.len()
+        for b > 0 {
+            b -= 1
+            if !f.blocks[b].reached {
+                continue
+            }
+            f.work->clear()
+            f->push_next(c, b)
+            let row: usize = b * f.words
+            for n in f.work {
+                let from: usize = usize(n) * f.words
+                for k in 0..<f.words {
+                    f.alive_out[row + k] |= f.alive_in[from + k]
+                }
+            }
+            for k in 0..<f.words {
+                let now: u64 = f.reads[row + k] | (f.alive_out[row + k] & ~f.writes[row + k])
+                if now != f.alive_in[row + k] {
+                    f.alive_in[row + k] = now
+                    changed = true
+                }
+            }
+        }
+    }
+}
+
+fn (f: mut Flow)->see(seen: mut List<u32>, v: u32, block: u32) {
+    let before: u32 = seen[usize(v)]
+    if before == 0 {
+        seen[usize(v)] = block
+    } else if before != block && f.bit_of[usize(v)] == 0 {
+        f.wide->push(v)
+        f.bit_of[usize(v)] = u32(f.wide.len())
+    }
+}
+
+fn (f: mut Flow)->reach(v: u32, at: u32, weight: u32) {
+    let i: usize = usize(v)
+    if f.spans[i].from > at {
+        f.spans[i].from = at
+    }
+    if f.spans[i].to < at {
+        f.spans[i].to = at
+    }
+    f.spans[i].weight = math::min(f.spans[i].weight + weight, 1_000_000)
+}
+
+fn (f: mut Flow)->find_spans(c: Code) {
+    f.spans->clear()
+    for _ in 0..<c.kinds.len() {
+        f.spans->push(Span{ from: 0xFFFFFFFF, to: 0, weight: 0, like: 0, hint: NOWHERE })
+    }
+    f.calls->clear()
+    f.divisions->clear()
+    f.shifts->clear()
+    var weight: u32 = 1
+    for b in 0..<f.blocks.len() {
+        let block: Block = f.blocks[b]
+        if !block.reached {
+            continue
+        }
+        let row: usize = b * f.words
+        for k in 0..<f.words {
+            f->reach_all(f.alive_in[row + k], k, 2 * block.from)
+            f->reach_all(f.alive_out[row + k], k, 2 * block.to - 1)
+        }
+        for i in block.from..<block.to {
+            let one: Ins = c.ins[usize(i)]
+            if one.op == Op.Label {
+                weight = 1
+                for _ in 0..<math::min(one.imm, 4) {
+                    weight *= 8
+                }
+                continue
+            }
+            c.reads_of(one, mut f.reading)
+            for k in 0..<f.reading.len() {
+                f->reach(f.reading[k], 2 * i, weight)
+            }
+            c.writes_of(one, mut f.writing)
+            for k in 0..<f.writing.len() {
+                f->reach(f.writing[k], 2 * i + 1, weight)
+            }
+            match one.op {
+                Op.Call, Op.CallTo, Op.CallCell, Op.CallC => {
+                    f.calls->push(2 * i)
+                    f->hint_list(c, one.c, false)
+                    f->hint_list(c, one.b, true)
+                }
+                Op.Return => f->hint_list(c, one.c, true)
+                Op.Entry => f->hint_list(c, one.c, false)
+                Op.Move => {
+                    f.spans[usize(one.dst)].like = one.a
+                    if f.spans[usize(one.a)].like == 0 {
+                        f.spans[usize(one.a)].like = one.dst
+                    }
+                }
+                Op.Add, Op.Sub, Op.Mul, Op.And, Op.Or, Op.Xor, Op.Shl, Op.Shr => {
+                    if f.spans[usize(one.dst)].like == 0 {
+                        f.spans[usize(one.dst)].like = one.a
+                    }
+                    if (one.op == Op.Shl || one.op == Op.Shr) && one.b != 0 {
+                        f.shifts->push(2 * i)
+                    }
+                    if one.op == Op.Mul && one.w == AS_64 && one.c != 0 {
+                        f.divisions->push(2 * i)
+                    }
+                }
+                Op.Div, Op.Rem, Op.MulWide => f.divisions->push(2 * i)
+                Op.FloatAdd, Op.FloatSub, Op.FloatMul, Op.FloatDiv => {
+                    if f.spans[usize(one.dst)].like == 0 {
+                        f.spans[usize(one.dst)].like = one.a
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn (f: mut Flow)->reach_all(bits: u64, word: usize, at: u32) {
+    var left: u64 = bits
+    for left != 0 {
+        let n: usize = usize(math::trailing_zeros(left))
+        left &= left - 1
+        f->reach(f.wide[word * 64 + n], at, 0)
+    }
+}
+
+// Where a call and a function find what they are given, and what they give.
+pub const GIVEN: [6]u8 = [RDI, RSI, RDX, RCX, R_8, R_9]
+
+pub const RESULTS: [4]u8 = [RAX, RDX, RCX, R_8]
+
+fn (f: mut Flow)->hint_list(c: Code, list: u32, results: bool) {
+    if list == 0 {
+        return
+    }
+    var ints: usize = 0
+    var reals: usize = 0
+    for v in c.items(list) {
+        if c.kinds[usize(v)] == AS_64 {
+            if results && ints < 4 {
+                f.spans[usize(v)].hint = RESULTS[ints]
+            } else if !results && ints < 6 {
+                f.spans[usize(v)].hint = GIVEN[ints]
+            }
+            ints += 1
+        } else {
+            if reals < 8 {
+                f.spans[usize(v)].hint = u8(reals)
+            }
+            reals += 1
+        }
+    }
+}
+
+// ---- registers ----
+
+// A bit for each: those that a call may change, and those it keeps. `rsp` and `r12` have their own
+// use; `r10`, `r11`, `xmm14` and `xmm15` are for what an instruction needs besides.
+const LOOSE: u32 = 0b0000_0011_1100_0111
+
+const KEPT: u32 = 0b1110_0000_0010_1000
+
+const REALS: u32 = 0b0011_1111_1111_1111
+
+// Whether there is one of these places inside of the span, neither at its end nor at its beginning
+fn crosses(places: []u32, s: Span) bool {
+    // The first that is not before the span
+    var low: usize = 0
+    var high: usize = places.len()
+    for low < high {
+        let mid: usize = (low + high) / 2
+        if places[mid] < s.from {
+            low = mid + 1
+        } else {
+            high = mid
+        }
+    }
+    return low < places.len() && places[low] < s.to
+}
+
+pub fn (f: mut Flow)->give_registers(c: mut Code) {
+    f->find_blocks(c)
+    f->mark_reached(c)
+    f->tidy(mut c)
+    f->find_alive(c)
+    f->find_spans(c)
+    let count: usize = c.kinds.len()
+    f.at->clear()
+    f.at->append(List<i32>.filled(count, NO_PLACE))
+    f.words_used = 0
+    f.kept = 0
+    f->sort_spans(2 * c.ins.len() + 2)
+    f.active->clear()
+    for i in 0..<f.order.len() {
+        f->place_one(c, f.order[i])
+    }
+}
+
+// The variables in the order in which they begin to live, into `order`.
+fn (f: mut Flow)->sort_spans(places: usize) {
+    f.work->clear()
+    f.work->append(List<u32>.filled(places + 1, 0))
+    var count: usize = 0
+    for s in f.spans {
+        if s.from != 0xFFFFFFFF {
+            f.work[usize(s.from) + 1] += 1
+            count += 1
+        }
+    }
+    for i in 0..<places {
+        f.work[i + 1] += f.work[i]
+    }
+    f.order->clear()
+    f.order->append(List<u32>.filled(count, 0))
+    for v, s in f.spans {
+        if s.from != 0xFFFFFFFF {
+            f.order[usize(f.work[usize(s.from)])] = u32(v)
+            f.work[usize(s.from)] += 1
+        }
+    }
+}
+
+fn (f: mut Flow)->place_one(c: Code, v: u32) {
+    let s: Span = f.spans[usize(v)]
+    let real: bool = c.kinds[usize(v)] != AS_64
+    // Those that ended give their registers back.
+    var taken: u32 = 0
+    var k: usize = 0
+    for k < f.active.len() {
+        let other: u32 = f.active[k]
+        if f.spans[usize(other)].to < s.from {
+            let last: u32 = f.active->pop() ?? 0
+            if k < f.active.len() {
+                f.active[k] = last
+            }
+            continue
+        }
+        if (c.kinds[usize(other)] != AS_64) == real {
+            taken |= u32(1) << u32(f.at[usize(other)])
+        }
+        k += 1
+    }
+    var free: u32 = REALS
+    if !real {
+        free = LOOSE | KEPT
+    }
+    if crosses(f.calls, s) {
+        if real {
+            free = 0
+        } else {
+            free = KEPT
+        }
+    }
+    if !real {
+        if crosses(f.divisions, s) {
+            free &= ~u32(0b101)
+        }
+        if crosses(f.shifts, s) {
+            free &= ~u32(0b10)
+        }
+    }
+    let possible: u32 = free
+    free &= ~taken
+    if free != 0 {
+        var got: u8 = NOWHERE
+        if s.hint != NOWHERE && (free & (u32(1) << u32(s.hint))) != 0 {
+            got = s.hint
+        }
+        if got == NOWHERE && s.like != 0 {
+            let other: i32 = f.at[usize(s.like)]
+            if (
+                other >= 0
+                && other < 16
+                && (c.kinds[usize(s.like)] != AS_64) == real
+                && (free & (u32(1) << u32(other))) != 0
+            ) {
+                got = u8(other)
+            }
+            if got == NOWHERE {
+                let hint: u8 = f.spans[usize(s.like)].hint
+                if hint != NOWHERE && (free & (u32(1) << u32(hint))) != 0 {
+                    got = hint
+                }
+            }
+        }
+        if got == NOWHERE {
+            // Those that calls change first: the others have to be kept by the function.
+            var among: u32 = free
+            if !real && (free & LOOSE) != 0 {
+                among = free & LOOSE
+            } else if !real && (free & f.kept) != 0 {
+                among = free & f.kept
+            }
+            got = u8(math::trailing_zeros(among))
+        }
+        f->take_register(v, got, real)
+        return
+    }
+    // Who is read least goes to memory.
+    var worst: u32 = v
+    var least: u64 = f.price(v)
+    for other in f.active {
+        if (c.kinds[usize(other)] != AS_64) != real {
+            continue
+        }
+        if (possible & (u32(1) << u32(f.at[usize(other)]))) == 0 {
+            continue
+        }
+        let price: u64 = f.price(other)
+        if price < least {
+            least = price
+            worst = other
+        }
+    }
+    if worst != v {
+        let got: i32 = f.at[usize(worst)]
+        f->to_memory(c, worst)
+        for n in 0..<f.active.len() {
+            if f.active[n] == worst {
+                f.active->remove_at(n)
+                break
+            }
+        }
+        f->take_register(v, u8(got), real)
+    } else {
+        f->to_memory(c, v)
+    }
+}
+
+fn (f: Flow).price(v: u32) u64 {
+    let s: Span = f.spans[usize(v)]
+    return u64(s.weight) * 4096 / u64(s.to - s.from + 1)
+}
+
+fn (f: mut Flow)->take_register(v: u32, register: u8, real: bool) {
+    f.at[usize(v)] = i32(register)
+    if !real {
+        f.kept |= (u32(1) << u32(register)) & KEPT
+    }
+    f.active->push(v)
+}
+
+fn (f: mut Flow)->to_memory(c: Code, v: u32) {
+    let w: u32 = f.writer[usize(v)]
+    if w != 0 && w != 0xFFFFFFFF {
+        match c.ins[usize(w) - 1].op {
+            Op.Const, Op.FloatConst, Op.Address => {
+                f.at[usize(v)] = AGAIN
+                return
+            }
+            _ => {}
+        }
+    }
+    f.at[usize(v)] = IN_MEMORY + i32(f.words_used)
+    f.words_used += 1
+}

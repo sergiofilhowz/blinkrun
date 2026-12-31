@@ -1,0 +1,1317 @@
+import std
+import std::math
+
+// From instructions to bytes, once each variable has its place.
+
+// Code that all functions share
+pub struct Stubs {
+    // Called with four bytes for which trap and four for the node after the call
+    pub trap: u64,
+    // Ends the object in `r11`; changes no register
+    pub release: u64,
+    // Finds what to call for the type in `r10` and the cell in `r11`, and goes there
+    pub dispatch: u64,
+}
+
+struct Hop {
+    from: i32,
+    to: i32,
+    // The variable, for what is written again and not moved
+    v: u32,
+    kind: u8,
+}
+
+enum Ck implements std::Equality {
+    Trap,
+    Release,
+    Dispatch,
+}
+
+// What stands behind the function, as it is seldom gone through.
+struct Cold {
+    kind: Ck,
+    // The jump that goes there
+    from: usize,
+    back: usize,
+    a: u32,
+    node: u32,
+    cell: u64,
+    reg: u8,
+}
+
+struct Way {
+    at: usize,
+    label: u32,
+}
+
+pub struct Emitter {
+    pub asm: Asm,
+    pub flow: Flow,
+    stubs: Stubs,
+    // label: where it is, + 1
+    placed: List<u32>,
+    ways: List<Way>,
+    tables: List<Way>,
+    colds: List<Cold>,
+    hops: List<Hop>,
+    // From this offset on, the code is of this node
+    pub places: List<Mark>,
+    // How far the return address is from the stack pointer
+    pub frame: u32,
+    words_at: u32,
+    node: u32,
+}
+
+pub fn Emitter.new(stubs: Stubs) Emitter {
+    return Emitter{
+        asm: Asm.new(0),
+        flow: Flow.new(),
+        stubs: stubs,
+        placed: List<u32>.new(),
+        ways: List<Way>.new(),
+        tables: List<Way>.new(),
+        colds: List<Cold>.new(),
+        hops: List<Hop>.new(),
+        places: List<Mark>.new(),
+        frame: 0,
+        words_at: 0,
+        node: 0,
+    }
+}
+
+// Makes the code of a function that will stand at `base`. `entries` says where each function is.
+pub fn (e: mut Emitter)->emit(c: mut Code, base: u64, entries: []u64) {
+    c->lift_slots()
+    e.flow->give_registers(mut c)
+    e.asm.bytes->clear()
+    e.asm.base = base
+    e.placed->clear()
+    e.placed->append(List<u32>.filled(usize(c.labels), 0))
+    e.ways->clear()
+    e.tables->clear()
+    e.colds->clear()
+    e.places->clear()
+    e->open_frame(mut c)
+    var mark: usize = 0
+    e.node = 0
+    for i in 0..<c.ins.len() {
+        for mark < c.marks.len() && usize(c.marks[mark].from) <= i {
+            e.node = c.marks[mark].node
+            e.places->push(Mark{ from: u32(e.asm.bytes.len()), node: e.node })
+            mark += 1
+        }
+        e->one(c, i, entries)
+    }
+    e->write_colds()
+    for t in 0..<e.tables.len() {
+        let y: Way = e.tables[t]
+        e->write_table(c, y)
+    }
+    for w in e.ways {
+        let to: u32 = e.placed[usize(w.label)]
+        if to == 0 {
+            panic("a label without a place")
+        }
+        e.asm->aim(w.at, usize(to) - 1)
+    }
+}
+
+fn (e: mut Emitter)->write_table(c: Code, t: Way) {
+    // From the table's own start
+    for e.asm.bytes.len() % 4 != 0 {
+        e.asm->byte(0xCC)
+    }
+    let start: usize = e.asm.bytes.len()
+    e.asm->aim(t.at, start)
+    for label in c.items(t.label) {
+        let to: u32 = e.placed[usize(label)]
+        e.asm->half(u32.wrap(i64(to) - 1 - i64(start)))
+    }
+}
+
+// ---- the frame ----
+
+fn round_up(x: u32, by: u32) u32 {
+    return (x + by - 1) & ~(by - 1)
+}
+
+const KEPT_ONES: [5]u8 = [RBX, RBP, R_13, R_14, R_15]
+
+fn (e: mut Emitter)->open_frame(c: mut Code) {
+    // Arguments that go by the stack are at its end.
+    var out: u32 = 0
+    for one in c.ins {
+        match one.op {
+            Op.Call, Op.CallTo, Op.CallCell, Op.CallC => {
+                if one.c != 0 {
+                    out = math::max(out, c.on_stack(one.c))
+                }
+            }
+            _ => {}
+        }
+    }
+    e.words_at = out * 8
+    var size: u32 = e.words_at + e.flow.words_used * 8
+    for i in 0..<c.slots.len() {
+        if c.slots[i].gone {
+            continue
+        }
+        size = round_up(size, math::max(c.slots[i].align, 8))
+        c.slots[i].at = size
+        size += round_up(c.slots[i].size, 8)
+    }
+    var pushed: u32 = 0
+    for r in KEPT_ONES {
+        if (e.flow.kept & (u32(1) << u32(r))) != 0 {
+            e.asm->push(r)
+            pushed += 1
+        }
+    }
+    size = round_up(size, 8)
+    if (8 + 8 * pushed + size) % 16 != 0 {
+        size += 8
+    }
+    e.frame = size + 8 * pushed
+    if size > 0 {
+        e.asm->math_number(X_SUB, RSP, i64(size))
+    }
+    if size >= 4096 {
+        // The end of the stack is found here, not beyond it.
+        e.asm->rm(0, true, 0x85, RAX, Mem{ base: RSP, disp: 0 }, false, 0)
+    }
+}
+
+fn (e: mut Emitter)->close_frame() {
+    var pushed: u32 = 0
+    for r in KEPT_ONES {
+        if (e.flow.kept & (u32(1) << u32(r))) != 0 {
+            pushed += 1
+        }
+    }
+    let size: u32 = e.frame - 8 * pushed
+    if size > 0 {
+        e.asm->math_number(X_ADD, RSP, i64(size))
+    }
+    for i in 0..<5 {
+        let r: u8 = KEPT_ONES[4 - i]
+        if (e.flow.kept & (u32(1) << u32(r))) != 0 {
+            e.asm->pop(r)
+        }
+    }
+    e.asm->back()
+}
+
+// How many words of a list of arguments go by the stack
+fn (c: Code).on_stack(list: u32) u32 {
+    var ints: u32 = 0
+    var reals: u32 = 0
+    for v in c.items(list) {
+        if c.kinds[usize(v)] == AS_64 {
+            ints += 1
+        } else {
+            reals += 1
+        }
+    }
+    var out: u32 = 0
+    if ints > 6 {
+        out += ints - 6
+    }
+    if reals > 8 {
+        out += reals - 8
+    }
+    return out
+}
+
+// ---- places ----
+
+fn (e: Emitter).memory_of(place: i32) Mem {
+    return Mem{ base: RSP, disp: i64(e.words_at) + 8 * i64(place - IN_MEMORY) }
+}
+
+// Writes what a variable stands for once more, into a register.
+fn (e: mut Emitter)->again(c: Code, v: u32, to: u8) {
+    let one: Ins = c.ins[usize(e.flow.writer[usize(v)]) - 1]
+    match one.op {
+        Op.Const => e.asm->number(to, one.imm)
+        Op.Address => {
+            let at: i64 = i64(c.slots[usize(one.a & ~SLOT)].at) + one.imm
+            e.asm->lea(to, Mem{ base: RSP, disp: at })
+        }
+        _ => e->real_number(one, to)
+    }
+}
+
+fn (e: mut Emitter)->real_number(one: Ins, to: u8) {
+    if one.imm == 0 {
+        e.asm->clear_real(to)
+        return
+    }
+    e.asm->number(R_11, one.imm)
+    e.asm->from_bits(one.w, to, R_11)
+}
+
+// The register that a variable is in, `spare` if it had to be brought there.
+fn (e: mut Emitter)->int(c: Code, v: u32, spare: u8) u8 {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= 0 && place < 16 {
+        return u8(place)
+    }
+    if place == AGAIN {
+        e->again(c, v, spare)
+    } else if place != NO_PLACE {
+        e.asm->load(AS_64, spare, e.memory_of(place))
+    }
+    return spare
+}
+
+fn (e: mut Emitter)->real(c: Code, v: u32, spare: u8) u8 {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= 0 && place < 16 {
+        return u8(place)
+    }
+    if place == AGAIN {
+        e->again(c, v, spare)
+    } else if place != NO_PLACE {
+        e.asm->load(AS_F64, spare, e.memory_of(place))
+    }
+    return spare
+}
+
+// Where the result of an instruction is made.
+fn (e: Emitter).result(v: u32, spare: u8) u8 {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= 0 && place < 16 {
+        return u8(place)
+    }
+    return spare
+}
+
+// Puts it where it belongs, if it was made in the spare register.
+fn (e: mut Emitter)->keep(v: u32, from: u8) {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= IN_MEMORY {
+        e.asm->store(AS_64, e.memory_of(place), from)
+    }
+}
+
+fn (e: mut Emitter)->keep_real(v: u32, from: u8) {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= IN_MEMORY {
+        e.asm->store(AS_F64, e.memory_of(place), from)
+    }
+}
+
+// Moves a whole number that stands in a register to a variable.
+fn (e: mut Emitter)->settle(v: u32, from: u8) {
+    let place: i32 = e.flow.at[usize(v)]
+    if place >= 0 && place < 16 {
+        e.asm->move(u8(place), from)
+    } else if place >= IN_MEMORY {
+        e.asm->store(AS_64, e.memory_of(place), from)
+    }
+}
+
+fn (e: mut Emitter)->mem(c: Code, base: u32, at: i64, spare: u8) Mem {
+    if base == 0 {
+        return Mem{ base: NOWHERE, disp: at }
+    }
+    if (base & SLOT) != 0 {
+        return Mem{ base: RSP, disp: i64(c.slots[usize(base & ~SLOT)].at) + at }
+    }
+    let r: u8 = e->int(c, base, spare)
+    return Mem{ base: r, disp: at }
+}
+
+// ---- many moves at once ----
+
+fn (e: mut Emitter)->hop_all(c: Code) {
+    // To memory first: it needs no register to be free.
+    var i: usize = 0
+    for i < e.hops.len() {
+        let h: Hop = e.hops[i]
+        if h.to >= IN_MEMORY && h.from >= 0 && h.from < 16 {
+            if h.kind == AS_64 {
+                e.asm->store(AS_64, e.memory_of(h.to), u8(h.from))
+            } else {
+                e.asm->store(AS_F64, e.memory_of(h.to), u8(h.from))
+            }
+            e.hops->remove_at(i)
+        } else {
+            i += 1
+        }
+    }
+    for real in [_]bool([false, true]) {
+        for {
+            var left = false
+            var moved = false
+            i = 0
+            for i < e.hops.len() {
+                let h: Hop = e.hops[i]
+                if (h.kind != AS_64) != real || h.from < 0 || h.from >= 16 {
+                    i += 1
+                    continue
+                }
+                if h.from != h.to && e.is_awaited(h.to, real, i) {
+                    left = true
+                    i += 1
+                    continue
+                }
+                if real {
+                    e.asm->move_real(u8(h.to), u8(h.from))
+                } else {
+                    e.asm->move(u8(h.to), u8(h.from))
+                }
+                moved = true
+                e.hops->remove_at(i)
+            }
+            if !left {
+                break
+            }
+            if !moved {
+                e->break_ring(real)
+            }
+        }
+    }
+    // What isn't in a register comes last: it overwrites nobody.
+    for k in 0..<e.hops.len() {
+        let h: Hop = e.hops[k]
+        if h.kind == AS_64 {
+            let r: u8 = e->int(c, h.v, u8(h.to))
+            e.asm->move(u8(h.to), r)
+        } else {
+            let r: u8 = e->real(c, h.v, u8(h.to))
+            e.asm->move_real(u8(h.to), r)
+        }
+    }
+    e.hops->clear()
+}
+
+fn (e: Emitter).is_awaited(register: i32, real: bool, but: usize) bool {
+    for i, h in e.hops {
+        if i != but && h.from == register && (h.kind != AS_64) == real {
+            return true
+        }
+    }
+    return false
+}
+
+fn (e: mut Emitter)->break_ring(real: bool) {
+    for i in 0..<e.hops.len() {
+        let h: Hop = e.hops[i]
+        if (h.kind != AS_64) != real || h.from < 0 || h.from >= 16 {
+            continue
+        }
+        var spare: i32 = i32(R_11)
+        if real {
+            spare = 15
+            e.asm->move_real(15, u8(h.from))
+        } else {
+            e.asm->move(R_11, u8(h.from))
+        }
+        for k in 0..<e.hops.len() {
+            if e.hops[k].from == h.from && (e.hops[k].kind != AS_64) == real {
+                e.hops[k].from = spare
+            }
+        }
+        return
+    }
+}
+
+// The arguments of a call, or what a function gives, to where they are looked for.
+fn (e: mut Emitter)->hand_over(c: Code, list: u32, results: bool) {
+    e.hops->clear()
+    if list == 0 {
+        return
+    }
+    var ints: usize = 0
+    var reals: usize = 0
+    var stack: i64 = 0
+    for k in 0..<c.items(list).len() {
+        let v: u32 = c.items(list)[k]
+        let kind: u8 = c.kinds[usize(v)]
+        let from: i32 = e.flow.at[usize(v)]
+        if kind == AS_64 {
+            if results {
+                e.hops->push(Hop{ from: from, to: i32(RESULTS[ints]), v: v, kind: kind })
+            } else if ints < 6 {
+                e.hops->push(Hop{ from: from, to: i32(GIVEN[ints]), v: v, kind: kind })
+            } else {
+                let r: u8 = e->int(c, v, R_11)
+                e.asm->store(AS_64, Mem{ base: RSP, disp: stack }, r)
+                stack += 8
+            }
+            ints += 1
+        } else {
+            if reals < 8 {
+                e.hops->push(Hop{ from: from, to: i32(reals), v: v, kind: kind })
+            } else {
+                let r: u8 = e->real(c, v, 15)
+                e.asm->store(AS_F64, Mem{ base: RSP, disp: stack }, r)
+                stack += 8
+            }
+            reals += 1
+        }
+    }
+    e->hop_all(c)
+}
+
+// The other way: what a call gave, or a function was given, to the variables for it.
+fn (e: mut Emitter)->take_over(c: Code, list: u32, results: bool) {
+    e.hops->clear()
+    if list == 0 {
+        return
+    }
+    var ints: usize = 0
+    var reals: usize = 0
+    var stack: i64 = i64(e.frame) + 8
+    for k in 0..<c.items(list).len() {
+        let v: u32 = c.items(list)[k]
+        let kind: u8 = c.kinds[usize(v)]
+        let to: i32 = e.flow.at[usize(v)]
+        if kind == AS_64 {
+            var from: i32 = -10
+            if results {
+                from = i32(RESULTS[ints])
+            } else if ints < 6 {
+                from = i32(GIVEN[ints])
+            }
+            ints += 1
+            if from >= 0 && to >= 0 {
+                e.hops->push(Hop{ from: from, to: to, v: v, kind: kind })
+            }
+        } else {
+            if reals < 8 && to >= 0 {
+                e.hops->push(Hop{ from: i32(reals), to: to, v: v, kind: kind })
+            }
+            reals += 1
+        }
+    }
+    e->hop_all(c)
+    if results {
+        return
+    }
+    ints = 0
+    reals = 0
+    for k in 0..<c.items(list).len() {
+        let v: u32 = c.items(list)[k]
+        if c.kinds[usize(v)] == AS_64 {
+            ints += 1
+            if ints > 6 {
+                let r: u8 = e.result(v, R_11)
+                e.asm->load(AS_64, r, Mem{ base: RSP, disp: stack })
+                e->keep(v, r)
+                stack += 8
+            }
+        } else {
+            reals += 1
+            if reals > 8 {
+                let r: u8 = e.result(v, 15)
+                e.asm->load(AS_F64, r, Mem{ base: RSP, disp: stack })
+                e->keep_real(v, r)
+                stack += 8
+            }
+        }
+    }
+}
+
+// ---- jumps ----
+
+fn (e: mut Emitter)->go_when(cc: u8, label: u32) {
+    let at: usize = e.asm->jump_when(cc)
+    e.ways->push(Way{ at: at, label: label })
+}
+
+fn (e: mut Emitter)->go(label: u32) {
+    let at: usize = e.asm->jump_on()
+    e.ways->push(Way{ at: at, label: label })
+}
+
+// Whether `label` stands right after instruction `i`.
+fn (c: Code).is_next(i: usize, label: u32) bool {
+    var k: usize = i + 1
+    for k < c.ins.len() {
+        let one: Ins = c.ins[k]
+        if one.op == Op.Label {
+            if one.a == label {
+                return true
+            }
+        } else if one.op != Op.Nop {
+            return false
+        }
+        k += 1
+    }
+    return false
+}
+
+fn (e: mut Emitter)->go_two(c: Code, i: usize, cc: u8, yes: u32, no: u32) {
+    if c.is_next(i, yes) {
+        e->go_when(cc ^ 1, no)
+        return
+    }
+    e->go_when(cc, yes)
+    if !c.is_next(i, no) {
+        e->go(no)
+    }
+}
+
+fn (e: mut Emitter)->trap_when(cc: u8, trap: u32) {
+    let at: usize = e.asm->jump_when(cc)
+    e.colds->push(Cold{ kind: Ck.Trap, from: at, back: 0, a: trap, node: e.node, cell: 0, reg: 0 })
+}
+
+fn (e: mut Emitter)->trap_here(trap: u32) {
+    e.asm->call(e.stubs.trap)
+    e.asm->half(trap)
+    e.asm->half(e.node)
+}
+
+fn (e: mut Emitter)->write_colds() {
+    for i in 0..<e.colds.len() {
+        let c: Cold = e.colds[i]
+        let here: usize = e.asm.bytes.len()
+        e.asm->aim(c.from, here)
+        e.places->push(Mark{ from: u32(here), node: c.node })
+        match c.kind {
+            Ck.Trap => {
+                e.node = c.node
+                e->trap_here(c.a)
+            }
+            Ck.Release => {
+                e.asm->move(R_11, c.reg)
+                e.asm->call(e.stubs.release)
+                let on: usize = e.asm->jump_on()
+                e.asm->aim(on, c.back)
+            }
+            Ck.Dispatch => {
+                e.asm->near(R_11, c.cell)
+                e.asm->call(e.stubs.dispatch)
+                let on: usize = e.asm->jump_on()
+                e.asm->aim(on, c.back)
+            }
+        }
+    }
+}
+
+// ---- one instruction ----
+
+fn (e: mut Emitter)->compare(c: Code, one: Ins) {
+    let x: u8 = e->int(c, one.a, R_11)
+    if one.b == 0 {
+        e.asm->compare_number(x, one.imm)
+    } else {
+        let y: u8 = e->int(c, one.b, R_10)
+        e.asm->compare(x, y)
+    }
+}
+
+// Compares two real numbers; the condition that then says yes. For `EQUAL` and `NOT_EQUAL` it is
+// not enough: `parity` says that one of them is no number.
+fn (e: mut Emitter)->compare_reals(c: Code, one: Ins) u8 {
+    var x: u8 = 0
+    var y: u8 = 0
+    match one.cc {
+        LESS, NOT_GREATER => {
+            x = e->real(c, one.b, 15)
+            y = e->real(c, one.a, 14)
+        }
+        _ => {
+            x = e->real(c, one.a, 15)
+            y = e->real(c, one.b, 14)
+        }
+    }
+    e.asm->compare_real(one.w, x, y)
+    match one.cc {
+        LESS, GREATER => return ABOVE
+        NOT_GREATER, NOT_LESS => return NOT_BELOW
+        _ => return one.cc
+    }
+}
+
+const PARITY: u8 = 10
+
+fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
+    let one: Ins = c.ins[i]
+    match one.op {
+        Op.Nop => {}
+        Op.Label => e.placed[usize(one.a)] = u32(e.asm.bytes.len()) + 1
+        Op.Entry => e->take_over(c, one.c, false)
+        Op.Jump => {
+            if !c.is_next(i, one.a) {
+                e->go(one.a)
+            }
+        }
+        Op.Branch => {
+            e->compare(c, one)
+            e->go_two(c, i, one.cc, one.dst, one.c)
+        }
+        Op.FloatBranch => {
+            let cc: u8 = e->compare_reals(c, one)
+            if one.cc == EQUAL {
+                e->go_when(PARITY, one.c)
+                e->go_two(c, i, EQUAL, one.dst, one.c)
+            } else if one.cc == NOT_EQUAL {
+                e->go_when(PARITY, one.dst)
+                e->go_two(c, i, NOT_EQUAL, one.dst, one.c)
+            } else {
+                e->go_two(c, i, cc, one.dst, one.c)
+            }
+        }
+        Op.Switch => {
+            let x: u8 = e->int(c, one.a, R_11)
+            let count: usize = c.items(one.b).len()
+            e.asm->compare_number(x, i64(count))
+            if count == 0 {
+                e->go(one.c)
+                return
+            }
+            e->go_when(NOT_BELOW, one.c)
+            // lea r10, [table]; movsxd r11, [r10 + x * 4]; add r11, r10; jmp r11
+            e.asm->near(R_10, e.asm.here())
+            e.tables->push(Way{ at: e.asm.bytes.len() - 4, label: one.b })
+            var rex: u8 = 0x4D
+            if x >= 8 {
+                rex |= 2
+            }
+            e.asm->byte(rex)
+            e.asm->byte(0x63)
+            e.asm->byte(0x1C)
+            e.asm->byte(0x80 | ((x & 7) << 3) | 2)
+            e.asm->math(X_ADD, R_11, R_10)
+            e.asm->jump_register(R_11)
+        }
+        Op.Const => {
+            if e.flow.at[usize(one.dst)] >= 0 {
+                let r: u8 = e.result(one.dst, R_11)
+                e.asm->number(r, one.imm)
+                e->keep(one.dst, r)
+            }
+        }
+        Op.FloatConst => {
+            if e.flow.at[usize(one.dst)] >= 0 {
+                let r: u8 = e.result(one.dst, 15)
+                e->real_number(one, r)
+                e->keep_real(one.dst, r)
+            }
+        }
+        Op.Address => {
+            if e.flow.at[usize(one.dst)] >= 0 {
+                let r: u8 = e.result(one.dst, R_11)
+                let at: i64 = i64(c.slots[usize(one.a & ~SLOT)].at) + one.imm
+                e.asm->lea(r, Mem{ base: RSP, disp: at })
+                e->keep(one.dst, r)
+            }
+        }
+        Op.Move => {
+            if one.w == AS_64 {
+                let r: u8 = e.result(one.dst, R_11)
+                let from: u8 = e->int(c, one.a, r)
+                e.asm->move(r, from)
+                e->keep(one.dst, r)
+            } else {
+                let r: u8 = e.result(one.dst, 15)
+                let from: u8 = e->real(c, one.a, r)
+                e.asm->move_real(r, from)
+                e->keep_real(one.dst, r)
+            }
+        }
+        Op.Add, Op.Sub, Op.And, Op.Or, Op.Xor, Op.Mul => e->arithmetic(c, one)
+        Op.Shl, Op.Shr => e->shift(c, one)
+        Op.Div, Op.Rem => e->divide(c, one)
+        Op.MulWide => {
+            let y: u8 = e->int(c, one.b, R_11)
+            e.asm->move(R_11, y)
+            let x: u8 = e->int(c, one.a, RAX)
+            e.asm->move(RAX, x)
+            if one.cc == 1 {
+                e.asm->group(5, R_11)
+            } else {
+                e.asm->group(4, R_11)
+            }
+            // rdx: high, rax: low
+            e.asm->move(R_11, RDX)
+            e->settle(one.c, RAX)
+            e->settle(one.dst, R_11)
+        }
+        Op.Extend => {
+            let r: u8 = e.result(one.dst, R_11)
+            let from: u8 = e->int(c, one.a, r)
+            e.asm->extend(one.w, r, from)
+            e->keep(one.dst, r)
+        }
+        Op.Set => {
+            e->compare(c, one)
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->set(one.cc, r)
+            e->keep(one.dst, r)
+        }
+        Op.FloatSet => {
+            let cc: u8 = e->compare_reals(c, one)
+            let r: u8 = e.result(one.dst, R_11)
+            if one.cc == EQUAL {
+                e.asm->set(EQUAL, R_10)
+                // `setnp` comes after `movzx`, which leaves the flags alone
+                e.asm->set(PARITY + 1, r)
+                e.asm->math(X_AND, r, R_10)
+            } else if one.cc == NOT_EQUAL {
+                e.asm->set(NOT_EQUAL, R_10)
+                e.asm->set(PARITY, r)
+                e.asm->math(X_OR, r, R_10)
+            } else {
+                e.asm->set(cc, r)
+            }
+            e->keep(one.dst, r)
+        }
+        Op.Load => {
+            let m: Mem = e->mem(c, one.a, one.imm, R_10)
+            if one.w >= AS_F64 {
+                let r: u8 = e.result(one.dst, 15)
+                e.asm->load(one.w, r, m)
+                e->keep_real(one.dst, r)
+            } else {
+                let r: u8 = e.result(one.dst, R_11)
+                e.asm->load(one.w, r, m)
+                e->keep(one.dst, r)
+            }
+        }
+        Op.Store => {
+            let m: Mem = e->mem(c, one.a, one.imm, R_10)
+            if one.w >= AS_F64 {
+                let r: u8 = e->real(c, one.b, 15)
+                e.asm->store(one.w, m, r)
+            } else {
+                let r: u8 = e->int(c, one.b, R_11)
+                e.asm->store(one.w, m, r)
+            }
+        }
+        Op.StoreConst => {
+            let m: Mem = e->mem(c, one.a, one.imm, R_10)
+            e.asm->store_number(one.w, m, i64(i32.wrap(one.c)))
+        }
+        Op.Copy => e->copy_memory(c, one)
+        Op.Clear => {
+            let m: Mem = e->mem(c, one.a, 0, R_10)
+            e->clear_memory(m, one.imm)
+        }
+        Op.FloatAdd => e->real_math(c, one, 0x580F, true)
+        Op.FloatMul => e->real_math(c, one, 0x590F, true)
+        Op.FloatSub => e->real_math(c, one, 0x5C0F, false)
+        Op.FloatDiv => e->real_math(c, one, 0x5E0F, false)
+        Op.FloatSqrt => {
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->real(one.w, 0x510F, r, from)
+            e->keep_real(one.dst, r)
+        }
+        Op.FloatNeg, Op.FloatAbs => {
+            // By its bits
+            let from: u8 = e->real(c, one.a, 15)
+            e.asm->bits_of(one.w, R_11, from)
+            var bit: u8 = 63
+            if one.w == AS_F32 {
+                bit = 31
+            }
+            // btc or btr
+            var which: u8 = 7
+            if one.op == Op.FloatAbs {
+                which = 6
+            }
+            e.asm->rr(0, true, 0xBA0F, which, R_11, false)
+            e.asm->byte(bit)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->from_bits(one.w, r, R_11)
+            e->keep_real(one.dst, r)
+        }
+        Op.FloatRound => {
+            // roundsd, SSE4.1
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, 15)
+            var op: u32 = 0x0B3A0F
+            if one.w == AS_F32 {
+                op = 0x0A3A0F
+            }
+            e.asm->rr(0x66, false, op, r, from, false)
+            e.asm->byte(8 | one.cc)
+            e->keep_real(one.dst, r)
+        }
+        Op.IntToFloat => {
+            let from: u8 = e->int(c, one.a, R_11)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->clear_real(r)
+            e.asm->rr(lead_of(one.w), true, 0x2A0F, r, from, false)
+            e->keep_real(one.dst, r)
+        }
+        Op.FloatToInt => {
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->rr(lead_of(one.w), true, 0x2C0F, r, from, false)
+            e->keep(one.dst, r)
+        }
+        Op.FloatToFloat => {
+            // `w` is what it was
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->rr(lead_of(one.w), false, 0x5A0F, r, from, false)
+            e->keep_real(one.dst, r)
+        }
+        Op.BitsToFloat => {
+            let from: u8 = e->int(c, one.a, R_11)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->from_bits(one.w, r, from)
+            e->keep_real(one.dst, r)
+        }
+        Op.FloatToBits => {
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->bits_of(one.w, r, from)
+            e->keep(one.dst, r)
+        }
+        Op.CountOnes, Op.LeadingZeros, Op.TrailingZeros => {
+            let from: u8 = e->int(c, one.a, R_11)
+            let r: u8 = e.result(one.dst, R_11)
+            var op: u32 = 0xB80F
+            if one.op == Op.LeadingZeros {
+                op = 0xBD0F
+            } else if one.op == Op.TrailingZeros {
+                op = 0xBC0F
+            }
+            e.asm->rr(0xF3, true, op, r, from, false)
+            e->keep(one.dst, r)
+        }
+        Op.SwapBytes => {
+            let r: u8 = e.result(one.dst, R_11)
+            let from: u8 = e->int(c, one.a, r)
+            e.asm->move(r, from)
+            // bswap
+            var rex: u8 = 0x48
+            if r >= 8 {
+                rex |= 1
+            }
+            e.asm->byte(rex)
+            e.asm->byte(0x0F)
+            e.asm->byte(0xC8 | (r & 7))
+            e->keep(one.dst, r)
+        }
+        Op.Call, Op.CallTo, Op.CallCell, Op.CallC => e->call(c, one, entries)
+        Op.Retain => {
+            let r: u8 = e->int(c, one.a, R_11)
+            var over: usize = 0
+            if one.cc == 1 {
+                e.asm->compare_number(r, 0)
+                over = e->short_when(EQUAL)
+            }
+            e.asm->rm(0, false, 0xFF, 0, Mem{ base: r, disp: 8 }, false, 0)
+            e->land(over)
+        }
+        Op.Release => {
+            let r: u8 = e->int(c, one.a, R_11)
+            var over: usize = 0
+            if one.cc == 1 {
+                e.asm->compare_number(r, 0)
+                over = e->short_when(EQUAL)
+            }
+            e->drop_one(r)
+            e->land(over)
+        }
+        Op.RetainAny, Op.ReleaseAny => {
+            let t: u8 = e->int(c, one.a, R_11)
+            let r: u8 = e->int(c, one.b, R_10)
+            // test t, 1
+            e.asm->rr(0, false, 0xF6, 0, t, t >= 4)
+            e.asm->byte(1)
+            let over: usize = e->short_when(EQUAL)
+            if one.op == Op.RetainAny {
+                e.asm->rm(0, false, 0xFF, 0, Mem{ base: r, disp: 8 }, false, 0)
+            } else {
+                e->drop_one(r)
+            }
+            e->land(over)
+        }
+        Op.Return => {
+            e->hand_over(c, one.c, true)
+            e->close_frame()
+        }
+        Op.Throw => {
+            let b: u8 = e->int(c, one.b, R_11)
+            e.asm->move(R_11, b)
+            let a: u8 = e->int(c, one.a, R_12)
+            e.asm->move(R_12, a)
+            e.asm->move(RAX, R_11)
+            e->close_frame()
+        }
+        Op.TakeError => {
+            e->settle(one.c, RAX)
+            e->settle(one.dst, R_12)
+            e.asm->number(R_12, 0)
+        }
+        Op.TrapIf => {
+            e->compare(c, one)
+            e->trap_when(one.cc, one.c)
+        }
+        Op.Trap => e->trap_here(one.a)
+    }
+}
+
+// Counts an object down; what ends is ended behind the function.
+fn (e: mut Emitter)->drop_one(r: u8) {
+    e.asm->rm(0, false, 0xFF, 1, Mem{ base: r, disp: 8 }, false, 0)
+    let at: usize = e.asm->jump_when(EQUAL)
+    e.colds->push(
+        Cold{
+            kind: Ck.Release,
+            from: at,
+            back: e.asm.bytes.len(),
+            a: 0,
+            node: e.node,
+            cell: 0,
+            reg: r,
+        },
+    )
+}
+
+// A jump over less than 128 bytes: the place of its byte.
+fn (e: mut Emitter)->short_when(cc: u8) usize {
+    e.asm->byte(0x70 | cc)
+    e.asm->byte(0)
+    return e.asm.bytes.len()
+}
+
+fn (e: mut Emitter)->land(from: usize) {
+    if from != 0 {
+        e.asm.bytes[from - 1] = u8(e.asm.bytes.len() - from)
+    }
+}
+
+fn (op: Op).math_of() u8 {
+    match op {
+        Op.Add => return X_ADD
+        Op.Sub => return X_SUB
+        Op.And => return X_AND
+        Op.Or => return X_OR
+        _ => return X_XOR
+    }
+}
+
+fn (e: mut Emitter)->arithmetic(c: Code, one: Ins) {
+    let r: u8 = e.result(one.dst, R_11)
+    if one.op == Op.Mul && one.w == AS_64 && one.c != 0 {
+        var y: u8 = R_11
+        if one.b == 0 {
+            e.asm->number(R_11, one.imm)
+        } else {
+            y = e->int(c, one.b, R_11)
+            e.asm->move(R_11, y)
+        }
+        let x: u8 = e->int(c, one.a, RAX)
+        e.asm->move(RAX, x)
+        e.asm->group(4, R_11)
+        e->trap_when(BELOW, one.c)
+        e->settle(one.dst, RAX)
+        return
+    }
+    let bits: bool = one.op == Op.And || one.op == Op.Or || one.op == Op.Xor
+    if one.b == 0 {
+        let x: u8 = e->int(c, one.a, r)
+        if one.op == Op.Mul {
+            e.asm->multiply_number(r, x, one.imm)
+        } else if one.op == Op.Add && one.c == 0 && x != r {
+            e.asm->lea(r, Mem{ base: x, disp: one.imm })
+        } else {
+            e.asm->move(r, x)
+            e.asm->math_number(one.op.math_of(), r, one.imm)
+        }
+    } else {
+        let x: u8 = e->int(c, one.a, R_11)
+        let y: u8 = e->int(c, one.b, R_10)
+        if y == r && x != r {
+            if one.op == Op.Sub {
+                e.asm->move(R_11, x)
+                e.asm->math(X_SUB, R_11, y)
+                e->check(one, R_11)
+                e.asm->move(r, R_11)
+                e->keep(one.dst, r)
+                return
+            }
+            if one.op == Op.Mul {
+                e.asm->multiply(r, x)
+            } else {
+                e.asm->math(one.op.math_of(), r, x)
+            }
+        } else {
+            e.asm->move(r, x)
+            if one.op == Op.Mul {
+                e.asm->multiply(r, y)
+            } else {
+                e.asm->math(one.op.math_of(), r, y)
+            }
+        }
+    }
+    if !bits {
+        e->check(one, r)
+    }
+    e->keep(one.dst, r)
+}
+
+// What came out of an operation on whole words, for the width that it is of
+fn (e: mut Emitter)->check(one: Ins, r: u8) {
+    if one.w == AS_S64 {
+        if one.c != 0 {
+            // jo
+            e->trap_when(0, one.c)
+        }
+        return
+    }
+    if one.w == AS_64 {
+        if one.c != 0 {
+            e->trap_when(BELOW, one.c)
+        }
+        return
+    }
+    if one.c == 0 {
+        e.asm->extend(one.w, r, r)
+        return
+    }
+    e.asm->extend(one.w, R_10, r)
+    e.asm->compare(R_10, r)
+    e->trap_when(NOT_EQUAL, one.c)
+}
+
+fn (e: mut Emitter)->shift(c: Code, one: Ins) {
+    var which: u8 = 4
+    if one.op == Op.Shr {
+        which = 5
+        if (one.w & 4) != 0 {
+            which = 7
+        }
+    }
+    let r: u8 = e.result(one.dst, R_11)
+    if one.b == 0 {
+        let x: u8 = e->int(c, one.a, r)
+        e.asm->move(r, x)
+        e.asm->shift_number(which, r, u8(one.imm & 63))
+        if one.op == Op.Shl {
+            e.asm->extend(one.w, r, r)
+        }
+        e->keep(one.dst, r)
+        return
+    }
+    let x: u8 = e->int(c, one.a, R_11)
+    e.asm->move(R_11, x)
+    let y: u8 = e->int(c, one.b, RCX)
+    e.asm->move(RCX, y)
+    e.asm->shift(which, R_11)
+    if one.op == Op.Shl {
+        e.asm->extend(one.w, R_11, R_11)
+    }
+    e->settle(one.dst, R_11)
+}
+
+fn (e: mut Emitter)->divide(c: Code, one: Ins) {
+    let signed: bool = (one.w & 4) != 0
+    if one.b == 0 {
+        e.asm->number(R_11, one.imm)
+    } else {
+        let y: u8 = e->int(c, one.b, R_11)
+        e.asm->move(R_11, y)
+    }
+    let x: u8 = e->int(c, one.a, RAX)
+    e.asm->move(RAX, x)
+    if one.b != 0 || one.imm == 0 {
+        e.asm->compare_number(R_11, 0)
+        e->trap_when(EQUAL, TRAP_DIVISION)
+    }
+    var done: usize = 0
+    if signed {
+        if one.b != 0 || one.imm == -1 {
+            e.asm->compare_number(R_11, -1)
+            let other: usize = e->short_when(NOT_EQUAL)
+            e.asm->group(3, RAX)
+            if one.w == AS_S64 {
+                e->trap_when(0, TRAP_OVERFLOW)
+            }
+            e.asm->number(RDX, 0)
+            e.asm->byte(0xEB)
+            e.asm->byte(0)
+            done = e.asm.bytes.len()
+            e->land(other)
+        }
+        // cqo; idiv
+        e.asm->byte(0x48)
+        e.asm->byte(0x99)
+        e.asm->group(7, R_11)
+    } else {
+        e.asm->number(RDX, 0)
+        e.asm->group(6, R_11)
+    }
+    e->land(done)
+    if one.op == Op.Rem {
+        e->settle(one.dst, RDX)
+        return
+    }
+    if signed && one.w != AS_S64 {
+        e.asm->extend(one.w, R_10, RAX)
+        e.asm->compare(R_10, RAX)
+        e->trap_when(NOT_EQUAL, TRAP_OVERFLOW)
+    }
+    e->settle(one.dst, RAX)
+}
+
+fn (e: mut Emitter)->real_math(c: Code, one: Ins, op: u32, either: bool) {
+    let x: u8 = e->real(c, one.a, 15)
+    let y: u8 = e->real(c, one.b, 14)
+    let r: u8 = e.result(one.dst, 15)
+    if y == r && x != r {
+        if either {
+            e.asm->real(one.w, op, r, x)
+        } else {
+            e.asm->move_real(15, x)
+            e.asm->real(one.w, op, 15, y)
+            e.asm->move_real(r, 15)
+        }
+    } else {
+        e.asm->move_real(r, x)
+        e.asm->real(one.w, op, r, y)
+    }
+    e->keep_real(one.dst, r)
+}
+
+// ---- memory ----
+
+fn (e: mut Emitter)->copy_memory(c: Code, one: Ins) {
+    var to: Mem = e->mem(c, one.a, 0, R_10)
+    var from: Mem = e->mem(c, one.b, 0, R_11)
+    var left: i64 = one.imm
+    if left > 512 {
+        e.asm->lea(R_10, to)
+        e.asm->lea(R_11, from)
+        for r in [_]u8([RDI, RSI, RCX]) {
+            e.asm->push(r)
+        }
+        e.asm->move(RDI, R_10)
+        e.asm->move(RSI, R_11)
+        e.asm->number(RCX, left / 8)
+        // rep movsq
+        e.asm->byte(0xF3)
+        e.asm->byte(0x48)
+        e.asm->byte(0xA5)
+        for r in [_]u8([RCX, RSI, RDI]) {
+            e.asm->pop(r)
+        }
+        let done: i64 = left / 8 * 8
+        to = Mem{ base: R_10, disp: done }
+        from = Mem{ base: R_11, disp: done }
+        left -= done
+    }
+    for left >= 16 {
+        // movups
+        e.asm->rm(0, false, 0x100F, 15, from, false, 0)
+        e.asm->rm(0, false, 0x110F, 15, to, false, 0)
+        to.disp += 16
+        from.disp += 16
+        left -= 16
+    }
+    // The last ones go by a word, in `r11` once the address in it isn't needed any more.
+    var w: u8 = AS_64
+    for left > 0 {
+        let size: i64 = i64(size_of(w))
+        if left < size {
+            w -= 1
+            continue
+        }
+        if from.base == R_11 {
+            // movd or movq, by way of a register of the other kind
+            if w >= AS_U32 {
+                var kind: u8 = AS_F64
+                if w == AS_U32 {
+                    kind = AS_F32
+                }
+                e.asm->load(kind, 15, from)
+                e.asm->store(kind, to, 15)
+            } else {
+                // One or two bytes: `r10` and `r11` are both in use.
+                e.asm->push(RAX)
+                var x: Mem = from
+                var y: Mem = to
+                if x.base == RSP {
+                    x.disp += 8
+                }
+                if y.base == RSP {
+                    y.disp += 8
+                }
+                e.asm->load(w, RAX, x)
+                e.asm->store(w, y, RAX)
+                e.asm->pop(RAX)
+            }
+        } else {
+            e.asm->load(w, R_11, from)
+            e.asm->store(w, to, R_11)
+        }
+        to.disp += size
+        from.disp += size
+        left -= size
+    }
+}
+
+fn (e: mut Emitter)->clear_memory(at: Mem, bytes: i64) {
+    var to: Mem = at
+    var left: i64 = bytes
+    if left >= 16 {
+        e.asm->clear_real(15)
+    }
+    for left >= 16 {
+        e.asm->rm(0, false, 0x110F, 15, to, false, 0)
+        to.disp += 16
+        left -= 16
+    }
+    var w: u8 = AS_64
+    for left > 0 {
+        let size: i64 = i64(size_of(w))
+        if left < size {
+            w -= 1
+            continue
+        }
+        e.asm->store_number(w, to, 0)
+        to.disp += size
+        left -= size
+    }
+}
+
+// ---- calls ----
+
+fn (e: mut Emitter)->call(c: Code, one: Ins, entries: []u64) {
+    if one.op == Op.CallTo || one.op == Op.CallCell {
+        let r: u8 = e->int(c, one.a, R_10)
+        e.asm->move(R_10, r)
+    }
+    e->hand_over(c, one.c, false)
+    match one.op {
+        Op.Call => e.asm->call(entries[usize(one.imm)])
+        Op.CallTo => e.asm->call_register(R_10)
+        Op.CallC => {
+            e.asm->number(RAX, one.imm)
+            e.asm->call_register(RAX)
+        }
+        _ => {
+            let cell: u64 = u64(one.imm)
+            e.asm->math_memory(X_COMPARE, R_10, Mem{ base: NOWHERE, disp: one.imm })
+            let other: usize = e.asm->jump_when(NOT_EQUAL)
+            e.asm->call_memory(Mem{ base: NOWHERE, disp: one.imm + 8 })
+            e.colds->push(
+                Cold{
+                    kind: Ck.Dispatch,
+                    from: other,
+                    back: e.asm.bytes.len(),
+                    a: 0,
+                    node: e.node,
+                    cell: cell,
+                    reg: 0,
+                },
+            )
+        }
+    }
+    let out: u32 = one.way_out()
+    if out != 0 {
+        e.asm->compare_number(R_12, 0)
+        e->go_when(NOT_EQUAL, out)
+    }
+    e->take_over(c, one.b, true)
+}

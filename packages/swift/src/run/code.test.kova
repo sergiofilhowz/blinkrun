@@ -1,0 +1,367 @@
+import std::testing
+import swiftc::code
+
+// Code that is made here and run here.
+
+fn stubs() code::Stubs {
+    return code::Stubs{ trap: 0, release: 0, dispatch: 0 }
+}
+
+struct Lab {
+    c: code::Code,
+    e: code::Emitter,
+    at: u64,
+}
+
+fn lab() Lab {
+    return Lab{ c: code::Code.new(), e: code::Emitter.new(stubs()), at: pages(1 << 20, true) }
+}
+
+fn (l: mut Lab)->run(a: u64, b: u64) u64 {
+    let none: []u64 = []
+    l.e->emit(mut l.c, l.at, none)
+    put(l.at, l.e.asm.bytes)
+    return enter(l.at, a, b)
+}
+
+fn (l: mut Lab)->begin() [2]u32 {
+    l.c->reset()
+    let a: u32 = l.c->variable(code::AS_64)
+    let b: u32 = l.c->variable(code::AS_64)
+    var i: code::Ins = code::Op.Entry.blank()
+    i.c = l.c->list([a, b])
+    l.c->push(i)
+    return [a, b]
+}
+
+test "a sum of what it is given" {
+    var l: Lab = lab()
+    let g: [2]u32 = l->begin()
+    let sum: u32 = l.c->operate(code::Op.Add, code::AS_64, g[0], g[1], 0)
+    l.c->give([sum])
+    testing::expect(l->run(40, 2) == 42)
+}
+
+test "a loop" {
+    var l: Lab = lab()
+    let g: [2]u32 = l->begin()
+    let total: u32 = l.c->variable(code::AS_64)
+    let zero: u32 = l.c->number(0)
+    l.c->copy_to(total, zero)
+    let left: u32 = l.c->variable(code::AS_64)
+    l.c->copy_to(left, g[0])
+    let again: u32 = l.c->label()
+    let body: u32 = l.c->label()
+    let done: u32 = l.c->label()
+    l.c.depth = 1
+    l.c->put(again)
+    l.c->when(left, body, done)
+    l.c->put(body)
+    let next: u32 = l.c->operate(code::Op.Add, code::AS_64, total, left, 0)
+    l.c->copy_to(total, next)
+    let less: u32 = l.c->add_number(left, -1)
+    l.c->copy_to(left, less)
+    l.c->jump(again)
+    l.c.depth = 0
+    l.c->put(done)
+    l.c->give([total])
+    testing::expect(l->run(1000, 0) == 500500)
+}
+
+struct Dice {
+    state: u64,
+}
+
+fn (d: mut Dice)->roll(below: u64) u64 {
+    d.state = d.state ^ (d.state << 13)
+    d.state = d.state ^ (d.state >> 7)
+    d.state = d.state ^ (d.state << 17)
+    return (d.state >> 11) % below
+}
+
+fn cut(x: u64, w: u8) u64 {
+    match w {
+        code::AS_U8 => return x & 0xFF
+        code::AS_U16 => return x & 0xFFFF
+        code::AS_U32 => return x & 0xFFFFFFFF
+        code::AS_S8 => return u64.wrap(i64(i8.wrap(x)))
+        code::AS_S16 => return u64.wrap(i64(i16.wrap(x)))
+        code::AS_S32 => return u64.wrap(i64(i32.wrap(x)))
+        _ => return x
+    }
+}
+
+fn holds(cc: u8, x: u64, y: u64) bool {
+    let a: i64 = i64.wrap(x)
+    let b: i64 = i64.wrap(y)
+    match cc {
+        code::BELOW => return x < y
+        code::NOT_BELOW => return x >= y
+        code::EQUAL => return x == y
+        code::NOT_EQUAL => return x != y
+        code::NOT_ABOVE => return x <= y
+        code::ABOVE => return x > y
+        code::LESS => return a < b
+        code::NOT_LESS => return a >= b
+        code::NOT_GREATER => return a <= b
+        _ => return a > b
+    }
+}
+
+const CONDITIONS: [10]u8 = [2, 3, 4, 5, 6, 7, 12, 13, 14, 15]
+
+// What the instructions say, one after the other.
+fn read_out(c: code::Code, a: u64, b: u64) u64 {
+    var v = List<u64>.filled(c.kinds.len(), 0)
+    var slots = List<u64>.filled(c.slots.len() * 4 + 1, 0)
+    var place = List<usize>.filled(usize(c.labels), 0)
+    for i, one in c.ins {
+        if one.op == code::Op.Label {
+            place[usize(one.a)] = i
+        }
+    }
+    var i: usize = 0
+    for {
+        let one: code::Ins = c.ins[i]
+        i += 1
+        var y: u64 = u64.wrap(one.imm)
+        if one.b != 0 && usize(one.b) < v.len() {
+            y = v[usize(one.b)]
+        }
+        var x: u64 = 0
+        if usize(one.a) < v.len() {
+            x = v[usize(one.a)]
+        }
+        let d: usize = usize(one.dst)
+        match one.op {
+            code::Op.Entry => {
+                v[usize(c.items(one.c)[0])] = a
+                v[usize(c.items(one.c)[1])] = b
+            }
+            code::Op.Label, code::Op.Nop => {}
+            code::Op.Jump => i = place[usize(one.a)]
+            code::Op.Branch => {
+                if holds(one.cc, x, y) {
+                    i = place[d]
+                } else {
+                    i = place[usize(one.c)]
+                }
+            }
+            code::Op.Switch => {
+                if x < u64(c.items(one.b).len()) {
+                    i = place[usize(c.items(one.b)[usize(x)])]
+                } else {
+                    i = place[usize(one.c)]
+                }
+            }
+            code::Op.Const => v[d] = u64.wrap(one.imm)
+            code::Op.Move => v[d] = x
+            code::Op.Add => v[d] = cut(x +% y, one.w)
+            code::Op.Sub => v[d] = cut(x -% y, one.w)
+            code::Op.Mul => v[d] = cut(x *% y, one.w)
+            code::Op.And => v[d] = x & y
+            code::Op.Or => v[d] = x | y
+            code::Op.Xor => v[d] = x ^ y
+            code::Op.Shl => v[d] = cut(x << (y & 63), one.w)
+            code::Op.Shr => {
+                if (one.w & 4) != 0 {
+                    v[d] = u64.wrap(i64.wrap(x) >> i64(y & 63))
+                } else {
+                    v[d] = x >> (y & 63)
+                }
+            }
+            code::Op.Div => v[d] = x / y
+            code::Op.Rem => v[d] = x % y
+            code::Op.Extend => v[d] = cut(x, one.w)
+            code::Op.Set => {
+                if holds(one.cc, x, y) {
+                    v[d] = 1
+                } else {
+                    v[d] = 0
+                }
+            }
+            code::Op.Store => slots[usize(one.a & 0xFFFF) * 4 + usize(one.imm / 8)] = y
+            code::Op.Load => v[d] = slots[usize(one.a & 0xFFFF) * 4 + usize(one.imm / 8)]
+            code::Op.Clear => {
+                for k in 0..<4 {
+                    slots[usize(one.a & 0xFFFF) * 4 + k] = 0
+                }
+            }
+            code::Op.Copy => {
+                for k in 0..<4 {
+                    slots[usize(one.a & 0xFFFF) * 4 + k] = slots[usize(one.b & 0xFFFF) * 4 + k]
+                }
+            }
+            code::Op.Return => {
+                var out: u64 = 0
+                for r in c.items(one.c) {
+                    out = v[usize(r)]
+                }
+                return out
+            }
+            _ => return 0
+        }
+    }
+}
+
+struct Maze {
+    vars: List<u32>,
+    slots: [3]u32,
+}
+
+fn (l: mut Lab)->any(m: Maze, d: mut Dice) u32 {
+    if d->roll(5) == 0 {
+        let numbers: [6]i64 = [0, 1, -1, 7, 255, 0x7FFFFFFFFF]
+        return l.c->number(numbers[usize(d->roll(6))])
+    }
+    return m.vars[usize(d->roll(u64(m.vars.len())))]
+}
+
+fn (l: mut Lab)->scramble(m: Maze, d: mut Dice, depth: u32) {
+    for _ in 0..<(3 + d->roll(14)) {
+        let a: u32 = l->any(m, mut d)
+        let b: u32 = l->any(m, mut d)
+        let to: u32 = m.vars[usize(d->roll(u64(m.vars.len())))]
+        let w: u8 = u8(d->roll(8))
+        let what: u64 = d->roll(20)
+        let slot: u32 = m.slots[usize(d->roll(3))]
+        let at: i64 = i64(d->roll(4)) * 8
+        if what < 6 {
+            let ops: [6]code::Op = [
+                code::Op.Add,
+                code::Op.Sub,
+                code::Op.Mul,
+                code::Op.And,
+                code::Op.Or,
+                code::Op.Xor,
+            ]
+            let r: u32 = l.c->operate(ops[usize(what)], w, a, b, 0)
+            l.c->copy_to(to, r)
+        } else if what < 8 {
+            let by: u32 = l.c->operate(code::Op.And, code::AS_64, b, l.c->number(63), 0)
+            if what == 6 {
+                let r: u32 = l.c->operate(code::Op.Shl, w, a, by, 0)
+                l.c->copy_to(to, r)
+            } else {
+                let r: u32 = l.c->operate(code::Op.Shr, w, a, by, 0)
+                l.c->copy_to(to, r)
+            }
+        } else if what < 10 {
+            let odd: u32 = l.c->operate(code::Op.Or, code::AS_64, b, l.c->number(1), 0)
+            var op: code::Op = code::Op.Div
+            if what == 9 {
+                op = code::Op.Rem
+            }
+            let r: u32 = l.c->operate(op, code::AS_64, a, odd, 0)
+            l.c->copy_to(to, r)
+        } else if what == 10 {
+            let r: u32 = l.c->extend(a, w)
+            l.c->copy_to(to, r)
+        } else if what == 11 {
+            let r: u32 = l.c->compare(CONDITIONS[usize(d->roll(10))], a, b)
+            l.c->copy_to(to, r)
+        } else if what == 12 {
+            l.c->copy_to(to, a)
+        } else if what == 13 {
+            l.c->store(code::AS_64, slot, at, a)
+        } else if what == 14 {
+            let r: u32 = l.c->load(code::AS_64, slot, at)
+            l.c->copy_to(to, r)
+        } else if what == 15 && slot != m.slots[2] {
+            if d->roll(2) == 0 {
+                l.c->clear(slot, 32)
+            } else {
+                l.c->copy_bytes(slot, m.slots[1], 32)
+            }
+        } else if what == 16 && depth < 3 {
+            let yes: u32 = l.c->label()
+            let no: u32 = l.c->label()
+            let on: u32 = l.c->label()
+            l.c->branch(CONDITIONS[usize(d->roll(10))], a, b, yes, no)
+            l.c->put(yes)
+            l->scramble(m, mut d, depth + 1)
+            l.c->jump(on)
+            l.c->put(no)
+            if d->roll(2) == 0 {
+                l->scramble(m, mut d, depth + 1)
+            }
+            l.c->jump(on)
+            l.c->put(on)
+        } else if what == 17 && depth < 3 {
+            // Around a few times
+            let count: u32 = l.c->variable(code::AS_64)
+            let zero: u32 = l.c->number(0)
+            l.c->copy_to(count, zero)
+            let again: u32 = l.c->label()
+            let on: u32 = l.c->label()
+            l.c.depth += 1
+            l.c->put(again)
+            l->scramble(m, mut d, depth + 1)
+            let next: u32 = l.c->add_number(count, 1)
+            l.c->copy_to(count, next)
+            l.c->branch_number(code::BELOW, count, i64(1 + d->roll(4)), again, on)
+            l.c.depth -= 1
+            l.c->put(on)
+        } else if what == 18 && depth < 3 {
+            let on: u32 = l.c->label()
+            var ways = List<u32>.new()
+            for _ in 0..<4 {
+                ways->push(l.c->label())
+            }
+            let few: u32 = l.c->operate(code::Op.And, code::AS_64, a, l.c->number(7), 0)
+            var s: code::Ins = code::Op.Switch.blank()
+            s.a = few
+            s.b = l.c->list(ways)
+            s.c = on
+            l.c->push(s)
+            for way in ways {
+                l.c->put(way)
+                let r: u32 = l.c->add_number(a, i64(way))
+                l.c->copy_to(to, r)
+                l.c->jump(on)
+            }
+            l.c->put(on)
+        }
+    }
+}
+
+test "any program does what its instructions say" {
+    var l: Lab = lab()
+    var d = Dice{ state: 88172645463325252 }
+    for round in 0..<3000 {
+        let g: [2]u32 = l->begin()
+        var m = Maze{ vars: List<u32>.new(), slots: [0, 0, 0] }
+        for k in 0..<3 {
+            m.slots[k] = l.c->slot(32, 8)
+            for at in 0..<4 {
+                l.c->store(code::AS_64, m.slots[k], i64(at) * 8, g[at & 1])
+            }
+        }
+        for k in 0..<(2 + d->roll(28)) {
+            let v: u32 = l.c->variable(code::AS_64)
+            l.c->copy_to(v, g[usize(k & 1)])
+            m.vars->push(v)
+        }
+        l->scramble(m, mut d, 0)
+        // All of them count.
+        var sum: u32 = g[1]
+        for v in m.vars {
+            let more: u32 = l.c->operate(code::Op.Mul, code::AS_64, sum, l.c->number(31), 0)
+            sum = l.c->operate(code::Op.Add, code::AS_64, more, v, 0)
+        }
+        for k in 0..<3 {
+            for at in 0..<4 {
+                let w: u32 = l.c->load(code::AS_64, m.slots[k], i64(at) * 8)
+                sum = l.c->operate(code::Op.Xor, code::AS_64, sum, w, 0)
+            }
+        }
+        l.c->give([sum])
+        let a: u64 = d->roll(1 << 40)
+        let b: u64 = d->roll(300)
+        let wanted: u64 = read_out(l.c, a, b)
+        let got: u64 = l->run(a, b)
+        if got != wanted {
+            panic("round ${round}: ${got} and not ${wanted}")
+        }
+    }
+}
