@@ -61,24 +61,31 @@ it from the checkout, as it does with the library in TypeScript.
   Every round has to say how it ended.
 - What is known only in part: `to_equal(blinkrun::object_containing(blinkrun::object().with("name", "Ada")), io)`. There are `any("number")`, `anything`,
   `string_containing`, `string_matching`, `array_containing` and `object_containing`, and they stand in each other.
+  Write a list for them as `List<String>.from(["tea", "mint"])`: `kova check .` may accept a bare `["tea", "mint"]` there, and the build of the specs
+  refuses it (`cannot-check`).
 - `t.request`, `page.request()` and `context.request()` ask a server without a page. An answer with a status of 400 is an answer, not a failure.
 - `page.route(url, answer)` gives a fixed answer. `page.route_to(url, function, text)` asks a function of the spec's, which gets the request and that text,
   and returns an answer, or null to let the request go on. It gets nothing else, for a function in Kova takes nothing along.
 - `page.route_web_socket(url, function, text)` stands between a page and its server, `page.answer_web_socket` has no server behind it. The function gets each
-  message of the page and says what becomes of it: `Pass`, `Drop`, `Hold` until `release`, `Answer` or `Close`. What the call returns speaks to the pages:
-  `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, `messages` that were seen, and `sockets`.
+  message of the page and says what becomes of it: `Pass`, `Drop`, `Hold` until `release`, `HoldAs` with a name, `Answer` or `Close`. What the call returns
+  speaks to the pages: `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, `messages` that the pages sent, `heard` for those that
+  the server sent, and `sockets`.
+- `line.release_only(name, io)` lets go what `HoldAs` holds under that name now. What comes later under it waits again. `release` lets go all, and from then
+  on nothing is held.
 - `line.hold_messages(io)` is a slow network: all that the page sends on the route's sockets from then on waits for `line.release(io)`, which lets it go
   in its order. The function is asked only then. What the server sends still comes. A page that goes away, or a `close`, takes what is held along:
   nobody gets it, as on a network that is gone.
-- `line.sockets(io)` gives a route's sockets in the order the page opened them, the refused ones too: `is_open` is false for these, as after a close.
+- `line.sockets(io)` gives a route's sockets in the order the page opened them, with their `url`, the refused ones too: `is_open` is false for these, as after a close.
   A page that loads again closes its sockets with 1001, and a page that is closed leaves none open. `sent` counts the page's messages, whatever became
   of them. `received` counts only the server's: what the test sends itself isn't in it, so behind `answer_web_socket` it is always 0.
 - `let held = try page.hold_requests("POST", "**/orders", io)` keeps requests waiting until `held.release(io)`, or the end of the test. Everything else goes on,
   which a function of `route_to` that waits would stop: the functions of a spec are asked one after another.
 - What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `next_download`, `next_file_chooser`,
-  `answer_next_dialog`.
+  `answer_next_dialog`, which knows the dialog's `message` and its `kind`.
+- `page.watch_dialogs(true, io)` answers all dialogs from then on, and its `seen(io)` proves that there was none.
+- `page.unroute_all(io)` and `context.unroute_all(io)` end the routes. With them ends what they do to the browser's cache: a page that is routed has none.
 - What takes options in TypeScript has a second function here: `click_with(blinkrun::Click{ button: "right", .. }, io)`, `screenshot_with(…)`,
-  `mouse().move_in_steps(x, y, 4, io)`, `type_text_with_delay(text, 40, io)`, `to_be_in_viewport_by(1.0, io)`,
+  `reload_with("commit", 2000, io)`, `mouse().move_in_steps(x, y, 4, io)`, `type_text_with_delay(text, 40, io)`, `to_be_in_viewport_by(1.0, io)`,
   `t.expect(field).by_inner_text().to_have_text("Tea", io)`.
 - `page.clock()` is the time that the pages of its context see: `install`, `set_fixed_time("2026-10-08T12:00:00", io)`, `fast_forward("30:00", io)`,
   `run_for`, `pause_at`, `resume`.

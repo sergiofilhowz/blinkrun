@@ -22,6 +22,10 @@ pub enum OnMessage {
     Drop,
     // It waits for `release`.
     Hold,
+    // It waits for `release_only` with this name, or for `release`.
+    HoldAs {
+        name: String,
+    },
     // The page gets this back, the server nothing.
     Answer {
         text: String,
@@ -37,6 +41,7 @@ fn (o: OnMessage).as_json() String {
         OnMessage.Pass => return "{\"pass\":true}"
         OnMessage.Drop => return "{\"drop\":true}"
         OnMessage.Hold => return "{\"hold\":true}"
+        OnMessage.HoldAs => return "{\"hold\":true,\"group\":${written(o.name)}}"
         OnMessage.Answer => return "{\"text\":${written(o.text)}}"
         OnMessage.Close => return "{\"close\":${o.code}}"
     }
@@ -119,8 +124,14 @@ pub fn (r: SocketRoute).release(io: std::Io) !Failure {
     try r.act("release", "", io)
 }
 
+// Sends on only what is held under this name now. What comes later under it waits again.
+pub fn (r: SocketRoute).release_only(name: String, io: std::Io) !Failure {
+    try r.act("releaseOnly", written(name), io)
+}
+
 // One of the route's sockets, as it is now.
 pub struct Socket implements serde::Serialize, serde::Deserialize {
+    pub url: String #key("url"),
     // False once either side has closed it or its page is gone, and of one that was refused.
     pub is_open: bool #key("isOpen"),
     // How many messages the page has sent on it, whatever became of them.
@@ -142,4 +153,9 @@ pub fn (r: SocketRoute).sockets(io: std::Io) List<Socket>!Failure {
 // All that the page has sent, whatever became of it.
 pub fn (r: SocketRoute).messages(io: std::Io) List<String>!Failure {
     return as_texts(try r.line.ask(on(r.at, "messages", ""), io))
+}
+
+// All that the server has sent. What the test sends in its place isn't in it.
+pub fn (r: SocketRoute).heard(io: std::Io) List<String>!Failure {
+    return as_texts(try r.line.ask(on(r.at, "heard", ""), io))
 }

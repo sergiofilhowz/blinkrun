@@ -133,6 +133,46 @@ test.describe('Desk', () => {
     });
   });
 
+  test('two kinds of questions on one line', async ({ page }) => {
+    const total = `${(await shop.orders()).length} orders`, till = page.getByTestId('till'), addresses: string[] = [], heard: string[] = [];
+    let held: { kind: string; send: () => void }[] | undefined = [], sent = 0;
+    const release = (kind?: string) => { const all = held ?? []; held = kind ? all.filter(each => each.kind !== kind) : undefined; for (const each of all) if (!kind || each.kind === kind) each.send(); };
+    await page.routeWebSocket('**/till?*', socket => {
+      const server = socket.connectToServer();
+      addresses.push(socket.url());
+      socket.onMessage(message => { sent++; const send = () => server.send(message); if (held && message !== 'hello') held.push({ kind: String(message), send }); else send(); });
+      server.onMessage(message => { heard.push(String(message)); socket.send(message); });
+    });
+    const ask = (...questions: string[]) => page.evaluate(async ([address, ...questions]) => {
+      const mine = window as any;
+      if (!mine.own) await new Promise(open => { mine.own = new WebSocket(address); mine.own.onopen = open; });
+      for (const question of questions) mine.own.send(question);
+    }, [addresses[0], ...questions]);
+    await page.goto(address());
+    await expect(till).toHaveText('open');
+    await ask('count', 'price', 'count');
+    await expect.poll(() => sent).toBe(3);
+
+    await test.step('one kind goes, the other waits', async () => {
+      release('price');
+      await expect.poll(() => heard).toEqual(['what?']);
+    });
+
+    await test.step('another of the same kind waits again', async () => {
+      await ask('price', 'hello');
+      await expect.poll(() => heard).toEqual(['what?', 'what?']);
+      expect(sent).toBe(5);
+      release('count');
+      await expect.poll(() => heard).toEqual(['what?', 'what?', total, total]);
+    });
+
+    await test.step('then all of them', async () => {
+      release();
+      await ask('count');
+      await expect.poll(() => heard).toEqual(['what?', 'what?', total, total, 'what?', total]);
+    });
+  });
+
   test('the till comes back after a cut', async ({ page }) => {
     const total = `${(await shop.orders()).length} orders`, till = page.getByTestId('till'), count = page.getByRole('button', { name: 'Count' });
     const sent: string[] = [], cuts: (() => void)[] = [];

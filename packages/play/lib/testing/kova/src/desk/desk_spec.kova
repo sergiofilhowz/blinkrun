@@ -2,6 +2,7 @@ import blinkrun
 import shop_tests::shop
 import std
 import std::json
+import std::time
 
 // The till with nobody behind it: it is asked, and says this.
 fn till_says(
@@ -24,6 +25,45 @@ fn count_waits(
         return blinkrun::OnMessage.Hold
     }
     return blinkrun::OnMessage.Pass
+}
+
+// Each kind of question is a group of its own. It thinks about prices for a while: a release that
+// comes meanwhile is for them too.
+fn by_kind(
+    message: blinkrun::Message,
+    _: String,
+    io: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "price" && time::sleep(100ms, io).error != null {}
+    if message.text == "hello" {
+        return blinkrun::OnMessage.Pass
+    }
+    return blinkrun::OnMessage.HoldAs{ name: message.text.clone() }
+}
+
+// Asks the till on a line that is the test's own, `window.own`.
+const ASK: String = r"""
+    async text => {
+      const [address, ...questions] = text.split(' ');
+      if (!window.own) await new Promise(open => { window.own = new WebSocket(address); own.onopen = open; });
+      for (const question of questions) own.send(question);
+    }
+    """
+
+fn ask(p: blinkrun::Page, address: String, questions: String, io: std::Io) !blinkrun::Failure {
+    if try p.evaluate(ASK, "${address} ${questions}", io) == json::Value.Null {}
+}
+
+fn heard(
+    t: blinkrun::Test,
+    line: blinkrun::SocketRoute,
+    expected: String,
+    io: std::Io,
+) !blinkrun::Failure {
+    let rounds: blinkrun::Poll = t.poll()
+    for try rounds.again(io) {
+        try rounds.expect(blinkrun::written(try line.heard(io))).to_be(expected, io)
+    }
 }
 
 fn passes(_: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blinkrun::Failure {
@@ -170,9 +210,12 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
             try t.expect(till).to_have_text("open", io)
             try count.click(io)
             try t.expect(till).to_have_text(total, io)
+            let url: String = (try line.sockets(io))[0].url.clone()
             var tills = List<blinkrun::Socket>.new()
             for i in u32(0)..=cuts {
-                tills->push(blinkrun::Socket{ is_open: i == cuts, sent: 1, received: 1 })
+                tills->push(
+                    blinkrun::Socket{ url: url.clone(), is_open: i == cuts, sent: 1, received: 1 },
+                )
             }
             try t.expect(try line.sockets(io)).to_equal(tills, io)
             try line.close(3001, io)
@@ -211,13 +254,15 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
         try count.click(io)
         try t.expect(till).to_have_text(total, io)
         try t.expect(try given.counts(io)).to_be(counts + 3, io)
+        let url: String = (try line.sockets(io))[0].url.clone()
+        try t.expect(url).to_match(blinkrun::regex(r"^ws://.*/till\?shop="), io)
         try (
             t
             .expect(try line.sockets(io))
             .to_equal(
                 List<blinkrun::Socket>.from([
-                    blinkrun::Socket{ is_open: false, sent: 3, received: 2 },
-                    blinkrun::Socket{ is_open: true, sent: 1, received: 1 },
+                    blinkrun::Socket{ url: url.clone(), is_open: false, sent: 3, received: 2 },
+                    blinkrun::Socket{ url: url.clone(), is_open: true, sent: 1, received: 1 },
                 ]),
                 io,
             )
@@ -242,6 +287,39 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
             try told.expect(try given.counts(io)).to_be(counts + 1, io)
         }
         try t.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
+    }
+
+    if t.it("two kinds of questions on one line", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try (
+            t.page.route_web_socket("**/till?*", by_kind, "", io)
+        )
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        let mine: String = (try line.sockets(io))[0].url.clone()
+        try ask(t.page, mine, "count price count", io)
+        try all_sent(t, line, 3, io)
+
+        try t.step("one kind goes, the other waits", io)
+        try line.release_only("price", io)
+        try heard(t, line, "[\"what?\"]", io)
+
+        try t.step("another of the same kind waits again", io)
+        try ask(t.page, mine, "price hello", io)
+        try heard(t, line, "[\"what?\",\"what?\"]", io)
+        try all_sent(t, line, 5, io)
+        try line.release_only("count", io)
+        try heard(t, line, "[\"what?\",\"what?\",\"${total}\",\"${total}\"]", io)
+
+        try t.step("then all of them", io)
+        try line.release(io)
+        try ask(t.page, mine, "count", io)
+        try heard(
+            t,
+            line,
+            "[\"what?\",\"what?\",\"${total}\",\"${total}\",\"what?\",\"${total}\"]",
+            io,
+        )
     }
 
     if t.it("the till comes back after a cut", io) {

@@ -32,6 +32,17 @@ pub struct Options implements serde::Serialize {
     pub is_mobile: ?bool = null #key("isMobile", omit_null),
     pub has_touch: ?bool = null #key("hasTouch", omit_null),
     pub offline: ?bool = null #key("offline", omit_null),
+    // `"allow"` or `"block"`.
+    pub service_workers: ?String = null #key("serviceWorkers", omit_null),
+    // `"print"` or `"screen"`, for `emulate_media` alone: a context begins with the screen.
+    pub media: ?String = null #key("media", omit_null),
+}
+
+// What `page.pdf` is printed on.
+pub struct Paper implements serde::Serialize {
+    // `"A4"`, `"Letter"`. Without one it is `"Letter"`.
+    pub format: ?String = null #key("format", omit_null),
+    pub print_background: ?bool = null #key("printBackground", omit_null),
 }
 
 // A place in an element, from its corner.

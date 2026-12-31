@@ -30,6 +30,16 @@ pub fn (c: Context).new_page(io: std::Io) Page!Failure {
     return Page{ at: handle_of(try c.act("newPage", "", io)), line: c.line.clone() }
 }
 
+// Those that are open, in the order they were opened. One that is still to come is `next_page`'s.
+pub fn (c: Context).pages(io: std::Io) List<Page>!Failure {
+    let open: json::Value = try c.act("$pages", "", io)
+    var pages = List<Page>.new()
+    for let page = open.item(pages.len()) {
+        pages->push(Page{ at: handle_of(page), line: c.line.clone() })
+    }
+    return pages
+}
+
 pub fn (c: Context).close(io: std::Io) !Failure {
     if try c.act("close", "", io) == json::Value.Null {}
 }

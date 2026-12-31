@@ -432,6 +432,22 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         )
     }
 
+    if t.it("the next dialog, and all of them", io) {
+        try page.set_content("<button onclick=\"this.title = confirm('Sure?')\">Ask</button>", io)
+        let button: blinkrun::Locator = page.get_by_role("button")
+        let all: blinkrun::Dialogs = try page.watch_dialogs(true, io)
+        try button.click(io)
+        try t.expect(button).to_have_attribute("title", "true", io)
+        // What is said of the next one goes before what is said of all.
+        let next: blinkrun::NextDialog = try page.answer_next_dialog(false, io)
+        try button.click(io)
+        try t.expect(button).to_have_attribute("title", "false", io)
+        try t.expect(try next.kind(io)).to_be("confirm", io)
+        try button.click(io)
+        try t.expect(button).to_have_attribute("title", "true", io)
+        try t.expect(try all.seen(io)).to_have_length(3, io)
+    }
+
     if t.it("an answer for a request that is gone", io) {
         let session: blinkrun::CdpSession = try page.context().new_cdp_session(page, io)
         let paused: blinkrun::CdpEvents = try session.watch("Fetch.requestPaused", io)

@@ -118,7 +118,41 @@ pub fn (p: Page).answer_next_dialog(accept: bool, io: std::Io) NextDialog!Failur
 
 // What the dialog said.
 pub fn (n: NextDialog).message(io: std::Io) String!Failure {
-    return as_text(try n.line.ask(on(n.at, "$wait", ""), io))
+    return field_of(try n.line.ask(on(n.at, "$wait", ""), io), "message")
+}
+
+// `"alert"`, `"confirm"`, `"prompt"`, or `"beforeunload"` of a page that asks before it goes.
+pub fn (n: NextDialog).kind(io: std::Io) String!Failure {
+    return field_of(try n.line.ask(on(n.at, "$wait", ""), io), "kind")
+}
+
+// A dialog that was opened. Its kind is as in `NextDialog.kind`.
+pub struct Dialog implements serde::Serialize {
+    pub kind: String #key("kind"),
+    pub message: String #key("message"),
+}
+
+// All dialogs of a page from now on, each with this answer, `page.on("dialog", …)`: also the proof
+// that none was opened. What `answer_next_dialog` says goes before it.
+pub struct Dialogs {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).watch_dialogs(accept: bool, io: std::Io) Dialogs!Failure {
+    return Dialogs{ at: handle_of(try p.act("$dialogs", "${accept}", io)), line: p.line.clone() }
+}
+
+// Those that were opened, in their order.
+pub fn (d: Dialogs).seen(io: std::Io) List<Dialog>!Failure {
+    let seen: json::Value = try d.line.ask(on(d.at, "seen", ""), io)
+    var dialogs = List<Dialog>.new()
+    for let dialog = seen.item(dialogs.len()) {
+        dialogs->push(
+            Dialog{ kind: field_of(dialog, "kind"), message: field_of(dialog, "message") },
+        )
+    }
+    return dialogs
 }
 
 // The requests that a page makes from now on, `page.on("request", …)`: they go their way.
@@ -324,6 +358,18 @@ pub fn (p: Page).hold_requests(
 pub fn (h: HeldRequests).release(io: std::Io) !Failure {
     if try h.line.ask(on(h.at, "release", ""), io) == json::Value.Null {}
 }
+
+// Ends all routes of a page, or of a context: requests go to the server again, and the browser's
+// cache is on again. A route that answers right now is let go, and what it runs into is nobody's.
+pub fn (p: Page).unroute_all(io: std::Io) !Failure {
+    if try p.act("unrouteAll", IGNORING, io) == json::Value.Null {}
+}
+
+pub fn (c: Context).unroute_all(io: std::Io) !Failure {
+    if try c.act("unrouteAll", IGNORING, io) == json::Value.Null {}
+}
+
+const IGNORING: String = "{\"behavior\":\"ignoreErrors\"}"
 
 pub fn (p: Page).unroute(url: serde::Serialize, io: std::Io) !Failure {
     if try p.act("unroute", written(url), io) == json::Value.Null {}

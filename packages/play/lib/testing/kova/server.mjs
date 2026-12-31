@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…26 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…27 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -122,6 +122,31 @@ for (const jar of jars) {
 }
 </script>`);
 
+// Mistake 27 is several: one for each of the office's tests, and one at the till.
+const isWrong = fault === 27;
+const office = page(`
+<style>.paper{display:none}@media ${isWrong ? 'speech' : 'print'}{.paper{display:block}}.sheet{height:${isWrong ? 20 : 1200}px}</style>
+<h1>${isWrong ? 'Bureau' : 'Office'}</h1>
+<p><label>Letter <input name=letter></label> <button>Send</button> <a href="/help"${isWrong ? ` onclick="window.open('/help')"` : ''}>Help</a></p>
+<p role=status></p>
+<p data-testid=greeting></p><p data-testid=helper></p>
+<p class=paper>Thank you for your order</p>
+<section class=sheet><img src="/sign.svg" alt="Open"></section>
+<script>
+const letter = document.querySelector('[name=letter]'), say = text => { document.querySelector('[role=status]').textContent = text; };
+let isSent = true;
+letter.oninput = () => { isSent = false; };
+addEventListener('beforeunload', event => { if (!isSent${isWrong ? ' && false' : ''}) event.preventDefault(); });
+document.querySelector('button').onclick = () => {
+  if (!(letter.value${isWrong ? ' && false' : ''}) && !confirm('Send an empty letter?')) return;
+  isSent = true;
+  say('Sent ' + letter.value.length + ' letters');
+};
+fetch('/greeting').then(answer => answer.text()).then(text => { document.querySelector('[data-testid=greeting]').textContent = 'Greeted by ' + text; });
+navigator.serviceWorker.register('/helper.js').then(async helper => { if (helper) await navigator.serviceWorker.ready; document.querySelector('[data-testid=helper]').textContent = helper ? 'A helper is here' : 'No helper'; });
+</script>`);
+const helper = `addEventListener('fetch', event => { if (event.request.url.endsWith('/greeting')) event.respondWith(new Response('${isWrong ? 'nobody' : 'the helper'}')); });`;
+
 const body = async request => { let text = ''; for await (const chunk of request) text += chunk; return text ? JSON.parse(text) : {}; };
 const tell = shop => { if (fault !== 5) for (const listener of shop.listeners) listener.write('data: changed\n\n'); };
 const server = createServer(async (request, response) => {
@@ -131,6 +156,9 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/') return html(orders);
   if (url.pathname === '/desk') return html(desk);
   if (url.pathname === '/counter') return html(counter);
+  if (url.pathname === '/office') return html(office);
+  if (url.pathname === '/helper.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); return response.end(helper); }
+  if (url.pathname === '/greeting') { response.writeHead(200, { 'content-type': 'text/plain' }); return response.end(isWrong ? 'nobody' : 'the server'); }
   if (url.pathname === '/sign') return html(page('<h1>Sign</h1><img src="/sign.svg" alt="Open">'));
   if (url.pathname === '/sign.svg') {
     response.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': fault === 26 ? 'no-store' : 'max-age=3600' });
@@ -195,7 +223,7 @@ server.on('upgrade', (request, socket) => {
     for (let at = 0; at < bytes.length;) {
       const frame = bytes.subarray(at, at += 6 + (bytes[at + 1] & 127));
       if ((frame[0] & 15) === 8) return socket.end(Buffer.from([0x88, 0]));
-      const text = Buffer.from(frame.subarray(6).map((byte, i) => byte ^ frame[2 + (i % 4)])).toString(), answer = Buffer.from(text === 'count' && shop && ++shop.counts ? `${shop.orders.length} orders` : 'what?');
+      const text = Buffer.from(frame.subarray(6).map((byte, i) => byte ^ frame[2 + (i % 4)])).toString(), answer = Buffer.from(text === 'count' && shop && ++shop.counts ? `${shop.orders.length} orders` : isWrong ? 'pardon?' : 'what?');
       socket.write(Buffer.concat([Buffer.from([0x81, answer.length]), answer]));
     }
   });

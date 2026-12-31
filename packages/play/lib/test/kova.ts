@@ -514,10 +514,24 @@ const special = {
     return program.keep({ seen: () => seen, next });
   },
   $next: (page: any, [event]: any[], program: Program) => coming(program, page.waitForEvent(event)),
-  $answerDialog: (page: any, [accept]: any[], program: Program) => coming(program, new Promise(resolve => { page.once('dialog', async (dialog: any) => { resolve(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); }); })),
+  /** The next one is this one's, whatever `$dialogs` says of all. */
+  $answerDialog: (page: any, [accept]: any[], program: Program) => coming(program, new Promise(resolve => {
+    const once = (dialog: any) => { page.off('dialog', once); resolve(askedBy(dialog)); return answer(dialog, accept); };
+    page.prependListener('dialog', once);
+  })),
+  $dialogs(page: any, [accept]: any[], program: Program) {
+    const seen: any[] = [];
+    page.on('dialog', (dialog: any) => { seen.push(askedBy(dialog)); return answer(dialog, accept); });
+    return program.keep({ seen: () => seen });
+  },
+  $pages: (context: any, _: any[], program: Program) => context.pages().map((page: any) => program.keep(page).told),
   $wait: (coming: { promise: Promise<any> }) => coming.promise,
   $route: (on: any, [url, answer]: any[]) => on.route(url, (route: any) => (answer ? route.fulfill(answer) : route.abort())),
 };
+const askedBy = (dialog: any) => ({ kind: dialog.type(), message: dialog.message() });
+/** A dialog is answered once, by the first who hears of it. */
+const answered = new WeakSet<any>();
+async function answer(dialog: any, accept: boolean) { if (answered.has(dialog)) return; answered.add(dialog); await (accept ? dialog.accept() : dialog.dismiss()); }
 /** The test acts first, and waits then. */
 function coming(program: Program, promise: Promise<any>) { promise.catch(() => {}); return program.keep({ promise }); }
 
@@ -575,10 +589,10 @@ class Tries {
   }
 }
 
-interface SocketState { isOpen: boolean; sent: number; received: number }
+interface SocketState { url: string; isOpen: boolean; sent: number; received: number }
 type Gate = ReturnType<typeof deferred<void>>;
 /** `lost` is the `hold` that was on when the page went away: what it held is for nobody. */
-interface SocketPair { socket: any; server?: any; state: SocketState; left: Gate; lost?: Gate; isCut?: boolean }
+interface SocketPair { socket: any; server?: any; state: SocketState; left: Gate; lost?: Gate; isCut?: boolean; sorted?: Promise<void> }
 /** The WebSockets that a route of the program's has caught. */
 class Sockets {
   _ask: (url: string, text: string) => Promise<any>;
@@ -586,18 +600,19 @@ class Sockets {
   _open = new Set<SocketPair>();
   _all: SocketState[] = [];
   _messages: string[] = [];
+  _heard: string[] = [];
   _refused?: number;
-  /** What waits for `release`; undefined once it has come. */
-  _held?: (() => void)[] = [];
+  /** What waits for `release`, or for that of its group; undefined once it has come. */
+  _held?: { group?: string; pass: () => void }[] = [];
   /** From `hold` to `release`: what a page sends waits for it, and nobody is asked about it before. */
   _line?: Gate;
   constructor(hasServer: boolean, ask: (url: string, text: string) => Promise<any>) { this._hasServer = hasServer; this._ask = ask; }
   take(socket: any) {
-    const state: SocketState = { isOpen: this._refused === undefined, sent: 0, received: 0 };
+    const state: SocketState = { url: socket.url(), isOpen: this._refused === undefined, sent: 0, received: 0 };
     this._all.push(state);
     if (this._refused !== undefined) return void socket.close({ code: this._refused });
     const pair: SocketPair = { socket, server: this._hasServer ? socket.connectToServer() : undefined, state, left: deferred() };
-    socket._watch = (type: string) => { if (type === 'messageFromPage') state.sent++; else if (type === 'messageFromServer') state.received++; else this._leave(pair); };
+    socket._watch = (type: string, message: any) => { if (type === 'messageFromPage') state.sent++; else if (type === 'messageFromServer') { state.received++; this._heard.push(String(message)); } else this._leave(pair); };
     this._open.add(pair);
     let last = Promise.resolve(), asked = 0, end: (() => void) | undefined;
     // One after another: the program answers each on its own.
@@ -610,6 +625,8 @@ class Sockets {
         if (!pair.isCut && !(line && pair.lost === line)) await this._answer(pair, message);
         if (!--asked) end?.();
       });
+      // Those that wait for `release` are asked about after it.
+      if (!line) pair.sorted = last;
     });
     // What the page said before it went still goes to the server, though the program is asked about it only now.
     if (pair.server) socket.onClose((code: any, reason: any) => { end = () => void pair.server.close({ code, reason }); if (!asked) end(); });
@@ -622,7 +639,7 @@ class Sockets {
     if (answer.close !== undefined) return this._cut(pair, answer.close);
     if (answer.drop) return;
     if (!pair.server) throw new Error(`The handler of a WebSocket let a message to ${url} pass, and there is no server behind \`answer_web_socket\``);
-    if (answer.hold && this._held) this._held.push(() => { if (this._open.has(pair)) pair.server.send(message); });
+    if (answer.hold && this._held) this._held.push({ group: answer.group, pass: () => { if (this._open.has(pair)) pair.server.send(message); } });
     else pair.server.send(message);
   }
   _leave(pair: SocketPair) { this._open.delete(pair); pair.state.isOpen = false; pair.lost ??= this._line; pair.left.resolve(); }
@@ -636,9 +653,17 @@ class Sockets {
   release() {
     const held = this._held, line = this._line;
     this._held = this._line = undefined;
-    for (const pass of held ?? []) pass();
+    for (const { pass } of held ?? []) pass();
     line?.resolve();
   }
+  /** What came before this call belongs to it, though the program may not have said yet in which group that is. */
+  async releaseOnly(group: string) {
+    await Promise.all([...this._open].map(pair => pair.sorted));
+    const held = this._held;
+    this._held = held?.filter(each => each.group !== group);
+    for (const each of held ?? []) if (each.group === group) each.pass();
+  }
   messages() { return this._messages; }
+  heard() { return this._heard; }
   sockets() { return this._all; }
 }

@@ -1,4 +1,5 @@
 import std
+import std::base64
 import std::json
 import std::serde
 
@@ -57,6 +58,13 @@ pub fn (p: Page).goto(url: String, io: std::Io) !Failure {
 
 pub fn (p: Page).reload(io: std::Io) !Failure {
     if try p.act("reload", "", io) == json::Value.Null {}
+}
+
+// `wait_until` is `"commit"`, `"domcontentloaded"`, `"load"` or `"networkidle"`. Fails when it
+// takes longer than this.
+pub fn (p: Page).reload_with(wait_until: String, timeout_ms: u32, io: std::Io) !Failure {
+    let how: String = "{\"waitUntil\":${written(wait_until)},\"timeout\":${timeout_ms}}"
+    if try p.act("reload", how, io) == json::Value.Null {}
 }
 
 pub fn (p: Page).go_back(io: std::Io) !Failure {
@@ -132,6 +140,17 @@ pub fn (p: Page).screenshot(path: String, io: std::Io) !Failure {
 
 pub fn (p: Page).screenshot_with(picture: Picture, io: std::Io) !Failure {
     if try p.act("screenshot", written(picture), io) == json::Value.Null {}
+}
+
+// What a printer gets.
+pub fn (p: Page).pdf(paper: Paper, io: std::Io) List<u8>!Failure {
+    let sheets: List<u8>!std::DecodeError = base64::decode(
+        as_text(try p.act("pdf", written(paper), io)).bytes(),
+    )
+    if sheets.error != null {
+        return Failure.new("The PDF came in pieces")
+    }
+    return sheets
 }
 
 pub fn (p: Page).viewport_size(io: std::Io) Size!Failure {
