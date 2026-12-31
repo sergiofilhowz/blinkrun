@@ -98,6 +98,13 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32) !ListError {
         11 => try e.picture(mut h, mut r)
         12 => try e->letters(mut h, mut r)
         13 => try e->glyphs(mut h, mut r)
+        14 => {
+            let g: Glass = r->glass()
+            let shape: Shape = try r->shape()
+            if !r.bad {
+                h->glass(shape, g)
+            }
+        }
         20 => try e.fonts->add(mut r)
         21 => try e->add_picture(mut r)
         22 => {

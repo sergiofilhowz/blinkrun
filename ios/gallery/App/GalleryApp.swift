@@ -61,6 +61,7 @@ struct GalleryApp: App {
     static func view(_ name: String) -> AnyView {
         #if !BLINKRUN_IOS
         if name == "spaces" { return AnyView(SpacesScreen()) }
+        if name.hasPrefix("ground") || name.hasPrefix("edges") { return AnyView(GroundsScreen(kind: name)) }
         #endif
         return all.first { $0.name == name }?.view() ?? AnyView(Text(verbatim: "no screen \(name)"))
     }

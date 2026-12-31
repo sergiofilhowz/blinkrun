@@ -25,6 +25,8 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case let s as any ButtonStyle: kid = growAny(kid, styled(s, ButtonStyleConfiguration(role: view.role, label: label, isPressed: down)), inner)
         case is BorderedButtonStyle: plate(.bordered(env, view.role, prominent: false, down: down))
         case is BorderedProminentButtonStyle: plate(.bordered(env, view.role, prominent: true, down: down))
+        case let s as GlassButtonStyle: plate(.glassy(env, view.role, s.glass, prominent: false, down: down))
+        case is GlassProminentButtonStyle: plate(.glassy(env, view.role, .regular, prominent: true, down: down))
         case is PlainButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
@@ -49,7 +51,7 @@ extension Label: Made {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
         // In a list the pictures stand in a column of their own, in the tint.
-        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24); title } : erased(s, c)
+        let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
         return AnyView(own).kept("labelled", title)
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
@@ -90,7 +92,14 @@ extension NavigationLink: Made {
 extension Menu: Made { func made(_ n: Node) -> some View { Button(action: { if let primary { primary() } else { unready("opening a menu") as Void } }) { label } } }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given; return Button(action: { f([]) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
-extension ContentUnavailableView: Made { func made(_ n: Node) -> some View { VStack(spacing: 16) { label; about; actions }.frame(maxWidth: .infinity, maxHeight: .infinity) } }
+extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
+        VStack(spacing: 30) {
+            VStack(spacing: 3) { label.labelStyle(EmptyLabelStyle()); about.font(.system(size: 20)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)) }
+            VStack { actions }.controlSize(.small)
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
 extension DisclosureGroup: Made {
     func made(_ n: Node) -> some View { let c = content, l = label, o = open; return Disclosing(given: o, rows: n.inList, label: AnyView(l)) { AnyView(c()) } }
 }
@@ -101,11 +110,12 @@ private struct Disclosing: View {
     /// What opens it, and each thing in it: in a list, rows of the list.
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
-            Button(action: { on.wrappedValue.toggle() }) { HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle()) }.buttonStyle(QuietButtonStyle())
-            if on.wrappedValue { content().padding(.leading, rows ? 20 : 0) }
+            let what = HStack { label; Spacer(minLength: 0); Chevron(open: on.wrappedValue, black: true) }.contentShape(Rectangle())
+            if rows { Button(action: { on.wrappedValue.toggle() }) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: { on.wrappedValue.toggle() }) { what.padding(.vertical, 4) } }
+            if on.wrappedValue { if rows { content().padding(.leading, 20) } else { VStack { content() } } }
         }
     }
-    var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(alignment: .leading) { parts(on) } } }
+    var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }
 }
 extension TabView: Holding { var said: [Any] { [] }; func box(_ all: [Box], _ n: Node) -> Box { Filling_(all, n) } }
 /// All the room there is, with the first of them in it.

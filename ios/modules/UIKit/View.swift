@@ -387,9 +387,29 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
+/// The glass of the system's bars and buttons.
+@MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
+    public nonisolated enum Style: Int, Sendable { case regular, clear }
+    public let style: Style
+    open var tintColor: UIColor?, isInteractive = false
+    public init(style: Style = .regular) { self.style = style; super.init() }
+}
+/// Glasses that lie near each other, as one.
+@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() } }
 @MainActor @preconcurrency open class UIVisualEffectView: UIView {
-    open var effect: UIVisualEffect?
+    open var effect: UIVisualEffect? { didSet { setNeedsDisplay() } }
     public let contentView = UIView()
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark, n = min(layer.cornerRadius, bounds.width / 2, bounds.height / 2)
+        var radii = [n, n, n, n]
+        for (i, c) in [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].enumerated() where !layer.maskedCorners.contains(c) { radii[i] = 0 }
+        let shape: Outline = n > 0 ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
+        if let e = effect as? UIBlurEffect {
+            let level = switch e.style { case .extraLight: 6; case .light: 7; case .dark: 8; case .regular: dark ? 8 : 7; case .prominent: dark ? 8 : 6; case .systemUltraThinMaterial: 0; case .systemThinMaterial: 1; case .systemMaterial: 2; case .systemThickMaterial: 3; case .systemChromeMaterial: 5 }
+            list.backdrop(Looks.material(level, dark: dark), in: shape)
+        } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
+    }
 }

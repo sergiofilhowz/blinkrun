@@ -111,7 +111,6 @@ struct MaterialsScreen: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }
-#if !BLINKRUN_IOS
 struct GlassScreen: View {
     var body: some View {
         ZStack(alignment: .top) {
@@ -128,10 +127,8 @@ struct GlassScreen: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }
-#endif
 #if BLINKRUN_IOS
 struct BarScreen: View { let inline: Bool; var body: some View { Text("Not yet") } }
 struct TabsScreen: View { var body: some View { Text("Not yet") } }
 struct FullSheetScreen: View { var body: some View { Text("Not yet") } }
-struct GlassScreen: View { var body: some View { Text("Not yet") } }
 #endif

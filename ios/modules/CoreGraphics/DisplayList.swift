@@ -23,11 +23,22 @@ public enum Ink {
     case tiles(CGImage, CGAffineTransform)
 }
 public enum ListFilter {
-    case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance
+    case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
     public static func saturation(_ s: CGFloat) -> ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
     }
+}
+/// What a material makes of a colour: how light it is goes through a curve (four numbers, for 1 and its powers), what is colourful stays so by `chroma`, and `add` goes on top.
+public struct ListTone {
+    public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
+    public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
+}
+/// Glass: two blurs and the part of the second one, the tone, how far from the edge it bends what is below and how much, the light on
+/// its edges (a line and a glow), how dark the hair around it is (at the sides, and above and below).
+public struct ListGlass {
+    public var wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat
+    public init(wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat) { (self.wide, self.narrow, self.share, self.tone, self.line, self.glow, self.side, self.cap) = (wide, narrow, share, tone, line, glow, side, cap) }
 }
 /// A line drawn along a shape.
 public struct ListLine {
@@ -117,9 +128,11 @@ public final class DisplayList: @unchecked Sendable {
             case .colors(let m): words.append(1); for x in m { put(x) }
             case .shadow(let by, let s, let c): words.append(2); put(by.width, by.height, s); put(c)
             case .luminance: words.append(3)
+            case .tone(let t): words.append(4); put(t)
             }
         }
     }
+    private func put(_ t: ListTone) { put(t.chroma); for x in t.curve { put(x) }; for x in t.add { put(x) } }
     private func op(_ code: UInt32, _ body: () -> Void) {
         words += [code, 0]
         let from = words.count
@@ -137,6 +150,7 @@ public final class DisplayList: @unchecked Sendable {
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
     public func turned(_ bounds: CGRect, _ m: [CGFloat]) { open += 1; op(6) { put(bounds); for x in m { put(x) } } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
+    public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share); put(g.tone); put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); put(s) } }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
     public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard line.width > 0 else { return }

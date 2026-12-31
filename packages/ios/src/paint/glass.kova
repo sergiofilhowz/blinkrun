@@ -1,0 +1,336 @@
+// The glass that bars and buttons are made of: what lies below is blurred, made lighter or darker,
+// bent at the edge as by a lens, and the edge catches some light.
+
+import gfx
+import gfx::raster
+import std::math
+
+pub struct Glass {
+    // Two blurs, a wide one and a narrow one, and how much the narrow one counts.
+    pub wide: f32,
+    pub narrow: f32,
+    pub share: f32,
+    pub tone: gfx::Filter,
+    // How far from the edge the lens reaches, and how far it bends there.
+    pub reach: f32,
+    pub bend: f32,
+    // Light on the edges that look up or down: a line along them, and what glows beside it.
+    pub line: f32,
+    pub glow: f32,
+    // How dark the hair around it is, at the sides and above and below.
+    pub side: f32,
+    pub cap: f32,
+}
+
+// How far the light glows, how wide the bright line and the dark hair are, in points.
+const GLOW: f32 = 2.0
+const LINE: f32 = 1.15
+const HAIR: f32 = 0.667
+
+fn blurred(ground: gfx::Surface, sigma: f32, inside: raster::Rect) gfx::Surface {
+    if sigma <= 0.0 {
+        return ground.clone()
+    }
+    var p = gfx::Painter.over(ground.clone())
+    p->begin_layer(
+        null,
+        gfx::LayerOptions{
+            filters: List<gfx::Filter>.from([gfx::Filter.Blur{ x: sigma, y: sigma }]),
+            keep_below: true,
+            mirror: inside,
+            ..
+        },
+    )
+    return p->finish()
+}
+
+// How far each px is from the edge of what `mask` shows, in px and above 0 inside: the nearest px
+// of the edge is handed on from neighbour to neighbour, and how much of it is covered counts.
+fn distances(mask: gfx::Surface) List<f32> {
+    let width: usize = usize(mask.width)
+    let height: usize = usize(mask.height)
+    let far: f32 = 1.0e6
+    var dx = List<f32>.filled(width * height, far)
+    var dy = List<f32>.filled(width * height, far)
+    var lift = List<f32>.filled(width * height, 0.0)
+    for i in 0..<(width * height) {
+        let cover: u32 = mask.pixels[i] >> 24
+        if cover > 0 && cover < 255 {
+            dx[i] = 0.0
+            dy[i] = 0.0
+            lift[i] = f32(cover) / 255.0 - 0.5
+        } else if cover == 255 {
+            // An edge between two whole px.
+            let x: usize = i % width
+            let y: usize = i / width
+            var edge: bool = x > 0 && (mask.pixels[i - 1] >> 24) == 0
+            edge = edge || (x + 1 < width && (mask.pixels[i + 1] >> 24) == 0)
+            edge = edge || (y > 0 && (mask.pixels[i - width] >> 24) == 0)
+            edge = edge || (y + 1 < height && (mask.pixels[i + width] >> 24) == 0)
+            if edge {
+                dx[i] = 0.0
+                dy[i] = 0.0
+                lift[i] = 0.5
+            }
+        }
+    }
+    var walk = Walk{ dx: own dx, dy: own dy, lift: own lift, width: width }
+    for y in 0..<height {
+        for x in 0..<width {
+            let i: usize = y * width + x
+            if x > 0 {
+                walk->ask(i, i - 1, 1.0, 0.0)
+            }
+            if y > 0 {
+                walk->ask(i, i - width, 0.0, 1.0)
+                if x > 0 {
+                    walk->ask(i, i - width - 1, 1.0, 1.0)
+                }
+                if x + 1 < width {
+                    walk->ask(i, i - width + 1, -1.0, 1.0)
+                }
+            }
+        }
+        for back in 1..<width {
+            let i: usize = y * width + width - 1 - back
+            walk->ask(i, i + 1, -1.0, 0.0)
+        }
+    }
+    for up in 0..<height {
+        let y: usize = height - 1 - up
+        for back in 0..<width {
+            let x: usize = width - 1 - back
+            let i: usize = y * width + x
+            if x + 1 < width {
+                walk->ask(i, i + 1, -1.0, 0.0)
+            }
+            if y + 1 < height {
+                walk->ask(i, i + width, 0.0, -1.0)
+                if x > 0 {
+                    walk->ask(i, i + width - 1, 1.0, -1.0)
+                }
+                if x + 1 < width {
+                    walk->ask(i, i + width + 1, -1.0, -1.0)
+                }
+            }
+        }
+        for x in 1..<width {
+            walk->ask(y * width + x, y * width + x - 1, 1.0, 0.0)
+        }
+    }
+    var out = List<f32>.new()
+    out->reserve(width * height)
+    for i in 0..<(width * height) {
+        let long: f32 = math::sqrt(walk.dx[i] * walk.dx[i] + walk.dy[i] * walk.dy[i])
+        if (mask.pixels[i] >> 24) >= 128 {
+            out->push(long + walk.lift[i])
+        } else {
+            out->push(walk.lift[i] - long)
+        }
+    }
+    return out
+}
+
+struct Walk {
+    dx: List<f32>,
+    dy: List<f32>,
+    lift: List<f32>,
+    width: usize,
+}
+
+fn (w: mut Walk)->ask(i: usize, other: usize, x: f32, y: f32) {
+    let to_x: f32 = w.dx[other] + x
+    let to_y: f32 = w.dy[other] + y
+    if to_x * to_x + to_y * to_y < w.dx[i] * w.dx[i] + w.dy[i] * w.dy[i] {
+        w.dx[i] = to_x
+        w.dy[i] = to_y
+        w.lift[i] = w.lift[other]
+    }
+}
+
+// A colour in real numbers.
+struct Light3 {
+    r: f32,
+    g: f32,
+    b: f32,
+}
+
+fn sample(s: gfx::Surface, x: f32, y: f32) Light3 {
+    let at_x: f32 = math::clamp(x, 0.0, f32(s.width - 1))
+    let at_y: f32 = math::clamp(y, 0.0, f32(s.height - 1))
+    let left: usize = usize(at_x)
+    let top: usize = usize(at_y)
+    let right: usize = math::min(left + 1, usize(s.width - 1))
+    let bottom: usize = math::min(top + 1, usize(s.height - 1))
+    let u: f32 = at_x - f32(left)
+    let v: f32 = at_y - f32(top)
+    let wide: usize = usize(s.width)
+    let a: u32 = s.pixels[top * wide + left]
+    let b: u32 = s.pixels[top * wide + right]
+    let c: u32 = s.pixels[bottom * wide + left]
+    let d: u32 = s.pixels[bottom * wide + right]
+    let ka: f32 = (1.0 - u) * (1.0 - v) / 255.0
+    let kb: f32 = u * (1.0 - v) / 255.0
+    let kc: f32 = (1.0 - u) * v / 255.0
+    let kd: f32 = u * v / 255.0
+    return Light3{
+        r: channel(a, 0) * ka + channel(b, 0) * kb + channel(c, 0) * kc + channel(d, 0) * kd,
+        g: channel(a, 8) * ka + channel(b, 8) * kb + channel(c, 8) * kc + channel(d, 8) * kd,
+        b: channel(a, 16) * ka + channel(b, 16) * kb + channel(c, 16) * kc + channel(d, 16) * kd,
+    }
+}
+
+fn channel(p: u32, shift: u32) f32 {
+    return f32((p >> shift) & 0xFF)
+}
+
+fn byte_of(x: f32) u32 {
+    return u32(math::clamp(x, 0.0, 1.0) * 255.0 + 0.5)
+}
+
+fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
+    let m: raster::Matrix = h.painter.matrix()
+    let scale: f32 = gfx::mean_scale(m)
+    let box: raster::Rect = shape.bounds().mapped(m)
+    let seen: raster::Region = h.painter.clip_region()
+    let area = raster::Region{
+        left: math::max(i32(math::floor(box.left)) - 3, seen.left),
+        top: math::max(i32(math::floor(box.top)) - 3, seen.top),
+        right: math::min(i32(math::ceil(box.right)) + 3, seen.right),
+        bottom: math::min(i32(math::ceil(box.bottom)) + 3, seen.bottom),
+    }
+    if area.left >= area.right || area.top >= area.bottom || scale <= 0.0 {
+        return
+    }
+    let ground: gfx::Surface = h.painter.pixels_in(area)
+    let left: f32 = f32(area.left)
+    let top: f32 = f32(area.top)
+    let inside = raster::Rect{
+        left: math::max(box.left - left, 0.0),
+        top: math::max(box.top - top, 0.0),
+        right: math::min(box.right - left, f32(ground.width)),
+        bottom: math::min(box.bottom - top, f32(ground.height)),
+    }
+    let wide: gfx::Surface = blurred(ground, g.wide * scale, inside)
+    let narrow: gfx::Surface = blurred(ground, g.narrow * scale, inside)
+    var cut = gfx::Painter.new(ground.width, ground.height)
+    cut->translate(-left, -top)
+    cut->transform(m)
+    cut->fill_path(shape.path(), raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
+    let mask: gfx::Surface = cut->finish()
+    let depth: List<f32> = distances(mask)
+    let width: usize = usize(ground.width)
+    let height: usize = usize(ground.height)
+    // The plain middle first: both blurs together, in the glass's own tone.
+    var body = gfx::Surface.new(ground.width, ground.height)
+    let share: u32 = byte_of(g.share)
+    for i in 0..<(width * height) {
+        body.pixels[i] = mixed(narrow.pixels[i], wide.pixels[i], share)
+    }
+    var toned = gfx::Painter.over(body.clone())
+    toned->begin_layer(
+        null,
+        gfx::LayerOptions{
+            filters: List<gfx::Filter>.from([g.tone.clone()]),
+            keep_below: true,
+            ..
+        },
+    )
+    body = toned->finish()
+    var out: gfx::Surface = ground.clone()
+    for y in 0..<height {
+        for x in 0..<width {
+            let i: usize = y * width + x
+            let cover: u32 = mask.pixels[i] >> 24
+            let d: f32 = depth[i] / scale
+            if cover == 0 && d < -HAIR - 0.2 {
+                continue
+            }
+            if d > g.reach && d > GLOW * 6.0 {
+                out.pixels[i] = body.pixels[i]
+                continue
+            }
+            // Which way is in.
+            let x0: usize = math::max(x, 1) - 1
+            let x1: usize = math::min(x + 1, width - 1)
+            let y0: usize = math::max(y, 1) - 1
+            let y1: usize = math::min(y + 1, height - 1)
+            var nx: f32 = depth[y * width + x1] - depth[y * width + x0]
+            var ny: f32 = depth[y1 * width + x] - depth[y0 * width + x]
+            let long: f32 = math::sqrt(nx * nx + ny * ny)
+            if long > 0.001 {
+                nx /= long
+                ny /= long
+            }
+            var ink: Light3 = sample(body, f32(x), f32(y))
+            if g.reach > 0.0 && d < g.reach && d > -1.0 {
+                let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
+                let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
+                ink = sample(body, f32(x) + nx * bend, f32(y) + ny * bend)
+            }
+            let light: f32 = ny * ny
+            let near: f32 = math::max(d, 0.0)
+            let edge: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
+            let shine: f32 = light * (edge + g.glow * f32(math::exp(f64(-near / GLOW))))
+            var under: u32 = ground.pixels[i]
+            if cover < 255 && d > -HAIR - 0.2 {
+                let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)
+                let half: f32 = 0.5 + 0.5 * math::clamp((d + 0.5) * 3.0, 0.0, 1.0)
+                under = darkened(under, (g.side * nx * nx + g.cap * light) * half * fade)
+            }
+            let p: u32 = gfx::pack(
+                byte_of(ink.r + shine),
+                byte_of(ink.g + shine),
+                byte_of(ink.b + shine),
+                255,
+            )
+            out.pixels[i] = mixed(p, under, cover)
+        }
+    }
+    h.painter->save()
+    h.painter->set_matrix(raster::Matrix{ .. })
+    let to = raster::Rect{
+        left: left,
+        top: top,
+        right: left + f32(ground.width),
+        bottom: top + f32(ground.height),
+    }
+    let whole = raster::Rect{
+        left: 0.0,
+        top: 0.0,
+        right: f32(ground.width),
+        bottom: f32(ground.height),
+    }
+    h.painter->draw_image(
+        out,
+        whole,
+        to,
+        gfx::Sampling{ quality: gfx::Quality.Nearest, .. },
+        gfx::Paint.solid(gfx::BLACK),
+    )
+    h.painter->restore()
+}
+
+fn mixed(over: u32, under: u32, share: u32) u32 {
+    if share == 255 {
+        return over
+    }
+    var out: u32 = 0
+    for k in 0..<4 {
+        let shift: u32 = u32(k) * 8
+        let a: u32 = (over >> shift) & 0xFF
+        let b: u32 = (under >> shift) & 0xFF
+        out |= ((a * share + b * (255 - share) + 127) / 255) << shift
+    }
+    return out
+}
+
+fn darkened(p: u32, by: f32) u32 {
+    let keep: f32 = 1.0 - math::clamp(by, 0.0, 1.0)
+    var out: u32 = p & 0xFF00_0000
+    for k in 0..<3 {
+        let shift: u32 = u32(k) * 8
+        out |= u32(f32((p >> shift) & 0xFF) * keep + 0.5) << shift
+    }
+    return out
+}

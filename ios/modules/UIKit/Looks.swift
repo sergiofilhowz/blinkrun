@@ -10,6 +10,30 @@ import CoreGraphics
     /// Half of it is left where a control is off.
     private static func dimmed(_ list: DisplayList, _ on: Bool, _ draw: () -> Void) { if on { draw() } else { list.layer(opacity: 0.5); draw(); list.restore() } }
 
+    /// What each material does with what lies below it: 0 ultra thin, thin, regular, thick, ultra thick, 5 a bar's, and UIKit's old 6 extra light, 7 light, 8 dark.
+    public static func material(_ level: Int, dark: Bool) -> [ListFilter] {
+        switch level {
+        case 0: [.blur(22.5), .tone(ListTone(0.549, dark ? [0.122, 0.491, 0.109, -0.028] : [0.346, 0.64, 0.022, -0.05]))]
+        case 1: [.blur(29.5), .tone(ListTone(0.54, dark ? [0.12, 0.429, -0.243, 0.183] : [0.555, 0.589, -0.325, 0.141]))]
+        case 2: [.blur(29.5), .tone(ListTone(0.375, dark ? [0.12, 0.474, -0.575, 0.306] : [0.776, 0.099, 0.347, -0.259]))]
+        case 5: [.blur(22.5), .tone(ListTone(dark ? 0.497 : 0.275, dark ? [0.075, 0.89, -1.196, 0.575] : [0.699, 0.474, 0.229, -0.434]))]
+        case 6: [.blur(20), .saturation(1.8), .colors(mixed(0.97, 0.82))]
+        case 7: [.blur(30), .saturation(1.8), .colors(mixed(1, 0.3))]
+        case 8: [.blur(20), .saturation(1.8), .colors(mixed(0.11, 0.73))]
+        default: [.blur(43), .tone(ListTone(0.18, dark ? [0.122, 0.183, -0.218, 0.058] : [0.916, 0.006, 0.206, -0.169]))]
+        }
+    }
+    private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
+    /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, dark: Bool) {
+        if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
+        var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
+            : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
+            : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
+        if let c = tint?.rgba, c.3 > 0 { g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        list.glass(g, in: s)
+    }
+
     public static let switchSize = CGSize(width: 63, height: 28)
     public static func toggle(into list: DisplayList, at p: CGPoint, on: Bool, enabled: Bool, tint: CGColor?, thumb: CGColor? = nil, _ t: UITraitCollection) {
         dimmed(list, enabled) {

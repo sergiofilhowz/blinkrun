@@ -611,6 +611,28 @@ pub fn (p: mut Painter)->put_pixels(x: i32, y: i32, width: u32, height: u32, pix
     }
 }
 
+// A copy of the px in a part of the surface or layer; what lies outside of it is clear.
+pub fn (p: Painter).pixels_in(part: raster::Region) Surface {
+    let width: u32 = u32(math::max(part.right - part.left, 0))
+    let height: u32 = u32(math::max(part.bottom - part.top, 0))
+    var out = Surface.new(width, height)
+    let left: i32 = math::max(part.left, p.area.left)
+    let right: i32 = math::min(part.right, p.area.right)
+    if left >= right {
+        return out
+    }
+    let count: usize = usize(right - left)
+    for y in math::max(part.top, p.area.top)..<math::min(part.bottom, p.area.bottom) {
+        let from: usize = p.place(left, y)
+        let to: usize = usize(y - part.top) * usize(width) + usize(left - part.left)
+        copy_pixels(
+            mut out.pixels[to..<(to + count)],
+            p.target.pixels[from..<(from + count)],
+        )
+    }
+    return out
+}
+
 // Where px (x, y) of the page lies in the target.
 fn (p: Painter).place(x: i32, y: i32) usize {
     return usize(y - p.area.top) * usize(p.area.right - p.area.left) + usize(x - p.area.left)

@@ -269,7 +269,7 @@ final class SectionNode<P: View, C: View, F: View>: Node {
         // In a list what stands over the rows and under them is written in letters of its own.
         var over = env, under = env
         if inList {
-            if env.font == nil { (over.font, under.font) = (.headline, .footnote) }
+            if env.font == nil { (over.font, under.font) = (.system(size: 17, weight: .semibold), .system(size: 13)) }
             over.write(in: EnvironmentValues.system(.secondaryLabel)); under.write(in: EnvironmentValues.system(.secondaryLabel))
         }
         header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self); footer = grow(footer, v.footer, under, self)

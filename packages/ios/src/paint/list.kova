@@ -229,10 +229,36 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
                 )
             }
             3 => out->push(gfx::Filter.Luma)
+            4 => out->push(r->tone())
             _ => return ListError.Unknown{ what: "filter", code: kind }
         }
     }
     return out
+}
+
+fn (r: mut Reader)->tone() gfx::Filter {
+    let chroma: f32 = r->number()
+    var curve: [4]f32 = [4]f32.filled(0.0)
+    for i in 0..<4 {
+        curve[i] = r->number()
+    }
+    let add: [3]f32 = [r->number(), r->number(), r->number()]
+    return gfx::Filter.Tone{ chroma: chroma, curve: curve, add: add }
+}
+
+fn (r: mut Reader)->glass() Glass {
+    return Glass{
+        wide: math::clamp(r->number(), 0.0, 200.0),
+        narrow: math::clamp(r->number(), 0.0, 200.0),
+        share: r->share(),
+        tone: r->tone(),
+        reach: math::max(r->number(), 0.0),
+        bend: r->number(),
+        line: r->number(),
+        glow: r->number(),
+        side: r->number(),
+        cap: r->number(),
+    }
 }
 
 // What is filled, drawn along or cut out.

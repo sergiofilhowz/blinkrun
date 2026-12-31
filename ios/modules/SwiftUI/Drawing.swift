@@ -144,7 +144,10 @@ extension Pen {
             list.restore()
         }
     }
-    func material(_ level: Int, in s: Outline, _ e: EnvironmentValues, rule: CGPathFillRule) { unready("a material") as Void }
+    func material(_ level: Int, in s: Outline, _ e: EnvironmentValues, rule: CGPathFillRule) {
+        if fade < 1 { unready("a material that is half gone") as Void }
+        list.backdrop(Looks.material(level, dark: e.colorScheme == .dark), in: s, rule)
+    }
     func stroke(_ s: Outline, in room: CGRect, _ d: Dye, _ line: StrokeStyle, smooth: Bool = true) { list.stroke(s, d.ink(room), ListLine(line), blend: d.blend.core, opacity: d.share, smooth: smooth) }
 }
 extension ListLine { init(_ s: StrokeStyle) { self.init(s.lineWidth, cap: s.lineCap, join: s.lineJoin, miter: s.miterLimit, dash: s.dash, phase: s.dashPhase) } }

@@ -22,7 +22,9 @@ extension EnvironmentValues {
     var tintInk: CGColor { dye(tint_).color ?? dye(Color.accentColor).color! }
     static func system(_ c: UIColor, _ share: Double = 1) -> AnyShapeStyle { share == 1 ? AnyShapeStyle(Color(uiColor: c)) : AnyShapeStyle(Color(uiColor: c).opacity(share)) }
     /// The ink of what is inside, unless somebody around it chose one.
-    mutating func write(in ink: AnyShapeStyle?) { if let ink, foregrounds.isEmpty { self[told: "foregroundStyle"] = [ink] } }
+    mutating func write(in ink: AnyShapeStyle?, _ note: String? = nil) { if let ink, foregrounds.isEmpty { self[told: "foregroundStyle"] = note.map { [ink, $0] } ?? [ink] } }
+    /// Whether the ink is one that a button alone gave.
+    var inkOfButton: Bool { told["foregroundStyle"]?.last as? String == "button" }
 }
 
 // MARK: Buttons
@@ -30,10 +32,14 @@ extension EnvironmentValues {
 /// What a style of the system puts around a button's label.
 struct Plate {
     var pad = EdgeInsets(), shape = AnyShape(Capsule(style: .continuous)), ground: AnyShapeStyle?, ink: AnyShapeStyle?, dim = 1.0, small = false
+    /// No more than the tint.
+    var plain = false
+    /// In the place of a ground.
+    var glass: Glass?
 
     /// Words alone, in the tint.
     static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
-        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : e.tinted), dim: down ? 0.2 : 1)
+        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : e.tinted), dim: down ? 0.2 : 1, plain: e.isEnabled && role != .destructive)
     }
     static func bordered(_ e: EnvironmentValues, _ role: ButtonRole?, prominent: Bool, down: Bool) -> Plate {
         var p = Plate()
@@ -58,15 +64,24 @@ struct Plate {
     }
     func environment(_ e: EnvironmentValues) -> EnvironmentValues {
         var e = e
-        e.write(in: ink)
+        e.write(in: ink, plain ? "button" : nil)
         if small, e.font == nil { e.font = .subheadline }
         return e
     }
     func around(_ label: some View) -> any View {
         guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
         let own = label.padding(pad)
+        if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).opacity(dim) }
         guard let ground else { return own.opacity(dim) }
         return own.background(ground, in: shape).opacity(dim)
+    }
+}
+/// The words beside a picture in a list: a button's aren't in the tint, only its picture is.
+struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
+/// Of a screen with nothing on it: the picture stands over the name.
+struct EmptyLabelStyle: LabelStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        VStack(spacing: 0) { c.icon.font(.system(size: 41)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)).frame(height: 60.667, alignment: .top); c.title.font(.system(size: 20, weight: .bold)) }
     }
 }
 /// The look of a switch that is a button.
@@ -141,7 +156,7 @@ final class OnlyNode<S: Hashable, C: View>: OneNode {
 }
 /// Parts as wide as each other, from whole points to whole points.
 struct EvenRow: Layout {
-    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) + 18), height: 31) }
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: 31) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
