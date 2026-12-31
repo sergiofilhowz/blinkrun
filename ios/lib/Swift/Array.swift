@@ -28,7 +28,7 @@ final class _Buffer<Element> {
     typealias Index = Int
     typealias Indices = Range<Int>
     typealias SubSequence = ArraySlice<Element>
-    typealias Iterator = _ArrayIterator<Element>
+    typealias Iterator = IndexingIterator<[Element]>
     typealias ArrayLiteralElement = Element
     var _buffer: _Buffer<Element>
 
@@ -74,7 +74,13 @@ final class _Buffer<Element> {
     @inline(__always) func index(before i: Int) -> Int { return i - 1 }
     @inline(__always) func index(_ i: Int, offsetBy n: Int) -> Int { return i + n }
     @inline(__always) func distance(from a: Int, to b: Int) -> Int { return b - a }
-    @inline(__always) func makeIterator() -> _ArrayIterator<Element> { return _ArrayIterator(_buffer: _buffer, _at: 0, _end: _buffer.count) }
+    @inline(__always) func makeIterator() -> IndexingIterator<[Element]> { return IndexingIterator(_elements: self) }
+    @inline(__always) func _step(_ at: inout Int) -> Element? {
+        if at >= _buffer.count { return nil }
+        let one: Element = _load(_tail(_buffer) + at * _stride(Element.self))
+        at = at + 1
+        return one
+    }
 
     // Makes sure that no one else has the buffer, and that it has room for `n` elements.
     mutating func _own(_ n: Int, _ more: Bool) {
@@ -242,17 +248,6 @@ final class _Buffer<Element> {
 }
 protocol _ArrayLike {}
 
-@frozen struct _ArrayIterator<Element>: IteratorProtocol {
-    let _buffer: _Buffer<Element>
-    var _at: Int
-    let _end: Int
-    @inline(__always) mutating func next() -> Element? {
-        if _at >= _end { return nil }
-        let one: Element = _load(_tail(_buffer) + _at * _stride(Element.self))
-        _at = _at + 1
-        return one
-    }
-}
 
 extension Array: Equatable where Element: Equatable {
     static func == (a: [Element], b: [Element]) -> Bool {
@@ -306,7 +301,7 @@ extension Array: Decodable where Element: Decodable {
     typealias Index = Int
     typealias Indices = Range<Int>
     typealias SubSequence = ArraySlice<Element>
-    typealias Iterator = _ArrayIterator<Element>
+    typealias Iterator = IndexingIterator<ArraySlice<Element>>
     typealias ArrayLiteralElement = Element
     var _buffer: _Buffer<Element>
     var startIndex: Int
@@ -324,7 +319,13 @@ extension Array: Decodable where Element: Decodable {
     init<S: Sequence>(_ elements: S) where S.Element == Element { self.init(Array(elements)) }
     @inline(__always) var count: Int { return endIndex - startIndex }
     @inline(__always) var isEmpty: Bool { return endIndex == startIndex }
-    func makeIterator() -> _ArrayIterator<Element> { return _ArrayIterator(_buffer: _buffer, _at: startIndex + _shift, _end: endIndex + _shift) }
+    func makeIterator() -> IndexingIterator<ArraySlice<Element>> { return IndexingIterator(_elements: self) }
+    func _step(_ at: inout Int) -> Element? {
+        if at >= endIndex { return nil }
+        let one: Element = _load(_tail(_buffer) + (at + _shift) * _stride(Element.self))
+        at = at + 1
+        return one
+    }
     // Its own buffer, with its elements alone
     mutating func _unshare() {
         if _isUnique(&_buffer) && startIndex + _shift == 0 && endIndex + _shift == _buffer.count { return }

@@ -46,7 +46,7 @@ protocol Strideable<Stride>: Comparable {
 }
 
 protocol BinaryInteger: Hashable, Numeric, CustomStringConvertible, Strideable where Magnitude: BinaryInteger, Magnitude.Magnitude == Magnitude, Stride == Int {
-    associatedtype Words
+    associatedtype Words: RandomAccessCollection where Words.Element == UInt, Words.Index == Int
     static var isSigned: Bool { get }
     init?<T: BinaryFloatingPoint>(exactly source: T)
     init<T: BinaryFloatingPoint>(_ source: T)
@@ -74,8 +74,13 @@ protocol BinaryInteger: Hashable, Numeric, CustomStringConvertible, Strideable w
     func quotientAndRemainder(dividingBy rhs: Self) -> (quotient: Self, remainder: Self)
     func isMultiple(of other: Self) -> Bool
     func signum() -> Self
+    // Its lowest 128 bits
+    var _lowWord: UInt64 { get }
+    var _highWord: UInt64 { get }
 }
 extension BinaryInteger {
+    var _lowWord: UInt64 { let all = words; return all.isEmpty ? 0 : UInt64(all[all.startIndex]) }
+    var _highWord: UInt64 { let all = words; return all.count > 1 ? UInt64(all[all.startIndex + 1]) : (self < (0 as Self) ? UInt64.max : 0) }
     static func /= (lhs: inout Self, rhs: Self) { lhs = lhs / rhs }
     static func %= (lhs: inout Self, rhs: Self) { lhs = lhs % rhs }
     static func &= (lhs: inout Self, rhs: Self) { lhs = lhs & rhs }
@@ -97,6 +102,11 @@ extension BinaryInteger {
 func _compareIntegers<A: BinaryInteger, B: BinaryInteger>(_ a: A, _ b: B) -> Int {
     let low = a < (0 as A), other = b < (0 as B)
     if low != other { return low ? -1 : 1 }
+    if a.bitWidth > 64 || b.bitWidth > 64 {
+        // Of one sign, their bits are in the order that they are.
+        if a._highWord != b._highWord { return a._highWord < b._highWord ? -1 : 1 }
+        return a._lowWord < b._lowWord ? -1 : (a._lowWord == b._lowWord ? 0 : 1)
+    }
     if low {
         let x = Int64(truncatingIfNeeded: a), y = Int64(truncatingIfNeeded: b)
         return x < y ? -1 : (x == y ? 0 : 1)
@@ -141,6 +151,8 @@ protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible, Codable wh
 }
 extension FixedWidthInteger {
     var bitWidth: Int { return Self.bitWidth }
+    var _lowWord: UInt64 { return UInt64(truncatingIfNeeded: self) }
+    var _highWord: UInt64 { return self < (0 as Self) ? UInt64.max : 0 }
     static func &+= (lhs: inout Self, rhs: Self) { lhs = lhs &+ rhs }
     static func &-= (lhs: inout Self, rhs: Self) { lhs = lhs &- rhs }
     static func &*= (lhs: inout Self, rhs: Self) { lhs = lhs &* rhs }
@@ -191,14 +203,13 @@ extension FixedWidthInteger {
     }
     static func random<G: RandomNumberGenerator>(in range: Range<Self>, using source: inout G) -> Self {
         precondition(!range.isEmpty, "Can't get random value with an empty range")
-        let span = UInt64(truncatingIfNeeded: range.upperBound &- range.lowerBound)
-        return range.lowerBound &+ Self(truncatingIfNeeded: source.next(upperBound: Self.bitWidth == 64 ? span : span & ((1 << UInt64(Self.bitWidth)) - 1)))
+        let span = Magnitude(truncatingIfNeeded: range.upperBound &- range.lowerBound)
+        return Self(truncatingIfNeeded: Magnitude(truncatingIfNeeded: range.lowerBound) &+ source.next(upperBound: span))
     }
     static func random<G: RandomNumberGenerator>(in range: ClosedRange<Self>, using source: inout G) -> Self {
-        let span = UInt64(truncatingIfNeeded: range.upperBound &- range.lowerBound)
-        let part = Self.bitWidth == 64 ? span : span & ((1 << UInt64(Self.bitWidth)) - 1)
-        if part == UInt64.max { return Self(truncatingIfNeeded: source.next()) }
-        return range.lowerBound &+ Self(truncatingIfNeeded: source.next(upperBound: part + 1))
+        let span = Magnitude(truncatingIfNeeded: range.upperBound &- range.lowerBound)
+        if span == Magnitude.max { return Self(truncatingIfNeeded: source.next() as Magnitude) }
+        return Self(truncatingIfNeeded: Magnitude(truncatingIfNeeded: range.lowerBound) &+ source.next(upperBound: span + 1))
     }
 }
 @_native("mul_wide") func _multiplyWide(_ a: UInt64, _ b: UInt64) -> (UInt64, UInt64)
@@ -212,10 +223,7 @@ func _parseInteger(_ text: String, _ radix: Int, _ signed: Bool) -> (value: UInt
             negative = byte == 45
             continue
         }
-        var digit = 99
-        if byte >= 48 && byte <= 57 { digit = Int(byte) - 48 }
-        else if byte >= 97 && byte <= 122 { digit = Int(byte) - 87 }
-        else if byte >= 65 && byte <= 90 { digit = Int(byte) - 55 }
+        let digit = _digitOf(byte)
         if digit >= radix { return nil }
         let (more, over) = value.multipliedReportingOverflow(by: UInt64(radix))
         let (sum, past) = more.addingReportingOverflow(UInt64(digit))
@@ -225,6 +233,13 @@ func _parseInteger(_ text: String, _ radix: Int, _ signed: Bool) -> (value: UInt
     }
     if digits == 0 || (negative && !signed && value != 0) { return nil }
     return (value, negative)
+}
+
+func _digitOf(_ byte: UInt8) -> Int {
+    if byte >= 48 && byte <= 57 { return Int(byte) - 48 }
+    if byte >= 97 && byte <= 122 { return Int(byte) - 87 }
+    if byte >= 65 && byte <= 90 { return Int(byte) - 55 }
+    return 99
 }
 
 // ---- real numbers ----
@@ -261,7 +276,6 @@ protocol FloatingPoint: SignedNumeric, Strideable, Hashable where Magnitude == S
     func addingProduct(_ lhs: Self, _ rhs: Self) -> Self
     static func minimum(_ x: Self, _ y: Self) -> Self
     static func maximum(_ x: Self, _ y: Self) -> Self
-    func rounded(_ rule: FloatingPointRoundingRule) -> Self
     mutating func round(_ rule: FloatingPointRoundingRule)
     var nextUp: Self { get }
     var nextDown: Self { get }
@@ -274,13 +288,14 @@ protocol FloatingPoint: SignedNumeric, Strideable, Hashable where Magnitude == S
     var floatingPointClass: FloatingPointClassification { get }
 }
 extension FloatingPoint {
+    func rounded(_ rule: FloatingPointRoundingRule) -> Self { var x = self; x.round(rule); return x }
     static func /= (lhs: inout Self, rhs: Self) { lhs = lhs / rhs }
     func rounded() -> Self { return rounded(.toNearestOrAwayFromZero) }
     mutating func round() { round(.toNearestOrAwayFromZero) }
 }
 
 protocol BinaryFloatingPoint: FloatingPoint, ExpressibleByFloatLiteral, CustomStringConvertible, CVarArg {
-    associatedtype RawSignificand: UnsignedInteger
+    associatedtype RawSignificand: UnsignedInteger & FixedWidthInteger
     associatedtype RawExponent: UnsignedInteger
     init(sign: FloatingPointSign, exponentBitPattern: RawExponent, significandBitPattern: RawSignificand)
     init<T: BinaryFloatingPoint>(_ value: T)
@@ -303,12 +318,18 @@ extension BinaryFloatingPoint {
     }
     static func random<G: RandomNumberGenerator>(in range: Range<Self>, using source: inout G) -> Self {
         precondition(!range.isEmpty, "Can't get random value with an empty range")
-        let part = Double(source.next() >> 11) * 1.1102230246251565e-16
-        return range.lowerBound + (range.upperBound - range.lowerBound) * Self(part)
+        let span = range.upperBound - range.lowerBound
+        precondition(span.isFinite, "There is no uniform distribution on an infinite range")
+        let past: RawSignificand = 1 << (significandBitCount + 1)
+        let made = span * (Self(source.next() & (past - 1)) * (ulpOfOne / 2)) + range.lowerBound
+        return made == range.upperBound ? random(in: range, using: &source) : made
     }
     static func random<G: RandomNumberGenerator>(in range: ClosedRange<Self>, using source: inout G) -> Self {
-        let part = Double(source.next() >> 11) * 1.1102230246251568e-16
-        return range.lowerBound + (range.upperBound - range.lowerBound) * Self(part)
+        let span = range.upperBound - range.lowerBound
+        precondition(span.isFinite, "There is no uniform distribution on an infinite range")
+        let past: RawSignificand = 1 << (significandBitCount + 1)
+        let part = source.next(upperBound: past + 1)
+        return part == past ? range.upperBound : span * (Self(part) * (ulpOfOne / 2)) + range.lowerBound
     }
 }
 
@@ -360,8 +381,8 @@ func _parseDouble(_ text: String) -> Double? {
     mutating func toggle() { self = !self }
     var description: String { return self ? "true" : "false" }
     func hash(into hasher: inout Hasher) { hasher._feed(self ? 1 : 0) }
-    static func random() -> Bool { var source = SystemRandomNumberGenerator(); return source.next() & 1 == 1 }
-    static func random<G: RandomNumberGenerator>(using source: inout G) -> Bool { return source.next() & 1 == 1 }
+    static func random() -> Bool { var source = SystemRandomNumberGenerator(); return random(using: &source) }
+    static func random<G: RandomNumberGenerator>(using source: inout G) -> Bool { return (source.next() >> 17) & 1 == 0 }
     init(from decoder: any Decoder) throws { self = try decoder.singleValueContainer().decode(Bool.self) }
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
 }
@@ -370,10 +391,19 @@ func _parseDouble(_ text: String) -> Double? {
 
 protocol RandomNumberGenerator { mutating func next() -> UInt64 }
 extension RandomNumberGenerator {
-    mutating func next<T: FixedWidthInteger & UnsignedInteger>() -> T { return T(truncatingIfNeeded: next() as UInt64) }
+    mutating func next<T: FixedWidthInteger & UnsignedInteger>() -> T {
+        let low = next() as UInt64
+        if T.bitWidth <= 64 { return T(truncatingIfNeeded: low) }
+        return T(truncatingIfNeeded: UInt128(_low: low, _high: next()))
+    }
     mutating func next<T: FixedWidthInteger & UnsignedInteger>(upperBound: T) -> T {
-        let bound = UInt64(truncatingIfNeeded: upperBound)
-        return T(truncatingIfNeeded: _multiplyWide(next() as UInt64, bound).0)
+        precondition(upperBound != 0, "upperBound cannot be zero.")
+        var made = (next() as T).multipliedFullWidth(by: upperBound)
+        if made.low < T.Magnitude(truncatingIfNeeded: upperBound) {
+            let least = T.Magnitude(truncatingIfNeeded: (0 &- upperBound) % upperBound)
+            while made.low < least { made = (next() as T).multipliedFullWidth(by: upperBound) }
+        }
+        return made.high
     }
 }
 struct SystemRandomNumberGenerator: RandomNumberGenerator, Sendable {

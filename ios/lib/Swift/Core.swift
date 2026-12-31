@@ -497,3 +497,28 @@ struct Unmanaged<Instance: AnyObject> {
     func retain() -> Unmanaged<Instance> { _retain(_value); return self }
     func release() { _release(_value) }
 }
+
+// ---- objects that stand for values ----
+
+// What a type says to be seen as an object, and to be found in one: `as` asks for it by these names.
+protocol _ObjectiveCBridgeable {
+    associatedtype _ObjectiveCType: AnyObject
+    func _bridgeToObjectiveC() -> _ObjectiveCType
+    static func _forceBridgeFromObjectiveC(_ source: _ObjectiveCType, result: inout Self?)
+    @discardableResult static func _conditionallyBridgeFromObjectiveC(_ source: _ObjectiveCType, result: inout Self?) -> Bool
+    static func _unconditionallyBridgeFromObjectiveC(_ source: _ObjectiveCType?) -> Self
+}
+
+// A value that nothing else stands for, as an object
+final class __SwiftValue: CustomStringConvertible {
+    let _held: Any
+    init(_ held: Any) { _held = held }
+    var description: String { return "\(_held)" }
+}
+func _toObject<T: _ObjectiveCBridgeable>(_ x: T) -> AnyObject { return x._bridgeToObjectiveC() }
+func _boxObject<T>(_ x: T) -> AnyObject { return __SwiftValue(x) }
+func _fromObject<T: _ObjectiveCBridgeable>(_ x: AnyObject) -> T? {
+    var made: T? = nil
+    return T._conditionallyBridgeFromObjectiveC(unsafeDowncast(x, to: T._ObjectiveCType.self), result: &made) ? made : nil
+}
+func _heldIn(_ x: __SwiftValue) -> Any { return x._held }

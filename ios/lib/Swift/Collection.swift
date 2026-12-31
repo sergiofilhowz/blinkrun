@@ -16,6 +16,8 @@ protocol Collection<Element>: Sequence {
     func index(_ i: Index, offsetBy distance: Int) -> Index
     func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
     func distance(from start: Index, to end: Index) -> Int
+    // What is at a place that then moves on, or nothing at the end: how an `IndexingIterator` goes
+    func _step(_ at: inout Index) -> Element?
 }
 @frozen struct IndexingIterator<Elements: Collection>: IteratorProtocol, Sequence {
     typealias Element = Elements.Element
@@ -23,10 +25,7 @@ protocol Collection<Element>: Sequence {
     var _position: Elements.Index
     @inline(__always) init(_elements: Elements) { self._elements = _elements; _position = _elements.startIndex }
     @inline(__always) mutating func next() -> Elements.Element? {
-        if _position == _elements.endIndex { return nil }
-        let one = _elements[_position]
-        _position = _elements.index(after: _position)
-        return one
+        return _elements._step(&_position)
     }
 }
 struct DefaultIndices<Elements: Collection>: Collection {
@@ -74,6 +73,12 @@ extension Collection where SubSequence == Self {
     mutating func removeFirst(_ k: Int) { self = self[index(startIndex, offsetBy: k)..<endIndex] }
 }
 extension Collection {
+    @inline(__always) func _step(_ at: inout Index) -> Element? {
+        if at == endIndex { return nil }
+        let one = self[at]
+        at = index(after: at)
+        return one
+    }
     @inline(__always) var isEmpty: Bool { return startIndex == endIndex }
     var count: Int { return distance(from: startIndex, to: endIndex) }
     var underestimatedCount: Int { return count }

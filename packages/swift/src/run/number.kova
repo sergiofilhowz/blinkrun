@@ -298,6 +298,40 @@ c fn scale(x: u64, by: u64) u64 {
     return f64.to_bits(raw::scale(f64.from_bits(x), i64.wrap(by)))
 }
 
+// Two words by one, of which the first is less: the quotient and the rest. By halves of a word, as
+// Knuth divides.
+c fn div_wide(out: u64, high: u64, low: u64, by: u64) u64 {
+    let shift: u64 = u64(math::leading_zeros(by))
+    let d: u64 = by << shift
+    let d1: u64 = d >> 32
+    let d0: u64 = d & 0xFFFFFFFF
+    var top: u64 = high << shift
+    if shift > 0 {
+        top |= low >> (64 - shift)
+    }
+    let rest: u64 = low << shift
+    let q1: u64 = half_quotient(top, rest >> 32, d1, d0)
+    let next: u64 = ((top << 32) | (rest >> 32)) -% q1 *% d
+    let q0: u64 = half_quotient(next, rest & 0xFFFFFFFF, d1, d0)
+    let left: u64 = ((next << 32) | (rest & 0xFFFFFFFF)) -% q0 *% d
+    raw::set64(out, (q1 << 32) +% q0)
+    raw::set64(out + 8, left >> shift)
+    return 0
+}
+
+fn half_quotient(high: u64, next: u64, d1: u64, d0: u64) u64 {
+    var q: u64 = high / d1
+    var r: u64 = high % d1
+    for q >= 0x100000000 || q * d0 > ((r << 32) | next) {
+        q -= 1
+        r += d1
+        if r >= 0x100000000 {
+            break
+        }
+    }
+    return q
+}
+
 c fn fmod(x: u64, y: u64) u64 {
     return f64.to_bits(raw::fmod(f64.from_bits(x), f64.from_bits(y)))
 }

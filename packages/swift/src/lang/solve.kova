@@ -45,6 +45,8 @@ pub enum Ck implements std::Equality {
     KeyPath,
     // b: variable of an operator that is used as a function, c: its name
     Named,
+    // a: type of a value, b: that of the object which stands for it, or the other way round
+    Bridge,
 }
 
 pub const LIT_INT: u32 = 1
@@ -703,6 +705,7 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             return w->relate(into, w->head(c.b), Ck.Equal, c.node)
         }
+        Ck.Bridge => return w->run_bridge(con, c)
         Ck.Give => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
@@ -1375,6 +1378,23 @@ fn (w: mut Program)->relate_tuples(a: u32, b: u32, how: Ck, node: u32) bool {
 fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     let x: Ty = w.types.at(a)
     let y: Ty = w.types.at(b)
+    if x.kind == Kd.Function && w.types.arity(b) == 1 && w.types.arity(a) > 1 {
+        // `zip(a, b).map(+)`: a function of two where one of a pair is asked for
+        let whole: u32 = w->head(w.types.param(b, 0))
+        let count: usize = w.types.arity(a)
+        if w.types.kind(whole) != Kd.Tuple || usize(w.types.at(whole).count) / 2 != count {
+            return false
+        }
+        var list = List<u32>.new()
+        list->push(w.types.part(b, 0))
+        list->push(w.types.part(b, 1))
+        for i in 0..<count {
+            list->push(w.types.part(whole, 2 * i + 1))
+            list->push(0)
+        }
+        w->cost(SC_FUNCTION)
+        return w->relate_functions(a, w.types->make(Kd.Function, y.a, list), node)
+    }
     if x.kind != Kd.Function || x.count != y.count {
         return false
     }

@@ -270,10 +270,13 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
     }
     let pattern: Node = w.node(bind.a)
     if pattern.kind == Nk.PatternTyped {
-        let type: u32 = w->resolve(
-            pattern.b,
-            Where{ ctx: d.parent, file: d.file, some: Some.Result, whose: decl },
-        )
+        let here = Where{ ctx: d.parent, file: d.file, some: Some.Result, whose: decl }
+        if bind.b != 0 && w->leaves_open(pattern.b, here) {
+            // `static let all: Set = […]`
+            let whole: u32 = w->type_of_value(decl, bind.b, pattern.b)
+            return w->pattern_part(pattern.a, d.name, whole)
+        }
+        let type: u32 = w->resolve(pattern.b, here)
         if w.node(pattern.b).kind == Nk.TypeForced {
             w.decls[usize(decl)].flags |= D_FORCED
         }
@@ -286,7 +289,7 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         w->problem(d.node, "`${w.name_of(d.name)}` has neither a type nor a value")
         return T_ERROR
     }
-    let type: u32 = w->type_of_value(decl, bind.b)
+    let type: u32 = w->type_of_value(decl, bind.b, 0)
     return w->pattern_part(bind.a, d.name, type)
 }
 

@@ -39,6 +39,9 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         return m->map_optional(v, to, inner)
     }
     if into.kind == lang::Kd.Any {
+        if m.w.is_object_type(to) && !m->is_object(v.type) {
+            return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+        }
         if from.kind == lang::Kd.Any {
             return v.as_type(to)
         }
@@ -70,6 +73,25 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
     }
     m->say("`${m.w->show_type(v.type)}` doesn't go to `${m.w->show_type(to)}`")
     return Val.nothing(to)
+}
+
+// Whether a value is an object whatever it is: one of a class, or of a protocol only for classes.
+fn (m: mut Maker)->is_object(type: u32) bool {
+    if m.kind_of(type) != lang::Kd.Any {
+        return m.is_class(type)
+    }
+    let t: lang::Ty = m.w.types.at(type)
+    if t.a != 0 {
+        return true
+    }
+    let any_object: u32 = m.w.core_type(lang::W_BIG_ANY_OBJECT)
+    for i in 0..<(usize(t.count) / 2) {
+        let protocol: u32 = m.w.types.part(type, 2 * i)
+        if protocol == any_object || m.w->refined(protocol).contains(any_object) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether the bits of a value of `a` are those of the same value as a `b`.
@@ -195,6 +217,12 @@ fn (m: mut Maker)->to_nominal(v: Val, to: u32) Val {
         return v.as_type(to)
     }
     let from: lang::Ty = m.w.types.at(v.type)
+    if m.is_class(to) && !m->is_object(v.type) {
+        return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+    }
+    if m.is_class(v.type) && !m.is_class(to) {
+        return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+    }
     if m.is_class(to) {
         // A class that is asked for by a protocol, or `Self` of one
         return Val.words(to, [m->loaded(v).v[0]])
@@ -250,7 +278,7 @@ fn (m: mut Maker)->make_by_one(v: Val, to: u32) Val {
 }
 
 // Calls a function of the standard library with a value and a function.
-fn (m: mut Maker)->by_function(name: u32, types: []u32, v: Val, f: Val, to: u32) Val {
+pub fn (m: mut Maker)->by_function(name: u32, types: []u32, v: Val, f: Val, to: u32) Val {
     let decl: u32 = m.w.global_named(m.w.core_module(), name)
     let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
     let r: Request = Request.of(decl, pack, 0, m.mark())
@@ -472,6 +500,14 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
         let base: Val = m->property(v, lang::W_BASE)
         return m->cast(base, to)
     }
+    if m.is_class(from) {
+        let there: Val = m->value_of_object(v, to, out)
+        if there.type == out {
+            return there
+        }
+    } else if m.w.is_object_type(to) && !m->is_object(from) {
+        return m->object_of_value(v, to, out)
+    }
     if m.kind_of(to) == lang::Kd.Any {
         if m->holds(from, to) {
             return m->some(m->convert(v, to))
@@ -505,6 +541,69 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
         }
     }
     return m->nil(out)
+}
+
+// The object that stands for a value, if it is a `to`.
+fn (m: mut Maker)->object_of_value(v: Val, to: u32, out: u32) Val {
+    let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    let none: Val = Val.nothing(lang::T_VOID)
+    let of: u32 = m.w->object_of(v.type, lang::NO_GENERICS)
+    if of != 0 {
+        if to != any_object && m.w->as_type(of, m.decl_of(to), lang::NO_GENERICS) == 0 {
+            return m->nil(out)
+        }
+        if of == m.w.error_class() {
+            let decl: u32 = m.w.global_named(
+                m.w.module_of(m.decl_of(of)),
+                lang::W_X_CONVERT_ERROR_TO_NSERROR,
+            )
+            let r: Request = Request.of(decl, m->empty_pack(), 0, m.mark())
+            let any_error: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ERROR))
+            let made: Val = m->call(r, vals([m->to_any(v, any_error)]), none)
+            return m->some(m->object_as(made, to))
+        }
+        let made: Val = m->by_function(lang::W_X_TO_OBJECT, [v.type], v, none, any_object)
+        return m->some(m->object_as(made, to))
+    }
+    if to != any_object {
+        return m->nil(out)
+    }
+    return m->some(m->by_function(lang::W_X_BOX_OBJECT, [v.type], v, none, any_object))
+}
+
+// An object seen as another type of objects, that it is known to be
+fn (m: mut Maker)->object_as(v: Val, to: u32) Val {
+    let word: Val = m->loaded(v)
+    if m.kind_of(to) == lang::Kd.Any && m.kind_of(v.type) != lang::Kd.Any {
+        return m->to_any(v, to)
+    }
+    if m.kind_of(to) == lang::Kd.Any {
+        return v.as_type(to)
+    }
+    return Val.words(to, [word.v[0]])
+}
+
+// The value that an object stands for, if it is a `to`; else what it is given is of no type.
+fn (m: mut Maker)->value_of_object(v: Val, to: u32, out: u32) Val {
+    let none: Val = Val.nothing(lang::T_VOID)
+    if m.w.decl(m.decl_of(v.type)).name == lang::W_XX_SWIFT_VALUE {
+        if m.w.is_object_type(to) {
+            return none
+        }
+        return m->cast(m->by_function(lang::W_X_HELD_IN, [], v, none, lang::T_ANY), to)
+    }
+    if m.w.is_object_type(to) || m.kind_of(to) == lang::Kd.Any {
+        return none
+    }
+    let of: u32 = m.w->object_of(to, lang::NO_GENERICS)
+    if of == 0 || of == m.w.error_class() {
+        return none
+    }
+    if m.w->as_type(v.type, m.decl_of(of), lang::NO_GENERICS) == 0 {
+        return none
+    }
+    let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    return m->by_function(lang::W_X_FROM_OBJECT, [to], m->to_any(v, any_object), none, out)
 }
 
 // From an optional `T` to an optional of an optional one.

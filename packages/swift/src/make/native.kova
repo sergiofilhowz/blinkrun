@@ -164,8 +164,30 @@ pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, 
         }
         "convert", "truncate", "clamp" => {
             if x.len() == 0 || x[0].form != Vf.Words || m->layout(of).kind != Lk.Number {
-                m->say("a number of a type that the compiler doesn't know")
-                return Val.nothing(result)
+                // An integer that isn't a word says what it is by its own members.
+                let none: Val = Val.nothing(lang::T_VOID)
+                match name {
+                    "convert" => {
+                        return m->by_function(
+                            lang::W_X_WIDE_CONVERTED,
+                            [of, result],
+                            x[0],
+                            none,
+                            result,
+                        )
+                    }
+                    "clamp" => {
+                        return m->by_function(
+                            lang::W_X_WIDE_CLAMPED,
+                            [of, result],
+                            x[0],
+                            none,
+                            result,
+                        )
+                    }
+                    _ => {}
+                }
+                return m->by_function(lang::W_X_WIDE_TRUNCATED, [of, result], x[0], none, result)
             }
             let to: u8 = m->width_of(result)
             if name == "truncate" {
@@ -177,7 +199,13 @@ pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, 
             return Val.words(result, [m->fitted(a, w, to)])
         }
         "from_float" => return Val.words(result, [m->to_whole(a, w, m->width_of(result))])
-        "from_int" => return Val.words(result, [m->to_real(a, w, m->width_of(result))])
+        "from_int" => {
+            if x.len() == 1 && m->layout(of).kind != Lk.Number {
+                let none: Val = Val.nothing(lang::T_VOID)
+                return m->by_function(lang::W_X_WIDE_REAL, [of, result], x[0], none, result)
+            }
+            return Val.words(result, [m->to_real(a, w, m->width_of(result))])
+        }
         "convert_float" => {
             let to: u8 = m->width_of(result)
             if to == w {

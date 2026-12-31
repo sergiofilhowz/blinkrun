@@ -1,7 +1,11 @@
 """Writes Codable.swift: the containers have one function for each type of number."""
 import os
 HERE = os.path.dirname(os.path.abspath(__file__))
-TYPES = ['Bool', 'String', 'Double', 'Float', 'Int', 'Int8', 'Int16', 'Int32', 'Int64', 'UInt', 'UInt8', 'UInt16', 'UInt32', 'UInt64']
+TYPES = ['Bool', 'String', 'Double', 'Float', 'Int', 'Int8', 'Int16', 'Int32', 'Int64', 'UInt', 'UInt8', 'UInt16', 'UInt32', 'UInt64', 'Int128', 'UInt128']
+# What a container may leave out
+WIDE = ['Int128', 'UInt128']
+def left_out(text):
+    return '\n'.join(text.replace('@T', t) for t in WIDE)
 def each(text, sep='\n'):
     return sep.join(text.replace('@T', t) for t in TYPES)
 out = '''// Written by codable.py
@@ -348,4 +352,13 @@ extension ClosedRange: Codable where Bound: Codable {
     }
 }
 '''
+
+# A container that was written before there were integers of 128 bits says that it has none.
+WRITES = 'throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: %s, debugDescription: "Encoder has not implemented support for @T"))'
+READS = 'throw DecodingError.typeMismatch(@T.self, DecodingError.Context(codingPath: %s, debugDescription: "Decoder has not implemented support for @T"))'
+out += '\n// ---- integers of 128 bits, where a container has nothing for them ----\n\n'
+for name, args, path in [('KeyedEncodingContainerProtocol', ', forKey key: Key', 'codingPath + [key]'), ('UnkeyedEncodingContainer', '', 'codingPath'), ('SingleValueEncodingContainer', '', 'codingPath')]:
+    out += 'extension ' + name + ' {\n' + left_out('    mutating func encode(_ value: @T' + args + ') throws { ' + WRITES % path + ' }') + '\n}\n'
+for name, change, args, path in [('KeyedDecodingContainerProtocol', '', ', forKey key: Key', 'codingPath + [key]'), ('UnkeyedDecodingContainer', 'mutating ', '', 'codingPath'), ('SingleValueDecodingContainer', '', '', 'codingPath')]:
+    out += 'extension ' + name + ' {\n' + left_out('    ' + change + 'func decode(_ type: @T.Type' + args + ') throws -> @T { ' + READS % path + ' }') + '\n}\n'
 open(os.path.join(HERE, 'Codable.swift'), 'w').write(out)

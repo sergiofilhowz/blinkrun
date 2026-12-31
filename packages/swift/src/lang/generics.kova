@@ -409,7 +409,7 @@ pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
                 if r.kind == Rk.Conforms {
                     found->push(r.b)
                     found->push(0)
-                } else {
+                } else if above == 0 || w->comes_from(r.b, above) {
                     above = r.b
                 }
             }
@@ -469,12 +469,24 @@ fn (w: mut Program)->bound_from(
                 if r.kind == Rk.Conforms {
                     found->push(r.b)
                     found->push(0)
-                } else {
+                } else if above == 0 || w->comes_from(r.b, above) {
                     above.* = r.b
                 }
             }
         }
     }
+}
+
+// Whether the class `type` is below that of `above`.
+fn (w: mut Program)->comes_from(type: u32, above: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.types.at(at).a == w.types.at(above).a {
+            return true
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
+    return false
 }
 
 // Whether `pattern`, said of a protocol's `Self`, is `type` when `Self` is `root`.
@@ -1109,6 +1121,9 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)
+            if found != 0 && holder == decl && !w->takes_known(decl, pattern, type, wanted) {
+                found = 0
+            }
             if found != 0 && found != T_ERROR {
                 if holder != decl {
                     let own_id: u32 = w->own_type(decl)
@@ -1123,6 +1138,29 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         at = d.next
     }
     return 0
+}
+
+// Whether a function takes what is known of the other associated types: of two `subscript`s, the
+// one that takes an `Index` says what the `Element` is.
+fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32) bool {
+    if w.types.kind(pattern) != Kd.Function {
+        return true
+    }
+    for i in 0..<w.types.arity(pattern) {
+        let asked: u32 = w.types.param(pattern, i)
+        if (
+            asked == wanted
+            || w.types.kind(asked) != Kd.Member
+            || w.types.kind(w.types.at(asked).a) != Kd.Param
+        ) {
+            continue
+        }
+        let known: u32 = w->witness_type(decl, w.types.part(asked, 0))
+        if known != 0 && known != T_ERROR && known != w.types.param(type, i) {
+            return false
+        }
+    }
+    return true
 }
 
 // Whether a type names a parameter that belongs to this declaration alone.

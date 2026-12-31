@@ -641,9 +641,13 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
             }
         }
     }
-    let base: u32 = w->read_type(n.c, at)
+    var base: u32 = w->read_type(n.c, at)
     if base == T_ERROR {
         return T_ERROR
+    }
+    if w.types.kind(base) == Kd.Param {
+        // `Self.B` where `Self == X`
+        base = w->reduce(base, w->generics_of(at.ctx))
     }
     let found: u32 = w->type_in(base, n.a, at)
     if found == T_ERROR {

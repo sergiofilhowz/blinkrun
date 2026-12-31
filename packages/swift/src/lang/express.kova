@@ -390,6 +390,15 @@ fn (w: Program).find_local(name: u32, scope: u32) u32 {
     return 0
 }
 
+// `Self`, or what a `where Self == X` says that it is
+fn (w: mut Program)->self_here() u32 {
+    let self: u32 = w->self_type(w.s.ctx)
+    if w.types.kind(self) == Kd.Param {
+        return w->reduce(self, w.env)
+    }
+    return self
+}
+
 fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
     let n: Node = w.node(inner)
     let first: u32 = w->begin_choices()
@@ -410,7 +419,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
             return above
         }
         W_BIG_SELF => {
-            let self: u32 = w->self_type(w.s.ctx)
+            let self: u32 = w->self_here()
             return w.types->make(Kd.Meta, self, [])
         }
         W_BIG_ANY => return w.types->make(Kd.Meta, T_ANY, [])
@@ -506,6 +515,10 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 self = 0
             }
             w->look_up(base, name, HOW_PLAIN)
+            if w.s.choices.len() > first && w.s.choices[w.s.choices.len() - 1].how == HOW_DYNAMIC {
+                // `x` alone is never what a `dynamicMember` gives.
+                w.s.choices->keep_first(first)
+            }
             if w.s.choices.len() == first && w.types.kind(base) != Kd.Meta {
                 // A type inside of it, or what is asked of the type itself
                 w->look_up(w.types->make(Kd.Meta, own_id, []), name, HOW_STATIC)
@@ -624,7 +637,7 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
                 return 0
             }
             if n.a == W_BIG_SELF {
-                return w->self_type(w.s.ctx)
+                return w->self_here()
             }
             if n.a == W_BIG_ANY {
                 return T_ANY
@@ -786,14 +799,24 @@ fn (w: mut Program)->made_call(node: u32, labels: []u32, types: []u32, nodes: []
     return u32(w.s.calls.len()) - 1
 }
 
+// `type(of: x)`, or `Swift.type(of: x)`
+pub fn (w: Program).is_type_of(n: Node) bool {
+    let called: Node = w.node(n.a)
+    if w.p.tree.count(n.b) != 1 || w.node(w.p.tree.item(n.b, 0)).a != W_OF {
+        return false
+    }
+    if called.kind == Nk.Member && called.b == W_TYPE && called.a != 0 {
+        let of: Node = w.node(called.a)
+        return of.kind == Nk.Name && of.a == W_BIG_SWIFT
+    }
+    return called.kind == Nk.Name && called.a == W_TYPE
+}
+
 fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
     let called: Node = w.node(n.a)
-    if called.kind == Nk.Name && called.a == W_TYPE && w.p.tree.count(n.b) == 1 {
-        let of: Node = w.node(w.p.tree.item(n.b, 0))
-        if of.a == W_OF {
-            let type: u32 = w->visit(of.b)
-            return w.types->make(Kd.Meta, type, [])
-        }
+    if w.is_type_of(n) {
+        let type: u32 = w->visit(w.node(w.p.tree.item(n.b, 0)).b)
+        return w.types->make(Kd.Meta, type, [])
     }
     let call: u32 = w->arguments_of(node, n.b, n.c)
     var f: u32 = 0
@@ -864,13 +887,123 @@ fn (w: mut Program)->cast(n: Node) u32 {
     let to: u32 = w->written(n.b)
     match n.c {
         0 => {
-            w->convert(from, to, n.a)
+            if w->is_bridge(from, to) {
+                w->add(Program.plain(Ck.Bridge, from, to, 0, 0, n.a))
+            } else {
+                w->convert(from, to, n.a)
+            }
             return to
         }
         1 => return w->optional(to)
         2 => return to
         _ => return w->core_of(W_BIG_BOOL, [])
     }
+}
+
+// Whether `x as T` may be between a value and the object that stands for it.
+fn (w: mut Program)->is_bridge(from: u32, to: u32) bool {
+    var into: u32 = to
+    for w.unwrapped(into) != 0 {
+        into = w->head(w.unwrapped(into))
+    }
+    if w.is_object_type(into) {
+        return true
+    }
+    var of: u32 = w->head(from)
+    for w.unwrapped(of) != 0 {
+        of = w->head(w.unwrapped(of))
+    }
+    return (
+        w.types.kind(of) == Kd.Nominal
+        && w.decl(w.types.at(of).a).kind == Dk.Class
+        && w.types.kind(into) == Kd.Nominal
+    )
+}
+
+// A class, or `AnyObject`
+pub fn (w: Program).is_object_type(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Nominal {
+        return w.decl(t.a).kind == Dk.Class
+    }
+    return (
+        t.kind == Kd.Any && t.count == 2 && w.types.part(type, 0) == w.core_type(W_BIG_ANY_OBJECT)
+    )
+}
+
+// The class of the object that stands for a value of this type, or 0.
+pub fn (w: mut Program)->object_of(type: u32, g: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Nominal && w.decl(t.a).kind == Dk.Class {
+        return 0
+    }
+    if t.kind == Kd.Nominal || t.kind == Kd.Param {
+        let bridged: u32 = w.core_type(W_X_OBJECTIVE_CBRIDGEABLE)
+        if w->satisfies(type, bridged, g) {
+            let of: u32 = w->member_type(type, W_X_OBJECTIVE_CTYPE, g)
+            if w.types.kind(of) == Kd.Nominal {
+                return of
+            }
+        }
+    }
+    if w->satisfies(type, w.core_type(W_BIG_ERROR), g) {
+        return w.error_class()
+    }
+    return 0
+}
+
+// `NSError`, or 0 where there is none.
+pub fn (w: Program).error_class() u32 {
+    for i, m in w.modules {
+        if m.name == W_BIG_FOUNDATION {
+            let decl: u32 = w.global_named(u32(i), W_BIG_NSERROR)
+            if decl != 0 {
+                return w.nominal(decl).type
+            }
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
+    let a: u32 = w->head(c.a)
+    let b: u32 = w->head(c.b)
+    var from: u32 = a
+    var to: u32 = b
+    for w.unwrapped(to) != 0 {
+        to = w->head(w.unwrapped(to))
+        if w.unwrapped(from) != 0 {
+            from = w->head(w.unwrapped(from))
+        }
+    }
+    if w.types.kind(from) == Kd.Var {
+        let v: VarInfo = w.info(from)
+        let whole: bool = v.kind == V_LITERAL && w->takes_literal(to, u32(v.lit), v.node)
+        if whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL) {
+            w->convert(a, b, c.node)
+            return true
+        }
+        w.s.cons[usize(con)].done = false
+        w->wait_on(con, from)
+        return true
+    }
+    if w->may_go(a, b, w.env) {
+        w->convert(a, b, c.node)
+        return true
+    }
+    let kind: Kd = w.types.kind(to)
+    if kind == Kd.Any {
+        return true
+    }
+    let there: u32 = w->object_of(from, w.env)
+    if there != 0 && w->as_type(there, w.types.at(to).a, w.env) != 0 {
+        return true
+    }
+    let here: u32 = w->object_of(to, w.env)
+    if here != 0 && w->as_type(from, w.types.at(here).a, w.env) != 0 {
+        return true
+    }
+    return w->fail_between(c.node, a, b)
 }
 
 // Puts a row of operands and operators into the order that their precedence gives.
@@ -1647,7 +1780,26 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     var result: u32 = w->clear(c.b)
     if w.types.has(result, HAS_VAR) {
+        // What it is to give, if where that goes says it: `let x: Int? = f { …; return nil }`
+        let head: u32 = w->head(result)
         result = 0
+        if w.types.kind(head) == Kd.Var {
+            let goal: u32 = w->clear(w->whole_goal(head, 0))
+            let kind: Kd = w.types.kind(goal)
+            if goal != 0 && !w.types.has(goal, HAS_VAR) && kind != Kd.Any && kind != Kd.Var {
+                result = goal
+                let con: Con = Program.plain(Ck.Give, goal, head, 0, 0, c.node)
+                w->add(con)
+            } else if !c.now {
+                // All that is known of it comes first.
+                var later: Con = c
+                later.done = false
+                later.queued = false
+                later.d = 1
+                w.s.cons->push(later)
+                return true
+            }
+        }
     }
     var builder: u32 = w->clear(w.builder_for(c.node))
     if w.types.has(builder, HAS_VAR) {

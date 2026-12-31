@@ -193,7 +193,8 @@ extension String: StringProtocol, RangeReplaceableCollection {
     }
     init(repeating repeatedValue: Character, count: Int) { self.init(repeating: repeatedValue._text, count: count) }
     init<T: BinaryInteger>(_ value: T, radix: Int = 10, uppercase: Bool = false) {
-        if value < (0 as T) { self = _textOf(0 &- UInt64(truncatingIfNeeded: value), true, radix, uppercase) }
+        if value.bitWidth > 64 { self = _wideText(value, radix, uppercase) }
+        else if value < (0 as T) { self = _textOf(0 &- UInt64(truncatingIfNeeded: value), true, radix, uppercase) }
         else { self = _textOf(UInt64(truncatingIfNeeded: value), false, radix, uppercase) }
     }
     init<T: LosslessStringConvertible>(_ value: T) { self = value.description }
@@ -320,6 +321,7 @@ func _quoted(_ text: String) -> String {
     init(stringInterpolation: DefaultStringInterpolation) { self.init(stringInterpolation._text) }
     init(_ scalars: Substring.UnicodeScalarView) { self.init(_base: scalars._base, _from: scalars._from, _to: scalars._to) }
     init(_ bytes: Substring.UTF8View) { self.init(_base: bytes._base, _from: bytes._from, _to: bytes._to) }
+    init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self.init(String(decoding: units, as: encoding)) }
     init<S: Sequence>(_ elements: S) where S.Element == Character { self.init(String(elements)) }
     var base: String { return _base }
     subscript(bounds: Range<String.Index>) -> Substring {
@@ -770,6 +772,11 @@ typealias UnicodeCodec = _UnicodeEncoding
                 if numericType == nil { return nil }
                 return Double(_scalarInfo(_value, 15)) / Double(_scalarInfo(_value, 16))
             }
+            var isHexDigit: Bool { return isASCIIHexDigit || (_value >= 0xFF10 && _value <= 0xFF19) || (_value >= 0xFF21 && _value <= 0xFF26) || (_value >= 0xFF41 && _value <= 0xFF46) }
+            var isASCIIHexDigit: Bool { return (_value >= 48 && _value <= 57) || (_value >= 65 && _value <= 70) || (_value >= 97 && _value <= 102) }
+            var isMath: Bool { return generalCategory == .mathSymbol || _scalarInfo(_value, 17) != 0 }
+            // A name that corrects the first one, which had a mistake
+            var nameAlias: String? { let text = _scalarName(_value | 1 << 24); return text.isEmpty ? nil : text }
             var name: String? { let text = _scalarName(_value); return text.isEmpty ? nil : text }
             var lowercaseMapping: String { return String(Unicode.Scalar(_value: _value)).lowercased() }
             var uppercaseMapping: String { return String(Unicode.Scalar(_value: _value)).uppercased() }

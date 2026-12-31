@@ -285,6 +285,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.round", raw::at2(round_real))
     r->name("rt.scale", raw::at2(scale))
     r->name("rt.fmod", raw::at2(fmod))
+    r->name("rt.div_wide", raw::at4(div_wide))
     r->name("rt.remainder", raw::at2(remainder))
     r->name("rt.fma", raw::at3(fma))
     r->name("rt.random", raw::at1(random))

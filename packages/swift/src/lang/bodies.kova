@@ -17,6 +17,8 @@ struct Frame {
     found: u32,
     // The result builder, or 0
     builder: u32,
+    // `nil` given before anything says of what
+    nils: List<u32>,
 }
 
 // ---- one expression ----
@@ -34,6 +36,45 @@ pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
+}
+
+// Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it.
+fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    let type: u32 = w->visit(node)
+    let holes: bool = w.open_holes
+    w.open_holes = true
+    let into: u32 = w->type_at(written, w.s.ctx)
+    w.open_holes = holes
+    w->note_vars()
+    w->convert(type, into, node)
+    let out: u32 = w->finish(node, into)
+    w->leave(own saved)
+    return out
+}
+
+// Whether a type is written without the arguments that it needs.
+pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.TypeOptional {
+        return w->leaves_open(n.a, at)
+    }
+    if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 || n.a == W_BIG_SELF || n.a == W_BIG_ANY {
+        return false
+    }
+    let decl: u32 = w->type_named(n.a, at.ctx, at.file)
+    if decl == 0 || w.decl(decl).kind == Dk.Protocol || w.decl(decl).kind == Dk.Generic {
+        return false
+    }
+    let g: usize = usize(w->generics_of(decl))
+    return (
+        w.generics[g].owner == decl
+        && w.generics[g].all.len() > usize(w.generics[g].count_around)
+        && !w.is_inside(at.ctx, decl)
+    )
 }
 
 // The one expression of a body, which may also be a call that never comes back.
@@ -310,7 +351,7 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = saved.ctx
-    var f = Frame{ result: result, found: 0, builder: builder }
+    var f = Frame{ result: result, found: 0, builder: builder, nils: List<u32>.new() }
     var given: u32 = result
     let n: Node = w.node(node)
     let catching: bool = w.catching
@@ -334,6 +375,14 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
         } else {
             w->block(block, inside, mut f)
             if result == 0 {
+                if f.nils.len() > 0 {
+                    if f.found != 0 && w.unwrapped(f.found) == 0 {
+                        f.found = w->optional(f.found)
+                    }
+                    for x in f.nils {
+                        w->solve(x, f.found, inside)
+                    }
+                }
                 given = f.found
                 if given == 0 {
                     given = T_VOID
@@ -375,7 +424,7 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
     let n: Node = w.node(node)
     match n.kind {
         Nk.Block => {
-            var f = Frame{ result: 0, found: 0, builder: 0 }
+            var f = Frame{ result: 0, found: 0, builder: 0, nils: List<u32>.new() }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
                 return T_VOID
@@ -461,7 +510,7 @@ fn (w: mut Program)->block(node: u32, scope: u32, f: mut Frame) {
 // The statements of a file. What it declares is seen by all of it, and checked by itself.
 fn (w: mut Program)->main_statements(node: u32) {
     let list: u32 = w.node(node).a
-    var f = Frame{ result: T_VOID, found: 0, builder: 0 }
+    var f = Frame{ result: T_VOID, found: 0, builder: 0, nils: List<u32>.new() }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
         let one: u32 = w.p.tree.item(list, i)
@@ -537,6 +586,16 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
             if w.node(n.a).kind == Nk.NilLiteral && w.decl(w.s.ctx).kind == Dk.Init {
                 // `init?` that gives nothing
+                return scope
+            }
+            if f.result == 0 && f.found == 0 && w.node(n.a).kind == Nk.NilLiteral {
+                // What the others give says of what.
+                f.nils->push(n.a)
+                return scope
+            }
+            if f.result == 0 && w.node(n.a).kind == Nk.NilLiteral && w.unwrapped(f.found) == 0 {
+                f.found = w->optional(f.found)
+                w->solve(n.a, f.found, scope)
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
@@ -733,16 +792,20 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         var type: u32 = 0
         var flags: u32 = 0
         var name: u32 = b.a
+        var partly = false
         if pattern.kind == Nk.PatternTyped {
-            type = w->resolve(
-                pattern.b,
-                Where{
-                    ctx: w.s.ctx,
-                    file: w.decl(w.s.ctx).file,
-                    some: Some.Result,
-                    whose: w.s.ctx,
-                },
-            )
+            let here = Where{
+                ctx: w.s.ctx,
+                file: w.decl(w.s.ctx).file,
+                some: Some.Result,
+                whose: w.s.ctx,
+            }
+            if b.b != 0 && w->leaves_open(pattern.b, here) {
+                type = w->solve_partly(b.b, pattern.b, at)
+                partly = true
+            } else {
+                type = w->resolve(pattern.b, here)
+            }
             name = pattern.a
             if w.node(pattern.b).kind == Nk.TypeForced {
                 flags |= D_FORCED
@@ -754,7 +817,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         if (flags & D_WEAK) != 0 && type != 0 && w.unwrapped(type) == 0 {
             type = w->optional(type)
         }
-        if b.b != 0 {
+        if b.b != 0 && !partly {
             let given: u32 = w->solve(b.b, type, at)
             if type == 0 {
                 type = given
@@ -1413,7 +1476,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
             return
         }
     }
-    var f = Frame{ result: result, found: 0, builder: builder }
+    var f = Frame{ result: result, found: 0, builder: builder, nils: List<u32>.new() }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
         w->built_body(block, scope, mut f)
@@ -1574,7 +1637,7 @@ pub fn (w: mut Program)->default_value_type(decl: u32, node: u32) u32 {
     return type
 }
 
-fn (w: mut Program)->type_of_value(decl: u32, node: u32) u32 {
+fn (w: mut Program)->type_of_value(decl: u32, node: u32, written: u32) u32 {
     let d: Decl = w.decl(decl)
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
@@ -1590,7 +1653,12 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32) u32 {
     }
     // Its own place in the tree says nothing yet: it is checked again with the rest of the
     // declaration.
-    let type: u32 = w->solve(node, 0, scope)
+    var type: u32 = 0
+    if written != 0 {
+        type = w->solve_partly(node, written, scope)
+    } else {
+        type = w->solve(node, 0, scope)
+    }
     w.catching = catching
     w.log = own log
     w.env = env

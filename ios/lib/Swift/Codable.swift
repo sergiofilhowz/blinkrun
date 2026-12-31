@@ -64,6 +64,8 @@ protocol KeyedEncodingContainerProtocol<Key> {
     mutating func encode(_ value: UInt16, forKey key: Key) throws
     mutating func encode(_ value: UInt32, forKey key: Key) throws
     mutating func encode(_ value: UInt64, forKey key: Key) throws
+    mutating func encode(_ value: Int128, forKey key: Key) throws
+    mutating func encode(_ value: UInt128, forKey key: Key) throws
     mutating func encode<T: Encodable>(_ value: T, forKey key: Key) throws
     mutating func encodeIfPresent(_ value: Bool?, forKey key: Key) throws
     mutating func encodeIfPresent(_ value: String?, forKey key: Key) throws
@@ -79,6 +81,8 @@ protocol KeyedEncodingContainerProtocol<Key> {
     mutating func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws
     mutating func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws
     mutating func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws
+    mutating func encodeIfPresent(_ value: Int128?, forKey key: Key) throws
+    mutating func encodeIfPresent(_ value: UInt128?, forKey key: Key) throws
     mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws
     mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T, forKey key: Key) throws
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type, forKey key: Key) -> KeyedEncodingContainer<NestedKey>
@@ -101,6 +105,8 @@ extension KeyedEncodingContainerProtocol {
     mutating func encodeIfPresent(_ value: UInt16?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
     mutating func encodeIfPresent(_ value: UInt32?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
     mutating func encodeIfPresent(_ value: UInt64?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
+    mutating func encodeIfPresent(_ value: Int128?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
+    mutating func encodeIfPresent(_ value: UInt128?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
     mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: Key) throws { if let one = value { try encode(one, forKey: key) } }
     mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T, forKey key: Key) throws { try encode(object, forKey: key) }
 }
@@ -125,6 +131,8 @@ struct KeyedEncodingContainer<K: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func encode(_ value: UInt16, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode(_ value: UInt32, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode(_ value: UInt64, forKey key: K) throws { try _box.encode(value, key) }
+    mutating func encode(_ value: Int128, forKey key: K) throws { try _box.encode(value, key) }
+    mutating func encode(_ value: UInt128, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode<T: Encodable>(_ value: T, forKey key: K) throws { try _box.encodeAny(value, key) }
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type, forKey key: K) -> KeyedEncodingContainer<NestedKey> { return _box.nested(keyType, key) }
     mutating func nestedUnkeyedContainer(forKey key: K) -> any UnkeyedEncodingContainer { return _box.nestedUnkeyed(key) }
@@ -151,6 +159,8 @@ class _KeyedEncodingBase<K: CodingKey> {
     func encode(_ value: UInt16, _ key: K) throws { fatalError() }
     func encode(_ value: UInt32, _ key: K) throws { fatalError() }
     func encode(_ value: UInt64, _ key: K) throws { fatalError() }
+    func encode(_ value: Int128, _ key: K) throws { fatalError() }
+    func encode(_ value: UInt128, _ key: K) throws { fatalError() }
     func encodeAny<T: Encodable>(_ value: T, _ key: K) throws { fatalError() }
     func nested<N: CodingKey>(_ type: N.Type, _ key: K) -> KeyedEncodingContainer<N> { fatalError() }
     func nestedUnkeyed(_ key: K) -> any UnkeyedEncodingContainer { fatalError() }
@@ -176,6 +186,8 @@ final class _KeyedEncodingBox<C: KeyedEncodingContainerProtocol>: _KeyedEncoding
     override func encode(_ value: UInt16, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encode(_ value: UInt32, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encode(_ value: UInt64, _ key: C.Key) throws { try c.encode(value, forKey: key) }
+    override func encode(_ value: Int128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
+    override func encode(_ value: UInt128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encodeAny<T: Encodable>(_ value: T, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func nested<N: CodingKey>(_ type: N.Type, _ key: C.Key) -> KeyedEncodingContainer<N> { return c.nestedContainer(keyedBy: type, forKey: key) }
     override func nestedUnkeyed(_ key: C.Key) -> any UnkeyedEncodingContainer { return c.nestedUnkeyedContainer(forKey: key) }
@@ -203,6 +215,8 @@ protocol KeyedDecodingContainerProtocol<Key> {
     func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16
     func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32
     func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64
+    func decode(_ type: Int128.Type, forKey key: Key) throws -> Int128
+    func decode(_ type: UInt128.Type, forKey key: Key) throws -> UInt128
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T
     func decodeIfPresent(_ type: Bool.Type, forKey key: Key) throws -> Bool?
     func decodeIfPresent(_ type: String.Type, forKey key: Key) throws -> String?
@@ -218,6 +232,8 @@ protocol KeyedDecodingContainerProtocol<Key> {
     func decodeIfPresent(_ type: UInt16.Type, forKey key: Key) throws -> UInt16?
     func decodeIfPresent(_ type: UInt32.Type, forKey key: Key) throws -> UInt32?
     func decodeIfPresent(_ type: UInt64.Type, forKey key: Key) throws -> UInt64?
+    func decodeIfPresent(_ type: Int128.Type, forKey key: Key) throws -> Int128?
+    func decodeIfPresent(_ type: UInt128.Type, forKey key: Key) throws -> UInt128?
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T?
     func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type, forKey key: Key) throws -> KeyedDecodingContainer<NestedKey>
     func nestedUnkeyedContainer(forKey key: Key) throws -> any UnkeyedDecodingContainer
@@ -295,6 +311,16 @@ extension KeyedDecodingContainerProtocol {
         if try decodeNil(forKey: key) { return nil }
         return try decode(type, forKey: key)
     }
+    func decodeIfPresent(_ type: Int128.Type, forKey key: Key) throws -> Int128? {
+        if !contains(key) { return nil }
+        if try decodeNil(forKey: key) { return nil }
+        return try decode(type, forKey: key)
+    }
+    func decodeIfPresent(_ type: UInt128.Type, forKey key: Key) throws -> UInt128? {
+        if !contains(key) { return nil }
+        if try decodeNil(forKey: key) { return nil }
+        return try decode(type, forKey: key)
+    }
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
         if !contains(key) { return nil }
         if try decodeNil(forKey: key) { return nil }
@@ -324,6 +350,8 @@ struct KeyedDecodingContainer<K: CodingKey>: KeyedDecodingContainerProtocol {
     func decode(_ type: UInt16.Type, forKey key: K) throws -> UInt16 { return try _box.decode(type, key) }
     func decode(_ type: UInt32.Type, forKey key: K) throws -> UInt32 { return try _box.decode(type, key) }
     func decode(_ type: UInt64.Type, forKey key: K) throws -> UInt64 { return try _box.decode(type, key) }
+    func decode(_ type: Int128.Type, forKey key: K) throws -> Int128 { return try _box.decode(type, key) }
+    func decode(_ type: UInt128.Type, forKey key: K) throws -> UInt128 { return try _box.decode(type, key) }
     func decode<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T { return try _box.decodeAny(type, key) }
     func decodeIfPresent(_ type: Bool.Type, forKey key: K) throws -> Bool? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: String.Type, forKey key: K) throws -> String? { return try _box.decodeIfPresent(type, key) }
@@ -339,6 +367,8 @@ struct KeyedDecodingContainer<K: CodingKey>: KeyedDecodingContainerProtocol {
     func decodeIfPresent(_ type: UInt16.Type, forKey key: K) throws -> UInt16? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: UInt32.Type, forKey key: K) throws -> UInt32? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: UInt64.Type, forKey key: K) throws -> UInt64? { return try _box.decodeIfPresent(type, key) }
+    func decodeIfPresent(_ type: Int128.Type, forKey key: K) throws -> Int128? { return try _box.decodeIfPresent(type, key) }
+    func decodeIfPresent(_ type: UInt128.Type, forKey key: K) throws -> UInt128? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T? { return try _box.decodeAnyIfPresent(type, key) }
     func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type, forKey key: K) throws -> KeyedDecodingContainer<NestedKey> { return try _box.nested(type, key) }
     func nestedUnkeyedContainer(forKey key: K) throws -> any UnkeyedDecodingContainer { return try _box.nestedUnkeyed(key) }
@@ -369,6 +399,8 @@ class _KeyedDecodingBase<K: CodingKey> {
     func decode(_ type: UInt16.Type, _ key: K) throws -> UInt16 { fatalError() }
     func decode(_ type: UInt32.Type, _ key: K) throws -> UInt32 { fatalError() }
     func decode(_ type: UInt64.Type, _ key: K) throws -> UInt64 { fatalError() }
+    func decode(_ type: Int128.Type, _ key: K) throws -> Int128 { fatalError() }
+    func decode(_ type: UInt128.Type, _ key: K) throws -> UInt128 { fatalError() }
     func decodeIfPresent(_ type: Bool.Type, _ key: K) throws -> Bool? { fatalError() }
     func decodeIfPresent(_ type: String.Type, _ key: K) throws -> String? { fatalError() }
     func decodeIfPresent(_ type: Double.Type, _ key: K) throws -> Double? { fatalError() }
@@ -383,6 +415,8 @@ class _KeyedDecodingBase<K: CodingKey> {
     func decodeIfPresent(_ type: UInt16.Type, _ key: K) throws -> UInt16? { fatalError() }
     func decodeIfPresent(_ type: UInt32.Type, _ key: K) throws -> UInt32? { fatalError() }
     func decodeIfPresent(_ type: UInt64.Type, _ key: K) throws -> UInt64? { fatalError() }
+    func decodeIfPresent(_ type: Int128.Type, _ key: K) throws -> Int128? { fatalError() }
+    func decodeIfPresent(_ type: UInt128.Type, _ key: K) throws -> UInt128? { fatalError() }
     func decodeAny<T: Decodable>(_ type: T.Type, _ key: K) throws -> T { fatalError() }
     func decodeAnyIfPresent<T: Decodable>(_ type: T.Type, _ key: K) throws -> T? { fatalError() }
     func nested<N: CodingKey>(_ type: N.Type, _ key: K) throws -> KeyedDecodingContainer<N> { fatalError() }
@@ -411,6 +445,8 @@ final class _KeyedDecodingBox<C: KeyedDecodingContainerProtocol>: _KeyedDecoding
     override func decode(_ type: UInt16.Type, _ key: C.Key) throws -> UInt16 { return try c.decode(type, forKey: key) }
     override func decode(_ type: UInt32.Type, _ key: C.Key) throws -> UInt32 { return try c.decode(type, forKey: key) }
     override func decode(_ type: UInt64.Type, _ key: C.Key) throws -> UInt64 { return try c.decode(type, forKey: key) }
+    override func decode(_ type: Int128.Type, _ key: C.Key) throws -> Int128 { return try c.decode(type, forKey: key) }
+    override func decode(_ type: UInt128.Type, _ key: C.Key) throws -> UInt128 { return try c.decode(type, forKey: key) }
     override func decodeIfPresent(_ type: Bool.Type, _ key: C.Key) throws -> Bool? { return try c.decodeIfPresent(type, forKey: key) }
     override func decodeIfPresent(_ type: String.Type, _ key: C.Key) throws -> String? { return try c.decodeIfPresent(type, forKey: key) }
     override func decodeIfPresent(_ type: Double.Type, _ key: C.Key) throws -> Double? { return try c.decodeIfPresent(type, forKey: key) }
@@ -425,6 +461,8 @@ final class _KeyedDecodingBox<C: KeyedDecodingContainerProtocol>: _KeyedDecoding
     override func decodeIfPresent(_ type: UInt16.Type, _ key: C.Key) throws -> UInt16? { return try c.decodeIfPresent(type, forKey: key) }
     override func decodeIfPresent(_ type: UInt32.Type, _ key: C.Key) throws -> UInt32? { return try c.decodeIfPresent(type, forKey: key) }
     override func decodeIfPresent(_ type: UInt64.Type, _ key: C.Key) throws -> UInt64? { return try c.decodeIfPresent(type, forKey: key) }
+    override func decodeIfPresent(_ type: Int128.Type, _ key: C.Key) throws -> Int128? { return try c.decodeIfPresent(type, forKey: key) }
+    override func decodeIfPresent(_ type: UInt128.Type, _ key: C.Key) throws -> UInt128? { return try c.decodeIfPresent(type, forKey: key) }
     override func decodeAny<T: Decodable>(_ type: T.Type, _ key: C.Key) throws -> T { return try c.decode(type, forKey: key) }
     override func decodeAnyIfPresent<T: Decodable>(_ type: T.Type, _ key: C.Key) throws -> T? { return try c.decodeIfPresent(type, forKey: key) }
     override func nested<N: CodingKey>(_ type: N.Type, _ key: C.Key) throws -> KeyedDecodingContainer<N> { return try c.nestedContainer(keyedBy: type, forKey: key) }
@@ -451,6 +489,8 @@ protocol UnkeyedEncodingContainer {
     mutating func encode(_ value: UInt16) throws
     mutating func encode(_ value: UInt32) throws
     mutating func encode(_ value: UInt64) throws
+    mutating func encode(_ value: Int128) throws
+    mutating func encode(_ value: UInt128) throws
     mutating func encode<T: Encodable>(_ value: T) throws
     mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T) throws
     mutating func encode<T: Sequence>(contentsOf sequence: T) throws where T.Element: Encodable
@@ -482,6 +522,8 @@ protocol UnkeyedDecodingContainer {
     mutating func decode(_ type: UInt16.Type) throws -> UInt16
     mutating func decode(_ type: UInt32.Type) throws -> UInt32
     mutating func decode(_ type: UInt64.Type) throws -> UInt64
+    mutating func decode(_ type: Int128.Type) throws -> Int128
+    mutating func decode(_ type: UInt128.Type) throws -> UInt128
     mutating func decode<T: Decodable>(_ type: T.Type) throws -> T
     mutating func decodeIfPresent(_ type: Bool.Type) throws -> Bool?
     mutating func decodeIfPresent(_ type: String.Type) throws -> String?
@@ -497,6 +539,8 @@ protocol UnkeyedDecodingContainer {
     mutating func decodeIfPresent(_ type: UInt16.Type) throws -> UInt16?
     mutating func decodeIfPresent(_ type: UInt32.Type) throws -> UInt32?
     mutating func decodeIfPresent(_ type: UInt64.Type) throws -> UInt64?
+    mutating func decodeIfPresent(_ type: Int128.Type) throws -> Int128?
+    mutating func decodeIfPresent(_ type: UInt128.Type) throws -> UInt128?
     mutating func decodeIfPresent<T: Decodable>(_ type: T.Type) throws -> T?
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type) throws -> KeyedDecodingContainer<NestedKey>
     mutating func nestedUnkeyedContainer() throws -> any UnkeyedDecodingContainer
@@ -573,6 +617,16 @@ extension UnkeyedDecodingContainer {
         if try decodeNil() { return nil }
         return try decode(type)
     }
+    mutating func decodeIfPresent(_ type: Int128.Type) throws -> Int128? {
+        if isAtEnd { return nil }
+        if try decodeNil() { return nil }
+        return try decode(type)
+    }
+    mutating func decodeIfPresent(_ type: UInt128.Type) throws -> UInt128? {
+        if isAtEnd { return nil }
+        if try decodeNil() { return nil }
+        return try decode(type)
+    }
     mutating func decodeIfPresent<T: Decodable>(_ type: T.Type) throws -> T? {
         if isAtEnd { return nil }
         if try decodeNil() { return nil }
@@ -596,6 +650,8 @@ protocol SingleValueEncodingContainer {
     mutating func encode(_ value: UInt16) throws
     mutating func encode(_ value: UInt32) throws
     mutating func encode(_ value: UInt64) throws
+    mutating func encode(_ value: Int128) throws
+    mutating func encode(_ value: UInt128) throws
     mutating func encode<T: Encodable>(_ value: T) throws
 }
 protocol SingleValueDecodingContainer {
@@ -615,6 +671,8 @@ protocol SingleValueDecodingContainer {
     func decode(_ type: UInt16.Type) throws -> UInt16
     func decode(_ type: UInt32.Type) throws -> UInt32
     func decode(_ type: UInt64.Type) throws -> UInt64
+    func decode(_ type: Int128.Type) throws -> Int128
+    func decode(_ type: UInt128.Type) throws -> UInt128
     func decode<T: Decodable>(_ type: T.Type) throws -> T
 }
 
@@ -717,4 +775,31 @@ extension ClosedRange: Codable where Bound: Codable {
         try c.encode(lowerBound)
         try c.encode(upperBound)
     }
+}
+
+// ---- integers of 128 bits, where a container has nothing for them ----
+
+extension KeyedEncodingContainerProtocol {
+    mutating func encode(_ value: Int128, forKey key: Key) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath + [key], debugDescription: "Encoder has not implemented support for Int128")) }
+    mutating func encode(_ value: UInt128, forKey key: Key) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath + [key], debugDescription: "Encoder has not implemented support for UInt128")) }
+}
+extension UnkeyedEncodingContainer {
+    mutating func encode(_ value: Int128) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath, debugDescription: "Encoder has not implemented support for Int128")) }
+    mutating func encode(_ value: UInt128) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath, debugDescription: "Encoder has not implemented support for UInt128")) }
+}
+extension SingleValueEncodingContainer {
+    mutating func encode(_ value: Int128) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath, debugDescription: "Encoder has not implemented support for Int128")) }
+    mutating func encode(_ value: UInt128) throws { throw EncodingError.invalidValue(value, EncodingError.Context(codingPath: codingPath, debugDescription: "Encoder has not implemented support for UInt128")) }
+}
+extension KeyedDecodingContainerProtocol {
+    func decode(_ type: Int128.Type, forKey key: Key) throws -> Int128 { throw DecodingError.typeMismatch(Int128.self, DecodingError.Context(codingPath: codingPath + [key], debugDescription: "Decoder has not implemented support for Int128")) }
+    func decode(_ type: UInt128.Type, forKey key: Key) throws -> UInt128 { throw DecodingError.typeMismatch(UInt128.self, DecodingError.Context(codingPath: codingPath + [key], debugDescription: "Decoder has not implemented support for UInt128")) }
+}
+extension UnkeyedDecodingContainer {
+    mutating func decode(_ type: Int128.Type) throws -> Int128 { throw DecodingError.typeMismatch(Int128.self, DecodingError.Context(codingPath: codingPath, debugDescription: "Decoder has not implemented support for Int128")) }
+    mutating func decode(_ type: UInt128.Type) throws -> UInt128 { throw DecodingError.typeMismatch(UInt128.self, DecodingError.Context(codingPath: codingPath, debugDescription: "Decoder has not implemented support for UInt128")) }
+}
+extension SingleValueDecodingContainer {
+    func decode(_ type: Int128.Type) throws -> Int128 { throw DecodingError.typeMismatch(Int128.self, DecodingError.Context(codingPath: codingPath, debugDescription: "Decoder has not implemented support for Int128")) }
+    func decode(_ type: UInt128.Type) throws -> UInt128 { throw DecodingError.typeMismatch(UInt128.self, DecodingError.Context(codingPath: codingPath, debugDescription: "Decoder has not implemented support for UInt128")) }
 }

@@ -267,3 +267,9 @@ pub fn (w: mut Program)->main_function() u32 {
     }
     return 0
 }
+
+// The protocols that a protocol asks for with itself
+pub fn (w: mut Program)->refined(protocol: u32) List<u32> {
+    w->refine(protocol)
+    return w.nominal(protocol).refines.clone()
+}
