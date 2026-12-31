@@ -26,7 +26,7 @@ import CoreGraphics
     private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
     /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
     /// what is below and next to it, and has a wider shadow.
-    public enum Glazing { case bar, sheet, question, balloon }
+    public enum Glazing { case bar, sheet, question, balloon, menu }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
     public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, dark: Bool) {
         if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
@@ -38,10 +38,17 @@ import CoreGraphics
             g.tone = dark ? ListTone(1.08, [what == .sheet ? 0.1255 : 0.1275, 0.733, 0, 0]) : ListTone(0.96, [what == .sheet ? 0.457 : 0.48, 0.751, -0.237, 0])
             (g.wide, g.narrow, g.share, g.open, g.line, g.glow) = (what == .balloon ? 70 : 59, 10, 0.5, true, 0.12, 0)
         }
-        if let c = tint?.rgba, c.3 > 0 { g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        // Its edge shows what is there, where that of a bar is a lens.
+        let plain = what != .bar && !(what == .balloon && dark)
+        if plain { g.reach = dark ? 2 : 3.5 }
+        if what == .menu || what == .balloon && !dark {
+            g.tone = dark ? ListTone(1.3, [0.1237, 0.6542, -0.1421, 0]) : ListTone(1.05, [0.48, 0.8132, -0.37, 0.0708])
+            (g.wide, g.narrow, g.share, g.soft) = dark ? (45, 11.2, 0.655, 1.59) : (75, 11.7, 0.45, 0.05)
+        }
+        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
         // The lens is strong in large pieces, and small ones have none.
         let small = min(s.bounds.width, s.bounds.height)
-        g.bend = 54 * max(0, min(1, (small - 52) / 68))
+        g.bend = (plain ? dark ? -30 : -48 : 54) * max(0, min(1, (small - 52) / 68))
         list.glass(g, in: s)
     }
 

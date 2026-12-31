@@ -27,6 +27,9 @@ struct GalleryApp: App {
         ("pictures", { AnyView(PicturesScreen()) }),
         ("canvas", { AnyView(CanvasScreen()) }),
         ("layers", { AnyView(Hosted { LayersView() }) }),
+        ("frozen", { AnyView(Hosted { FrozenView() }) }),
+        ("calendar", { AnyView(CalendarScreen(both: false)) }),
+        ("calendarboth", { AnyView(CalendarScreen(both: true)) }),
         ("contexts", { AnyView(Hosted { ContextsView() }) }),
         ("marks", { AnyView(MarksScreen()) }),
         ("labels", { AnyView(Hosted { LabelsView() }) }),
@@ -74,6 +77,7 @@ struct GalleryApp: App {
         ("sheetsheet", { AnyView(SheetsScreen(kind: 7)) }),
         ("uiasksheet", { AnyView(OverUIKit(kind: 0).ignoresSafeArea()) }),
         ("uiask", { AnyView(OverUIKit(kind: 1).ignoresSafeArea()) }),
+        ("uieditrect", { AnyView(OverUIKit(kind: 5).ignoresSafeArea()) }),
         ("uiedit", { AnyView(OverUIKit(kind: 2).ignoresSafeArea()) }),
         ("uikeys", { AnyView(OverUIKit(kind: 3).ignoresSafeArea()) }),
         ("uirefresh", { AnyView(OverUIKit(kind: 4).ignoresSafeArea()) }),
@@ -99,6 +103,18 @@ struct GalleryApp: App {
         ("keysname", { AnyView(KeysScreen(kind: .namePhonePad, ends: .route)) }),
         ("keyson", { AnyView(KeysScreen(ends: .continue, dark: true)) }),
         ("menu", { AnyView(MenuScreen()) }),
+        ("menubar", { AnyView(MenuBarScreen()) }),
+        ("menulong", { AnyView(MenuLongScreen()) }),
+        ("uimenu", { AnyView(UIMenuScreen()) }),
+        ("swipe", { AnyView(SwipeScreen()) }),
+        ("searchon", { AnyView(SearchOnScreen(drawer: false)) }),
+        ("searchtop", { AnyView(SearchOnScreen(drawer: true)) }),
+        ("uinav", { AnyView(UIKitBarsScreen(kind: 0).ignoresSafeArea()) }),
+        ("uipushed", { AnyView(UIKitBarsScreen(kind: 1).ignoresSafeArea()) }),
+        ("uitools", { AnyView(UIKitBarsScreen(kind: 2).ignoresSafeArea()) }),
+        ("keysover", { AnyView(KeysOverScreen()) }),
+        ("keysnext", { AnyView(KeysScreen(ends: .next)) }),
+        ("keyssend", { AnyView(KeysScreen(ends: .send)) }),
         ("popover", { AnyView(PopoverScreen()) }),
         ("wheels", { AnyView(WheelsScreen()) }),
         ("more", { AnyView(MoreScreen()) }),
@@ -107,6 +123,7 @@ struct GalleryApp: App {
     ]
     static func view(_ name: String) -> AnyView {
         #if !BLINKRUN_IOS
+        if name == "motions" { return AnyView(MotionsScreen()) }
         if name == "spaces" { return AnyView(SpacesScreen()) }
         if name.hasPrefix("ground") || name.hasPrefix("edges") { return AnyView(GroundsScreen(kind: name)) }
         #endif

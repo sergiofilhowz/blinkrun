@@ -115,16 +115,21 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public init(frame: CGRect, inputViewStyle: Style) { self.inputViewStyle = inputViewStyle; super.init(frame: frame) }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
 }
-/// The old menu of a selection. It keeps what an app gives it; showing it says that it isn't ready.
+/// The old menu of a selection: what the app adds to it, for who can do it.
 @MainActor @preconcurrency public final class UIMenuItem: NSObject { public var title: String, action: Selector; public init(title: String, action: Selector) { (self.title, self.action) = (title, action) } }
 @MainActor @preconcurrency public final class UIMenuController: NSObject {
     private static let one = UIMenuController()
     public class var shared: UIMenuController { one }
     public var menuItems: [UIMenuItem]?, arrowDirection = 0
     public private(set) var isMenuVisible = false
-    public func showMenu(from: UIView, rect: CGRect) { unready("the menu of a selection") as Void }
-    public func hideMenu(from: UIView) {}
-    public func hideMenu() {}
+    public func showMenu(from v: UIView, rect: CGRect) {
+        let all = (menuItems ?? []).filter { v.target(forAction: $0.action, withSender: self) != nil }
+        guard !all.isEmpty else { return }
+        isMenuVisible = true
+        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v) { [weak self] in self?.isMenuVisible = false }
+    }
+    public func hideMenu(from: UIView) { hideMenu() }
+    public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
 }
 @MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }

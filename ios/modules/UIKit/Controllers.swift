@@ -84,7 +84,9 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open var title: String?, navigationItem = UINavigationItem(), toolbarItems: [UIBarButtonItem]?
+    open var title: String? { didSet { navigationController?.navigationBar.changed() } }
+    open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
+    open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first }
     open var additionalSafeAreaInsets = UIEdgeInsets.zero
 
@@ -118,7 +120,15 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
-    open var title: String?, prompt: String?, titleView: UIView?, leftBarButtonItems: [UIBarButtonItem]?, rightBarButtonItems: [UIBarButtonItem]?, hidesBackButton = false, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false, largeTitleDisplayMode = LargeTitleDisplayMode.automatic
+    weak var owner: UIViewController?
+    private func changed() { owner?.navigationController?.navigationBar.changed() }
+    open var title: String? { didSet { changed() } }
+    open var titleView: UIView? { didSet { changed() } }
+    open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
+    open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
+    open var hidesBackButton = false { didSet { changed() } }
+    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
     open var rightBarButtonItem: UIBarButtonItem? { get { rightBarButtonItems?.first } set { rightBarButtonItems = newValue.map { [$0] } } }
     public override init() { super.init() }
@@ -143,18 +153,6 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); (self.primaryAction, self.menu) = (primaryAction, menu) }
     public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
     public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
-}
-@MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency open class UINavigationController: UIViewController {
-    open var viewControllers: [UIViewController] = []
-    open weak var delegate: (any UINavigationControllerDelegate)?
-    open var topViewController: UIViewController? { viewControllers.last }
-    open var isNavigationBarHidden = false
-    open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
-    public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open func pushViewController(_ c: UIViewController, animated: Bool) { viewControllers.append(c); addChild(c) }
-    @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard viewControllers.count > 1 else { return nil }; let c = viewControllers.removeLast(); c.removeFromParent(); return c }
 }
 @MainActor @preconcurrency public protocol UIAdaptivePresentationControllerDelegate: NSObjectProtocol {
     func presentationControllerDidDismiss(_ c: UIPresentationController)

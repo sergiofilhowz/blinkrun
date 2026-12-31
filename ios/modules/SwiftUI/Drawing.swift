@@ -191,6 +191,7 @@ extension Box {
         // One that nobody put anywhere, as those of a tab that isn't shown.
         guard canvas != nil else { return }
         switch self {
+        case let b as PressBox where b.node?.isAway == true: break
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)

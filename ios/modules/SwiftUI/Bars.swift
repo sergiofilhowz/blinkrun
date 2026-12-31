@@ -306,6 +306,7 @@ final class ScreenBox: Box, Drawn {
             if !all.isEmpty { low.append(nil); let p = Piece(all); p.glass = false; low.append(p); low.append(nil) }
         }
     }
+    private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// Whether there are words in it.
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     private var pieces: [Piece] { lead + trail + low.compactMap { $0 } }
@@ -366,13 +367,14 @@ final class ScreenBox: Box, Drawn {
     private func wide(_ b: Box, alone: Bool, _ high: CGFloat) -> CGFloat {
         let w = b.size(.unspecified).width, deep = high == 44
         guard b.isButton else { return max(deep ? 36 : 38, w) }
-        if alone { return Self.says(b) ? w + 24 : max(deep ? 36 : 38, w) }
+        if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
         return w + (deep ? 14.33 : 16.33)
     }
     private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
         let deep = high == 44
         return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)
     }
+    func glass(under p: CGPoint) -> CGRect? { pieces.first { $0.frame.contains(p) }?.frame }
     /// The button whose room this is in, larger than what it shows.
     func cell(at p: CGPoint) -> Box? { for one in pieces { for (i, r) in one.rooms.enumerated() where r.contains(p) { return one.cells[i] } }; return nil }
 
@@ -395,7 +397,7 @@ final class ScreenBox: Box, Drawn {
                 list.restore()
             }
         }
-        for p in pieces where p.glass {
+        for p in pieces where p.glass && !(p.cells.count == 1 && Self.button(p.cells[0])?.node?.isAway == true) {
             let tint = p.prominent ? e.tintInk : nil
             Looks.glass(into: list, Looks.capsule(pen.snap(p.frame)), tint: tint, dark: dark)
         }
@@ -437,14 +439,6 @@ final class KeysRow: UIView {
 extension Box {
     /// A button, or one with something around it.
     var isButton: Bool { self is PressBox || (self as? Around)?.own.isButton == true }
-}
-extension DisplayList {
-    /// What scrolled under a bar is seen as through milk, with a line where the bar ends.
-    func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, scale: CGFloat) {
-        let base: CGFloat = dark ? 0.0446 : 0.73, slope: CGFloat = dark ? 0.28 : 0.27
-        backdrop([.blur(4 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
-        fill(.rect(CGRect(x: r.minX, y: r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
-    }
 }
 extension ScrollNode.ScrollBox {
     /// Without a bar, what goes under the hour and the battery fades and loses its edges little by little.

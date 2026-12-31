@@ -58,6 +58,7 @@ extension Label: Made {
 }
 extension Toggle: Made {
     func made(_ n: Node) -> some View {
+        if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), own: isOn), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
         let own: any View = switch s {
@@ -65,7 +66,7 @@ extension Toggle: Made {
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
-        return AnyView(own).kept("toggled", isOn)
+        return AnyView(AnyView(own).kept("toggled", isOn))
     }
     private func erased<S: ToggleStyle>(_ s: S, _ c: ToggleStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -93,7 +94,6 @@ extension NavigationLink: Made {
         if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(.plain).disabled(still) } else { Button(action: go) { label }.disabled(still) }
     }
 }
-extension Menu: Made { func made(_ n: Node) -> some View { Button(action: { if let primary { primary() } else { unready("opening a menu") as Void } }) { label } } }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given; return Button(action: { f([]) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
@@ -182,7 +182,9 @@ extension Stepper: Made {
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).padding(.vertical, row ? -5 : 0) }
+        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue)) { if let v = $0.base as? Selection { selection.wrappedValue = v } }
+        if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
+        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).padding(.vertical, row ? -5 : 0) }
         else if style is WheelPickerStyle { RowWheel(selection: selection, tags: tags, content: content) }
         else if style is InlinePickerStyle {
             ForEach(tags, id: \.self) { t in
@@ -191,7 +193,7 @@ extension Picker: Made {
         } else {
             HStack {
                 if shown { label; Spacer() }
-                Button(action: { unready("opening the menu of a picker") as Void }) {
+                Button(action: { [weak n] in n?.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))

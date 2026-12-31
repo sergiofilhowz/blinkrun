@@ -57,6 +57,7 @@ extension CALayerDelegate {
 @_spi(Modules) public enum Frame {
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
+    nonisolated(unsafe) static var isPassing = false
     public static func ask() {
         guard pass != nil, Thread.isMainThread, !asked else { return }
         asked = true
@@ -64,13 +65,16 @@ extension CALayerDelegate {
     }
     static func now() {
         guard let pass, Thread.isMainThread else { return }
-        (asked, last) = (false, CACurrentMediaTime())
+        (asked, last, isPassing) = (false, CACurrentMediaTime(), true)
         MainActor.assumeIsolated { pass() }
+        isPassing = false
     }
 }
 
 @MainActor @preconcurrency open class CALayer: NSObject, KeyValueObserving, NamedValues, NamedPaths, @unchecked Sendable {
     public let watchers = KeyWatchers()
+    /// Left out of the picture for a while, whatever the app says of it.
+    @_spi(Modules) public var away = false { didSet { if away != oldValue { superlayer?.setNeedsDisplay() } } }
     public required override init() { super.init() }
     public init(layer: Any) {
         super.init()
@@ -83,13 +87,17 @@ extension CALayerDelegate {
     // MARK: Place
     open var bounds = CGRect.zero {
         didSet {
-            guard bounds != oldValue else { return }
+            guard bounds != oldValue, !Self.isQuiet else { return }
+            turned("bounds", oldValue)
             changed(\CALayer.bounds, from: oldValue, to: bounds)
             if bounds.size != oldValue.size { setNeedsLayout(); if needsDisplayOnBoundsChange { setNeedsDisplay() } }
         }
     }
-    open var position = CGPoint.zero { didSet { if position != oldValue { changed(\CALayer.position, from: oldValue, to: position) } } }
-    open var zPosition: CGFloat = 0, anchorPoint = CGPoint(x: 0.5, y: 0.5), transform = CATransform3DIdentity, sublayerTransform = CATransform3DIdentity
+    open var position = CGPoint.zero { didSet { if position != oldValue, !Self.isQuiet { turned("position", oldValue); changed(\CALayer.position, from: oldValue, to: position) } } }
+    open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { turned("zPosition", oldValue) } } }
+    open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { if anchorPoint != oldValue { turned("anchorPoint", oldValue) } } }
+    open var transform = CATransform3DIdentity { didSet { if transform != oldValue { turned("transform", oldValue) } } }
+    open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
     /// From this layer's own space to its superlayer's.
@@ -139,14 +147,24 @@ extension CALayerDelegate {
     }
 
     // MARK: Look
-    open var opacity: Float = 1, isHidden = false, masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
+    open var isHidden = false, masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
-    open var backgroundColor: CGColor?, cornerRadius: CGFloat = 0, cornerCurve = CALayerCornerCurve.circular, borderWidth: CGFloat = 0, borderColor: CGColor? = .black
+    open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
+    open var cornerRadius: CGFloat = 0 { didSet { if cornerRadius != oldValue { turned("cornerRadius", oldValue) } } }
+    open var cornerCurve = CALayerCornerCurve.circular
+    open var borderWidth: CGFloat = 0 { didSet { if borderWidth != oldValue { turned("borderWidth", oldValue) } } }
+    open var borderColor: CGColor? = .black { didSet { if borderColor != oldValue { turned("borderColor", oldValue) } } }
     open var maskedCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-    open var shadowColor: CGColor? = .black, shadowOpacity: Float = 0, shadowOffset = CGSize(width: 0, height: -3), shadowRadius: CGFloat = 3, shadowPath: CGPath?
+    open var shadowColor: CGColor? = .black { didSet { if shadowColor != oldValue { turned("shadowColor", oldValue) } } }
+    open var shadowOpacity: Float = 0 { didSet { if shadowOpacity != oldValue { turned("shadowOpacity", oldValue) } } }
+    open var shadowOffset = CGSize(width: 0, height: -3) { didSet { if shadowOffset != oldValue { turned("shadowOffset", oldValue) } } }
+    open var shadowRadius: CGFloat = 3 { didSet { if shadowRadius != oldValue { turned("shadowRadius", oldValue) } } }
+    open var shadowPath: CGPath?
     open var mask: CALayer?, compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
-    open var contents: Any?, contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
+    open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
+    open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
     open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
     open weak var delegate: (any CALayerDelegate)?
@@ -174,7 +192,7 @@ extension CALayerDelegate {
     private var drawn: (list: DisplayList, room: CGRect, scale: CGFloat)?
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
     /// Draws it with all it holds, in its own space.
-    open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))); ctx.add(.list(list)) }
+    open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); Self.still { writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))) }; ctx.add(.list(list)) }
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
@@ -200,54 +218,201 @@ extension CALayerDelegate {
     private func layoutDown() {
         var tries = 0
         while layout_, tries < 100 { layout_ = false; tries += 1; layoutSublayers() }
+        if Frame.isPassing { isSeen = true }
         for one in sublayers ?? [] { one.layoutDown() }
     }
     open func layoutSublayers() { MainActor.assumeIsolated { delegate?.layoutSublayers(of: self) } }
     open func preferredFrameSize() -> CGSize { bounds.size }
 
-    // MARK: Movement: kept, and not played yet
-    private var animations: [(key: String, animation: CAAnimation)] = []
+    // MARK: Movement
+    /// Its values are somebody else's for a moment, and nobody is told.
+    nonisolated(unsafe) static var isQuiet = false
+    /// A picture of what is so, without what moves.
+    nonisolated(unsafe) static var isStill = false
+    static func still(_ body: () -> Void) { let was = isStill; isStill = true; body(); isStill = was }
+    /// Whether it was on a screen before: only then does it move by itself.
+    var isSeen = false
+    private(set) var animations: [(key: String, animation: CAAnimation)] = []
+    private var told: Set<ObjectIdentifier> = []
     open var actions: [String: any CAAction]?
-    open var speed: Float = 1, timeOffset: CFTimeInterval = 0, beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, repeatCount: Float = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    open var speed: Float = 1 { didSet { if speed != oldValue { watchAll() } } }
+    open var timeOffset: CFTimeInterval = 0 { didSet { if timeOffset != oldValue { watchAll() } } }
+    open var beginTime: CFTimeInterval = 0 { didSet { if beginTime != oldValue { watchAll() } } }
+    open var duration: CFTimeInterval = 0, repeatCount: Float = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+
     open func add(_ animation: CAAnimation, forKey key: String?) {
-        animations.removeAll { $0.key == key }
         let own = animation.copied()
         if own.duration == 0 { own.duration = CATransaction.animationDuration() }
-        if own.beginTime == 0 { own.beginTime = CACurrentMediaTime() }
+        if own.timingFunction == nil, !(own is CASpringAnimation), let f = CATransaction.animationTimingFunction() { own.timingFunction = f }
+        if own.beginTime == 0 { own.beginTime = clock(Frame.time) }
+        if let key { stop { $0 == key } }
         animations.append((key ?? UUID().uuidString, own))
+        CATransaction.waits(left(own) ?? 0)
         own.delegate?.animationDidStart(own)
+        watch(own)
     }
-    open func removeAnimation(forKey key: String) { animations.removeAll { $0.key == key } }
-    open func removeAllAnimations() { animations = [] }
+    /// The seconds until an animation is over, if ever.
+    private func left(_ a: CAAnimation) -> Double? {
+        guard a.speed != 0, a.whole < 1e7 else { return nil }
+        let end = (a.whole - a.timeOffset) / Double(a.speed) + a.beginTime, now = Frame.time
+        // A clock that stands never comes to it.
+        guard clock(now + 1) != clock(now) else { return nil }
+        return max(0, unclock(end) - now)
+    }
+    private func watch(_ a: CAAnimation) {
+        guard !told.contains(ObjectIdentifier(a)), let wait = left(a) else { return }
+        nonisolated(unsafe) let a = a
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.end(a) }
+    }
+    private func watchAll() { for (_, a) in animations { watch(a) } }
+    private func end(_ a: CAAnimation) {
+        guard animations.contains(where: { $0.animation === a }), !told.contains(ObjectIdentifier(a)), let left = left(a) else { return }
+        if left > 0.001 { return watch(a) }
+        if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a } } else { told.insert(ObjectIdentifier(a)) }
+        a.delegate?.animationDidStop(a, finished: true)
+    }
+    private func stop(_ which: (String) -> Bool) {
+        let gone = animations.filter { which($0.key) }
+        animations.removeAll { which($0.key) }
+        for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { a.delegate?.animationDidStop(a, finished: false) }
+    }
+    open func removeAnimation(forKey key: String) { stop { $0 == key } }
+    open func removeAllAnimations() { stop { _ in true } }
     open func animation(forKey key: String) -> CAAnimation? { animations.first { $0.key == key }?.animation }
     open func animationKeys() -> [String]? { animations.isEmpty ? nil : animations.map(\.key) }
-    open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) }
+    open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
     open class func defaultValue(forKey key: String) -> Any? { nil }
+    /// What moves by itself when it is set, in a quarter of a second, on a layer that is no view's.
+    private func own(_ event: String) -> (any CAAction)? {
+        guard movesAlone.contains(event) else { return nil }
+        let a = CABasicAnimation(keyPath: event)
+        (a.duration, a.timingFunction) = (CATransaction.animationDuration(), CATransaction.animationTimingFunction() ?? CAMediaTimingFunction(name: .default))
+        return a
+    }
+    /// Names of its own for a kind of layer that has more.
+    var movesAlone: Set<String> { ["position", "bounds", "opacity", "transform", "sublayerTransform", "backgroundColor", "cornerRadius", "contents", "contentsRect", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "borderWidth", "borderColor", "zPosition", "anchorPoint"] }
+    /// A value has become another: it gets there along the action for it, if there is one.
+    final func turned(_ key: String, _ old: Any?) {
+        guard !Self.isQuiet, delegate != nil || isSeen, !CATransaction.disableActions(), let action = action(forKey: key), !(action is NSNull) else { return }
+        if let a = action as? CABasicAnimation, a.fromValue == nil, a.toValue == nil, a.byValue == nil {
+            // From where it is seen to be, which is on the way if it was moving.
+            let new = shown(key), a = a.copied() as! CABasicAnimation
+            var from = old
+            if animations.contains(where: { $0.key == key }) {
+                Self.quietly { show(old, key) }
+                let undo = enact(Frame.time)
+                from = shown(key)
+                undo?()
+                Self.quietly { show(new, key) }
+            }
+            guard let from else { return }
+            a.fromValue = from
+            return a.run(forKey: key, object: self, arguments: nil)
+        }
+        action.run(forKey: key, object: self, arguments: nil)
+    }
     /// The layer as it shows now: itself, while nothing moves it.
-    open func presentation() -> Self? { if !animations.isEmpty { unready("a layer in the middle of an animation") as Void }; return self }
+    open func presentation() -> Self? {
+        guard !animations.isEmpty else { return self }
+        let undo = enact(Frame.time), new = Self()
+        Self.quietly { new.take(from: self) }
+        undo?()
+        new.superlayer = superlayer
+        return new
+    }
+    func take(from o: CALayer) {
+        (bounds, position, anchorPoint, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.zPosition, o.transform, o.sublayerTransform)
+        (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
+        (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
+        (contents, contentsScale, contentsRect, contentsCenter, contentsGravity) = (o.contents, o.contentsScale, o.contentsRect, o.contentsCenter, o.contentsGravity)
+    }
     open func model() -> Self { self }
-    open func convertTime(_ t: CFTimeInterval, from: CALayer?) -> CFTimeInterval { t }
-    open func convertTime(_ t: CFTimeInterval, to: CALayer?) -> CFTimeInterval { t }
+    open func convertTime(_ t: CFTimeInterval, from other: CALayer?) -> CFTimeInterval { clock(other?.unclock(t) ?? t) }
+    open func convertTime(_ t: CFTimeInterval, to other: CALayer?) -> CFTimeInterval { other?.clock(unclock(t)) ?? unclock(t) }
+
+    /// What an animation can change, by its name.
+    func shown(_ key: String) -> Any? {
+        for (name, t) in [("transform", transform), ("sublayerTransform", sublayerTransform)] where key.hasPrefix(name) { if key == name { return t }; if let v = t.part(key.dropFirst(name.count + 1)) { return v } }
+        switch key {
+        case "position": return position
+        case "position.x": return position.x
+        case "position.y": return position.y
+        case "zPosition": return zPosition
+        case "anchorPoint": return anchorPoint
+        case "anchorPoint.x": return anchorPoint.x
+        case "anchorPoint.y": return anchorPoint.y
+        case "bounds": return bounds
+        case "bounds.origin": return bounds.origin
+        case "bounds.origin.x": return bounds.origin.x
+        case "bounds.origin.y": return bounds.origin.y
+        case "bounds.size": return bounds.size
+        case "bounds.size.width": return bounds.size.width
+        case "bounds.size.height": return bounds.size.height
+        case "opacity": return opacity
+        case "hidden": return isHidden
+        case "backgroundColor": return backgroundColor
+        case "cornerRadius": return cornerRadius
+        case "borderWidth": return borderWidth
+        case "borderColor": return borderColor
+        case "shadowColor": return shadowColor
+        case "shadowOpacity": return shadowOpacity
+        case "shadowRadius": return shadowRadius
+        case "shadowPath": return shadowPath
+        case "shadowOffset": return shadowOffset
+        case "shadowOffset.width": return shadowOffset.width
+        case "shadowOffset.height": return shadowOffset.height
+        case "contents": return contents
+        case "contentsRect": return contentsRect
+        default: unready("an animation of \(key)")
+        }
+    }
+    func show(_ v: Any?, _ key: String) {
+        func n(_ change: (CGFloat) -> Void) { if let d = number(v) { change(CGFloat(d)) } }
+        if key.hasPrefix("transform"), let t = key == "transform" ? Self.turn(v) : v.flatMap({ transform.with(key.dropFirst(10), $0) }) { transform = t; return }
+        if key.hasPrefix("sublayerTransform"), let t = key == "sublayerTransform" ? Self.turn(v) : v.flatMap({ sublayerTransform.with(key.dropFirst(18), $0) }) { sublayerTransform = t; return }
+        let plain = Parts(v).map { $0.back($0.all) }
+        switch key {
+        case "position": if let p = plain as? CGPoint { position = p }
+        case "position.x": n { position.x = $0 }
+        case "position.y": n { position.y = $0 }
+        case "zPosition": n { zPosition = $0 }
+        case "anchorPoint": if let p = plain as? CGPoint { anchorPoint = p }
+        case "anchorPoint.x": n { anchorPoint.x = $0 }
+        case "anchorPoint.y": n { anchorPoint.y = $0 }
+        case "bounds": if let r = plain as? CGRect { bounds = r }
+        case "bounds.origin": if let p = plain as? CGPoint { bounds.origin = p }
+        case "bounds.origin.x": n { bounds.origin.x = $0 }
+        case "bounds.origin.y": n { bounds.origin.y = $0 }
+        case "bounds.size": if let s = plain as? CGSize { bounds.size = s }
+        case "bounds.size.width": n { bounds.size.width = $0 }
+        case "bounds.size.height": n { bounds.size.height = $0 }
+        case "opacity": n { opacity = Float($0) }
+        case "hidden": n { isHidden = $0 != 0 }
+        case "backgroundColor": backgroundColor = v as! CGColor?
+        case "cornerRadius": n { cornerRadius = $0 }
+        case "borderWidth": n { borderWidth = $0 }
+        case "borderColor": borderColor = v as! CGColor?
+        case "shadowColor": shadowColor = v as! CGColor?
+        case "shadowOpacity": n { shadowOpacity = Float($0) }
+        case "shadowRadius": n { shadowRadius = $0 }
+        case "shadowPath": shadowPath = v as! CGPath?
+        case "shadowOffset": if let s = plain as? CGSize { shadowOffset = s }
+        case "shadowOffset.width": n { shadowOffset.width = $0 }
+        case "shadowOffset.height": n { shadowOffset.height = $0 }
+        case "contents": contents = v
+        case "contentsRect": if let r = plain as? CGRect { contentsRect = r }
+        default: unready("an animation of \(key)")
+        }
+    }
+    private static func turn(_ v: Any?) -> CATransform3D? { v as? CATransform3D ?? (v as? CGAffineTransform).map { CATransform3D($0) } }
 
     public func namedPath(_ path: String) -> Any? { path.contains(".") ? namedValue(path) : nil }
     open func namedValue(_ key: String) -> Any? {
         switch key {
-        case "opacity": opacity
-        case "transform": transform
-        case "transform.translation.x": transform.m41
-        case "transform.translation.y": transform.m42
-        case "transform.scale", "transform.scale.x": hypot(transform.m11, transform.m12)
-        case "transform.rotation", "transform.rotation.z": atan2(transform.m12, transform.m11)
-        case "position": position
-        case "position.x": position.x
-        case "position.y": position.y
-        case "bounds": bounds
-        case "contentsRect": contentsRect
-        case "hidden": isHidden
         case "sublayers": sublayers
-        default: unready("\(type(of: self)) value(forKey: \"\(key)\")")
+        default: shown(key)
         }
     }
 }

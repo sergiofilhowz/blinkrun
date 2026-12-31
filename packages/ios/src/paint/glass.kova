@@ -10,7 +10,12 @@ pub struct Glass {
     pub wide: f32,
     pub narrow: f32,
     pub share: f32,
-    pub tone: gfx::Filter,
+    // How bright the glass is over something of a brightness, and how much of its colour is seen:
+    // less of a strong one than of a pale one, if `soft` isn't 0. Then what is added in the end.
+    pub chroma: f32,
+    pub soft: f32,
+    pub curve: [4]f32,
+    pub add: [3]f32,
     // How far from the edge the lens reaches, and how far it bends there.
     pub reach: f32,
     pub bend: f32,
@@ -268,6 +273,14 @@ struct Light3 {
     b: f32,
 }
 
+fn light_of(p: u32) Light3 {
+    return Light3{
+        r: f32(p & 0xFF) / 255.0,
+        g: f32((p >> 8) & 0xFF) / 255.0,
+        b: f32((p >> 16) & 0xFF) / 255.0,
+    }
+}
+
 fn sample(s: gfx::Surface, x: f32, y: f32) Light3 {
     let at_x: f32 = math::clamp(x, 0.0, f32(s.width - 1))
     let at_y: f32 = math::clamp(y, 0.0, f32(s.height - 1))
@@ -343,20 +356,9 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     let height: usize = usize(ground.height)
     // The plain middle first: both blurs together, in the glass's own tone.
     var body = gfx::Surface.new(ground.width, ground.height)
-    let share: u32 = byte_of(g.share)
     for i in 0..<(width * height) {
-        body.pixels[i] = mixed(narrow.pixels[i], wide.pixels[i], share)
+        body.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i])
     }
-    var toned = gfx::Painter.over(body.clone())
-    toned->begin_layer(
-        null,
-        gfx::LayerOptions{
-            filters: List<gfx::Filter>.from([g.tone.clone()]),
-            keep_below: true,
-            ..
-        },
-    )
-    body = toned->finish()
     var out: gfx::Surface = ground.clone()
     for y in 0..<height {
         for x in 0..<width {
@@ -419,6 +421,28 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         gfx::Paint.solid(gfx::BLACK),
     )
     h.painter->restore()
+}
+
+fn (g: Glass).toned(near: u32, far: u32) u32 {
+    let a: Light3 = light_of(near)
+    let b: Light3 = light_of(far)
+    let red: f32 = b.r + (a.r - b.r) * g.share
+    let green: f32 = b.g + (a.g - b.g) * g.share
+    let blue: f32 = b.b + (a.b - b.b) * g.share
+    let y: f32 = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    var chroma: f32 = g.chroma
+    if g.soft > 0.0 {
+        let all: f32 = (red - y) * (red - y) + (green - y) * (green - y) + (blue - y) * (blue - y)
+        chroma /= math::sqrt(1.0 + g.soft * g.soft * all)
+    }
+    let c: [4]f32 = g.curve
+    let grey: f32 = c[0] + y * (c[1] + y * (c[2] + y * c[3])) - chroma * y
+    return gfx::pack(
+        byte_of(grey + chroma * red + g.add[0]),
+        byte_of(grey + chroma * green + g.add[1]),
+        byte_of(grey + chroma * blue + g.add[2]),
+        255,
+    )
 }
 
 fn mixed(over: u32, under: u32, share: u32) u32 {

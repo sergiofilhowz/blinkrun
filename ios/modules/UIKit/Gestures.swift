@@ -25,6 +25,8 @@ extension UIGestureRecognizerDelegate {
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?
+    /// Told like a target, for the module's own.
+    var ear: (() -> Void)?
     var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
     public init(target: Any?, action: Selector?) { super.init(); if let target, let action { addTarget(target, action: action) } }
@@ -37,6 +39,7 @@ extension UIGestureRecognizerDelegate {
             changed(\UIGestureRecognizer.state, from: oldValue, to: state)
             guard state != .possible, state != .failed, oldValue != state || state == .changed else { return }
             for one in told { if let target = one.target { one.action.send(to: target, self) } }
+            ear?()
         }
     }
     open weak var delegate: (any UIGestureRecognizerDelegate)?

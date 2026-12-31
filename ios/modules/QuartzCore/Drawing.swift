@@ -68,7 +68,9 @@ extension CALayer {
 
     /// Writes it and all it holds, in the space of its superlayer. `scale`: how many px a point there has.
     public func write(into list: DisplayList, scale: CGFloat, under: CATransform3D? = nil) {
-        guard !isHidden, opacity > 0 else { return }
+        let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
+        defer { undo?() }
+        guard !isHidden, !away, opacity > 0 else { return }
         var place = toSuper3D
         if let under { place = place.then(under) }
         if place.isFlat {
@@ -117,6 +119,13 @@ extension CALayer {
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
         guard let contents else { return }
+        if let f = contents as? Fade {
+            // Both at once, each as much as it is there.
+            list.layer()
+            for (image, k) in [(f.from, 1 - f.at), (f.to, f.at)] { list.layer(opacity: k, blend: .plusLighter); Self.quietly { self.contents = image }; paintContents(into: list); list.restore() }
+            Self.quietly { self.contents = f }
+            return list.restore()
+        }
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), quality: CGInterpolationQuality = magnificationFilter == .nearest ? .none : .default

@@ -1,9 +1,44 @@
 import Foundation
 @testable import Gallery
 import SwiftUI
-@_spi(Modules) import UIKit
+@_spi(Fingers) @_spi(Modules) import UIKit
 
-// The gallery's screens as pictures: `Gallery FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
+// The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
+// `NAME:step,step` does something first: a step is the label of what a finger taps, `hold=label` a long press, `press=label` a finger that
+// is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, `at=XxY` a tap there, and `wait` nothing
+// for a moment. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
+
+@MainActor func wait(_ s: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
+/// The middle of what is read like that, on the screen.
+@MainActor func place(of label: String, in window: UIWindow) -> CGPoint? {
+    func look(_ o: NSObject) -> CGRect? {
+        if let v = o as? UIView, v.isHidden { return nil }
+        if o.accessibilityLabel == label, o.accessibilityFrame.width > 0 { return o.accessibilityFrame }
+        for one in (o.accessibilityElements ?? []).reversed() { if let one = one as? NSObject, let r = look(one) { return r } }
+        for one in ((o as? UIView)?.subviews ?? []).reversed() { if let r = look(one) { return r } }
+        return nil
+    }
+    for w in (window.windowScene?.windows ?? [window]).reversed() + [window] { if let r = look(w) { return CGPoint(x: r.midX, y: r.midY) } }
+    return nil
+}
+@MainActor func step(_ s: String, in window: UIWindow) -> Finger? {
+    let parts = s.split(separator: "=", maxSplits: 1).map(String.init), kind = parts.count > 1 ? parts[0] : "tap", what = parts.last!.replacingOccurrences(of: "_", with: " ")
+    if what == "wait" { wait(0.3); return nil }
+    let at = kind == "at" ? CGPoint(x: Double(what.split(separator: "x")[0])!, y: Double(what.split(separator: "x")[1])!) : place(of: what, in: window)
+    guard let at else { print("nothing is called \(what)"); return nil }
+    let on = (window.windowScene?.windows ?? [window]).last { !$0.isHidden && $0.hitTest($0.convert(at, from: nil), with: nil) != nil } ?? window
+    let f = Finger(at, in: on)
+    f.down()
+    switch kind {
+    case "hold": wait(0.6); f.up()
+    case "press": wait(0.6); return f
+    case "twice": f.up(); let g = Finger(at, in: on, taps: 2); g.down(); g.up()
+    case "left", "right": for i in 1...20 { f.move(to: CGPoint(x: at.x + CGFloat(i) * (kind == "left" ? -8 : 8), y: at.y)); wait(0.01) }; f.up()
+    default: f.up()
+    }
+    wait(0.1)
+    return nil
+}
 
 @MainActor func shoot() throws {
     let words = Array(CommandLine.arguments.dropFirst()), dark = words.contains("dark"), wanted = words.dropFirst().filter { $0 != "dark" }
@@ -13,17 +48,23 @@ import SwiftUI
     Status.now.hour = "09:41"
     Status.now.charging = true
 
-    for (name, _) in Screens.all where wanted.isEmpty || wanted.contains(name) {
+    for one in wanted.isEmpty ? Screens.all.map(\.name) : Array(wanted) {
+        let parts = one.split(separator: ":", maxSplits: 1).map(String.init), name = parts[0].split(separator: "~").map(String.init)
+        guard Screens.all.contains(where: { $0.name == name[0] }) else { continue }
         let began = Date(), window = UIWindow(frame: UIScreen.main.bounds)
         window.backgroundColor = .systemBackground
-        window.rootViewController = UIHostingController(rootView: Gallery(name: name))
+        window.rootViewController = UIHostingController(rootView: Gallery(name: name[0]))
         window.isHidden = false
         window.layoutIfNeeded()
         // What a screen does as it appears is done by then.
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        let laid = Date(), picture = window.screen.picture(), done = Date()
-        try picture.pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + (dark ? "-dark" : "") + ".png"))
-        print(name, "laid out in \(Int(laid.timeIntervalSince(began) * 1000 - 50)) ms, painted in \(Int(done.timeIntervalSince(laid) * 1000)) ms")
+        wait(0.05)
+        let laid = Date()
+        var down: [Finger] = []
+        for s in parts.count > 1 ? parts[1].split(separator: ",") : [] { if let f = step(String(s), in: window) { down.append(f) } }
+        let ready = Date(), picture = window.screen.picture(), done = Date()
+        try picture.pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name.joined() + (dark ? "-dark" : "") + ".png"))
+        print(name.joined(), "laid out in \(Int(laid.timeIntervalSince(began) * 1000 - 50)) ms, painted in \(Int(done.timeIntervalSince(ready) * 1000)) ms")
+        down.forEach { $0.up() }
         window.isHidden = true
     }
 }

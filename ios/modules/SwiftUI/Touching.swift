@@ -260,6 +260,13 @@ extension Box {
                     usual.append(spatial(there))
                 }
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
+            case "contextMenu":
+                let own = m.values[0] as! any View
+                if m.values.count > 1 { unready("the preview of a menu that an app makes") as Void }
+                usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [weak m] _ in
+                    guard let n = m?.node else { return }
+                    n.open(own, lift: { [weak n] list, scale in for one in n?.boxes ?? [] { one.write(Pen(list: list, scale: scale)) } })
+                }, ""))
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat).onChanged { _ in pressing?(true) }.onEnded { _ in f(); pressing?(false) }, "")

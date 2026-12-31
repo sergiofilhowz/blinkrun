@@ -56,6 +56,17 @@ extension UIScrollViewDelegate {
         return UIEdgeInsets(top: contentInset.top + safe.top, left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + safe.bottom, right: contentInset.right + (across ? safe.right : 0))
     }
     open func adjustedContentInsetDidChange() {}
+    private var wasInset = UIEdgeInsets.zero
+    /// What is at the top stays there when a bar comes or goes.
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        let i = adjustedContentInset, was = wasInset
+        guard contentInsetAdjustmentBehavior != .never, i != was else { return }
+        wasInset = i
+        if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = -i.top }
+        if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
+        adjustedContentInsetDidChange()
+    }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
         // Slowly, faster, slowly.
@@ -175,6 +186,7 @@ extension UIScrollViewDelegate {
     private func tapped() {
         if let s = self as? UISwitch { s.isOn.toggle(); sendActions(for: .valueChanged) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         sendActions(for: .touchUpInside); sendActions(for: .primaryActionTriggered)
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }

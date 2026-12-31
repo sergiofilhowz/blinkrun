@@ -124,8 +124,20 @@ extension UIEditMenuInteractionDelegate {
     /// The menu that is open: what the person would see.
     public private(set) var open: UIMenu?
     public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
-    public func presentEditMenu(with c: UIEditMenuConfiguration) { open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: []) }
-    public func dismissMenu() { open = nil }
+    public func presentEditMenu(with c: UIEditMenuConfiguration) {
+        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
+        guard let open, let view, !open.children.isEmpty else { return }
+        let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
+        Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view) { [weak self] in
+            guard let self else { return }
+            self.open = nil
+            let a = After()
+            delegate?.editMenuInteraction(self, willDismissMenuFor: c, animator: a)
+            a.all.forEach { $0() }
+        }
+    }
+    private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
+    public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     public func reloadVisibleMenu() {}
     public func updateVisibleMenuPosition(animated: Bool) {}
     public func location(in v: UIView?) -> CGPoint { .zero }
@@ -135,7 +147,19 @@ extension UIEditMenuInteractionDelegate {
     public init(identifier: AnyHashable? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? AnyHashable(UUID()), previewProvider, actionProvider) }
 }
 @MainActor @preconcurrency public protocol UIContextMenuInteractionDelegate: NSObjectProtocol { func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation: CGPoint) -> UIContextMenuConfiguration? }
-@MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction { public weak var delegate: (any UIContextMenuInteractionDelegate)?; public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }; public func dismissMenu() {} }
+@MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
+    public weak var delegate: (any UIContextMenuInteractionDelegate)?
+    public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
+    private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in self?.held() }; return g }()
+    public override func willMove(to v: UIView?) { super.willMove(to: v); view?.removeGestureRecognizer(hold) }
+    public override func didMove(to v: UIView?) { super.didMove(to: v); v?.addGestureRecognizer(hold) }
+    private func held() {
+        guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
+        if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
+        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) })
+    }
+    public func dismissMenu() { Menus.close() }
+}
 
 @MainActor @preconcurrency public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
 @MainActor @preconcurrency public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set } }

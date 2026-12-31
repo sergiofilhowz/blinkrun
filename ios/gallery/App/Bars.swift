@@ -310,7 +310,8 @@ struct SheetsScreen: View {
 }
 #if BLINKRUN_IOS
 /// Not yet.
-extension View { func searchable(text: Binding<String>, prompt: LocalizedStringKey) -> some View { self } }
+enum SearchFieldPlacement { case automatic, navigationBarDrawer(displayMode: DisplayMode); enum DisplayMode { case always, automatic } }
+extension View { func searchable(text: Binding<String>, isPresented: Binding<Bool>? = nil, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { self } }
 #endif
 struct SearchScreen: View {
     @State private var words = ""
@@ -357,7 +358,7 @@ struct OverUIKit: UIViewControllerRepresentable {
                 for (t, s) in [("Sign in", UIAlertAction.Style.default), ("Cancel", .cancel)] { a.addAction(UIAlertAction(title: t, style: s)) }
                 a.preferredAction = a.actions[0]
                 present(a, animated: false)
-            case 2:
+            case 2, 5:
                 let i = UIEditMenuInteraction(delegate: self)
                 view.addInteraction(i)
                 i.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: 400)))
@@ -378,6 +379,7 @@ struct OverUIKit: UIViewControllerRepresentable {
                 t.contentOffset = CGPoint(x: 0, y: -t.adjustedContentInset.top)
             }
         }
+        func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { kind == 5 ? CGRect(x: 120, y: 500, width: 100, height: 30) : .null }
         func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? { UIMenu(children: [UIAction(title: "Copy") { _ in }, UIAction(title: "Paste") { _ in }, UIAction(title: "Look at it") { _ in }]) }
     }
     func makeUIViewController(context: Context) -> Own { let c = Own(); c.kind = kind; return c }

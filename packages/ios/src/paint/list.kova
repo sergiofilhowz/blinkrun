@@ -238,12 +238,17 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
 
 fn (r: mut Reader)->tone() gfx::Filter {
     let chroma: f32 = r->number()
-    var curve: [4]f32 = [4]f32.filled(0.0)
-    for i in 0..<4 {
-        curve[i] = r->number()
-    }
+    let curve: [4]f32 = r->curve()
     let add: [3]f32 = [r->number(), r->number(), r->number()]
     return gfx::Filter.Tone{ chroma: chroma, curve: curve, add: add }
+}
+
+fn (r: mut Reader)->curve() [4]f32 {
+    var c: [4]f32 = [4]f32.filled(0.0)
+    for i in 0..<4 {
+        c[i] = r->number()
+    }
+    return c
 }
 
 fn (r: mut Reader)->glass() Glass {
@@ -251,7 +256,10 @@ fn (r: mut Reader)->glass() Glass {
         wide: math::clamp(r->number(), 0.0, 200.0),
         narrow: math::clamp(r->number(), 0.0, 200.0),
         share: r->share(),
-        tone: r->tone(),
+        chroma: r->number(),
+        soft: r->number(),
+        curve: r->curve(),
+        add: [r->number(), r->number(), r->number()],
         reach: math::max(r->number(), 0.0),
         bend: r->number(),
         line: r->number(),
