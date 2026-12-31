@@ -97,7 +97,7 @@ extension NSAttributedString {
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
             guard style & 0xF != 0 else { return }
-            let t = style & 2 != 0 ? 2 * thick : thick, top = ((middle - t / 2) / px).rounded() * px, h = max(px, ((middle + t / 2) / px).rounded() * px - top), dash: [CGFloat] = [[], [1, 1], [3, 1.5], [4, 1.5, 1, 1.5], [4, 1.5, 1, 1.5, 1, 1.5]][min(4, style >> 8 & 7)].map { $0 * h }
+            let t = style & 2 != 0 ? 2 * thick : thick, top = ((middle - t / 2) / px).rounded() * px, h = max(px, ((middle + t / 2) / px).rounded() * px - top), dash: [CGFloat] = [[], [3, 3], [10, 5], [10, 3, 3, 3], [10, 3, 3, 3, 3, 3]][min(4, style >> 8 & 7)].map { $0 * h }
             for k in 0..<(style & 8 != 0 ? 2 : 1) {
                 let y = top + 2 * h * CGFloat(k)
                 if dash.isEmpty { list.fill(.rect(CGRect(x: x + from, y: y, width: stop - from, height: h)), c) }

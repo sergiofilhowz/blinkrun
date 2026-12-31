@@ -31,6 +31,9 @@ import CoreGraphics
             : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
             : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
         if let c = tint?.rgba, c.3 > 0 { g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
+        // The lens is strong in large pieces, and small ones have none.
+        let small = min(s.bounds.width, s.bounds.height)
+        g.bend = 54 * max(0, min(1, (small - 52) / 68))
         list.glass(g, in: s)
     }
 

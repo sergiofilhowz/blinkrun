@@ -44,56 +44,132 @@ fn blurred(ground: gfx::Surface, sigma: f32, inside: raster::Rect) gfx::Surface 
     return p->finish()
 }
 
-// How far each px is from the edge of what `mask` shows, in px and above 0 inside: the nearest px
-// of the edge is handed on from neighbour to neighbour, and how much of it is covered counts.
-fn distances(mask: gfx::Surface) List<f32> {
+// Where the edge of a mask is from each px.
+struct Edge {
+    // How far, in px and above 0 inside.
+    away: List<f32>,
+    // Which way is in, as at the px of the edge that is nearest.
+    x: List<f32>,
+    y: List<f32>,
+}
+
+// The nearest px of the edge is handed on from neighbour to neighbour. How much of that one is
+// covered, and which way it falls, say where in it the edge is.
+fn Edge.of(mask: gfx::Surface) Edge {
     let width: usize = usize(mask.width)
     let height: usize = usize(mask.height)
     let far: f32 = 1.0e6
-    var dx = List<f32>.filled(width * height, far)
-    var dy = List<f32>.filled(width * height, far)
-    var lift = List<f32>.filled(width * height, 0.0)
-    for i in 0..<(width * height) {
-        let cover: u32 = mask.pixels[i] >> 24
-        if cover > 0 && cover < 255 {
-            dx[i] = 0.0
-            dy[i] = 0.0
-            lift[i] = f32(cover) / 255.0 - 0.5
-        } else if cover == 255 {
-            // An edge between two whole px.
-            let x: usize = i % width
-            let y: usize = i / width
-            var edge: bool = x > 0 && (mask.pixels[i - 1] >> 24) == 0
+    let all: usize = width * height
+    var walk = Walk{
+        dx: List<f32>.filled(all, far),
+        dy: List<f32>.filled(all, far),
+        from: List<u32>.filled(all, 0),
+        width: width,
+    }
+    var lift = List<f32>.filled(all, 0.0)
+    var nx = List<f32>.filled(all, 0.0)
+    var ny = List<f32>.filled(all, 0.0)
+    for y in 0..<height {
+        for x in 0..<width {
+            let i: usize = y * width + x
+            let cover: u32 = mask.pixels[i] >> 24
+            if cover == 0 {
+                continue
+            }
+            var edge: bool = cover < 255
+            edge = edge || (x > 0 && (mask.pixels[i - 1] >> 24) == 0)
             edge = edge || (x + 1 < width && (mask.pixels[i + 1] >> 24) == 0)
             edge = edge || (y > 0 && (mask.pixels[i - width] >> 24) == 0)
             edge = edge || (y + 1 < height && (mask.pixels[i + width] >> 24) == 0)
-            if edge {
-                dx[i] = 0.0
-                dy[i] = 0.0
-                lift[i] = 0.5
+            if !edge {
+                continue
             }
+            var gx: f32 = 0.0
+            var gy: f32 = 0.0
+            for v in 0..<5 {
+                for u in 0..<5 {
+                    let at_x: i32 = i32(x) + i32(u) - 2
+                    let at_y: i32 = i32(y) + i32(v) - 2
+                    if at_x < 0 || at_y < 0 || at_x >= i32(width) || at_y >= i32(height) {
+                        continue
+                    }
+                    let there: u32 = mask.pixels[usize(at_y) * width + usize(at_x)] >> 24
+                    gx += f32(there) * f32(i32(u) - 2)
+                    gy += f32(there) * f32(i32(v) - 2)
+                }
+            }
+            let long: f32 = math::sqrt(gx * gx + gy * gy)
+            if long > 0.0 {
+                gx /= long
+                gy /= long
+            }
+            nx[i] = gx
+            ny[i] = gy
+            walk.dx[i] = 0.0
+            walk.dy[i] = 0.0
+            walk.from[i] = u32(i)
+            lift[i] = (f32(cover) / 255.0 - 0.5) * math::max(math::abs(gx) + math::abs(gy), 1.0)
         }
     }
-    var walk = Walk{ dx: own dx, dy: own dy, lift: own lift, width: width }
+    walk->go(height)
+    var out = Edge{ away: List<f32>.new(), x: List<f32>.new(), y: List<f32>.new() }
+    out.away->reserve(all)
+    out.x->reserve(all)
+    out.y->reserve(all)
+    for i in 0..<all {
+        let from: usize = usize(walk.from[i])
+        let dx: f32 = walk.dx[i]
+        let dy: f32 = walk.dy[i]
+        let long: f32 = math::sqrt(dx * dx + dy * dy)
+        // Near it the edge is as good as straight.
+        let along: f32 = math::abs(dx * nx[from] + dy * ny[from])
+        let near: f32 = math::clamp((12.0 - long) / 8.0, 0.0, 1.0)
+        let d: f32 = long + (along - long) * near
+        if (mask.pixels[i] >> 24) > 0 {
+            out.away->push(d + lift[from])
+        } else {
+            out.away->push(lift[from] - d)
+        }
+        if long > 12.0 {
+            out.x->push(dx / long)
+            out.y->push(dy / long)
+        } else {
+            out.x->push(nx[from])
+            out.y->push(ny[from])
+        }
+    }
+    return out
+}
+
+struct Walk {
+    // From the px of the edge to this one.
+    dx: List<f32>,
+    dy: List<f32>,
+    from: List<u32>,
+    width: usize,
+}
+
+fn (w: mut Walk)->go(height: usize) {
+    let width: usize = w.width
     for y in 0..<height {
         for x in 0..<width {
             let i: usize = y * width + x
             if x > 0 {
-                walk->ask(i, i - 1, 1.0, 0.0)
+                w->ask(i, i - 1, 1.0, 0.0)
             }
             if y > 0 {
-                walk->ask(i, i - width, 0.0, 1.0)
+                w->ask(i, i - width, 0.0, 1.0)
                 if x > 0 {
-                    walk->ask(i, i - width - 1, 1.0, 1.0)
+                    w->ask(i, i - width - 1, 1.0, 1.0)
                 }
                 if x + 1 < width {
-                    walk->ask(i, i - width + 1, -1.0, 1.0)
+                    w->ask(i, i - width + 1, -1.0, 1.0)
                 }
             }
         }
         for back in 1..<width {
             let i: usize = y * width + width - 1 - back
-            walk->ask(i, i + 1, -1.0, 0.0)
+            w->ask(i, i + 1, -1.0, 0.0)
         }
     }
     for up in 0..<height {
@@ -102,40 +178,22 @@ fn distances(mask: gfx::Surface) List<f32> {
             let x: usize = width - 1 - back
             let i: usize = y * width + x
             if x + 1 < width {
-                walk->ask(i, i + 1, -1.0, 0.0)
+                w->ask(i, i + 1, -1.0, 0.0)
             }
             if y + 1 < height {
-                walk->ask(i, i + width, 0.0, -1.0)
+                w->ask(i, i + width, 0.0, -1.0)
                 if x > 0 {
-                    walk->ask(i, i + width - 1, 1.0, -1.0)
+                    w->ask(i, i + width - 1, 1.0, -1.0)
                 }
                 if x + 1 < width {
-                    walk->ask(i, i + width + 1, -1.0, -1.0)
+                    w->ask(i, i + width + 1, -1.0, -1.0)
                 }
             }
         }
         for x in 1..<width {
-            walk->ask(y * width + x, y * width + x - 1, 1.0, 0.0)
+            w->ask(y * width + x, y * width + x - 1, 1.0, 0.0)
         }
     }
-    var out = List<f32>.new()
-    out->reserve(width * height)
-    for i in 0..<(width * height) {
-        let long: f32 = math::sqrt(walk.dx[i] * walk.dx[i] + walk.dy[i] * walk.dy[i])
-        if (mask.pixels[i] >> 24) >= 128 {
-            out->push(long + walk.lift[i])
-        } else {
-            out->push(walk.lift[i] - long)
-        }
-    }
-    return out
-}
-
-struct Walk {
-    dx: List<f32>,
-    dy: List<f32>,
-    lift: List<f32>,
-    width: usize,
 }
 
 fn (w: mut Walk)->ask(i: usize, other: usize, x: f32, y: f32) {
@@ -144,7 +202,7 @@ fn (w: mut Walk)->ask(i: usize, other: usize, x: f32, y: f32) {
     if to_x * to_x + to_y * to_y < w.dx[i] * w.dx[i] + w.dy[i] * w.dy[i] {
         w.dx[i] = to_x
         w.dy[i] = to_y
-        w.lift[i] = w.lift[other]
+        w.from[i] = w.from[other]
     }
 }
 
@@ -218,7 +276,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     cut->transform(m)
     cut->fill_path(shape.path(), raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
     let mask: gfx::Surface = cut->finish()
-    let depth: List<f32> = distances(mask)
+    let edge = Edge.of(mask)
     let width: usize = usize(ground.width)
     let height: usize = usize(ground.height)
     // The plain middle first: both blurs together, in the glass's own tone.
@@ -242,7 +300,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         for x in 0..<width {
             let i: usize = y * width + x
             let cover: u32 = mask.pixels[i] >> 24
-            let d: f32 = depth[i] / scale
+            let d: f32 = edge.away[i] / scale
             if cover == 0 && d < -HAIR - 0.2 {
                 continue
             }
@@ -250,18 +308,8 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
                 out.pixels[i] = body.pixels[i]
                 continue
             }
-            // Which way is in.
-            let x0: usize = math::max(x, 1) - 1
-            let x1: usize = math::min(x + 1, width - 1)
-            let y0: usize = math::max(y, 1) - 1
-            let y1: usize = math::min(y + 1, height - 1)
-            var nx: f32 = depth[y * width + x1] - depth[y * width + x0]
-            var ny: f32 = depth[y1 * width + x] - depth[y0 * width + x]
-            let long: f32 = math::sqrt(nx * nx + ny * ny)
-            if long > 0.001 {
-                nx /= long
-                ny /= long
-            }
+            let nx: f32 = edge.x[i]
+            let ny: f32 = edge.y[i]
             var ink: Light3 = sample(body, f32(x), f32(y))
             if g.reach > 0.0 && d < g.reach && d > -1.0 {
                 let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
@@ -270,8 +318,8 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
             }
             let light: f32 = ny * ny
             let near: f32 = math::max(d, 0.0)
-            let edge: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
-            let shine: f32 = light * (edge + g.glow * f32(math::exp(f64(-near / GLOW))))
+            let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
+            let shine: f32 = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
             var under: u32 = ground.pixels[i]
             if cover < 255 && d > -HAIR - 0.2 {
                 let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)

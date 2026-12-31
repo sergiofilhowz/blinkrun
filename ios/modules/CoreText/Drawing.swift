@@ -40,7 +40,7 @@ extension CTFont: SizedFont {
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
-        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * 0.0625) }
+        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * (0.0625 + 0.0885 * max(-0.4, weight))) }
         func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
         return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
     }

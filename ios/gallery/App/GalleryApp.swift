@@ -55,6 +55,7 @@ struct GalleryApp: App {
         ("keyboard", { AnyView(KeyboardScreen()) }),
         ("wheels", { AnyView(WheelsScreen()) }),
         ("more", { AnyView(MoreScreen()) }),
+        ("probe", { AnyView(ProbeScreen()) }),
         ("materials", { AnyView(MaterialsScreen()) }),
         ("glass", { AnyView(GlassScreen()) }),
     ]
@@ -77,3 +78,4 @@ struct Hosted<V: UIView>: UIViewRepresentable {
     func makeUIView(context: Context) -> V { make() }
     func updateUIView(_ v: V, context: Context) {}
 }
+struct ProbeScreen: View { var body: some View { VStack(alignment: .leading) { Text("Taken out of a title").font(.title2); Text("Taken out of a title").font(.title2).redacted(reason: .placeholder); Text("Taken out of a title").font(.title2).opacity(0.5); HStack { Text("Taken out").redacted(reason: .placeholder); Text("Taken out of a title").font(.title2) } } } }

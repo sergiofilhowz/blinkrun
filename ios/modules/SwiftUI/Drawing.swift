@@ -330,7 +330,7 @@ extension TextBox {
         let r = CGRect(x: pen.snap(frame.minX), y: pen.snap(frame.minY), width: frame.width, height: frame.height), d = e.dye(ForegroundStyle())
         // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
         if e.redactionReasons.contains(.placeholder) {
-            let high = e.words.capHeight, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
             for one in lines.lines {
                 let bar = CGRect(x: r.minX + (frame.width - one.width) * k, y: pen.snap(r.minY + one.baseline) - high, width: one.width, height: high)
                 pen.list.fill(.rounded(bar, [2, 2, 2, 2], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
