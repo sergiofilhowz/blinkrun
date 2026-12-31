@@ -42,6 +42,11 @@ sed -i 's/^version = .*/version = "0.0.9"/' blinkrun/kova.toml; echo '// older' 
 say 'names both versions when they differ' '1 failed,The library for specs in blinkrun is of Blinkrun 0.0.9, and this' "$(tried)"
 say 'writes it anew' 'The library for specs in Kova in ../blinkrun was of Blinkrun 0.0.9. Now it is of <version>.' "$(cd src && library)"
 say 'as it was' '3 passed' "$([ -e blinkrun/src/gone.kova ] || tried)"
+# Two builds of one version may have another library: its text decides, not the number.
+sed -i 's/^pub fn .*goto.*/\/\/ of another build\n&/' blinkrun/src/page.kova
+say 'another text of the same version is told' '1 failed,The library for specs in blinkrun is not the one' "$(tried)"
+say 'and written anew' 'Wrote the library for specs in Kova of Blinkrun <version> to blinkrun.' "$(library)"
+say 'as it was, again' '0 3 passed' "$(grep -c 'of another build' blinkrun/src/page.kova) $(tried)"
 say 'leaves other folders alone' "src has something else in it than a library that Blinkrun wrote. It stays as it is." "$(library src | sed 's/^Error: //')"
 cd "$D/kova_wrong" || exit 1
 # Two runs at once, each with other specs of one package. Each builds a program and plays its own.
