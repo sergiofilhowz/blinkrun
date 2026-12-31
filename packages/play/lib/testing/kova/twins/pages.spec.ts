@@ -44,6 +44,22 @@ test.describe('Pages', () => {
   });
 });
 
+test.describe('The cache', () => {
+  test('the sign is asked for once', async ({ page }) => {
+    const session = await page.context().newCDPSession(page);
+    let cached = 0;
+    session.on('Network.requestServedFromCache', () => { cached++; });
+    session.on('Network.responseReceived', ({ response }) => { if (response.fromDiskCache) cached++; });
+    await session.send('Network.enable');
+    await page.goto('/sign');
+    await expect(page.getByRole('img', { name: 'Open' })).toBeVisible();
+    expect(cached).toBe(0);
+    await page.goto('/sign?again');
+    await expect(page.getByRole('img', { name: 'Open' })).toBeVisible();
+    await expect.poll(() => cached).toBeGreaterThan(0);
+  });
+});
+
 test.describe('On a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

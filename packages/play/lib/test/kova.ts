@@ -382,6 +382,7 @@ class Program {
       target.once('close', () => sockets.end());
       return this.keep(sockets);
     }
+    if (call === '$answerEvent') return void target.on(args[0], (event: any) => this._event(message.id, target, args[0], event));
     if (call[0] === '$') return turn.call(site, () => (special as any)[call](target, args, this));
     return turn.call(site, () => target[call](...args));
   }
@@ -390,6 +391,13 @@ class Program {
     const request = route.request(), said = await this._ask(handler, { request: toldOf(request, await request.allHeaders()) });
     if (said?.failure !== undefined) throw new Error(`The handler of a route failed for ${request.method()} ${request.url()}: ${said.failure}`);
     return said?.answer ? route.fulfill(said.answer) : route.fallback();
+  }
+  /** What the handler of an event of a CDP session says is sent on that session. */
+  async _event(handler: number, session: any, name: string, event: any) {
+    const said = await this._ask(handler, { event });
+    if (said?.failure !== undefined) throw new Error(`The handler of ${name} failed: ${said.failure}`);
+    // A session may end meanwhile, as its page does, and so may the request that was paused: nobody waits for this answer.
+    if (said?.answer) await session.send(said.answer.method, said.answer.params).catch((error: any) => { if (!/closed|detached|Invalid InterceptionId/i.test(error.message)) throw error; });
   }
   /** Undefined when the program has ended. */
   async _ask(handler: number, what: any): Promise<any> {
@@ -437,7 +445,7 @@ class Program {
       case 'Download': return this.keep(value, { url: value.url(), suggestedFilename: value.suggestedFilename() }).told;
       case 'FileChooser': return this.keep(value, { multiple: value.isMultiple() }).told;
       case 'BrowserContext': this._contexts.push(value); return this.keep(value).told;
-      case 'Page': return this.keep(value).told;
+      case 'Page': case 'CDPSession': return this.keep(value).told;
     }
     return value;
   }
@@ -488,6 +496,22 @@ const special = {
     const base = page.context()._options.baseURL, seen: any[] = [];
     page.on('request', (request: any) => { if (urlMatches(base, request.url(), url)) seen.push(toldOf(request, request.headers())); });
     return program.keep({ seen: () => seen });
+  },
+  $events(session: any, [event]: any[], program: Program) {
+    const seen: any[] = [];
+    let given = 0, tell = deferred();
+    session.on(event, (params: any) => { seen.push(params ?? null); tell.resolve(); tell = deferred(); });
+    /** The first that wasn't given yet: it may have come already. */
+    const next = async (ms: number) => {
+      const until = Date.now() + ms;
+      while (seen.length <= given) {
+        let timer: any;
+        const late = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), Math.max(0, until - Date.now())); });
+        if (await Promise.race([tell.promise, late]).finally(() => clearTimeout(timer))) throw new Error(`Timeout ${ms}ms exceeded while waiting for event "${event}"`);
+      }
+      return seen[given++];
+    };
+    return program.keep({ seen: () => seen, next });
   },
   $next: (page: any, [event]: any[], program: Program) => coming(program, page.waitForEvent(event)),
   $answerDialog: (page: any, [accept]: any[], program: Program) => coming(program, new Promise(resolve => { page.once('dialog', async (dialog: any) => { resolve(dialog.message()); await (accept ? dialog.accept() : dialog.dismiss()); }); })),

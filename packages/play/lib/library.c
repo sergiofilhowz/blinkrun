@@ -397,9 +397,12 @@ static const uint8_t f130[] = {
 #embed "../../blinkrun/src/program.kova"
 };
 static const uint8_t f131[] = {
-#embed "../../blinkrun/src/socket.kova"
+#embed "../../blinkrun/src/protocol.kova"
 };
 static const uint8_t f132[] = {
+#embed "../../blinkrun/src/socket.kova"
+};
+static const uint8_t f133[] = {
 #embed "../../blinkrun/src/test.kova"
 };
 
@@ -539,8 +542,9 @@ static const struct {
     {"../../blinkrun/src/options.kova", f128, sizeof f128},
     {"../../blinkrun/src/page.kova", f129, sizeof f129},
     {"../../blinkrun/src/program.kova", f130, sizeof f130},
-    {"../../blinkrun/src/socket.kova", f131, sizeof f131},
-    {"../../blinkrun/src/test.kova", f132, sizeof f132},
+    {"../../blinkrun/src/protocol.kova", f131, sizeof f131},
+    {"../../blinkrun/src/socket.kova", f132, sizeof f132},
+    {"../../blinkrun/src/test.kova", f133, sizeof f133},
 };
 
 const uint8_t *kv_library_find(const char *path, size_t *length) {

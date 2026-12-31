@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…25 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…26 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -131,6 +131,11 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/') return html(orders);
   if (url.pathname === '/desk') return html(desk);
   if (url.pathname === '/counter') return html(counter);
+  if (url.pathname === '/sign') return html(page('<h1>Sign</h1><img src="/sign.svg" alt="Open">'));
+  if (url.pathname === '/sign.svg') {
+    response.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': fault === 26 ? 'no-store' : 'max-age=3600' });
+    return response.end('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="green"/></svg>');
+  }
   if (url.pathname === '/echo') {
     let text = '';
     for await (const part of request) text += part;

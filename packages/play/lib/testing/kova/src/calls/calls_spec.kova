@@ -3,6 +3,7 @@ import shop_tests::shop
 import std
 import std::json
 import std::serde
+import std::time
 
 // Every call of the library once: the worker has to know each by its name. No twin: the pilot is
 // `src/orders`.
@@ -93,6 +94,33 @@ pub fn (v: mut Visits)->begin(_: blinkrun::Test, _: std::Io) !blinkrun::Failure 
 
 pub fn (v: mut Visits)->end(_: blinkrun::Test, _: std::Io) !blinkrun::Failure {
     v.who = ""
+}
+
+// Answers in place of the server, without a route. Answers for a server that isn't there. The shop
+// answers for itself.
+fn at_pause(event: json::Value, text: String, _: std::Io) ?blinkrun::Command!blinkrun::Failure {
+    let request: ?json::Value = event.get("request")
+    if request != null && !blinkrun::written(request).contains("http://calls.test/") {
+        return blinkrun::Command{
+            method: "Fetch.continueRequest",
+            params: blinkrun::object().with("requestId", event.get("requestId")),
+        }
+    }
+    return blinkrun::Command{
+        method: "Fetch.fulfillRequest",
+        params: blinkrun::object()
+        .with("requestId", event.get("requestId"))
+        .with("responseCode", u32(200))
+        .with("body", text),
+    }
+}
+
+fn late(event: json::Value, _: String, io: std::Io) ?blinkrun::Command!blinkrun::Failure {
+    if time::sleep(200ms, io).error != null {}
+    return blinkrun::Command{
+        method: "Fetch.continueRequest",
+        params: blinkrun::object().with("requestId", event.get("requestId")),
+    }
 }
 
 fn of_file(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
@@ -404,6 +432,23 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         )
     }
 
+    if t.it("an answer for a request that is gone", io) {
+        let session: blinkrun::CdpSession = try page.context().new_cdp_session(page, io)
+        let paused: blinkrun::CdpEvents = try session.watch("Fetch.requestPaused", io)
+        try page.goto("/sign", io)
+        try session.answer("Fetch.requestPaused", late, "", io)
+        if try session.send("Fetch.enable", blinkrun::object(), io) == json::Value.Null {}
+        let told: json::Value = try page.evaluate(
+            "() => { const end = new AbortController(); setTimeout(() => end.abort(), 20); return fetch('/echo', { signal: end.signal }).catch(error => error.name); }",
+            json::Value.Null,
+            io,
+        )
+        try t.expect(told.text() ?? "").to_be("AbortError", io)
+        try t.expect(try paused.next(1000, io)).to_be_truthy(io)
+        // It comes, and nobody waits for it.
+        try page.wait_for_timeout(300, io)
+    }
+
     if t.it("a long fraction is no long whole number", io) {
         let sum: f64 = f64(0.1) + 0.2
         try t.expect(sum).to_be(0.30000000000000004, io)
@@ -423,6 +468,44 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         try t.expect(numbers).not().to_equal(others, io)
         let text: String = "9007199254740993, 0.30000000000000004"
         try t.expect(text).to_be("9007199254740993, 0.30000000000000004", io)
+    }
+
+    if t.it("the protocol itself", io) {
+        let session: blinkrun::CdpSession = try page.context().new_cdp_session(page, io)
+        let paused: blinkrun::CdpEvents = try session.watch("Fetch.requestPaused", io)
+        // "<h1>Tea</h1>"
+        try session.answer("Fetch.requestPaused", at_pause, "PGgxPlRlYTwvaDE+", io)
+        if try session.send("Fetch.enable", blinkrun::object(), io) == json::Value.Null {}
+        try page.goto("http://calls.test/", io)
+        try t.expect(page.locator("h1")).to_have_text("Tea", io)
+        try t.expect(try paused.seen(io)).to_have_length(1, io)
+        // It came long ago, and there is no other.
+        let first: json::Value = try paused.next(1000, io)
+        try (
+            t
+            .expect(first.get("request"))
+            .to_match_object(blinkrun::object().with("url", "http://calls.test/"), io)
+        )
+        let second: json::Value!blinkrun::Failure = paused.next(50, io)
+        try t.expect(second.error != null).to_be(true, io)
+        let later: json::Value = try page.evaluate(
+            "() => { document.querySelector('h1').textContent = 'Old'; setTimeout(() => location.reload(), 100); }",
+            json::Value.Null,
+            io,
+        )
+        try t.expect(later).to_be_null(io)
+        try t.expect(try paused.next(5000, io)).to_be_truthy(io)
+        try t.expect(try paused.seen(io)).to_have_length(2, io)
+        try t.expect(page.locator("h1")).to_have_text("Tea", io)
+        try page.goto("/sign", io)
+        try t.expect(page.locator("h1")).to_have_text("Sign", io)
+        try t.expect(try paused.next(5000, io)).to_be_truthy(io)
+        try session.detach(io)
+        try (
+            t
+            .expect(session.send("Fetch.enable", blinkrun::object(), io).error != null)
+            .to_be(true, io)
+        )
     }
 
     if t.it("requests, with and without a page", io) {

@@ -1,6 +1,27 @@
 import blinkrun
 import shop_tests::shop
 import std
+import std::json
+
+// How many answers came from the browser's cache.
+fn cached(
+    served: blinkrun::CdpEvents,
+    received: blinkrun::CdpEvents,
+    io: std::Io,
+) usize!blinkrun::Failure {
+    var count: usize = (try served.seen(io)).len()
+    for event in try received.seen(io) {
+        let response: ?json::Value = event.get("response")
+        if response == null {
+            continue
+        }
+        let from_disk: ?json::Value = response.get("fromDiskCache")
+        if from_disk != null && (from_disk.boolean() ?? false) {
+            count += 1
+        }
+    }
+    return count
+}
 
 pub fn pages(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
     let screen: shop::OrdersPage = shop::OrdersPage.new(t.page)
@@ -41,6 +62,25 @@ pub fn pages(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failu
         }
         try screen.open(given, io)
         try t.expect(try given.visitors(io)).to_be(1, io)
+    }
+
+    t.describe("The cache", io)
+
+    if t.it("the sign is asked for once", io) {
+        let session: blinkrun::CdpSession = try t.context.new_cdp_session(t.page, io)
+        let served: blinkrun::CdpEvents = try session.watch("Network.requestServedFromCache", io)
+        let received: blinkrun::CdpEvents = try session.watch("Network.responseReceived", io)
+        if try session.send("Network.enable", blinkrun::object(), io) == json::Value.Null {}
+        let sign: blinkrun::Locator = t.page.get_by_role("img").named("Open")
+        try t.page.goto("/sign", io)
+        try t.expect(sign).to_be_visible(io)
+        try t.expect(try cached(served, received, io)).to_be(0, io)
+        try t.page.goto("/sign?again", io)
+        try t.expect(sign).to_be_visible(io)
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            try rounds.expect(try cached(served, received, io)).to_be_greater_than(0, io)
+        }
     }
 
     t.describe("On a phone", io)

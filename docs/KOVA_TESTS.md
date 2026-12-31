@@ -17,7 +17,7 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 }
 ```
 
-`packages/play/lib/testing/kova` has 30 tests with their twins in TypeScript, and a server that can make 25 mistakes for both to find.
+`packages/play/lib/testing/kova` has 31 tests with their twins in TypeScript, and a server that can make 26 mistakes for both to find.
 
 ## The library
 
@@ -83,6 +83,9 @@ it from the checkout, as it does with the library in TypeScript.
 - `page.clock()` is the time that the pages of its context see: `install`, `set_fixed_time("2026-10-08T12:00:00", io)`, `fast_forward("30:00", io)`,
   `run_for`, `pause_at`, `resume`.
 - For `page.on("request", …)`: `let asked = try page.watch_requests("**/orders", io)`, and later `asked.seen(io)`, those that were made since.
+- `page.context().new_cdp_session(page, io)` speaks the browser's own protocol: `send(method, params, io)`, `watch(event, io)` keeps the events of
+  one name, with `seen(io)` for all so far and `next(ms, io)` for the one to come, and `answer(event, function, text, io)` asks a function which `Command`
+  is sent at each: the page waits for it where the protocol lets it, as at `Fetch.requestPaused`.
 - A file is a path from the package, or `blinkrun::file_of(name, type, text)`, or a list of either.
 - `beforeAll` and `afterAll` are the third parameter: a type of yours that implements `blinkrun::Given` (`begin`, `end`) and can be written as JSON.
 
@@ -175,6 +178,6 @@ limits of time that leave the others alone, no tags and no reports, and the matc
 
 ## What it lacks
 
-- CDP sessions, `toHaveScreenshot`, frames, `evaluateHandle`, `intervals` of `toPass` and more than one of `expect.poll`, `not` and `closeTo` of
+- `toHaveScreenshot`, frames, `evaluateHandle`, `intervals` of `toPass` and more than one of `expect.poll`, `not` and `closeTo` of
   `expect.any` and its like, forms and files in the body of a request, WebSocket messages that are no text, and those of the server: they pass.
 - A line for the calls that passed: Kova has no way to ask where a function was called from.

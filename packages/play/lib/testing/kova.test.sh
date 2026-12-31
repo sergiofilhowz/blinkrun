@@ -9,7 +9,7 @@ plain() { sed -E -e 's/\x1b\[[0-9;]*[mGKAE]//g'; }
 failed() { plain < "$1" | grep -E '^  ✘ ' | sed -E 's/^.*[0-9]+:[0-9]+ › //; s/ \([0-9.]+m?s\)$//' | sort -u; }
 say() { if [ "$2" = "$3" ]; then echo "ok $1"; else FAILED=1; echo "FAIL $1"; diff <(echo "$2") <(echo "$3") | head -20; fi; }
 cd "$D/kova" || exit 1
-for fault in ${FAULTS-$(seq 0 25)}; do
+for fault in ${FAULTS-$(seq 0 26)}; do
   for kind in src twins; do FAULT=$fault timeout 120 "$BLINKRUN" test --workers=2 --output="$OUT/results" "$kind/" > "$OUT/$kind" 2>&1; done
   say "fault $fault: $(failed "$OUT/twins" | wc -l) tests fail in both kinds" "$(failed "$OUT/twins")" "$(failed "$OUT/src")"
   [ $fault = 0 ] || [ -n "$(failed "$OUT/src")" ] || say "fault $fault is found" 1 0

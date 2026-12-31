@@ -171,6 +171,10 @@ enum Call {
     Message {
         call: fn(Message, String, std::Io) OnMessage!Failure,
     },
+    // What a CDP session does at an event.
+    Event {
+        call: fn(json::Value, String, std::Io) ?Command!Failure,
+    },
 }
 
 struct Routed implements serde::Deserialize {
@@ -178,6 +182,7 @@ struct Routed implements serde::Deserialize {
     number: u32 #key("number"),
     request: ?Request = null #key("request"),
     message: ?Message = null #key("message"),
+    event: ?json::Value = null #key("event"),
 }
 
 // What the function says to it, as JSON; null where a request is to go on.
@@ -200,6 +205,14 @@ fn (h: Handler).answer(routed: Routed, io: std::Io) ?String!Failure {
             }
             let call: fn(Message, String, std::Io) OnMessage!Failure = h.call.call
             return (try call(routed.message, h.data, io)).as_json()
+        }
+        Call.Event => {
+            let call: fn(json::Value, String, std::Io) ?Command!Failure = h.call.call
+            let answer: ?Command = try call(routed.event.clone() ?? json::Value.Null, h.data, io)
+            if answer == null {
+                return null
+            }
+            return written(answer)
         }
     }
 }
