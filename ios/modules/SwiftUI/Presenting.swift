@@ -51,7 +51,7 @@ final class Presents: Doing {
         guard let node, !asked, h.view.window != nil else { return }
         asked = true
         let shown = reading { now() }
-        if let over, over.id != shown?.id { self.over = nil; over.left = nil; over.presentingViewController?.dismiss(animated: true); gone?() }
+        if let over, over.id != shown?.id { self.over = nil; over.left = nil; let gone = gone; if let from = over.presentingViewController { from.dismiss(animated: true) { gone?() } } else { gone?() } }
         guard let shown else { return }
         let env = node.env, off = off, full = way == .full, tells: (inout EnvironmentValues) -> Void = { e in
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)

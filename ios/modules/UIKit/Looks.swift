@@ -54,12 +54,14 @@ import CoreGraphics
     }
 
     public static let switchSize = CGSize(width: 63, height: 28)
-    public static func toggle(into list: DisplayList, at p: CGPoint, on: Bool, enabled: Bool, tint: CGColor?, thumb: CGColor? = nil, _ t: UITraitCollection) {
+    public static func toggle(into list: DisplayList, at p: CGPoint, on: Bool, _ swing: Swing? = nil, enabled: Bool, tint: CGColor?, thumb: CGColor? = nil, _ t: UITraitCollection) {
         dimmed(list, enabled) {
             let r = CGRect(origin: p, size: switchSize)
             list.fill(capsule(r), .color(ink(.tertiaryLabel, t)))
-            if on { list.fill(capsule(r), .color(tint ?? ink(.systemGreen, t))) }
-            list.fill(capsule(CGRect(x: p.x + (on ? 24 : 2), y: p.y + 2, width: 37, height: 24)), .color(thumb ?? .white))
+            // The thumb is there before the track has all of its colour, and of the colour's going nothing is seen for long.
+            let part = swing?.part ?? 1, at = on ? part : 1 - part, full = swing.map { on ? 1 - pow(1 - $0.part(from: 0, to: 0.4, even: true), 1.5) : 1 - $0.part(from: 0, to: 0.2, even: true) } ?? (on ? 1 : 0)
+            if full > 0 { let c = tint ?? ink(.systemGreen, t); list.fill(capsule(r), .color(full < 1 ? c.copy(alpha: c.alpha * full)! : c)) }
+            list.fill(capsule(CGRect(x: p.x + 2 + 22 * at, y: p.y + 2, width: 37, height: 24)), .color(thumb ?? .white))
         }
     }
     /// 31 points high; the part of the track up to the thumb has the tint.

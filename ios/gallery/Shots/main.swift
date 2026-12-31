@@ -7,9 +7,11 @@ import SwiftUI
 // The gallery's screens as pictures: `Shots FOLDER [dark] [NAME ...]` writes FOLDER/NAME.png for each, and says how long it took.
 // `NAME:step,step` does something first: a step is the label of what a finger taps, `hold=label` a long press, `press=label` a finger that
 // is still down in the picture, `twice=label` two taps, `left=label` and `right=label` a swipe, `at=XxY` a tap there, and `wait` nothing
-// for a moment. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
+// for a moment. `NAME:film=SECONDS` makes many, one after the other. With `NAME~more:…` the picture is called NAMEmore. A space in a label is written as `_`.
 
 @MainActor func wait(_ s: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
+/// All that lie on the screen, the keyboard over the others.
+@MainActor func windows(_ w: UIWindow) -> [UIWindow] { [w] + (w.windowScene?.windows ?? []).filter { $0 !== w && $0 !== Keyboard.window } + [Keyboard.window].compactMap { $0 } }
 /// The middle of what is read like that, on the screen.
 @MainActor func place(of label: String, in window: UIWindow) -> CGPoint? {
     func look(_ o: NSObject) -> CGRect? {
@@ -19,7 +21,7 @@ import SwiftUI
         for one in ((o as? UIView)?.subviews ?? []).reversed() { if let r = look(one) { return r } }
         return nil
     }
-    for w in (window.windowScene?.windows ?? [window]).reversed() + [window] { if let r = look(w) { return CGPoint(x: r.midX, y: r.midY) } }
+    for w in windows(window).reversed() { if let r = look(w) { return CGPoint(x: r.midX, y: r.midY) } }
     return nil
 }
 @MainActor func step(_ s: String, in window: UIWindow) -> Finger? {
@@ -27,7 +29,7 @@ import SwiftUI
     if what == "wait" { wait(0.3); return nil }
     let at = kind == "at" ? CGPoint(x: Double(what.split(separator: "x")[0])!, y: Double(what.split(separator: "x")[1])!) : place(of: what, in: window)
     guard let at else { print("nothing is called \(what)"); return nil }
-    let on = (window.windowScene?.windows ?? [window]).last { !$0.isHidden && $0.hitTest($0.convert(at, from: nil), with: nil) != nil } ?? window
+    let on = windows(window).last { !$0.isHidden && $0.hitTest($0.convert(at, from: nil), with: nil) != nil } ?? window
     let f = Finger(at, in: on)
     f.down()
     switch kind {
@@ -62,8 +64,24 @@ import SwiftUI
         let laid = Date()
         var down: [Finger] = []
         for s in parts.count > 1 ? parts[1].split(separator: ",") : [] { if let f = step(String(s), in: window) { down.append(f) } }
+        // A film: pictures as fast as they come, each with the moment it is of.
+        if let last = parts.last, last.hasPrefix("film="), let long = Double(last.dropFirst(5)) {
+            let from = CACurrentMediaTime()
+            var n = 0
+            while CACurrentMediaTime() - from < long {
+                wait(0.005)
+                Frame.stands = CACurrentMediaTime()
+                try window.screen.picture().pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(String(format: "%@-%03d.png", name.joined(), n)))
+                print(n, String(format: "%.3f", Frame.time - from))
+                Frame.stands = nil
+                n += 1
+            }
+            window.isHidden = true
+            continue
+        }
         // What turns once a second is always seen in the same place.
-        Frame.stands = CACurrentMediaTime().rounded(.up)
+        // What the system moves by itself is where it goes by then.
+        Frame.stands = (CACurrentMediaTime() + (ProcessInfo.processInfo.environment["PART"] == nil ? 1 : 0)).rounded(.up)
         defer { Frame.stands = nil }
         let ready = Date(), picture = window.screen.picture(), done = Date()
         try picture.pngData()!.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name.joined() + (dark ? "-dark" : "") + ".png"))

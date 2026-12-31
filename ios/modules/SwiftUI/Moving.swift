@@ -89,16 +89,18 @@ class MovesPart: Moves {
     var part: CGFloat { CGFloat(flow.now()) }
 }
 final class MovesWords: MovesPart {
-    let text: NSAttributedString, lines: TextLines, size: CGSize, env: EnvironmentValues
-    @MainActor init(_ b: TextBox, _ e: EnvironmentValues, _ a: Animation) { (text, lines) = b.drawn(b.proposal); (size, env) = (b.spot.size, e); super.init(a) }
-    /// Words on one line in letters between the two sizes, as far apart as is between the two.
-    @MainActor func between(_ new: NSAttributedString, _ to: TextLines, _ k: CGFloat, _ e: EnvironmentValues) -> (NSAttributedString, TextLines)? {
-        guard text.string == new.string, new.length > 0, lines.lines.count == 1, to.lines.count == 1 else { return nil }
+    let text: NSAttributedString, lines: TextLines, spot: CGRect, env: EnvironmentValues
+    @MainActor init(_ b: TextBox, _ e: EnvironmentValues, _ a: Animation) { (text, lines) = b.drawn(b.proposal); (spot, env) = (b.spot, e); super.init(a) }
+    /// The same words in letters between the two sizes and weights, as far apart as is between the two.
+    @MainActor func between(_ new: NSAttributedString, _ k: CGFloat, _ e: EnvironmentValues) -> NSAttributedString? {
+        guard text.string == new.string, new.length > 0 else { return nil }
         let m = NSMutableAttributedString(attributedString: new)
         for i in 0..<new.length {
             let a = text.attributes(at: i, effectiveRange: nil), b = new.attributes(at: i, effectiveRange: nil), one = NSRange(location: i, length: 1)
             let x = a[.font] as? UIFont ?? env.words, y = b[.font] as? UIFont ?? e.words
-            if x.pointSize != y.pointSize { m.addAttribute(.font, value: y.withSize(x.pointSize + (y.pointSize - x.pointSize) * k), range: one) }
+            let size = x.pointSize + (y.pointSize - x.pointSize) * k
+            if x.weight != y.weight, x.system == .usual, y.system == .usual, y.familyName == UIFont.systemFont(ofSize: 12).familyName { m.addAttribute(.font, value: UIFont.systemFont(ofSize: size, weight: UIFont.Weight(css: x.cssWeight + (y.cssWeight - x.cssWeight) * k)), range: one) }
+            else if x.pointSize != y.pointSize { m.addAttribute(.font, value: y.withSize(size), range: one) }
             let p = CGFloat(number(a[.kern]) ?? 0), q = CGFloat(number(b[.kern]) ?? 0)
             if p != q { m.addAttribute(.kern, value: p + (q - p) * k, range: one) }
             // In colours of their own, or in that of all the words where they have none.
@@ -106,7 +108,33 @@ final class MovesWords: MovesPart {
             let old = a[.foregroundColor], ours = b[.foregroundColor]
             if old != nil || ours != nil, let c = ink(old, env), let d = ink(ours, e), c != d { m.addAttribute(.foregroundColor, value: UIColor(cgColor: Color.Resolved.between(c, d, Float(k)).cgColor), range: one) }
         }
-        return (m, m.lines(width: .infinity, atMost: 1, font: e.words))
+        return m
+    }
+    /// What stays together on a line before and after goes from the one place to the other; `from` and `to` are where the texts are.
+    @MainActor func pieces(_ new: TextLines, _ from: CGPoint, _ to: CGPoint, _ k: CGFloat) -> [(range: NSRange, at: CGPoint)] {
+        var out: [(range: NSRange, at: CGPoint)] = []
+        // The last of the letters that a cut text still shows.
+        func end(_ l: TextLines, _ i: Int) -> Int {
+            let one = l.lines[i]
+            guard l.truncated, i == l.lines.count - 1 else { return one.range.upperBound }
+            return one.range.first { l.pens[$0 + 1] - l.pens[one.range.lowerBound] > one.width - 0.6 * one.height } ?? one.range.upperBound
+        }
+        for (i, a) in lines.lines.enumerated() {
+            for (j, b) in new.lines.enumerated() {
+                let low = max(a.range.lowerBound, b.range.lowerBound), high = min(end(lines, i), end(new, j))
+                guard low < high else { continue }
+                let x = from.x + a.x + lines.pens[low], y = from.y + a.baseline
+                out.append((NSRange(location: low, length: high - low), CGPoint(x: x + (to.x + b.x + new.pens[low] - x) * k, y: y + (to.y + b.baseline - y) * k)))
+            }
+        }
+        return out
+    }
+}
+extension UIFont.Weight {
+    /// By the number that font files have for it.
+    init(css w: CGFloat) {
+        let all: [(CGFloat, CGFloat)] = [(100, -0.8), (200, -0.6), (300, -0.4), (400, 0), (500, 0.23), (600, 0.3), (700, 0.4), (800, 0.56), (900, 0.62)], i = max(1, all.firstIndex { $0.0 >= w } ?? all.count - 1), a = all[i - 1], b = all[i]
+        self.init(rawValue: a.1 + (b.1 - a.1) * (w - a.0) / (b.0 - a.0))
     }
 }
 /// A picture, or a symbol, that becomes another.

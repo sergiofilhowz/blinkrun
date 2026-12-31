@@ -199,3 +199,87 @@ struct LeavesScreen: View {
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { withAnimation(slow) { on = false } } }
     }
 }
+
+/// Pages, sheets, alerts, the keyboard and a switch, each coming and going by itself, a second and a half after the other: to be filmed.
+struct GoesScreen: View {
+    static let every = 1.5
+    @State private var path: [Int] = []
+    @State private var sheet = false
+    @State private var half = false
+    @State private var cover = false
+    @State private var alert = false
+    @State private var asks = false
+    @State private var on = false
+    @State private var words = ""
+    @FocusState private var here: Bool
+    private var lines: some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            ForEach([100, 200, 300], id: \.self) { x in Color.blue.frame(width: 4).offset(x: CGFloat(x)) }
+            ForEach([300, 500], id: \.self) { y in Color.green.frame(height: 4).offset(y: CGFloat(y)) }
+        }.ignoresSafeArea()
+    }
+    var body: some View {
+        NavigationStack(path: $path) {
+            ZStack(alignment: .top) {
+                lines
+                VStack { TextField("Name", text: $words).focused($here); Toggle("On", isOn: $on) }.padding(.horizontal, 20).background(.white)
+            }
+            .navigationTitle("Root").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Int.self) { _ in Color.red.ignoresSafeArea().navigationTitle("Next") }
+        }
+        .sheet(isPresented: $sheet) { Color.red.ignoresSafeArea() }
+        .sheet(isPresented: $half) { Color.red.ignoresSafeArea().presentationDetents([.medium]) }
+        .fullScreenCover(isPresented: $cover) { Color.red.ignoresSafeArea() }
+        .alert("Title", isPresented: $alert) { Button("Fine") {} } message: { Text("Words") }
+        .confirmationDialog("Title", isPresented: $asks, titleVisibility: .visible) { Button("One") {}; Button("Two") {} }
+        .task {
+            for (i, go) in [{ path = [1] }, { path = [] }, { sheet = true }, { sheet = false }, { half = true }, { half = false }, { cover = true }, { cover = false }, { alert = true }, { alert = false }, { asks = true }, { asks = false }, { here = true }, { here = false }, { withAnimation { on = true } }, { on = false }].enumerated() {
+                try? await Task.sleep(for: .seconds(i == 0 ? 2 : Self.every))
+                go()
+            }
+        }
+    }
+}
+
+/// Menus, popovers and questions that open by themselves, and pictures that become others slowly: to be filmed.
+struct OpensScreen: View {
+    @State private var popover = false
+    @State private var asks = false
+    @State private var on = false
+    @State private var words = 0
+    private let button = Opener()
+    private struct Menued: UIViewRepresentable {
+        let own: Opener
+        func makeUIView(context: Context) -> UIButton {
+            let b = own.button
+            b.setTitle("Menu", for: .normal)
+            b.setTitleColor(.systemBlue, for: .normal)
+            b.showsMenuAsPrimaryAction = true
+            b.menu = UIMenu(children: ["One", "Two", "Three"].map { UIAction(title: $0) { _ in } })
+            return b
+        }
+        func updateUIView(_ b: UIButton, context: Context) {}
+    }
+    @MainActor final class Opener { let button = UIButton(type: .system) }
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            ForEach([100, 200, 300], id: \.self) { x in Color.blue.frame(width: 4).offset(x: CGFloat(x)) }
+            ForEach([300, 500], id: \.self) { y in Color.green.frame(height: 4).offset(y: CGFloat(y)) }
+            Menued(own: button).frame(width: 80, height: 40).offset(x: 40, y: 200)
+            Text("Popover").popover(isPresented: $popover) { Text("Words in it").padding(20).presentationCompactAdaptation(.popover) }.offset(x: 160, y: 210)
+            Text("Asks").confirmationDialog("Title", isPresented: $asks, titleVisibility: .visible) { Button("One") {}; Button("Two") {} }.offset(x: 310, y: 210)
+            Image(systemName: on ? "star.fill" : "star").font(.system(size: 60)).offset(x: 40, y: 600)
+            Image(systemName: on ? "pause.fill" : "play.fill").font(.system(size: 60)).offset(x: 160, y: 600)
+            Text("\(words)").font(.system(size: 60)).contentTransition(.numericText()).offset(x: 280, y: 600)
+        }
+        .ignoresSafeArea()
+        .task {
+            for (i, go) in [{ button.button.performPrimaryAction() }, { button.button.contextMenuInteraction?.dismissMenu() }, { popover = true }, { popover = false }, { asks = true }, { asks = false }, { withAnimation(.linear(duration: 2)) { on = true } }, { withAnimation { on = false } }, { withAnimation { words = 1 } }, { withAnimation(.linear(duration: 2)) { words = 128 } }].enumerated() {
+                try? await Task.sleep(for: .seconds(i == 0 ? 2 : i == 7 || i == 9 ? 2.5 : 1.5))
+                go()
+            }
+        }
+    }
+}

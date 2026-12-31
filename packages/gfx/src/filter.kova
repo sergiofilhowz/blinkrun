@@ -64,8 +64,9 @@ pub enum Filter {
     // luminance mask is laid down with, by `Blend.DestinationIn`. Half transparent white lets half
     // through.
     Luma,
-    // How light a px is goes through a curve, 1 to 4 of its powers, and its colour stays as far from
-    // that grey as before, times `chroma`; `add` goes on top. What a material makes of its ground.
+    // How light a px is goes through a curve, 1 to 4 of its powers, and its colour stays as far
+    // from that grey as before, times `chroma`; `add` goes on top. What a material makes of its
+    // ground.
     Tone {
         chroma: f32,
         curve: [4]f32,

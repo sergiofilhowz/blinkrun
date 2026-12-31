@@ -6,7 +6,8 @@ import CoreGraphics
     public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:]
     public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
-    open var menu: UIMenu?, showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
+    open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
+    open var showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -79,15 +80,16 @@ import CoreGraphics
     open func endRefreshing() { isRefreshing = false }
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
-    open var isOn = false { didSet { setNeedsDisplay() } }
+    open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
+    private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }
-    open func setOn(_ on: Bool, animated: Bool) { isOn = on }
+    open func setOn(_ on: Bool, animated: Bool) { guard on != isOn else { return }; isOn = on; if animated, window != nil, UIView.areAnimationsEnabled { swing = .toggle } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.switchSize }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.toggle(into: list, at: bounds.origin, on: isOn, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection) }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.toggle(into: list, at: bounds.origin, on: isOn, swing, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection) }
 }
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     public nonisolated enum Style: Int, Sendable { case medium = 100, large }

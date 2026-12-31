@@ -28,7 +28,7 @@ struct GalleryApp: App {
         ("canvas", { AnyView(CanvasScreen()) }),
         ("layers", { AnyView(Hosted { LayersView() }) }),
         ("frozen", { AnyView(Hosted { FrozenView() }) }),
-        ("halves", { AnyView(HalvesScreen()) }), ("comes", { AnyView(ComesScreen()) }), ("fades", { AnyView(FadesScreen()) }), ("leaves", { AnyView(LeavesScreen()) }),
+        ("halves", { AnyView(HalvesScreen()) }), ("comes", { AnyView(ComesScreen()) }), ("fades", { AnyView(FadesScreen()) }), ("leaves", { AnyView(LeavesScreen()) }), ("goes", { AnyView(GoesScreen()) }), ("opens", { AnyView(OpensScreen()) }),
         ("calendar", { AnyView(CalendarScreen(both: false)) }),
         ("calendarboth", { AnyView(CalendarScreen(both: true)) }),
         ("contexts", { AnyView(Hosted { ContextsView() }) }),

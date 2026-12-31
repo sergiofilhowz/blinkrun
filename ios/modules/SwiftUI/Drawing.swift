@@ -372,13 +372,23 @@ extension TextBox {
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
         if k >= 1 { return paint(text, lines, room(spot.size), d, e, pen) }
-        if let (between, lines) = w.between(text, lines, k, e) { return paint(between, lines, room(lines.size), d, e, pen) }
+        if let between = w.between(text, k, e) {
+            if w.lines.lines.count == 1, lines.lines.count == 1 { let l = between.lines(width: .infinity, atMost: 1, font: e.words); return paint(between, l, room(l.size), d, e, pen) }
+            // In other lines than before.
+            let side: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            for one in w.pieces(lines.aligned(spot.width, side), w.spot.origin, now.origin, k) {
+                let part = between.attributedSubstring(from: one.range), l = part.lines(width: .infinity, atMost: 1, font: e.words)
+                paint(part, l, CGRect(x: one.at.x, y: one.at.y - (l.lines.first?.baseline ?? 0), width: l.size.width, height: l.size.height), d, e, pen)
+            }
+            return
+        }
+        // Other words: each is where it was, or is to be.
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
-        paint(w.text, w.lines, room(w.size), d, w.env, pen)
+        paint(w.text, w.lines, w.spot, d, w.env, pen)
         pen.list.restore()
         pen.list.layer(opacity: k, blend: .plusLighter)
-        paint(text, lines, room(spot.size), d, e, pen)
+        paint(text, lines, spot, d, e, pen)
         pen.list.restore()
         pen.list.restore()
     }

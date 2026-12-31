@@ -22,7 +22,8 @@ import XCTest
     private func along(_ a: Animation) -> [Double] {
         let say = Say(), w = window(Slides(say: say))
         Asks.all = []
-        withAnimation(Animation(Asks(base: a))) { say.x = 1000 }
+        // Whoever wants to know of its end asks it how long it goes on.
+        withAnimation(Animation(Asks(base: a))) { say.x = 1000 } completion: {}
         turn()
         w.isHidden = true
         return Asks.all.isEmpty ? [] : [2, 4, 8, 12, 18].map { Asks.all[$0] }

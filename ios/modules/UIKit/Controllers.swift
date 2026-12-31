@@ -32,14 +32,22 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
     open func updateViewConstraints() {}
     open func didReceiveMemoryWarning() {}
     private var seen = false
-    func appear() { guard !seen else { return }; seen = true; _ = view; viewWillAppear(false); viewIsAppearing(false); viewDidAppear(false); for one in children where one.viewIfLoaded?.window != nil { one.appear() } }
+    func appear(_ moves: Bool = false) { guard !seen else { return }; seen = true; _ = view; viewWillAppear(moves); viewIsAppearing(moves); viewDidAppear(moves); for one in children where one.viewIfLoaded?.window != nil { one.appear() } }
     /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.
     func moved(in there: Bool) {
         guard let parent, parent.seen else { return }
         if !there { return disappear() }
         DispatchQueue.main.async { [weak self] in if let self, self.parent?.seen == true, viewIfLoaded?.window != nil { appear() } }
     }
-    func disappear() { guard seen else { return }; seen = false; viewWillDisappear(false); viewDidDisappear(false); for one in children { one.disappear() } }
+    func disappear() { parts(false)() }
+    /// Says that it goes; and what is to be called once it is away.
+    private func parts(_ moves: Bool) -> () -> Void {
+        guard seen else { return {} }
+        seen = false
+        viewWillDisappear(moves)
+        let rest = children.map { $0.parts(moves) }
+        return { self.viewDidDisappear(moves); rest.forEach { $0() } }
+    }
 
     open override var next: UIResponder? { made?.superview ?? parent }
     public private(set) weak var parent: UIViewController?
@@ -59,22 +67,42 @@ public nonisolated enum UIModalTransitionStyle: Int, Sendable { case coverVertic
         guard presentedViewController == nil else { return }
         presentedViewController = c
         c.presentingViewController = self
+        let moves = animated && UIView.areAnimationsEnabled && view.window?.isHidden == false
+        var swing: Swing?
         if let window = view.window {
-            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place() }
-            else { c.view.frame = window.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; window.addSubview(c.view) }
+            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); window.addSubview(s); s.place(); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
+            else {
+                c.view.frame = window.bounds
+                c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                window.addSubview(c.view)
+                if moves { swing = .sheet; c.cover(swing!, goes: false) }
+            }
         }
-        c.appear()
-        if let completion { DispatchQueue.main.async { completion() } }
+        c.appear(moves)
+        if let completion { if let swing { swing.after(completion) } else { DispatchQueue.main.async { completion() } } }
     }
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         guard let c = presentedViewController else { if let from = presentingViewController { from.dismiss(animated: animated, completion: completion) } else { completion?() }; return }
-        let stage = c.stage
-        c.disappear()
-        c.viewIfLoaded?.removeFromSuperview()
-        stage?.removeFromSuperview()
+        let stage = c.stage, moves = animated && UIView.areAnimationsEnabled && c.viewIfLoaded?.window?.isHidden == false
+        let away = c.parts(moves)
         c.presentingViewController = nil
         presentedViewController = nil
+        // What is still to be seen of it is only a picture that goes: another one can come already.
+        if moves, let stage { return stage.leaves { if let v = c.viewIfLoaded, v.superview === stage.plate { v.removeFromSuperview() }; away(); completion?() } }
+        if moves, let v = c.viewIfLoaded { let s = Swing.sheet; c.cover(s, goes: true); return s.after { if c.presentingViewController == nil { v.removeFromSuperview() }; away(); completion?() } }
+        away()
+        if let stage { return stage.leaves(now: true) { completion?() } }
+        c.viewIfLoaded?.removeFromSuperview()
         if let completion { DispatchQueue.main.async { completion() } }
+    }
+    /// One that fills the screen comes from below, or as it says it does.
+    private func cover(_ s: Swing, goes: Bool) {
+        let l = view.layer
+        switch modalTransitionStyle {
+        case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
+        case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
+        default: unready("a screen that comes by turning over, or as a page that curls")
+        }
     }
     /// Whether it is on a plate of glass, that its own ground would hide.
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}

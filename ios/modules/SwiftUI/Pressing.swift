@@ -77,7 +77,7 @@ private struct Switch: UIViewRepresentable {
     final class Ear { var isOn: Binding<Bool>; init(_ b: Binding<Bool>) { isOn = b } }
     func makeCoordinator() -> Ear { Ear(isOn) }
     func makeUIView(context c: Context) -> UISwitch { let v = UISwitch(), ear = c.coordinator; v.addAction(UIAction { a in ear.isOn.wrappedValue = (a.sender as! UISwitch).isOn }, for: .valueChanged); return v }
-    func updateUIView(_ v: UISwitch, context c: Context) { c.coordinator.isOn = isOn; v.isOn = isOn.wrappedValue; v.isEnabled = c.environment.isEnabled; v.onTintColor = (tint.map { AnyShapeStyle($0) } ?? c.environment.ownTint).flatMap { c.environment.dye($0).color }.map { UIColor(cgColor: $0) } }
+    func updateUIView(_ v: UISwitch, context c: Context) { c.coordinator.isOn = isOn; v.setOn(isOn.wrappedValue, animated: true); v.isEnabled = c.environment.isEnabled; v.onTintColor = (tint.map { AnyShapeStyle($0) } ?? c.environment.ownTint).flatMap { c.environment.dye($0).color }.map { UIColor(cgColor: $0) } }
     /// It takes two points less than it shows.
     func sizeThatFits(_ p: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? { CGSize(width: 61, height: 28) }
 }

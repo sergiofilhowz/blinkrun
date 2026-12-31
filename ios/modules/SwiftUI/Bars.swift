@@ -136,7 +136,21 @@ public struct NavigationStack<Content: View>: Basic {
 }
 extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) } }
 
-final class StackNode<C: View>: Node, Navigates, Covers {
+/// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
+struct PageTurn { let page: DisplayList, buttons: [(at: CGRect, list: DisplayList)], back: Bool, swing: Swing }
+@MainActor protocol Turns: Node { var turn: PageTurn? { get } }
+
+final class StackNode<C: View>: Node, Navigates, Covers, Turns {
+    private(set) var turn: PageTurn?
+    private var screen: ScreenBox?
+    /// Keeps how the screen looks, before another one comes.
+    private func turns(to ids: [AnyHashable]) {
+        guard ids != over.map(\.id), let host, let screen, screen.canvas != nil, host.view.window != nil, !host.isStill, UIView.areAnimationsEnabled else { return }
+        var page = DisplayList(), buttons: [(at: CGRect, list: DisplayList)] = []
+        let scale = host.view.traitCollection.displayScale
+        host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        turn = PageTurn(page: page, buttons: buttons, back: ids.count < over.count, swing: .page)
+    }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
     private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node)] = [], back_: Node?
@@ -156,6 +170,7 @@ final class StackNode<C: View>: Node, Navigates, Covers {
         let was = top
         var path = own
         if let way = view.way { Reading.by(self) { path = way.get() } }
+        turns(to: path.enumerated().map { [AnyHashable($0.offset), $0.element] as AnyHashable } + links.map(\.id))
         var inner = env
         inner[told: "inStack"] = [true]
         func grown(_ old: Node?, _ i: Int, _ v: any View) -> Node {
@@ -222,9 +237,11 @@ final class StackNode<C: View>: Node, Navigates, Covers {
         let notes = Notes(under: top), i = over.count
         // Something was said since the screen was made.
         if i < large.count, isLarge(i, notes) != large[i] { changed() }
-        return [ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, large: i < large.count && large[i], self)]
+        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, large: i < large.count && large[i], self)
+        screen = s
+        return [s]
     }
-    override func ended() { view = nil; own = []; links = [] }
+    override func ended() { (view, turn, screen) = (nil, nil, nil); own = []; links = [] }
 }
 
 extension EnvironmentValues {
@@ -383,7 +400,34 @@ final class ScreenBox: Box, Drawn {
         guard let n = own.first?.node, let v = n.firstScroll?.scroll, v.bounds.width > 0 else { return 0 }
         return v.contentOffset.y + v.contentInset.top
     }
+    /// The screen without its buttons, and each piece of those.
+    func picture(_ scale: CGFloat) -> (DisplayList, [(at: CGRect, list: DisplayList)]) {
+        func drawn(_ f: (Pen) -> Void) -> DisplayList { let l = DisplayList(); f(Pen(list: l, scale: scale)); return l }
+        return (drawn { page($0) }, pieces.map { p in (p.frame, drawn { buttons([p], $0) }) })
+    }
     func look(_ pen: Pen) {
+        guard let t = (node as? any Turns)?.turn, t.swing.isMoving, let whole = canvas?.view.bounds else { page(pen); return buttons(pieces, pen) }
+        // The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
+        let list = pen.list, part = t.swing.part, far = t.back ? part : 1 - part, wide = frame.width, x = pen.snap(frame.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
+        list.save()
+        list.transform(CGAffineTransform(translationX: pen.snap(-0.3 * wide * (1 - far)), y: 0))
+        if t.back { page(pen) } else { list.append(t.page) }
+        list.restore()
+        list.fill(.rect(CGRect(x: frame.minX, y: whole.minY, width: x + 62 - frame.minX, height: whole.height)), .color(CGColor(gray: 0, alpha: 0.115 * (1 - far))))
+        let edge = Outline.rounded(room, 62)
+        list.shadow(edge, .zero, sigma: 10, CGColor(gray: 0, alpha: 0.04), hollow: true)
+        list.save()
+        list.clip(edge)
+        list.fill(.rect(room), .color(Looks.ink(.systemBackground, env.traits)))
+        list.transform(CGAffineTransform(translationX: x - frame.minX, y: 0))
+        if t.back { list.append(t.page) } else { page(pen) }
+        list.restore()
+        // Their buttons stay where they are, and become those of the other.
+        func faint(_ share: CGFloat, _ f: () -> Void) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; f(); if share < 1 { list.restore() } }
+        for b in t.buttons where !pieces.contains(where: { $0.frame == b.at }) { faint(1 - t.swing.part(from: 0.04, to: 0.19)) { list.append(b.list) } }
+        for p in pieces { faint(t.buttons.contains { $0.at == p.frame } ? 1 : t.swing.part(from: 0.09, to: 0.28)) { buttons([p], pen) } }
+    }
+    private func page(_ pen: Pen) {
         for one in own { one.write(pen) }
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, edge = frame.minY + over_ + Self.high
         if shows {
@@ -397,14 +441,17 @@ final class ScreenBox: Box, Drawn {
                 list.restore()
             }
         }
+        for one in middle { one.write(pen) }
+        // Over a large one the small one only comes once that is gone.
+        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - 36) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); list.restore() } }
+    }
+    private func buttons(_ pieces: [Piece], _ pen: Pen) {
+        let e = env, dark = e.colorScheme == .dark, list = pen.list
         for p in pieces where p.glass && !(p.cells.count == 1 && Self.button(p.cells[0])?.node?.isAway == true) {
             let tint = p.prominent ? e.tintInk : nil
             Looks.glass(into: list, Looks.capsule(pen.snap(p.frame)), tint: tint, dark: dark)
         }
         for p in pieces { for c in p.cells { c.write(pen) } }
-        for one in middle { one.write(pen) }
-        // Over a large one the small one only comes once that is gone.
-        if let title { let share = big == nil ? 1 : max(0, min(1, (gone - 36) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); list.restore() } }
     }
 }
 /// The buttons over the keys: they are of the app's own tree, and lie in the keyboard's window.

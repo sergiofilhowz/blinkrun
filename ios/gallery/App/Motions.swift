@@ -27,6 +27,18 @@ enum Motions {
             return nil
         }
     }
+    /// Where a value is along its keyframes, every 60th of a second.
+    static func keyframes() {
+        func line(_ name: String, _ t: KeyframeTimeline<Double>) { out["keys " + name] = [t.duration] + (0...120).map { t.value(time: Double($0) / 60) } }
+        line("lines", KeyframeTimeline(initialValue: 10.0) { KeyframeTrack(\.self) { LinearKeyframe(50.0, duration: 0.3); LinearKeyframe(20.0, duration: 0.5, timingCurve: .easeIn); MoveKeyframe(70.0); LinearKeyframe(60.0, duration: 0.2) } })
+        line("cubics", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { CubicKeyframe(100.0, duration: 0.5); CubicKeyframe(40.0, duration: 0.25); CubicKeyframe(60.0, duration: 0.75) } })
+        line("cubic", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { CubicKeyframe(100.0, duration: 0.5) } })
+        line("cubic pushed", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { CubicKeyframe(100.0, duration: 0.5, startVelocity: 300.0, endVelocity: -100.0) } })
+        line("cubic after a line", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { LinearKeyframe(50.0, duration: 0.5); CubicKeyframe(100.0, duration: 0.5); LinearKeyframe(0.0, duration: 0.5) } })
+        line("springs", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { SpringKeyframe(100.0, duration: 0.4, spring: .bouncy); SpringKeyframe(0.0, spring: .smooth) } })
+        line("spring after a line", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { LinearKeyframe(50.0, duration: 0.25); SpringKeyframe(100.0, duration: 0.5); CubicKeyframe(0.0, duration: 0.5) } })
+        line("spring pushed", KeyframeTimeline(initialValue: 0.0) { KeyframeTrack(\.self) { SpringKeyframe(100.0, duration: 0.5, spring: .bouncy, startVelocity: 500.0) } })
+    }
     static func say(_ a: CAAnimation) -> [String: Any] {
         var d: [String: Any] = ["class": "\(type(of: a))", "duration": a.duration, "begin": a.beginTime, "fill": a.fillMode.rawValue, "repeat": Double(a.repeatCount), "back": a.autoreverses]
         if let f = a.timingFunction { var c: [Double] = []; for i in 1...2 { var p: [Float] = [0, 0]; f.getControlPoint(at: i, values: &p); c += p.map(Double.init) }; d["timing"] = c }
@@ -70,6 +82,25 @@ struct Heard: View, Animatable {
     var animatableData: Double { get { v } set { v = newValue } }
     var body: some View { let _ = say(v); Color.green.frame(width: 10, height: 10).offset(x: v) }
 }
+/// Three values one after the other, or a line through keyframes: when the next one is asked for, and what is seen of it.
+struct Phased: View {
+    let kind: String, trigger: Int
+    let say: (Double) -> Void
+    private let phases: [Double] = [0, 100, 50]
+    private func way(_ p: Double) -> Animation? { p == 100 ? .linear(duration: 0.5) : p == 50 ? .easeInOut(duration: 0.3) : nil }
+    private func dot(_ p: Double) -> some View { let _ = say(p); return Color.green.frame(width: 10, height: 10).offset(x: p) }
+    private func track(_ v: Double) -> some Keyframes<Double> { KeyframeTrack(\Double.self) { LinearKeyframe(100.0, duration: 0.5); LinearKeyframe(50.0, duration: 0.5) } }
+    var body: some View {
+        switch kind {
+        case "phases": Color.clear.phaseAnimator(phases) { (_, p: Double) in dot(p) }
+        case "phases ease": Color.clear.phaseAnimator(phases, content: { (_, p: Double) in dot(p) }, animation: way)
+        case "phases triggered": Color.clear.phaseAnimator(phases, trigger: trigger, content: { (_, p: Double) in dot(p) }, animation: way)
+        case "keyframed": Color.clear.keyframeAnimator(initialValue: 0.0, content: { (_, v: Double) in dot(v) }, keyframes: track)
+        case "keyframed triggered": Color.clear.keyframeAnimator(initialValue: 0.0, trigger: trigger, content: { (_, v: Double) in dot(v) }, keyframes: track)
+        default: Color.clear
+        }
+    }
+}
 /// Moves something once for each of the animations, and writes what was seen of them.
 struct MotionsScreen: View {
     @State private var x = 0.0
@@ -79,6 +110,8 @@ struct MotionsScreen: View {
     @State private var from = Date()
     private final class Ears { var all: [[Double]] = [], from = Date() }
     @State private var ears = Ears()
+    @State private var kind = ""
+    @State private var trigger = 0
     /// What becomes of an animation when another change comes while it goes.
     private func twice(_ name: String, _ a: Animation?, _ b: Animation?, to: Double, after: Double) async {
         var t = Transaction(); t.disablesAnimations = true
@@ -95,12 +128,24 @@ struct MotionsScreen: View {
         Motions.save()
     }
     var body: some View {
-        VStack { Color.red.frame(width: 50, height: 50).offset(x: x); Heard(v: y) { [ears] v in ears.all.append([Date().timeIntervalSince(ears.from), v]) }.id(show) }.task {
+        VStack { Color.red.frame(width: 50, height: 50).offset(x: x); Heard(v: y) { [ears] v in ears.all.append([Date().timeIntervalSince(ears.from), v]) }.id(show); Phased(kind: kind, trigger: trigger) { [ears] v in ears.all.append([Date().timeIntervalSince(ears.from), v]) }.frame(width: 50, height: 50) }.task {
             for (n, b) in Motions.bases {
                 withAnimation(Animation(Motions.Probe(name: n, base: b))) { x = x == 0 ? 100 : 0 }
                 try? await Task.sleep(for: .seconds(0.15))
             }
             Motions.save()
+            Motions.keyframes()
+            Motions.save()
+            for name in ["phases", "phases ease", "phases triggered", "keyframed", "keyframed triggered"] {
+                let ears = ears
+                (ears.all, ears.from) = ([], Date())
+                kind = name
+                if name.hasSuffix("triggered") { try? await Task.sleep(for: .seconds(0.3)); ears.all.append([-1, Date().timeIntervalSince(ears.from), 0]); trigger += 1 }
+                try? await Task.sleep(for: .seconds(4))
+                Motions.out[name] = ears.all
+                Motions.save()
+            }
+            kind = ""
             let line = Animation.linear(duration: 1), swing = Animation.spring(duration: 0.8, bounce: 0.3)
             await twice("linear linear back", line, line, to: 0, after: 0.5)
             await twice("linear linear on", line, line, to: 200, after: 0.5)
@@ -112,6 +157,10 @@ struct MotionsScreen: View {
             await twice("forever default", .linear(duration: 0.4).repeatForever(), .default, to: 100.5, after: 0.7)
             await twice("linear none", line, nil, to: 200, after: 0.5)
             await twice("forever none", .linear(duration: 0.4).repeatForever(), nil, to: 50, after: 0.7)
+            await twice("inter inter", .interpolatingSpring(stiffness: 100, damping: 10), .interpolatingSpring(stiffness: 100, damping: 10), to: 0, after: 0.2)
+            await twice("ease spring late", .easeInOut(duration: 1), swing.delay(0.2), to: 0, after: 0.5)
+            await twice("spring spring late", swing, swing.delay(0.2), to: 0, after: 0.3)
+            await twice("spring twice", swing, .spring(duration: 0.8, bounce: 0.3).speed(2), to: 0, after: 0.3)
             for (n, c) in [("red", Color.Resolved(red: 1, green: 0, blue: 0)), ("green", Color.Resolved(red: 0, green: 1, blue: 0)), ("grey", Color.Resolved(red: 0.5, green: 0.5, blue: 0.5)), ("half", Color.Resolved(red: 0.2, green: 0.4, blue: 0.6, opacity: 0.5))] { Motions.out["colour " + n] = "\(c.animatableData)" }
             Motions.out["angle"] = "\(Angle.degrees(90).animatableData)"; Motions.out["point"] = "\(UnitPoint.bottomTrailing.animatableData)"; Motions.out["size"] = "\(CGSize(width: 3, height: 4).animatableData)"
             let w = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first ?? { let w = UIWindow(frame: UIScreen.main.bounds); w.isHidden = false; return w }()

@@ -150,10 +150,14 @@ extension UIEditMenuInteractionDelegate {
 @MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
+    /// A button's own menu, that a long press opens too.
+    private var own: (() -> UIMenu?)?
+    init(own: @escaping () -> UIMenu?) { self.own = own; super.init() }
     private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in self?.held() }; return g }()
     public override func willMove(to v: UIView?) { super.willMove(to: v); view?.removeGestureRecognizer(hold) }
     public override func didMove(to v: UIView?) { super.didMove(to: v); v?.addGestureRecognizer(hold) }
     private func held() {
+        if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
         guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
         if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
         Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) })

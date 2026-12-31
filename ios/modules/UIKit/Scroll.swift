@@ -184,12 +184,14 @@ extension UIScrollViewDelegate {
     open override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isHighlighted = false; cancelTracking(with: event); sendActions(for: .touchCancel) }
     private func near(_ t: UITouch) -> Bool { bounds.insetBy(dx: -70, dy: -70).contains(t.location(in: self)) }
     private func tapped() {
-        if let s = self as? UISwitch { s.isOn.toggle(); sendActions(for: .valueChanged) }
+        if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); sendActions(for: .valueChanged) }
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         sendActions(for: .touchUpInside); sendActions(for: .primaryActionTriggered)
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
+    public func performPrimaryAction() { tapped() }
+    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
 }
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }

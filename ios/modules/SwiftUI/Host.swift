@@ -73,7 +73,9 @@
     private(set) var turn = 0
     /// How what has changed since the last frame changes.
     private(set) var motion: Animation?
-    private var isStill = false
+    /// The keyboard comes or goes, and what it moves goes with it.
+    var sways = false
+    private(set) var isStill = false
     /// What `animation` and `transaction` say for those under them, in this turn.
     private var overrides: [ObjectIdentifier: Animation?] = [:]
     var stirs: Bool { busy && (motion != nil || !overrides.isEmpty) }
@@ -183,6 +185,8 @@
         busy = true
         defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }
         turn += 1
+        if sways, motion == nil { motion = .interpolatingSpring(stiffness: 333.31, damping: 36.514) }
+        sways = false
         for _ in 0..<60 {
             renew()
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
@@ -311,7 +315,7 @@ final class HostView: UIView {
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
-    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    override func keyboardMoved() { super.keyboardMoved(); if Keyboard.sways, window != nil { host.sways = true }; setNeedsLayout() }
     override var inputAccessoryView: UIView? { host.overKeys }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { host.pass() } else { host.traitsChanged(); setNeedsLayout() } }
 }

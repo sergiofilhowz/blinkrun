@@ -49,8 +49,11 @@ final class Stage: UIView {
                 plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - 8 - h * k / 2)
                 plate.corners = r.map { [$0, $0, $0, $0] } ?? [38, 38, 55, 55]
             } else {
-                plate.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: bounds.height - safe.top)
+                let top = safe.top + (below == nil ? 0 : 10)
+                plate.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
                 plate.corners = [r ?? 38, r ?? 38, 0, 0]
+                if above != nil { plate.transform = steppedBack }
+                below?.covered(by: self, nil)
             }
             plate.safe = UIEdgeInsets(top: 0, left: 0, bottom: safe.bottom, right: 0)
             grabber.isHidden = !s.prefersGrabberVisible
@@ -76,16 +79,74 @@ final class Stage: UIView {
         c.stands(onGlass: isGlass, over: ground != nil)
         setNeedsDisplay()
     }
+    /// On its way in or out: a sheet from under the screen, a question a fifth too large and hardly to be seen. A popover is there at once.
+    private var swing: Swing?, goes = false
+    private var share: CGFloat { guard let p = swing?.part else { return goes ? 0 : 1 }; return goes ? 1 - p : p }
+    func comes() {
+        guard way == .sheet || way == .question && !isBalloon else { return }
+        let s = way == .sheet ? Swing.sheet : .question
+        swing = s
+        if let below, below.above === self { below.above = nil; below.plate.transform = .identity; below.covered(by: self, s) }
+        if way == .sheet { s.move(plate.layer, "position", CGPoint(x: 0, y: bounds.maxY - plate.frame.minY), CGPoint.zero, adds: true); return }
+        let t = plate.layer.transform
+        s.move(plate.layer, "transform", CATransform3DScale(t, 1.2, 1.2, 1), t)
+        s.move(plate.layer, "opacity", 0, 1)
+    }
+    /// It goes, and is out of the window once it is away.
+    func leaves(now: Bool = false, _ done: @escaping () -> Void) {
+        isUserInteractionEnabled = false
+        guard !now, window != nil, way == .sheet || way == .question && !isBalloon else { shown?.viewIfLoaded?.removeFromSuperview(); below?.covered(by: nil, nil); removeFromSuperview(); return DispatchQueue.main.async { done() } }
+        let s = way == .sheet ? Swing.sheet : .question
+        below?.covered(by: nil, s)
+        (swing, goes) = (s, true)
+        if way == .sheet { s.move(plate.layer, "position", CGPoint.zero, CGPoint(x: 0, y: bounds.maxY - plate.frame.minY), adds: true) } else { s.move(plate.layer, "opacity", 1, 0) }
+        setNeedsDisplay()
+        s.after { [self] in removeFromSuperview(); done() }
+    }
+    private var isBalloon: Bool { (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true }
+    /// A sheet that another one covers steps back: a little smaller, with some of it in sight over the other, and in the shade.
+    private weak var above: Stage?
+    private var veil: Veil?
+    private var isWhole: Bool { way == .sheet && !isGlass }
+    private var below: Stage? {
+        guard isWhole, let all = superview?.subviews, let i = all.firstIndex(of: self) else { return nil }
+        return (all[..<i].last { ($0 as? Stage)?.goes == false } as? Stage).flatMap { $0.isWhole ? $0 : nil }
+    }
+    private var steppedBack: CGAffineTransform { let k = (bounds.width - 32) / bounds.width; return CGAffineTransform(translationX: 0, y: -(1 - k) * plate.bounds.height / 2).scaledBy(x: k, y: k) }
+    private func covered(by s: Stage?, _ swing: Swing?) {
+        guard s !== above else { return }
+        above = s
+        let was = plate.layer.transform
+        plate.transform = s == nil ? .identity : steppedBack
+        swing?.move(plate.layer, "transform", was, plate.layer.transform)
+        if let s { let v = veil ?? Veil(); (veil, v.by) = (v, s); v.frame = plate.bounds; plate.addSubview(v) }
+        else if let swing, let v = veil { swing.after { [weak self] in if self?.above == nil { v.removeFromSuperview() } } } else { veil?.removeFromSuperview() }
+    }
+    private final class Veil: UIView {
+        weak var by: Stage?
+        override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { let part = by?.share ?? 0; if part > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: part * (traitCollection.userInterfaceStyle == .dark ? 0.29 : 0.12)))) } }
+        override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    }
     /// How dark it makes what is below.
     private var shade: CGFloat {
-        guard let c = shown, way != .popover, (c.viewIfLoaded as? QuestionView)?.isBalloon != true else { return 0 }
+        guard let c = shown, way != .popover, (c.viewIfLoaded as? QuestionView)?.isBalloon != true, below == nil else { return 0 }
         if way == .sheet, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let i = s.detents.firstIndex(where: { $0.identifier == free }), let at = s.detents.firstIndex(where: { $0 === s.now }), at <= i { return 0 }
         return traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let dark = traitCollection.userInterfaceStyle == .dark, shade = shade
+        let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, ground == nil else { return }
+        guard isGlass, ground == nil, share > 0 else { return }
+        list.save()
+        defer { list.restore() }
+        if share < 1 {
+            if way == .sheet { list.transform(CGAffineTransform(translationX: 0, y: (bounds.maxY - plate.frame.minY) * (1 - share))) }
+            else {
+                if !goes { let c = plate.center, k = 1 + 0.2 * (1 - share); list.transform(CGAffineTransform(translationX: c.x * (1 - k), y: c.y * (1 - k)).scaledBy(x: k, y: k)) }
+                list.layer(opacity: share)
+            }
+        }
+        defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
         Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
     }

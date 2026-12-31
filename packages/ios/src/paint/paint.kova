@@ -223,7 +223,7 @@ fn (h: mut Hand)->backdrop(r: mut Reader) !ListError {
     h->clip(shape, rule)
     h.painter->begin_layer(
         bounds,
-        gfx::LayerOptions{ filters: own filters, keep_below: true, mirror: bounds, .. },
+        gfx::LayerOptions{ filters: own filters, see_below: true, mirror: bounds, .. },
     )
     h.painter->restore()
     h.painter->restore()

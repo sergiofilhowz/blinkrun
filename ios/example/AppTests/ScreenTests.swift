@@ -359,6 +359,9 @@ import XCTest
         XCTAssertEqual(done?.accessibilityLabel, "Done")
         XCTAssertEqual(done?.accessibilityActivate(), true); settle()
         XCTAssertNil(root.presentedViewController)
+        // It is seen until it is under the screen.
+        XCTAssertEqual(hand.gone, 0)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
         XCTAssertEqual(hand.gone, 1)
         XCTAssertEqual(hand.seen, ["in", "out"])
     }

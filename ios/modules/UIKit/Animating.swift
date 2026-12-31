@@ -1,4 +1,37 @@
+@_spi(Modules) import QuartzCore
 import CoreGraphics
+
+/// A movement of the system's own: a spring that comes to rest without swinging. Whoever draws asks how far it is.
+@_spi(Modules) @MainActor public struct Swing {
+    /// How fast it is, how fast it is pushed off, and when at the latest it is over.
+    public let speed: Double, push: Double, lasts: Double
+    public let from: CFTimeInterval
+    private init(_ s: Double, push: Double = 0, lasts: Double) { (speed, self.push, self.lasts, from) = (s, push, lasts, Frame.time) }
+    /// A sheet, whatever covers the screen, and the keyboard.
+    public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
+    public static var question: Swing { Swing(23.08, lasts: 0.4) }
+    /// One screen of a stack over the other.
+    public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
+    public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
+    private var age: Double { Frame.time - from }
+    public var isMoving: Bool { age < lasts }
+    /// From 0 to 1; who asks before the end has to be asked again.
+    public var part: CGFloat {
+        guard isMoving else { return 1 }
+        Frame.moves = true
+        return 1 - exp(-speed * age) * (1 + (speed - push) * age)
+    }
+    /// What starts and ends within it, slowly at both ends or evenly.
+    public func part(from a: Double, to b: Double, even: Bool = false) -> CGFloat { let x = max(0, min(1, (age - a) / (b - a))); if isMoving { Frame.moves = true }; return even ? x : x * x * (3 - 2 * x) }
+    /// The same for a layer.
+    func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any, adds: Bool = false) {
+        let s = CASpringAnimation(keyPath: key)
+        (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed, push, lasts)
+        (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
+        l.add(s, forKey: "swing " + key)
+    }
+    func after(_ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + lasts, execute: f) }
+}
 
 /// What UIView.animate has said of the changes that are made in it: every layer that is asked to change takes its animation from here.
 @MainActor final class Motion {

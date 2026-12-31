@@ -60,11 +60,11 @@ public protocol TransactionKey { associatedtype Value; static var defaultValue: 
 public struct Transaction {
     public var animation: Animation?, disablesAnimations = false, isContinuous = false, tracksVelocity = false, scrollTargetAnchor: UnitPoint?
     private var own: [ObjectIdentifier: Any] = [:]
-    var ends: [() -> Void] = []
+    var ends: [(isAway: Bool, done: () -> Void)] = []
     public init() {}
     public init(animation: Animation?) { self.animation = animation }
     public subscript<K: TransactionKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } }
-    public mutating func addAnimationCompletion(criteria: AnimationCompletionCriteria = .logicallyComplete, _ done: @escaping () -> Void) { ends.append(done) }
+    public mutating func addAnimationCompletion(criteria: AnimationCompletionCriteria = .logicallyComplete, _ done: @escaping () -> Void) { ends.append((criteria == .removed, done)) }
 }
 public struct AnimationCompletionCriteria: Hashable, Sendable { let own: Int; public static let logicallyComplete = Self(own: 0), removed = Self(own: 1) }
 /// How what changes now is to change, while it does.
@@ -80,19 +80,18 @@ final class Moving {
     static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) }
 }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
-    guard Thread.isMainThread else { let r = try body(); for end in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
+    guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
     let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations)
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()
     // Of an animation that moves nothing the end is here already.
-    let wait = m.touched ? m.animation?.lasts ?? 0 : 0
-    for end in t.ends { nonisolated(unsafe) let end = end; if wait > 0 { if wait.isFinite { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { end() } } } else { DispatchQueue.main.async { end() } } }
+    for (isAway, end) in t.ends { nonisolated(unsafe) let end = end; let wait = m.touched ? (isAway ? m.animation?.rests : m.animation?.lasts) ?? 0 : 0; if wait > 0 { if wait.isFinite { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { end() } } } else { DispatchQueue.main.async { end() } } }
     return r
 }
 public func withTransaction<R, V>(_ path: WritableKeyPath<Transaction, V>, _ v: V, _ body: () throws -> R) rethrows -> R { var t = Transaction(animation: Moving.now?.animation); t[keyPath: path] = v; return try withTransaction(t, body) }
 public func withAnimation<R>(_ a: Animation? = .default, _ body: () throws -> R) rethrows -> R { try withTransaction(Transaction(animation: a), body) }
-public func withAnimation<R>(_ a: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ body: () throws -> R, completion: @escaping () -> Void) rethrows -> R { var t = Transaction(animation: a); t.addAnimationCompletion(completion); return try withTransaction(t, body) }
+public func withAnimation<R>(_ a: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ body: () throws -> R, completion: @escaping () -> Void) rethrows -> R { var t = Transaction(animation: a); t.addAnimationCompletion(criteria: completionCriteria, completion); return try withTransaction(t, body) }
 
 // MARK: Coming and going
 
@@ -131,36 +130,6 @@ public struct AnyTransition: @unchecked Sendable {
 }
 public struct ContentTransition: Equatable, Sendable { let own: Int; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { .numericText }; public static func numericText(value: Double) -> Self { .numericText } }
 
-// MARK: Keyframes
-
-public protocol Keyframes<Value> { associatedtype Value }
-public protocol KeyframeTrackContent<Value> { associatedtype Value: Animatable = CGFloat; var steps: [KeyframeStep<Value>] { get } }
-public struct KeyframeStep<Value> { public enum Way { case linear(UnitCurve), cubic, spring(Spring), jump }; public let to: Value, duration: TimeInterval, way: Way }
-@resultBuilder public struct KeyframeTrackContentBuilder<Value: Animatable> {
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> [KeyframeStep<Value>] where K.Value == Value { k.steps }
-    public static func buildBlock(_ all: [KeyframeStep<Value>]...) -> [KeyframeStep<Value>] { all.flatMap { $0 } }
-    public static func buildArray(_ all: [[KeyframeStep<Value>]]) -> [KeyframeStep<Value>] { all.flatMap { $0 } }
-    public static func buildEither(first: [KeyframeStep<Value>]) -> [KeyframeStep<Value>] { first }
-    public static func buildEither(second: [KeyframeStep<Value>]) -> [KeyframeStep<Value>] { second }
-    public static func buildOptional(_ o: [KeyframeStep<Value>]?) -> [KeyframeStep<Value>] { o ?? [] }
-}
-public struct LinearKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval, timingCurve: UnitCurve = .linear) { steps = [KeyframeStep(to: to, duration: duration, way: .linear(timingCurve))] } }
-public struct CubicKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval) { steps = [KeyframeStep(to: to, duration: duration, way: .cubic)] } }
-public struct SpringKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval? = nil, spring: Spring = Spring()) { steps = [KeyframeStep(to: to, duration: duration ?? spring.settlingDuration, way: .spring(spring))] } }
-public struct MoveKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value) { steps = [KeyframeStep(to: to, duration: 0, way: .jump)] } }
-public struct KeyframeTrack<Root, Value: Animatable>: Keyframes { public typealias Track = Self; let path: AnyKeyPath, steps: [KeyframeStep<Value>] }
-extension KeyframeTrack { 
-    public init(_ path: WritableKeyPath<Root, Value>, @KeyframeTrackContentBuilder<Value> content: () -> [KeyframeStep<Value>]) { self.path = path; steps = content() }
-    public init(@KeyframeTrackContentBuilder<Value> content: () -> [KeyframeStep<Value>]) where Root == Value { path = \Root.self; steps = content() }
-}
-public struct AllKeyframes<Value>: Keyframes { let tracks: [Any] }
-@resultBuilder public struct KeyframesBuilder<Value> {
-    public static func buildExpression<V: Animatable>(_ t: KeyframeTrack<Value, V>) -> AllKeyframes<Value> { AllKeyframes(tracks: [t]) }
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: [k]) }
-    public static func buildExpression<K: Keyframes>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { k as? AllKeyframes<Value> ?? AllKeyframes(tracks: [k]) }
-    public static func buildBlock(_ all: AllKeyframes<Value>...) -> AllKeyframes<Value> { AllKeyframes(tracks: all.flatMap(\.tracks)) }
-}
-
 // MARK: Views of the time
 
 public enum TimelineScheduleMode: Sendable { case normal, lowFrequency }
@@ -188,9 +157,5 @@ extension View {
     public nonisolated func contentTransition(_ t: ContentTransition) -> some View { kept("contentTransition", t) }
     public nonisolated func matchedGeometryEffect<ID: Hashable>(id: ID, in space: Namespace.ID, properties: MatchedGeometryProperties = .frame, anchor: UnitPoint = .center, isSource: Bool = true) -> some View { kept("matchedGeometryEffect", AnyHashable(id), space, properties, anchor, isSource) }
     public nonisolated func geometryGroup() -> some View { kept("geometryGroup") }
-    public nonisolated func keyframeAnimator<V, K: Keyframes>(initialValue: V, repeating: Bool = true, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, V) -> some View, @KeyframesBuilder<V> keyframes: @escaping (V) -> K) -> some View where K.Value == V { kept("keyframeAnimator", content(PlaceholderContentView(), initialValue)) }
-    public nonisolated func keyframeAnimator<V, K: Keyframes>(initialValue: V, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, V) -> some View, @KeyframesBuilder<V> keyframes: @escaping (V) -> K) -> some View where K.Value == V { kept("keyframeAnimator", content(PlaceholderContentView(), initialValue)) }
-    public nonisolated func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { kept("phaseAnimator", phases.first { _ in true }.map { AnyView(content(PlaceholderContentView(), $0)) } as Any) }
-    public nonisolated func phaseAnimator<P: Equatable>(_ phases: some Sequence<P>, trigger: some Equatable, @ViewBuilder content: @escaping (PlaceholderContentView<Self>, P) -> some View, animation: @escaping (P) -> Animation? = { _ in .default }) -> some View { kept("phaseAnimator", phases.first { _ in true }.map { AnyView(content(PlaceholderContentView(), $0)) } as Any) }
 }
 public struct MatchedGeometryProperties: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let position = Self(rawValue: 1), size = Self(rawValue: 2), frame: Self = [.position, .size] }
