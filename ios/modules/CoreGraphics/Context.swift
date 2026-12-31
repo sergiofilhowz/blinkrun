@@ -62,6 +62,11 @@ public final class CGContext: @unchecked Sendable {
     public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
     public func setAllowsAntialiasing(_ on: Bool) {}
     public func setShouldSmoothFonts(_ on: Bool) {}
+    public func setAllowsFontSmoothing(_ on: Bool) {}
+    public func setAllowsFontSubpixelPositioning(_ on: Bool) {}
+    public func setShouldSubpixelPositionFonts(_ on: Bool) {}
+    public func setAllowsFontSubpixelQuantization(_ on: Bool) {}
+    public func setShouldSubpixelQuantizeFonts(_ on: Bool) {}
     public var textMatrix: CGAffineTransform { get { pen.textMatrix } set { pen.textMatrix = newValue } }
     public var textPosition: CGPoint { get { CGPoint(x: pen.textMatrix.tx, y: pen.textMatrix.ty) } set { (pen.textMatrix.tx, pen.textMatrix.ty) = (newValue.x, newValue.y) } }
 

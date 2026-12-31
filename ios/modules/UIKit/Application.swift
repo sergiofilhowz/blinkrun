@@ -17,7 +17,7 @@ public nonisolated struct Phone: Sendable {
     nonisolated(unsafe) public static var current = Phone()
 }
 
-public final class UIScreen: NSObject, UITraitEnvironment {
+@MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
     public static let main = UIScreen()
     public class var screens: [UIScreen] { [main] }
     public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.size) }
@@ -47,7 +47,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 }
 
 public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
-public final class UIDevice: NSObject {
+@MainActor @preconcurrency public final class UIDevice: NSObject {
     public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
     public var name: String { Phone.current.name }
@@ -70,7 +70,7 @@ public final class UIDevice: NSObject {
 
 public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
 
-@MainActor public protocol UIApplicationDelegate: NSObjectProtocol {
+@MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
     func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
     func applicationDidReceiveMemoryWarning(_ a: UIApplication)
@@ -85,7 +85,7 @@ extension UIApplicationDelegate {
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
 }
 
-open class UIApplication: UIResponder {
+@MainActor @preconcurrency open class UIApplication: UIResponder {
     public nonisolated enum State: Int, Sendable { case active, inactive, background }
     public nonisolated struct LaunchOptionsKey: Hashable, Sendable { public let rawValue: String }
     public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
@@ -125,18 +125,18 @@ open class UIApplication: UIResponder {
     public nonisolated static let didFinishLaunchingNotification = Notification.Name("UIApplicationDidFinishLaunchingNotification"), willTerminateNotification = Notification.Name("UIApplicationWillTerminateNotification"), didReceiveMemoryWarningNotification = Notification.Name("UIApplicationDidReceiveMemoryWarningNotification"), significantTimeChangeNotification = Notification.Name("UIApplicationSignificantTimeChangeNotification"), userDidTakeScreenshotNotification = Notification.Name("UIApplicationUserDidTakeScreenshotNotification")
     public nonisolated static let openSettingsURLString = "app-settings:", openNotificationSettingsURLString = "app-settings:notifications"
 }
-public final class UISceneDestructionRequestOptions: NSObject {}
-public final class UISceneConfiguration: NSObject { public let name: String?; public var delegateClass: AnyClass?; public init(name: String?, sessionRole: UISceneSession.Role) { self.name = name } }
-public final class UISceneSession: NSObject {
+@MainActor @preconcurrency public final class UISceneDestructionRequestOptions: NSObject {}
+@MainActor @preconcurrency public final class UISceneConfiguration: NSObject { public let name: String?; public var delegateClass: AnyClass?; public init(name: String?, sessionRole: UISceneSession.Role) { self.name = name } }
+@MainActor @preconcurrency public final class UISceneSession: NSObject {
     public nonisolated struct Role: Hashable, Sendable { public let rawValue: String; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication, configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
     public weak var scene: UIScene?
     public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
 }
-@MainActor public protocol UISceneDelegate: NSObjectProtocol {}
-@MainActor public protocol UIWindowSceneDelegate: UISceneDelegate {}
+@MainActor @preconcurrency public protocol UISceneDelegate: NSObjectProtocol {}
+@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate {}
 
-open class UIScene: UIResponder {
+@MainActor @preconcurrency open class UIScene: UIResponder {
     public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     public final class ConnectionOptions: NSObject {}
     public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
@@ -146,8 +146,8 @@ open class UIScene: UIResponder {
     open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.safeArea.top) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
-open class UIWindowScene: UIScene, UITraitEnvironment {
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.safeArea.top) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
+@MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
     public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { .portrait }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
@@ -159,9 +159,9 @@ open class UIWindowScene: UIScene, UITraitEnvironment {
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }
     open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { unready("turning the screen") }
 }
-public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
+@MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
 
-open class UIWindow: UIView {
+@MainActor @preconcurrency open class UIWindow: UIView {
     public nonisolated struct Level: Hashable, Comparable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
@@ -265,8 +265,8 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
 
 // MARK: Taps of the motor: felt by nobody
 
-open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
-open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
+@MainActor @preconcurrency open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
+@MainActor @preconcurrency open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
     public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }
     public let style: FeedbackStyle
     public init(style: FeedbackStyle = .medium) { self.style = style; super.init() }
@@ -275,5 +275,5 @@ open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
     open func impactOccurred(intensity: CGFloat) {}
     open func impactOccurred(at: CGPoint) {}
 }
-open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {} }
-open class UINotificationFeedbackGenerator: UIFeedbackGenerator { public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }
+@MainActor @preconcurrency open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {} }
+@MainActor @preconcurrency open class UINotificationFeedbackGenerator: UIFeedbackGenerator { public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }

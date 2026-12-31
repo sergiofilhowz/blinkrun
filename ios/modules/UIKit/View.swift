@@ -7,8 +7,7 @@ public nonisolated struct UILayoutPriority: Hashable, Sendable {
     public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
 }
 public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
-public enum NSLayoutConstraint { public typealias Axis = NSLayoutAxis }
-@MainActor public protocol UICoordinateSpace: NSObjectProtocol {
+@MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
     var bounds: CGRect { get }
     func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint
     func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint
@@ -16,7 +15,7 @@ public enum NSLayoutConstraint { public typealias Axis = NSLayoutAxis }
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect
 }
 
-open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+@MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
     public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     public nonisolated struct AutoresizingMask: OptionSet, Sendable {
@@ -52,6 +51,7 @@ open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues,
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
     open var autoresizingMask: AutoresizingMask = [], autoresizesSubviews = true, translatesAutoresizingMaskIntoConstraints = true
+    var held: [NSLayoutConstraint] = []
     private func sized(from old: CGSize) {
         guard bounds.size != old else { return }
         if contentMode == .redraw { setNeedsDisplay() }
@@ -159,7 +159,7 @@ open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues,
     open func setNeedsLayout() { layer.setNeedsLayout() }
     open func layoutIfNeeded() { layer.layoutIfNeeded() }
     open func layoutSubviews() {}
-    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } }
+    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
@@ -245,7 +245,7 @@ open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues,
     open func named(_ key: String) -> Any? { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("\(type(of: self)) value(forKey: \"\(key)\")") }
 }
 public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
-@MainActor public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }
+@MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }
 final class TraitChanges: UITraitOverrides {
     var all: [ObjectIdentifier: (inout any UIMutableTraits) -> Void] = [:], values: [ObjectIdentifier: Any] = [:]
     let told: () -> Void
@@ -260,10 +260,10 @@ final class TraitChanges: UITraitOverrides {
 /// Carries a value out of a closure that says it runs on the main actor.
 nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
-open class UIFocusEffect: NSObject {}
-@MainActor public protocol UIFocusItem: AnyObject { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+@MainActor @preconcurrency open class UIFocusEffect: NSObject {}
+@MainActor @preconcurrency public protocol UIFocusItem: AnyObject { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
 extension UIView: UIFocusItem {}
-public final class UIFocusSystem: NSObject {
+@MainActor @preconcurrency public final class UIFocusSystem: NSObject {
     public weak var focusedItem: (any UIFocusItem)?
     static let one = UIFocusSystem()
     public class func focusSystem(for environment: Any) -> UIFocusSystem? { one }
@@ -271,27 +271,27 @@ public final class UIFocusSystem: NSObject {
     public func updateFocusIfNeeded() {}
 }
 
-open class UIImageView: UIView {
+@MainActor @preconcurrency open class UIImageView: UIView {
     open var image: UIImage?, highlightedImage: UIImage?, isHighlighted = false, preferredSymbolConfiguration: UIImage.SymbolConfiguration?
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open override var intrinsicContentSize: CGSize { image?.size ?? super.intrinsicContentSize }
 }
-open class UILabel: UIView {
+@MainActor @preconcurrency open class UILabel: UIView {
     open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
     open override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a label's text") }
 }
 public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
-open class UIVisualEffect: NSObject {}
-open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
-open class UIVisualEffectView: UIView {
+@MainActor @preconcurrency open class UIVisualEffect: NSObject {}
+@MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
+@MainActor @preconcurrency open class UIVisualEffectView: UIView {
     open var effect: UIVisualEffect?
     public let contentView = UIView()
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
 }
-open class UIActivityIndicatorView: UIView {
+@MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     public nonisolated enum Style: Int, Sendable { case medium = 100, large }
     open var style = Style.medium, hidesWhenStopped = true, color: UIColor! = .gray
     public private(set) var isAnimating = false

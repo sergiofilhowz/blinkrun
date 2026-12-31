@@ -56,3 +56,22 @@ public func CTLineDraw(_ l: CTLine, _ ctx: CGContext) { unready() }
 public func CTLineGetTypographicBounds(_ l: CTLine, _ a: UnsafeMutablePointer<CGFloat>?, _ d: UnsafeMutablePointer<CGFloat>?, _ g: UnsafeMutablePointer<CGFloat>?) -> Double { unready() }
 public func CTRunGetGlyphCount(_ r: CTRun) -> Int { unready() }
 public func CTRunGetGlyphs(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGGlyph>) { unready() }
+
+public func CTFontGetUnderlineThickness(_ f: CTFont) -> CGFloat { unready("the underline of a font") }
+public func CTFontGetUnderlinePosition(_ f: CTFont) -> CGFloat { unready("the underline of a font") }
+public struct CTRunStatus: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let rightToLeft = Self(rawValue: 1), nonMonotonic = Self(rawValue: 2), hasNonIdentityMatrix = Self(rawValue: 4) }
+public func CTRunGetStatus(_ r: CTRun) -> CTRunStatus { unready("the glyphs of a line") }
+public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { unready("the glyphs of a line") }
+public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CFIndex>) { unready("the glyphs of a line") as Void }
+public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { unready("the glyphs of a line") as Void }
+public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { unready("the glyphs of a line") as Void }
+public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { unready("the glyphs of a line") as Void }
+public final class CTTypesetter: @unchecked Sendable { let text: NSAttributedString; init(_ t: NSAttributedString) { text = t } }
+public func CTTypesetterCreateWithAttributedString(_ s: NSAttributedString) -> CTTypesetter { CTTypesetter(s) }
+public func CTTypesetterCreateLine(_ t: CTTypesetter, _ r: CFRange) -> CTLine { CTLine(t.text.attributedSubstring(from: NSRange(location: r.location, length: r.length))) }
+public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
+public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
+public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
+public final class CTParagraphStyle: @unchecked Sendable { public let settings: [CTParagraphStyleSpecifier: Data]; init(_ s: [CTParagraphStyleSpecifier: Data]) { settings = s } }
+public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle { CTParagraphStyle(Dictionary(UnsafeBufferPointer(start: s, count: n).map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }) }
+nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString

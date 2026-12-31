@@ -83,9 +83,9 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public func performAsCurrent(_ body: () -> Void) { let was = Self.current; Self.current = self; defer { Self.current = was }; body() }
     public static var systemTraitsAffectingColorAppearance: [any UITraitDefinition.Type] { [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self] }
 }
-@MainActor public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
-public protocol UITraitChangeRegistration {}
-@MainActor public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+@MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
+@MainActor @preconcurrency public protocol UITraitChangeRegistration {}
+@MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
 
 // MARK: Colours
 
@@ -196,6 +196,19 @@ extension CTFontDescriptor {
         public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute")
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
+    public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
+    private nonisolated var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
+    private nonisolated var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
+    public nonisolated var symbolicTraits: SymbolicTraits {
+        if let f = file { let s = f.subfamily.lowercased(); return (s.contains("bold") ? .traitBold : SymbolicTraits()).union(s.contains("italic") || s.contains("oblique") ? .traitItalic : []) }
+        let w = traits[kCTFontWeightTrait] as? CGFloat ?? 0
+        return SymbolicTraits(rawValue: traits[kCTFontSymbolicTrait] as? UInt32 ?? 0).union(w >= 0.4 ? .traitBold : [])
+    }
+    /// The same family with these traits. Nil when a family of files has no such member.
+    public nonisolated func withSymbolicTraits(_ t: SymbolicTraits) -> CTFontDescriptor? {
+        guard let f = file else { return adding([kCTFontTraitsAttribute: traits.merging([kCTFontSymbolicTrait: t.rawValue, kCTFontWeightTrait: t.contains(.traitBold) ? CGFloat(0.4) : 0]) { $1 }]) }
+        return FontShelf.members(of: f.family).lazy.map { CTFontDescriptor([kCTFontNameAttribute: $0]) }.first { $0.symbolicTraits.isSuperset(of: t) && $0.symbolicTraits.isDisjoint(with: SymbolicTraits([.traitBold, .traitItalic]).subtracting(t)) }
+    }
     public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
@@ -278,11 +291,17 @@ public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
     @MainActor public func addClip() { guard let ctx = UIGraphicsGetCurrentContext() else { return }; ctx.beginPath(); ctx.addPath(own); ctx.clip(using: usesEvenOddFillRule ? .evenOdd : .winding) }
 }
 
-private var contexts: [CGContext] = []
-public func UIGraphicsGetCurrentContext() -> CGContext? { contexts.last }
-public func UIGraphicsPushContext(_ c: CGContext) { contexts.append(c) }
-public func UIGraphicsPopContext() { contexts.removeLast() }
-public func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
+nonisolated(unsafe) private var contexts: [CGContext] = []
+public nonisolated func UIGraphicsGetCurrentContext() -> CGContext? { contexts.last }
+public nonisolated func UIGraphicsPushContext(_ c: CGContext) { contexts.append(c) }
+public nonisolated func UIGraphicsPopContext() { contexts.removeLast() }
+/// The marks of a drawing begun here, and its scale: nil outside of one.
+nonisolated(unsafe) private var drawings: [(CGContext, CGSize, CGFloat)] = []
+public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k)); c.scaleBy(x: k, y: k); drawings.append((c, s, k)); UIGraphicsPushContext(c) }
+public nonisolated func UIGraphicsBeginImageContext(_ s: CGSize) { UIGraphicsBeginImageContextWithOptions(s, false, 1) }
+public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0, size: $0.1, scale: $0.2) } }
+public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
+public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
 public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @unchecked Sendable {
     public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
@@ -292,7 +311,7 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
     public override init() { super.init() }
     public convenience init(for traits: UITraitCollection) { self.init(); scale = traits.displayScale }
 }
-public final class UIGraphicsImageRendererContext: NSObject {
+@MainActor @preconcurrency public final class UIGraphicsImageRendererContext: NSObject {
     public let cgContext: CGContext, format: UIGraphicsImageRendererFormat
     init(_ c: CGContext, _ f: UIGraphicsImageRendererFormat) { (cgContext, format) = (c, f) }
     public func fill(_ r: CGRect) { cgContext.fill(r) }
@@ -300,7 +319,7 @@ public final class UIGraphicsImageRendererContext: NSObject {
     public func clip(to r: CGRect) { cgContext.clip(to: r) }
     public var currentImage: UIImage { unready() }
 }
-public final class UIGraphicsImageRenderer: NSObject {
+@MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
     public let format: UIGraphicsImageRendererFormat
     private let bounds: CGRect
     public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }

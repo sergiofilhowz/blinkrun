@@ -9,7 +9,7 @@ public nonisolated struct UIAccessibilityTraits: OptionSet, Sendable, Hashable {
 public nonisolated enum UIAccessibilityContainerType: Int, Sendable { case none, dataTable, list, landmark, semanticGroup }
 public nonisolated enum UIAccessibilityScrollDirection: Int, Sendable { case right = 1, left, up, down, next, previous }
 public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
-@MainActor public protocol UIAccessibilityIdentification: NSObjectProtocol { var accessibilityIdentifier: String? { get set } }
+@MainActor @preconcurrency public protocol UIAccessibilityIdentification: NSObjectProtocol { var accessibilityIdentifier: String? { get set } }
 
 /// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change;
 /// any other object says nothing.
@@ -41,7 +41,7 @@ extension NSObjectProtocol {
     @MainActor public func accessibilityElementIsFocused() -> Bool { heard?.accessibilityElementIsFocused() ?? false }
 }
 
-open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification, NamedValues {
+@MainActor @preconcurrency open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification, NamedValues {
     open weak var accessibilityContainer: AnyObject?
     open var accessibilityFrameInContainerSpace = CGRect.zero
     public init(accessibilityContainer: Any) { self.accessibilityContainer = accessibilityContainer as AnyObject; super.init(); isAccessibilityElement = true }
@@ -52,7 +52,7 @@ open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification, N
     }
     public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("UIAccessibilityElement value(forKey: \"\(key)\")") } }
 }
-public final class UIAccessibilityCustomAction: NSObject {
+@MainActor @preconcurrency public final class UIAccessibilityCustomAction: NSObject {
     public typealias Handler = (UIAccessibilityCustomAction) -> Bool
     public var name: String, image: UIImage?, category: String?
     public weak var target: AnyObject?
@@ -61,7 +61,7 @@ public final class UIAccessibilityCustomAction: NSObject {
     public init(name: String, image: UIImage? = nil, target: Any?, selector: Selector) { (self.name, self.image, self.target, self.selector) = (name, image, target as AnyObject?, selector) }
     public init(name: String, image: UIImage? = nil, actionHandler: Handler?) { (self.name, self.image, self.actionHandler, selector) = (name, image, actionHandler, Selector("")) }
 }
-public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
+@MainActor @preconcurrency public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
 
 /// VoiceOver's settings and what an app tells it. A test turns the settings with `UIAccessibility.settings`.
 public enum UIAccessibility {
@@ -93,3 +93,8 @@ public enum UIAccessibility {
 extension NSAttributedString.Key {
     public nonisolated static let accessibilitySpeechQueueAnnouncement = Self(rawValue: "UIAccessibilitySpeechAttributeQueueAnnouncement"), accessibilitySpeechLanguage = Self(rawValue: "UIAccessibilitySpeechAttributeLanguage"), accessibilitySpeechPunctuation = Self(rawValue: "UIAccessibilitySpeechAttributePunctuation"), accessibilitySpeechAnnouncementPriority = Self(rawValue: "UIAccessibilitySpeechAttributeAnnouncementPriority")
 }
+
+public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }
+/// Read line by line, as a page of a book.
+@MainActor @preconcurrency public protocol UIAccessibilityReadingContent { func accessibilityLineNumber(for p: CGPoint) -> Int; func accessibilityContent(forLineNumber: Int) -> String?; func accessibilityFrame(forLineNumber: Int) -> CGRect; func accessibilityPageContent() -> String?; func accessibilityAttributedContent(forLineNumber: Int) -> NSAttributedString?; func accessibilityAttributedPageContent() -> NSAttributedString? }
+extension UIAccessibilityReadingContent { public func accessibilityAttributedContent(forLineNumber n: Int) -> NSAttributedString? { accessibilityContent(forLineNumber: n).map { NSAttributedString(string: $0) } }; public func accessibilityAttributedPageContent() -> NSAttributedString? { accessibilityPageContent().map { NSAttributedString(string: $0) } } }

@@ -5,7 +5,7 @@ import CoreGraphics
 public nonisolated enum NSTextAlignment: Int, Sendable { case left, center, right, justified, natural }
 public nonisolated enum NSWritingDirection: Int, Sendable { case natural = -1, leftToRight, rightToLeft }
 public nonisolated enum NSLineBreakMode: Int, Sendable { case byWordWrapping, byCharWrapping, byClipping, byTruncatingHead, byTruncatingTail, byTruncatingMiddle }
-public nonisolated struct NSUnderlineStyle: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), byWord = Self(rawValue: 0x8000) }
+public nonisolated struct NSUnderlineStyle: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400), byWord = Self(rawValue: 0x8000) }
 public nonisolated struct NSStringDrawingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let usesLineFragmentOrigin = Self(rawValue: 1), usesFontLeading = Self(rawValue: 2), truncatesLastVisibleLine = Self(rawValue: 32) }
 public nonisolated final class NSStringDrawingContext: NSObject {}
 
@@ -50,7 +50,7 @@ public nonisolated final class NSTextTab: NSObject, @unchecked Sendable {
 }
 public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?; public override init() { super.init() } }
 
-open class NSTextAttachment: NSObject {
+@MainActor @preconcurrency open class NSTextAttachment: NSObject {
     open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
     public init(data: Data?, ofType type: String?) { (contents, fileType) = (data, type) }
@@ -78,7 +78,7 @@ extension NSAttributedString {
 // MARK: The storage
 
 public nonisolated struct NSTextStorageEditActions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let editedAttributes = Self(rawValue: 1), editedCharacters = Self(rawValue: 2) }
-@MainActor public protocol NSTextStorageDelegate: NSObjectProtocol {
+@MainActor @preconcurrency public protocol NSTextStorageDelegate: NSObjectProtocol {
     func textStorage(_ s: NSTextStorage, willProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
     func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
 }
@@ -135,7 +135,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
 
 // MARK: The layout
 
-open class NSTextContainer: NSObject {
+@MainActor @preconcurrency open class NSTextContainer: NSObject {
     open var size: CGSize, lineFragmentPadding: CGFloat = 5, maximumNumberOfLines = 0, lineBreakMode = NSLineBreakMode.byWordWrapping, exclusionPaths: [UIBezierPath] = [], widthTracksTextView = false, heightTracksTextView = false
     open weak var layoutManager: NSLayoutManager?
     public init(size: CGSize) { self.size = size }
@@ -143,7 +143,7 @@ open class NSTextContainer: NSObject {
     open var isSimpleRectangular: Bool { exclusionPaths.isEmpty }
     open func lineFragmentRect(forProposedRect r: CGRect, at i: Int, writingDirection: NSWritingDirection, remaining: UnsafeMutablePointer<CGRect>?) -> CGRect { CGRect(x: 0, y: r.minY, width: min(size.width, r.width), height: r.height) }
 }
-@MainActor public protocol NSLayoutManagerDelegate: NSObjectProtocol {
+@MainActor @preconcurrency public protocol NSLayoutManagerDelegate: NSObjectProtocol {
     func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs: UnsafePointer<CGGlyph>, properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) -> Int
     func layoutManager(_ m: NSLayoutManager, shouldSetLineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in: NSTextContainer, forGlyphRange: NSRange) -> Bool
     func layoutManager(_ m: NSLayoutManager, shouldUse: NSLayoutManager.ControlCharacterAction, forControlCharacterAt: Int) -> NSLayoutManager.ControlCharacterAction
@@ -155,7 +155,7 @@ extension NSLayoutManagerDelegate {
 }
 public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
 public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
-open class NSLayoutManager: NSObject {
+@MainActor @preconcurrency open class NSLayoutManager: NSObject {
     public typealias GlyphProperty = NSGlyphProperty
     public typealias ControlCharacterAction = NSControlCharacterAction
     open weak var textStorage: NSTextStorage?

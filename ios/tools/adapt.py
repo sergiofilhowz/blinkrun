@@ -6,7 +6,11 @@
 What it changes, and nothing else:
 - `os(iOS)` and `targetEnvironment(simulator)` in #if become a flag that is always set, `os(Linux)` one that never is.
 - `@objc` goes, as there is no Objective-C runtime; `#selector(x)` becomes a `Selector` that knows the method itself.
-- Each file starts with #sourceLocation, on the line of its first line, so that errors, `#filePath` and failures name the original.
+- `import Foundation` becomes `import BlinkrunFoundation`, which gives Linux's Foundation and what that lacks.
+- An extension that overrides, right after its class, joins the class: only Objective-C overrides from an extension.
+- `@Entry var x = v` of the environment is written out as the key that the macro would make.
+- Each file starts with that import and #sourceLocation, on the line of its first line, so that errors, `#filePath` and
+  failures name the original.
 
 A file whose text stays the same is not written again: the compiler sees no change.
 """
@@ -16,6 +20,10 @@ import sys
 
 CONDITION = re.compile(r'^[ \t]*#(?:if|elseif)\b[^\n]*', re.M)
 WANTED = re.compile(r'@objc\b|#selector\b|@IBAction\b|@IBOutlet\b|@NSManaged\b')
+ENTRY = re.compile(r'@Entry[ \t]+((?:\w+[ \t]+)*)var[ \t]+(\w+)[ \t]*(?::[ \t]*([^=\n{]+?))?[ \t]*(?:=[ \t]*([^\n]+?))?[ \t]*(//[^\n]*)?$', re.M)
+FOUNDATION = re.compile(r'^((?:@\w+(?:\(\w+\))?[ \t]+)*)import Foundation\b(?=[ \t]*(?:;|//|$))', re.M)
+JOINS = re.compile(r'^\}(\s*)extension (\w+) \{(?=\s*(?:(?:public|open|internal) )?override )', re.M)
+LITERAL = ((re.compile(r'true|false'), 'Bool'), (re.compile(r'-?[\d_]+'), 'Int'), (re.compile(r'-?[\d_]+\.\d+'), 'Double'), (re.compile(r'"[^"]*"'), 'String'))
 TYPE = re.compile(r'\b(class|struct|enum|actor|extension|protocol)\s+([A-Za-z_][\w.]*)')
 
 
@@ -126,13 +134,28 @@ def selector(inner, around):
     return f'Selector("{objective}", {owner}.{name}{whole[2] or ""}{" as " + cast[2] if cast and cast[1][0] != "(" else ""})'
 
 
+def entry(found):
+    words, name, kind, value, note = found.groups()
+    kind = kind or next((k for shape, k in LITERAL if value and shape.fullmatch(value)), None) or value.split('(')[0]
+    return (f'{words}var {name}: {kind} {{ get {{ self[__Key_{name}.self] }} set {{ self[__Key_{name}.self] = newValue }} }}; '
+            f'private enum __Key_{name}: EnvironmentKey {{ static var defaultValue: {kind} {{ {value or "nil"} }} }}{" " + note if note else ""}')
+
+
+def join(found):
+    before = found.string[:found.start()]
+    last = [m for m in re.finditer(r'^(?:[\w@() ]+ )?(?:class|extension) (\w+)[^\n]*\{[ \t]*$', before, re.M)]
+    same = last and last[-1][1] == found[2] and not re.search(r'^\}', before[last[-1].end():], re.M)
+    return found[1] if same else found[0]
+
+
 def adapt(text):
     def condition(found):
         line = found[0]
         line = re.sub(r'\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)', 'BLINKRUN_IOS', line)
         return re.sub(r'\bos\(\s*Linux\s*\)', 'BLINKRUN_LINUX', line)
 
-    text = CONDITION.sub(condition, text)
+    text = JOINS.sub(join, FOUNDATION.sub(r'\1import BlinkrunFoundation', text))
+    text = ENTRY.sub(entry, CONDITION.sub(condition, text))
     if not WANTED.search(text):
         return text
     # the types around each place: where a brace opens after `class X`, until it closes
@@ -161,9 +184,10 @@ def adapt(text):
                     edits.append((i, end, ' ' * (end - i)))
                     i = end
                 elif word == '#selector':
-                    end = bracket(text, name.end())
+                    start = text.index('(', name.end())
+                    end = bracket(text, start)
                     inside = next((one for one in reversed(around) if one), None)
-                    edits.append((i, end, selector(text[name.end() + 1:end - 1], inside) + '\n' * text.count('\n', i, end)))
+                    edits.append((i, end, selector(text[start + 1:end - 1], inside) + '\n' * text.count('\n', i, end)))
                     i = end
                 else:
                     i += len(word)
@@ -200,7 +224,7 @@ def main():
                 seen.add(to)
                 with open(path, encoding='utf-8') as f:
                     text = f.read()
-                new = f'#sourceLocation(file: "{os.path.abspath(path)}", line: 1)\n' + adapt(text)
+                new = f'import BlinkrunFoundation\n#sourceLocation(file: "{os.path.abspath(path)}", line: 1)\n' + adapt(text)
                 if os.path.exists(to):
                     with open(to, encoding='utf-8') as f:
                         if f.read() == new:

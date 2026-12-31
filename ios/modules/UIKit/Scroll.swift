@@ -1,6 +1,6 @@
 import CoreGraphics
 
-@MainActor public protocol UIScrollViewDelegate: NSObjectProtocol {
+@MainActor @preconcurrency public protocol UIScrollViewDelegate: NSObjectProtocol {
     func scrollViewDidScroll(_ v: UIScrollView)
     func scrollViewDidZoom(_ v: UIScrollView)
     func scrollViewWillBeginDragging(_ v: UIScrollView)
@@ -31,7 +31,7 @@ extension UIScrollViewDelegate {
     public func scrollViewDidScrollToTop(_ v: UIScrollView) {}
 }
 
-open class UIScrollView: UIView, UIGestureRecognizerDelegate {
+@MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
     public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }
@@ -84,14 +84,14 @@ open class UIScrollView: UIView, UIGestureRecognizerDelegate {
     public private(set) lazy var pinchGestureRecognizer: UIPinchGestureRecognizer? = { let g = UIPinchGestureRecognizer(); addGestureRecognizer(g); return g }()
     open func touchesShouldBegin(_ touches: Set<UITouch>, with event: UIEvent?, in view: UIView) -> Bool { true }
     open func touchesShouldCancel(in view: UIView) -> Bool { true }
-    public let contentLayoutGuide = UILayoutGuide(), frameLayoutGuide = UILayoutGuide()
+    public private(set) lazy var contentLayoutGuide = UILayoutGuide(self) { v in CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
+    public private(set) lazy var frameLayoutGuide = UILayoutGuide(self) { v in v.bounds }
     open func stopScrollingAndZooming() {}
 }
-public final class UILayoutGuide: NSObject { public internal(set) var layoutFrame = CGRect.zero }
 
 // MARK: Controls
 
-open class UIControl: UIView {
+@MainActor @preconcurrency open class UIControl: UIView {
     public nonisolated struct Event: OptionSet, Sendable, Hashable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -122,8 +122,8 @@ open class UIControl: UIView {
     open func endTracking(_ touch: UITouch?, with event: UIEvent?) {}
     open func cancelTracking(with event: UIEvent?) {}
 }
-open class UIButton: UIControl {
-    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7 }
+@MainActor @preconcurrency open class UIButton: UIControl {
+    public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], images: [State: UIImage] = [:], colors: [State: UIColor] = [:]
     public let titleLabel: UILabel? = UILabel(), imageView: UIImageView? = UIImageView()
     open var menu: UIMenu?, showsMenuAsPrimaryAction = false, buttonType = ButtonType.custom
@@ -135,20 +135,20 @@ open class UIButton: UIControl {
     open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
     open var currentTitle: String? { title(for: state) }
 }
-open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
-open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on } }
+@MainActor @preconcurrency open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
+@MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on } }
 
-open class UIDatePicker: UIControl {
+@MainActor @preconcurrency open class UIDatePicker: UIControl {
     public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
     open var date = Date(), minimumDate: Date?, maximumDate: Date?, calendar: Calendar! = .current, locale: Locale?, timeZone: TimeZone?, datePickerMode = Mode.dateAndTime, preferredDatePickerStyle = UIDatePickerStyle.automatic, minuteInterval = 1, countDownDuration: TimeInterval = 0, roundsToMinuteInterval = true
     open func setDate(_ d: Date, animated: Bool) { date = d }
 }
 public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }
 
-@MainActor public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
-@MainActor public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
+@MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
+@MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
 extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }
-open class UIPickerView: UIView {
+@MainActor @preconcurrency open class UIPickerView: UIView {
     open weak var dataSource: (any UIPickerViewDataSource)?, delegate: (any UIPickerViewDelegate)?
     private var picked: [Int: Int] = [:]
     open var numberOfComponents: Int { dataSource?.numberOfComponents(in: self) ?? 0 }

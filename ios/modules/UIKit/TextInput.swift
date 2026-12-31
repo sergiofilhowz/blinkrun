@@ -13,7 +13,7 @@ public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `defaul
 public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
 public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name") }
 
-@MainActor public protocol UITextInputTraits: NSObjectProtocol {
+@MainActor @preconcurrency public protocol UITextInputTraits: NSObjectProtocol {
     var autocapitalizationType: UITextAutocapitalizationType { get set }
     var autocorrectionType: UITextAutocorrectionType { get set }
     var spellCheckingType: UITextSpellCheckingType { get set }
@@ -44,30 +44,30 @@ extension UITextInputTraits {
     public var isSecureTextEntry: Bool { get { false } set {} }
     public var textContentType: UITextContentType! { get { nil } set {} }
 }
-@MainActor public protocol UIKeyInput: UITextInputTraits { var hasText: Bool { get }; func insertText(_ text: String); func deleteBackward() }
+@MainActor @preconcurrency public protocol UIKeyInput: UITextInputTraits { var hasText: Bool { get }; func insertText(_ text: String); func deleteBackward() }
 
 public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
 public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
 public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
 public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
-open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
-open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
-open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
-@MainActor public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?) }
-@MainActor public protocol UITextInputTokenizer: NSObjectProtocol {
+@MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
+@MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
+@MainActor @preconcurrency open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
+@MainActor @preconcurrency public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?) }
+@MainActor @preconcurrency public protocol UITextInputTokenizer: NSObjectProtocol {
     func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange?
     func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool
     func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition?
     func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool
 }
-open class UITextInputStringTokenizer: NSObject, UITextInputTokenizer {
+@MainActor @preconcurrency open class UITextInputStringTokenizer: NSObject, UITextInputTokenizer {
     public init(textInput: UIResponder & UITextInput) { super.init() }
     open func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange? { unready("the words around a place") }
     open func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
     open func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition? { unready("the words around a place") }
     open func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
 }
-@MainActor public protocol UITextInput: UIKeyInput {
+@MainActor @preconcurrency public protocol UITextInput: UIKeyInput {
     func text(in range: UITextRange) -> String?
     func replace(_ range: UITextRange, withText text: String)
     var selectedTextRange: UITextRange? { get set }
@@ -101,9 +101,31 @@ extension UITextInput {
     public func shouldChangeText(in: UITextRange, replacementText: String) -> Bool { true }
     public var textInputView: UIView { self as! UIView }
 }
-public final class UITextInputAssistantItem: NSObject { public var leadingBarButtonGroups: [UIBarButtonItemGroup] = [], trailingBarButtonGroups: [UIBarButtonItemGroup] = [], allowsHidingShortcuts = true }
-public final class UIBarButtonItemGroup: NSObject {}
-public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
+@MainActor @preconcurrency public final class UITextInputAssistantItem: NSObject { public var leadingBarButtonGroups: [UIBarButtonItemGroup] = [], trailingBarButtonGroups: [UIBarButtonItemGroup] = [], allowsHidingShortcuts = true }
+@MainActor @preconcurrency public final class UIBarButtonItemGroup: NSObject {}
+@MainActor @preconcurrency public final class UIDictationPhrase: NSObject { public let text: String, alternativeInterpretations: [String]?; init(_ t: String) { (text, alternativeInterpretations) = (t, nil) } }
+@MainActor @preconcurrency public protocol UIInputViewAudioFeedback: NSObjectProtocol { var enableInputClicksWhenVisible: Bool { get } }
+extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bool { false } }
+@MainActor @preconcurrency open class UIInputView: UIView {
+    public nonisolated enum Style: Int, Sendable { case `default`, keyboard }
+    public let inputViewStyle: Style
+    open var allowsSelfSizing = false
+    public init(frame: CGRect, inputViewStyle: Style) { self.inputViewStyle = inputViewStyle; super.init(frame: frame) }
+    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+}
+/// The old menu of a selection. It keeps what an app gives it; showing it says that it isn't ready.
+@MainActor @preconcurrency public final class UIMenuItem: NSObject { public var title: String, action: Selector; public init(title: String, action: Selector) { (self.title, self.action) = (title, action) } }
+@MainActor @preconcurrency public final class UIMenuController: NSObject {
+    private static let one = UIMenuController()
+    public class var shared: UIMenuController { one }
+    public var menuItems: [UIMenuItem]?, arrowDirection = 0
+    public private(set) var isMenuVisible = false
+    public func showMenu(from: UIView, rect: CGRect) { unready("the menu of a selection") as Void }
+    public func hideMenu(from: UIView) {}
+    public func hideMenu() {}
+    public func update() {}
+}
+@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.
@@ -120,7 +142,7 @@ final class Span: UITextRange {
 
 // MARK: The text view
 
-@MainActor public protocol UITextViewDelegate: UIScrollViewDelegate {
+@MainActor @preconcurrency public protocol UITextViewDelegate: UIScrollViewDelegate {
     func textViewShouldBeginEditing(_ v: UITextView) -> Bool
     func textViewShouldEndEditing(_ v: UITextView) -> Bool
     func textViewDidBeginEditing(_ v: UITextView)
@@ -144,7 +166,7 @@ extension UITextViewDelegate {
     public func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction a: UIAction) -> UIAction? { a }
     public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? { nil }
 }
-public final class UITextItem: NSObject {
+@MainActor @preconcurrency public final class UITextItem: NSObject {
     public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
     public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
     public let content: Content, range: NSRange
@@ -153,7 +175,7 @@ public final class UITextItem: NSObject {
 public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
 
 /// The words, the caret and the calls to its delegate are real. Where each line and the caret fall isn't ready.
-open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+@MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
     public init(frame: CGRect, textContainer given: NSTextContainer?) {
         textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
@@ -303,7 +325,7 @@ open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppab
 
 // MARK: The field of one line
 
-@MainActor public protocol UITextFieldDelegate: NSObjectProtocol {
+@MainActor @preconcurrency public protocol UITextFieldDelegate: NSObjectProtocol {
     func textFieldShouldBeginEditing(_ f: UITextField) -> Bool
     func textFieldDidBeginEditing(_ f: UITextField)
     func textFieldShouldEndEditing(_ f: UITextField) -> Bool
@@ -325,7 +347,7 @@ extension UITextFieldDelegate {
     public func textFieldShouldReturn(_ f: UITextField) -> Bool { true }
     public func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
 }
-open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+@MainActor @preconcurrency open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
     public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
     open weak var delegate: (any UITextFieldDelegate)?

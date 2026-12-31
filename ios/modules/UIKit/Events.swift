@@ -19,10 +19,13 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     public static let keyboardF1 = Self(58), keyboardF2 = Self(59), keyboardF3 = Self(60), keyboardF4 = Self(61), keyboardF5 = Self(62), keyboardF6 = Self(63), keyboardF7 = Self(64), keyboardF8 = Self(65), keyboardF9 = Self(66), keyboardF10 = Self(67), keyboardF11 = Self(68), keyboardF12 = Self(69)
     public static let keyboardInsert = Self(73), keyboardHome = Self(74), keyboardPageUp = Self(75), keyboardDeleteForward = Self(76), keyboardEnd = Self(77), keyboardPageDown = Self(78), keyboardRightArrow = Self(79), keyboardLeftArrow = Self(80), keyboardDownArrow = Self(81), keyboardUpArrow = Self(82)
     public static let keypadNumLock = Self(83), keypadSlash = Self(84), keypadAsterisk = Self(85), keypadHyphen = Self(86), keypadPlus = Self(87), keypadEnter = Self(88), keypad1 = Self(89), keypad2 = Self(90), keypad3 = Self(91), keypad4 = Self(92), keypad5 = Self(93), keypad6 = Self(94), keypad7 = Self(95), keypad8 = Self(96), keypad9 = Self(97), keypad0 = Self(98), keypadPeriod = Self(99)
+    public static let keyboardPrintScreen = Self(70), keyboardScrollLock = Self(71), keyboardPause = Self(72), keyboardApplication = Self(101), keyboardPower = Self(102), keypadEqualSign = Self(103), keyboardF13 = Self(104), keyboardF14 = Self(105), keyboardF15 = Self(106), keyboardF16 = Self(107), keyboardF17 = Self(108), keyboardF18 = Self(109), keyboardF19 = Self(110), keyboardF20 = Self(111), keyboardF21 = Self(112), keyboardF22 = Self(113), keyboardF23 = Self(114), keyboardF24 = Self(115)
+    public static let keyboardExecute = Self(116), keyboardHelp = Self(117), keyboardMenu = Self(118), keyboardSelect = Self(119), keyboardStop = Self(120), keyboardAgain = Self(121), keyboardUndo = Self(122), keyboardCut = Self(123), keyboardCopy = Self(124), keyboardPaste = Self(125), keyboardFind = Self(126), keyboardMute = Self(127), keyboardVolumeUp = Self(128), keyboardVolumeDown = Self(129), keyboardLockingCapsLock = Self(130), keyboardLockingNumLock = Self(131), keyboardLockingScrollLock = Self(132), keypadComma = Self(133), keypadEqualSignAS400 = Self(134)
+    public static let keyboardInternational1 = Self(135), keyboardInternational2 = Self(136), keyboardInternational3 = Self(137), keyboardInternational4 = Self(138), keyboardInternational5 = Self(139), keyboardLANG1 = Self(144), keyboardLANG2 = Self(145), keyboardLANG3 = Self(146), keyboardLANG4 = Self(147), keyboardLANG5 = Self(148)
     public static let keyboardNonUSBackslash = Self(100), keyboardLeftControl = Self(224), keyboardLeftShift = Self(225), keyboardLeftAlt = Self(226), keyboardLeftGUI = Self(227), keyboardRightControl = Self(228), keyboardRightShift = Self(229), keyboardRightAlt = Self(230), keyboardRightGUI = Self(231)
 }
 
-open class UIKey: NSObject {
+@MainActor @preconcurrency open class UIKey: NSObject {
     private let own: (code: UIKeyboardHIDUsage, letters: String, plain: String, held: UIKeyModifierFlags)
     public init(keyCode: UIKeyboardHIDUsage, characters: String, charactersIgnoringModifiers: String, modifierFlags: UIKeyModifierFlags) { own = (keyCode, characters, charactersIgnoringModifiers, modifierFlags) }
     @MainActor public override convenience init() { self.init(keyCode: UIKeyboardHIDUsage(rawValue: 0), characters: "", charactersIgnoringModifiers: "", modifierFlags: []) }
@@ -32,7 +35,7 @@ open class UIKey: NSObject {
     open var modifierFlags: UIKeyModifierFlags { own.held }
 }
 
-open class UIEvent: NSObject {
+@MainActor @preconcurrency open class UIEvent: NSObject {
     public enum EventType: Int, Sendable { case touches, motion, remoteControl, presses, scroll = 10, hover, transform = 14 }
     public enum EventSubtype: Int, Sendable { case none, motionShake }
     public struct ButtonMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let primary = Self(rawValue: 1), secondary = Self(rawValue: 2); public static func button(_ n: Int) -> Self { Self(rawValue: 1 << (n - 1)) } }
@@ -51,7 +54,7 @@ open class UIEvent: NSObject {
     open func predictedTouches(for touch: UITouch) -> [UITouch]? { [] }
 }
 
-open class UITouch: NSObject {
+@MainActor @preconcurrency open class UITouch: NSObject {
     public enum Phase: Int, Sendable { case began, moved, stationary, ended, cancelled, regionEntered, regionMoved, regionExited }
     public enum TouchType: Int, Sendable { case direct, indirect, pencil, indirectPointer }
     var now = CGPoint.zero, before = CGPoint.zero, step = Phase.began, kind = TouchType.direct, taps = 1, time = ProcessInfo.processInfo.systemUptime
@@ -73,7 +76,7 @@ open class UITouch: NSObject {
     open func preciseLocation(in view: UIView?) -> CGPoint { location(in: view) }
 }
 
-open class UIPress: NSObject {
+@MainActor @preconcurrency open class UIPress: NSObject {
     public enum Phase: Int, Sendable { case began, changed, stationary, ended, cancelled }
     public enum PressType: Int, Sendable { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause }
     var step = Phase.began, own: UIKey?, time = ProcessInfo.processInfo.systemUptime
@@ -84,13 +87,13 @@ open class UIPress: NSObject {
     open var timestamp: TimeInterval { time }
     open var responder: UIResponder? { nil }
 }
-open class UIPressesEvent: UIEvent {
+@MainActor @preconcurrency open class UIPressesEvent: UIEvent {
     var presses: Set<UIPress> = []
     open override var type: EventType { .presses }
     open var allPresses: Set<UIPress> { presses }
 }
 
-open class UIResponder: NSObject, NamedMethods {
+@MainActor @preconcurrency open class UIResponder: NSObject, NamedMethods {
     @MainActor public override init() { super.init() }
     open var next: UIResponder? { nil }
     open var canBecomeFirstResponder: Bool { false }
@@ -154,6 +157,7 @@ open class UIResponder: NSObject, NamedMethods {
     open var userActivity: NSUserActivity?
 
     // MARK: What VoiceOver hears of it
+    open var accessibilityTextualContext: UIAccessibilityTextualContext?
     open var isAccessibilityElement = false, accessibilityLabel: String?, accessibilityHint: String?, accessibilityValue: String?, accessibilityTraits: UIAccessibilityTraits = [], accessibilityIdentifier: String?
     open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
     open var accessibilityFrame = CGRect.zero, accessibilityPath: UIBezierPath?, accessibilityContainerType = UIAccessibilityContainerType.none, accessibilityLanguage: String?, accessibilityUserInputLabels: [String]!, accessibilityRespondsToUserInteraction = true
@@ -176,21 +180,21 @@ open class UIResponder: NSObject, NamedMethods {
 }
 
 /// The names of the actions that the system sends. Every responder has them; only the ones that edit do something.
-@MainActor public protocol UIResponderStandardEditActions: AnyObject {}
+@MainActor @preconcurrency public protocol UIResponderStandardEditActions: AnyObject {}
 extension UIResponder: UIResponderStandardEditActions {}
 public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case none, `default` }
 
 // MARK: Commands and menus
 
-@MainActor public protocol UIMenuBuilder: AnyObject { func remove(menu: UIMenu.Identifier); func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier); func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) }
+@MainActor @preconcurrency public protocol UIMenuBuilder: AnyObject { func remove(menu: UIMenu.Identifier); func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier); func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) }
 
-open class UIMenuElement: NSObject {
+@MainActor @preconcurrency open class UIMenuElement: NSObject {
     public enum State: Int, Sendable { case off, on, mixed }
     public struct Attributes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let disabled = Self(rawValue: 1), destructive = Self(rawValue: 2), hidden = Self(rawValue: 4), keepsMenuPresented = Self(rawValue: 8) }
     open var title: String, image: UIImage?, subtitle: String?
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
 }
-open class UIMenu: UIMenuElement {
+@MainActor @preconcurrency open class UIMenu: UIMenuElement {
     public struct Identifier: Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
@@ -206,7 +210,7 @@ open class UIMenu: UIMenuElement {
     }
     open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all) }
 }
-open class UIAction: UIMenuElement {
+@MainActor @preconcurrency open class UIAction: UIMenuElement {
     public struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ raw: String) { rawValue = raw } }
     public let handler: (UIAction) -> Void, identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?
@@ -218,12 +222,12 @@ open class UIAction: UIMenuElement {
         self.subtitle = subtitle
     }
 }
-open class UICommand: UIMenuElement {
+@MainActor @preconcurrency open class UICommand: UIMenuElement {
     public let action: Selector, propertyList: Any?
     open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
-open class UIKeyCommand: UICommand {
+@MainActor @preconcurrency open class UIKeyCommand: UICommand {
     public let input: String?, modifierFlags: UIKeyModifierFlags
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
     public init(title: String = "", image: UIImage? = nil, action: Selector, input: String, modifierFlags: UIKeyModifierFlags = [], propertyList: Any? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off) {

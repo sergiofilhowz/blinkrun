@@ -74,4 +74,11 @@ public struct OSSignposter: Sendable {
     public func withIntervalSignpost<T>(_ name: StaticString, id: OSSignpostID = .exclusive, around task: () throws -> T) rethrows -> T { try task() }
 }
 
+extension OSSignpostID { public init(log: OSLog) { self = .exclusive } }
+public final class OSLog: NSObject, @unchecked Sendable { public struct Category: Sendable { public static let pointsOfInterest = Self(), dynamicTracing = Self() }; public static let `default` = OSLog(subsystem: "", category: ""), disabled = OSLog(subsystem: "", category: ""); let to: Logger; public init(subsystem: String, category: String) { to = Logger(subsystem: subsystem, category: category) }; public convenience init(subsystem: String, category: Category) { self.init(subsystem: subsystem, category: "") }; public func isEnabled(type: OSLogType) -> Bool { false }; public var signpostsEnabled: Bool { false } }
+public enum OSSignpostType: UInt8, Sendable { case event, begin, end }
+public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive) {}
+public func os_signpost(_ t: OSSignpostType, dso: UnsafeRawPointer? = nil, log: OSLog, name: StaticString, signpostID: OSSignpostID = .exclusive, _ format: StaticString, _ a: any CVarArg...) {}
+public func os_log(_ format: StaticString, dso: UnsafeRawPointer? = nil, log: OSLog = .default, type: OSLogType = .default, _ a: any CVarArg...) { log.to.log(level: type, "\(format)") }
+
 public func os_proc_available_memory() -> Int { 2 << 30 }
