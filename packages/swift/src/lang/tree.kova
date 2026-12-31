@@ -94,6 +94,15 @@ pub enum Nk implements std::Equality {
     OpAssign,
     // a: what stands between `?` and `:`
     OpChoose,
+    // What a `Sequence` becomes once its operators' precedence is known a: left, b: right, c:
+    // operator
+    Infix,
+    // a: left, b: right
+    Assign,
+    // a: condition, b: value, c: the other value
+    Ternary,
+    // a: expression, b: type, c: 0 `as`, 1 `as?`, 2 `as!`, 3 `is`
+    Cast,
     // a: 0 `as`, 1 `as?`, 2 `as!`, b: type
     OpAs,
     // a: type

@@ -47,15 +47,51 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
     }
 }
 
-// All of a file: its declarations and, in one that is a program, its statements. Gives a `Block`.
+// A program is all of its files in one text and one tree, so a place and a node need no file beside
+// them.
+pub fn (p: mut Parser)->add(text: String) [2]u32 {
+    let from: u32 = u32(p.src.len())
+    p.src->append(text)
+    // Nothing of a file is right before the next one.
+    p.src->append("\n")
+    return [from, u32(p.src.len()) - 1]
+}
+
+// The declarations of what is in `src`, and in a file that is a program its statements. Gives a
+// `Block`.
 pub fn (p: mut Parser)->file() u32 {
-    if p.byte(0) == '#' && p.byte(1) == '!' {
-        for p.at < p.src.len() && p.src[p.at] != '\n' {
+    return p->file_at(0, u32(p.src.len()))
+}
+
+pub fn (p: mut Parser)->file_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    if p.byte(p.at) == '#' && p.byte(p.at + 1) == '!' {
+        for p.at < p.limit && p.src[p.at] != '\n' {
             p.at += 1
         }
     }
     p->next()
-    return p->block_items(0)
+    let block: u32 = p->block_items(from)
+    if p.failure == null && p.is(Tk.RightBrace) {
+        p->fail(p.tok.at, "a declaration or a statement")
+    }
+    return block
+}
+
+fn (p: mut Parser)->begin(from: u32, to: u32) {
+    p.at = usize(from)
+    p.limit = usize(to)
+    p.tok = NO_TOKEN
+    p.last_end = from
+    p.plain = false
+    p.matching = false
+}
+
+// Members of a type that nobody wrote: a list of declarations.
+pub fn (p: mut Parser)->members_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->member_items()
 }
 
 // Reads a body that was left for later, and gives its `Block`.
@@ -64,11 +100,7 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
     if body.c != 0 {
         return body.c
     }
-    p.at = usize(body.a)
-    p.limit = usize(body.b)
-    p.tok = NO_TOKEN
-    p.plain = false
-    p.matching = false
+    p->begin(body.a, body.b)
     p->next()
     let block: u32 = p->block_items(body.a)
     p.tree.nodes[usize(node)].c = block

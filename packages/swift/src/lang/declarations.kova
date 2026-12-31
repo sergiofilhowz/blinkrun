@@ -659,6 +659,13 @@ fn (p: mut Parser)->type_rest(
     let inherits: u32 = p->inherits()
     let requirements: u32 = p->requirements()
     p->want(Tk.LeftBrace, "`{`")
+    let members: u32 = p->member_items()
+    p->want(Tk.RightBrace, "`}`")
+    let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
+    return p->node(kind, at, name, mods, record)
+}
+
+fn (p: mut Parser)->member_items() u32 {
     var out = List<u32>.new()
     for {
         for p->take(Tk.Semi) {}
@@ -667,10 +674,7 @@ fn (p: mut Parser)->type_rest(
         }
         out->push(p->declaration(true))
     }
-    p->want(Tk.RightBrace, "`}`")
-    let members: u32 = p.tree->list(out)
-    let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
-    return p->node(kind, at, name, mods, record)
+    return p.tree->list(out)
 }
 
 fn (p: mut Parser)->enum_cases(at: u32, mods: u32) u32 {

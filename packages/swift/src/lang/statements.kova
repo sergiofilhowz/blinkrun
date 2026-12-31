@@ -10,9 +10,6 @@ fn (p: mut Parser)->block_items(at: u32) u32 {
         }
         out->push(p->statement())
     }
-    if p.failure == null && p.is(Tk.RightBrace) && at == 0 && p.limit == p.src.len() {
-        p->fail(p.tok.at, "a declaration or a statement")
-    }
     let list: u32 = p.tree->list(out)
     return p->node(Nk.Block, at, list, 0, 0)
 }

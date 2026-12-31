@@ -4,7 +4,7 @@ import std::math
 import std::mem
 import std::stdout
 import std::time
-import swiftc::syntax
+import swiftc::lang
 
 // Reads Swift files, all their bodies too, and prints what doesn't read:
 //
@@ -29,8 +29,8 @@ const MODULES: [8]String = [
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     let names: String = try read_all(args[1], io)
-    var atoms: syntax::Atoms = syntax::Atoms.new()
-    var config = syntax::Config{ .. }
+    var atoms: lang::Atoms = lang::Atoms.new()
+    var config = lang::Config{ .. }
     for word in FLAGS {
         config.flags->add(atoms->intern(word.bytes()))
     }
@@ -61,12 +61,12 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         lines += position(src, src.len())[0]
         files += 1
         let from: std::Instant = time::monotonic(io)
-        var p: syntax::Parser = syntax::Parser.new(own src, own atoms, own config)
+        var p: lang::Parser = lang::Parser.new(own src, own atoms, own config)
         p->file()
         heads += p.tree.nodes.len()
         var i: usize = 0
         for i < p.tree.nodes.len() && p.failure == null {
-            if p.tree.nodes[i].kind == syntax::Nk.Body {
+            if p.tree.nodes[i].kind == lang::Nk.Body {
                 p->body(u32(i))
             }
             i += 1
@@ -74,14 +74,14 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         spent = spent + (time::monotonic(io) - from)
         nodes += p.tree.nodes.len()
         lists += p.tree.lists.len()
-        let bad: ?syntax::Failure = p.failure
+        let bad: ?lang::Failure = p.failure
         if bad != null {
             failed += 1
             let place: [2]usize = position(p.src, usize(bad.at))
             out->append("${path}:${place[0]}:${place[1]}: wanted ${bad.wanted}\n")
         }
-        atoms = mem::replace(mut p.atoms, syntax::Atoms.new())
-        config = mem::replace(mut p.config, syntax::Config{ .. })
+        atoms = mem::replace(mut p.atoms, lang::Atoms.new())
+        config = mem::replace(mut p.config, lang::Config{ .. })
     }
     out->append(
         "${files} files, ${failed} fail; ${lines} lines, ${bytes} bytes, ${nodes} nodes (${heads} without bodies), ${lists} in lists, ${atoms.len()} names; ${spent}\n",

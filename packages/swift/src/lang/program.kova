@@ -1,0 +1,573 @@
+import std
+
+// A program: all its sources, what they declare, and the types of it all. Everything is worked out
+// when it is first asked for.
+
+pub enum Dk implements std::Equality {
+    Missing,
+    Module,
+    Struct,
+    Class,
+    Enum,
+    Actor,
+    Protocol,
+    Extension,
+    Alias,
+    Associated,
+    Generic,
+    Function,
+    Init,
+    Deinit,
+    Subscript,
+    Var,
+    Case,
+    Operator,
+    Group,
+    Macro,
+}
+
+pub const D_STATIC: u32 = 1
+
+pub const D_LET: u32 = 2
+
+pub const D_MUTATING: u32 = 4
+
+pub const D_NONMUTATING: u32 = 8
+
+pub const D_OVERRIDE: u32 = 16
+
+pub const D_FINAL: u32 = 32
+
+pub const D_LAZY: u32 = 64
+
+pub const D_WEAK: u32 = 128
+
+pub const D_UNOWNED: u32 = 256
+
+pub const D_UNSAFE: u32 = 512
+
+// It is in a body
+pub const D_LOCAL: u32 = 1024
+
+// Its value comes from a getter
+pub const D_COMPUTED: u32 = 2048
+
+pub const D_SETTABLE: u32 = 4096
+
+// `willSet` or `didSet`
+pub const D_OBSERVED: u32 = 8192
+
+// `init?`
+pub const D_FAILABLE: u32 = 16384
+
+// `T!`
+pub const D_FORCED: u32 = 32768
+
+pub const D_PREFIX: u32 = 65536
+
+pub const D_POSTFIX: u32 = 131072
+
+pub const D_INDIRECT: u32 = 262144
+
+// Of a generic parameter: `each T`
+pub const D_PACK: u32 = 262144
+
+pub const D_CONVENIENCE: u32 = 524288
+
+pub const D_REQUIRED: u32 = 1048576
+
+// A protocol asks for it
+pub const D_REQUIREMENT: u32 = 2097152
+
+pub const D_ASYNC: u32 = 4194304
+
+pub const D_THROWS: u32 = 8388608
+
+pub const D_DISFAVORED: u32 = 16777216
+
+// Written by the compiler
+pub const D_SYNTHETIC: u32 = 33554432
+
+pub const D_WRAPPED: u32 = 67108864
+
+pub const D_NONISOLATED: u32 = 134217728
+
+pub const D_MAIN: u32 = 268435456
+
+// The parameter of a function
+pub const D_ARGUMENT: u32 = 536870912
+
+pub const D_RETHROWS: u32 = 1073741824
+
+// How far its type is known: `state`
+pub const S_NEW: u8 = 0
+
+pub const S_BUSY: u8 = 1
+
+pub const S_KNOWN: u8 = 2
+
+pub struct Decl {
+    pub kind: Dk = Dk.Missing,
+    pub state: u8 = 0,
+    pub access: u8 = 0,
+    pub name: u32 = 0,
+    // Where it is in the tree; for a variable its `Bind`, its `Parameter` or its `PatternName`
+    pub node: u32 = 0,
+    pub mods: u32 = 0,
+    pub parent: u32 = 0,
+    pub file: u32 = 0,
+    pub flags: u32 = 0,
+    pub type: u32 = 0,
+    // The one before it of the same name, in the same place
+    pub next: u32 = 0,
+    // A type: its `Nominal`. What has parameters: the first of them in `params`.
+    pub info: u32 = 0,
+    pub count: u32 = 0,
+    // The generic parameters in force inside
+    pub generics: u32 = 0,
+}
+
+pub struct ParamInfo {
+    pub label: u32,
+    pub name: u32,
+    pub type: u32,
+    // `ARG_…`
+    pub flags: u32,
+    // The default value: an expression, or 0
+    pub value: u32,
+    // The result builder that its closures are read with: a type, or 0
+    pub builder: u32,
+    pub node: u32,
+}
+
+pub struct Nominal {
+    pub decl: u32,
+    // The type with its own parameters for arguments
+    pub type: u32,
+    pub superclass: u32,
+    // Of an enum with raw values
+    pub raw: u32,
+    // How far `conforms` and `superclass` are known
+    pub lineage: u8,
+    // How far its members are declared
+    pub opened: u8,
+    pub extensions: List<u32>,
+    pub conforms: List<u32>,
+    // Stored variables and cases, in order
+    pub fields: List<u32>,
+    pub cases: List<u32>,
+    // The associated types that a protocol asks for, and its other requirements
+    pub associated: List<u32>,
+    pub asks: List<u32>,
+    // The protocols that a protocol refines, all of them
+    pub refines: List<u32>,
+    pub primary: u32,
+}
+
+pub struct Conformance {
+    pub type: u32,
+    pub protocol: u32,
+    // Where it is said: the declaration or an extension
+    pub place: u32,
+}
+
+pub enum Rk implements std::Equality {
+    // a: type, b: protocol
+    Conforms,
+    // a: type, b: type
+    Same,
+    // a: type, b: class
+    Inherits,
+}
+
+pub struct Requirement {
+    pub kind: Rk,
+    pub a: u32,
+    pub b: u32,
+}
+
+pub struct Generics {
+    pub parent: u32,
+    pub owner: u32,
+    // All of them, those of what is around it first
+    pub all: List<u32>,
+    pub count_around: u32,
+    // All requirements are there
+    pub ready: bool,
+    pub requirements: List<Requirement>,
+}
+
+pub const NO_GENERICS: u32 = 1
+
+pub struct SourceFile {
+    pub path: String,
+    pub module: u32,
+    pub from: u32,
+    pub to: u32,
+    pub block: u32,
+    // The modules it sees, its own first
+    pub sees: List<u32>,
+    // Whether its statements are the program
+    pub main: bool,
+}
+
+pub struct Module {
+    pub name: u32,
+    pub decl: u32,
+    pub exports: List<u32>,
+    // The types' nodes of what is isolated to the main actor unless it says otherwise
+    pub main: bool,
+}
+
+// One name that a body has declared, and those before it.
+pub struct Scope {
+    pub before: u32,
+    pub name: u32,
+    pub decl: u32,
+}
+
+// What a node of the tree is.
+pub struct Fact {
+    pub type: u32,
+    // The first of `picks` for it, or 0
+    pub pick: u32,
+    // `FACT_…`
+    pub flags: u32,
+}
+
+// The optional that is here is unwrapped: `T!`
+pub const FACT_FORCED: u32 = 1
+
+// A closure that takes one tuple apart
+pub const FACT_SPLAT: u32 = 2
+
+// A key path that is used as a function
+pub const FACT_FUNCTION: u32 = 4
+
+// What a node names.
+pub struct Pick {
+    pub decl: u32,
+    // The arguments of the generic parameters that it sees
+    pub pack: u32,
+    // The type it is found in
+    pub base: u32,
+    pub next: u32,
+    // `HOW_…`
+    pub how: u8,
+}
+
+// A closure's body, checked for the types that it has in one place.
+pub struct Checked {
+    pub type: u32,
+    pub builder: u32,
+    pub result: u32,
+    pub notes: List<Note>,
+    pub wrong: String,
+    pub wrong_node: u32,
+    pub next: u32,
+}
+
+pub struct Problem {
+    pub node: u32,
+    pub at: u32,
+    pub text: String,
+}
+
+pub struct Program {
+    pub p: Parser,
+    pub types: Types,
+    pub decls: List<Decl>,
+    pub params: List<ParamInfo>,
+    pub nominals: List<Nominal>,
+    pub conformances: List<Conformance>,
+    pub generics: List<Generics>,
+    pub files: List<SourceFile>,
+    pub modules: List<Module>,
+    pub problems: List<Problem>,
+    // module and name: the last declaration of that name
+    globals: Map<u64, u32>,
+    // declaration and name: the types inside of it
+    nested: Map<u64, u32>,
+    // type and name: its members, those of its extensions too
+    members: Map<u64, u32>,
+    // type and protocol: a conformance
+    conforming: Map<u64, u32>,
+    // generics and type: what it conforms to there, as an `any` type
+    bounds: Map<u64, u32>,
+    // generics and type: the same type said in the shortest way
+    reduced: Map<u64, u32>,
+    // type and name: what its associated type of that name is
+    witnesses: Map<u64, u32>,
+    operators: Map<u32, u32>,
+    groups: List<Precedence>,
+    extensions: List<u32>,
+    // Types of the standard library by the number of their name
+    known: List<u32>,
+    // What each variable of the expressions being solved stands for, 0 when it isn't known
+    pub vars: List<u32>,
+    // The generic parameters in force where that is
+    pub env: u32,
+    // The expression being solved
+    pub s: Solver,
+    // `$n.Element` and the variable that stands for it
+    member_vars: Map<u32, u32>,
+    new_members: List<u32>,
+    pub scopes: List<Scope>,
+    // before and declaration: the scope that has both
+    scope_at: Map<u64, u32>,
+    // Variables of bodies by where they are declared, and as what
+    locals: Map<u64, u32>,
+    shapes: List<Shape>,
+    shape_at: Map<u32, u32>,
+    pub checked: List<Checked>,
+    // node and scope: the last one of `checked` for them
+    checked_at: Map<u64, u32>,
+    // What was found of the body that is being checked
+    log: List<Note>,
+    // What is known of each node of the tree, once its body is checked
+    pub facts: List<Fact>,
+    pub picks: List<Pick>,
+    // declaration and number: what a `some` type of its is
+    pub hidden: Map<u64, u32>,
+    // The storage of a wrapped variable: the call that makes it
+    pub wrappers: Map<u32, u32>,
+    // Local functions and types by their node
+    declared: Map<u32, u32>,
+    // Bodies inside of the one that is checked: they are checked by themselves
+    pub inner: List<u32>,
+    // The scope that a local function is in
+    pub outside: Map<u32, u32>,
+    // `Array` without arguments and `_` are variables, not mistakes
+    open_holes: bool,
+    core: u32,
+}
+
+pub struct Precedence {
+    pub name: u32,
+    pub level: u32,
+    // -1 left, 1 right, 0 none
+    pub side: i8,
+    pub assigns: bool,
+    pub node: u32,
+}
+
+pub fn Program.new(config: own Config, atoms: own Atoms) Program {
+    var w = Program{
+        p: Parser.new("", own atoms, own config),
+        types: Types.new(),
+        decls: List<Decl>.new(),
+        params: List<ParamInfo>.new(),
+        nominals: List<Nominal>.new(),
+        conformances: List<Conformance>.new(),
+        generics: List<Generics>.new(),
+        files: List<SourceFile>.new(),
+        modules: List<Module>.new(),
+        problems: List<Problem>.new(),
+        globals: Map<u64, u32>.new(),
+        nested: Map<u64, u32>.new(),
+        members: Map<u64, u32>.new(),
+        conforming: Map<u64, u32>.new(),
+        bounds: Map<u64, u32>.new(),
+        reduced: Map<u64, u32>.new(),
+        witnesses: Map<u64, u32>.new(),
+        operators: Map<u32, u32>.new(),
+        groups: List<Precedence>.new(),
+        extensions: List<u32>.new(),
+        known: List<u32>.filled(WORD_COUNT + 1, 0),
+        vars: List<u32>.new(),
+        env: NO_GENERICS,
+        s: Solver.new(0),
+        member_vars: Map<u32, u32>.new(),
+        new_members: List<u32>.new(),
+        scopes: List<Scope>.new(),
+        scope_at: Map<u64, u32>.new(),
+        locals: Map<u64, u32>.new(),
+        shapes: List<Shape>.new(),
+        shape_at: Map<u32, u32>.new(),
+        checked: List<Checked>.new(),
+        checked_at: Map<u64, u32>.new(),
+        log: List<Note>.new(),
+        facts: List<Fact>.new(),
+        picks: List<Pick>.new(),
+        hidden: Map<u64, u32>.new(),
+        wrappers: Map<u32, u32>.new(),
+        declared: Map<u32, u32>.new(),
+        inner: List<u32>.new(),
+        outside: Map<u32, u32>.new(),
+        open_holes: false,
+        core: 0,
+    }
+    w.decls->push(Decl{ .. })
+    w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })
+    w.picks->push(Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 })
+    w.checked->push(
+        Checked{
+            type: 0,
+            builder: 0,
+            result: 0,
+            notes: List<Note>.new(),
+            wrong: "",
+            wrong_node: 0,
+            next: 0,
+        },
+    )
+    w.params->push(ParamInfo{ label: 0, name: 0, type: 0, flags: 0, value: 0, builder: 0, node: 0 })
+    w.nominals->push(empty_nominal(0))
+    w.conformances->push(Conformance{ type: 0, protocol: 0, place: 0 })
+    // 0 stands for "not known yet", `NO_GENERICS` for "none"
+    for _ in 0..<2 {
+        w.generics->push(
+            Generics{
+                parent: 0,
+                owner: 0,
+                all: List<u32>.new(),
+                count_around: 0,
+                ready: true,
+                requirements: List<Requirement>.new(),
+            },
+        )
+    }
+    return w
+}
+
+fn empty_nominal(decl: u32) Nominal {
+    return Nominal{
+        decl: decl,
+        type: 0,
+        superclass: 0,
+        raw: 0,
+        lineage: S_NEW,
+        opened: S_NEW,
+        extensions: List<u32>.new(),
+        conforms: List<u32>.new(),
+        fields: List<u32>.new(),
+        cases: List<u32>.new(),
+        associated: List<u32>.new(),
+        asks: List<u32>.new(),
+        refines: List<u32>.new(),
+        primary: 0,
+    }
+}
+
+fn pair(a: u32, b: u32) u64 {
+    return (u64(a) << 32) | u64(b)
+}
+
+// ---- small questions ----
+
+pub fn (w: Program).decl(id: u32) Decl {
+    return w.decls[usize(id)]
+}
+
+pub fn (w: Program).node(id: u32) Node {
+    return w.p.tree.nodes[usize(id)]
+}
+
+pub fn (w: Program).name_of(atom: u32) String in w {
+    return w.p.atoms.name(atom)
+}
+
+pub fn (w: Program).nominal(decl: u32) Nominal in w {
+    return w.nominals[usize(w.decls[usize(decl)].info)]
+}
+
+pub fn (w: mut Program)->problem(node: u32, text: String) {
+    let at: u32 = w.p.tree.nodes[usize(node)].at
+    if w.problems.len() < 10000 {
+        w.problems->push(Problem{ node: node, at: at, text: text.clone() })
+    }
+}
+
+pub fn (k: Dk).is_type() bool {
+    match k {
+        Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor, Dk.Protocol => return true
+        _ => return false
+    }
+}
+
+pub fn (k: Dk).is_class() bool {
+    return k == Dk.Class || k == Dk.Actor
+}
+
+// Field `i` of the record of a node.
+pub fn (w: Program).field(record: u32, i: usize) u32 {
+    return w.p.tree.item(record, i)
+}
+
+pub fn (w: Program).has_attribute(mods: u32, name: u32) bool {
+    return w.attribute_of(mods, name) != 0
+}
+
+pub fn (w: Program).attribute_of(mods: u32, name: u32) u32 {
+    if mods == 0 {
+        return 0
+    }
+    for x in w.p.tree.items(w.node(mods).b) {
+        if w.node(x).a == name {
+            return x
+        }
+    }
+    return 0
+}
+
+// The type, protocol or extension that a declaration is a member of, or 0.
+pub fn (w: Program).holder(decl: u32) u32 {
+    let parent: u32 = w.decl(decl).parent
+    let kind: Dk = w.decl(parent).kind
+    if kind.is_type() || kind == Dk.Extension {
+        return parent
+    }
+    return 0
+}
+
+// The type that a type or an extension is about.
+pub fn (w: Program).subject(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Extension {
+        return d.info
+    }
+    return decl
+}
+
+// The type around a declaration, however deep it is in it; or 0.
+pub fn (w: Program).type_around(decl: u32) u32 {
+    var at: u32 = decl
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if d.kind.is_type() {
+            return at
+        }
+        if d.kind == Dk.Extension {
+            return d.info
+        }
+        at = d.parent
+    }
+    return 0
+}
+
+pub fn (w: Program).file_name(at: u32) String in w {
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return f.path
+        }
+    }
+    return ""
+}
+
+// `path:line:column`
+pub fn (w: Program).place_of(at: u32) String {
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            var line: usize = 1
+            var start: usize = usize(f.from)
+            for i in usize(f.from)..<usize(at) {
+                if w.p.src[i] == '\n' {
+                    line += 1
+                    start = i + 1
+                }
+            }
+            return "${f.path}:${line}:${usize(at) - start + 1}"
+        }
+    }
+    return "?"
+}

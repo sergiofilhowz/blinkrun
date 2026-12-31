@@ -1,0 +1,189 @@
+import std::mem
+
+// Bodies that a result builder puts together: `@ViewBuilder` and its like. Each part is solved by
+// itself; then the builder's functions are called with the types of the parts.
+
+// Checks a block and says what the builder makes of it.
+fn (w: mut Program)->built_body(block: u32, scope: u32, f: mut Frame) u32 {
+    let made: u32 = w->built(block, scope, mut f)
+    var out: u32 = made
+    if w->builder_has(f.builder, W_BUILD_FINAL_RESULT) {
+        out = w->build(block, f.builder, W_BUILD_FINAL_RESULT, [0], [made], 99)
+    }
+    return w->fit_result(block, out, f.result)
+}
+
+fn (w: mut Program)->builder_has(builder: u32, name: u32) bool {
+    if w.types.kind(builder) != Kd.Nominal {
+        return false
+    }
+    let decl: u32 = w.types.at(builder).a
+    w->open(decl)
+    return (w.members.get(pair(decl, name)) ?? 0) != 0
+}
+
+fn (w: mut Program)->build(
+    node: u32,
+    builder: u32,
+    name: u32,
+    labels: []u32,
+    types: []u32,
+    part: u32,
+) u32 {
+    for t in types {
+        if t == T_ERROR {
+            return T_ERROR
+        }
+    }
+    let meta: u32 = w.types->make(Kd.Meta, builder, [])
+    return w->call_known(node, meta, name, labels, types, part, false)
+}
+
+// What the builder makes of a block.
+fn (w: mut Program)->built(block: u32, scope: u32, f: mut Frame) u32 {
+    let list: u32 = w.node(block).a
+    var at: u32 = w->hoist(list, scope)
+    var parts = List<u32>.new()
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        let kind: Nk = w.node(node).kind
+        if (
+            kind.is_value() || kind == Nk.If || kind == Nk.Switch || kind == Nk.For || kind == Nk.Do
+        ) {
+            parts->push(w->built_part(node, at, mut f))
+        } else {
+            at = w->statement(node, at, mut f)
+        }
+    }
+    if w->builder_has(f.builder, W_BUILD_PARTIAL_BLOCK) && parts.len() > 0 {
+        var whole: u32 = w->build(block, f.builder, W_BUILD_PARTIAL_BLOCK, [W_FIRST], [parts[0]], 1)
+        for i in 1..<parts.len() {
+            whole = w->build(
+                block,
+                f.builder,
+                W_BUILD_PARTIAL_BLOCK,
+                [W_ACCUMULATED, W_NEXT],
+                [whole, parts[i]],
+                u32(i) + 1,
+            )
+        }
+        return whole
+    }
+    let labels: List<u32> = List<u32>.filled(parts.len(), 0)
+    return w->build(block, f.builder, W_BUILD_BLOCK, labels, parts, 1)
+}
+
+fn (w: mut Program)->built_part(node: u32, scope: u32, f: mut Frame) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.If => {
+            let inside: u32 = w->conditions(n.a, scope)
+            let first: u32 = w->built(n.b, inside, mut f)
+            if n.c == 0 {
+                if w.p.tree.count(n.a) > 0 && w.node(w.p.tree.item(n.a, 0)).kind == Nk.Available {
+                    if w->builder_has(f.builder, W_BUILD_LIMITED_AVAILABILITY) {
+                        w->build(node, f.builder, W_BUILD_LIMITED_AVAILABILITY, [0], [first], 5)
+                    }
+                }
+                let whole: u32 = w->optional(first)
+                if w->builder_has(f.builder, W_BUILD_OPTIONAL) {
+                    return w->build(node, f.builder, W_BUILD_OPTIONAL, [0], [whole], 3)
+                }
+                return w->build(node, f.builder, W_BUILD_IF, [0], [whole], 3)
+            }
+            var second: u32 = 0
+            if w.node(n.c).kind == Nk.If {
+                second = w->built_part(n.c, scope, mut f)
+            } else {
+                second = w->built(n.c, scope, mut f)
+            }
+            return w->either(node, f.builder, first, second)
+        }
+        Nk.Switch => {
+            let subject: u32 = w->solve(n.a, 0, scope)
+            var parts = List<u32>.new()
+            for i in 0..<w.p.tree.count(n.b) {
+                let c: Node = w.node(w.p.tree.item(n.b, i))
+                let inside: u32 = w->case_items(c.a, subject, scope)
+                parts->push(w->built(c.b, inside, mut f))
+            }
+            if parts.len() == 0 {
+                return T_ERROR
+            }
+            // A case is the first of two: itself, or one of those after it.
+            var whole: u32 = parts[parts.len() - 1]
+            var i: usize = parts.len() - 1
+            for i > 0 {
+                i -= 1
+                whole = w->either(w.p.tree.item(n.b, i), f.builder, parts[i], whole)
+            }
+            return whole
+        }
+        Nk.For => {
+            let inside: u32 = w->for_scope(node, scope)
+            let each: u32 = w->built(w.field(n.a, FOR_BLOCK), inside, mut f)
+            let all: u32 = w->array(each)
+            return w->build(node, f.builder, W_BUILD_ARRAY, [0], [all], 4)
+        }
+        Nk.Do => return w->built(n.a, scope, mut f)
+        _ => {}
+    }
+    if !w->builder_has(f.builder, W_BUILD_EXPRESSION) {
+        return w->solve(node, 0, scope)
+    }
+    // What the builder takes can say what the expression is.
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    let type: u32 = w->visit(node)
+    let call: u32 = w->made_call(node, [0], [type], [node])
+    let meta: u32 = w.types->make(Kd.Meta, f.builder, [])
+    let g: u32 = w->result_of(Ck.Member, meta, W_BUILD_EXPRESSION, call + 1, node)
+    let out: u32 = w->result_of(Ck.Apply, g, call, 0, node)
+    let logged: usize = w.log.len()
+    let given: u32 = w->finish(node, out)
+    for i in logged..<w.log.len() {
+        let one: Note = w.log[i]
+        if one.what == Nt.Pick && one.node == node && w.decl(one.a).name == W_BUILD_EXPRESSION {
+            w.log[i].how = HOW_BUILT
+            w.log[i].c = 6
+        }
+    }
+    w->leave(own saved)
+    return given
+}
+
+// The two ways through an `if` are of one type, which only the two together say.
+fn (w: mut Program)->either(node: u32, builder: u32, first: u32, second: u32) u32 {
+    if first == T_ERROR || second == T_ERROR {
+        return T_ERROR
+    }
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = saved.scope
+    w.s.ctx = saved.ctx
+    let meta: u32 = w.types->make(Kd.Meta, builder, [])
+    let whole: u32 = w->new_var(node)
+    let one: u32 = w->made_call(node, [W_FIRST], [first], [node])
+    let f: u32 = w->result_of(Ck.Member, meta, W_BUILD_EITHER, one + 1, node)
+    w->add_for(whole, Program.plain(Ck.Apply, f, whole, one, 0, node))
+    let two: u32 = w->made_call(node, [W_SECOND], [second], [node])
+    let g: u32 = w->result_of(Ck.Member, meta, W_BUILD_EITHER, two + 1, node)
+    w->add_for(whole, Program.plain(Ck.Apply, g, whole, two, 0, node))
+    let logged: usize = w.log.len()
+    let out: u32 = w->finish(node, whole)
+    for i in logged..<w.log.len() {
+        let n: Note = w.log[i]
+        if n.what == Nt.Pick && n.node == node {
+            w.log[i].how = HOW_BUILT
+            var part: u32 = 2
+            if w.params[usize(w.decl(n.a).info)].label == W_FIRST {
+                part = 1
+            }
+            w.log[i].c = part
+        }
+    }
+    w->leave(own saved)
+    return out
+}
