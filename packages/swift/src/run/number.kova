@@ -86,7 +86,7 @@ fn show_real(x: f64, single: bool) String {
         out->append("0.0")
         return out
     }
-    var most: f64 = 18014398509481984.0
+    var most: f64 = 9007199254740992.0
     var shown = Shown{ digits: "", point: 0 }
     if single {
         most = 16777216.0

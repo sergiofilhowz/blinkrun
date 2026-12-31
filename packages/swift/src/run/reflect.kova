@@ -156,6 +156,30 @@ fn (r: mut Runner)->reflect_case(low: u64, high: u64) String {
     return r.m.w.name_of(r.m.w.decl(r.m.case_at(l, i).decl).name).clone()
 }
 
+// The class `level` steps above that of an object, or 0
+fn (r: mut Runner)->class_above(high: u64, level: u64) u32 {
+    var type: u32 = r.m.info_types.get(high & ~u64(1)) ?? 0
+    for _ in 0..<level {
+        if type != 0 {
+            type = r.m->plain_above(type)
+        }
+    }
+    return type
+}
+
+fn (r: mut Runner)->reflect_above(_: u64, high: u64, level: u64) i64 {
+    let type: u32 = r->class_above(high, level)
+    if type == 0 {
+        return -1
+    }
+    return i64(r.m->class_fields(type).fields)
+}
+
+fn (r: mut Runner)->reflect_class(_: u64, high: u64, level: u64) u64 {
+    let type: u32 = r->class_above(high, level)
+    return r.m->info(type)
+}
+
 // A part of a value as a value of any type, at `out`: a copy, whose objects the program then keeps.
 fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
     let s: Seen = r->see(low, high)
@@ -171,6 +195,11 @@ fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
         if r.m.kind_of(one.type) == lang::Kd.Stored {
             part.type = r.m.w.types.at(one.type).a
             part.at = raw::get64(s.at) + u64(r.m->box_at(part.type))
+        }
+        let label: u32 = r.case_label(one.decl)
+        if label != 0 {
+            // One value with a label is seen as a tuple of one.
+            part.type = r.m.w.types->make(lang::Kd.Tuple, 0, [label, part.type])
         }
     }
     r->put_any(out, part.type, part.at)

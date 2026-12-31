@@ -617,6 +617,7 @@ pub fn (m: mut Maker)->when_case(v: Val, i: usize, yes: u32, no: u32) {
         m.c->jump(yes)
         return
     }
+    m->nest()
     let tag: u32 = m->tag_of(v, l)
     if l.how != Ek.Niche {
         m.c->branch_number(code::EQUAL, tag, i64(i), yes, no)

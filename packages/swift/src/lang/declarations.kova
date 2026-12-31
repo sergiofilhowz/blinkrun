@@ -394,6 +394,21 @@ fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool) u32 {
         }
     }
     p.plain = plain
+    // `var x, y: Int`: the type is that of those before it too.
+    var i: usize = out.len()
+    for i > 1 {
+        i -= 1
+        let next: Node = p.tree.at(p.tree.at(out[i]).a)
+        let one: Node = p.tree.at(out[i - 1])
+        let pattern: Node = p.tree.at(one.a)
+        if next.kind == Nk.PatternTyped && pattern.kind != Nk.PatternTyped && one.b == 0 {
+            if one.c == 0 {
+                let typed: u32 = p->node(Nk.PatternTyped, pattern.at, one.a, next.b, 0)
+                p.tree.nodes[usize(typed)].end = pattern.end
+                p.tree.nodes[usize(out[i - 1])].a = typed
+            }
+        }
+    }
     let list: u32 = p.tree->list(out)
     return p->node(Nk.Var, at, list, mods, u32(fixed))
 }

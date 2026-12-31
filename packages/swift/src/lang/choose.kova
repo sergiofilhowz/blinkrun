@@ -204,16 +204,31 @@ fn (w: mut Program)->place_fits(type: u32, place: u32) bool {
 fn (w: mut Program)->look_in_nominal(type: u32, name: u32, by_type: bool, file: u32) {
     let first: usize = w.s.choices.len()
     var at: u32 = type
+    var delegating = false
     for at != 0 {
         let decl: u32 = w.types.at(at).a
         let before: usize = w.s.choices.len()
         // A class without its own `init` has those above it, for itself.
         w->look_at(decl, type, name, by_type, file, false)
+        if delegating {
+            var i: usize = before
+            for i < w.s.choices.len() {
+                if (w.decl(w.s.choices[i].decl).flags & D_CONVENIENCE) == 0 {
+                    w.s.choices->remove_at(i)
+                } else {
+                    i += 1
+                }
+            }
+        }
         if before > first && w.s.choices.len() > before {
             w->drop_overridden(first, before)
         }
-        if name == W_INIT && w.s.choices.len() > before && w.has_designated(decl) {
-            break
+        if name == W_INIT && w.has_designated(decl) {
+            // With all of those above it, it has also what rests on them.
+            if !w->has_all_above(decl, at) {
+                break
+            }
+            delegating = true
         }
         at = w->superclass(at, w.env)
     }
@@ -240,6 +255,35 @@ fn (w: mut Program)->look_in_nominal(type: u32, name: u32, by_type: bool, file: 
             at = w->superclass(at, w.env)
         }
     }
+}
+
+// Whether a class has its own of each `init` that the one above it doesn't leave to another.
+fn (w: mut Program)->has_all_above(decl: u32, type: u32) bool {
+    var above: u32 = w->superclass(type, w.env)
+    for above != 0 {
+        w->open(w.types.at(above).a)
+        if w.has_designated(w.types.at(above).a) {
+            break
+        }
+        above = w->superclass(above, w.env)
+    }
+    if above == 0 {
+        return false
+    }
+    var one: u32 = w.members.get(pair(w.types.at(above).a, W_INIT)) ?? 0
+    for one != 0 {
+        var found: bool = (w.decl(one).flags & D_CONVENIENCE) != 0
+        var own_one: u32 = w.members.get(pair(decl, W_INIT)) ?? 0
+        for own_one != 0 && !found {
+            found = w.same_labels(own_one, one)
+            own_one = w.decl(own_one).next
+        }
+        if !found {
+            return false
+        }
+        one = w.decl(one).next
+    }
+    return true
 }
 
 fn (w: Program).has_designated(decl: u32) bool {
@@ -1729,7 +1773,7 @@ fn (w: mut Program)->next_step() Step {
             continue
         }
         let info: VarInfo = w.s.infos[i]
-        if info.kind == V_CLOSURE || info.kind == V_KEY_PATH {
+        if info.kind == V_CLOSURE || info.kind == V_KEY_PATH || info.apart {
             continue
         }
         if info.source != 0 {
@@ -1868,7 +1912,15 @@ fn (w: mut Program)->search() bool {
             return true
         }
         Sk.Bind => return w->try_types(step.at)
-        Sk.Pick => return w->try_choices(step.at)
+        Sk.Pick => {
+            if step.rank != 0 {
+                let each: ?bool = w->search_apart()
+                if each != null {
+                    return each
+                }
+            }
+            return w->try_choices(step.at)
+        }
         Sk.Operator => {
             let c: Con = w.s.cons[usize(step.at)]
             w->close(step.at)
@@ -2016,9 +2068,14 @@ fn (w: mut Program)->try_types(v: u32) bool {
             }
         }
         var type: u32 = 0
+        // `stride(from: 0, to: 1, by: 0.5)`
+        var other_type: u32 = 0
         match kind {
             LIT_BOOL => type = w->core_of(W_BIG_BOOL, [])
-            LIT_INT => type = w->core_of(W_BIG_INT, [])
+            LIT_INT => {
+                type = w->core_of(W_BIG_INT, [])
+                other_type = w->core_of(W_BIG_DOUBLE, [])
+            }
             LIT_FLOAT => type = w->core_of(W_BIG_DOUBLE, [])
             LIT_TEXT, LIT_MIXED => type = w->core_of(W_BIG_STRING, [])
             _ => {}
@@ -2031,6 +2088,9 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
         if b.upper != 0 {
             ways->push(b.upper)
+        }
+        if other_type != 0 {
+            ways->push(other_type)
         }
     }
     if info.kind == V_LITERAL {
@@ -2103,7 +2163,11 @@ fn (w: mut Program)->keep_solution() {
     var notes: List<Note> = w.s.notes.clone()
     for i in 0..<notes.len() {
         match notes[i].what {
-            Nt.Type, Nt.Builder, Nt.Throws => notes[i].a = w->solved(notes[i].a)
+            Nt.Type, Nt.Builder, Nt.Throws, Nt.Texts => notes[i].a = w->solved(notes[i].a)
+            Nt.Function => {
+                notes[i].a = w->solved(notes[i].a)
+                notes[i].b = w->solved(notes[i].b)
+            }
             Nt.Pick, Nt.Operator => {
                 notes[i].b = w->solved(notes[i].b)
                 notes[i].c = w->solved(notes[i].c)

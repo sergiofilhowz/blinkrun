@@ -252,7 +252,13 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             }
             return m->join(type, parts)
         }
-        lang::Nk.Paren => return m->expr(n.a)
+        lang::Nk.Paren => {
+            if m.kind_of(type) == lang::Kd.Meta && m.is_bare(n.a) {
+                // `(any P)`, `(A, B)`
+                return m->meta(m.w.types.at(type).a)
+            }
+            return m->expr(n.a)
+        }
         lang::Nk.ArrayLiteral => {
             if m.kind_of(type) == lang::Kd.Meta {
                 return m->meta(m.w.types.at(type).a)
@@ -290,7 +296,6 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             let done: u32 = m.c->label()
             let home: Val = m->home(type)
             m->condition(n.a, yes, no)
-            m->nest()
             m.c->put(yes)
             m->way_to(n.b, type, home, done)
             m.c->put(no)
@@ -395,7 +400,6 @@ pub fn (m: mut Maker)->condition(node: u32, yes: u32, no: u32) {
                 m->condition(n.a, yes, more)
             }
             m.c->put(more)
-            m->nest()
             m->condition(n.b, yes, no)
             return
         }
@@ -404,6 +408,7 @@ pub fn (m: mut Maker)->condition(node: u32, yes: u32, no: u32) {
     if m.c.ended() {
         return
     }
+    m->nest()
     if v.form == Vf.Nothing {
         m.c->jump(no)
         return
@@ -617,7 +622,7 @@ fn (m: mut Maker)->name(node: u32, n: lang::Node, x: Names, type: u32) Val {
             self = m->meta(m->base_type(p))
         }
     }
-    return m->forced(node, m->read_pick(p, self, type))
+    return m->forced(node, m->read_pick(p, self, type, false))
 }
 
 // The type that something is a member of.
@@ -664,8 +669,9 @@ fn (m: mut Maker)->forced(node: u32, v: Val) Val {
     return v
 }
 
-// The value of what a node names, `self` being what it is a member of.
-fn (m: mut Maker)->read_pick(p: lang::Pick, self: Val, type: u32) Val {
+// The value of what a node names, `self` being what it is a member of. `above`: written after
+// `super`
+fn (m: mut Maker)->read_pick(p: lang::Pick, self: Val, type: u32, above: bool) Val {
     let d: lang::Decl = m.w.decl(p.decl)
     let pack: u32 = m->pack_here(p.pack)
     let base: u32 = m->owner_type(p, pack)
@@ -674,7 +680,7 @@ fn (m: mut Maker)->read_pick(p: lang::Pick, self: Val, type: u32) Val {
             if m.w.holder(p.decl) == 0 {
                 return m->read_global(p.decl)
             }
-            return m->read_member(p.decl, pack, self, base, false)
+            return m->read_member(p.decl, pack, self, base, above)
         }
         lang::Dk.Case => {
             let of: u32 = m.w->type_of(p.decl)
@@ -743,7 +749,12 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
         return m->meta(m.w.types.at(type).a)
     }
     let self: Val = m->base_value(n.a, p)
-    return m->forced(node, m->read_pick(p, self, type))
+    return m->forced(node, m->read_pick(p, self, type, m.is_super(n.a)))
+}
+
+fn (m: Maker).is_super(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    return node != 0 && n.kind == lang::Nk.Name && n.a == lang::W_SUPER
 }
 
 // What a member is of: a value, or a type.
@@ -812,14 +823,14 @@ pub fn (m: mut Maker)->read_member(
 ) Val {
     let d: lang::Decl = m.w.decl(decl)
     let mark: u32 = m.mark()
+    if m.is_open_self(decl, self_type) {
+        let type: u32 = m->type_by_any(decl, pack, self_type)
+        let r: Request = Request.of(decl, pack, self_type, mark)
+        return m->owed(
+            m->ask_any(Qk.WitnessGetter, r, List<u32>.new(), self, type, m.getter_throws(decl)),
+        )
+    }
     if (d.flags & lang::D_REQUIREMENT) != 0 {
-        if m.kind_of(self_type) == lang::Kd.Any {
-            let type: u32 = m->type_by_any(decl, pack, self_type)
-            let r: Request = Request.of(decl, pack, self_type, mark)
-            return m->owed(
-                m->ask_any(Qk.WitnessGetter, r, List<u32>.new(), self, type, m.getter_throws(decl)),
-            )
-        }
         let found: Found = m->witness(decl, pack, self_type)
         if found.decl == 0 {
             m.c->trap(code::TRAP_UNREADY)
@@ -973,7 +984,8 @@ fn (m: mut Maker)->index(node: u32, n: lang::Node, x: Names, type: u32) Val {
     let p: lang::Pick = x.main
     let pack: u32 = m->pack_here(p.pack)
     let base: u32 = m->owner_type(p, pack)
-    let r: Request = Request.of(p.decl, pack, base, mark)
+    var r: Request = Request.of(p.decl, pack, base, mark)
+    r.above = m.is_super(n.a)
     var self: Val = m->base_value(n.a, p)
     if !m.are_quiet(n.b) {
         self = m->steady(self)
@@ -1266,8 +1278,7 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     let is_member: bool = m.w.holder(p.decl) != 0
     var above = false
     if name.kind == lang::Nk.Member && name.a != 0 {
-        let base: lang::Node = m.w.node(name.a)
-        above = base.kind == lang::Nk.Name && base.a == lang::W_SUPER
+        above = m.is_super(name.a)
     }
     r.above = above
     if d.kind == lang::Dk.Init {
@@ -1752,34 +1763,66 @@ fn (m: mut Maker)->interpolation(node: u32, type: u32) Val {
 
 // ---- collections ----
 
-// An array of these expressions, each as the element's type.
-pub fn (m: mut Maker)->array_of(nodes: []u32, element: u32) Val {
+// An array that is being filled: `count` says how many of its elements are there already.
+struct Filling {
+    whole: Val,
+    l: Layout,
+    tail: i64,
+    count_at: i64,
+}
+
+fn (m: mut Maker)->new_array(element: u32, count: usize) Filling {
     let type: u32 = m.w->array(element)
     let buffer: u32 = m->core_generic(lang::W_X_BUFFER, [element])
-    if nodes.len() == 0 {
-        let one: Val = m->empty_object(buffer)
-        return one.as_type(type)
-    }
     let l: Layout = m->layout(element)
     let fields: Layout = m->class_fields(buffer)
     let tail: u32 = (fields.size + l.align - 1) & ~(l.align - 1)
-    let count: i64 = i64(nodes.len())
-    let object: u32 = m->new_object(buffer, i64(tail) + count * i64(l.stride()))
+    let object: u32 = m->new_object(buffer, i64(tail) + i64(count) * i64(l.stride()))
     let count_at: i64 = i64(m.field_at(fields, 0).at)
     m.c->store(code::AS_64, object, count_at, m.c->number(0))
-    m.c->store(code::AS_64, object, count_at + 8, m.c->number(count))
+    m.c->store(code::AS_64, object, count_at + 8, m.c->number(i64(count)))
     let whole: Val = m->owed(Val.words(type, [object]))
+    return Filling{ whole: whole, l: l, tail: i64(tail), count_at: count_at }
+}
+
+fn (m: mut Maker)->fill(f: Filling, i: usize, v: Val) {
+    m->put(v, f.whole.v[0], f.tail + i64(i) * i64(f.l.stride()))
+}
+
+fn (m: mut Maker)->filled(f: Filling, count: usize) {
+    m.c->store(code::AS_64, f.whole.v[0], f.count_at, m.c->number(i64(count)))
+}
+
+// An array of these expressions, each as the element's type.
+pub fn (m: mut Maker)->array_of(nodes: []u32, element: u32) Val {
+    if nodes.len() == 0 {
+        let one: Val = m->empty_object(m->core_generic(lang::W_X_BUFFER, [element]))
+        return one.as_type(m.w->array(element))
+    }
+    let f: Filling = m->new_array(element, nodes.len())
     for i, node in nodes {
         let mark: u32 = m.mark()
-        let v: Val = m->expr_to(node, element)
-        m->put(v, object, i64(tail) + i64(i) * i64(l.stride()))
+        m->fill(f, i, m->expr_to(node, element))
         m->close(mark)
-        if !l.plain && i + 1 < nodes.len() && !m.is_quiet(nodes[i + 1]) {
-            m.c->store(code::AS_64, object, count_at, m.c->number(i64(i) + 1))
+        if !f.l.plain && i + 1 < nodes.len() && !m.is_quiet(nodes[i + 1]) {
+            m->filled(f, i + 1)
         }
     }
-    m.c->store(code::AS_64, object, count_at, m.c->number(count))
-    return whole
+    m->filled(f, nodes.len())
+    return f.whole
+}
+
+// An array of values that are there already
+pub fn (m: mut Maker)->array_with(values: []Val, element: u32) Val {
+    if values.len() == 0 {
+        return m->array_of([], element)
+    }
+    let f: Filling = m->new_array(element, values.len())
+    for i, v in values {
+        m->fill(f, i, m->convert(v, element))
+        m->filled(f, i + 1)
+    }
+    return f.whole
 }
 
 pub fn (m: mut Maker)->core_generic(name: u32, args: []u32) u32 {

@@ -98,6 +98,8 @@ pub struct Frame {
     pub fresh: bool,
     // How many of them are
     pub count: u32,
+    // The class of the object, in an `init` that leaves the most of it to another one; or 0
+    pub whole: u32,
     // The object was told that all of it is made: `mind_made`.
     pub marked: bool,
     // The name of the `self` that is made
@@ -129,6 +131,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             failable: false,
             fresh: false,
             count: 0,
+            whole: 0,
             marked: false,
             self_decl: 0,
             context: 0,

@@ -66,11 +66,11 @@ func _printAny(_ value: Any, _ out: inout String) {
     _structure(value, &out)
 }
 func _debugPrintAny(_ value: Any, _ out: inout String) {
-    if _reflectKind(value) == 6 { _structure(value, &out); return }
+    if _reflectKind(value) == 6 { _structure(value, &out, true); return }
     if let one = value as? any CustomDebugStringConvertible { out.append(one.debugDescription); return }
     if let one = value as? any CustomStringConvertible { out.append(one.description); return }
     if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
-    _structure(value, &out)
+    _structure(value, &out, true)
 }
 
 // What the compiler knows of a value that says nothing of itself
@@ -80,12 +80,15 @@ func _debugPrintAny(_ value: Any, _ out: inout String) {
 @_native("rt.reflect_child") func _reflectChild(_ value: Any, _ i: Int) -> Any
 // The name of the case, or of the class
 @_native("rt.reflect_case") func _reflectCase(_ value: Any) -> String
+// How many parts are of the classes `level` steps above and higher: -1 if there is no such class
+@_native("rt.reflect_above") func _reflectAbove(_ value: Any, _ level: Int) -> Int
+@_native("rt.reflect_class") func _reflectClass(_ value: Any, _ level: Int) -> Any.Type
 
 // Kinds: 0 nothing to say (functions), 1 struct, 2 class, 3 enum, 4 tuple, 5 a type, 6 optional
-func _structure(_ value: Any, _ out: inout String) {
+func _structure(_ value: Any, _ out: inout String, _ whole: Bool = false) {
     switch _reflectKind(value) {
     case 1:
-        out.append(_typeName(_typeOf(value), false))
+        out.append(_typeName(_typeOf(value), whole))
         out.append("(")
         var i = 0
         let n = _reflectCount(value)
@@ -99,6 +102,7 @@ func _structure(_ value: Any, _ out: inout String) {
         out.append(")")
     case 2: out.append(_typeName(_typeOf(value), true))
     case 3:
+        if whole { out.append(_typeName(_typeOf(value), true)); out.append(".") }
         out.append(_reflectCase(value))
         let n = _reflectCount(value)
         if n > 0 {
@@ -126,7 +130,7 @@ func _structure(_ value: Any, _ out: inout String) {
             i = i + 1
         }
         out.append(")")
-    case 5: out.append(_typeName(value as! Any.Type, false))
+    case 5: out.append(_typeName(value as! Any.Type, whole))
     case 6:
         if _reflectCount(value) == 0 { out.append("nil"); return }
         out.append("Optional(")
@@ -145,9 +149,13 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
     let subjectType: Any.Type
     let children: Children
     let displayStyle: DisplayStyle?
-    let superclassMirror: Mirror? = nil
+    // The mirror of the class above, if there is one
+    let _above: [Mirror]
+    var superclassMirror: Mirror? { return _above.first }
     init(reflecting subject: Any) {
         if let own = subject as? any CustomReflectable { self = own.customMirror; return }
+        if _reflectKind(subject) == 2 { self.init(_object: subject, 0); return }
+        _above = []
         subjectType = _typeOf(subject)
         var all: [Child] = []
         let n = _reflectCount(subject)
@@ -159,7 +167,6 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         }
         switch _reflectKind(subject) {
         case 1: displayStyle = .struct
-        case 2: displayStyle = .class
         case 3:
             displayStyle = .enum
             if n > 0 {
@@ -167,8 +174,24 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
                 if n > 1 || all[0].label != nil { all = [(label: name, value: _reflectChild(subject, -1))] } else { all[0].label = name }
             }
         case 4: displayStyle = .tuple
-        case 6: displayStyle = .optional
+        case 6:
+            displayStyle = .optional
+            if n > 0 { all[0].label = "some" }
         default: displayStyle = nil
+        }
+        children = AnyCollection(all)
+    }
+    init(_object subject: Any, _ level: Int) {
+        subjectType = _reflectClass(subject, level)
+        displayStyle = .class
+        let end = level == 0 ? _reflectCount(subject) : _reflectAbove(subject, level)
+        var i = _reflectAbove(subject, level + 1)
+        _above = i < 0 ? [] : [Mirror(_object: subject, level + 1)]
+        if i < 0 { i = 0 }
+        var all: [Child] = []
+        while i < end {
+            all.append((label: _reflectLabel(subject, i), value: _reflectChild(subject, i)))
+            i = i + 1
         }
         children = AnyCollection(all)
     }
@@ -176,6 +199,7 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         subjectType = Subject.self
         self.children = AnyCollection(children)
         self.displayStyle = displayStyle
+        _above = []
     }
     init<Subject, C: Collection>(_ subject: Subject, unlabeledChildren: C, displayStyle: DisplayStyle? = nil, ancestorRepresentation: AncestorRepresentation = .generated) {
         subjectType = Subject.self
@@ -183,6 +207,7 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         for one in unlabeledChildren { all.append((label: nil, value: one)) }
         self.children = AnyCollection(all)
         self.displayStyle = displayStyle
+        _above = []
     }
     init<Subject>(_ subject: Subject, children: KeyValuePairs<String, Any>, displayStyle: DisplayStyle? = nil, ancestorRepresentation: AncestorRepresentation = .generated) {
         subjectType = Subject.self
@@ -190,6 +215,7 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         for (label, value) in children { all.append((label: label, value: value)) }
         self.children = AnyCollection(all)
         self.displayStyle = displayStyle
+        _above = []
     }
     func descendant(_ first: String, _ rest: String...) -> Any? {
         guard var found = children.first(where: { $0.label == first })?.value else { return nil }
@@ -213,27 +239,91 @@ extension Dictionary: CustomReflectable {
 }
 
 @discardableResult func dump<T>(_ value: T, name: String? = nil, indent: Int = 0, maxDepth: Int = Int.max, maxItems: Int = Int.max) -> T {
-    var out = ""
-    _dump(value, name, indent, maxDepth, &out)
-    _write(out, 1)
+    var all = _Dump(maxItems)
+    all.show(value, name, indent, maxDepth)
+    _write(all.out, 1)
     return value
 }
 @discardableResult func dump<T, Target: TextOutputStream>(_ value: T, to target: inout Target, name: String? = nil, indent: Int = 0, maxDepth: Int = Int.max, maxItems: Int = Int.max) -> T {
-    var out = ""
-    _dump(value, name, indent, maxDepth, &out)
-    target.write(out)
+    var all = _Dump(maxItems)
+    all.show(value, name, indent, maxDepth)
+    target.write(all.out)
     return value
 }
-func _dump(_ value: Any, _ name: String?, _ indent: Int, _ depth: Int, _ out: inout String) {
-    let mirror = Mirror(reflecting: value)
-    let all = mirror.children
-    out.append(String(repeating: " ", count: indent))
-    out.append(all.isEmpty ? "- " : (depth > 0 ? "▿ " : "▹ "))
-    if let label = name { out.append(label); out.append(": ") }
-    if mirror.displayStyle == .struct || mirror.displayStyle == .class { out.append(_typeName(mirror.subjectType, true)) } else { _debugPrintAny(value, &out) }
-    out.append("\n")
-    if depth <= 0 { return }
-    for (label, child) in all { _dump(child, label, indent + 2, depth - 1, &out) }
+struct _Dump {
+    var out = ""
+    var left: Int
+    var seen: [ObjectIdentifier: Int] = [:]
+    init(_ most: Int) { left = most }
+
+    mutating func show(_ value: Any, _ name: String?, _ indent: Int, _ depth: Int) {
+        if left <= 0 { return }
+        left -= 1
+        let mirror = Mirror(reflecting: value)
+        let all = mirror.children
+        out.append(String(repeating: " ", count: indent))
+        out.append(all.isEmpty ? "- " : (depth <= 0 ? "▹ " : "▿ "))
+        if let label = name { out.append(label); out.append(": ") }
+        head(value, mirror)
+        var id: ObjectIdentifier? = nil
+        let kind = _reflectKind(value)
+        if kind == 2 { id = ObjectIdentifier(value as! AnyObject) } else if kind == 5 { id = ObjectIdentifier(value as! Any.Type) }
+        if let one = id {
+            if let before = seen[one] {
+                out.append(" #" + String(before) + "\n")
+                return
+            }
+            out.append(" #" + String(seen.count))
+            seen[one] = seen.count
+        }
+        out.append("\n")
+        if depth <= 0 { return }
+        if let above = mirror.superclassMirror { over(above, indent + 2, depth - 1) }
+        parts(all, indent, depth)
+    }
+    mutating func over(_ mirror: Mirror, _ indent: Int, _ depth: Int) {
+        if left <= 0 { return }
+        left -= 1
+        let all = mirror.children
+        out.append(String(repeating: " ", count: indent))
+        out.append(all.isEmpty ? "- " : (depth <= 0 ? "▹ " : "▿ "))
+        out.append("super: " + _typeName(mirror.subjectType, true) + "\n")
+        if depth <= 0 { return }
+        if let above = mirror.superclassMirror { over(above, indent + 2, depth - 1) }
+        parts(all, indent, depth)
+    }
+    mutating func parts(_ all: Mirror.Children, _ indent: Int, _ depth: Int) {
+        var i = 0
+        for (label, child) in all {
+            if left <= 0 {
+                let rest = all.count - i
+                out.append(String(repeating: " ", count: indent + 4))
+                out.append("(" + String(rest) + (i > 0 ? " more" : "") + (rest == 1 ? " child)\n" : " children)\n"))
+                return
+            }
+            show(child, label, indent + 2, depth - 1)
+            i += 1
+        }
+    }
+    mutating func head(_ value: Any, _ mirror: Mirror) {
+        let n = mirror.children.count
+        switch mirror.displayStyle {
+        case .tuple: out.append(n == 1 ? "(1 element)" : "(" + String(n) + " elements)"); return
+        case .collection: out.append(n == 1 ? "1 element" : String(n) + " elements"); return
+        case .dictionary: out.append(n == 1 ? "1 key/value pair" : String(n) + " key/value pairs"); return
+        case .set: out.append(n == 1 ? "1 member" : String(n) + " members"); return
+        default: break
+        }
+        if _reflectKind(value) == 6 { _debugPrintAny(value, &out); return }
+        if let one = value as? any CustomDebugStringConvertible { out.append(one.debugDescription); return }
+        if let one = value as? any CustomStringConvertible { out.append(one.description); return }
+        if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
+        switch mirror.displayStyle {
+        case .struct, .class: out.append(_typeName(mirror.subjectType, true))
+        case .enum: out.append(_typeName(mirror.subjectType, true) + "." + _reflectCase(value))
+        default: _debugPrintAny(value, &out)
+        }
+    }
 }
 
 // ---- any value that can be a key ----
@@ -241,7 +331,7 @@ func _dump(_ value: Any, _ name: String?, _ indent: Int, _ depth: Int, _ out: in
 struct AnyHashable: Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     let _box: _HashableBox
     init<H: Hashable>(_ base: H) {
-        if let same = base as? AnyHashable { self = same } else { _box = _ConcreteHashable(base) }
+        if H.self == AnyHashable.self { self = base as! AnyHashable } else { _box = _ConcreteHashable(base) }
     }
     var base: Any { return _box._any }
     static func == (a: AnyHashable, b: AnyHashable) -> Bool { return a._box._equals(b._box) }

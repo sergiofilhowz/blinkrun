@@ -290,7 +290,12 @@ func _cLength(_ at: Int) -> Int {
 }
 func _quoted(_ text: String) -> String {
     var out = "\""
-    for one in text.unicodeScalars { out.append(one.escaped(asASCII: false)) }
+    var first = true
+    for one in text.unicodeScalars {
+        // One that would join the quote before it is spelled out.
+        out.append(one.escaped(asASCII: first && one.properties.isGraphemeExtend))
+        first = false
+    }
     out.append("\"")
     return out
 }
@@ -712,7 +717,11 @@ typealias UnicodeCodec = _UnicodeEncoding
             case 0x09: return "\\t"
             default:
                 if value >= 0x20 && value < 0x7F { return String(self) }
-                if value < 0x80 || forceASCII { return "\\u{" + String(value, radix: 16, uppercase: true) + "}" }
+                if value < 0x80 || forceASCII {
+                    let digits = String(value, radix: 16, uppercase: true)
+                    let wide = value < 0x80 ? 2 : (value < 0x10000 ? 4 : 8)
+                    return "\\u{" + String(repeating: "0", count: wide - digits.utf8.count) + digits + "}"
+                }
                 return String(self)
             }
         }
@@ -740,6 +749,13 @@ typealias UnicodeCodec = _UnicodeEncoding
             var isXIDContinue: Bool { return isIDContinue }
             var isIdeographic: Bool { return _scalarInfo(_value, 12) != 0 }
             var isVariationSelector: Bool { return (_value >= 0xFE00 && _value <= 0xFE0F) || (_value >= 0xE0100 && _value <= 0xE01EF) }
+            var isGraphemeExtend: Bool {
+                switch generalCategory {
+                case .nonspacingMark, .enclosingMark: return true
+                case .spacingMark: return [0x9BE, 0x9D7, 0xB3E, 0xB57, 0xBBE, 0xBD7, 0xCC2, 0xCD5, 0xCD6, 0xD3E, 0xD57, 0xDCF, 0xDDF, 0x1B35, 0x302E, 0x302F, 0x1133E, 0x11357, 0x114B0, 0x114BD, 0x115AF, 0x11930, 0x1D165, 0x1D16E, 0x1D16F, 0x1D170, 0x1D171, 0x1D172].contains(_value)
+                default: return _value == 0x200C || _value == 0xFF9E || _value == 0xFF9F
+                }
+            }
             var isJoinControl: Bool { return _value == 0x200C || _value == 0x200D }
             var canonicalCombiningClass: Unicode.CanonicalCombiningClass { return Unicode.CanonicalCombiningClass(rawValue: UInt8(_scalarInfo(_value, 13))) }
             var numericType: Unicode.NumericType? {

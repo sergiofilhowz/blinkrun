@@ -96,8 +96,8 @@ fn (m: mut Maker)->key_path(node: u32, n: lang::Node, _: Names, type: u32) Val {
     m.c->copy_to(out, m.c->load(code::AS_64, base, 0))
     let first: u32 = m.c->label()
     let done: u32 = m.c->label()
-    m.c->branch_number(code::EQUAL, out, 0, first, done)
     m->nest()
+    m.c->branch_number(code::EQUAL, out, 0, first, done)
     m.c->put(first)
     let mark: u32 = m.mark()
     let v: Val = m->loaded(m->take(m->make_path_object(node, parts, class, made)))
@@ -116,19 +116,19 @@ fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: 
     var labels: [_]u32 = [lang::W_X_PARTS, lang::W_X_READ, 0]
     var args = List<Val>.new()
     args->push(m->said_parts(parts))
-    let read: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, [value, root, 0])
+    let read: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, [value, 0, root, 0])
     args->push(m->path_function(Ik.PathRead, node, read))
     var count: usize = 2
     if class == lang::W_BIG_REFERENCE_WRITABLE_KEY_PATH {
         labels[2] = lang::W_X_PUT
         count = 3
-        let shape: [_]u32 = [lang::T_VOID, root, 0, value, 0]
+        let shape: [_]u32 = [lang::T_VOID, 0, root, 0, value, 0]
         let put: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, shape)
         args->push(m->path_function(Ik.PathPut, node, put))
     } else if class == lang::W_BIG_WRITABLE_KEY_PATH {
         labels[2] = lang::W_X_WRITE
         count = 3
-        let shape: [_]u32 = [lang::T_VOID, root, lang::ARG_INOUT, value, 0]
+        let shape: [_]u32 = [lang::T_VOID, 0, root, lang::ARG_INOUT, value, 0]
         let write: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, shape)
         args->push(m->path_function(Ik.PathWrite, node, write))
     }

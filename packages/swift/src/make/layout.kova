@@ -542,6 +542,15 @@ pub fn (m: Maker).case_index(l: Layout, decl: u32) usize {
 // The first bytes of an object: what is known of its type, how many keep it, how many know of it
 pub const OBJECT: u32 = 16
 
+// The class above, or 0
+pub fn (m: mut Maker)->plain_above(type: u32) u32 {
+    let above: u32 = m.w->superclass(type, lang::NO_GENERICS)
+    if above == 0 {
+        return 0
+    }
+    return m->plain_type(above)
+}
+
 // Where the fields of a class are: those of the class above it first. Its size is that of all.
 pub fn (m: mut Maker)->class_fields(type: u32) Layout {
     // Not the type itself: that is laid out as the address of an object.

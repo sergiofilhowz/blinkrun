@@ -64,6 +64,9 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
         lang::Nk.Protocol,
         lang::Nk.TypeAlias,
         lang::Nk.Extension,
+        lang::Nk.Operator,
+        lang::Nk.PrecedenceGroup,
+        lang::Nk.Macro,
         lang::Nk.Import => {}
         _ => {
             let mark: u32 = m.mark()
@@ -1288,31 +1291,24 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
     return m->call(r, own args, Val.nothing(lang::T_VOID))
 }
 
-// An array of values that are there already
-fn (m: mut Maker)->array_with(values: []Val, element: u32) Val {
-    let type: u32 = m.w->array(element)
-    let place: Val = m->room(type)
-    m->put(m->array_of([], element), place.base, 0)
-    var held: Val = m->owed(place)
-    for v in values {
-        m->append_to(place, m->convert(v, element))
-    }
-    held = m->loaded(held)
-    return held
-}
-
 fn (m: mut Maker)->append_to(array: Val, v: Val) {
     let mark: u32 = m.mark()
     let decl: u32 = m.decl_of(array.type)
+    var done = false
     for one in m.w->members_of(decl, lang::W_APPEND) {
+        m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
         if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
             var place: Val = array
             place.shaky = true
             let r: Request = Request.of(one, m->pack_of(array.type), array.type, mark)
             m->call(r, vals([v]), place)
+            done = true
             break
         }
+    }
+    if !done {
+        m->say("an array has no `append`")
     }
     m->close(mark)
 }

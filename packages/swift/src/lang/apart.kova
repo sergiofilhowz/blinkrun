@@ -1,0 +1,269 @@
+import std::math
+import std::mem
+
+// `print(a.map(f), b.map(g))`: what is asked of one argument has nothing to do with the other. The
+// conditions fall into groups that share no variable, and each group is solved by itself: the ways
+// of one aren't tried again for each way of the other.
+
+struct Groups {
+    // Of each condition that is open its group + 1, or 0
+    cons: List<u32>,
+    // The same of each variable that isn't known
+    vars: List<u32>,
+    count: usize,
+}
+
+// The group that a variable is in, by the one that stands for it.
+fn root_of(all: mut List<u32>, at: u32) u32 {
+    var i: u32 = at
+    for all[usize(i)] != i {
+        let up: u32 = all[usize(all[usize(i)])]
+        all[usize(i)] = up
+        i = up
+    }
+    return i
+}
+
+struct Joining {
+    all: List<u32>,
+    // The variable that what is looked at now began with, + 1
+    first: u32,
+}
+
+fn (j: mut Joining)->add(i: u32) {
+    if j.first == 0 {
+        j.first = i + 1
+        return
+    }
+    let a: u32 = root_of(mut j.all, j.first - 1)
+    let b: u32 = root_of(mut j.all, i)
+    if a != b {
+        j.all[usize(b)] = a
+    }
+}
+
+// Joins the variables that a type has in it.
+fn (w: Program).join_vars(j: mut Joining, type: u32) {
+    if type == 0 || !w.types.has(type, HAS_VAR) {
+        return
+    }
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Var => {
+            let to: u32 = w.vars[usize(t.a)]
+            if to != 0 {
+                w.join_vars(mut j, to)
+            } else if t.a >= w.s.base {
+                j->add(t.a - w.s.base)
+            }
+        }
+        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member, Kd.Dynamic, Kd.Opened => w.join_vars(mut j, t.a)
+        Kd.Tuple, Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                w.join_vars(mut j, w.types.part(type, 2 * i + 1))
+            }
+        }
+        Kd.Function => {
+            w.join_vars(mut j, w.types.result(type))
+            w.join_vars(mut j, w.types.part(type, 1))
+            for i in 0..<w.types.arity(type) {
+                w.join_vars(mut j, w.types.param(type, i))
+            }
+        }
+        Kd.Opaque => {
+            for i in 1..<usize(t.count) {
+                w.join_vars(mut j, w.types.part(type, i))
+            }
+        }
+        Kd.Nominal, Kd.Pack => {
+            for i in 0..<usize(t.count) {
+                w.join_vars(mut j, w.types.part(type, i))
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (w: Program).join_call(j: mut Joining, call: u32) {
+    let info: CallInfo = w.s.calls[usize(call)]
+    for i in 0..<usize(info.count) {
+        w.join_vars(mut j, w.s.args[usize(info.first) + i].type)
+    }
+}
+
+// Joins what a condition asks of, and what it will ask of.
+fn (w: Program).join_con(j: mut Joining, c: Con) {
+    w.join_vars(mut j, c.a)
+    match c.kind {
+        Ck.Conforms => {}
+        Ck.Literal => {
+            w.join_vars(mut j, c.c)
+            w.join_vars(mut j, c.d)
+        }
+        Ck.Member, Ck.Implicit => {
+            w.join_vars(mut j, c.b)
+            if c.d != 0 {
+                w.join_call(mut j, c.d - 1)
+            }
+        }
+        Ck.Apply => {
+            w.join_vars(mut j, c.b)
+            w.join_call(mut j, c.c)
+            let picked: u32 = w.picked_for(c.a)
+            if picked != 0 {
+                let n: Note = w.s.notes[usize(picked - 1)]
+                w.join_vars(mut j, n.b)
+                w.join_vars(mut j, n.c)
+            }
+        }
+        Ck.Operator => w.join_call(mut j, c.d)
+        Ck.Pick => {
+            if c.b != 0 {
+                w.join_call(mut j, c.b - 1)
+            }
+            for k in c.c..<c.d {
+                w.join_vars(mut j, w.s.choices[usize(k)].base)
+            }
+        }
+        Ck.KeyPath => {
+            w.join_vars(mut j, c.c)
+            w.join_vars(mut j, c.d)
+        }
+        _ => w.join_vars(mut j, c.b)
+    }
+    if c.kind == Ck.Closure || c.kind == Ck.Body {
+        // It sees the names around it.
+        for n in w.s.notes {
+            if n.what == Nt.Local {
+                w.join_vars(mut j, n.b)
+            }
+        }
+    }
+}
+
+fn (w: Program).apart_groups() Groups {
+    let count: usize = w.s.infos.len()
+    var j = Joining{ all: List<u32>.new(), first: 0 }
+    for i in 0..<count {
+        j.all->push(u32(i))
+    }
+    var of = List<u32>.new()
+    for c in w.s.cons {
+        j.first = 0
+        if !c.done {
+            w.join_con(mut j, c)
+        }
+        of->push(j.first)
+    }
+    var out = Groups{ cons: own of, vars: List<u32>.filled(count, 0), count: 0 }
+    // The number of each group, by the variable that stands for it
+    var numbers = List<u32>.filled(count, 0)
+    for i in 0..<out.cons.len() {
+        if out.cons[i] == 0 {
+            if !w.s.cons[i].done {
+                // One without a variable goes with the first.
+                out.cons[i] = 1
+                out.count = 1
+            }
+            continue
+        }
+        let r: usize = usize(root_of(mut j.all, out.cons[i] - 1))
+        if numbers[r] == 0 {
+            out.count += 1
+            numbers[r] = u32(out.count)
+        }
+        out.cons[i] = numbers[r]
+    }
+    for i in 0..<count {
+        out.vars[i] = numbers[usize(root_of(mut j.all, u32(i)))]
+    }
+    return out
+}
+
+fn add_scores(a: u64, b: u64) u64 {
+    var out: u64 = 0
+    for kind in SCORES {
+        let one: u64 = ((a >> u64(kind)) & 15) + ((b >> u64(kind)) & 15)
+        out |= math::min(one, 15) << u64(kind)
+    }
+    return out
+}
+
+// Solves each group by itself. Null if there is only one, or if one leaves something open.
+fn (w: mut Program)->search_apart() ?bool {
+    var open: usize = 0
+    for c in w.s.cons {
+        if !c.done && c.kind == Ck.Pick {
+            open += 1
+        }
+    }
+    if open < 2 {
+        return null
+    }
+    let g: Groups = w.apart_groups()
+    if g.count < 2 {
+        return null
+    }
+    let kept: ?Solution = mem::replace(mut w.s.best, null)
+    var score: u64 = w.s.score
+    var binds = List<[2]u32>.new()
+    var notes = List<Note>.new()
+    for k in 1..=g.count {
+        let m: Mark = w.mark()
+        for i, of in g.cons {
+            if of != 0 && usize(of) != k {
+                w->close(u32(i))
+            }
+        }
+        var waiting = List<usize>.new()
+        for i, of in g.vars {
+            if usize(of) != k && !w.s.infos[i].apart {
+                w.s.infos[i].apart = true
+                waiting->push(i)
+            }
+        }
+        w.s.score = 0
+        let found: bool = w->search()
+        let best: ?Solution = mem::replace(mut w.s.best, null)
+        w->undo(m)
+        for i in waiting {
+            w.s.infos[i].apart = false
+        }
+        if !found || best == null {
+            w.s.best = own kept
+            return false
+        }
+        for i, of in g.vars {
+            if usize(of) != k || w.vars[usize(w.s.base) + i] != 0 {
+                continue
+            }
+            if w.types.has(best.binds[i], HAS_VAR) {
+                w.s.best = own kept
+                return null
+            }
+            binds->push([u32(i), best.binds[i]])
+        }
+        for n in best.notes[m.notes..] {
+            notes->push(n)
+        }
+        score = add_scores(score, best.score)
+    }
+    w.s.best = own kept
+    if w.s.best != null && score > w.s.best.score {
+        return false
+    }
+    w.s.score = score
+    for i, of in g.cons {
+        if of != 0 {
+            w->close(u32(i))
+        }
+    }
+    for one in binds {
+        let at: u32 = w.s.base + one[0]
+        w.vars[usize(at)] = one[1]
+        w.s.trail->push(Undo{ what: Uk.Bind, at: at, old: 0 })
+    }
+    w.s.notes->append(own notes)
+    w->keep_solution()
+    return true
+}

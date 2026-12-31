@@ -215,7 +215,7 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
     if d.kind == lang::Dk.Subscript {
         now = m->read_index(r, kept, a.self)
     } else {
-        now = m->read_member(r.decl, r.pack, a.self, r.self_type, false)
+        now = m->read_member(r.decl, r.pack, a.self, r.self_type, r.above)
     }
     let temp: Val = m->room(now.type)
     m->put(now, temp.base, 0)
@@ -474,7 +474,8 @@ fn (m: mut Maker)->aim_member(n: lang::Node, x: Names) Aim {
     let p: lang::Pick = x.main
     let pack: u32 = m->pack_here(p.pack)
     let owner: u32 = m->owner_type(p, pack)
-    let r: Request = Request.of(p.decl, pack, owner, m.mark())
+    var r: Request = Request.of(p.decl, pack, owner, m.mark())
+    r.above = m.is_super(n.a)
     if p.how == lang::HOW_STATIC || n.a == 0 {
         return m->aim_in(r, m->base_value(n.a, p), 0)
     }
@@ -497,7 +498,8 @@ fn (m: mut Maker)->aim_index(node: u32, n: lang::Node, x: Names) Aim {
     let p: lang::Pick = x.main
     let pack: u32 = m->pack_here(p.pack)
     let owner: u32 = m->owner_type(p, pack)
-    let r: Request = Request.of(p.decl, pack, owner, m.mark())
+    var r: Request = Request.of(p.decl, pack, owner, m.mark())
+    r.above = m.is_super(n.a)
     var args = List<Val>.new()
     for one in m->arguments(r, n.b, 0, node) {
         args->push(m->steady(m->loaded(one)))
@@ -537,10 +539,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     if d.kind != lang::Dk.Var {
         return out
     }
+    if m.is_open_self(r.decl, r.self_type) {
+        return out
+    }
     if (d.flags & lang::D_REQUIREMENT) != 0 {
-        if m.kind_of(r.self_type) == lang::Kd.Any {
-            return out
-        }
         let found: Found = m->witness(r.decl, r.pack, r.self_type)
         if found.decl == 0 || m.w.decl(found.decl).kind != lang::Dk.Var {
             return out
@@ -579,7 +581,8 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         m->mind_fresh(mut at, r.decl, name)
         return at
     }
-    if plain && (d.flags & lang::D_OBSERVED) == 0 && !m->may_be_overridden(r.decl) {
+    let its_own: bool = r.above || !m->may_be_overridden(r.decl)
+    if plain && (d.flags & lang::D_OBSERVED) == 0 && its_own {
         if is_static(d) {
             return Aim.at(m->global_place(r.decl))
         }
@@ -749,17 +752,17 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     let d: lang::Decl = m.w.decl(r.decl)
     let mark: u32 = m.mark()
     let value: Val = m->solid(v)
-    if (d.flags & lang::D_REQUIREMENT) != 0 {
-        if m.kind_of(r.self_type) == lang::Kd.Any {
-            var list = List<u32>.new()
-            for a in args {
-                m->pass(mut list, a)
-            }
-            m->pass(mut list, value)
-            m->ask_any(Qk.WitnessSetter, r, own list, self, lang::T_VOID, false)
-            m->close(mark)
-            return
+    if m.is_open_self(r.decl, r.self_type) {
+        var list = List<u32>.new()
+        for a in args {
+            m->pass(mut list, a)
         }
+        m->pass(mut list, value)
+        m->ask_any(Qk.WitnessSetter, r, own list, self, lang::T_VOID, false)
+        m->close(mark)
+        return
+    }
+    if (d.flags & lang::D_REQUIREMENT) != 0 {
         let found: Found = m->witness(r.decl, r.pack, r.self_type)
         if found.decl == 0 {
             m.c->trap(code::TRAP_UNREADY)

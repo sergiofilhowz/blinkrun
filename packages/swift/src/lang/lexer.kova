@@ -92,17 +92,20 @@ fn (p: Parser).byte(i: usize) u8 {
 }
 
 // A character above ASCII that is an operator's and not a name's.
-fn (p: Parser).wide_operator(i: usize) usize {
-    let lead: u8 = p.byte(i)
+pub fn wide_operator(src: String, i: usize) usize {
+    if i + 2 >= src.len() + usize(src.len() > i && src[i] < 0xE0) {
+        return 0
+    }
+    let lead: u8 = src[i]
     var cp: u32 = 0
     var size: usize = 0
     if lead >= 0xF0 {
         return 0
     } else if lead >= 0xE0 {
-        cp = (u32(lead & 15) << 12) | (u32(p.byte(i + 1) & 63) << 6) | u32(p.byte(i + 2) & 63)
+        cp = (u32(lead & 15) << 12) | (u32(src[i + 1] & 63) << 6) | u32(src[i + 2] & 63)
         size = 3
     } else if lead >= 0xC0 {
-        cp = (u32(lead & 31) << 6) | u32(p.byte(i + 1) & 63)
+        cp = (u32(lead & 31) << 6) | u32(src[i + 1] & 63)
         size = 2
     } else {
         return 0
@@ -128,7 +131,7 @@ fn (p: Parser).is_operator_at(i: usize) usize {
         return 1
     }
     if kind == C_WIDE {
-        return p.wide_operator(i)
+        return wide_operator(p.src, i)
     }
     return 0
 }
@@ -671,7 +674,7 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
             return
         }
         C_WIDE => {
-            if p.wide_operator(i) > 0 {
+            if wide_operator(p.src, i) > 0 {
                 p->read_operator(i)
             } else {
                 p->read_name(i)
@@ -741,7 +744,7 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
 fn (p: mut Parser)->read_name(i: usize) {
     var end: usize = i
     for end < p.src.len() && is_name_byte(p.src[end]) {
-        if p.src[end] >= 128 && p.wide_operator(end) > 0 {
+        if p.src[end] >= 128 && wide_operator(p.src, end) > 0 {
             break
         }
         end += 1

@@ -172,10 +172,10 @@ pub fn is_static(d: lang::Decl) bool {
 // types, `self` the value, or the place of it where it may be changed.
 pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
+    if m.is_open_self(r.decl, r.self_type) {
+        return m->call_unknown(r, own args, self, Ik.Body)
+    }
     if (d.flags & lang::D_REQUIREMENT) != 0 {
-        if m.kind_of(r.self_type) == lang::Kd.Any {
-            return m->call_unknown(r, own args, self, Ik.Body)
-        }
         let found: Found = m->witness(r.decl, r.pack, r.self_type)
         if found.decl == 0 {
             m.c->trap(code::TRAP_UNREADY)
@@ -189,6 +189,9 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
             return m->read_member(found.decl, found.pack, self, found.type, false)
         }
         return m->call(next, own args, self)
+    }
+    if m->to_be_opened(r.decl, r.pack) != 0 {
+        return m->call_open(r, own args, self)
     }
     let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
     match d.kind {
@@ -436,6 +439,104 @@ pub fn (m: mut Maker)->cell(question: u32) u64 {
     raw::set64(at + 8, 0)
     raw::set64(at + 16, u64(question))
     return at
+}
+
+// Whether a member is one of what is in an `any`: a protocol's, or one that a protocol has for all.
+pub fn (m: Maker).is_open_self(decl: u32, self_type: u32) bool {
+    if self_type == 0 || m.kind_of(self_type) != lang::Kd.Any {
+        return false
+    }
+    let holder: u32 = m.w.holder(decl)
+    return holder != 0 && m.w.decl(m.w.subject(holder)).kind == lang::Dk.Protocol
+}
+
+// Which type argument is an `any P` where a type is asked for that conforms to `P`, + 1; or 0. The
+// function is made for what is in it then, which is known only while running.
+pub fn (m: mut Maker)->to_be_opened(decl: u32, pack: u32) u32 {
+    let list: List<u32> = m.w.types.list_of(pack).clone()
+    var some = false
+    for one in list {
+        some = some || m.kind_of(one) == lang::Kd.Any
+    }
+    if !some {
+        return 0
+    }
+    let key: u64 = (u64(decl) << 32) | u64(pack)
+    let known: ?u32 = m.to_open.get(key)
+    if known != null {
+        return known
+    }
+    var out: u32 = 0
+    let g: u32 = m.w->generics_of(decl)
+    let all: List<u32> = m.w.generics[usize(g)].all.clone()
+    for i, one in list {
+        if out != 0 || i >= all.len() || m.kind_of(one) != lang::Kd.Any {
+            continue
+        }
+        let param: u32 = m.w.types->make(lang::Kd.Param, all[i], [])
+        let asked: u32 = m.w->bound(param, g)
+        for k in 0..<(usize(m.w.types.at(asked).count) / 2) {
+            let protocol: u32 = m.w.types.part(asked, 2 * k)
+            if m.w->conformance(one, protocol, lang::NO_GENERICS) == 0 {
+                out = u32(i) + 1
+            }
+        }
+    }
+    m.to_open->put(key, out)
+    return out
+}
+
+// The argument that says what is in the `any` of the type argument `at`.
+fn (m: mut Maker)->opened_by(decl: u32, at: u32) ?usize {
+    let g: u32 = m.w->generics_of(decl)
+    let param: u32 = m.w.types->make(lang::Kd.Param, m.w.generics[usize(g)].all[usize(at)], [])
+    let type: u32 = m.w->type_of(decl)
+    for i in 0..<m.w.types.arity(type) {
+        var of: u32 = m.w.types.param(type, i)
+        if m.kind_of(of) == lang::Kd.Meta {
+            of = m.w.types.at(of).a
+        }
+        if of == param {
+            return i
+        }
+    }
+    return null
+}
+
+fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    let which: ?usize = m->opened_by(r.decl, m->to_be_opened(r.decl, r.pack) - 1)
+    if which == null {
+        m->unready("`${m.shown_name(r.decl)}` for an `any`")
+        return Val.nothing(m.w.types.result(type))
+    }
+    let from: Val = args[which]
+    var word: u32 = 0
+    if m.kind_of(from.type) == lang::Kd.Meta {
+        word = m->loaded(from).v[0]
+    } else if from.form == Vf.Memory {
+        word = m.c->load(code::AS_64, from.base, from.at + 8)
+    } else {
+        word = m->loaded(from).v[1]
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(r.decl) == 0 {
+        list->push(m->local_context(r.decl))
+    } else {
+        m->pass_self(mut list, r.decl, Ik.Body, 0, self, r.self_type)
+    }
+    let q: u32 = m->question(
+        Question{ kind: Qk.Open, decl: r.decl, pack: r.pack, type: r.self_type },
+    )
+    let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
+    let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
+    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let v: Val = m->emit_call(t, own list, m.w.types.result(type), throws)
+    return m->finish_call(v, r.mark)
 }
 
 // The signature of a requirement where only an `any` type is known of its `Self`.
@@ -895,7 +996,18 @@ fn (m: mut Maker)->matches(
         return of == b || of == lang::T_ERROR
     }
     if x.kind == lang::Kd.Function && y.kind == lang::Kd.Function {
-        if x.count != y.count || ((x.a & ~y.a) & (lang::FUN_ASYNC | lang::FUN_THROWS)) != 0 {
+        if x.count != y.count {
+            return false
+        }
+        var more: u32 = (x.a & ~y.a) & (lang::FUN_ASYNC | lang::FUN_THROWS)
+        if more == lang::FUN_THROWS && m.w.types.part(a, 1) != 0 {
+            // `throws(Failure)` where that is `Never`
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            if m->type_with(m.w.types.part(a, 1), g, pack, self) == m.ids.never {
+                more = 0
+            }
+        }
+        if more != 0 {
             return false
         }
         for i in 1..<(usize(x.count) / 2) {

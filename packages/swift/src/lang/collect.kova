@@ -559,7 +559,7 @@ fn (w: mut Program)->member(subject: u32, id: u32) {
     let key: u64 = pair(subject, d.name)
     w.decls[usize(id)].next = w.members.get(key) ?? 0
     w.members->put(key, id)
-    if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT)) == 0 {
+    if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
         w.nominals[usize(w.decl(subject).info)].fields->push(id)
     }
     if (d.flags & D_REQUIREMENT) != 0 {

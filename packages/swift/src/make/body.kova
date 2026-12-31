@@ -47,6 +47,7 @@ pub fn (m: mut Maker)->make(id: u32) {
         Ik.Closure, Ik.Later => m->make_closure(id, key)
         Ik.Bound, Ik.Plain, Ik.Curried, Ik.Held => m->make_plain(id, key)
         Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter => m->make_witness(id, key)
+        Ik.Open => m->make_open(id, key)
         Ik.Convert => m->make_convert(id, key)
         Ik.ConvertValue => m->make_convert_value(id, key)
         Ik.Cast => m->make_cast(id, key)
@@ -87,7 +88,7 @@ pub fn (m: mut Maker)->name_of(id: u32) String {
         Ik.Setter => what = "set"
         Ik.New => what = "new"
         Ik.Closure, Ik.Later => what = "closure"
-        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter => what = "witness"
+        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter, Ik.Open => what = "witness"
         Ik.End => what = "end"
         Ik.EndAt => what = "end at"
         Ik.CopyAt => what = "copy"
@@ -912,6 +913,7 @@ fn (m: mut Maker)->init_object(key: Key, self_type: u32, self: Val) {
         m->bind(name, self, true)
     }
     let delegates: bool = m->delegates(key.decl)
+    m.frames[at].whole = key.b
     if !delegates {
         m->set_first_values(self_type, self)
     }
@@ -959,7 +961,7 @@ fn (m: mut Maker)->init_above(key: Key, self_type: u32, self: Val) {
     if one == 0 {
         return
     }
-    m->run_init(Request.of(one, m->pack_of(type), type, m.mark()), [], self)
+    m->run_init(Request.of(one, m->pack_of(type), type, m.mark()), [], self, 0)
 }
 
 // The `init` of a class, or of one above it, that takes nothing; or 0.
@@ -981,10 +983,25 @@ fn (m: mut Maker)->plain_init(type: u32) u32 {
     return 0
 }
 
-// Runs an `init` on an object that is there. What it says, or 0 if it can't fail.
-fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val) u32 {
+// Runs an `init` on an object that is there. What it says, or 0 if it can't fail. `whole`: the
+// class of the object where all of it is still to be made, or 0.
+fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u32 {
     let d: lang::Decl = m.w.decl(r.decl)
     let own_type: u32 = m->plain_type(m->self_of(r.decl, r.pack))
+    var key: Key = Key.of(Ik.Body, r.decl, r.pack)
+    if whole != 0 && m->delegates(r.decl) {
+        key.b = whole
+    } else if whole != 0 {
+        // What the classes below the one with the `init` have
+        var at: u32 = whole
+        for at != own_type && at != 0 {
+            m->set_first_values(at, object.as_type(at))
+            at = m.w->superclass(at, lang::NO_GENERICS)
+            if at != 0 {
+                at = m->plain_type(at)
+            }
+        }
+    }
     let type: u32 = m->type_of_decl(r.decl, r.pack, own_type)
     let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
     var all = List<Val>.new()
@@ -1001,8 +1018,7 @@ fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val) u32 {
     if (d.flags & lang::D_FAILABLE) != 0 {
         result = m.ids.truth
     }
-    let id: u32 = m->instance(Key.of(Ik.Body, r.decl, r.pack))
-    let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     let v: Val = m->emit_call(t, own list, result, throws)
     return v.v[0]
 }
@@ -1041,7 +1057,16 @@ fn (m: mut Maker)->call_own_init(
     let mark: u32 = r.mark
     if m.is_class(self.type) {
         m->calm()
-        let made: u32 = m->run_init(r, args, self)
+        var one: Request = r
+        var whole: u32 = 0
+        if !above && frame.whole != 0 {
+            // What the class of the object has in its place
+            whole = frame.whole
+            let found: Found = m->nearest(r.decl, r.pack, whole)
+            one.decl = found.decl
+            one.pack = found.pack
+        }
+        let made: u32 = m->run_init(one, args, self, whole)
         m->write_back(writes)
         m->close(mark)
         if made != 0 && frame.failable_from(m.w.decl(frame.decl)) {
@@ -1130,18 +1155,8 @@ fn (m: mut Maker)->make_new(id: u32, key: Key) {
     }
     let self: Val = Val.words(key.type, [object])
     m->push_end(Ew.Unmake, self)
-    // What the classes below the one with the `init` have
-    var at: u32 = key.type
-    for at != own_type && at != 0 {
-        m->set_first_values(at, self)
-        at = m.w->superclass(at, lang::NO_GENERICS)
-        if at != 0 {
-            at = m->plain_type(at)
-        }
-    }
-    var one: Val = self
-    one.type = own_type
-    let made: u32 = m->run_init(Request.of(key.decl, key.pack, own_type, m.mark()), args, one)
+    let r: Request = Request.of(key.decl, key.pack, own_type, m.mark())
+    let made: u32 = m->run_init(r, args, self.as_type(own_type), key.type)
     if (d.flags & lang::D_FAILABLE) != 0 {
         let yes: u32 = m.c->label()
         let no: u32 = m.c->label()
@@ -1468,6 +1483,72 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
     m->give(made, out)
 }
 
+// A generic function for what turned out to be in an `any`: it is called as if made for the `any`.
+fn (m: mut Maker)->make_open(id: u32, key: Key) {
+    let d: lang::Decl = m.w.decl(key.decl)
+    let which: u32 = m->to_be_opened(key.decl, key.pack)
+    var parts: List<u32> = m.w.types.list_of(key.pack).clone()
+    parts[usize(which - 1)] = key.type
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
+    m.frames[0].inst = id
+    m.node = d.node
+    let seen: u32 = m->type_of_decl(key.decl, key.pack, key.b)
+    let real: u32 = m->type_of_decl(key.decl, pack, key.b)
+    let result: u32 = m.w.types.result(seen)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var args: List<Val> = m->take_params(mut list, seen)
+    var self: Val = Val.nothing(lang::T_VOID)
+    if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(key.decl) == 0 {
+        let context: u32 = m.c->variable(code::AS_64)
+        list->push(context)
+        m.frames[0].context = context
+    } else if key.b != 0 && (d.kind == lang::Dk.Init || is_static(d)) {
+        if m.is_class(key.b) && d.kind != lang::Dk.Init {
+            self = m->take_param(mut list, m.w.types->make(lang::Kd.Meta, key.b, []), false)
+        }
+    } else if key.b != 0 {
+        self = m->take_param(mut list, key.b, m->by_place(key.decl, Ik.Body, 0, key.b))
+    }
+    m->entry(list)
+    var changed = List<usize>.new()
+    let given: List<Val> = args.clone()
+    for i in 0..<args.len() {
+        let flags: u32 = m.w.types.param_flags(real, i)
+        var to: u32 = m.w.types.param(real, i)
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            to = m.w->array(to)
+        }
+        if args[i].type == to {
+            continue
+        }
+        args[i] = m->back_to(args[i], to)
+        if (flags & lang::ARG_INOUT) != 0 {
+            // It is taken out, changed, and put back.
+            let temp: Val = m->room(to)
+            m->put(args[i], temp.base, 0)
+            args[i] = m->owed(temp)
+            args[i].shaky = true
+            changed->push(i)
+        }
+    }
+    let kept: List<Val> = args.clone()
+    let r: Request = Request.of(key.decl, pack, key.b, m.mark())
+    let v: Val = m->call(r, own args, self)
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->convert(v, result))
+    for i in changed {
+        var back: Val = kept[i]
+        back.place = false
+        m->replace(m->convert(back, given[i].type), given[i].base, given[i].at, false)
+    }
+    m->close(0)
+    m->give(made, out)
+}
+
 // A value that is seen as an `any`, as what it is known to be.
 fn (m: mut Maker)->back_to(v: Val, type: u32) Val {
     if v.type == type {
@@ -1674,6 +1755,12 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             return m->instance(key)
         }
         Qk.Cast => return m->instance(Key.for_type(Ik.Cast, type, q.type))
+        Qk.Open => {
+            var key: Key = Key.of(Ik.Open, q.decl, q.pack)
+            key.type = type
+            key.b = q.type
+            return m->instance(key)
+        }
     }
 }
 

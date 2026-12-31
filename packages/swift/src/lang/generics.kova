@@ -980,6 +980,16 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
             }
         }
     }
+    // From what a protocol says is the same: `AsyncIterator.Element == Element`
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w.asks_for(c.protocol, name) {
+            let more: u32 = w->same_witness(decl, c.protocol, name)
+            if more != 0 {
+                return more
+            }
+        }
+    }
     // What the protocols say it is unless it is said otherwise
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
@@ -1000,6 +1010,34 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
                 return w->substitute(type, w->generics_of(c.protocol), self, w->generics_of(decl))
             }
             at = d.next
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->same_witness(decl: u32, protocol: u32, name: u32) u32 {
+    let g: u32 = w->generics_of(protocol)
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    let wanted: u32 = w.types->make(Kd.Member, self, [name])
+    let own_id: u32 = w->own_type(decl)
+    let pack: u32 = w.types->make(Kd.Pack, 0, [own_id])
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        let r: Requirement = w.generics[usize(g)].requirements[i]
+        if r.kind != Rk.Same {
+            continue
+        }
+        var other: u32 = r.b
+        if r.b == wanted {
+            other = r.a
+        } else if r.a != wanted {
+            continue
+        }
+        if other == wanted {
+            continue
+        }
+        let found: u32 = w->substitute(other, g, pack, w->generics_of(decl))
+        if found != 0 && !w.types.has(found, HAS_ERROR) {
+            return found
         }
     }
     return 0

@@ -105,6 +105,8 @@ struct VarInfo {
     source: u32,
     // Of a closure the scope it is in; of a literal its condition + 1
     extra: u32,
+    // It is of another group than the one that is solved now.
+    apart: bool,
 }
 
 // The arguments of one call: from where in `args`, and how many
@@ -315,6 +317,21 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
+const SCORES: [12]u32 = [
+    SC_DISFAVORED,
+    SC_VIA_OPTIONAL,
+    SC_FORCED,
+    SC_USER,
+    SC_FUNCTION,
+    SC_LITERAL,
+    SC_UPCAST,
+    SC_OPTIONAL,
+    SC_ANY,
+    SC_POINTER,
+    SC_VALUE,
+    SC_CURRIED,
+]
+
 fn (w: mut Program)->cost(kind: u32) {
     // Each has its bits; one that is full stays full.
     let bits: u64 = 15
@@ -336,7 +353,16 @@ pub fn (w: mut Program)->new_var(node: u32) u32 {
 fn (w: mut Program)->note_vars() {
     for w.s.infos.len() < w.vars.len() - usize(w.s.base) {
         w.s.infos->push(
-            VarInfo{ wait: 0, kind: V_PLAIN, lit: 0, node: 0, picked: 0, source: 0, extra: 0 },
+            VarInfo{
+                wait: 0,
+                kind: V_PLAIN,
+                lit: 0,
+                node: 0,
+                picked: 0,
+                source: 0,
+                extra: 0,
+                apart: false,
+            },
         )
     }
 }

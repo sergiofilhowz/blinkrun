@@ -32,6 +32,8 @@ pub enum Ik implements std::Equality, std::Hash {
     Witness,
     WitnessGetter,
     WitnessSetter,
+    // The same for a generic function that is given an `any`; type: what is in it, b: `Self`
+    Open,
     // type: from, b: to; a closure that holds another one
     Convert,
     // The same for a value that it is given
@@ -92,6 +94,8 @@ pub struct Maker {
     texts: Map<String, u64>,
     globals: Map<u32, u64>,
     revealed: Map<u32, u32>,
+    // Of a declaration and its arguments: which one is an `any` to be opened, + 1
+    to_open: Map<u64, u32>,
     witnesses: Map<Key, Found>,
     // For each call or macro, the parameter each argument goes to: a list in `lists`
     fits: Map<u32, u32>,
@@ -171,6 +175,8 @@ pub enum Qk implements std::Equality, std::Hash {
     New,
     // b: to which type
     Cast,
+    // A generic function that is given an `any` for a type that has to conform
+    Open,
 }
 
 pub struct Question implements std::Equality, std::Hash {
@@ -220,6 +226,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         texts: Map<String, u64>.new(),
         globals: Map<u32, u64>.new(),
         revealed: Map<u32, u32>.new(),
+        to_open: Map<u64, u32>.new(),
         witnesses: Map<Key, Found>.new(),
         fits: Map<u32, u32>.new(),
         lists: List<u32>.new(),
@@ -471,6 +478,11 @@ pub fn (m: mut Maker)->type_of_node(node: u32) u32 {
         return lang::T_ERROR
     }
     return m->here(m.w.facts[usize(node)].type)
+}
+
+// Whether nothing was noted of a node: it names a type, inside of what names another.
+pub fn (m: Maker).is_bare(node: u32) bool {
+    return usize(node) >= m.w.facts.len() || m.w.facts[usize(node)].type == 0
 }
 
 pub fn (m: mut Maker)->pack_here(pack: u32) u32 {

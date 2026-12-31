@@ -32,10 +32,42 @@ fn (w: mut Program)->synthesize(decl: u32) {
             W_BIG_DECODABLE => text = w->decode_text(decl)
             _ => {}
         }
-        if text.len() > 0 && w.module_of(c.protocol) == w.core {
-            w->add_text(c.place, decl, text)
+        if text.len() == 0 || w.module_of(c.protocol) != w.core {
+            continue
+        }
+        let name: u32 = w.decl(c.protocol).name
+        if (
+            (name == W_BIG_EQUATABLE && w->all_have(decl, W_OP_EQUAL))
+            || (name == W_BIG_HASHABLE && w->all_have(decl, W_HASH))
+        ) {
+            continue
+        }
+        w->add_text(c.place, decl, text)
+    }
+}
+
+// Whether a protocol of a type gives a member of this name to all that conform to it.
+fn (w: mut Program)->all_have(decl: u32, name: u32) bool {
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        w->open(c.protocol)
+        var at: u32 = w.members.get(pair(c.protocol, name)) ?? 0
+        for at != 0 {
+            let d: Decl = w.decl(at)
+            if (
+                d.kind == Dk.Function
+                && w.decl(d.parent).kind == Dk.Extension
+                && !w.is_conditional(d.parent)
+                && w.field(w.node(d.node).c, FN_GENERICS) == 0
+                && w.field(w.node(d.node).c, FN_BODY) != 0
+            ) {
+                return true
+            }
+            at = d.next
         }
     }
+    return false
 }
 
 fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
@@ -353,7 +385,12 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     w.decls[usize(decl)].generics = w->generics_of(d.parent)
     if d.count == 1 {
         w.decls[usize(decl)].count = 0
-        return w.types->make(Kd.Function, 0, [self, 0])
+        var made: u32 = self
+        if w.decl(d.parent).kind == Dk.Class {
+            // The classes below have it too, each for itself.
+            made = w.types->make(Kd.Dynamic, self, [])
+        }
+        return w.types->make(Kd.Function, 0, [made, 0])
     }
     var read = List<ParamInfo>.new()
     let info: usize = usize(w.decl(d.parent).info)
