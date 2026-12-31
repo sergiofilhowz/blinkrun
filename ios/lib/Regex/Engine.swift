@@ -5,13 +5,13 @@ struct RegexStep {
     var kind: Kind, a = 0, b = 0, c = 0
 }
 
-final class RegexProgram: @unchecked Sendable {
+public final class RegexProgram: @unchecked Sendable {
     private(set) var steps: [RegexStep] = [], sets: [RegexSet] = [], bytes: [UInt8] = [], slots = 0
-    let groups: Int, names: [(String, Int)], options: RegexOptions
+    public let groups: Int, names: [(String, Int)], options: RegexOptions
     /// Which bytes a match may begin with, when it can't be empty; the last bit is for all above 127.
     private(set) var firstLow: UInt64 = .max, firstHigh: UInt64 = .max, firstWide = true, fromStart = false
 
-    init(_ pattern: String, _ o: RegexOptions = []) throws {
+    public init(_ pattern: String, _ o: RegexOptions = []) throws {
         var p = RegexParser(pattern, o)
         let n = try p.parse()
         (groups, names, options) = (p.groups, p.names, o)
@@ -134,28 +134,28 @@ final class RegexProgram: @unchecked Sendable {
 }
 
 /// One text being looked through. Places are in bytes of UTF-8.
-struct RegexMatcher {
+public struct RegexMatcher {
     private struct Frame { var step: Int, at: Int, low: Int }
     private let p: RegexProgram, b: UnsafeBufferPointer<UInt8>, characters: Bool, unix: Bool
     /// What is looked through, and what is looked at around it: `edges` says that its ends are the ends of the text.
-    let from: Int, to: Int
+    public let from: Int, to: Int
     private let edges: Bool, seen: Bool
     private(set) var slots: [Int]
     private var frames: [Frame] = []
     private var searchedFrom = 0
     static let most = 2_000_000
 
-    init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false) {
+    public init(_ p: RegexProgram, _ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int, edges: Bool = true, seen: Bool = false) {
         (self.p, self.b, self.from, self.to, self.edges, self.seen) = (p, b, from, to, edges, seen)
         characters = p.options.contains(.characters)
         unix = p.options.contains(.unixLines)
         slots = [Int](repeating: -1, count: p.slots)
     }
     /// Where group `i` is, or nil when it took no part.
-    func group(_ i: Int) -> Range<Int>? { let a = slots[2 * i], z = slots[2 * i + 1]; return a < 0 || z < a ? nil : a..<z }
+    public func group(_ i: Int) -> Range<Int>? { let a = slots[2 * i], z = slots[2 * i + 1]; return a < 0 || z < a ? nil : a..<z }
 
     /// The first match from a place on.
-    mutating func find(_ start: Int, anchored: Bool = false, whole: Bool = false) -> Bool {
+    public mutating func find(_ start: Int, anchored: Bool = false, whole: Bool = false) -> Bool {
         var at = start
         searchedFrom = start
         while at <= to {

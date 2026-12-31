@@ -1,5 +1,7 @@
 // CommonMark as `AttributedString(markdown:)` has it: the marks go, and what they meant stays with the words.
 
+import Regex
+
 extension AttributedString {
     public struct MarkdownParsingOptions: Sendable {
         public enum InterpretedSyntax: Int, Sendable { case full, inlineOnly, inlineOnlyPreservingWhitespace }

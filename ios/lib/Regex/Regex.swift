@@ -1,4 +1,4 @@
-// Swift's own `Regex`, on the engine of Foundation/RegexParser.swift and RegexEngine.swift: the three files are a module that needs only the standard library.
+// Swift's own `Regex`, which needs only the standard library.
 // The compiler makes a literal with `Regex(literal:make:)`; what is made from a text while running finds by itself how its output is put together.
 
 public protocol RegexComponent<RegexOutput> {

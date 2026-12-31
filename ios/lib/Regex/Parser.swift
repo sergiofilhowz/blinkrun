@@ -1,23 +1,24 @@
-// Regular expressions, as ICU writes them, and the few ways in which Swift's own differ. This file and RegexEngine.swift need nothing of the rest of Foundation, so that Swift's `Regex` can stand on them too.
+// Regular expressions, as ICU writes them, and the ways in which Swift's own differ. Foundation's NSRegularExpression and Swift's `Regex` both stand on this and on Engine.swift.
 
-struct RegexFault: Error { let text: String, at: Int }
+public struct RegexFault: Error { public let text: String, at: Int; public init(text: String, at: Int) { (self.text, self.at) = (text, at) } }
 
-struct RegexOptions: OptionSet, Hashable {
-    let rawValue: Int
-    static let ignoreCase = Self(rawValue: 1), comments = Self(rawValue: 2), literal = Self(rawValue: 4), dotAll = Self(rawValue: 8), lines = Self(rawValue: 16), unixLines = Self(rawValue: 32), wideWords = Self(rawValue: 64)
+public struct RegexOptions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let ignoreCase = Self(rawValue: 1), comments = Self(rawValue: 2), literal = Self(rawValue: 4), dotAll = Self(rawValue: 8), lines = Self(rawValue: 16), unixLines = Self(rawValue: 32), wideWords = Self(rawValue: 64)
     /// Swift's: a whole Character is matched at a time, `$` is only the very end, and `\u{41}` is a letter.
-    static let characters = Self(rawValue: 128), swift = Self(rawValue: 256)
+    public static let characters = Self(rawValue: 128), swift = Self(rawValue: 256)
     /// `(?n)`, `(?U)`, `(?W)`, `(?D)` and `(?S)`, which only Swift has.
     static let named = Self(rawValue: 512), lazy = Self(rawValue: 1024), asciiWord = Self(rawValue: 2048), asciiDigit = Self(rawValue: 4096), asciiSpace = Self(rawValue: 8192)
 }
 
 /// Which characters go: the first 128 by a map, the others by how the set was written.
-struct RegexSet {
+public struct RegexSet {
     indirect enum Rule {
         case ranges([UInt32]), category(UInt32), property(Property), script([UInt32])
         case any([Rule]), both(Rule, Rule), without(Rule, Rule), not(Rule), folded(Rule)
     }
-    enum Property { case alphabetic, white, upper, lower, word, emoji, emojiPresentation, emojiModifier, emojiBase, ideographic, math, hex, idStart, idContinue, ignorable, assigned, ascii, vertical, horizontal, punctuationOrSymbol, graph, print }
+    public enum Property { case alphabetic, white, upper, lower, word, emoji, emojiPresentation, emojiModifier, emojiBase, ideographic, math, hex, idStart, idContinue, ignorable, assigned, ascii, vertical, horizontal, punctuationOrSymbol, graph, print }
     var low: UInt64 = 0, high: UInt64 = 0
     let rule: Rule
 
@@ -86,7 +87,7 @@ struct RegexSet {
         default: return 29
         }
     }
-    static func has(_ c: UInt32, _ p: Property) -> Bool {
+    public static func has(_ c: UInt32, _ p: Property) -> Bool {
         if c < 128 {
             let letter = c | 32 >= 97 && c | 32 <= 122, digit = c >= 48 && c <= 57
             switch p {
