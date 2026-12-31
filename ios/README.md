@@ -33,7 +33,7 @@ ios/tools/build.py plan.json                                  # the three builds
 ios/tools/test.py build/run --jobs 8 --json results.json      # the app's own tests, XCTest and Swift Testing
 ```
 
-The container is only a way to have the compiler: `build.py` runs wherever there is a Swift 6.4 for Linux, always by the same path, as a build isn't good for another. `test.py` needs neither. `build/run` has Swift's
+The image takes 1.2 GB; what it is made from, Swift's own of 4.0 GB, may be deleted once it is made. It is only a way to have the compiler: `build.py` runs wherever there is a Swift 6.4 for Linux, always by the same path, as a build isn't good for another. `test.py` needs neither. `build/run` has Swift's
 libraries beside the program, and any Linux as new as Ubuntu 24.04 that has Python and libcurl runs it.
 
 `example/` is a small app with 67 tests. 66 pass, and one asks for pixels: `cd ios/example && ../tools/build.py plan.json && ../tools/test.py build/run`.
@@ -44,28 +44,37 @@ An app of 554 Swift files and its 10,619 tests, on December 31, 2026:
 
 | | Blinkrun | Apple's simulator |
 | --- | --- | --- |
-| All the tests | **314 s** | 1,440 s |
-| Processor time | **1,471 s** | 6,034 s |
-| Memory, half of the time / at most | **1.0 GB / 2.1 GB** | 48.4 GB / 52.6 GB |
+| All the tests | **248 s** | 1,440 s |
+| Processor time | **1,804 s** | 6,034 s |
+| Memory, half of the time / at most | **0.8 GB / 1.8 GB** | 48.4 GB / 52.6 GB |
 | Processes at once | 20 | 1,101 at most |
 | Before the first test | nothing to start | 17 s for a device never used, 2 s for one that has been |
 | A build from nothing, 8 jobs | 252 s | **160 s** |
 | The app and its tests again, the open packages kept | 74 s | not measured |
-| On disk, to build | 5.6 GB, Swift's own container | 12.3 GB: Xcode 4.0, iOS 8.3 |
+| On disk, to build | **1.2 GB**, the compiler's container | 12.3 GB: Xcode 4.0, iOS 8.3 |
 | On disk, a build, debug | 3.3 GB | 3.3 GB |
-| On disk, to run what is built | 81 MB, Swift's libraries | the same 12.3 GB |
-| Pass | 9,839 | **10,387** |
-| Fail / too long | 51 / 8 | 15 / 0 |
-| Not ready yet | 506 | – |
+| On disk, to run what is built | **85 MB**, Swift's libraries | the same 12.3 GB |
+| Pass | 9,843 | **10,387** |
+| Fail / too long | 54 / 8 | 15 / 0 |
+| Not ready yet | 499 | – |
 | Skipped by the tests themselves | 215 | 216 |
 
-Of the 10,387 that pass on Apple's, 9,833 pass here, 94.7%. Of the rest, 499 asked for something that isn't written yet, nearly all pixels, web pages, JavaScript, sound or video; 50 failed, 3 took longer than
+Of the 10,387 that pass on Apple's, 9,837 pass here, 94.7%. Of the rest, 492 asked for something that isn't written yet, nearly all pixels, web pages, JavaScript, sound or video; 53 failed, 3 took longer than
 60 s and 2 were skipped. Three pass here and fail there.
+
+Memory goes with how many processes there are, and time against it:
+
+| At once | All the tests | Memory, half of the time / at most | Pass |
+| --- | --- | --- | --- |
+| 20 processes | 248 s | 0.8 GB / 1.8 GB | 9,843 |
+| 8 processes | 505 s | 0.4 GB / 1.2 GB | 9,843 |
+
+A process has about 40 MB half of the time. What is at most is nearly one test alone: the app compares two long texts in it, and takes 0.9 GB of the 1.3 GB there are by itself.
 
 What to know of these numbers:
 
-- **The machines aren't the same.** Blinkrun: Linux, a Ryzen 7 9800X3D, in a container with 8 threads and 20 GB. Apple's: a Mac mini M5 Pro, 18 cores and 64 GB, four simulators at once.
-- The tests that aren't ready end at the first thing they ask for, so 5% of the work isn't done here. Those that pass on both take about as long one by one, 3,011 s here and 2,798 s there added up: many wait
+- **The machines aren't the same.** Blinkrun: Linux, a Ryzen 7 9800X3D, in a container with 8 threads and 20 GB, and with other work going on beside it: the processor time was 1,471 s hours before, with less of it. Apple's: a Mac mini M5 Pro, 18 cores and 64 GB, four simulators at once.
+- The tests that aren't ready end at the first thing they ask for, so 5% of the work isn't done here. Those that pass on both take about as long one by one, 3,248 s here and 2,799 s there added up: many wait
   for a clock. What is saved is all that runs around them.
 - Memory here is each process's share of what they have in common, added up (PSS); on the Mac, what the system charges each process with. Both were asked every 2 s.
 - Each may take 60 s. A few of the test files were changed to build here: most use Apple's private functions for keys and fingers, or the Objective-C runtime. The Mac was set to Brazil and this side to the United States.
