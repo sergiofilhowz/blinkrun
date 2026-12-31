@@ -171,40 +171,69 @@ enum Formatted {
         if s.alternate, radix == 8, digits.last != 48 { digits.append(48) }
         var text: [UInt8] = minus == true ? [45] : minus != nil && s.plus ? [43] : minus != nil && s.space ? [32] : []
         if s.alternate, radix == 16, v != 0 || s.precision == nil && !upper && minus == nil && v == 0 && s.size == 4 && false { text += [48, upper ? 88 : 120] }
+        if let l = locale?.held, radix == 10 {
+            // As a number of the language's: zeros are digits as any other, and are grouped too.
+            if s.zeros { while digits.count < s.width { digits.append(48) } }
+            return pad(signed(text, l) + grouped(digits.reversed(), l), s, &out)
+        }
         let at = text.count
-        text += s.grouped ? grouped(Array(digits.reversed()), locale) : digits.reversed()
+        text += digits.reversed()
         pad(text, s, &out, zeros: s.zeros && s.precision == nil ? at : nil)
     }
-    private static func grouped(_ digits: [UInt8], _ locale: Locale?) -> [UInt8] {
-        guard let sign = locale?.groupingSeparator, digits.count > 3 else { return digits }
-        var out: [UInt8] = []
-        for (i, d) in digits.enumerated() { if i > 0, (digits.count - i) % 3 == 0 { out += Array(sign.utf8) }; out.append(d) }
+    private static func grouped(_ digits: [UInt8], _ l: LocaleData) -> [UInt8] {
+        let p = NumberPattern(l.symbols[9])
+        var layout = NumberLayout(), out: [UInt8] = []
+        (layout.first, layout.second, layout.group, layout.leastGrouped, layout.least) = (p.first, p.second, l.symbols[1], Int(l.symbols[8]) ?? 1, digits.count)
+        var n = NumberDigits(0)
+        (n.digits, n.point) = (digits.map { $0 - 48 }, digits.count)
+        layout.put(n, &out)
         return out
     }
+    private static func signed(_ sign: [UInt8], _ l: LocaleData) -> [UInt8] { sign == [45] ? Array(l.symbols[4].utf8) : sign == [43] ? Array(l.symbols[3].utf8) : [] }
     private static func real(_ v: Double, _ c: UInt8, _ s: Spec, _ locale: Locale?, _ out: inout [UInt8]) {
-        let upper = c < 97, sign: [UInt8] = v.sign == .minus && !v.isNaN ? [45] : s.plus ? [43] : s.space ? [32] : []
-        guard v.isFinite else { return pad(sign + Array((v.isNaN ? upper ? "NAN" : "nan" : upper ? "INF" : "inf").utf8), s, &out) }
+        let l = c | 32 == 97 ? nil : locale?.held
+        var sign: [UInt8] = v.sign == .minus && !v.isNaN ? [45] : s.plus ? [43] : s.space ? [32] : []
+        let upper = c < 97 || l != nil
+        if let l { sign = signed(sign, l) }
+        guard v.isFinite else { if let l { return pad(sign + Array(l.symbols[v.isNaN ? 7 : 6].utf8), s, &out) }; return pad(sign + Array((v.isNaN ? upper ? "NAN" : "nan" : upper ? "INF" : "inf").utf8), s, &out) }
         var text = sign
         let a = v.magnitude
+        if let l, c | 32 == 102 || v != 0 && c | 32 == 101 {
+            // The language's own way rounds what is written with the fewest digits: 1.005 is 1.00.
+            var d = NumberDigits(a)
+            let p = s.precision ?? 6
+            if c | 32 == 102 { d.round(fraction: p, .halfEven) } else { d.round(keep: p + 1, .halfEven) }
+            func digit(_ i: Int) -> UInt8 { 48 + (i >= 0 && i < d.digits.count ? d.digits[i] : 0) }
+            let e = c | 32 == 101 ? d.point - 1 : 0
+            if c | 32 == 101 { d.point = 1 }
+            text += grouped(d.point > 0 ? (0..<d.point).map(digit) : [48], l)
+            if p > 0 { text += Array(l.symbols[0].utf8) + (0..<p).map { digit(d.point + $0) } }
+            if c | 32 == 101 { text += power(e, true) }
+            return pad(text, s, &out)
+        }
         switch c | 32 {
         case 102:
-            var (whole, part) = Digits.fixed(a, s.precision ?? 6)
-            if s.grouped { whole = grouped(whole, locale) }
+            let (whole, part) = Digits.fixed(a, s.precision ?? 6)
             text += whole
             if !part.isEmpty || s.alternate { text += point(locale) + part }
         case 101: text += exponent(a, s.precision ?? 6, s.alternate, locale, upper)
         case 103:
-            let p = max(1, s.precision ?? 6), (digits, e) = Digits.significant(a, p)
+            let p = max(1, s.precision ?? 6)
+            var (digits, e) = l == nil ? Digits.significant(a, p) : ([48], 0)
+            if l != nil, a != 0 { var d = NumberDigits(a); d.round(keep: p, .halfEven); (digits, e) = (d.digits.map { 48 + $0 }, d.point - 1) }
             var kept = digits
             if !s.alternate { while kept.count > 1, kept.last == 48 { kept.removeLast() } }
             if a == 0 { text += [48]; if s.alternate { text += point(locale) + [UInt8](repeating: 48, count: p - 1) } }
-            else if e < -4 || e >= p { text.append(kept[0]); if kept.count > 1 { text += point(locale) + kept[1...] }; text += power(e, upper) }
+            else if e < -4 || e >= p, l == nil || e < 0 || a != (Double("1e\(p)") ?? 0) { text.append(kept[0]); if kept.count > 1 { text += point(locale) + kept[1...] }; text += power(e, upper) }
             else if e < 0 { text += [48] + point(locale) + [UInt8](repeating: 48, count: -e - 1) + kept }
-            else if kept.count <= e + 1 { text += kept + [UInt8](repeating: 48, count: e + 1 - kept.count) }
-            else { text += kept[...e] + point(locale) + kept[(e + 1)...] }
-        default: text += hexadecimal(a, s.precision, upper)
+            else {
+                let whole = Array(kept.prefix(e + 1)) + [UInt8](repeating: 48, count: max(0, e + 1 - kept.count))
+                text += l.map { grouped(whole, $0) } ?? whole
+                if kept.count > e + 1 { text += point(locale) + kept[(e + 1)...] }
+            }
+        default: text += hexadecimal(a, s.precision, upper).flatMap { $0 == 46 ? point(locale) : [$0] }
         }
-        pad(text, s, &out, zeros: s.zeros ? sign.count + (c | 32 == 97 ? 2 : 0) : nil)
+        pad(text, s, &out, zeros: s.zeros && l == nil ? sign.count + (c | 32 == 97 ? 2 : 0) : nil)
     }
     private static func point(_ locale: Locale?) -> [UInt8] { locale.map { Array(($0.decimalSeparator ?? ".").utf8) } ?? [46] }
     private static func power(_ e: Int, _ upper: Bool) -> [UInt8] { [upper ? 69 : 101, e < 0 ? 45 : 43] + (abs(e) < 10 ? [48] : []) + Array(String(abs(e)).utf8) }

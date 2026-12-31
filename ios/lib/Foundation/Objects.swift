@@ -297,7 +297,7 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     public var doubleValue: Double { isReal ? real : isDecimal ? decimal.doubleValue : hasSign ? Double(Int64(bitPattern: bits)) : Double(bits) }
     public var floatValue: Float { Float(doubleValue) }
     public var boolValue: Bool { isReal ? real != 0 : isDecimal ? decimal != 0 : bits != 0 }
-    public var decimalValue: Decimal { isDecimal ? decimal : isReal ? Decimal(real) : hasSign ? Decimal(Int64(bitPattern: bits)) : Decimal(bits) }
+    public var decimalValue: Decimal { isDecimal ? decimal : isReal ? (real.isFinite ? Decimal(string: stringValue) ?? .nan : real < 0 ? 0 : .nan) : hasSign ? Decimal(Int64(bitPattern: bits)) : Decimal(bits) }
     public var stringValue: String { description(withLocale: nil) }
 
     open override var objCType: UnsafePointer<Int8> {
@@ -349,14 +349,18 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     }
     open func description(withLocale locale: Locale?) -> String {
         if isBool { return bits != 0 ? "1" : "0" }
-        if isDecimal { return decimal.description }
+        if isDecimal { return locale?.decimalSeparator.map { decimal.description.replacingOccurrences(of: ".", with: $0) } ?? decimal.description }
+        if let locale {
+            if isReal { return Formatted.text(kind == 102 ? "%.7g" : "%.16g", [real], locale) }
+            return Formatted.text(hasSign ? "%ld" : "%lu", [Int64(bitPattern: bits)], locale)
+        }
         if !isReal { return hasSign ? String(Int64(bitPattern: bits)) : String(bits) }
         return kind == 102 ? realText(real, digits: 7) : realText(real, digits: 17)
     }
     open override var description: String { description(withLocale: nil) }
     private func realText(_ v: Double, digits: Int) -> String {
         if v.isNaN { return "nan" }
-        if v.isInfinite { return v < 0 ? "-inf" : "+infinity" }
+        if v.isInfinite { return v < 0 ? "-inf" : "inf" }
         if v == 0 { return v.sign == .minus ? "-0" : "0" }
         // Apple's is `%.16g`, that the shortest text is too when it has no 17th digit.
         let short = shortestText(digits == 7 ? Float(v).description : v.description, digits: digits == 7 ? 7 : 16)

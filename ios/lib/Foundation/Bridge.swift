@@ -76,7 +76,7 @@ extension Double: ObjectBridged {
 }
 extension Float: ObjectBridged {
     public func _bridgeToObjectiveC() -> NSNumber { NSNumber(value: self) }
-    public static func from(_ o: NSNumber) -> Float? { let v = o.doubleValue; return v.isNaN ? .nan : Float(exactly: v) }
+    public static func from(_ o: NSNumber) -> Float? { let v = o.doubleValue; return Double.from(o) == nil && !v.isNaN ? nil : v.isNaN ? .nan : Float(exactly: v) }
 }
 extension CGFloat: ObjectBridged { public func _bridgeToObjectiveC() -> NSNumber { NSNumber(value: native) }; public static func from(_ o: NSNumber) -> CGFloat? { Double.from(o).map { CGFloat($0) } } }
 

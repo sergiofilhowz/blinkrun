@@ -42,14 +42,22 @@ extension Date {
 
         private var pattern: DatePattern {
             let all = fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields
+            // An hour alone that says no half of the day is only its number.
+            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
             return DatePattern.held(locale.held.pattern(all.sorted { $0.key < $1.key }.map { $0.value }.joined(), exact: true))
         }
-        private var used: Calendar { var c = calendar; c.timeZone = timeZone; c.locale = locale; return c }
-        public func format(_ d: Date) -> String { capitalizationContext.apply(pattern.text(d, used, locale)) }
+        private var used: Calendar {
+            var c = calendar
+            let (first, least) = (c.firstWeekday, c.minimumDaysInFirstWeek)
+            (c.timeZone, c.locale) = (timeZone, locale)
+            (c.firstWeekday, c.minimumDaysInFirstWeek) = (first, least)
+            return c
+        }
+        public func format(_ d: Date) -> String { let s = pattern.text(d, used, locale); return capitalizationContext == .beginningOfSentence ? capitalizationContext.apply(s) : s }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date {
             var end = 0
-            guard let d = pattern.read(s, used, locale, lenient: true, end: &end), s.utf8.dropFirst(end).allSatisfy({ $0 == 32 }) else { throw unformatted(s, format(.now)) }
+            guard let d = pattern.read(s, used, locale, lenient: true, year: 1970, end: &end) else { throw unformatted(s, format(.now)) }
             return d
         }
     }
@@ -220,7 +228,7 @@ extension Date {
             var c = calendar, end = 0
             c.timeZone = timeZone
             guard let d = DatePattern.held(format).read(s, c, locale ?? Locale(identifier: ""), lenient: isLenient, century: twoDigitStartDate, end: &end), end == s.utf8.count else {
-                throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the specified format, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))"])
+                throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(DatePattern.held(format).text(.now, c, locale ?? Locale(identifier: "")))."])
             }
             return d
         }
@@ -301,14 +309,14 @@ extension ParseStrategy where Self == Date.HTTPFormatStyle { public static var h
 /// The largest field that differs, and by how many: `-3 day`.
 struct RelativeText {
     static let names: [Calendar.Component: String] = [.year: "year", .month: "month", .weekOfMonth: "week", .weekOfYear: "week", .day: "day", .hour: "hour", .minute: "minute", .second: "second", .quarter: "quarter"]
-    static func text(_ n: Double, _ unit: String, named: Bool, _ width: String, _ l: LocaleData, back: Bool? = nil) -> String {
+    static func text(_ n: Double, _ unit: String, named: Bool, _ width: String, _ l: LocaleData, back: Bool? = nil, words: Bool = false) -> String {
         let all = l.list("r" + width + unit), d = NumberDigits(abs(n)), whole = Int(n)
         if named, Double(whole) == n, let s = all.first(where: { $0.hasPrefix("\(whole)~") }) { return String(s.drop { $0 != "~" }.dropFirst()) }
         var out: [UInt8] = [], layout = NumberLayout()
         let s = l.symbols
         (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
         layout.put(d, &out)
-        return (l.form(all, abs(n), digits: d.fraction, after: back ?? (n < 0 || n.sign == .minus) ? "-" : "+") ?? "{0}").replacingOccurrences(of: "{0}", with: String(decoding: out, as: UTF8.self))
+        return (l.form(all, abs(n), digits: d.fraction, after: back ?? (n < 0 || n.sign == .minus) ? "-" : "+") ?? "{0}").replacingOccurrences(of: "{0}", with: words ? inWords(abs(whole), l) : String(decoding: out, as: UTF8.self))
     }
 }
 open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
@@ -320,15 +328,14 @@ open class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
     open var calendar: Calendar! = .autoupdatingCurrent
     open var locale: Locale! = .autoupdatingCurrent
     private func text(_ n: Double, _ unit: String, back: Bool? = nil) -> String {
-        if unitsStyle == .spellOut { unready("RelativeDateTimeFormatter in words") }
-        let s = RelativeText.text(n, unit, named: dateTimeStyle == .named, ["w", "w", "s", "n"][unitsStyle.rawValue], (locale ?? .current).held, back: back)
+        let s = RelativeText.text(n, unit, named: dateTimeStyle == .named, ["w", "w", "s", "n"][unitsStyle.rawValue], (locale ?? .current).held, back: back, words: unitsStyle == .spellOut)
         return formattingContext == .beginningOfSentence || formattingContext == .standalone || formattingContext == .listItem ? s.prefix(1).uppercased() + s.dropFirst() : s
     }
     open func localizedString(for d: Date, relativeTo from: Date) -> String {
         let c = calendar ?? .current, parts = c.dateComponents([.year, .month, .weekOfMonth, .day, .hour, .minute, .second], from: from.seconds == from.timeIntervalSinceReferenceDate.rounded(.down).asInt ? from : from, to: d)
         for (v, u) in [(parts.year, "year"), (parts.month, "month"), (parts.weekOfMonth, "week"), (parts.day, "day"), (parts.hour, "hour"), (parts.minute, "minute")] { if let v, v != 0 { return text(Double(v), u) } }
         let s = parts.second ?? 0
-        return text(Double(s), "second", back: s < 0 || s == 0 && d < from)
+        return text(Double(s), "second", back: s < 0)
     }
     open func localizedString(fromTimeInterval t: TimeInterval) -> String { let now = Date(); return localizedString(for: now + t, relativeTo: now) }
     open func localizedString(from c: DateComponents) -> String {
@@ -359,24 +366,50 @@ extension Date {
         public init(allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) { (self.allowedFields, self.presentation, self.unitsStyle, self.locale, self.calendar, self.capitalizationContext) = (allowedFields, presentation, unitsStyle, locale, calendar, capitalizationContext) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func format(_ d: Date) -> String { format(d, from: .now) }
-        func format(_ d: Date, from now: Date) -> String {
-            if unitsStyle.how == 1 { unready("a relative date in words") }
-            // Seconds are let go of, and the rest is rounded to the nearest.
-            let all: [(Field, Calendar.Component, Double)] = [(.year, .year, 0), (.month, .month, 12), (.week, .weekOfMonth, 4.348), (.day, .day, 7), (.hour, .hour, 24), (.minute, .minute, 60), (.second, .second, 60)], kept = all.filter { allowedFields.contains($0.0) }
-            guard let last = kept.last else { return "" }
-            let parts = calendar.dateComponents(Set(kept.map { $0.1 }), from: now, to: d + (d < now ? -0.0005 : 0.0005))
-            var (n, unit) = (0, last)
-            for (i, k) in kept.enumerated() {
-                guard let v = parts.value(for: k.1), v != 0 else { continue }
-                (n, unit) = (v, k)
-                if i + 1 < kept.count, let next = parts.value(for: kept[i + 1].1), Double(abs(next)) * 2 >= kept[i + 1].2 { n += v < 0 ? -1 : 1 }
-                break
+        func format(_ date: Date, from now: Date) -> String {
+            let d = now + (date.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate).rounded()
+            let all: [(Field, Calendar.Component, Int)] = [(.year, .year, 0), (.month, .month, 12), (.week, .weekOfMonth, 5), (.day, .day, 7), (.hour, .hour, 24), (.minute, .minute, 60), (.second, .second, 60)], kept = all.filter { allowedFields.contains($0.0) }
+            if kept.isEmpty { return "" }
+            var (n, unit) = (0, kept.count - 1)
+            func far(_ from: Date, _ to: Date) -> [Int] { let c = calendar.dateComponents(Set(kept.map { $0.1 }), from: from, to: to); return kept.map { c.value(for: $0.1) ?? 0 } }
+            var parts = far(now, d)
+            if let i = parts.firstIndex(where: { $0 != 0 }) {
+                (n, unit) = (parts[i], i)
+                if kept[i].0.rawValue <= 3, let own = calendar.dateInterval(of: kept[i].1, for: now) {
+                    // Days and what is longer are counted from where the one of now starts, or ends: what is 14 hours ahead may be tomorrow.
+                    parts = far(d > now ? own.start : own.end - 1, date)
+                    if let k = parts.firstIndex(where: { $0 != 0 }) { (n, unit) = (parts[k], k) }
+                } else if i + 1 < kept.count, abs(parts[i + 1]) * 2 >= kept[i + 1].2 {
+                    // The rest is rounded to the nearest, and as many as the next one has are one of it.
+                    n += n < 0 ? -1 : 1
+                    if i > 0, abs(n) == kept[i].2 { (n, unit) = (n < 0 ? -1 : 1, i - 1) }
+                }
             }
-            // Days and what is longer are told by the calendar: what is tomorrow is not 14 hours ahead rounded.
-            if presentation.named, unit.0.rawValue <= 3 { let a = calendar.startOfDay(for: now), b = calendar.startOfDay(for: d); if unit.0 == .day, let k = calendar.dateComponents([.day], from: a, to: b).day { n = k } }
-            let s = RelativeText.text(Double(n), ["year", "month", "week", "day", "hour", "minute", "second"][unit.0.rawValue], named: presentation.named, ["w", "w", "s", "n"][unitsStyle.how], locale.held, back: n == 0 ? d < now : nil)
+            let s = RelativeText.text(Double(n), ["year", "month", "week", "day", "hour", "minute", "second"][kept[unit].0.rawValue], named: presentation.named, ["w", "w", "s", "n"][unitsStyle.how], locale.held, back: n < 0, words: unitsStyle.how == 1)
             return capitalizationContext.apply(s)
         }
+    }
+}
+extension Date {
+    /// How far a moment that stays is from the one that is given.
+    public struct AnchoredRelativeFormatStyle: Foundation.FormatStyle, Sendable {
+        public typealias Field = RelativeFormatStyle.Field
+        public typealias Presentation = RelativeFormatStyle.Presentation
+        public typealias UnitsStyle = RelativeFormatStyle.UnitsStyle
+        public var anchor: Date
+        private var style: RelativeFormatStyle
+        public init(anchor: Date, allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) {
+            self.anchor = anchor
+            style = RelativeFormatStyle(allowedFields: allowedFields, presentation: presentation, unitsStyle: unitsStyle, locale: locale, calendar: calendar, capitalizationContext: capitalizationContext)
+        }
+        public var presentation: Presentation { get { style.presentation } set { style.presentation = newValue } }
+        public var unitsStyle: UnitsStyle { get { style.unitsStyle } set { style.unitsStyle = newValue } }
+        public var locale: Locale { get { style.locale } set { style.locale = newValue } }
+        public var calendar: Calendar { get { style.calendar } set { style.calendar = newValue } }
+        public var capitalizationContext: FormatStyleCapitalizationContext { get { style.capitalizationContext } set { style.capitalizationContext = newValue } }
+        public var allowedFields: Set<Field> { get { style.allowedFields } set { style.allowedFields = newValue } }
+        public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
+        public func format(_ d: Date) -> String { style.format(anchor, from: d) }
     }
 }
 extension FormatStyle where Self == Date.RelativeFormatStyle { public static func relative(presentation: Date.RelativeFormatStyle.Presentation, unitsStyle: Date.RelativeFormatStyle.UnitsStyle = .wide) -> Self { Self(presentation: presentation, unitsStyle: unitsStyle) } }

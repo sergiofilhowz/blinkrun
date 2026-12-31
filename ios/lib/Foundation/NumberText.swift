@@ -105,7 +105,7 @@ struct NumberDigits {
 /// What a pattern such as `#,##0.00;(#)` says. In what goes before and after, `¤`, `%`, `-` and `+` still stand for the language's.
 struct NumberPattern {
     var prefix = "", suffix = "", minusPrefix: String?, minusSuffix: String?
-    var whole = 1, least = 0, most = 0, first = 0, second = 0, significant: (Int, Int)?, exponent: Int?, plusExponent = false, step: Decimal?, point = false
+    var whole = 1, wholeMost = 0, least = 0, most = 0, first = 0, second = 0, significant: (Int, Int)?, exponent: Int?, plusExponent = false, step: Decimal?, point = false
 
     init(_ said: String) {
         var parts = [[Character]](), part: [Character] = [], quoted = false
@@ -143,7 +143,7 @@ struct NumberPattern {
         (whole, least, most, point) = (zeros, fz, fz + fh, dot && fz + fh == 0)
         if at > 0 { significant = (at, at + hash) }
         first = sinceComma ?? 0; second = before ?? first
-        if inE { exponent = e; if zeros == 0 { whole = 1 } }
+        if inE { exponent = e; wholeMost = ints; if zeros == 0 { whole = 1 } }
         if digits.contains(where: { $0 >= "1" && $0 <= "9" }) { step = Decimal(string: digits) }
         if parts.count > 1 { let s = split(parts[1]); (minusPrefix, minusSuffix) = (s.0, s.1) }
     }
@@ -154,7 +154,10 @@ struct NumberLayout {
 
     func put(_ n: NumberDigits, _ out: inout [UInt8]) {
         var from = 0, whole = max(n.point, 0)
-        if let mostWhole, whole > mostWhole { from = whole - mostWhole; whole = mostWhole }
+        if let mostWhole, whole > mostWhole {
+            from = whole - mostWhole; whole = mostWhole
+            while whole > 0, from >= n.digits.count || n.digits[from] == 0 { from += 1; whole -= 1 }
+        }
         let width = max(whole, least), grouped = first > 0 && width >= first + leastGrouped
         for i in 0..<width {
             let left = width - i, at = from + i - (width - whole)
@@ -178,14 +181,14 @@ extension LocaleData {
         }
     } }
     /// Puts what a pattern says around a number, with a space where letters would touch it.
-    func around(_ prefix: String, _ suffix: String, _ number: [UInt8], money: String = "", percent: String? = nil, minus: String? = nil, plus: String? = nil) -> String {
+    func around(_ prefix: String, _ suffix: String, _ number: [UInt8], money: String = "", percent: String? = nil, minus: String? = nil, plus: String? = nil, touching: Bool = true) -> String {
         guard !prefix.isEmpty || !suffix.isEmpty else { return String(decoding: number, as: UTF8.self) }
         func put(_ s: String, before: Bool) -> String {
             var out = ""
             for c in s {
                 switch c {
                 case "¤":
-                    let touches = before ? s.last == "¤" : s.first == "¤"
+                    let touches = touching && (before ? s.last == "¤" : s.first == "¤")
                     // A sign such as $ or € needs none; a letter does.
                     let edge = (before ? money.unicodeScalars.last : money.unicodeScalars.first).map { CharacterSet.symbols.contains($0) || CharacterSet.whitespaces.contains($0) } ?? true
                     out += !before && touches && !edge ? "\u{a0}" + money : before && touches && !edge ? money + "\u{a0}" : money
@@ -201,32 +204,157 @@ extension LocaleData {
     }
 }
 
-/// Reads a number as a language writes it: what it is, and how many bytes were it.
-enum NumberReader {
-    static func read(_ b: [UInt8], from start: Int, _ symbols: [String], group: String?, point: String?, exponent: Bool = true) -> (Decimal, real: Double?, end: Int)? {
-        func has(_ s: String, _ i: Int) -> Int { let u = s.utf8; return !u.isEmpty && i + u.count <= b.count && b[i..<i + u.count].elementsEqual(u) ? u.count : 0 }
-        func isSpace(_ s: String) -> Bool { s == "\u{a0}" || s == "\u{202f}" }
-        var i = start, digits: [UInt8] = [], seen = false, any = false
-        while i < b.count {
-            let c = b[i]
-            if c >= 48, c <= 57 { digits.append(c); any = true; i += 1; continue }
-            if !seen, let point, case let n = has(point, i), n > 0 { seen = true; digits.append(46); i += n; continue }
-            if !seen, any, let group {
-                var n = has(group, i)
-                if n == 0, isSpace(group) { n = max(has(" ", i), has("\u{a0}", i), has("\u{202f}", i)) }
-                if n > 0, i + n < b.count, b[i + n] >= 48, b[i + n] <= 57 { i += n; continue }
-            }
+/// Reads a number as a language writes it. What is lenient takes signs, money and spaces where they aren't, and groups of any size but one.
+struct NumberReader {
+    enum Value { case digits(String), infinite, nan }
+    var point = ".", group = ",", first = 3, second = 3, lenient = false
+    var minus = "-", plus = "+", percent = "%", exponent = "E", infinity = "∞", nan = "NaN"
+    /// What stands for the money, of which the longest that fits goes; and what goes around a number, in a pattern's signs.
+    var money: [String] = [], before = "", after = "", minusBefore = "-", minusAfter = ""
+    private var text: [Unicode.Scalar] = []
+
+    private static let commas: Set<Unicode.Scalar> = [",", "،", "٫", "、", "︐", "︑", "﹐", "﹑", "，", "､"], periods: Set<Unicode.Scalar> = [".", "․", "。", "︒", "﹒", "．", "｡"]
+    private static func isSpace(_ c: Unicode.Scalar) -> Bool { switch c.value { case 32, 0xa0, 0x2000...0x200a, 0x202f, 0x205f, 0x3000: return true; default: return false } }
+    private static func isMinus(_ c: Unicode.Scalar) -> Bool { switch c.value { case 0x2d, 0x2212, 0x207b, 0x208b, 0x2796, 0xfe63, 0xff0d: return true; default: return false } }
+    private static func isPlus(_ c: Unicode.Scalar) -> Bool { switch c.value { case 0x2b, 0x207a, 0x208a, 0x2795, 0xfb29, 0xfe62, 0xff0b: return true; default: return false } }
+
+    init() {}
+    init(_ s: [String]) { (point, group, percent, plus, minus, exponent, infinity, nan) = (s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]) }
+
+    private func has(_ s: String, _ i: Int, anyCase: Bool = false) -> Int {
+        var n = 0
+        for c in s.unicodeScalars {
+            guard i + n < text.count else { return 0 }
+            let d = text[i + n]
+            guard c == d || anyCase && c.isASCII && d.isASCII && c.value | 32 == d.value | 32 && c.properties.isAlphabetic else { return 0 }
+            n += 1
+        }
+        return n
+    }
+    private func cash(_ i: Int) -> Int { var best = 0; for m in money { best = max(best, has(m, i, anyCase: true)) }; return best }
+    private func digit(_ i: Int) -> Int? {
+        let c = text[i]
+        if c.value >= 48, c.value <= 57 { return Int(c.value - 48) }
+        return c.isASCII || c.properties.numericType != .decimal ? nil : Int(c.properties.numericValue ?? 0)
+    }
+
+    /// The value, whether it is below nothing, and how many of its scalars were read.
+    mutating func read(_ s: String) -> (value: Value, minus: Bool, end: Int, count: Int)? {
+        text = Array(s.unicodeScalars)
+        var i = 0
+        while i < text.count, NumberReader.isSpace(text[i]) { i += 1 }
+        guard i < text.count else { return nil }
+        for (b, a, m) in [(minusBefore, minusAfter, true), (before, after, false)] {
+            if m, !b.contains("("), lenient { continue }
+            if let j = affix(b, i), !(lenient && j < text.count && NumberReader.isSpace(text[j])), let (v, k) = number(j), let e = affix(a, k) { return (v, m, e, text.count) }
+        }
+        guard lenient else { return nil }
+        var isMinus = false, signed = false, paid = false, parted = false
+        while i < text.count {
+            if NumberReader.isSpace(text[i]) { i += 1; continue }
+            if !signed, NumberReader.isMinus(text[i]) || has(minus, i) > 0 { signed = true; isMinus = true; i += max(1, has(minus, i)); continue }
+            if !signed, NumberReader.isPlus(text[i]) || has(plus, i) > 0 { signed = true; i += max(1, has(plus, i)); continue }
+            if !paid, case let n = cash(i), n > 0 { paid = true; i += n; continue }
+            if !parted, wants("%"), case let n = max(has(percent, i), has("%", i)), n > 0 { parted = true; i += n; continue }
+            if case let n = own(before, i), n > 0 { i += n; continue }
             break
         }
-        guard any else { return nil }
-        if exponent, i < b.count, b[i] == 69 || b[i] == 101 {
-            var j = i + 1, e: [UInt8] = [101]
-            if j < b.count, b[j] == 45 || b[j] == 43 { e.append(b[j]); j += 1 }
-            let k = j
-            while j < b.count, b[j] >= 48, b[j] <= 57 { e.append(b[j]); j += 1 }
-            if j > k { digits += e; i = j }
+        guard case let (v, k)? = number(i) else { return nil }
+        var end = k, at = k
+        while at < text.count {
+            if NumberReader.isSpace(text[at]) { at += 1; continue }
+            var n = paid ? 0 : cash(at)
+            if n > 0 { paid = true } else if !parted, wants("%") { n = max(has(percent, at), has("%", at)); parted = n > 0 }
+            if n == 0 { n = own(after, at) }
+            if n == 0 { break }
+            at += n; end = at
         }
-        let text = String(decoding: digits.first == 46 ? [48] + digits : digits, as: UTF8.self)
-        return (Decimal(string: text) ?? .nan, Double(text.hasSuffix(".") ? String(text.dropLast()) : text), i)
+        return (v, isMinus, end, text.count)
     }
+    private func wants(_ c: Character) -> Bool { before.contains(c) || after.contains(c) }
+    /// The letters of what goes around a number, with no regard to the spaces.
+    private func own(_ s: String, _ i: Int) -> Int { let t = s.trimmingCharacters(in: .whitespaces); return t.isEmpty || t.contains("¤") || t.contains("%") ? 0 : has(t, i) }
+    private func affix(_ s: String, _ from: Int) -> Int? {
+        var i = from
+        for c in s.unicodeScalars {
+            switch c {
+            case "¤": let n = cash(i); if n == 0, !money.contains("") { return nil }; i += n; if i < text.count, text[i] == "\u{a0}", !s.unicodeScalars.contains("\u{a0}") { i += 1 }
+            case "\u{a0}" where s.contains("¤"): if i < text.count, text[i] == c { i += 1 }
+            case "%": let n = max(has(percent, i), has("%", i)); if n == 0 { return nil }; i += n
+            case "-": guard i < text.count, NumberReader.isMinus(text[i]) || has(minus, i) > 0 else { return nil }; i += max(1, has(minus, i))
+            case "+": guard i < text.count, NumberReader.isPlus(text[i]) || has(plus, i) > 0 else { return nil }; i += max(1, has(plus, i))
+            default: guard i < text.count, text[i] == c else { return nil }; i += 1
+            }
+        }
+        return i
+    }
+
+    /// ICU's way of telling groups from what follows: a group that can't be gives back what was read as it.
+    private func number(_ start: Int) -> (Value, Int)? {
+        if case let n = has(nan, start, anyCase: true), n > 0 { return (.nan, start + n) }
+        if case let n = has(infinity, start), n > 0 { return (.infinite, start + n) }
+        func same(_ s: String) -> Set<Unicode.Scalar>? { guard let c = s.unicodeScalars.first, s.unicodeScalars.count == 1 else { return nil }; return NumberReader.commas.contains(c) ? NumberReader.commas : NumberReader.periods.contains(c) ? NumberReader.periods : [c] }
+        let points = same(point) ?? [], groups = same(group) ?? []
+        func isGroup(_ c: Unicode.Scalar) -> Bool {
+            func isOther(_ c: Unicode.Scalar) -> Bool { NumberReader.isSpace(c) || c == "'" || c == "’" || c == "‘" || c == "٬" }
+            return groups.contains(c) || isOther(c) && (lenient || groups.first.map(isOther) ?? false) || lenient && (NumberReader.commas.contains(c) || NumberReader.periods.contains(c))
+        }
+        func isValid(_ kind: Int, _ n: Int, _ last: Bool) -> Bool {
+            if lenient { return kind != 1 || n != 1 }
+            switch kind { case 0: return last || n != 0 && n <= max(second, 1); case 1: return n == (last ? first : second); default: return true }
+        }
+        var i = start, digits: [UInt8] = [], any = false, places = 0, seenPoint: String?, seenGroup: String?
+        // Where a group starts, what it comes after (0 nothing, 1 a group's sign, 2 the point) and how many digits it has.
+        var now = (at: start, kind: 0, n: 0), was = (at: -1, kind: -1, n: -1), bad = false
+        while i < text.count {
+            if let d = digit(i) { any = true; digits.append(48 + UInt8(d)); now.n += 1; if seenPoint != nil { places += 1 }; i += 1; continue }
+            var isPoint = false, grouped = false, wide = 1
+            if seenPoint == nil, case let n = has(point, i), n > 0 { isPoint = true; seenPoint = point; wide = n }
+            if let g = seenGroup, case let n = has(g, i), n > 0 { grouped = true; wide = n }
+            if first > 0, seenGroup == nil, seenPoint == nil, case let n = has(group, i), n > 0 { grouped = true; seenGroup = group; wide = n }
+            if !grouped, seenPoint == nil, points.contains(text[i]) { isPoint = true; seenPoint = String(text[i]) }
+            if first > 0, seenGroup == nil, seenPoint == nil, isGroup(text[i]) { grouped = true; seenGroup = String(text[i]) }
+            guard isPoint || grouped, !(now.kind == 2 && grouped) else { break }
+            if !isValid(was.kind, was.n, false) || isPoint && !isValid(now.kind, now.n, true) { if !(grouped && now.n == 0), !lenient { bad = true }; break }
+            if !lenient, now.n == 0, now.kind == 1 { break }
+            was = now
+            if isPoint { was.kind = -1 }
+            if now.n != 0 { now.at = i }
+            now.kind = grouped ? 1 : 2; now.n = 0
+            i += wide
+        }
+        if now.kind != 2, now.n == 0 { i = now.at; now = was; was = (-1, 0, 1) }
+        let before = isValid(was.kind, was.n, false), last = isValid(now.kind, now.n, true)
+        if lenient {
+            var drop = 0
+            if !before { i = was.at; drop = was.n + now.n } else if !last, was.kind != 0 || was.n != 0 { i = now.at; drop = now.n }
+            if drop > 0 { digits.removeLast(min(drop, digits.count)); places = max(0, places - drop) }
+        } else if now.kind != 2, !before || !last { bad = true }
+        guard any, !bad else { return nil }
+        if places > 0 || now.kind == 2 { digits.insert(46, at: digits.count - places) }
+        if i < text.count, case let n = has(exponent, i, anyCase: true), n > 0 {
+            var j = i + n, e: [UInt8] = [101]
+            if j < text.count { if NumberReader.isMinus(text[j]) { e.append(45); j += 1 } else if NumberReader.isPlus(text[j]) { j += 1 } }
+            let from = j
+            while j < text.count, let d = digit(j) { e.append(48 + UInt8(d)); j += 1 }
+            if j > from { digits += e; i = j }
+        }
+        return (.digits(String(decoding: digits, as: UTF8.self)), i)
+    }
+}
+extension NumberReader.Value {
+    /// Swift takes neither `.5` nor `5.` as a number.
+    private static func whole(_ s: String) -> String {
+        var b = Array(s.utf8)
+        if b.first == 46 { b.insert(48, at: 0) }
+        if let i = b.firstIndex(of: 46), i + 1 == b.count || b[i + 1] == 101 { b.remove(at: i) }
+        return String(decoding: b, as: UTF8.self)
+    }
+    func double(_ minus: Bool) -> Double {
+        let d: Double
+        switch self { case .digits(let s): d = Double(Self.whole(s)) ?? .nan; case .infinite: d = .infinity; case .nan: return .nan }
+        return minus ? -d : d
+    }
+    func decimal(_ minus: Bool) -> Decimal? { if case .digits(let s) = self, var d = Decimal(string: Self.whole(s)) { if minus { d.negate() }; return d }; return nil }
+    var hasPoint: Bool { if case .digits(let s) = self { return s.utf8.contains(46) }; return false }
 }

@@ -14,17 +14,13 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
         guard power <= 127, power >= -128 else { nan = true; return }
         (self.mantissa, self.power, self.minus) = (mantissa, Int32(power), minus && mantissa != 0)
     }
-    /// From more than fits: what is too much goes, rounded.
+    /// From more than fits: the digits that are too much go, whatever they are.
     private init(high: UInt128, low: UInt128, _ power: Int, _ minus: Bool) {
-        var (h, l, p) = (high, low, power), last = 0, below = false
+        var (h, l, p) = (high, low, power)
         while h > 0 {
-            below = below || last != 0
             let (q, r) = h.quotientAndRemainder(dividingBy: 10)
-            let (q2, r2) = UInt128(10).dividingFullWidth((r, l))
-            (h, l, last, p) = (q, q2, Int(r2), p + 1)
+            (h, l, p) = (q, UInt128(10).dividingFullWidth((r, l)).quotient, p + 1)
         }
-        if last > 5 || last == 5 { if l == .max { l = l / 10 + 1; p += 1 } else { l += 1 } }
-        while p < -128, l > 0 { l /= 10; p += 1 }
         self.init(l, p, minus)
         compact()
     }
@@ -34,7 +30,7 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
     }
     public static var nan: Decimal { var d = Decimal(); d.nan = true; return d }
     public static var quietNaN: Decimal { nan }
-    public static let pi = Decimal(31415926535897932384626433832795028841, -37, false)
+    public static let pi = Decimal(314159265358979323846264338327950288419, -38, false)
     public static let greatestFiniteMagnitude = Decimal(.max, 127, false), leastNormalMagnitude = Decimal(1, -127, false), leastNonzeroMagnitude = Decimal(1, -127, false), leastFiniteMagnitude = Decimal(.max, 127, true)
     public static let zero = Decimal()
     public static var radix: Int { 10 }
@@ -57,7 +53,14 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
     public init(sign: FloatingPointSign, exponent: Int, significand: Decimal) { self.init(significand.mantissa, Int(significand.power) + exponent, (sign == .minus) != significand.minus) }
     public init(signOf s: Decimal, magnitudeOf m: Decimal) { self.init(m.mantissa, Int(m.power), s.minus) }
     public init?(string: String, locale: Locale? = nil) {
-        guard let (d, _) = Decimal.read(string.utf8, point: locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46) else { return nil }
+        let b = string.utf8
+        guard let (d, _) = Decimal.read(b, point: locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46) else {
+            // What starts as a number would and isn't one is nothing, as Apple's has it.
+            guard let c = b.first, c == 32 || c >= 9 && c <= 13 || c == 45 || c == 43 || c | 32 == 101 || c == (locale?.decimalSeparator.flatMap { $0.utf8.first } ?? 46) else { return nil }
+            self = 0
+            return
+        }
+        if d.isNaN { return nil }
         self = d
     }
     /// What there is of a number at the start, and how many bytes it took.
@@ -70,7 +73,7 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
             if c == point, !dot { dot = true } else if c >= 48, c <= 57 {
                 any = true
                 // Digits beyond those that fit are dropped.
-                if m <= (UInt128.max - 9) / 10 { m = m * 10 + UInt128(c - 48); if dot { p -= 1 } } else if !dot { p += 1 }
+                if m < UInt128.max / 10 || m == UInt128.max / 10 && c <= 53 { m = m * 10 + UInt128(c - 48); if dot { p -= 1 } } else if !dot { p += 1 }
             } else { break }
             i = all.index(after: i)
         }
@@ -80,6 +83,7 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
             if j < all.endIndex, all[j] == 45 || all[j] == 43 { down = all[j] == 45; j = all.index(after: j) }
             while j < all.endIndex, all[j] >= 48, all[j] <= 57 { digits = true; e = min(e * 10 + Int(all[j] - 48), 9999); j = all.index(after: j) }
             if digits { p += down ? -e : e; i = j }
+            if m != 0, p > 127 || p < -128 { return (.nan, all.distance(from: all.startIndex, to: i)) }
         }
         var d = Decimal(high: 0, low: m, p, minus)
         d.compact()
@@ -97,7 +101,13 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
     public var exponent: Int { Int(power) }
     public var significand: Decimal { Decimal(mantissa, 0, false) }
     public var magnitude: Decimal { Decimal(mantissa, Int(power), false) }
-    public var ulp: Decimal { nan ? .nan : Decimal(1, Int(power), false) }
+    /// What the last of the digits that fit is worth.
+    public var ulp: Decimal {
+        if nan || mantissa == 0 { return nan ? .nan : .leastNonzeroMagnitude }
+        var m = mantissa, p = Int(power)
+        while m <= .max / 10, p > -128 { m *= 10; p -= 1 }
+        return Decimal(1, p, false)
+    }
     public var nextUp: Decimal { self + ulp }
     public var nextDown: Decimal { self - ulp }
     public func isEqual(to o: Decimal) -> Bool { self == o }
@@ -110,9 +120,8 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
         var (x, y, p, q) = (a.mantissa, b.mantissa, Int(a.power), Int(b.power))
         if x == 0 { return (0, y, q) }
         while p > q, x <= .max / 10 { x *= 10; p -= 1 }
-        var last: UInt128 = 0
-        while q < p { (y, last) = y.quotientAndRemainder(dividingBy: 10); q += 1; if y == 0, q < p { last = 0; break } }
-        return (x, last >= 5 ? y + 1 : y, p)
+        while q < p, y > 0 { y /= 10; q += 1 }
+        return (x, y, p)
     }
     public static func + (a: Decimal, b: Decimal) -> Decimal {
         if a.nan || b.nan { return .nan }
@@ -130,14 +139,16 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
     }
     public static func / (a: Decimal, b: Decimal) -> Decimal {
         if a.nan || b.nan || b.mantissa == 0 { return .nan }
-        // 38 digits more, and then what fits.
+        if a.mantissa == 0 { return Decimal() }
+        // 38 digits more, and then what fits. A power above 0 becomes digits first, when all of it fits.
+        var (m, p) = (a.mantissa, Int(a.power))
+        while p > 0, m <= .max / 10 { m *= 10; p -= 1 }
+        if p > 0 { (m, p) = (a.mantissa, Int(a.power)) }
         let ten38: UInt128 = 100_000_000_000_000_000_000_000_000_000_000_000_000
-        let (h, l) = a.mantissa.multipliedFullWidth(by: ten38)
+        let (h, l) = m.multipliedFullWidth(by: ten38)
         let (q1, r) = h.quotientAndRemainder(dividingBy: b.mantissa)
         let (q2, _) = b.mantissa.dividingFullWidth((r, l))
-        var (high, low, p) = (q1, q2, Int(a.power) - Int(b.power) - 38)
-        while high > 0 { let (q, r) = high.quotientAndRemainder(dividingBy: 10); (high, low, p) = (q, UInt128(10).dividingFullWidth((r, low)).quotient, p + 1) }
-        return Decimal(high: 0, low: low, p, a.minus != b.minus)
+        return Decimal(high: q1, low: q2, p - Int(b.power) - 38, a.minus != b.minus)
     }
     public static func += (a: inout Decimal, b: Decimal) { a = a + b }
     public static func -= (a: inout Decimal, b: Decimal) { a = a - b }
@@ -188,7 +199,15 @@ public struct Decimal: SignedNumeric, Strideable, Comparable, Hashable, Codable,
         if out.last == 46 { out.removeLast() }
         return String(decoding: out, as: UTF8.self)
     }
-    public var doubleValue: Double { nan ? .nan : (minus ? -1 : 1) * (Double("\(mantissa)e\(power)") ?? .nan) }
+    /// One power of ten at a time, as Apple's: 1.005 gives 1.0050000000000001.
+    public var doubleValue: Double {
+        if nan { return .nan }
+        var v = 0.0, shift: UInt128 = 128, p = power
+        while shift > 0 { shift -= 16; v = v * 65536 + Double(UInt16(truncatingIfNeeded: mantissa >> shift)) }
+        while p < 0 { v /= 10; p += 1 }
+        while p > 0 { v *= 10; p -= 1 }
+        return minus ? -v : v
+    }
     private var whole: UInt128 {
         var m = mantissa, p = power
         while p < 0, m > 0 { m /= 10; p += 1 }
@@ -232,8 +251,9 @@ public func NSDecimalString(_ v: UnsafePointer<Decimal>, _ locale: Any?) -> Stri
 
 open class NSDecimalNumber: NSNumber, @unchecked Sendable {
     public override init(decimal: Decimal) { super.init(decimal: decimal) }
-    public convenience init(string: String?) { self.init(decimal: Decimal(string: string ?? "") ?? .nan) }
-    public convenience init(string: String?, locale: Any?) { self.init(decimal: Decimal(string: string ?? "", locale: locale as? Locale) ?? .nan) }
+    override init(kind: Character, bits: UInt64) { super.init(decimal: NSNumber(kind: kind, bits: bits).decimalValue) }
+    public convenience init(string: String?) { self.init(string: string, locale: nil) }
+    public convenience init(string: String?, locale: Any?) { let s = string ?? ""; self.init(decimal: s.utf8.allSatisfy { $0 == 32 } ? .nan : Decimal(string: s, locale: locale as? Locale) ?? .nan) }
     public convenience init(mantissa: UInt64, exponent: Int16, isNegative: Bool) { self.init(decimal: Decimal(UInt128(mantissa), Int(exponent), isNegative)) }
     public required convenience init(integerLiteral v: Int) { self.init(decimal: Decimal(v)) }
     public required convenience init(floatLiteral v: Double) { self.init(decimal: Decimal(v)) }
@@ -244,15 +264,34 @@ open class NSDecimalNumber: NSNumber, @unchecked Sendable {
     public class var zero: NSDecimalNumber { NSDecimalNumber(decimal: 0) }
     public class var one: NSDecimalNumber { NSDecimalNumber(decimal: 1) }
     public class var notANumber: NSDecimalNumber { NSDecimalNumber(decimal: .nan) }
-    open func adding(_ o: NSDecimalNumber) -> NSDecimalNumber { NSDecimalNumber(decimal: decimalValue + o.decimalValue) }
-    open func subtracting(_ o: NSDecimalNumber) -> NSDecimalNumber { NSDecimalNumber(decimal: decimalValue - o.decimalValue) }
-    open func multiplying(by o: NSDecimalNumber) -> NSDecimalNumber { NSDecimalNumber(decimal: decimalValue * o.decimalValue) }
-    open func dividing(by o: NSDecimalNumber) -> NSDecimalNumber { NSDecimalNumber(decimal: decimalValue / o.decimalValue) }
-    open func raising(toPower n: Int) -> NSDecimalNumber { NSDecimalNumber(decimal: pow(decimalValue, n)) }
-    open func multiplying(byPowerOf10 n: Int16) -> NSDecimalNumber { NSDecimalNumber(decimal: decimalValue * Decimal(1, Int(n), false)) }
-    open func rounding(accordingToBehavior b: NSDecimalNumberHandler?) -> NSDecimalNumber { b.map { NSDecimalNumber(decimal: decimalValue.rounded(Int($0.scale), $0.mode)) } ?? self }
+    public class var maximum: NSDecimalNumber { NSDecimalNumber(decimal: .greatestFiniteMagnitude) }
+    public class var minimum: NSDecimalNumber { NSDecimalNumber(decimal: .leastFiniteMagnitude) }
+    public class var defaultBehavior: any NSDecimalNumberBehaviors { NSDecimalNumberHandler.default }
+    private func rounded(_ d: Decimal, _ b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { NSDecimalNumber(decimal: b.map { $0.scale() == Int16.max ? d : d.rounded(Int($0.scale()), $0.roundingMode()) } ?? d) }
+    open func adding(_ o: NSDecimalNumber) -> NSDecimalNumber { adding(o, withBehavior: nil) }
+    open func subtracting(_ o: NSDecimalNumber) -> NSDecimalNumber { subtracting(o, withBehavior: nil) }
+    open func multiplying(by o: NSDecimalNumber) -> NSDecimalNumber { multiplying(by: o, withBehavior: nil) }
+    open func dividing(by o: NSDecimalNumber) -> NSDecimalNumber { dividing(by: o, withBehavior: nil) }
+    open func raising(toPower n: Int) -> NSDecimalNumber { raising(toPower: n, withBehavior: nil) }
+    open func multiplying(byPowerOf10 n: Int16) -> NSDecimalNumber { multiplying(byPowerOf10: n, withBehavior: nil) }
+    open func adding(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue + o.decimalValue, b) }
+    open func subtracting(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue - o.decimalValue, b) }
+    open func multiplying(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue * o.decimalValue, b) }
+    open func dividing(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue / o.decimalValue, b) }
+    open func raising(toPower n: Int, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(pow(decimalValue, n), b) }
+    open func multiplying(byPowerOf10 n: Int16, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue * Decimal(1, Int(n), false), b) }
+    open func rounding(accordingToBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue, b) }
 }
-open class NSDecimalNumberHandler: NSObject {
-    let mode: Decimal.RoundingMode, scale: Int16
-    public init(roundingMode: Decimal.RoundingMode, scale: Int16, raiseOnExactness: Bool, raiseOnOverflow: Bool, raiseOnUnderflow: Bool, raiseOnDivideByZero: Bool) { (mode, self.scale) = (roundingMode, scale) }
+/// How a number is rounded. What is asked to raise doesn't: Swift couldn't catch it.
+public protocol NSDecimalNumberBehaviors {
+    func roundingMode() -> NSDecimalNumber.RoundingMode
+    func scale() -> Int16
+}
+extension NSDecimalNumber { public typealias RoundingMode = Decimal.RoundingMode }
+open class NSDecimalNumberHandler: NSObject, NSDecimalNumberBehaviors, @unchecked Sendable {
+    private let mode: Decimal.RoundingMode, places: Int16
+    public init(roundingMode: Decimal.RoundingMode, scale: Int16, raiseOnExactness: Bool, raiseOnOverflow: Bool, raiseOnUnderflow: Bool, raiseOnDivideByZero: Bool) { (mode, places) = (roundingMode, scale) }
+    open class var `default`: NSDecimalNumberHandler { NSDecimalNumberHandler(roundingMode: .plain, scale: .max, raiseOnExactness: false, raiseOnOverflow: true, raiseOnUnderflow: true, raiseOnDivideByZero: true) }
+    open func roundingMode() -> Decimal.RoundingMode { mode }
+    open func scale() -> Int16 { places }
 }

@@ -119,7 +119,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
 
     public static func == (a: Locale, b: Locale) -> Bool { a.held === b.held && a.auto == b.auto || a.identifier == b.identifier && a.auto == b.auto }
     public func hash(into h: inout Hasher) { h.combine(identifier) }
-    public var description: String { "\(identifier) (\(auto ? "autoupdatingCurrent" : identifier == LocaleData.system ? "current" : "fixed"))" }
+    public var description: String { "\(identifier) (\(auto ? "autoupdating" : "fixed") \(identifier))" }
     public var debugDescription: String { description }
     private enum Keys: String, CodingKey { case identifier, current }
     public init(from decoder: any Decoder) throws {
@@ -403,12 +403,12 @@ final class LocaleData: @unchecked Sendable {
     }
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
-        if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤ 0.00", "¤ 0.00"] }
+        if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
         return list("n")
     }()
     func currency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
         guard let c = find("c" + code) else { return (code, code, code, code) }
-        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : c[0], c.count > 2 ? c[2] : code, c.count > 3 ? c[3] : code)
+        return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
     }
     var money: String? {
         let r = place
@@ -429,7 +429,15 @@ final class LocaleData: @unchecked Sendable {
         if let own = LocaleTables.cycles.range(of: "|\(language ?? "")_\(r)~", options: .literal) { return LocaleTables.cycles[own.upperBound] == "1" ? .oneToTwelve : .zeroToTwentyThree }
         return LocaleTables.twelve.range(of: "|\(r)|", options: .literal) != nil ? .oneToTwelve : .zeroToTwentyThree
     }()
-    var calendar: Calendar.Identifier { keywords["calendar"].flatMap(Calendar.Identifier.init(cldr:)) ?? .gregorian }
+    var calendar: Calendar.Identifier {
+        if let own = keywords["calendar"].flatMap(Calendar.Identifier.init(cldr:)) { return own }
+        switch place {
+        case "TH": return .buddhist
+        case "SA": return .islamicUmmAlQura
+        case "IR", "AF": return .persian
+        default: return .gregorian
+        }
+    }
 
     /// Which of a language's forms goes with a number: `v` digits after the point, of which `f` is the value.
     func plural(_ value: Double, digits v: Int = 0) -> String {
@@ -437,7 +445,7 @@ final class LocaleData: @unchecked Sendable {
         let million = i != 0 && i % 1_000_000 == 0 && v0
         switch language ?? "en" {
         case "ja", "ko", "zh", "vi", "id", "th", "ms": return "other"
-        case "pt": return (region != nil && region != "BR" ? i == 1 && v0 : i <= 1) ? "one" : million ? "many" : "other"
+        case "pt": return (region == "PT" ? i == 1 && v0 : i <= 1) ? "one" : million ? "many" : "other"
         case "fr": return i <= 1 ? "one" : million ? "many" : "other"
         case "es": return n == 1 ? "one" : million ? "many" : "other"
         case "it", "ca": return i == 1 && v0 ? "one" : million ? "many" : "other"

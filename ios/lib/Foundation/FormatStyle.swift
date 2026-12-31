@@ -16,6 +16,7 @@ public protocol ParseableFormatStyle: FormatStyle {
     associatedtype Strategy: ParseStrategy where Strategy.ParseInput == FormatOutput, Strategy.ParseOutput == FormatInput
     var parseStrategy: Strategy { get }
 }
+func misread(_ s: String, _ like: String) -> CocoaError { CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the specified format, such as \(like)"]) }
 func unformatted(_ s: String, _ like: String) -> CocoaError { CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). String should adhere to the preferred format of the locale, such as \(like)."]) }
 
 public struct FormatStyleCapitalizationContext: Codable, Hashable, Sendable {
@@ -98,12 +99,12 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
         if let scale { d.scale(NumberDigits(scale).decimal) }
         let how = Rounding(NumberStyling.rules[rule]), compact = notation == 2
-        (layout.point, layout.always) = (s[0], point)
-        if grouping, notation != 1 { let p = LocaleData.groups(l); (layout.group, layout.first, layout.second, layout.leastGrouped) = (s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
+        (layout.point, layout.always) = (code != nil && s.count > 14 ? s[13] : s[0], point)
+        if grouping, notation != 1 { let p = LocaleData.groups(l); (layout.group, layout.first, layout.second, layout.leastGrouped) = (code != nil && s.count > 14 ? s[14] : s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
         var name: String?, wide = 0
 
         func round(_ d: inout NumberDigits) {
-            if let step { d.round(step: NumberDigits(step).decimal, how); if precision == nil { if code != nil { layout.fraction = l.fractions(code!) }; return } }
+            if let step { d.round(step: NumberDigits(step).decimal, how); if precision == nil { layout.fraction = NumberDigits(step).fraction; return } }
             if let p = precision?.significant { d.round(keep: p.upperBound, how); layout.fraction = max(0, p.lowerBound - (d.isZero ? 1 : d.point)); return }
             if let p = precision?.fraction { d.round(fraction: p.upperBound, how); layout.fraction = p.lowerBound; return }
             if compact, precision == nil { d.round(keep: max(2, d.point), how); layout.fraction = 0; return }
@@ -152,7 +153,7 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         if code != nil, presentation == 3 {
             if minus { number = Array(s[4].utf8) + number } else if plus { number = Array(s[3].utf8) + number }
             let v = abs(d.decimal.doubleValue), forms = l.currency(code!).plural.split(separator: ";").map(String.init)
-            return (l.find("cp")?.first ?? "{0} {1}").replacingOccurrences(of: "{0}", with: String(decoding: number, as: UTF8.self)).replacingOccurrences(of: "{1}", with: l.form(forms, v, digits: plural) ?? code!)
+            return (l.form(l.list("cp"), v, digits: plural) ?? "{0} {1}").replacingOccurrences(of: "{0}", with: String(decoding: number, as: UTF8.self)).replacingOccurrences(of: "{1}", with: l.form(forms, v, digits: plural) ?? code!)
         }
         let p = LocaleData.pattern(percent ? s[10] : books ? s[12] : s[11])
         var (before, after) = (p.prefix, p.suffix)
@@ -161,22 +162,28 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         let money = code.map { c -> String in switch presentation { case 2: return c; case 1: return l.currency(c).narrow; default: return l.currency(c).symbol } } ?? ""
         return l.around(before, after, number, money: money)
     }
-    func read(_ said: String, lenient: Bool) -> Decimal? {
-        let f = NumberFormatter()
-        f.locale = locale
-        f.numberStyle = percent ? .percent : code == nil ? .decimal : presentation == 2 ? .currencyISOCode : .currency
-        if let code { f.currencyCode = code }
-        (f.isLenient, f.generatesDecimalNumbers) = (lenient, true)
-        if percent { f.multiplier = 1 }
-        guard var d = f.number(from: said)?.decimalValue else { return nil }
-        if let scale, scale != 0 { d /= Decimal(scale) }
+    /// The number that a text starts with; what comes after it is let be.
+    func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? {
+        let l = locale.held, s = l.symbols, p = LocaleData.pattern(percent ? s[10] : code == nil ? s[9] : books ? s[12] : s[11]), g = LocaleData.groups(l)
+        var r = NumberReader(s)
+        r.lenient = lenient
+        if code != nil, s.count > 14 { (r.point, r.group) = (s[13], s[14]) }
+        (r.first, r.second) = grouping ? g : (0, 0)
+        if let code { let c = l.currency(code); r.money = presentation == 1 ? [c.narrow, code] : [c.symbol, code] }
+        (r.before, r.after, r.minusBefore, r.minusAfter) = (p.prefix, p.suffix, p.minusPrefix ?? "-" + p.prefix, p.minusSuffix ?? p.suffix)
+        return r.read(said).map { ($0.value, $0.minus) }
+    }
+    func double(_ s: String, lenient: Bool) -> Double? { read(s, lenient: lenient).map { let d = $0.value.double($0.minus); return scale == nil || scale == 0 ? d : d / scale! } }
+    func decimal(_ s: String, lenient: Bool) -> Decimal? {
+        guard var d = read(s, lenient: lenient).flatMap({ $0.value.decimal($0.minus) }) else { return Decimal(string: s, locale: locale) }
+        if let scale, scale != 0 { d /= NumberDigits(scale).decimal }
         return d
     }
 }
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
     static func pattern(_ s: String) -> NumberPattern { if let p = patterns[s] { return p }; let p = NumberPattern(s); patterns[s] = p; return p }
-    static func groups(_ l: LocaleData) -> (Int, Int) { let p = pattern(l.symbols[9]); return p.first == 0 ? (3, 3) : (p.first, p.second) }
+    static func groups(_ l: LocaleData) -> (Int, Int) { let p = pattern(l.symbols[9]); return (p.first, p.second) }
 }
 /// What the styles of numbers all do.
 public protocol NumberStyled: FormatStyle { var how: NumberStyling { get set } }
@@ -274,11 +281,13 @@ extension Decimal {
         public var formatStyle: Format
         public var lenient = true
         public init(formatStyle: Format, lenient: Bool = true) { (self.formatStyle, self.lenient) = (formatStyle, lenient) }
-        public func parse(_ s: String) throws -> Decimal { guard let d = formatStyle.how.read(s, lenient: lenient) else { throw unformatted(s, "\(formatStyle.how.text(NumberDigits(Decimal(string: "3.14")!)))") }; return d }
+        public func parse(_ s: String) throws -> Decimal { guard let d = formatStyle.how.decimal(s, lenient: lenient) else { throw misread(s, "\"\(formatStyle.how.text(NumberDigits(3.14)))\" or \"\(formatStyle.how.text(NumberDigits(-12345)))\"") }; return d }
     }
     public func formatted() -> String { FormatStyle().format(self) }
     public func formatted<S: Foundation.FormatStyle>(_ s: S) -> S.FormatOutput where S.FormatInput == Decimal { s.format(self) }
-    public init<S: ParseableFormatStyle>(_ s: S.FormatOutput, format: S, lenient: Bool = true) throws where S.FormatInput == Decimal { self = try format.parseStrategy.parse(s) }
+    public init(_ v: String, format: FormatStyle, lenient: Bool = true) throws { self = try Decimal.ParseStrategy(formatStyle: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: FormatStyle.Percent, lenient: Bool = true) throws { self = try Decimal.ParseStrategy(formatStyle: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: FormatStyle.Currency, lenient: Bool = true) throws { self = try Decimal.ParseStrategy(formatStyle: format, lenient: lenient).parse(v) }
     public init<S: Foundation.ParseStrategy>(_ s: S.ParseInput, strategy: S) throws where S.ParseOutput == Decimal { self = try strategy.parse(s) }
 }
 public struct IntegerParseStrategy<Format: NumberStyled>: ParseStrategy where Format.FormatInput: BinaryInteger {
@@ -286,16 +295,23 @@ public struct IntegerParseStrategy<Format: NumberStyled>: ParseStrategy where Fo
     public var lenient: Bool
     public init(format: Format, lenient: Bool = true) { (formatStyle, self.lenient) = (format, lenient) }
     public func parse(_ s: String) throws -> Format.FormatInput {
-        guard let d = formatStyle.how.read(s, lenient: lenient) else { throw unformatted(s, formatStyle.how.text(NumberDigits(123))) }
-        guard let v = Format.FormatInput(exactly: d.minus ? d.doubleValue : d.doubleValue) else { throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(s). The number does not fall within the valid bounds of the specified output type"]) }
-        return d.int64 != 0 && abs(d.doubleValue) < 9e18 ? Format.FormatInput(truncatingIfNeeded: d.int64) : v
+        guard let (value, minus) = formatStyle.how.read(s, lenient: lenient) else { throw misread(s, formatStyle.how.text(NumberDigits(123))) }
+        let d = value.double(minus)
+        if d.isNaN { return 0 }
+        if let n = value.decimal(minus), abs(d) < 9.3e18 || Format.FormatInput(exactly: UInt64.max) != nil && d < 1.85e19 {
+            // A real number in between is read as the whole one that is nearer to nothing.
+            let w = NumberDigits(n), v = w.digits.isEmpty ? 0 : (0..<max(w.point, 0)).reduce(into: UInt64(0)) { r, i in r = r &* 10 &+ UInt64(i < w.digits.count ? w.digits[i] : 0) }
+            if let out = w.minus ? Int64(exactly: v).flatMap({ Format.FormatInput(exactly: -$0) }) ?? (v == 1 << 63 ? Format.FormatInput(exactly: Int64.min) : nil) : Format.FormatInput(exactly: v) { return out }
+            throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(w.minus ? "-" : "")\(v). The number does not fall within the valid bounds of the specified output type"])
+        }
+        throw CocoaError(.formatting, userInfo: [NSDebugDescriptionErrorKey: "Cannot parse \(d). The number does not fall within the lossless floating-point range"])
     }
 }
 public struct FloatingPointParseStrategy<Format: NumberStyled>: ParseStrategy where Format.FormatInput: BinaryFloatingPoint {
     public var formatStyle: Format
     public var lenient: Bool
     public init(format: Format, lenient: Bool = true) { (formatStyle, self.lenient) = (format, lenient) }
-    public func parse(_ s: String) throws -> Format.FormatInput { guard let d = formatStyle.how.read(s, lenient: lenient) else { throw unformatted(s, formatStyle.how.text(NumberDigits(3.14))) }; return Format.FormatInput(d.doubleValue) }
+    public func parse(_ s: String) throws -> Format.FormatInput { guard let d = formatStyle.how.double(s, lenient: lenient) else { throw misread(s, formatStyle.how.text(NumberDigits(3.14))) }; return Format.FormatInput(d) }
 }
 extension BinaryInteger {
     public func formatted() -> String { IntegerFormatStyle<Self>().format(self) }
@@ -304,6 +320,8 @@ extension BinaryInteger {
     public init<S: ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput: BinaryInteger { self = Self(try strategy.parse(v)) }
     public init<S: ParseableFormatStyle>(_ v: S.FormatOutput, format: S, lenient: Bool = true) throws where S.FormatInput: BinaryInteger { self = Self(try format.parseStrategy.parse(v)) }
     public init(_ v: String, format: IntegerFormatStyle<Self>, lenient: Bool = true) throws { self = try IntegerParseStrategy(format: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: IntegerFormatStyle<Self>.Percent, lenient: Bool = true) throws { self = try IntegerParseStrategy(format: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: IntegerFormatStyle<Self>.Currency, lenient: Bool = true) throws { self = try IntegerParseStrategy(format: format, lenient: lenient).parse(v) }
 }
 extension BinaryFloatingPoint {
     public func formatted() -> String { FloatingPointFormatStyle<Self>().format(self) }
@@ -311,6 +329,9 @@ extension BinaryFloatingPoint {
     public func formatted<S: FormatStyle>(_ s: S) -> S.FormatOutput where S.FormatInput: BinaryFloatingPoint { s.format(S.FormatInput(self)) }
     public init<S: ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput: BinaryFloatingPoint { self = Self(try strategy.parse(v)) }
     public init<S: ParseableFormatStyle>(_ v: S.FormatOutput, format: S, lenient: Bool = true) throws where S.FormatInput: BinaryFloatingPoint { self = Self(try format.parseStrategy.parse(v)) }
+    public init(_ v: String, format: FloatingPointFormatStyle<Self>, lenient: Bool = true) throws { self = try FloatingPointParseStrategy(format: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: FloatingPointFormatStyle<Self>.Percent, lenient: Bool = true) throws { self = try FloatingPointParseStrategy(format: format, lenient: lenient).parse(v) }
+    public init(_ v: String, format: FloatingPointFormatStyle<Self>.Currency, lenient: Bool = true) throws { self = try FloatingPointParseStrategy(format: format, lenient: lenient).parse(v) }
 }
 extension FormatStyle where Self == IntegerFormatStyle<Int> { public static var number: Self { Self() } }
 extension FormatStyle where Self == IntegerFormatStyle<Int>.Percent { public static var percent: Self { Self() } }
@@ -348,16 +369,26 @@ extension LocaleData {
     /// Puts a language's words between things: `{0} and {1}`, start, middle and end.
     func joined(_ all: [String], _ key: String) -> String {
         guard all.count > 1 else { return all.first ?? "" }
-        let p = list(key)
-        func put(_ form: String, _ a: String, _ b: String) -> String {
-            guard let i = form.range(of: "{0}"), let j = form.range(of: "{1}") else { return a + b }
-            return form[..<i.lowerBound] + a + form[i.upperBound..<j.lowerBound] + b + form[j.upperBound...]
+        let p = list(key), last = all[all.count - 1]
+        /// What a form has before the first, between the two and after the second.
+        func parts(_ form: String) -> (Substring, Substring, Substring) {
+            guard let i = form.range(of: "{0}"), let j = form.range(of: "{1}") else { return ("", "", "") }
+            return (form[..<i.lowerBound], form[i.upperBound..<j.lowerBound], form[j.upperBound...])
         }
-        if all.count == 2 { return put(p[0], all[0], all[1]) }
-        var out = all[all.count - 1]
-        out = put(p[3], all[all.count - 2], out)
-        for i in stride(from: all.count - 3, through: 1, by: -1) { out = put(p[2], all[i], out) }
-        return put(p[1], all[0], out)
+        var end = parts(all.count == 2 ? p[0] : p[3])
+        // `y` before the sound of an i is `e`, and `o` before that of an o is `u`.
+        if language == "es" {
+            let s = last.lowercased()
+            if end.1 == " y ", s.hasPrefix("i") || s.hasPrefix("hi") && !s.hasPrefix("hia") && !s.hasPrefix("hie") { end.1 = " e " }
+            if end.1 == " o ", s.hasPrefix("o") || s.hasPrefix("ho") || s.hasPrefix("8") || s == "11" || s.hasPrefix("11 ") { end.1 = " u " }
+        }
+        if all.count == 2 { return end.0 + all[0] + end.1 + last + end.2 }
+        let start = parts(p[1]), middle = parts(p[2])
+        var out = start.0 + all[0] + start.1
+        for i in 1..<all.count - 2 { out += middle.0; out += all[i]; out += middle.1 }
+        out += end.0; out += all[all.count - 2]; out += end.1; out += last; out += end.2
+        for _ in 1..<all.count - 2 { out += middle.2 }
+        return String(out + start.2)
     }
 }
 public struct ListFormatStyle<Style: FormatStyle, Base: Sequence>: FormatStyle where Style.FormatInput == Base.Element, Style.FormatOutput == String {
@@ -390,45 +421,63 @@ open class ListFormatter: Formatter, @unchecked Sendable {
 
 /// `kB` in a style and `KB` in a formatter is how Apple has it.
 private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: Bool, actual: Bool, old: Bool, adaptive: Bool = true, pad: Bool = false, count: Bool = true, unit: Bool = true) -> String {
-    let names = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte"], base = binary ? 1024.0 : 1000, allowed = (0..<6).filter { units == 0 || units & 1 << UInt($0) != 0 }, ks = allowed.isEmpty ? Array(0..<6) : allowed
+    let names = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte", "exabyte"], base = binary ? 1024.0 : 1000, every = Array(0..<(old ? 7 : 6)), allowed = every.filter { units & 1 << UInt($0) != 0 }
+    // A style takes one unit alone or all of them.
+    let one = allowed.count == 1 && units & ~31 == 0, ks = allowed.isEmpty || !old && !one ? every : allowed
     func named(_ s: String, _ u: Int, _ v: Double, _ digits: Int) -> String {
-        let short = ["bytes", old ? "KB" : "kB", "MB", "GB", "TB", "PB"][u]
-        if !count || !unit { return unit ? short : s }
+        let short = ["bytes", old ? "KB" : "kB", "MB", "GB", "TB", "PB", "EB"][u]
+        if !unit { return s }
         var form = l.form(l.list(u == 0 ? "uwbyte" : "us" + names[u]), v, digits: digits) ?? "{0} \(short)"
         if old, u == 1 { form = form.replacingOccurrences(of: "kB", with: "KB") }
-        return form.replacingOccurrences(of: "{0}", with: s)
+        return count ? form.replacingOccurrences(of: "{0}", with: s) : form.replacingOccurrences(of: "{0}", with: "").trimmingCharacters(in: .whitespaces)
     }
-    if n == 0, zero, count, unit { return named("Zero", old || ks.contains(1) ? 1 : ks[0], 2, 0) }
+    if n == 0, zero, count, unit {
+        let none: String
+        switch l.language ?? "en" {
+        case "en", "pt", "it", "ro": none = l.identifier.isEmpty || l.identifier == "root" ? "0" : "Zero"
+        case "fr": none = "Zéro"
+        case "da": none = "Nul"
+        case "el": none = "Μηδέν"
+        case "id": none = "Nol"
+        default: none = "0"
+        }
+        return named(none, old ? ks == [0] ? 0 : 1 : one && ks != [1] ? 0 : 1, l.language == "pt" ? 2 : 0, 0)
+    }
     // The first unit in which, once rounded, it is less than one of the next.
-    var u = ks[0], d = NumberDigits(0), digits = 0
+    var u = ks[0], d = NumberDigits(0), digits = 0, least = 0
     let m = Double(n.magnitude)
+    // Where a style goes on to the next unit, one short of where rounding would.
+    let limits: [UInt64] = binary ? [1023, 1_048_063, 1_073_689_395, 1_099_506_259_066, 1_125_894_409_284_485] : [999, 999_499, 999_949_999, 999_994_999_999, 999_994_999_999_999]
     for (i, k) in ks.enumerated() {
         var by = 1.0, next = 1.0
         for _ in 0..<k { by *= base }
         if i + 1 < ks.count { for _ in k..<ks[i + 1] { next *= base } } else { next = .infinity }
-        (u, digits) = (k, k == 0 ? 0 : adaptive ? max(0, min(2, k - 1)) : max(0, 3 - max(1, String(Int(m / by)).utf8.count)))
-        d = NumberDigits(fixed: m / by, digits)
-        if d.decimal.doubleValue < next - (k == 0 && !old ? 1 : 0) { break }
+        (u, digits) = (k, k == 0 ? 0 : adaptive ? max(0, min(2, k - 1)) : max(0, 3 - (m < by ? 0 : String(Int(m / by)).utf8.count)))
+        least = digits
+        if old { d = NumberDigits(fixed: m / by, digits) } else { d = NumberDigits(m / by); d.round(fraction: digits, .halfEven) }
+        if old ? d.decimal.doubleValue < next : i + 1 == ks.count || n.magnitude < limits[k] { break }
     }
     d.minus = false
     let s = l.symbols
     var layout = NumberLayout(), out: [UInt8] = []
     (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
-    if pad { layout.fraction = digits }
+    if pad { layout.fraction = least }
     if n < 0 { out += s[4].utf8 }
     layout.put(d, &out)
     let text = named(String(decoding: out, as: UTF8.self), u, d.decimal.doubleValue, d.fraction)
-    guard actual, u > 0 else { return text }
+    guard actual, u > 0 || !old else { return text }
     var all: [UInt8] = []
     layout.fraction = 0
     layout.put(NumberDigits(n.magnitude), &all)
-    return text + " (" + named((n < 0 ? s[4] : "") + String(decoding: all, as: UTF8.self), 0, Double(n), 0) + ")"
+    let whole = named((n < 0 ? s[4] : "") + String(decoding: all, as: UTF8.self), 0, Double(n), 0)
+    return l.language == "ja" || l.language == "zh" ? text + "（" + whole + "）" : text + " (" + whole + ")"
 }
 public struct ByteCountFormatStyle: FormatStyle, Sendable {
     public enum Style: Int, Codable, Sendable { case file, memory, decimal, binary }
     public struct Units: OptionSet, Codable, Hashable, Sendable {
         public var rawValue: UInt
-        public init(rawValue: UInt) { self.rawValue = rawValue }
+        /// None is all, and so is any list of them: a list starts with none.
+        public init(rawValue: UInt) { self.rawValue = rawValue == 0 ? 0xFFFF : rawValue }
         public static let bytes = Self(rawValue: 1), kb = Self(rawValue: 2), mb = Self(rawValue: 4), gb = Self(rawValue: 8), tb = Self(rawValue: 16), pb = Self(rawValue: 32), eb = Self(rawValue: 64), zb = Self(rawValue: 128), ybOrHigher = Self(rawValue: 0xff00), all = Self(rawValue: 0xffff), `default` = Self.all
     }
     public var style: Style, allowedUnits: Units, spellsOutZero: Bool, includesActualByteCount: Bool, locale: Locale

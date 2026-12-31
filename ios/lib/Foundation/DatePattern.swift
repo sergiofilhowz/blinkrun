@@ -39,6 +39,7 @@ struct DatePattern {
 
     func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:]) -> String {
         let l = locale.held, w = cal.wall(d), p = cal.parts(w.day)
+        if cal.identifier != .gregorian, cal.identifier != .iso8601 { unready("dates as text in the calendar \(cal.identifier.rawValue)") }
         var out: [UInt8] = []
         out.reserveCapacity(24)
         func name(_ key: String, _ other: String, _ i: Int) { let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
@@ -130,7 +131,7 @@ struct DatePattern {
     // MARK: Reading
 
     /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March.
-    func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, century: Date? = nil, base: Date? = nil, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
+    func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
         let l = locale.held, b = Array(said.utf8)
         var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?
 
@@ -285,7 +286,7 @@ struct DatePattern {
             c.year = k < start ? k + 100 : k
         }
         let hasDay = c.year != nil || c.month != nil || c.day != nil || c.weekday != nil || c.dayOfYear != nil || c.weekOfYear != nil || c.yearForWeekOfYear != nil || c.quarter != nil
-        let from = base ?? own.date(from: DateComponents(year: 2000, month: 1, day: 1))!, b0 = own.dateComponents([.year, .month, .day], from: from)
+        let from = base ?? own.date(from: DateComponents(year: year == 1970 ? own.component(.year, from: Date(timeIntervalSince1970: 0)) : year, month: 1, day: 1))!, b0 = own.dateComponents([.year, .month, .day], from: from)
         if let q = c.quarter, c.month == nil { c.month = q * 3 - 2; c.quarter = nil }
         if c.yearForWeekOfYear == nil, c.year == nil { c.year = b0.year }
         if c.weekOfYear != nil || c.yearForWeekOfYear != nil {
@@ -407,8 +408,8 @@ struct PatternFinder {
             if let i = had.firstIndex(of: s.sorts) { if skeleton != nil { out[i] = Known(skeleton: s, pattern: p, said: true) }; return }
             had.append(s.sorts); out.append(Known(skeleton: s, pattern: p, said: skeleton != nil))
         }
-        for (s, p) in l.pairs("S") { add(p, s) }
         for p in l.list("D").prefix(8) { add(p, nil) }
+        for (s, p) in l.pairs("S") { add(p, s) }
         for p in ["G", "y", "Q", "M", "w", "W", "E", "d", "D", "F", "a", "H", "m", "s", "S", "v", "B", "b", "g", "A"] { add(p, nil) }
         // In the order of ICU's own table: by letter, and then as they came.
         out = out.enumerated().sorted { a, b in let x = PatternFinder.first(a.element.skeleton), y = PatternFinder.first(b.element.skeleton); return x != y ? x < y : a.offset < b.offset }.map(\.element)
@@ -563,7 +564,7 @@ extension LocaleData {
     func styled(date: Int, time: Int) -> String {
         let k = "#\(date)\(time)"
         if let p = formats[k] { return p }
-        let all = list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : all[8 - date]
+        let all = find("Da") ?? list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : all[8 - date]
         var out = d ?? t ?? ""
         if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d, quoted: true).pieces, time: DatePattern(t, quoted: true).pieces, width: 4 - date, at: true)) }
         formats[k] = out

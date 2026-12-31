@@ -4,7 +4,7 @@
     locales.py <lib_FoundationICU.so> <out.swift>
 
 The library is only read here, for the data that is in it (swift:6.4.2 has it in /usr/lib/swift/linux). Nothing of it is used at run time."""
-import ctypes as C, datetime, functools, sys
+import copy, ctypes as C, datetime, functools, sys
 
 LOCALES = 'root en en_001 en_GB en_AU en_CA en_IN pt pt_PT es es_419 es_MX es_US fr fr_CA de de_CH it nl sv da nb fi pl cs tr uk ru el hu ro ca id vi ja ko zh zh_Hant zh_HK'.split()
 # Where the names of all the countries are kept too, which is half of a table.
@@ -43,7 +43,7 @@ def own(name, pkg=''):
 def chain(name):
     out = [name]
     while name != 'root':
-        name = (own(name) or {}).get('%%Parent') or (name.rsplit('_', 1)[0] if '_' in name else 'root'); out.append(name)
+        name = {'zh_HK': 'zh_Hant'}.get(name) or (own(name) or {}).get('%%Parent') or (name.rsplit('_', 1)[0] if '_' in name else 'root'); out.append(name)
     return out
 
 cache = {}
@@ -77,10 +77,11 @@ def keys(name, path, pkg=''):
             if k not in out: out.append(k)
     return sorted(out)
 
+CASES = 'zero one two few many other'.split()
 def plural(t):
     """Each form with its case, or the text alone when all are the same."""
     if isinstance(t, str): return t
-    t = {k: v for k, v in (t or {}).items() if k in 'zero one two few many other'.split()}
+    t = {k: v for k, v in (t or {}).items() if k in CASES}
     if len(set(t.values())) == 1: return list(t.values())[0]
     return '\x1f'.join(k + '~' + v for k, v in t.items())
 
@@ -91,9 +92,11 @@ def table(n):
         if any(v): out[k] = '|'.join(v)
     s = lambda k: get(n, ['NumberElements', 'latn', 'symbols', k])
     p = lambda k: get(n, ['NumberElements', 'latn', 'patterns', k])
-    put('n', [s('decimal'), s('group'), s('percentSign'), s('plusSign'), s('minusSign'), s('exponential'), s('infinity'), s('nan'), str(get(n, ['NumberElements', 'minimumGroupingDigits']) or '1'), p('decimalFormat'), p('percentFormat'), p('currencyFormat'), p('accountingFormat')])
+    put('n', [s('decimal'), s('group'), s('percentSign'), s('plusSign'), s('minusSign'), s('exponential'), s('infinity'), s('nan'), str(get(n, ['NumberElements', 'minimumGroupingDigits']) or '1'), p('decimalFormat'), p('percentFormat'), p('currencyFormat'), p('accountingFormat')] + ([s('currencyDecimal') or s('decimal'), s('currencyGroup') or s('group')] if s('currencyDecimal') or s('currencyGroup') else []))
     for k, b in ('ks', 'patternsShort'), ('kl', 'patternsLong'):
-        put(k, [plural(get(n, ['NumberElements', 'latn', b, 'decimalFormat', '1' + '0' * i])).replace('\x1f', ';') for i in range(3, 15)])
+        forms = [plural(get(n, ['NumberElements', 'latn', b, 'decimalFormat', '1' + '0' * i])).replace('\x1f', ';') for i in range(3, 20)]
+        while forms and not forms[-1]: forms.pop()
+        put(k, forms)
     g = ['calendar', 'gregorian']
     widths = dict(w='wide', a='abbreviated', n='narrow', s='short')
     for short, name, alone in ('M', 'monthNames', 'L'), ('E', 'dayNames', 'c'), ('Q', 'quarters', 'q'):
@@ -114,12 +117,22 @@ def table(n):
     put('A', [get(n, g + ['appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')])
     for u in DURATIONS[:7] + ['quarter']:
         for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'):
-            f = get(n, ['fields', u + e]) or {}
+            # A width that lacks something takes it from the wider one before it comes to be in no language.
+            f = {}
+            for ways in chain(n)[:-1], ['root']:
+                for x in {'-narrow': ('-narrow', '-short', ''), '-short': ('-short', ''), '': ('',)}[e]:
+                    for up in ways: fill(f, copy.deepcopy(found(up, ['fields', u + x], '')))
             rel, time = f.get('relative', {}), f.get('relativeTime', {})
             put('r' + w + u, [k + '~' + v for k, v in sorted(rel.items())] + ['+' + k + '~' + v for k, v in time.get('future', {}).items()] + ['-' + k + '~' + v for k, v in time.get('past', {}).items()])
     for group, all in ('duration', DURATIONS), ('digital', SIZES):
         for u in all:
-            for w, e in ('w', ''), ('s', 'Short'), ('n', 'Narrow'): put('u' + w + u, plural(get(n, ['units' + e, group, u], '-unit')).split('\x1f'))
+            for w, e in ('w', ('', 'Short')), ('s', ('Short',)), ('n', ('Narrow', 'Short')):
+                # As above, and the long one that lacks something has it from the short one.
+                f = {}
+                for ways in chain(n)[:-1], ['root']:
+                    for x in e:
+                        for up in ways: fill(f, {k: v for k, v in (found(up, ['units' + x, group, u], '-unit') or {}).items() if k in CASES} if 'other' not in f else {})
+                put('u' + w + u, plural(f).split('\x1f'))
     for t, name in ('a', 'standard'), ('o', 'or'), ('u', 'unit'):
         for w, e in ('w', ''), ('s', '-short'), ('n', '-narrow'): put('l' + t + w, [get(n, ['listPattern', name + e, k]) for k in ('2', 'start', 'middle', 'end')])
     for c in CURRENCIES:
@@ -150,7 +163,7 @@ LOCALES += ['en_150'] + PLACES
 tables = {n: table(n) for n in LOCALES}
 # CLDR has changed these since, and Apple's is the newer.
 tables['en']['Nl'] = tables['en']['Nl'].replace('Simplified Chinese', 'Chinese, Simplified').replace('Traditional Chinese', 'Chinese, Traditional')
-tables['de_AT']['n'] = tables['de_AT']['n'].replace('|.|', '|\u00a0|', 1)
+tables['de_AT']['n'] = tables['de_AT']['n'].replace('|.|', '|\u00a0|', 1) + '|,|.'
 for n in 'ja', 'ja_JP':
     for k in tables.get(n, []):
         if k.startswith('zAmerica'):
@@ -172,8 +185,21 @@ tables['pt_PT']['Ea'] = 'domingo|segunda|terça|quarta|quinta|sexta|sábado'
 patch('fi', 'Ew', ('sunnuntai|', 'sunnuntaina|'))
 patch('vi', 'Ea', ('Th ', 'Thứ '))
 patch('it uk ru', 'S', ('H~HH|', 'H~H|'))
+def swap(names, *pairs):
+    for n in names.split():
+        for k in pairs[0].split(): tables[n][k] = functools.reduce(lambda s, p: s.replace(*p), pairs[1:], tables[n][k])
+swap('en_GB', 'ks', ('0K', '0k'), ('0M', '0m'), ('0B', '0bn'), ('0T', '0tn'))
+tables['it']['ks'] = tables['it']['ks'].replace('0|0|0|', '0K|00K|000K|', 1)
+swap('fi', 'rshour rnhour ushour unhour', (' t', ' h'))
+swap('nb', 'usminute unminute', ('m', 'min'), ('minmin', 'min'), ('minin', 'min'))
+swap('sv', 'rwyear rsyear rnyear', ('i fjol', 'förra året'))
+swap('fr fr_CA', 'rsyear rnyear', ('l’année prochaine', 'l’an prochain'), ('l’année dernière', 'l’an dernier'))
+for n in 'de_CH', 'de_LI', 'it_CH': tables[n]['n'] = tables[n]['n'].replace('’', "'")
+tables['fr_CH']['n'] = ".|'|%|+|-|E|∞|NaN|1|#,##0.###|#,##0%|¤\u00a0#,##0.00;¤\u00a0-#,##0.00|¤\u00a0#,##0.00;¤\u00a0-#,##0.00"
+swap('fr_CA', 'cp ' + ' '.join('u' + w + u for w in 'ws' for u in DURATIONS + SIZES), ('{0} ', '{0}\u00a0'))
+for w in 'ws': tables['fr_CA']['u' + w + 'second'] = plural(get('fr', ['units' + ('' if w == 'w' else 'Short'), 'duration', 'second'], '-unit')).replace('\x1f', '|')
 patch('ko', 'an', ('AM|PM', '오전|오후'))
-patch('zh', 'D', ('zzzz HH', 'zzzzHH'), ('z HH', 'zHH'))
+tables['zh']['Da'] = tables['zh']['D'].replace('zzzz HH', 'zzzzHH').replace('z HH', 'zHH') # by a DateFormatter's styles alone
 patch('zh', 'S', ('h~ah时', 'h~Bh时'), ('hm~ah:mm|', 'hm~Bh:mm|'))
 # Who has it from another has it as it is there now.
 for n in PLACES:
