@@ -255,6 +255,10 @@ pub struct Solver {
     wrong_node: u32,
     wrong: String,
     steps: usize,
+    // Nothing was found with literals as what they are by themselves: other types are tried too.
+    loose: bool,
+    // Whether it has a number written with digits
+    numbers: bool,
     pub scope: u32,
     pub ctx: u32,
     // While a chain of members and calls is read: what its `.x` is a member of, and whether it has
@@ -285,6 +289,8 @@ pub fn Solver.new(base: u32) Solver {
         wrong_node: 0,
         wrong: "",
         steps: 0,
+        loose: false,
+        numbers: false,
         scope: 0,
         ctx: 0,
         implicit: 0,
@@ -308,6 +314,9 @@ const SC_USER: u32 = 38
 const SC_FUNCTION: u32 = 34
 
 const SC_LITERAL: u32 = 29
+
+// More than what literals cost
+pub const SCORE_OF_LITERALS: u64 = 1 << 34
 
 const SC_UPCAST: u32 = 24
 
@@ -379,6 +388,7 @@ fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
+    w.s.numbers = w.s.numbers || (kind == V_LITERAL && lit == LIT_INT)
 }
 
 // A type as far as it is known: a variable only if nothing is known of it.

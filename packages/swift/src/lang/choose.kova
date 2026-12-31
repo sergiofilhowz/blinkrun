@@ -2237,6 +2237,21 @@ fn (w: mut Program)->say_stuck() {
 
 // ---- the search ----
 
+const MOST_STEPS: usize = 400_000
+
+// What a second try begins with: it has fewer steps.
+pub const LOOSE_FROM: usize = 350_000
+
+// What a number may be of where an `Int` doesn't do and nothing says what does
+const LOOSE_TYPES: [6]u32 = [
+    W_BIG_UINT8,
+    W_BIG_UINT32,
+    W_BIG_UINT16,
+    W_BIG_INT32,
+    W_BIG_INT64,
+    W_BIG_UINT64,
+]
+
 // Tries all that is open. Whether a way was found; the best is in `best`.
 fn (w: mut Program)->search() bool {
     if !w->settle() {
@@ -2246,7 +2261,7 @@ fn (w: mut Program)->search() bool {
     if best != null && w.s.score > best.score {
         return false
     }
-    if w.s.steps > 400_000 {
+    if w.s.steps > MOST_STEPS {
         return w->fail(w.s.wrong_node, "too much to try")
     }
     let step: Step = w->next_step()
@@ -2498,6 +2513,13 @@ fn (w: mut Program)->try_types(v: u32) bool {
             ways->push(other)
         }
     }
+    let numbers: u32 = u32(1) << LIT_INT
+    let number: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_INT
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (number || b.literals == numbers) {
+        for name in LOOSE_TYPES {
+            ways->push(w->core_of(name, []))
+        }
+    }
     if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 {
         // `[1, "a"]`: what has nothing in common is in an `any`.
         ways->push(T_ANY)
@@ -2536,10 +2558,13 @@ fn (w: mut Program)->try_choices(con: u32) bool {
     var found = false
     var won = List<u32>.new()
     let before: u64 = w.s.score
+    // An operator of types that are said, literals being what it asks for: those for types of some
+    // kind aren't tried then. `n <= .max / 10` is of what `n` is, not of an `Int`.
+    var plain = false
     for k in ways {
         let choice: Choice = w.s.choices[usize(k)]
         // One that is at least as particular, and that cost nothing, has it.
-        var beaten = false
+        var beaten: bool = plain && w->is_loose_operator(choice)
         for x in won {
             let other: Choice = w.s.choices[usize(x)]
             if (
@@ -2564,10 +2589,32 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             if best != null && best.score == before {
                 won->push(k)
             }
+            if best != null && best.score >= before && best.score - before < SCORE_OF_LITERALS {
+                plain = plain || w->is_plain_operator(choice)
+            }
         }
         w->undo(m)
     }
     return found
+}
+
+fn (w: mut Program)->is_plain_operator(choice: Choice) bool {
+    return (
+        choice.decl != 0 && w.is_operator(w.decl(choice.decl).name) && !w->is_loose_operator(choice)
+    )
+}
+
+// Whether an operator is for all types of some kind.
+fn (w: mut Program)->is_loose_operator(choice: Choice) bool {
+    if choice.decl == 0 || !w.is_operator(w.decl(choice.decl).name) {
+        return false
+    }
+    let holder: u32 = w.holder(choice.decl)
+    if holder != 0 && w.decl(w.subject(holder)).kind == Dk.Protocol {
+        return true
+    }
+    let g: u32 = w->generics_of(choice.decl)
+    return w.generics[usize(g)].owner == choice.decl
 }
 
 fn (w: mut Program)->keep_solution() {

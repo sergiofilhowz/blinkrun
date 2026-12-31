@@ -26,7 +26,7 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
     let inner: u32 = m.w.unwrapped(to)
     if inner != 0 {
         let held: u32 = m.w.unwrapped(v.type)
-        if held == 0 {
+        if held == 0 || v.sealed {
             return m->some(m->convert(v, inner))
         }
         if m->same_form(held, inner) {

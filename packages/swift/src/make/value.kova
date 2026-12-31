@@ -33,6 +33,8 @@ pub struct Val {
     pub node: u32,
     pub frame: usize,
     pub bare: bool,
+    // Of a type that has a name only where it is written, a `T`: an optional isn't known to be one.
+    pub sealed: bool,
 }
 
 pub fn Val.nothing(type: u32) Val {
@@ -49,6 +51,7 @@ pub fn Val.nothing(type: u32) Val {
         node: 0,
         frame: 0,
         bare: false,
+        sealed: false,
     }
 }
 

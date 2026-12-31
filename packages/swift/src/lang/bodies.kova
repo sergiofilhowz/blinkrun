@@ -195,11 +195,24 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
         w->problem(at, text)
         return T_ERROR
     }
+    let ready: bool = w->settle()
     let all: Mark = w.mark()
-    let found: bool = w->search()
+    var found: bool = ready && w->search()
+    var text: String = w.s.wrong.clone()
+    if ready && !found && w.s.numbers {
+        // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
+        let node_then: u32 = w.s.wrong_node
+        w->undo(all)
+        w.s.wrong = ""
+        w.s.loose = true
+        w.s.steps = LOOSE_FROM
+        found = w->search()
+        if !found {
+            w.s.wrong_node = node_then
+        }
+    }
     let best: ?Solution = mem::replace(mut w.s.best, null)
     if !found || best == null {
-        var text: String = w.s.wrong.clone()
         if text.len() == 0 {
             text = "this can't be made out"
         }

@@ -843,7 +843,7 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     out->append("${before}init(from decoder: any Swift.Decoder) throws {\n")
     out->append("let c = try decoder.container(keyedBy: CodingKeys.self)\n")
     if w.decl(decl).kind == Dk.Enum {
-        out->append("switch try Swift._onlyKey(c, decoder) {\n")
+        out->append("switch try Swift._onlyKey(c, decoder, Self.self) {\n")
         for one in w.nominal(decl).cases {
             let name: String = w.name_of(w.decl(one).name)
             let list: u32 = w.node(w.decl(one).node).b

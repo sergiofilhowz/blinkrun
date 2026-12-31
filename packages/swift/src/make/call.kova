@@ -840,7 +840,13 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
             }
         }
         if best.decl != 0 {
-            return best
+            let g: u32 = m.w->generics_of(best.decl)
+            if g == lang::NO_GENERICS || m.w.generics[usize(g)].owner != best.decl {
+                return best
+            }
+            // One for any type doesn't stand for `decode(_: UInt128.Type)` where an extension has
+            // it.
+            break
         }
         let above: u32 = m.w->superclass(at, lang::NO_GENERICS)
         if above == 0 {
@@ -849,6 +855,8 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
         at = m->plain_type(above)
     }
     // What protocols have for all that conform to them
+    let nearest: Found = best
+    rank = 0
     let all: List<u32> = m.w->protocols_of(type)
     for protocol in all {
         let list: List<u32> = m.w->members_of(protocol, m.w.decl(decl).name)
@@ -859,6 +867,12 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
             let made: Found = m->answers(one, decl, pack, type, type)
             if made.decl == 0 {
                 continue
+            }
+            if nearest.decl != 0 {
+                let g: u32 = m.w->generics_of(one)
+                if m.w.generics[usize(g)].owner == one {
+                    continue
+                }
             }
             let refines: u32 = u32(m.w.nominal(protocol).refines.len())
             let r: u32 = 1 + refines * 1000 + m->specific(one)

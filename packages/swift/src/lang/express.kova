@@ -1665,7 +1665,11 @@ fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
             name = w.p.atoms->intern("$${i}".bytes())
         }
         let made: u32 = w->clear(t)
-        let decl: u32 = w->local(key, name, made, D_LET | D_ARGUMENT, u32(i))
+        var flags: u32 = D_LET | D_ARGUMENT
+        if types.len() == w.types.arity(type) && (w.types.param_flags(type, i) & ARG_INOUT) != 0 {
+            flags = D_SETTABLE | D_ARGUMENT
+        }
+        let decl: u32 = w->local(key, name, made, flags, u32(i))
         w->note(Nt.Local, key, decl, made, 0, u8(i))
         at = w->enter(at, decl)
     }

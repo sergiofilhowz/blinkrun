@@ -836,59 +836,63 @@ protocol DurationProtocol: AdditiveArithmetic, Comparable, Sendable {
     static func / (lhs: Self, rhs: Self) -> Double
 }
 @frozen struct Duration: DurationProtocol, Hashable, Codable, CustomStringConvertible {
-    // Seconds, and what is left in units of 10⁻¹⁸, of the same sign
-    let _seconds: Int64
-    let _atto: Int64
+    // In units of 10⁻¹⁸ seconds
+    let attoseconds: Int128
+    init(attoseconds: Int128) { self.attoseconds = attoseconds }
     init(secondsComponent: Int64, attosecondsComponent: Int64) {
-        var s = secondsComponent + attosecondsComponent / 1_000_000_000_000_000_000
-        var a = attosecondsComponent % 1_000_000_000_000_000_000
-        if s > 0 && a < 0 { s -= 1; a += 1_000_000_000_000_000_000 }
-        if s < 0 && a > 0 { s += 1; a -= 1_000_000_000_000_000_000 }
-        _seconds = s
-        _atto = a
+        attoseconds = Int128(secondsComponent) * 1_000_000_000_000_000_000 + Int128(attosecondsComponent)
     }
-    init(_nanoseconds n: Int64) { self.init(secondsComponent: n / 1_000_000_000, attosecondsComponent: n % 1_000_000_000 * 1_000_000_000) }
-    init(_real x: Double) {
+    init(_nanoseconds n: Int64) { attoseconds = Int128(n) * 1_000_000_000 }
+    // Whole numbers of a unit stay what they are.
+    init(_ x: Double, _unit: Int64) {
         let whole = x.rounded(.towardZero)
-        self.init(secondsComponent: Int64(whole), attosecondsComponent: Int64(((x - whole) * 1e18).rounded()))
+        let rest = ((x - whole) * Double(_unit)).rounded(.toNearestOrAwayFromZero)
+        attoseconds = Int128(whole) * Int128(_unit) + Int128(rest)
     }
-    var components: (seconds: Int64, attoseconds: Int64) { return (seconds: _seconds, attoseconds: _atto) }
-    var _nanoseconds: Int64 { return _seconds.multipliedReportingOverflow(by: 1_000_000_000).overflow ? (_seconds < 0 ? Int64.min : Int64.max) : _seconds * 1_000_000_000 + _atto / 1_000_000_000 }
-    var _real: Double { return Double(_seconds) + Double(_atto) / 1e18 }
-    static var zero: Duration { return Duration(secondsComponent: 0, attosecondsComponent: 0) }
-    static func seconds<T: BinaryInteger>(_ seconds: T) -> Duration { return Duration(secondsComponent: Int64(seconds), attosecondsComponent: 0) }
-    static func seconds(_ seconds: Double) -> Duration { return Duration(_real: seconds) }
-    static func milliseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(secondsComponent: Int64(n) / 1000, attosecondsComponent: Int64(n) % 1000 * 1_000_000_000_000_000) }
-    static func milliseconds(_ n: Double) -> Duration { return Duration(_real: n / 1000) }
-    static func microseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(secondsComponent: Int64(n) / 1_000_000, attosecondsComponent: Int64(n) % 1_000_000 * 1_000_000_000_000) }
-    static func microseconds(_ n: Double) -> Duration { return Duration(_real: n / 1_000_000) }
-    static func nanoseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(_nanoseconds: Int64(n)) }
-    static func + (a: Duration, b: Duration) -> Duration {
-        let atto = a._atto + b._atto
-        return Duration(secondsComponent: a._seconds + b._seconds, attosecondsComponent: atto)
+    init<T: BinaryInteger>(_ n: T, _unit: Int64) { attoseconds = Int128(n) * Int128(_unit) }
+    var components: (seconds: Int64, attoseconds: Int64) {
+        let (seconds, left) = attoseconds.quotientAndRemainder(dividingBy: 1_000_000_000_000_000_000)
+        return (seconds: Int64(seconds), attoseconds: Int64(left))
     }
-    static func - (a: Duration, b: Duration) -> Duration { return Duration(secondsComponent: a._seconds - b._seconds, attosecondsComponent: a._atto - b._atto) }
-    static prefix func - (a: Duration) -> Duration { return Duration(secondsComponent: 0 - a._seconds, attosecondsComponent: 0 - a._atto) }
-    static func * (a: Duration, n: Int) -> Duration {
-        let nano = a._atto / 1_000_000_000 * Int64(n)
-        let rest = a._atto % 1_000_000_000 * Int64(n)
-        return Duration(secondsComponent: a._seconds * Int64(n) + nano / 1_000_000_000, attosecondsComponent: nano % 1_000_000_000 * 1_000_000_000 + rest)
-    }
-    static func * (a: Duration, x: Double) -> Duration { return Duration(_real: a._real * x) }
-    static func * <T: BinaryInteger>(a: Duration, n: T) -> Duration { return a * Int(n) }
-    static func / (a: Duration, n: Int) -> Duration {
-        let seconds = a._seconds / Int64(n)
-        let left = Double(a._seconds % Int64(n)) / Double(n) * 1e18
-        return Duration(secondsComponent: seconds, attosecondsComponent: Int64(left) + a._atto / Int64(n))
-    }
-    static func / (a: Duration, x: Double) -> Duration { return Duration(_real: a._real / x) }
-    static func / <T: BinaryInteger>(a: Duration, n: T) -> Duration { return a / Int(n) }
-    static func / (a: Duration, b: Duration) -> Double { return a._real / b._real }
+    var _nanoseconds: Int64 { return Int64(clamping: attoseconds / 1_000_000_000) }
+    static var zero: Duration { return Duration(attoseconds: 0) }
+    static func seconds<T: BinaryInteger>(_ seconds: T) -> Duration { return Duration(seconds, _unit: 1_000_000_000_000_000_000) }
+    static func seconds(_ seconds: Double) -> Duration { return Duration(seconds, _unit: 1_000_000_000_000_000_000) }
+    static func milliseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(n, _unit: 1_000_000_000_000_000) }
+    static func milliseconds(_ n: Double) -> Duration { return Duration(n, _unit: 1_000_000_000_000_000) }
+    static func microseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(n, _unit: 1_000_000_000_000) }
+    static func microseconds(_ n: Double) -> Duration { return Duration(n, _unit: 1_000_000_000_000) }
+    static func nanoseconds<T: BinaryInteger>(_ n: T) -> Duration { return Duration(n, _unit: 1_000_000_000) }
+    static func nanoseconds(_ n: Double) -> Duration { return Duration(n, _unit: 1_000_000_000) }
+    static func + (a: Duration, b: Duration) -> Duration { return Duration(attoseconds: a.attoseconds + b.attoseconds) }
+    static func - (a: Duration, b: Duration) -> Duration { return Duration(attoseconds: a.attoseconds - b.attoseconds) }
+    static func += (a: inout Duration, b: Duration) { a = a + b }
+    static func -= (a: inout Duration, b: Duration) { a = a - b }
+    static func * (a: Duration, n: Int) -> Duration { return Duration(attoseconds: a.attoseconds * Int128(n)) }
+    static func * (a: Duration, x: Double) -> Duration { return Duration(attoseconds: Int128(Double(a.attoseconds) * x)) }
+    static func * <T: BinaryInteger>(a: Duration, n: T) -> Duration { return Duration(attoseconds: a.attoseconds * Int128(n)) }
+    static func / (a: Duration, n: Int) -> Duration { return Duration(attoseconds: a.attoseconds / Int128(n)) }
+    static func / (a: Duration, x: Double) -> Duration { return Duration(attoseconds: Int128(Double(a.attoseconds) / x)) }
+    static func / <T: BinaryInteger>(a: Duration, n: T) -> Duration { return Duration(attoseconds: a.attoseconds / Int128(n)) }
+    static func / (a: Duration, b: Duration) -> Double { return Double(a.attoseconds) / Double(b.attoseconds) }
     static func *= (a: inout Duration, n: Int) { a = a * n }
+    static func *= (a: inout Duration, x: Double) { a = a * x }
     static func /= (a: inout Duration, n: Int) { a = a / n }
-    static func == (a: Duration, b: Duration) -> Bool { return a._seconds == b._seconds && a._atto == b._atto }
-    static func < (a: Duration, b: Duration) -> Bool { return a._seconds != b._seconds ? a._seconds < b._seconds : a._atto < b._atto }
-    var description: String { return "\(_real) seconds" }
+    static func /= (a: inout Duration, x: Double) { a = a / x }
+    static func == (a: Duration, b: Duration) -> Bool { return a.attoseconds == b.attoseconds }
+    static func < (a: Duration, b: Duration) -> Bool { return a.attoseconds < b.attoseconds }
+    func hash(into hasher: inout Hasher) { hasher.combine(attoseconds) }
+    init(from decoder: any Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        let high = try c.decode(Int64.self), low = try c.decode(UInt64.self)
+        attoseconds = Int128(high) << 64 | Int128(low)
+    }
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.unkeyedContainer()
+        try c.encode(Int64(truncatingIfNeeded: attoseconds >> 64))
+        try c.encode(UInt64(truncatingIfNeeded: attoseconds))
+    }
+    var description: String { return "\(Double(attoseconds) / 1e18) seconds" }
 }
 protocol InstantProtocol<Duration>: Comparable, Hashable, Sendable {
     associatedtype Duration: DurationProtocol

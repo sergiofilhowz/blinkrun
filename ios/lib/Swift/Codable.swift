@@ -780,10 +780,10 @@ struct _NamedKey: CodingKey {
     var intValue: Int? { return nil }
     init?(intValue: Int) { return nil }
 }
-func _onlyKey<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ decoder: any Decoder) throws -> K {
+func _onlyKey<K: CodingKey, T>(_ c: KeyedDecodingContainer<K>, _ decoder: any Decoder, _ whole: T.Type) throws -> K {
     let all = c.allKeys
     if all.count != 1 {
-        throw DecodingError.typeMismatch(K.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid number of keys found, expected one."))
+        throw DecodingError.typeMismatch(T.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid number of keys found, expected one."))
     }
     return all[0]
 }
@@ -812,6 +812,9 @@ extension Range: Codable where Bound: Codable {
         var c = try decoder.unkeyedContainer()
         let low = try c.decode(Bound.self)
         let high = try c.decode(Bound.self)
+        if !(low <= high) {
+            throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \(Range.self) with a lowerBound (\(low)) greater than upperBound (\(high))"))
+        }
         self.init(uncheckedBounds: (lower: low, upper: high))
     }
     func encode(to encoder: any Encoder) throws {
@@ -825,6 +828,9 @@ extension ClosedRange: Codable where Bound: Codable {
         var c = try decoder.unkeyedContainer()
         let low = try c.decode(Bound.self)
         let high = try c.decode(Bound.self)
+        if !(low <= high) {
+            throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \(ClosedRange.self) with a lowerBound (\(low)) greater than upperBound (\(high))"))
+        }
         self.init(uncheckedBounds: (lower: low, upper: high))
     }
     func encode(to encoder: any Encoder) throws {

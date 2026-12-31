@@ -118,7 +118,15 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     for at != 0 {
         let d: Decl = w.decl(at)
         var found: u32 = w.visible_type(w.nested.get(pair(at, name)) ?? 0, file)
-        if found == 0 && (d.kind.is_type() || d.kind == Dk.Extension) {
+        // `class A<C: P>: B<C.Key>`: what `C` is comes before what `A` has from above.
+        let early: bool = (
+            d.kind.is_type()
+            && d.kind != Dk.Protocol
+            && d.generics != 0
+            && !w.generics[usize(d.generics)].ready
+            && w.generics[usize(d.generics)].owner == at
+        )
+        if found == 0 && !early && (d.kind.is_type() || d.kind == Dk.Extension) {
             let subject: u32 = w.subject(at)
             found = w->nested_type(subject, name, file)
             if found == 0 && d.kind == Dk.Extension {

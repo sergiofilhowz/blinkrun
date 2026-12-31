@@ -818,6 +818,11 @@ fn (r: mut Runner)->fail(text: String, node: u32, io: std::Io) !std::IoError {
     r.code = 132
 }
 
+// How many of the functions being called are told of
+const SHOWN_NEAR: usize = 16
+
+const SHOWN_FAR: usize = 12
+
 // The functions that are being called: whatever is on the stack that is an address in one of them.
 fn (r: mut Runner)->trace() String {
     var out = ""
@@ -829,7 +834,9 @@ fn (r: mut Runner)->trace() String {
     }
     var count: usize = 0
     var last: u32 = 0
-    for at < end && count < 24 {
+    // The nearest ones, and those that it all began with
+    var first = List<String>.new()
+    for at < end {
         let x: u64 = raw::get64(at)
         at += 8
         let k: ?usize = r.made_at(x)
@@ -846,8 +853,22 @@ fn (r: mut Runner)->trace() String {
             place = r.m.w.place_of(r.m.w.node(node).at)
         }
         let id: u32 = r.made[k].id
-        out->append("    in ${r.m->name_of(id)}  ${place}\n")
+        let line = "    in ${r.m->name_of(id)}  ${place}\n"
         count += 1
+        if count <= SHOWN_NEAR {
+            out->append(line)
+            continue
+        }
+        if first.len() == SHOWN_FAR {
+            first->remove_at(0)
+        }
+        first->push(own line)
+    }
+    if count > SHOWN_NEAR + SHOWN_FAR {
+        out->append("    … ${count - SHOWN_NEAR - SHOWN_FAR} more\n")
+    }
+    for line in first {
+        out->append(line)
     }
     return out
 }

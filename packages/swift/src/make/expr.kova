@@ -68,7 +68,16 @@ pub fn (m: mut Maker)->expr(node: u32) Val {
         v = m->convert(v, type)
     }
     m.node = before
+    v.sealed = m.w.unwrapped(type) != 0 && m.is_named_type(node)
     return v
+}
+
+// Whether what an expression is was written as a `T`, or as what is of one.
+fn (m: Maker).is_named_type(node: u32) bool {
+    match m.w.types.kind(m.w.facts[usize(node)].type) {
+        lang::Kd.Param, lang::Kd.Member, lang::Kd.Opaque => return true
+        _ => return false
+    }
 }
 
 // The value as another type, which the checker found that it goes to.
