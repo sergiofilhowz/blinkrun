@@ -23,8 +23,9 @@ import CoreGraphics
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
 
-    public init(_ units: [UInt16], _ runs: [Run], _ way: Way) {
+    public init(_ units: [UInt16], _ runs: [Run], _ way: Way, hidden: [Bool]? = nil) {
         advances = Self.advances(units, runs)
+        if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat)] = [], end = 0
         for r in runs { end += r.count; fonts.append((end, max(r.font.ascentOfFile + r.lift, r.room.map { $0.maxY } ?? 0), max(r.font.descentOfFile - r.lift, r.room.map { -$0.minY } ?? 0), r.font.leadingOfFile)) }
@@ -123,7 +124,7 @@ import CoreGraphics
 
 extension NSAttributedString {
     /// The lines of this text in a width, by what its letters say of themselves.
-    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12)) -> TextLines {
+    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .systemFont(ofSize: 12), hidden: [Bool]? = nil) -> TextLines {
         let units = Array(string.utf16)
         var runs: [TextLines.Run] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
@@ -135,6 +136,6 @@ extension NSAttributedString {
         }
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }
         (way.width, way.lines) = (width, atMost)
-        return TextLines(units, runs, way)
+        return TextLines(units, runs, way, hidden: hidden)
     }
 }

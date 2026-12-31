@@ -168,48 +168,153 @@ public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public
     @MainActor public override init() { super.init() }
     open func addTextContainer(_ c: NSTextContainer) { textContainers.append(c); c.layoutManager = self }
     open func removeTextContainer(at i: Int) { textContainers.remove(at: i).layoutManager = nil }
-    /// An edit makes the lines old, and there are none yet.
-    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) {}
-    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange: NSRangePointer?) {}
-    open func invalidateGlyphs(forCharacterRange: NSRange, changeInLength: Int, actualCharacterRange: NSRangePointer?) {}
+    // MARK: The lines. A glyph for each UTF-16 unit, and one container.
+
+    private struct Laid { var text: TextLines, rects: [CGRect], used: [CGRect], bases: [CGFloat], size: CGSize, whole: CGRect, count: Int }
+    private var laid: Laid?, properties: [GlyphProperty]?
+    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { laid = nil }
+    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
+    open func invalidateGlyphs(forCharacterRange: NSRange, changeInLength: Int, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
     open func invalidateDisplay(forCharacterRange: NSRange) {}
     open func invalidateDisplay(forGlyphRange: NSRange) {}
-    private func lines<T>(_ what: String = #function) -> T { unready("the lines of a text: \(what)") }
-    open func ensureLayout(for: NSTextContainer) { lines() as Void }
-    open func ensureLayout(forCharacterRange: NSRange) { lines() as Void }
-    open func ensureLayout(forGlyphRange: NSRange) { lines() as Void }
-    open func ensureLayout(forBoundingRect: CGRect, in: NSTextContainer) { lines() as Void }
-    open func ensureGlyphs(forCharacterRange: NSRange) { lines() as Void }
-    open var numberOfGlyphs: Int { lines() }
-    open var extraLineFragmentRect: CGRect { lines() }
-    open var extraLineFragmentUsedRect: CGRect { lines() }
-    open var extraLineFragmentTextContainer: NSTextContainer? { lines() }
-    open func setExtraLineFragmentRect(_ r: CGRect, usedRect: CGRect, textContainer: NSTextContainer) { lines() as Void }
-    open func propertyForGlyph(at i: Int) -> GlyphProperty { unready("the glyphs of a text") }
-    open func setGlyphs(_ g: UnsafePointer<CGGlyph>, properties: UnsafePointer<GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) { lines() as Void }
-    open func usedRect(for: NSTextContainer) -> CGRect { lines() }
-    open func glyphRange(for: NSTextContainer) -> NSRange { lines() }
-    open func glyphRange(forCharacterRange: NSRange, actualCharacterRange: NSRangePointer?) -> NSRange { lines() }
-    open func characterRange(forGlyphRange: NSRange, actualGlyphRange: NSRangePointer?) -> NSRange { lines() }
-    open func glyphRange(forBoundingRect: CGRect, in: NSTextContainer) -> NSRange { lines() }
-    open func glyphRange(forBoundingRectWithoutAdditionalLayout: CGRect, in: NSTextContainer) -> NSRange { lines() }
-    open func boundingRect(forGlyphRange: NSRange, in: NSTextContainer) -> CGRect { lines() }
-    open func lineFragmentRect(forGlyphAt: Int, effectiveRange: NSRangePointer?) -> CGRect { lines() }
-    open func lineFragmentRect(forGlyphAt: Int, effectiveRange: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lines() }
-    open func lineFragmentUsedRect(forGlyphAt: Int, effectiveRange: NSRangePointer?) -> CGRect { lines() }
-    open func lineFragmentUsedRect(forGlyphAt: Int, effectiveRange: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lines() }
-    open func location(forGlyphAt: Int) -> CGPoint { lines() }
-    open func glyphIndexForCharacter(at: Int) -> Int { lines() }
-    open func characterIndexForGlyph(at: Int) -> Int { lines() }
-    open func glyphIndex(for: CGPoint, in: NSTextContainer) -> Int { lines() }
-    open func glyphIndex(for: CGPoint, in: NSTextContainer, fractionOfDistanceThroughGlyph: UnsafeMutablePointer<CGFloat>?) -> Int { lines() }
-    open func characterIndex(for: CGPoint, in: NSTextContainer, fractionOfDistanceBetweenInsertionPoints: UnsafeMutablePointer<CGFloat>?) -> Int { lines() }
-    open func textContainer(forGlyphAt: Int, effectiveRange: NSRangePointer?) -> NSTextContainer? { lines() }
-    open func isValidGlyphIndex(_ i: Int) -> Bool { lines() }
-    open func firstUnlaidCharacterIndex() -> Int { 0 }
-    open func truncatedGlyphRange(inLineFragmentForGlyphAt: Int) -> NSRange { lines() }
-    open func enumerateLineFragments(forGlyphRange: NSRange, using: @escaping (CGRect, CGRect, NSTextContainer, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) { lines() as Void }
-    open func enumerateEnclosingRects(forGlyphRange: NSRange, withinSelectedGlyphRange: NSRange, in: NSTextContainer, using: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { lines() as Void }
+    private var lines: Laid {
+        let size = textContainers.first?.size ?? .zero
+        if let laid, laid.size == size { return laid }
+        guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), rects: [], used: [], bases: [], size: .zero, whole: .zero, count: 0) }
+        if !c.exclusionPaths.isEmpty { unready("a text that flows around a shape") as Void }
+        let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
+        let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .systemFont(ofSize: 12), hidden: hidden(storage))
+        var out = Laid(text: text, rects: [], used: [], bases: [], size: size, whole: .null, count: count), down: CGFloat = 0
+        for (i, line) in text.lines.enumerated() {
+            let next = i + 1 < text.lines.count ? text.lines[i + 1].top : line.top + line.height
+            var rect = CGRect(x: 0, y: line.top + down, width: endless ? text.size.width + 2 * pad : size.width, height: next - line.top)
+            var used = CGRect(x: line.x, y: rect.minY, width: line.width + 2 * pad, height: rect.height), base = line.baseline - line.top
+            let was = rect.height
+            if let delegate, !line.range.isEmpty { laid = Laid(text: text, rects: [], used: [], bases: [], size: size, whole: .zero, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
+            down += rect.height - was
+            out.rects.append(rect); out.used.append(used); out.bases.append(base)
+            out.whole = out.whole.union(used)
+        }
+        laid = out
+        return out
+    }
+    /// The units that a delegate says take no room.
+    private func hidden(_ storage: NSTextStorage) -> [Bool]? {
+        guard let delegate, storage.length > 0 else { return nil }
+        let count = storage.length
+        properties = nil
+        var glyphs = [CGGlyph](repeating: 1, count: count), usual = [GlyphProperty](repeating: [], count: count)
+        let units = Array(storage.string.utf16), chars = Array(0..<count)
+        for (i, u) in units.enumerated() { if u == 0x20 { usual[i] = .elastic } else if u < 0x20 { usual[i] = .controlCharacter }; glyphs[i] = u }
+        guard delegate.layoutManager(self, shouldGenerateGlyphs: glyphs, properties: usual, characterIndexes: chars, font: storage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? .systemFont(ofSize: 12), forGlyphRange: NSRange(location: 0, length: count)) > 0, let said = properties else { return nil }
+        return said.enumerated().map { i, p in p.contains(.null) || p.contains(.controlCharacter) && units[i] >= 0x20 && delegate.layoutManager(self, shouldUse: .whitespace, forControlCharacterAt: i).contains(.zeroAdvancement) }
+    }
+    open func setGlyphs(_ g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange r: NSRange) {
+        var all = properties ?? [GlyphProperty](repeating: [], count: textStorage?.length ?? 0)
+        for i in 0..<r.length where characterIndexes[i] < all.count { all[characterIndexes[i]] = p[i] }
+        properties = all
+    }
+    private func line(of i: Int, _ l: Laid) -> Int {
+        var (low, high) = (0, l.text.lines.count - 1)
+        while low < high { let mid = (low + high + 1) / 2; if l.text.lines[mid].range.lowerBound <= i { low = mid } else { high = mid - 1 } }
+        return max(0, low)
+    }
+    private func line(at y: CGFloat, _ l: Laid) -> Int {
+        var (low, high) = (0, l.rects.count - 1)
+        while low < high { let mid = (low + high) / 2; if l.rects[mid].maxY > y { high = mid } else { low = mid + 1 } }
+        return max(0, low)
+    }
+    private var pad: CGFloat { textContainers.first?.lineFragmentPadding ?? 0 }
+    /// Where the letter at `i` starts, across the container.
+    func pen(_ i: Int) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return pad }; let n = line(of: i, l); return pad + l.text.lines[n].x + (i == l.text.lines[n].range.lowerBound ? 0 : l.text.pens[min(i, l.text.pens.count - 1)]) }
+    /// The caret before the letter at `i`.
+    func caret(_ i: Int) -> CGRect {
+        let l = lines
+        guard !l.rects.isEmpty else { return CGRect(x: pad, y: 0, width: 2, height: 0) }
+        let n = line(of: i, l), one = l.text.lines[n]
+        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent)
+    }
+    /// The place between two letters that is closest to a point.
+    func place(_ p: CGPoint) -> Int { var part: CGFloat = 0; let i = characterIndex(for: p, in: textContainers[0], fractionOfDistanceBetweenInsertionPoints: &part); return part > 0.5 && i < lines.count && !ends(i) ? i + units(i) : i }
+    private func ends(_ i: Int) -> Bool { let s = (textStorage?.string ?? "") as NSString; return i < s.length && (s.character(at: i) == 10 || s.character(at: i) == 13) }
+    private func units(_ i: Int) -> Int { max(1, NSMaxRange(((textStorage?.string ?? "") as NSString).rangeOfComposedCharacterSequence(at: i)) - i) }
+
+    open func ensureLayout(for: NSTextContainer) { _ = lines }
+    open func ensureLayout(forCharacterRange: NSRange) { _ = lines }
+    open func ensureLayout(forGlyphRange: NSRange) { _ = lines }
+    open func ensureLayout(forBoundingRect: CGRect, in: NSTextContainer) { _ = lines }
+    open func ensureGlyphs(forCharacterRange: NSRange) {}
+    open func ensureGlyphs(forGlyphRange: NSRange) {}
+    open var numberOfGlyphs: Int { textStorage?.length ?? 0 }
+    /// The empty line after a last line break, or the only one of an empty text.
+    private var extra: Int? { let l = lines; return l.text.lines.last.flatMap { $0.range.isEmpty && !l.text.truncated ? l.rects.count - 1 : nil } }
+    open var extraLineFragmentRect: CGRect { extra.map { lines.rects[$0] } ?? .zero }
+    open var extraLineFragmentUsedRect: CGRect { extra.map { lines.used[$0] } ?? .zero }
+    open var extraLineFragmentTextContainer: NSTextContainer? { extra == nil ? nil : textContainers.first }
+    open func setExtraLineFragmentRect(_ r: CGRect, usedRect: CGRect, textContainer: NSTextContainer) { _ = lines; if let extra { laid?.rects[extra] = r; laid?.used[extra] = usedRect } }
+    open func propertyForGlyph(at i: Int) -> GlyphProperty { _ = lines; if let properties, properties.indices.contains(i) { return properties[i] }; let u = ((textStorage?.string ?? "") as NSString).character(at: i); return u == 0x20 ? .elastic : u < 0x20 ? .controlCharacter : [] }
+    open func usedRect(for c: NSTextContainer) -> CGRect { let w = lines.whole; return w.isNull ? .zero : CGRect(x: w.minX, y: 0, width: w.width, height: w.maxY) }
+    open func glyphRange(for: NSTextContainer) -> NSRange { NSRange(location: 0, length: lines.count) }
+    open func glyphRange(forCharacterRange r: NSRange, actualCharacterRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
+    open func characterRange(forGlyphRange r: NSRange, actualGlyphRange a: NSRangePointer?) -> NSRange { a?.pointee = r; return r }
+    open func glyphRange(forBoundingRect r: CGRect, in: NSTextContainer) -> NSRange {
+        let l = lines
+        guard !l.rects.isEmpty, l.count > 0, r.maxY > 0, r.minY < l.rects.last!.maxY else { return NSRange(location: 0, length: 0) }
+        let a = l.text.lines[line(at: r.minY, l)].range.lowerBound, b = l.text.lines[line(at: max(r.minY, r.maxY - 0.001), l)].range.upperBound
+        return NSRange(location: a, length: b - a)
+    }
+    open func glyphRange(forBoundingRectWithoutAdditionalLayout r: CGRect, in c: NSTextContainer) -> NSRange { glyphRange(forBoundingRect: r, in: c) }
+    /// A piece for each line that the range is in.
+    private func pieces(_ r: NSRange, toTheEdge: Bool) -> [CGRect] {
+        let l = lines
+        guard !l.rects.isEmpty else { return [] }
+        return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l)).map { n in
+            let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from)
+            let last = to == one.range.upperBound, end = last && toTheEdge && NSMaxRange(r) > to ? l.rects[n].maxX - pad : last && (to == 0 || ends(to - 1) || toTheEdge == false) ? max(x, pad + one.x + one.width) : max(x, last ? pad + one.x + one.width : pen(to))
+            return CGRect(x: x, y: l.rects[n].minY, width: max(0, end - x), height: l.rects[n].height)
+        }
+    }
+    open func boundingRect(forGlyphRange r: NSRange, in: NSTextContainer) -> CGRect { let all = pieces(r, toTheEdge: false); return all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) } }
+    open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in pieces(r, toTheEdge: true) { f(one, &stop); if stop.boolValue { return } } }
+    open func lineFragmentRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.rects[n] }
+    open func lineFragmentRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lineFragmentRect(forGlyphAt: i, effectiveRange: r) }
+    open func lineFragmentUsedRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?) -> CGRect { let l = lines; guard !l.rects.isEmpty else { return .zero }; let n = line(of: i, l); r?.pointee = NSRange(l.text.lines[n].range); return l.used[n] }
+    open func lineFragmentUsedRect(forGlyphAt i: Int, effectiveRange r: NSRangePointer?, withoutAdditionalLayout: Bool) -> CGRect { lineFragmentUsedRect(forGlyphAt: i, effectiveRange: r) }
+    /// Where a letter sits on its baseline, from the corner of its line.
+    open func location(forGlyphAt i: Int) -> CGPoint { let l = lines; return l.rects.isEmpty ? .zero : CGPoint(x: pen(i), y: l.bases[line(of: i, l)]) }
+    open func glyphIndexForCharacter(at i: Int) -> Int { i }
+    open func characterIndexForGlyph(at i: Int) -> Int { i }
+    open func glyphIndex(for p: CGPoint, in c: NSTextContainer) -> Int { glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: nil) }
+    open func glyphIndex(for p: CGPoint, in: NSTextContainer, fractionOfDistanceThroughGlyph part: UnsafeMutablePointer<CGFloat>?) -> Int {
+        let l = lines
+        part?.pointee = 0
+        guard !l.rects.isEmpty, l.count > 0 else { return 0 }
+        let n = line(at: p.y, l), r = l.text.lines[n].range
+        guard !r.isEmpty else { return max(0, l.count - 1) }
+        var (low, high) = (r.lowerBound, r.upperBound - 1)
+        while low < high { let mid = (low + high + 1) / 2; if pen(mid) <= p.x { low = mid } else { high = mid - 1 } }
+        while low > r.lowerBound, pen(low) == pen(low - 1) { low -= 1 }
+        let from = pen(low), wide = l.text.advances[low]
+        part?.pointee = wide > 0 ? max(0, min(1, (p.x - from) / wide)) : 0
+        return low
+    }
+    open func characterIndex(for p: CGPoint, in c: NSTextContainer, fractionOfDistanceBetweenInsertionPoints part: UnsafeMutablePointer<CGFloat>?) -> Int {
+        let l = lines
+        part?.pointee = 0
+        // Under a last line break is the end of the text.
+        if let extra, p.y >= l.rects[extra].minY { return l.count }
+        return glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: part)
+    }
+    open func textContainer(forGlyphAt: Int, effectiveRange r: NSRangePointer?) -> NSTextContainer? { r?.pointee = NSRange(location: 0, length: lines.count); return textContainers.first }
+    open func isValidGlyphIndex(_ i: Int) -> Bool { (0..<numberOfGlyphs).contains(i) }
+    open func firstUnlaidCharacterIndex() -> Int { numberOfGlyphs }
+    open func truncatedGlyphRange(inLineFragmentForGlyphAt: Int) -> NSRange { NSRange(location: NSNotFound, length: 0) }
+    open func enumerateLineFragments(forGlyphRange r: NSRange, using f: @escaping (CGRect, CGRect, NSTextContainer, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        let l = lines
+        guard r.length > 0, !l.rects.isEmpty, let c = textContainers.first else { return }
+        var stop = ObjCBool(false)
+        for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where !l.text.lines[n].range.isEmpty { f(l.rects[n], l.used[n], c, NSRange(l.text.lines[n].range), &stop); if stop.boolValue { return } }
+    }
     open func drawBackground(forGlyphRange: NSRange, at: CGPoint) {}
     open func drawGlyphs(forGlyphRange: NSRange, at: CGPoint) { unready("drawing a text") as Void }
     open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in: CGContext) { unready("drawing a text") as Void }

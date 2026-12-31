@@ -199,9 +199,11 @@ private func alikeBytes(_ type: Any.Type, _ x: UnsafeRawPointer?, _ y: UnsafeRaw
             _ = _forEachField(of: T.self) { _, at, type, _ in same = alikeBytes(type, x + at, y + at); return same }
             return same
         case 0x202: return (x.assumingMemoryBound(to: T.self).pointee as! any Maybe).same(y.assumingMemoryBound(to: T.self).pointee)
-        case 0x303: // A value of any type.
-            let a: Any = x.assumingMemoryBound(to: T.self).pointee, b: Any = y.assumingMemoryBound(to: T.self).pointee
-            func one<V>(_ v: V) -> Bool { V.self != Any.self && ((b as? V).map { alike(v, $0) } ?? false) }
+        case 0x303: // A value of any type, or of any that has a protocol: its bytes start as those of an `Any`, but for a class's or an error's.
+            let flags = unsafeBitCast(T.self as Any.Type, to: UnsafePointer<UInt>.self)[1]
+            guard flags & 0x8000_0000 != 0, flags & 0x3F00_0000 == 0 else { break }
+            let a = x.assumingMemoryBound(to: Any.self).pointee, b = y.assumingMemoryBound(to: Any.self).pointee
+            func one<V>(_ v: V) -> Bool { (b as? V).map { alike(v, $0) } ?? false }
             return _openExistential(a, do: one)
         default: break
         }

@@ -1,3 +1,4 @@
+@_spi(Modules) import CoreGraphics
 public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Sendable {
     private var own: CGMutablePath
     public init() { own = CGMutablePath() }
@@ -42,8 +43,8 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public mutating func addPath(_ p: Path, transform t: CGAffineTransform = .identity) { change { $0.addPath(p.own, transform: t) } }
     public func applying(_ t: CGAffineTransform) -> Path { Path(own.mutableCopy(using: [t])!) }
     public func offsetBy(dx: CGFloat, dy: CGFloat) -> Path { applying(CGAffineTransform(translationX: dx, y: dy)) }
-    public func strokedPath(_ s: StrokeStyle) -> Path { Path(own.copy(strokingWithWidth: s.lineWidth, lineCap: s.lineCap, lineJoin: s.lineJoin, miterLimit: s.miterLimit)) }
-    public func trimmedPath(from a: CGFloat, to b: CGFloat) -> Path { unready("a part of a path") }
+    public func strokedPath(_ s: StrokeStyle) -> Path { Path((s.dash.isEmpty ? own : own.copy(dashingWithPhase: s.dashPhase, lengths: s.dash)).copy(strokingWithWidth: s.lineWidth, lineCap: s.lineCap, lineJoin: s.lineJoin, miterLimit: s.miterLimit)) }
+    public func trimmedPath(from a: CGFloat, to b: CGFloat) -> Path { Path(own.part(from: a, to: b)) }
     public enum Element: Equatable, Sendable { case move(to: CGPoint), line(to: CGPoint), quadCurve(to: CGPoint, control: CGPoint), curve(to: CGPoint, control1: CGPoint, control2: CGPoint), closeSubpath }
     public func forEach(_ body: (Element) -> Void) {
         withoutActuallyEscaping(body) { body in own.applyWithBlock { e in

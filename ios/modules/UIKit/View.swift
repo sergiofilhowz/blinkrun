@@ -306,7 +306,14 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 @MainActor @preconcurrency open class UILabel: UIView {
     open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a label's text") }
+    private func words(_ width: CGFloat) -> CGSize {
+        let all = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        if all.length == 0 { return .zero }
+        let s = all.lines(width: width > 0 && width < 1e6 ? width : .infinity, atMost: numberOfLines, font: font).size, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
+    }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width) }
 }
 public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}

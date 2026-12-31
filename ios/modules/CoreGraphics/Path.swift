@@ -129,7 +129,6 @@ public class CGPath: Hashable, @unchecked Sendable {
     public func copy(using t: UnsafePointer<CGAffineTransform>?) -> CGPath? { CGPath(steps: steps.map { $0.applying(t?.pointee ?? .identity) }) }
     public func mutableCopy() -> CGMutablePath? { CGMutablePath(steps: steps) }
     public func mutableCopy(using t: UnsafePointer<CGAffineTransform>?) -> CGMutablePath? { CGMutablePath(steps: steps.map { $0.applying(t?.pointee ?? .identity) }) }
-    public func copy(strokingWithWidth: CGFloat, lineCap: CGLineCap, lineJoin: CGLineJoin, miterLimit: CGFloat, transform: CGAffineTransform = .identity) -> CGPath { unready("CGPath.copy(strokingWithWidth:)") }
     public func applyWithBlock(_ block: (UnsafePointer<CGPathElement>) -> Void) {
         for step in steps {
             var (type, points): (CGPathElementType, [CGPoint]) = switch step {
@@ -181,12 +180,4 @@ public final class CGMutablePath: CGPath, @unchecked Sendable {
         let m = CGPoint(x: u.x / lu + v.x / lv, y: u.y / lu + v.y / lv), lm = hypot(m.x, m.y), c = CGPoint(x: a.x + m.x / lm * far, y: a.y + m.y / lm * far)
         addArc(center: c, radius: radius, startAngle: atan2(from.y - c.y, from.x - c.x), endAngle: atan2(to.y - c.y, to.x - c.x), clockwise: cross > 0, transform: t)
     }
-}
-
-extension CGPath {
-    public func normalized(using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
-    public func union(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
-    public func subtracting(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
-    public func intersection(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
-    public func symmetricDifference(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
 }

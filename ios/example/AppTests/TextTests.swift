@@ -1,0 +1,52 @@
+import UIKit
+import XCTest
+
+/// Where the lines, the letters and the caret of a text are.
+@MainActor final class TextTests: XCTestCase {
+    private func stack(_ s: String, width: CGFloat, font: UIFont = .systemFont(ofSize: 17)) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
+        let storage = NSTextStorage(attributedString: NSAttributedString(string: s, attributes: [.font: font])), layout = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        layout.addTextContainer(box)
+        storage.addLayoutManager(layout)
+        return (storage, layout, box)
+    }
+    func testLinesOfALayout() {
+        let (storage, layout, box) = stack("One\nTwo words\n", width: 200), h = UIFont.systemFont(ofSize: 17).lineHeight
+        XCTAssertEqual(layout.numberOfGlyphs, 14)
+        XCTAssertEqual(layout.usedRect(for: box).height, 3 * h, accuracy: 0.5)
+        var all: [NSRange] = []
+        layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(for: box)) { _, _, _, r, _ in all.append(r) }
+        XCTAssertEqual(all, [NSRange(location: 0, length: 4), NSRange(location: 4, length: 10)])
+        XCTAssertEqual(layout.extraLineFragmentRect.minY, 2 * h, accuracy: 0.5)
+        XCTAssertEqual(layout.location(forGlyphAt: 4).x, 5)
+        let word = layout.boundingRect(forGlyphRange: NSRange(location: 8, length: 5), in: box)
+        XCTAssertEqual(word.minY, h, accuracy: 0.5)
+        XCTAssertEqual(layout.glyphIndex(for: CGPoint(x: word.minX + 1, y: word.midY), in: box), 8)
+        storage.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
+        XCTAssertEqual(layout.usedRect(for: box).height, 2 * h, accuracy: 0.5)
+    }
+    func testATextViewKnowsItsCaretAndItsHeight() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), h = UIFont.systemFont(ofSize: 17).lineHeight
+        v.font = .systemFont(ofSize: 17)
+        v.text = (0..<20).map { "Line \($0)" }.joined(separator: "\n")
+        v.layoutIfNeeded()
+        XCTAssertEqual(v.contentSize.height, 20 * h + 16, accuracy: 1)
+        XCTAssertEqual(v.sizeThatFits(CGSize(width: 200, height: 0)).height, 20 * h + 16, accuracy: 1)
+        let start = v.caretRect(for: v.beginningOfDocument)
+        XCTAssertEqual(start.minX, 5, accuracy: 0.5)
+        XCTAssertEqual(start.minY, 8, accuracy: 1)
+        let two = v.position(from: v.beginningOfDocument, offset: 7)!
+        XCTAssertEqual(v.caretRect(for: two).minY, 8 + h, accuracy: 1)
+        XCTAssertEqual(v.offset(from: v.beginningOfDocument, to: v.closestPosition(to: CGPoint(x: 0, y: 8 + 1.5 * h))!), 7)
+        v.scrollRangeToVisible(NSRange(location: v.text.utf16.count, length: 0))
+        XCTAssertEqual(v.contentOffset.y + v.bounds.height, v.contentSize.height, accuracy: 9)
+    }
+    func testALabelIsAsBigAsItsWords() {
+        let l = UILabel(), h = UIFont.systemFont(ofSize: 17).lineHeight
+        l.text = "Several words that take more than one line"
+        XCTAssertEqual(l.intrinsicContentSize.height, h, accuracy: 0.5)
+        l.numberOfLines = 0
+        let two = l.sizeThatFits(CGSize(width: 200, height: 0))
+        XCTAssertLessThanOrEqual(two.width, 200)
+        XCTAssertEqual(two.height, 2 * h, accuracy: 1)
+    }
+}

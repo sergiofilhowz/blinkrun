@@ -1,0 +1,61 @@
+import SwiftUI
+import XCTest
+
+/// Regions, pens and parts of a path, by the area that they cover.
+final class PathTests: XCTestCase {
+    /// By points on a grid, as it is painted.
+    private func area(_ p: CGPath, _ rule: CGPathFillRule = .winding, step: CGFloat = 0.25) -> CGFloat {
+        let b = p.boundingBoxOfPath
+        guard !b.isNull else { return 0 }
+        var n = 0
+        for x in stride(from: b.minX + step / 2, to: b.maxX, by: step) { for y in stride(from: b.minY + step / 2, to: b.maxY, by: step) where p.contains(CGPoint(x: x, y: y), using: rule) { n += 1 } }
+        return CGFloat(n) * step * step
+    }
+    func testTwoRegions() {
+        let a = CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil), b = CGPath(rect: CGRect(x: 5, y: 5, width: 10, height: 10), transform: nil), c = CGPath(rect: CGRect(x: 2, y: 2, width: 4, height: 4), transform: nil)
+        for rule in [CGPathFillRule.winding, .evenOdd] {
+            XCTAssertEqual(area(a.union(b), rule), 175, accuracy: 0.1)
+            XCTAssertEqual(area(a.intersection(b), rule), 25, accuracy: 0.1)
+            XCTAssertEqual(area(a.subtracting(b), rule), 75, accuracy: 0.1)
+            XCTAssertEqual(area(a.symmetricDifference(b), rule), 150, accuracy: 0.1)
+            XCTAssertEqual(area(a.subtracting(c), rule), 84, accuracy: 0.1)
+            XCTAssertEqual(area(a.union(a), rule), 100, accuracy: 0.1)
+            XCTAssertEqual(area(a.subtracting(a), rule), 0)
+        }
+        XCTAssertFalse(a.subtracting(c).contains(CGPoint(x: 4, y: 4)))
+        XCTAssertEqual(a.union(b).boundingBox, CGRect(x: 0, y: 0, width: 15, height: 15))
+    }
+    func testCirclesAndAStar() {
+        let a = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 20, height: 20), transform: nil), b = CGPath(ellipseIn: CGRect(x: 10, y: 0, width: 20, height: 20), transform: nil)
+        let lens = 2 * 100 * (CGFloat.pi / 3) - 10 * CGFloat(300).squareRoot() / 2 * 1
+        XCTAssertEqual(area(a.intersection(b)), lens, accuracy: 2)
+        XCTAssertEqual(area(a.union(b)), 200 * .pi - lens, accuracy: 3)
+        let star = CGMutablePath()
+        star.addLines(between: (0..<5).map { let t = CGFloat($0) * 4 * .pi / 5; return CGPoint(x: 10 * sin(t), y: -10 * cos(t)) })
+        star.closeSubpath()
+        XCTAssertGreaterThan(area(star), area(star, .evenOdd) + 20)
+        XCTAssertEqual(area(star.normalized(), .evenOdd), area(star), accuracy: 0.5)
+        XCTAssertEqual(area(star.normalized(using: .evenOdd)), area(star, .evenOdd), accuracy: 0.5)
+    }
+    func testAPen() {
+        let line = CGMutablePath()
+        line.move(to: .zero); line.addLine(to: CGPoint(x: 20, y: 0))
+        func pen(_ p: CGPath, _ cap: CGLineCap, _ join: CGLineJoin = .miter) -> CGPath { p.copy(strokingWithWidth: 4, lineCap: cap, lineJoin: join, miterLimit: 10) }
+        XCTAssertEqual(area(pen(line, .butt)), 80, accuracy: 0.1)
+        XCTAssertEqual(area(pen(line, .square)), 96, accuracy: 0.1)
+        XCTAssertEqual(area(pen(line, .round)), 80 + 4 * .pi, accuracy: 0.6)
+        let box = CGPath(rect: CGRect(x: 0, y: 0, width: 20, height: 20), transform: nil)
+        XCTAssertEqual(area(pen(box, .butt)), 24 * 24 - 16 * 16, accuracy: 0.1)
+        XCTAssertEqual(area(pen(box, .butt, .bevel)), 24 * 24 - 16 * 16 - 8, accuracy: 0.6)
+        XCTAssertEqual(area(pen(box, .butt).normalized(), .evenOdd), 24 * 24 - 16 * 16, accuracy: 0.1)
+        let ring = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 20, height: 20), transform: nil)
+        XCTAssertEqual(area(pen(ring, .butt)), .pi * (144 - 64), accuracy: 3)
+    }
+    func testAPartByItsLength() {
+        let p = Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: 10, y: 0)); $0.addLine(to: CGPoint(x: 10, y: 10)) }.trimmedPath(from: 0.25, to: 0.75)
+        XCTAssertEqual(p.boundingRect, CGRect(x: 5, y: 0, width: 5, height: 5))
+        let half = Path(ellipseIn: CGRect(x: 0, y: 0, width: 20, height: 20)).trimmedPath(from: 0, to: 0.5)
+        XCTAssertEqual(half.currentPoint?.x ?? -9, 0, accuracy: 0.05)
+        XCTAssertEqual(half.currentPoint?.y ?? -9, 10, accuracy: 0.05)
+    }
+}

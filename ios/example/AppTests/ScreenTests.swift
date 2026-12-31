@@ -127,6 +127,22 @@ import XCTest
         XCTAssertNotNil(place("off"))
         XCTAssertEqual(place("around")?.size, CGSize(width: 50, height: 50))
     }
+    /// A view is asked for its body again only when what it was given isn't the same.
+    func testAViewGivenTheSameIsNotAskedAgain() {
+        final class Count { var n = 0 }
+        struct Dog: Animal { var name = "Rex" }
+        struct Inner: View { let pet: any Animal, tag: (any Animal)?, words: [String], count: Count; var body: some View { count.n += 1; return Text(pet.name) } }
+        struct Outer: View { let count: Count, hand: Hand; @State private var n = 0; @State private var dog = Dog(); var body: some View { hand.set = { n += $0 }; hand.name = { dog.name = $0 }; return VStack { Text("\(n)"); Inner(pet: dog, tag: nil, words: ["a"], count: count) } } }
+        final class Hand { var set: ((Int) -> Void)?, name: ((String) -> Void)? }
+        let count = Count(), hand = Hand()
+        show(Outer(count: count, hand: hand))
+        XCTAssertEqual(count.n, 1)
+        hand.set?(1); settle()
+        XCTAssertEqual(count.n, 1)
+        hand.name?("Bob"); settle()
+        XCTAssertEqual(count.n, 2)
+    }
+
     // MARK: Fingers and VoiceOver
 
     private func tap(_ p: CGPoint, taps: Int = 1) { let f = Finger(p, in: window!, taps: taps); f.down(); f.up() }
@@ -207,3 +223,4 @@ import XCTest
     }
     private func first<V: UIView>(_ kind: V.Type) -> V? { func find(_ v: UIView) -> V? { if let f = v as? V { return f }; for s in v.subviews { if let f = find(s) { return f } }; return nil }; return window.flatMap(find) }
 }
+private protocol Animal { var name: String { get } }
