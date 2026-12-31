@@ -73,8 +73,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// Who draws a row in its room: the list, the row, the column, the room, whether it is the one in the middle, px to a point.
     @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
     /// The height of the band in the middle, and where columns are that aren't as wide as each other.
-    var band: CGFloat = 32, rooms: [CGRect] = []
-    private func room(_ c: Int, _ n: Int) -> CGRect { if rooms.count == n { return CGRect(x: rooms[c].minX + bounds.midX, y: 0, width: rooms[c].width, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
+    @_spi(Modules) public var band: CGFloat = 34
+    private func room(_ c: Int, _ n: Int) -> CGRect { let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
     private func row(_ list: DisplayList, _ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, _ scale: CGFloat) {
         if let draws { return draws(list, r, c, room, mid, scale) }
         let font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: delegate?.pickerView(self, titleForRow: r, forComponent: c) ?? "?", attributes: [.font: font]), l = s.lines(font: font)
@@ -82,7 +82,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     /// The rows lie on a drum that is seen from the front; the ones on it are pale, and those far up or down paler still.
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around: CGFloat = 89, turn: CGFloat = 0.35875, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
+        let all = fill(), mid = bounds.midY, high = Wheel.tall, half = band / 2, around: CGFloat = band < 33 ? 85 : 89, turn: CGFloat = 0.35875, wide = CGRect(x: 0, y: mid - 108, width: bounds.width, height: 216)
         guard !all.isEmpty else { return }
         seen {
             list.save()
@@ -97,7 +97,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                     for r in max(0, Int(at) - 4)..<max(0, min(count, Int(at) + 6)) {
                         let a = (CGFloat(r) - at) * turn
                         guard abs(a) < .pi / 2 - 0.02 else { continue }
-                        let k = CGSize(width: 1 - 0.06 * (1 - cos(a)), height: cos(a)), own = CGRect(x: room.minX, y: -16, width: room.width, height: 32)
+                        let k = CGSize(width: 1 - 0.06 * (1 - cos(a)), height: cos(a)), own = CGRect(x: draws == nil ? bounds.midX + (room.midX - bounds.midX) * 0.9 - room.width / 2 : room.minX, y: -16, width: room.width, height: 32)
                         list.save()
                         list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: bounds.midX * (1 - k.width), ty: mid + around * sin(a)))
                         row(list, r, c, own, false, scale)
@@ -153,7 +153,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override var intrinsicContentSize: CGSize {
         if hasWheels { return CGSize(width: 320, height: 216) }
         if preferredDatePickerStyle == .inline { unready("the size of a calendar to pick from") }
-        return CGSize(width: datePickerMode == .time ? 87 : datePickerMode == .date ? 122 : 217, height: 34.333)
+        return CGSize(width: plates.reduce(-4) { $0 + $1.width + 4 }, height: 34.333)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 
@@ -191,10 +191,73 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .yearAndMonth: wheels.parts = [.month, .year]
         }
         wheels.picker = self
-        let v = view ?? { let v = UIPickerView(); view = v; addSubview(v); v.delegate = wheels; return v }()
+        let v = view ?? { let v = UIPickerView(); view = v; addSubview(v); v.delegate = wheels; v.draws = { [weak self] list, r, c, room, mid, _ in self?.write(r, c, room, mid, into: list) }; return v }()
         v.dataSource = wheels
         show(animated: false)
         setNeedsLayout()
+    }
+    // MARK: What it looks like
+
+    private var formats: [String: DateFormatter] = [:]
+    /// Words for a date, by a template or by the styles that the locale has.
+    private func say(_ d: Date, _ template: String = "", day: DateFormatter.Style = .none, time: DateFormatter.Style = .none) -> String {
+        let key = "\(template)|\(day.rawValue)|\(time.rawValue)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)"
+        let f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, own.locale ?? .current, own.timeZone); if template.isEmpty { (f.dateStyle, f.timeStyle) = (day, time) } else { f.setLocalizedDateFormatFromTemplate(template) }; formats[key] = f; return f }()
+        return f.string(from: d)
+    }
+    private func words(_ p: Part, _ r: Int) -> String {
+        switch p {
+        case .day:
+            guard let d = own.date(byAdding: .day, value: r - 10_000, to: origin) else { return "" }
+            if own.isDateInToday(d) { let f = DateFormatter(); (f.locale, f.dateStyle, f.doesRelativeDateFormatting) = (own.locale ?? .current, .medium, true); return f.string(from: d) }
+            return say(d, "EEE") + " " + say(d, "MMMd")
+        case .hour: let h = r % 24; return halves ? "\((h + 11) % 12 + 1)" : String(format: "%02d", h)
+        case .minute: return String(format: "%02d", r % round(p) * max(1, min(30, minuteInterval)))
+        case .half: return r == 0 ? own.amSymbol : own.pmSymbol
+        case .month: return own.standaloneMonthSymbols[r % 12]
+        case .dayOfMonth: return "\(r % 31 + 1)"
+        case .year: return "\(r + 1)"
+        case .hours: return "\(r)"
+        }
+    }
+    /// Where a wheel's words stand, from the middle of all: 0 what they start at, 0.5 their middle, 1 their end; and the same for the pale ones.
+    private func place(_ p: Part) -> (line: CGFloat, mid: CGFloat, pale: CGFloat) {
+        let short: CGFloat = halves ? 0 : 1
+        switch (datePickerMode, p) {
+        case (.date, .month): return wheels.parts.first == .month ? (0, -133, -126.3) : (0, -79, -75)
+        case (.date, .dayOfMonth): return wheels.parts.first == .month ? (1, 34, 30.7) : (1, -104, -100.7)
+        case (.date, .year): return wheels.parts.first == .year ? (0.5, -106, -106) : (0.5, 96.2, 96.2)
+        case (.time, .hour): return (1, -61 + 26 * short, -64.7 + 26 * short)
+        case (.time, .minute): return (0.5, -4.5 + 30 * short, -5.3 + 30 * short)
+        case (.time, _): return (0.5, 57.5, 57.7)
+        case (_, .day): return (1, -27 + 26 * short, -26.3 + 26 * short)
+        case (_, .hour): return (1, 21 + 26 * short, 17.3 + 26 * short)
+        case (_, .minute): return (0.5, 67.5 + 30 * short, 66.7 + 30 * short)
+        case (_, .half): return (0.5, 122.5, 122.7)
+        default: unready("the wheels of a timer, or of years and months")
+        }
+    }
+    private func write(_ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, into list: DisplayList) {
+        guard wheels.parts.indices.contains(c) else { return }
+        let p = wheels.parts[c], at = place(p), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
+        s.write(l, at: CGPoint(x: bounds.midX + (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+    }
+    /// The date and the time on plates of their own, which end where it ends.
+    private var plates: [(words: String, width: CGFloat)] {
+        let all = datePickerMode == .date ? [say(date, day: .medium)] : datePickerMode == .time ? [say(date, time: .short)] : [say(date, day: .medium), say(date, time: .short)]
+        return all.map { ($0, (NSAttributedString(string: $0, attributes: [.font: UIFont.systemFont(ofSize: 17)]).lines(font: .systemFont(ofSize: 17)).size.width * 3).rounded(.up) / 3 + 24) }
+    }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard !hasWheels else { return }
+        if preferredDatePickerStyle == .inline { unready("a calendar to pick a day from") as Void }
+        let all = plates, font = UIFont.systemFont(ofSize: 17)
+        var x = bounds.maxX - all.reduce(-4) { $0 + $1.width + 4 }
+        for one in all {
+            let r = CGRect(x: x, y: bounds.minY, width: one.width, height: bounds.height), s = NSAttributedString(string: one.words, attributes: [.font: font]), l = s.lines(font: font)
+            list.fill(Looks.capsule(r), .color(Looks.ink(.tertiarySystemFill, traitCollection)))
+            s.write(l, at: CGPoint(x: x + 12, y: r.midY - 11), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+            x = r.maxX + 4
+        }
     }
     private var parts: DateComponents { datePickerMode == .countDownTimer ? DateComponents(hour: Int(countDownDuration) / 3600, minute: Int(countDownDuration) / 60 % 60) : own.dateComponents([.year, .month, .day, .hour, .minute], from: date) }
     /// Turns the wheels to the date.

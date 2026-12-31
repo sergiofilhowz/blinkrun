@@ -57,7 +57,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
         func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r) { picked?(tags[r]) } }
     }
     func makeCoordinator() -> Link { Link() }
-    func makeUIView(context: Context) -> UIPickerView { let v = UIPickerView(); (v.dataSource, v.delegate) = (context.coordinator, context.coordinator); v.draws = { [rows] list, r, _, room, _, scale in if let b = rows.boxes[r]?() { let f = b.frame; list.save(); list.transform(CGAffineTransform(translationX: room.midX - f.midX, y: room.midY - f.midY)); b.write(Pen(list: list, scale: scale)); list.restore() } }; return v }
+    func makeUIView(context: Context) -> UIPickerView { let v = UIPickerView(); v.band = 32; (v.dataSource, v.delegate) = (context.coordinator, context.coordinator); v.draws = { [rows] list, r, _, room, _, scale in if let b = rows.boxes[r]?() { let f = b.frame; list.save(); list.transform(CGAffineTransform(translationX: room.midX - f.midX, y: room.midY - f.midY)); b.write(Pen(list: list, scale: scale)); list.restore() } }; return v }
     func updateUIView(_ v: UIPickerView, context: Context) {
         let link = context.coordinator
         link.picked = { [selection] in selection.wrappedValue = $0 }

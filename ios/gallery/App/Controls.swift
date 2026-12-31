@@ -180,7 +180,7 @@ final class ControlsView: UIView {
         put(stripes, 16, 110, CGSize(width: 370, height: 120))
         for (i, style) in [UIBlurEffect.Style.systemUltraThinMaterial, .systemThinMaterial, .systemMaterial, .systemThickMaterial, .systemChromeMaterial].enumerated() { put(UIVisualEffectView(effect: UIBlurEffect(style: style)), 26 + CGFloat(i) * 70, 130, CGSize(width: 60, height: 80)) }
         let wheel = UIDatePicker(), short = UIDatePicker()
-        for p in [wheel, short] { p.date = Date(timeIntervalSince1970: 1_800_000_000); p.timeZone = TimeZone(identifier: "UTC") }
+        for p in [wheel, short] { p.date = Date(timeIntervalSince1970: 1_800_000_000); p.timeZone = TimeZone(identifier: "UTC"); p.locale = Locale(identifier: "en_US") }
         wheel.preferredDatePickerStyle = .wheels; short.preferredDatePickerStyle = .compact
         put(wheel, 0, 240, CGSize(width: 402, height: 216)); put(short, 16, 470, CGSize(width: 260, height: 36))
     }

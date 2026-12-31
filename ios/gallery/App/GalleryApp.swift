@@ -69,7 +69,8 @@ struct GalleryApp: App {
 }
 struct Gallery: View {
     let name: String
-    var body: some View { Screens.view(name) }
+    /// The same dates and hours wherever it runs.
+    var body: some View { Screens.view(name).environment(\.locale, Locale(identifier: "en_US")) }
 }
 /// A view of UIKit as a whole screen.
 struct Hosted<V: UIView>: UIViewRepresentable {

@@ -46,7 +46,9 @@ import CoreGraphics
         if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else if titleLabel.text != currentTitle || titleLabel.attributedText != nil { titleLabel.attributedText = nil; titleLabel.text = currentTitle }
         titleLabel.textColor = own ?? (system ? (isEnabled ? tintColor : .tertiaryLabel) : .white)
         titleLabel.alpha = isHighlighted && system ? 0.2 : 1
-        imageView.image = system ? currentImage.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } : currentImage
+        // The system's button shows a symbol large, unless the app said how.
+        func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
+        imageView.image = system ? currentImage.map(large) : currentImage
         imageView.tintColor = system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isHighlighted && system ? 0.2 : 1
         imageView.contentMode = .center

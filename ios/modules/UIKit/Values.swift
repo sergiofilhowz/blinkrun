@@ -422,7 +422,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
-    private func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges) = (look ?? symbolLook, tint, edges); return i }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges) = (look ?? symbolLook, tint, edges); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.look) }
     private(set) var edges: Edges?
