@@ -1,0 +1,73 @@
+@_exported import BlinkrunFoundation
+
+public typealias CGGlyph = UInt16
+
+public enum CGColorRenderingIntent: Int32, Sendable { case defaultIntent, absoluteColorimetric, relativeColorimetric, perceptual, saturation }
+
+public final class CGColorSpace: Hashable, @unchecked Sendable {
+    public let name: CFString?
+    /// How many numbers a colour has, without its opacity.
+    public let numberOfComponents: Int
+    init(_ name: String?, _ count: Int) { (self.name, numberOfComponents) = (name.map { $0 as CFString }, count) }
+    public convenience init?(name: CFString) {
+        let name = name as String
+        guard name.hasPrefix("kCGColorSpace") else { return nil }
+        self.init(name, name.contains("Gray") ? 1 : name.contains("CMYK") ? 4 : 3)
+    }
+    public static func == (a: CGColorSpace, b: CGColorSpace) -> Bool { a.name == b.name }
+    public func hash(into h: inout Hasher) { h.combine(name) }
+
+    nonisolated(unsafe) public static let sRGB = "kCGColorSpaceSRGB" as CFString, extendedSRGB = "kCGColorSpaceExtendedSRGB" as CFString
+    nonisolated(unsafe) public static let linearSRGB = "kCGColorSpaceLinearSRGB" as CFString, extendedLinearSRGB = "kCGColorSpaceExtendedLinearSRGB" as CFString
+    nonisolated(unsafe) public static let displayP3 = "kCGColorSpaceDisplayP3" as CFString, itur_709 = "kCGColorSpaceITUR_709" as CFString
+    nonisolated(unsafe) public static let genericGrayGamma2_2 = "kCGColorSpaceGenericGrayGamma2_2" as CFString
+    static let gray = CGColorSpace(name: genericGrayGamma2_2)!, rgb = CGColorSpace(name: sRGB)!
+    var isExtended: Bool { (name as String?)?.contains("Extended") ?? false }
+}
+public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceRGB", 3) }
+public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceGray", 1) }
+
+public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendable {
+    public let colorSpace: CGColorSpace?
+    public let components: [CGFloat]?
+    public init?(colorSpace: CGColorSpace, components: UnsafePointer<CGFloat>) { (self.colorSpace, self.components) = (colorSpace, Array(UnsafeBufferPointer(start: components, count: colorSpace.numberOfComponents + 1))) }
+    init(_ space: CGColorSpace, _ parts: [CGFloat]) { (colorSpace, components) = (space, parts) }
+    public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(.rgb, [red, green, blue, alpha]) }
+    public convenience init(srgbRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(.rgb, [red, green, blue, alpha]) }
+    public convenience init(gray: CGFloat, alpha: CGFloat) { self.init(.gray, [gray, alpha]) }
+    public var alpha: CGFloat { components!.last! }
+    public var numberOfComponents: Int { components!.count }
+    public func copy(alpha: CGFloat) -> CGColor? { CGColor(colorSpace!, components!.dropLast() + [alpha]) }
+    /// Red, green, blue and opacity in sRGB, between 0 and 1.
+    public var rgba: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        let c = components!
+        switch (colorSpace!.numberOfComponents, colorSpace!.name as String?) {
+        case (1, _): return (c[0], c[0], c[0], c[1])
+        case (3, "kCGColorSpaceSRGB"), (3, "kCGColorSpaceDeviceRGB"), (3, "kCGColorSpaceExtendedSRGB"): return (c[0], c[1], c[2], c[3])
+        case let (_, name): unready("CGColor in \(name ?? "another space")")
+        }
+    }
+    public func converted(to space: CGColorSpace, intent: CGColorRenderingIntent, options: CFDictionary?) -> CGColor? {
+        let (r, g, b, a) = rgba
+        guard space.numberOfComponents == 3 else { unready("CGColor.converted(to: \(space.name ?? ""))") }
+        return CGColor(space, [r, g, b, a])
+    }
+    public static let black = CGColor(gray: 0, alpha: 1), white = CGColor(gray: 1, alpha: 1), clear = CGColor(gray: 0, alpha: 0)
+    public static func == (a: CGColor, b: CGColor) -> Bool { a === b || a.colorSpace == b.colorSpace && a.components == b.components }
+    public func hash(into h: inout Hasher) { h.combine(components) }
+    public var description: String { "CGColor(\(colorSpace?.name ?? "") \(components ?? []))" }
+}
+
+public struct CGGradientDrawingOptions: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let drawsBeforeStartLocation = Self(rawValue: 1), drawsAfterEndLocation = Self(rawValue: 2)
+}
+public final class CGGradient: @unchecked Sendable {
+    public let stops: [(color: CGColor, at: CGFloat)]
+    public init?(colorsSpace: CGColorSpace?, colors: CFArray, locations: UnsafePointer<CGFloat>?) {
+        let all = colors.compactMap { $0 as? CGColor }
+        guard all.count == colors.count, !all.isEmpty else { return nil }
+        stops = all.enumerated().map { ($1, locations?[$0] ?? (all.count == 1 ? 0 : CGFloat($0) / CGFloat(all.count - 1))) }
+    }
+}

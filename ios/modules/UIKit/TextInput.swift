@@ -1,0 +1,436 @@
+import CoreGraphics
+
+public nonisolated enum UIKeyboardType: Int, Sendable { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad }
+public nonisolated enum UIKeyboardAppearance: Int, Sendable { case `default`, dark, light }
+public nonisolated enum UIReturnKeyType: Int, Sendable { case `default`, go, google, join, next, route, search, send, yahoo, done, emergencyCall, `continue` }
+public nonisolated enum UITextAutocapitalizationType: Int, Sendable { case none, words, sentences, allCharacters }
+public nonisolated enum UITextAutocorrectionType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UITextSpellCheckingType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UITextSmartQuotesType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
+public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
+public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name") }
+
+@MainActor public protocol UITextInputTraits: NSObjectProtocol {
+    var autocapitalizationType: UITextAutocapitalizationType { get set }
+    var autocorrectionType: UITextAutocorrectionType { get set }
+    var spellCheckingType: UITextSpellCheckingType { get set }
+    var smartQuotesType: UITextSmartQuotesType { get set }
+    var smartDashesType: UITextSmartDashesType { get set }
+    var smartInsertDeleteType: UITextSmartInsertDeleteType { get set }
+    var inlinePredictionType: UITextInlinePredictionType { get set }
+    var keyboardType: UIKeyboardType { get set }
+    var keyboardAppearance: UIKeyboardAppearance { get set }
+    var returnKeyType: UIReturnKeyType { get set }
+    var enablesReturnKeyAutomatically: Bool { get set }
+    var isSecureTextEntry: Bool { get set }
+    var textContentType: UITextContentType! { get set }
+}
+/// One that says nothing of a trait has the usual one.
+extension UITextInputTraits {
+    public var autocapitalizationType: UITextAutocapitalizationType { get { .sentences } set {} }
+    public var autocorrectionType: UITextAutocorrectionType { get { .default } set {} }
+    public var spellCheckingType: UITextSpellCheckingType { get { .default } set {} }
+    public var smartQuotesType: UITextSmartQuotesType { get { .default } set {} }
+    public var smartDashesType: UITextSmartDashesType { get { .default } set {} }
+    public var smartInsertDeleteType: UITextSmartInsertDeleteType { get { .default } set {} }
+    public var inlinePredictionType: UITextInlinePredictionType { get { .default } set {} }
+    public var keyboardType: UIKeyboardType { get { .default } set {} }
+    public var keyboardAppearance: UIKeyboardAppearance { get { .default } set {} }
+    public var returnKeyType: UIReturnKeyType { get { .default } set {} }
+    public var enablesReturnKeyAutomatically: Bool { get { false } set {} }
+    public var isSecureTextEntry: Bool { get { false } set {} }
+    public var textContentType: UITextContentType! { get { nil } set {} }
+}
+@MainActor public protocol UIKeyInput: UITextInputTraits { var hasText: Bool { get }; func insertText(_ text: String); func deleteBackward() }
+
+public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
+public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
+public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
+public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
+open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
+open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
+open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
+@MainActor public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?) }
+@MainActor public protocol UITextInputTokenizer: NSObjectProtocol {
+    func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange?
+    func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool
+    func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition?
+    func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool
+}
+open class UITextInputStringTokenizer: NSObject, UITextInputTokenizer {
+    public init(textInput: UIResponder & UITextInput) { super.init() }
+    open func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange? { unready("the words around a place") }
+    open func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
+    open func position(from: UITextPosition, toBoundary: UITextGranularity, inDirection: UITextDirection) -> UITextPosition? { unready("the words around a place") }
+    open func isPosition(_ p: UITextPosition, withinTextUnit: UITextGranularity, inDirection: UITextDirection) -> Bool { unready("the words around a place") }
+}
+@MainActor public protocol UITextInput: UIKeyInput {
+    func text(in range: UITextRange) -> String?
+    func replace(_ range: UITextRange, withText text: String)
+    var selectedTextRange: UITextRange? { get set }
+    var markedTextRange: UITextRange? { get }
+    var markedTextStyle: [NSAttributedString.Key: Any]? { get set }
+    func setMarkedText(_ text: String?, selectedRange: NSRange)
+    func unmarkText()
+    var beginningOfDocument: UITextPosition { get }
+    var endOfDocument: UITextPosition { get }
+    func textRange(from: UITextPosition, to: UITextPosition) -> UITextRange?
+    func position(from: UITextPosition, offset: Int) -> UITextPosition?
+    func position(from: UITextPosition, in: UITextLayoutDirection, offset: Int) -> UITextPosition?
+    func compare(_ a: UITextPosition, to b: UITextPosition) -> ComparisonResult
+    func offset(from: UITextPosition, to: UITextPosition) -> Int
+    var inputDelegate: (any UITextInputDelegate)? { get set }
+    var tokenizer: any UITextInputTokenizer { get }
+    func position(within: UITextRange, farthestIn: UITextLayoutDirection) -> UITextPosition?
+    func characterRange(byExtending: UITextPosition, in: UITextLayoutDirection) -> UITextRange?
+    func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection
+    func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange)
+    func firstRect(for: UITextRange) -> CGRect
+    func caretRect(for: UITextPosition) -> CGRect
+    func selectionRects(for: UITextRange) -> [UITextSelectionRect]
+    func closestPosition(to: CGPoint) -> UITextPosition?
+    func closestPosition(to: CGPoint, within: UITextRange) -> UITextPosition?
+    func characterRange(at: CGPoint) -> UITextRange?
+    func shouldChangeText(in: UITextRange, replacementText: String) -> Bool
+    var textInputView: UIView { get }
+}
+extension UITextInput {
+    public func shouldChangeText(in: UITextRange, replacementText: String) -> Bool { true }
+    public var textInputView: UIView { self as! UIView }
+}
+public final class UITextInputAssistantItem: NSObject { public var leadingBarButtonGroups: [UIBarButtonItemGroup] = [], trailingBarButtonGroups: [UIBarButtonItemGroup] = [], allowsHidingShortcuts = true }
+public final class UIBarButtonItemGroup: NSObject {}
+public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
+extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
+
+/// A place in one of the module's own texts, counted in UTF-16.
+final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at } }
+final class Span: UITextRange {
+    nonisolated let range: NSRange
+    init(_ r: NSRange) { range = r; super.init() }
+    override var start: UITextPosition { Place(range.location) }
+    override var end: UITextPosition { Place(NSMaxRange(range)) }
+    override var isEmpty: Bool { range.length == 0 }
+    nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Span)?.range == range }
+    nonisolated override var hash: Int { range.hashValue }
+}
+
+// MARK: The text view
+
+@MainActor public protocol UITextViewDelegate: UIScrollViewDelegate {
+    func textViewShouldBeginEditing(_ v: UITextView) -> Bool
+    func textViewShouldEndEditing(_ v: UITextView) -> Bool
+    func textViewDidBeginEditing(_ v: UITextView)
+    func textViewDidEndEditing(_ v: UITextView)
+    func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool
+    func textViewDidChange(_ v: UITextView)
+    func textViewDidChangeSelection(_ v: UITextView)
+    func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+    func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction?
+    func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration?
+}
+extension UITextViewDelegate {
+    public func textViewShouldBeginEditing(_ v: UITextView) -> Bool { true }
+    public func textViewShouldEndEditing(_ v: UITextView) -> Bool { true }
+    public func textViewDidBeginEditing(_ v: UITextView) {}
+    public func textViewDidEndEditing(_ v: UITextView) {}
+    public func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool { true }
+    public func textViewDidChange(_ v: UITextView) {}
+    public func textViewDidChangeSelection(_ v: UITextView) {}
+    public func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+    public func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction a: UIAction) -> UIAction? { a }
+    public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? { nil }
+}
+public final class UITextItem: NSObject {
+    public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
+    public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
+    public let content: Content, range: NSRange
+    init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
+}
+public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
+
+/// The words, the caret and the calls to its delegate are real. Where each line and the caret fall isn't ready.
+open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+    public let textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer
+    public init(frame: CGRect, textContainer given: NSTextContainer?) {
+        textContainer = given ?? NSTextContainer(size: CGSize(width: frame.width, height: .greatestFiniteMagnitude))
+        layoutManager = textContainer.layoutManager ?? NSLayoutManager()
+        textStorage = layoutManager.textStorage ?? NSTextStorage()
+        super.init(frame: frame)
+        if textContainer.layoutManager == nil { layoutManager.addTextContainer(textContainer) }
+        if layoutManager.textStorage == nil { textStorage.addLayoutManager(layoutManager) }
+    }
+    public override convenience init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
+    public convenience init(usingTextLayoutManager: Bool) { self.init(frame: .zero, textContainer: nil) }
+    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+
+    private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
+    private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
+    open var text: String! {
+        get { textStorage.string }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)) }
+    }
+    open var attributedText: NSAttributedString! {
+        get { NSAttributedString(attributedString: textStorage) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)) }
+    }
+    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
+    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
+    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { relook(.font, font) } }
+    open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
+    open var textAlignment = NSTextAlignment.natural
+    open var typingAttributes: [NSAttributedString.Key: Any] = [:]
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false, writingToolsBehavior = UIWritingToolsBehavior.default, adjustsFontForContentSizeCategory = false
+    open var isEditable = true, isSelectable = true
+    private var ownInput: UIView?, ownBar: UIView?
+    open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
+    open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
+    open var selectedRange: NSRange { get { picked } set { let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
+    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); told?.textViewDidChangeSelection(self) }
+    open func scrollRangeToVisible(_ r: NSRange) { unready("where a line of a text is") as Void }
+
+    private lazy var changes = UndoManager()
+    open override var undoManager: UndoManager? { changes }
+    open override var canBecomeFirstResponder: Bool { (isEditable || isSelectable) && isUserInteractionEnabled }
+    @discardableResult open override func becomeFirstResponder() -> Bool {
+        if isFirstResponder { return true }
+        if isEditable, told?.textViewShouldBeginEditing(self) == false { return false }
+        guard super.becomeFirstResponder() else { return false }
+        if isEditable { told?.textViewDidBeginEditing(self); NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: self) }
+        return true
+    }
+    @discardableResult open override func resignFirstResponder() -> Bool {
+        guard isFirstResponder else { return true }
+        if isEditable, told?.textViewShouldEndEditing(self) == false { return false }
+        guard super.resignFirstResponder() else { return false }
+        if isEditable { told?.textViewDidEndEditing(self); NotificationCenter.default.post(name: UITextView.textDidEndEditingNotification, object: self) }
+        return true
+    }
+
+    // MARK: Typing
+    private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+        if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
+        var look = typingAttributes
+        if look.isEmpty { look = r.location > 0 && textStorage.length > 0 ? textStorage.attributes(at: min(r.location, textStorage.length) - 1, effectiveRange: nil) : self.look; look[.attachment] = nil; look[.link] = nil }
+        let old = textStorage.attributedSubstring(from: r)
+        inputDelegate?.textWillChange(self)
+        textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: look))
+        inputDelegate?.textDidChange(self)
+        let new = NSRange(location: r.location, length: s.utf16.count)
+        changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
+        move(to: NSRange(location: NSMaxRange(new), length: 0))
+        said()
+    }
+    private func restore(_ t: NSAttributedString, in r: NSRange) {
+        let old = textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: t.length)
+        textStorage.replaceCharacters(in: r, with: t)
+        changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
+        move(to: NSRange(location: NSMaxRange(new), length: 0))
+        said()
+    }
+    private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self) }
+    open var hasText: Bool { textStorage.length > 0 }
+    open func insertText(_ s: String) { let r = marked ?? picked; marked = nil; put(s, in: r) }
+    open func deleteBackward() {
+        if let r = marked { marked = nil; return put("", in: r) }
+        guard picked.length == 0 else { return put("", in: picked) }
+        guard picked.location > 0 else { return }
+        put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+    }
+    open override func method(named n: String) -> ((Any?) -> Any?)? {
+        switch n {
+        case "copy:" where picked.length > 0: { [unowned self] in copy($0) }
+        case "cut:" where picked.length > 0 && isEditable: { [unowned self] in cut($0) }
+        case "paste:" where isEditable && UIPasteboard.general.numberOfItems > 0: { [unowned self] in paste($0) }
+        case "selectAll:" where hasText && picked.length < textStorage.length: { [unowned self] in selectAll($0) }
+        case "select:" where hasText && picked.length == 0: { [unowned self] in select($0) }
+        default: super.method(named: n)
+        }
+    }
+    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
+    open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
+    open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
+    open override func selectAll(_ sender: Any?) { selectedRange = NSRange(location: 0, length: textStorage.length) }
+    open override func select(_ sender: Any?) { unready("choosing the word at the caret") as Void }
+
+    // MARK: As the keyboard sees it
+    open weak var inputDelegate: (any UITextInputDelegate)?
+    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
+    private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
+    open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
+    open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
+    open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { selectedRange = range(newValue) } } }
+    open var markedTextRange: UITextRange? { marked.map(Span.init) }
+    open var markedTextStyle: [NSAttributedString.Key: Any]?
+    open func setMarkedText(_ s: String?, selectedRange inside: NSRange) {
+        let r = marked ?? picked, s = s ?? ""
+        put(s, in: r)
+        marked = s.isEmpty ? nil : NSRange(location: r.location, length: s.utf16.count)
+        move(to: NSRange(location: r.location + inside.location, length: inside.length))
+    }
+    open func unmarkText() { marked = nil }
+    open var beginningOfDocument: UITextPosition { Place(0) }
+    open var endOfDocument: UITextPosition { Place(textStorage.length) }
+    open func textRange(from a: UITextPosition, to b: UITextPosition) -> UITextRange? { Span(NSRange(location: min(at(a), at(b)), length: abs(at(b) - at(a)))) }
+    open func position(from p: UITextPosition, offset: Int) -> UITextPosition? { let to = at(p) + offset; return (0...textStorage.length).contains(to) ? Place(to) : nil }
+    open func position(from p: UITextPosition, in d: UITextLayoutDirection, offset: Int) -> UITextPosition? { d == .right ? position(from: p, offset: offset) : d == .left ? position(from: p, offset: -offset) : unready("the line above or below") }
+    open func compare(_ a: UITextPosition, to b: UITextPosition) -> ComparisonResult { at(a) < at(b) ? .orderedAscending : at(a) > at(b) ? .orderedDescending : .orderedSame }
+    open func offset(from a: UITextPosition, to b: UITextPosition) -> Int { at(b) - at(a) }
+    open func position(within r: UITextRange, farthestIn d: UITextLayoutDirection) -> UITextPosition? { d == .left || d == .up ? r.start : r.end }
+    open func characterRange(byExtending p: UITextPosition, in d: UITextLayoutDirection) -> UITextRange? { textRange(from: p, to: d == .left || d == .up ? beginningOfDocument : endOfDocument) }
+    open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
+    open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
+    open func firstRect(for: UITextRange) -> CGRect { unready("where a word of a text is") }
+    open func caretRect(for: UITextPosition) -> CGRect { unready("where the caret is") }
+    open func selectionRects(for: UITextRange) -> [UITextSelectionRect] { unready("where a word of a text is") }
+    open func closestPosition(to: CGPoint) -> UITextPosition? { unready("the letter under a finger") }
+    open func closestPosition(to: CGPoint, within: UITextRange) -> UITextPosition? { unready("the letter under a finger") }
+    open func characterRange(at: CGPoint) -> UITextRange? { unready("the letter under a finger") }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a text view's text") }
+
+    open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
+    open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
+    open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
+    open var textDragInteraction: UIDragInteraction? { nil }
+    open var textDropInteraction: UIDropInteraction? { nil }
+    open var pasteConfiguration: UIPasteConfiguration?
+    public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextViewTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextViewTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextViewTextDidEndEditingNotification")
+}
+
+// MARK: The field of one line
+
+@MainActor public protocol UITextFieldDelegate: NSObjectProtocol {
+    func textFieldShouldBeginEditing(_ f: UITextField) -> Bool
+    func textFieldDidBeginEditing(_ f: UITextField)
+    func textFieldShouldEndEditing(_ f: UITextField) -> Bool
+    func textFieldDidEndEditing(_ f: UITextField)
+    func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool
+    func textFieldDidChangeSelection(_ f: UITextField)
+    func textFieldShouldClear(_ f: UITextField) -> Bool
+    func textFieldShouldReturn(_ f: UITextField) -> Bool
+    func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+}
+extension UITextFieldDelegate {
+    public func textFieldShouldBeginEditing(_ f: UITextField) -> Bool { true }
+    public func textFieldDidBeginEditing(_ f: UITextField) {}
+    public func textFieldShouldEndEditing(_ f: UITextField) -> Bool { true }
+    public func textFieldDidEndEditing(_ f: UITextField) {}
+    public func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool { true }
+    public func textFieldDidChangeSelection(_ f: UITextField) {}
+    public func textFieldShouldClear(_ f: UITextField) -> Bool { true }
+    public func textFieldShouldReturn(_ f: UITextField) -> Bool { true }
+    public func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+}
+open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
+    public nonisolated enum BorderStyle: Int, Sendable { case none, line, bezel, roundedRect }
+    public nonisolated enum ViewMode: Int, Sendable { case never, whileEditing, unlessEditing, always }
+    open weak var delegate: (any UITextFieldDelegate)?
+    private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
+    open var text: String? { get { words } set { words = newValue ?? ""; marked = nil; move(to: NSRange(location: words.utf16.count, length: 0)) } }
+    open var attributedText: NSAttributedString? { get { NSAttributedString(string: words, attributes: defaultTextAttributes) } set { text = newValue?.string } }
+    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, font: UIFont? = .systemFont(ofSize: 17), textColor: UIColor? = .label, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, defaultTextAttributes: [NSAttributedString.Key: Any] = [:], typingAttributes: [NSAttributedString.Key: Any]?, clearsOnBeginEditing = false, adjustsFontSizeToFitWidth = false, minimumFontSize: CGFloat = 0, adjustsFontForContentSizeCategory = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var clearButtonMode = ViewMode.never, leftView: UIView?, leftViewMode = ViewMode.never, rightView: UIView?, rightViewMode = ViewMode.never
+    private var ownInput: UIView?, ownBar: UIView?
+    open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
+    open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
+    open var isEditing: Bool { isFirstResponder }
+    private func move(to r: NSRange) { guard r != picked else { return }; picked = r; delegate?.textFieldDidChangeSelection(self) }
+    open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
+    @discardableResult open override func becomeFirstResponder() -> Bool {
+        if isFirstResponder { return true }
+        guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        delegate?.textFieldDidBeginEditing(self)
+        sendActions(for: .editingDidBegin)
+        return true
+    }
+    @discardableResult open override func resignFirstResponder() -> Bool {
+        guard isFirstResponder else { return true }
+        guard delegate?.textFieldShouldEndEditing(self) != false, super.resignFirstResponder() else { return false }
+        delegate?.textFieldDidEndEditing(self)
+        sendActions(for: .editingDidEnd)
+        return true
+    }
+    private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+        if asking, delegate?.textField(self, shouldChangeCharactersIn: r, replacementString: s) == false { return }
+        words = (words as NSString).replacingCharacters(in: r, with: s)
+        move(to: NSRange(location: r.location + s.utf16.count, length: 0))
+        sendActions(for: .editingChanged)
+        NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self)
+    }
+    open var hasText: Bool { !words.isEmpty }
+    open func insertText(_ s: String) {
+        if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { sendActions(for: [.editingDidEndOnExit, .primaryActionTriggered]) }; return }
+        let r = marked ?? picked
+        marked = nil
+        put(s, in: r)
+    }
+    open func deleteBackward() {
+        if let r = marked { marked = nil; return put("", in: r) }
+        guard picked.length == 0 else { return put("", in: picked) }
+        guard picked.location > 0 else { return }
+        put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+    }
+    open override func method(named n: String) -> ((Any?) -> Any?)? {
+        switch n {
+        case "copy:" where picked.length > 0 && !isSecureTextEntry: { [unowned self] in copy($0) }
+        case "cut:" where picked.length > 0 && !isSecureTextEntry: { [unowned self] in cut($0) }
+        case "paste:" where UIPasteboard.general.hasStrings: { [unowned self] in paste($0) }
+        case "selectAll:" where hasText && picked.length < words.utf16.count: { [unowned self] in selectAll($0) }
+        default: super.method(named: n)
+        }
+    }
+    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (words as NSString).substring(with: picked) } }
+    open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
+    open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
+    open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)) }
+
+    open weak var inputDelegate: (any UITextInputDelegate)?
+    open lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
+    private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
+    open func text(in r: UITextRange) -> String? { (words as NSString).substring(with: range(r)) }
+    open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
+    open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { move(to: range(newValue)) } } }
+    open var markedTextRange: UITextRange? { marked.map(Span.init) }
+    open var markedTextStyle: [NSAttributedString.Key: Any]?
+    open func setMarkedText(_ s: String?, selectedRange inside: NSRange) {
+        let r = marked ?? picked, s = s ?? ""
+        put(s, in: r)
+        marked = s.isEmpty ? nil : NSRange(location: r.location, length: s.utf16.count)
+        move(to: NSRange(location: r.location + inside.location, length: inside.length))
+    }
+    open func unmarkText() { marked = nil }
+    open var beginningOfDocument: UITextPosition { Place(0) }
+    open var endOfDocument: UITextPosition { Place(words.utf16.count) }
+    open func textRange(from a: UITextPosition, to b: UITextPosition) -> UITextRange? { Span(NSRange(location: min(at(a), at(b)), length: abs(at(b) - at(a)))) }
+    open func position(from p: UITextPosition, offset: Int) -> UITextPosition? { let to = at(p) + offset; return (0...words.utf16.count).contains(to) ? Place(to) : nil }
+    open func position(from p: UITextPosition, in d: UITextLayoutDirection, offset: Int) -> UITextPosition? { position(from: p, offset: d == .right || d == .down ? offset : -offset) }
+    open func compare(_ a: UITextPosition, to b: UITextPosition) -> ComparisonResult { at(a) < at(b) ? .orderedAscending : at(a) > at(b) ? .orderedDescending : .orderedSame }
+    open func offset(from a: UITextPosition, to b: UITextPosition) -> Int { at(b) - at(a) }
+    open func position(within r: UITextRange, farthestIn d: UITextLayoutDirection) -> UITextPosition? { d == .left || d == .up ? r.start : r.end }
+    open func characterRange(byExtending p: UITextPosition, in d: UITextLayoutDirection) -> UITextRange? { textRange(from: p, to: d == .left || d == .up ? beginningOfDocument : endOfDocument) }
+    open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
+    open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
+    open func firstRect(for: UITextRange) -> CGRect { unready("where a word of a field is") }
+    open func caretRect(for: UITextPosition) -> CGRect { unready("where the caret is") }
+    open func selectionRects(for: UITextRange) -> [UITextSelectionRect] { unready("where a word of a field is") }
+    open func closestPosition(to: CGPoint) -> UITextPosition? { unready("the letter under a finger") }
+    open func closestPosition(to: CGPoint, within: UITextRange) -> UITextPosition? { unready("the letter under a finger") }
+    open func characterRange(at: CGPoint) -> UITextRange? { unready("the letter under a finger") }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a field's text") }
+    open func textRect(forBounds r: CGRect) -> CGRect { r }
+    open func editingRect(forBounds r: CGRect) -> CGRect { r }
+    open func placeholderRect(forBounds r: CGRect) -> CGRect { r }
+
+    open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
+    open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
+    open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
+    open var textDragInteraction: UIDragInteraction? { nil }
+    open var textDropInteraction: UIDropInteraction? { nil }
+    open var pasteConfiguration: UIPasteConfiguration?
+    public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
+}

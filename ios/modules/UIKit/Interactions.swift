@@ -1,0 +1,143 @@
+import CoreGraphics
+
+@MainActor public protocol UIInteraction: NSObjectProtocol { var view: UIView? { get }; func willMove(to view: UIView?); func didMove(to view: UIView?) }
+open class Interaction: NSObject, UIInteraction { public private(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
+public final class UIScribbleInteraction: Interaction {}
+public final class UISpringLoadedInteraction: Interaction {}
+
+// MARK: The pointer
+public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
+public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
+public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat) }
+public final class UIPointerStyle: NSObject {
+    public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
+    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
+    public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
+    public class func hidden() -> UIPointerStyle { UIPointerStyle(nil, [], true) }
+    public class func system() -> UIPointerStyle { UIPointerStyle(nil, [], false) }
+}
+@MainActor public protocol UIPointerInteractionDelegate: NSObjectProtocol {
+    func pointerInteraction(_ i: UIPointerInteraction, regionFor: UIPointerRegionRequest, defaultRegion: UIPointerRegion) -> UIPointerRegion?
+    func pointerInteraction(_ i: UIPointerInteraction, styleFor: UIPointerRegion) -> UIPointerStyle?
+}
+extension UIPointerInteractionDelegate {
+    public func pointerInteraction(_ i: UIPointerInteraction, regionFor: UIPointerRegionRequest, defaultRegion: UIPointerRegion) -> UIPointerRegion? { defaultRegion }
+    public func pointerInteraction(_ i: UIPointerInteraction, styleFor: UIPointerRegion) -> UIPointerStyle? { nil }
+}
+public final class UIPointerInteraction: Interaction { public weak var delegate: (any UIPointerInteractionDelegate)?; public var isEnabled = true; public init(delegate: (any UIPointerInteractionDelegate)?) { self.delegate = delegate; super.init() }; public func invalidate() {} }
+
+// MARK: Dragging and dropping
+public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
+public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
+public final class UIDragPreview: NSObject { public let view: UIView; public init(view: UIView) { self.view = view }; public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view) } }
+public final class UIPreviewParameters: NSObject { public var visiblePath: UIBezierPath?, backgroundColor: UIColor?, shadowPath: UIBezierPath?; public override init() { super.init() } }
+public class UITargetedPreview: NSObject { public let view: UIView, parameters: UIPreviewParameters; public init(view: UIView, parameters: UIPreviewParameters = UIPreviewParameters()) { (self.view, self.parameters) = (view, parameters) } }
+public final class UITargetedDragPreview: UITargetedPreview {}
+@MainActor public protocol UIDragDropSession: NSObjectProtocol { var items: [UIDragItem] { get }; func location(in view: UIView) -> CGPoint; func hasItemsConforming(toTypeIdentifiers: [String]) -> Bool; var allowsMoveOperation: Bool { get } }
+@MainActor public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
+@MainActor public protocol UIDropSession: UIDragDropSession { var localDragSession: (any UIDragSession)? { get }; @discardableResult func loadObjects<T>(ofClass: T.Type, completion: @escaping ([T]) -> Void) -> Progress }
+public class UIDropProposal: NSObject { public let operation: UIDropOperation; public var isPrecise = false, prefersFullSizePreview = false; public init(operation: UIDropOperation) { self.operation = operation } }
+@MainActor public protocol UIDragInteractionDelegate: NSObjectProtocol {
+    func dragInteraction(_ i: UIDragInteraction, itemsForBeginning: any UIDragSession) -> [UIDragItem]
+    func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
+    func dragInteraction(_ i: UIDragInteraction, sessionWillBegin: any UIDragSession)
+    func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation)
+}
+extension UIDragInteractionDelegate {
+    public func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { nil }
+    public func dragInteraction(_ i: UIDragInteraction, sessionWillBegin: any UIDragSession) {}
+    public func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation) {}
+}
+public final class UIDragInteraction: Interaction { public weak var delegate: (any UIDragInteractionDelegate)?; public var isEnabled = true, allowsSimultaneousRecognitionDuringLift = false; public init(delegate: any UIDragInteractionDelegate) { self.delegate = delegate; super.init() } }
+@MainActor public protocol UIDropInteractionDelegate: NSObjectProtocol {
+    func dropInteraction(_ i: UIDropInteraction, canHandle: any UIDropSession) -> Bool
+    func dropInteraction(_ i: UIDropInteraction, sessionDidEnter: any UIDropSession)
+    func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate: any UIDropSession) -> UIDropProposal
+    func dropInteraction(_ i: UIDropInteraction, sessionDidExit: any UIDropSession)
+    func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession)
+    func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession)
+}
+extension UIDropInteractionDelegate {
+    public func dropInteraction(_ i: UIDropInteraction, canHandle: any UIDropSession) -> Bool { true }
+    public func dropInteraction(_ i: UIDropInteraction, sessionDidEnter: any UIDropSession) {}
+    public func dropInteraction(_ i: UIDropInteraction, sessionDidUpdate: any UIDropSession) -> UIDropProposal { UIDropProposal(operation: .cancel) }
+    public func dropInteraction(_ i: UIDropInteraction, sessionDidExit: any UIDropSession) {}
+    public func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession) {}
+    public func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession) {}
+}
+public final class UIDropInteraction: Interaction { public weak var delegate: (any UIDropInteractionDelegate)?; public init(delegate: any UIDropInteractionDelegate) { self.delegate = delegate; super.init() } }
+
+// MARK: The same in a text
+@MainActor public protocol UITextDraggable: UITextInput { var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
+@MainActor public protocol UITextDroppable: UITextInput { var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
+@MainActor public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
+@MainActor public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
+public final class UITextDropProposal: UIDropProposal { public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; public var dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor public protocol UITextDragDelegate: NSObjectProtocol {
+    func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
+    func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
+    func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession)
+    func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with: UIDropOperation)
+}
+extension UITextDragDelegate {
+    public func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag r: any UITextDragRequest) -> [UIDragItem] { r.suggestedItems }
+    public func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { nil }
+    public func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession) {}
+    public func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with: UIDropOperation) {}
+}
+@MainActor public protocol UITextDropDelegate: NSObjectProtocol {
+    func textDroppableView(_ v: UIView & UITextDroppable, proposalForDrop: any UITextDropRequest) -> UITextDropProposal
+    func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop: any UITextDropRequest)
+    func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession)
+    func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession)
+    func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession)
+}
+extension UITextDropDelegate {
+    public func textDroppableView(_ v: UIView & UITextDroppable, proposalForDrop r: any UITextDropRequest) -> UITextDropProposal { r.suggestedProposal }
+    public func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop: any UITextDropRequest) {}
+    public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession) {}
+    public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) {}
+    public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) {}
+}
+public final class UIPasteConfiguration: NSObject { public var acceptableTypeIdentifiers: [String]; public init(acceptableTypeIdentifiers: [String]) { self.acceptableTypeIdentifiers = acceptableTypeIdentifiers } }
+@MainActor public protocol UIPasteConfigurationSupporting: NSObjectProtocol { var pasteConfiguration: UIPasteConfiguration? { get set } }
+@MainActor public protocol UITextPasteConfigurationSupporting: UIPasteConfigurationSupporting { var pasteDelegate: (any UITextPasteDelegate)? { get set } }
+@MainActor public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setNoResult(); func setDefaultResult() }
+@MainActor public protocol UITextPasteDelegate: NSObjectProtocol { func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem) }
+extension UITextPasteDelegate { public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) { i.setDefaultResult() } }
+
+// MARK: Menus on a hold
+public final class UIEditMenuConfiguration: NSObject { public let identifier: AnyHashable, sourcePoint: CGPoint; public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) } }
+@MainActor public protocol UIEditMenuInteractionAnimating: NSObjectProtocol { func addCompletion(_ c: @escaping () -> Void); func addAnimations(_ a: @escaping () -> Void) }
+@MainActor public protocol UIEditMenuInteractionDelegate: NSObjectProtocol {
+    func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu?
+    func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect
+    func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating)
+}
+extension UIEditMenuInteractionDelegate {
+    public func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions a: [UIMenuElement]) -> UIMenu? { UIMenu(children: a) }
+    public func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { .null }
+    public func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {}
+}
+public final class UIEditMenuInteraction: Interaction {
+    public weak var delegate: (any UIEditMenuInteractionDelegate)?
+    /// The menu that is open: what the person would see.
+    public private(set) var open: UIMenu?
+    public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
+    public func presentEditMenu(with c: UIEditMenuConfiguration) { open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: []) }
+    public func dismissMenu() { open = nil }
+    public func reloadVisibleMenu() {}
+    public func updateVisibleMenuPosition(animated: Bool) {}
+    public func location(in v: UIView?) -> CGPoint { .zero }
+}
+public final class UIContextMenuConfiguration: NSObject {
+    public let identifier: AnyHashable, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
+    public init(identifier: AnyHashable? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? AnyHashable(UUID()), previewProvider, actionProvider) }
+}
+@MainActor public protocol UIContextMenuInteractionDelegate: NSObjectProtocol { func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation: CGPoint) -> UIContextMenuConfiguration? }
+public final class UIContextMenuInteraction: Interaction { public weak var delegate: (any UIContextMenuInteractionDelegate)?; public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }; public func dismissMenu() {} }
+
+@MainActor public protocol UIContentConfiguration { func makeContentView() -> UIView & UIContentView; func updated(for state: any UIConfigurationState) -> Self }
+@MainActor public protocol UIContentView: NSObjectProtocol { var configuration: any UIContentConfiguration { get set } }
+@MainActor public protocol UIConfigurationState {}
+extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }

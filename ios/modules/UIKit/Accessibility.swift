@@ -1,0 +1,95 @@
+import CoreGraphics
+
+public nonisolated struct UIAccessibilityTraits: OptionSet, Sendable, Hashable {
+    public let rawValue: UInt64
+    public init(rawValue: UInt64) { self.rawValue = rawValue }
+    public static let none = Self([]), button = Self(rawValue: 1), link = Self(rawValue: 2), image = Self(rawValue: 4), selected = Self(rawValue: 8), playsSound = Self(rawValue: 16), keyboardKey = Self(rawValue: 32), staticText = Self(rawValue: 64), summaryElement = Self(rawValue: 128)
+    public static let notEnabled = Self(rawValue: 256), updatesFrequently = Self(rawValue: 512), searchField = Self(rawValue: 1024), startsMediaSession = Self(rawValue: 2048), adjustable = Self(rawValue: 4096), allowsDirectInteraction = Self(rawValue: 8192), causesPageTurn = Self(rawValue: 16384), tabBar = Self(rawValue: 32768), header = Self(rawValue: 65536), toggleButton = Self(rawValue: 1 << 53)
+}
+public nonisolated enum UIAccessibilityContainerType: Int, Sendable { case none, dataTable, list, landmark, semanticGroup }
+public nonisolated enum UIAccessibilityScrollDirection: Int, Sendable { case right = 1, left, up, down, next, previous }
+public nonisolated enum UIAccessibilityNavigationStyle: Int, Sendable { case automatic, separate, combined }
+@MainActor public protocol UIAccessibilityIdentification: NSObjectProtocol { var accessibilityIdentifier: String? { get set } }
+
+/// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change;
+/// any other object says nothing.
+extension NSObjectProtocol {
+    @MainActor private var heard: UIResponder? { self as? UIResponder }
+    @MainActor public var isAccessibilityElement: Bool { get { heard?.isAccessibilityElement ?? false } set { heard?.isAccessibilityElement = newValue } }
+    @MainActor public var accessibilityLabel: String? { get { heard?.accessibilityLabel } set { heard?.accessibilityLabel = newValue } }
+    @MainActor public var accessibilityHint: String? { get { heard?.accessibilityHint } set { heard?.accessibilityHint = newValue } }
+    @MainActor public var accessibilityValue: String? { get { heard?.accessibilityValue } set { heard?.accessibilityValue = newValue } }
+    @MainActor public var accessibilityIdentifier: String? { heard?.accessibilityIdentifier }
+    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { heard?.accessibilityTraits ?? [] } set { heard?.accessibilityTraits = newValue } }
+    @MainActor public var accessibilityFrame: CGRect { get { heard?.accessibilityFrame ?? .zero } set { heard?.accessibilityFrame = newValue } }
+    @MainActor public var accessibilityActivationPoint: CGPoint { get { heard?.accessibilityActivationPoint ?? .zero } set { heard?.accessibilityActivationPoint = newValue } }
+    @MainActor public var accessibilityElements: [Any]? { get { heard?.accessibilityElements } set { heard?.accessibilityElements = newValue } }
+    @MainActor public var accessibilityElementsHidden: Bool { get { heard?.accessibilityElementsHidden ?? false } set { heard?.accessibilityElementsHidden = newValue } }
+    @MainActor public var accessibilityViewIsModal: Bool { get { heard?.accessibilityViewIsModal ?? false } set { heard?.accessibilityViewIsModal = newValue } }
+    @MainActor public var accessibilityContainerType: UIAccessibilityContainerType { get { heard?.accessibilityContainerType ?? .none } set { heard?.accessibilityContainerType = newValue } }
+    @MainActor public var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { heard?.accessibilityCustomActions } set { heard?.accessibilityCustomActions = newValue } }
+    @MainActor public var accessibilityRespondsToUserInteraction: Bool { get { heard?.accessibilityRespondsToUserInteraction ?? true } set { heard?.accessibilityRespondsToUserInteraction = newValue } }
+    @MainActor public func accessibilityElementCount() -> Int { heard?.accessibilityElementCount() ?? 0 }
+    @MainActor public func accessibilityElement(at i: Int) -> Any? { heard?.accessibilityElement(at: i) }
+    @MainActor public func index(ofAccessibilityElement e: Any) -> Int { heard?.index(ofAccessibilityElement: e) ?? NSNotFound }
+    @MainActor @discardableResult public func accessibilityActivate() -> Bool { heard?.accessibilityActivate() ?? false }
+    @MainActor public func accessibilityIncrement() { heard?.accessibilityIncrement() }
+    @MainActor public func accessibilityDecrement() { heard?.accessibilityDecrement() }
+    @MainActor @discardableResult public func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { heard?.accessibilityScroll(way) ?? false }
+    @MainActor @discardableResult public func accessibilityPerformEscape() -> Bool { heard?.accessibilityPerformEscape() ?? false }
+    @MainActor public func accessibilityElementDidBecomeFocused() { heard?.accessibilityElementDidBecomeFocused() }
+    @MainActor public func accessibilityElementIsFocused() -> Bool { heard?.accessibilityElementIsFocused() ?? false }
+}
+
+open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification, NamedValues {
+    open weak var accessibilityContainer: AnyObject?
+    open var accessibilityFrameInContainerSpace = CGRect.zero
+    public init(accessibilityContainer: Any) { self.accessibilityContainer = accessibilityContainer as AnyObject; super.init(); isAccessibilityElement = true }
+    private var given: CGRect?
+    open override var accessibilityFrame: CGRect {
+        get { given ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { v.convert(accessibilityFrameInContainerSpace, to: $0) } } ?? accessibilityFrameInContainerSpace }
+        set { given = newValue }
+    }
+    public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("UIAccessibilityElement value(forKey: \"\(key)\")") } }
+}
+public final class UIAccessibilityCustomAction: NSObject {
+    public typealias Handler = (UIAccessibilityCustomAction) -> Bool
+    public var name: String, image: UIImage?, category: String?
+    public weak var target: AnyObject?
+    public var selector: Selector, actionHandler: Handler?
+    public var attributedName: NSAttributedString { NSAttributedString(string: name) }
+    public init(name: String, image: UIImage? = nil, target: Any?, selector: Selector) { (self.name, self.image, self.target, self.selector) = (name, image, target as AnyObject?, selector) }
+    public init(name: String, image: UIImage? = nil, actionHandler: Handler?) { (self.name, self.image, self.actionHandler, selector) = (name, image, actionHandler, Selector("")) }
+}
+public final class UIAccessibilityCustomRotor: NSObject { public var name: String; public init(name: String) { self.name = name } }
+
+/// VoiceOver's settings and what an app tells it. A test turns the settings with `UIAccessibility.settings`.
+public enum UIAccessibility {
+    public nonisolated struct Notification: Hashable, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let screenChanged = Self(rawValue: 1000), layoutChanged = Self(rawValue: 1001), announcement = Self(rawValue: 1008), pageScrolled = Self(rawValue: 1009), pauseAssistiveTechnology = Self(rawValue: 1010), resumeAssistiveTechnology = Self(rawValue: 1011)
+    }
+    public nonisolated struct Settings: Sendable { public var voiceOver = false, reduceMotion = false, boldText = false, reduceTransparency = false, switchControl = false, differentiate = false, invert = false }
+    public static var settings = Settings()
+    public private(set) static var posted: [(notification: Notification, argument: Any?)] = []
+    public static func post(notification: Notification, argument: Any?) { posted.append((notification, argument)) }
+    public static var isVoiceOverRunning: Bool { settings.voiceOver }
+    public static var isReduceMotionEnabled: Bool { settings.reduceMotion }
+    public static var isBoldTextEnabled: Bool { settings.boldText }
+    public static var isReduceTransparencyEnabled: Bool { settings.reduceTransparency }
+    public static var isSwitchControlRunning: Bool { settings.switchControl }
+    public static var isInvertColorsEnabled: Bool { settings.invert }
+    public static var shouldDifferentiateWithoutColor: Bool { settings.differentiate }
+    public static var prefersCrossFadeTransitions: Bool { false }
+    public static var isSpeakScreenEnabled: Bool { false }
+    public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
+    public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: view.window) }
+    public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
+    public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
+    public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")
+    public nonisolated static let focusedElementUserInfoKey = "UIAccessibilityFocusedElementKey", unfocusedElementUserInfoKey = "UIAccessibilityUnfocusedElementKey", assistiveTechnologyUserInfoKey = "UIAccessibilityAssistiveTechnologyKey", announcementStringValueUserInfoKey = "UIAccessibilityAnnouncementKeyStringValue", announcementWasSuccessfulUserInfoKey = "UIAccessibilityAnnouncementKeyWasSuccessful"
+}
+extension NSAttributedString.Key {
+    public nonisolated static let accessibilitySpeechQueueAnnouncement = Self(rawValue: "UIAccessibilitySpeechAttributeQueueAnnouncement"), accessibilitySpeechLanguage = Self(rawValue: "UIAccessibilitySpeechAttributeLanguage"), accessibilitySpeechPunctuation = Self(rawValue: "UIAccessibilitySpeechAttributePunctuation"), accessibilitySpeechAnnouncementPriority = Self(rawValue: "UIAccessibilitySpeechAttributeAnnouncementPriority")
+}

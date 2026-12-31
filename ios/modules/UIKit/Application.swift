@@ -1,0 +1,279 @@
+import CoreGraphics
+
+public nonisolated enum UIInterfaceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft = 4, landscapeRight = 3; public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }; public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown } }
+public nonisolated struct UIInterfaceOrientationMask: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let portrait = Self(rawValue: 2), portraitUpsideDown = Self(rawValue: 4), landscapeRight = Self(rawValue: 8), landscapeLeft = Self(rawValue: 16), landscape: Self = [.landscapeLeft, .landscapeRight], all: Self = [.portrait, .landscape, .portraitUpsideDown], allButUpsideDown: Self = [.portrait, .landscape]
+}
+public nonisolated enum UIStatusBarStyle: Int, Sendable { case `default`, lightContent, darkContent = 3 }
+
+/// The iPhone of the test. One is made by the runner before the app starts.
+public nonisolated struct Phone: Sendable {
+    public var name = "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
+    /// What the island and the home bar take.
+    public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+    public init() {}
+    nonisolated(unsafe) public static var current = Phone()
+}
+
+public final class UIScreen: NSObject, UITraitEnvironment {
+    public static let main = UIScreen()
+    public class var screens: [UIScreen] { [main] }
+    public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.size) }
+    public var nativeBounds: CGRect { CGRect(x: 0, y: 0, width: bounds.width * scale, height: bounds.height * scale) }
+    public var scale: CGFloat { Phone.current.scale }
+    public var nativeScale: CGFloat { scale }
+    public var maximumFramesPerSecond: Int { Phone.current.frames }
+    public var brightness: CGFloat = 0.5, isCaptured = false
+    public var style = UIUserInterfaceStyle.light
+    private var made: UITraitCollection?
+    public var traitCollection: UITraitCollection {
+        if let made, made.userInterfaceStyle == style { return made }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = .regular; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        made = new
+        return new
+    }
+    public var coordinateSpace: any UICoordinateSpace { ScreenSpace() }
+    public var fixedCoordinateSpace: any UICoordinateSpace { ScreenSpace() }
+    public func snapshotView(afterScreenUpdates: Bool) -> UIView { unready() }
+}
+private final class ScreenSpace: NSObject, UICoordinateSpace {
+    var bounds: CGRect { UIScreen.main.bounds }
+    func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint { (space as? UIView)?.convert(p, from: self) ?? p }
+    func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint { (space as? UIView)?.convert(p, to: self) ?? p }
+    func convert(_ r: CGRect, to space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, from: self) ?? r }
+    func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
+}
+
+public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+public final class UIDevice: NSObject {
+    public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
+    public static let current = UIDevice()
+    public var name: String { Phone.current.name }
+    public var model: String { Phone.current.model }
+    public var localizedModel: String { Phone.current.model }
+    public var systemName: String { Phone.current.idiom == .pad ? "iPadOS" : "iOS" }
+    public var systemVersion: String { Phone.current.system }
+    public var userInterfaceIdiom: UIUserInterfaceIdiom { Phone.current.idiom }
+    public var identifierForVendor: UUID? { UUID(uuidString: "B1132C0E-0000-4000-8000-000000000001") }
+    public var orientation: UIDeviceOrientation { .portrait }
+    public var isProximityMonitoringEnabled = false, isBatteryMonitoringEnabled = false
+    public var proximityState: Bool { false }
+    public var batteryLevel: Float { -1 }
+    public var batteryState: BatteryState { .unknown }
+    public func beginGeneratingDeviceOrientationNotifications() {}
+    public func endGeneratingDeviceOrientationNotifications() {}
+    public func playInputClick() {}
+    public nonisolated static let orientationDidChangeNotification = Notification.Name("UIDeviceOrientationDidChangeNotification"), proximityStateDidChangeNotification = Notification.Name("UIDeviceProximityStateDidChangeNotification")
+}
+
+public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
+
+@MainActor public protocol UIApplicationDelegate: NSObjectProtocol {
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
+    func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
+    func applicationDidReceiveMemoryWarning(_ a: UIApplication)
+    func applicationWillTerminate(_ a: UIApplication)
+    func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
+}
+extension UIApplicationDelegate {
+    public func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
+    public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func applicationDidReceiveMemoryWarning(_ a: UIApplication) {}
+    public func applicationWillTerminate(_ a: UIApplication) {}
+    public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
+}
+
+open class UIApplication: UIResponder {
+    public nonisolated enum State: Int, Sendable { case active, inactive, background }
+    public nonisolated struct LaunchOptionsKey: Hashable, Sendable { public let rawValue: String }
+    public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
+    public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene()]; return a }()
+    open weak var delegate: (any UIApplicationDelegate)?
+    open internal(set) var connectedScenes: Set<UIScene> = []
+    open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
+    open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
+    open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
+    open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
+    open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }
+    open var preferredContentSizeCategory: UIContentSizeCategory { UIScreen.main.traitCollection.preferredContentSizeCategory }
+    open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { .leftToRight }
+    open var statusBarOrientation: UIInterfaceOrientation { .portrait }
+    /// What the app asked to open outside, in order.
+    public private(set) var opened: [URL] = []
+    open func canOpenURL(_ url: URL) -> Bool { ["http", "https", "mailto", "tel"].contains(url.scheme) }
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { opened.append(url); completionHandler?(true) }
+    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { opened.append(url); return true }
+    private var tasks = 0
+    open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
+    open func beginBackgroundTask(expirationHandler: (() -> Void)?) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
+    open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
+    open var backgroundTimeRemaining: TimeInterval { .greatestFiniteMagnitude }
+    open func registerForRemoteNotifications() {}
+    open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
+    @discardableResult open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
+        guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }
+        action.send(to: on as AnyObject, sender)
+        return true
+    }
+    open func requestSceneSessionActivation(_ s: UISceneSession?, userActivity: NSUserActivity?, options: UIScene.ActivationRequestOptions?, errorHandler: ((any Error) -> Void)? = nil) { unready("a second scene") }
+    open func requestSceneSessionDestruction(_ s: UISceneSession, options: UISceneDestructionRequestOptions?, errorHandler: ((any Error) -> Void)? = nil) { unready("a second scene") }
+    open func setAlternateIconName(_ n: String?) async throws { alternateIconName = n }
+    open private(set) var alternateIconName: String?
+    public nonisolated static let didBecomeActiveNotification = Notification.Name("UIApplicationDidBecomeActiveNotification"), willResignActiveNotification = Notification.Name("UIApplicationWillResignActiveNotification"), didEnterBackgroundNotification = Notification.Name("UIApplicationDidEnterBackgroundNotification"), willEnterForegroundNotification = Notification.Name("UIApplicationWillEnterForegroundNotification")
+    public nonisolated static let didFinishLaunchingNotification = Notification.Name("UIApplicationDidFinishLaunchingNotification"), willTerminateNotification = Notification.Name("UIApplicationWillTerminateNotification"), didReceiveMemoryWarningNotification = Notification.Name("UIApplicationDidReceiveMemoryWarningNotification"), significantTimeChangeNotification = Notification.Name("UIApplicationSignificantTimeChangeNotification"), userDidTakeScreenshotNotification = Notification.Name("UIApplicationUserDidTakeScreenshotNotification")
+    public nonisolated static let openSettingsURLString = "app-settings:", openNotificationSettingsURLString = "app-settings:notifications"
+}
+public final class UISceneDestructionRequestOptions: NSObject {}
+public final class UISceneConfiguration: NSObject { public let name: String?; public var delegateClass: AnyClass?; public init(name: String?, sessionRole: UISceneSession.Role) { self.name = name } }
+public final class UISceneSession: NSObject {
+    public nonisolated struct Role: Hashable, Sendable { public let rawValue: String; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication") }
+    public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication, configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
+    public weak var scene: UIScene?
+    public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
+}
+@MainActor public protocol UISceneDelegate: NSObjectProtocol {}
+@MainActor public protocol UIWindowSceneDelegate: UISceneDelegate {}
+
+open class UIScene: UIResponder {
+    public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
+    public final class ConnectionOptions: NSObject {}
+    public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
+    public let session = UISceneSession()
+    open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
+    public override init() { super.init(); session.scene = self }
+    open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
+    public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
+}
+public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.safeArea.top) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
+open class UIWindowScene: UIScene, UITraitEnvironment {
+    public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
+    public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { .portrait }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
+    public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
+    open internal(set) var windows: [UIWindow] = []
+    open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
+    open var traitCollection: UITraitCollection { screen.traitCollection }
+    open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
+    open var interfaceOrientation: UIInterfaceOrientation { .portrait }
+    open var sizeRestrictions: UISceneSizeRestrictions? { nil }
+    open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { unready("turning the screen") }
+}
+public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
+
+open class UIWindow: UIView {
+    public nonisolated struct Level: Hashable, Comparable, Sendable, RawRepresentable {
+        public let rawValue: CGFloat
+        public init(rawValue: CGFloat) { self.rawValue = rawValue }
+        public init(_ v: CGFloat) { rawValue = v }
+        public static let normal = Self(0), statusBar = Self(1000), alert = Self(2000)
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+        public static func + (a: Self, b: CGFloat) -> Self { Self(a.rawValue + b) }
+        public static func - (a: Self, b: CGFloat) -> Self { Self(a.rawValue - b) }
+    }
+    weak var first: UIResponder?
+    open weak var windowScene: UIWindowScene? { didSet { oldValue?.windows.removeAll { $0 === self }; if let windowScene, !windowScene.windows.contains(self) { windowScene.windows.append(self) } } }
+    open var windowLevel = Level.normal
+    open var screen: UIScreen { .main }
+    open private(set) var isKeyWindow = false
+    open var canBecomeKey: Bool { true }
+    public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
+    public init(windowScene: UIWindowScene) { super.init(frame: UIScreen.main.bounds); isHidden = true; self.windowScene = windowScene; windowScene.windows.append(self) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open override var next: UIResponder? { windowScene ?? UIApplication.shared }
+    open var rootViewController: UIViewController? {
+        didSet {
+            guard oldValue !== rootViewController else { return }
+            if let oldValue { oldValue.disappear(); oldValue.viewIfLoaded?.removeFromSuperview() }
+            guard let root = rootViewController else { return }
+            root.view.frame = bounds
+            root.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(root.view)
+            if !isHidden { root.appear() }
+        }
+    }
+    open override var isHidden: Bool { didSet { if oldValue != isHidden { isHidden ? rootViewController?.disappear() : rootViewController?.appear() } } }
+    open func makeKey() {
+        guard canBecomeKey, !isKeyWindow else { return }
+        for one in windowScene?.windows ?? [] where one !== self && one.isKeyWindow { one.resignKey() }
+        isKeyWindow = true
+        becomeKey()
+        NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: self)
+    }
+    open func makeKeyAndVisible() { if windowScene == nil { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }; isHidden = false; makeKey(); layoutIfNeeded() }
+    open func becomeKey() {}
+    open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
+    /// Fingers and keys that a test sends don't reach the views yet.
+    open func sendEvent(_ event: UIEvent) { unready("sending an event to a window") }
+    open override var safeAreaInsets: UIEdgeInsets { bounds.size == UIScreen.main.bounds.size ? Phone.current.safeArea : .zero }
+    public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")
+}
+extension UIResponder {
+    public nonisolated static let keyboardWillShowNotification = Notification.Name("UIKeyboardWillShowNotification"), keyboardDidShowNotification = Notification.Name("UIKeyboardDidShowNotification"), keyboardWillHideNotification = Notification.Name("UIKeyboardWillHideNotification"), keyboardDidHideNotification = Notification.Name("UIKeyboardDidHideNotification"), keyboardWillChangeFrameNotification = Notification.Name("UIKeyboardWillChangeFrameNotification"), keyboardDidChangeFrameNotification = Notification.Name("UIKeyboardDidChangeFrameNotification")
+    public nonisolated static let keyboardFrameBeginUserInfoKey = "UIKeyboardFrameBeginUserInfoKey", keyboardFrameEndUserInfoKey = "UIKeyboardFrameEndUserInfoKey", keyboardAnimationDurationUserInfoKey = "UIKeyboardAnimationDurationUserInfoKey", keyboardAnimationCurveUserInfoKey = "UIKeyboardAnimationCurveUserInfoKey", keyboardIsLocalUserInfoKey = "UIKeyboardIsLocalUserInfoKey"
+}
+
+// MARK: The clipboard
+
+public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
+    public struct Name: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
+    public struct OptionsKey: Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
+    public static let general = UIPasteboard(.general)
+    public let name: Name
+    private init(_ name: Name) { self.name = name }
+    public convenience init?(name: Name, create: Bool) { guard create || Self.named[name] != nil else { return nil }; self.init(name); items_ = Self.named[name]?.items_ ?? []; Self.named[name] = self }
+    public class func withUniqueName() -> UIPasteboard { let p = UIPasteboard(Name(UUID().uuidString)); named[p.name] = p; return p }
+    public class func remove(withName n: Name) { named[n]?.items = []; named[n] = nil }
+    private var items_: [[String: Any]] = []
+    public private(set) var changeCount = 0
+    public var items: [[String: Any]] { get { items_ } set { items_ = newValue; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) } }
+    public func setItems(_ all: [[String: Any]], options: [OptionsKey: Any] = [:]) { items = all }
+    public func addItems(_ all: [[String: Any]]) { items += all }
+    public var numberOfItems: Int { items_.count }
+    public var types: [String] { items_.first.map { $0.keys.sorted() } ?? [] }
+    public func types(forItemSet: IndexSet?) -> [[String]]? { items_.map { $0.keys.sorted() } }
+    public func contains(pasteboardTypes types: [String]) -> Bool { items_.contains { item in types.contains { item[$0] != nil } } }
+    public func data(forPasteboardType t: String) -> Data? { items_.first.flatMap { Self.data($0[t]) } }
+    public func value(forPasteboardType t: String) -> Any? { items_.first?[t] }
+    public func setData(_ d: Data, forPasteboardType t: String) { items = [[t: d]] }
+    public func setValue(_ v: Any, forPasteboardType t: String) { items = [[t: v]] }
+    private static func data(_ v: Any?) -> Data? { v as? Data ?? (v as? String).map { Data($0.utf8) } ?? (v as? URL).map { Data($0.absoluteString.utf8) } }
+    private func all<T>(_ kind: UTType, _ read: (Any) -> T?) -> [T] { items_.compactMap { item in item.sorted { $0.key < $1.key }.first { UTType($0.key)?.conforms(to: kind) == true }.flatMap { read($0.value) } } }
+    public var strings: [String]? {
+        get { let s = all(.text) { $0 as? String ?? ($0 as? Data).map { String(decoding: $0, as: UTF8.self) } }; return s.isEmpty ? nil : s }
+        set { items = (newValue ?? []).map { [UTType.utf8PlainText.identifier: $0] } }
+    }
+    public var string: String? { get { strings?.first } set { strings = newValue.map { [$0] } } }
+    public var urls: [URL]? { get { let u = all(.url) { $0 as? URL ?? ($0 as? String).flatMap(URL.init(string:)) }; return u.isEmpty ? nil : u } set { items = (newValue ?? []).map { [($0.isFileURL ? UTType.fileURL : .url).identifier: $0] } } }
+    public var url: URL? { get { urls?.first } set { urls = newValue.map { [$0] } } }
+    public var images: [UIImage]? { get { let i = all(.image) { $0 as? UIImage ?? ($0 as? Data).flatMap { UIImage(data: $0) } }; return i.isEmpty ? nil : i } set { items = (newValue ?? []).map { [UTType.png.identifier: $0] } } }
+    public var image: UIImage? { get { images?.first } set { images = newValue.map { [$0] } } }
+    public var hasStrings: Bool { !all(.text) { $0 }.isEmpty }
+    public var hasURLs: Bool { !all(.url) { $0 }.isEmpty }
+    public var hasImages: Bool { !all(.image) { $0 }.isEmpty }
+    public var itemProviders: [NSItemProvider] {
+        get { items_.map { item in
+            let p = NSItemProvider()
+            for (type, value) in item.sorted(by: { $0.key < $1.key }) { p.registerDataRepresentation(forTypeIdentifier: type) { done in done(Self.data(value), nil); return nil } }
+            return p
+        } }
+        set { items = newValue.map { p in Dictionary(uniqueKeysWithValues: p.registeredTypeIdentifiers.map { ($0, p as Any) }) } }
+    }
+    public static let changedNotification = Notification.Name("UIPasteboardChangedNotification"), removedNotification = Notification.Name("UIPasteboardRemovedNotification")
+}
+
+// MARK: Taps of the motor: felt by nobody
+
+open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
+open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
+    public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }
+    public let style: FeedbackStyle
+    public init(style: FeedbackStyle = .medium) { self.style = style; super.init() }
+    public init(style: FeedbackStyle = .medium, view: UIView) { self.style = style; super.init(view: view) }
+    open func impactOccurred() {}
+    open func impactOccurred(intensity: CGFloat) {}
+    open func impactOccurred(at: CGPoint) {}
+}
+open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {} }
+open class UINotificationFeedbackGenerator: UIFeedbackGenerator { public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }

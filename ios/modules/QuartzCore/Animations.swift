@@ -1,0 +1,125 @@
+import CoreGraphics
+
+public struct CAMediaTimingFillMode: Hashable, Sendable { public let rawValue: String; public static let removed = Self(rawValue: "removed"), forwards = Self(rawValue: "forwards"), backwards = Self(rawValue: "backwards"), both = Self(rawValue: "both") }
+public struct CAMediaTimingFunctionName: Hashable, Sendable {
+    public let rawValue: String
+    public static let linear = Self(rawValue: "linear"), easeIn = Self(rawValue: "easeIn"), easeOut = Self(rawValue: "easeOut"), easeInEaseOut = Self(rawValue: "easeInEaseOut"), `default` = Self(rawValue: "default")
+}
+public final class CAMediaTimingFunction: NSObject, @unchecked Sendable {
+    public let points: (Float, Float, Float, Float)
+    public init(controlPoints a: Float, _ b: Float, _ c: Float, _ d: Float) { points = (a, b, c, d) }
+    public convenience init(name: CAMediaTimingFunctionName) {
+        switch name {
+        case .easeIn: self.init(controlPoints: 0.42, 0, 1, 1)
+        case .easeOut: self.init(controlPoints: 0, 0, 0.58, 1)
+        case .easeInEaseOut: self.init(controlPoints: 0.42, 0, 0.58, 1)
+        case .default: self.init(controlPoints: 0.25, 0.1, 0.25, 1)
+        default: self.init(controlPoints: 0, 0, 1, 1)
+        }
+    }
+    public override func isEqual(_ other: Any?) -> Bool { (other as? CAMediaTimingFunction).map { $0.points == points } ?? false }
+    public override var hash: Int { [points.0, points.1, points.2, points.3].hashValue }
+}
+
+public protocol CAAnimationDelegate: AnyObject {
+    func animationDidStart(_ animation: CAAnimation)
+    func animationDidStop(_ animation: CAAnimation, finished: Bool)
+}
+extension CAAnimationDelegate {
+    public func animationDidStart(_ animation: CAAnimation) {}
+    public func animationDidStop(_ animation: CAAnimation, finished: Bool) {}
+}
+
+public struct CAFrameRateRange: Equatable, Sendable {
+    public var minimum: Float, maximum: Float, preferred: Float?
+    public init(minimum: Float, maximum: Float, preferred: Float? = nil) { (self.minimum, self.maximum, self.preferred) = (minimum, maximum, preferred) }
+    public static let `default` = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
+}
+
+open class CAAnimation: NSObject, CAAction, @unchecked Sendable {
+    open var timingFunction: CAMediaTimingFunction?, delegate: (any CAAnimationDelegate)?, isRemovedOnCompletion = true, preferredFrameRateRange = CAFrameRateRange.default
+    open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, speed: Float = 1, timeOffset: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
+    public required override init() { super.init() }
+    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { (object as? CALayer)?.add(self, forKey: event) }
+    /// A layer keeps a copy, as it does on an iPhone.
+    func copied() -> CAAnimation { let new = Self(); fill(new); return new }
+    func fill(_ to: CAAnimation) {
+        (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
+        (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
+    }
+}
+open class CAPropertyAnimation: CAAnimation, @unchecked Sendable {
+    open var keyPath: String?, isAdditive = false, isCumulative = false
+    public convenience init(keyPath: String?) { self.init(); self.keyPath = keyPath }
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAPropertyAnimation; (to.keyPath, to.isAdditive, to.isCumulative) = (keyPath, isAdditive, isCumulative) }
+}
+open class CABasicAnimation: CAPropertyAnimation, @unchecked Sendable {
+    open var fromValue: Any?, toValue: Any?, byValue: Any?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CABasicAnimation; (to.fromValue, to.toValue, to.byValue) = (fromValue, toValue, byValue) }
+}
+open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
+    open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0
+    open var settlingDuration: CFTimeInterval { unready("CASpringAnimation.settlingDuration") }
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CASpringAnimation; (to.mass, to.stiffness, to.damping, to.initialVelocity) = (mass, stiffness, damping, initialVelocity) }
+}
+public struct CAAnimationCalculationMode: Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic") }
+open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
+    open var values: [Any]?, keyTimes: [NSNumber]?, timingFunctions: [CAMediaTimingFunction]?, calculationMode = CAAnimationCalculationMode.linear, path: CGPath?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path) = (values, keyTimes, timingFunctions, calculationMode, path) }
+}
+open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
+    open var animations: [CAAnimation]?
+    override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations }
+}
+open class CATransition: CAAnimation, @unchecked Sendable { open var type = "fade", subtype: String? }
+
+public final class CATransaction: NSObject {
+    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)? }
+    nonisolated(unsafe) private static var stack: [Open] = []
+    private static func change(_ body: (inout Open) -> Void) { if stack.isEmpty { stack.append(Open()) }; body(&stack[stack.count - 1]) }
+    public class func begin() { stack.append(Open()) }
+    public class func commit() { stack.popLast()?.done?() }
+    public class func flush() { while !stack.isEmpty { commit() } }
+    public class func setDisableActions(_ on: Bool) { change { $0.still = on } }
+    public class func disableActions() -> Bool { stack.last { $0.still != nil }?.still ?? false }
+    public class func setAnimationDuration(_ d: CFTimeInterval) { change { $0.duration = d } }
+    public class func animationDuration() -> CFTimeInterval { stack.last { $0.duration != nil }?.duration ?? 0.25 }
+    public class func setAnimationTimingFunction(_ f: CAMediaTimingFunction?) { change { $0.timing = f } }
+    public class func animationTimingFunction() -> CAMediaTimingFunction? { stack.last { $0.timing != nil }?.timing }
+    public class func setCompletionBlock(_ done: (() -> Void)?) { change { $0.done = done } }
+}
+
+/// Beats 60 times a second on the run loop it is added to.
+public final class CADisplayLink: NSObject, @unchecked Sendable {
+    private var target: AnyObject?, selector: Selector, timer: Timer?
+    public private(set) var timestamp: CFTimeInterval = 0, duration: CFTimeInterval = 1 / 60
+    public var targetTimestamp: CFTimeInterval { timestamp + duration }
+    public var isPaused = false, preferredFrameRateRange = CAFrameRateRange.default, preferredFramesPerSecond = 0
+    public init(target: Any, selector: Selector) { (self.target, self.selector) = (target as AnyObject, selector) }
+    public func add(to loop: RunLoop, forMode mode: RunLoop.Mode) {
+        let timer = self.timer ?? Timer(timeInterval: duration, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let target = self.target, !self.isPaused else { return }
+                self.timestamp = CACurrentMediaTime()
+                self.selector.send(to: target, self)
+            }
+        }
+        self.timer = timer
+        loop.add(timer, forMode: mode)
+    }
+    public func remove(from loop: RunLoop, forMode mode: RunLoop.Mode) { timer?.invalidate(); timer = nil }
+    public func invalidate() { timer?.invalidate(); (timer, target) = (nil, nil) }
+}
+
+open class CAShapeLayer: CALayer, @unchecked Sendable {
+    open var path: CGPath?, fillColor: CGColor? = .black, fillRule = CAShapeLayerFillRule.nonZero, strokeColor: CGColor?, strokeStart: CGFloat = 0, strokeEnd: CGFloat = 1
+    open var lineWidth: CGFloat = 1, miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
+}
+public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: String; public static let nonZero = Self(rawValue: "non-zero"), evenOdd = Self(rawValue: "even-odd") }
+public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
+public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: String; public static let miter = Self(rawValue: "miter"), round = Self(rawValue: "round"), bevel = Self(rawValue: "bevel") }
+public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
+open class CAGradientLayer: CALayer, @unchecked Sendable {
+    open var colors: [Any]?, locations: [NSNumber]?, startPoint = CGPoint(x: 0.5, y: 0), endPoint = CGPoint(x: 0.5, y: 1), type = CAGradientLayerType.axial
+}
+open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false }

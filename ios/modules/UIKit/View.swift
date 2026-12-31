@@ -1,0 +1,302 @@
+import CoreGraphics
+
+public nonisolated struct UILayoutPriority: Hashable, Sendable {
+    public let rawValue: Float
+    public init(_ v: Float) { rawValue = v }
+    public init(rawValue: Float) { self.rawValue = rawValue }
+    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+}
+public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
+public enum NSLayoutConstraint { public typealias Axis = NSLayoutAxis }
+@MainActor public protocol UICoordinateSpace: NSObjectProtocol {
+    var bounds: CGRect { get }
+    func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint
+    func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint
+    func convert(_ r: CGRect, to space: any UICoordinateSpace) -> CGRect
+    func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect
+}
+
+open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+    public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
+    public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
+    public nonisolated struct AutoresizingMask: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let flexibleLeftMargin = Self(rawValue: 1), flexibleWidth = Self(rawValue: 2), flexibleRightMargin = Self(rawValue: 4), flexibleTopMargin = Self(rawValue: 8), flexibleHeight = Self(rawValue: 16), flexibleBottomMargin = Self(rawValue: 32)
+    }
+    public nonisolated struct AnimationOptions: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16), curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16), transitionCrossDissolve = Self(rawValue: 5 << 20)
+    }
+    public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
+
+    public let watchers = KeyWatchers()
+    public let layer: CALayer
+    open class var layerClass: AnyClass { CALayer.self }
+
+    public init(frame: CGRect) {
+        layer = (Self.layerClass as! CALayer.Type).init()
+        super.init()
+        layer.delegate = self
+        layer.frame = frame
+    }
+    public override convenience init() { self.init(frame: .zero) }
+    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+
+    // MARK: Place
+    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; layer.frame = newValue; sized(from: old) } }
+    open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
+    open var center: CGPoint { get { layer.position } set { layer.position = newValue } }
+    open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
+    open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
+    open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
+    open var autoresizingMask: AutoresizingMask = [], autoresizesSubviews = true, translatesAutoresizingMaskIntoConstraints = true
+    private func sized(from old: CGSize) {
+        guard bounds.size != old else { return }
+        if contentMode == .redraw { setNeedsDisplay() }
+        guard autoresizesSubviews else { return }
+        for one in subviews where !one.autoresizingMask.isEmpty { one.follow(old, bounds.size) }
+    }
+    private func follow(_ old: CGSize, _ new: CGSize) {
+        func fit(_ at: CGFloat, _ size: CGFloat, _ was: CGFloat, _ now: CGFloat, _ before: Bool, _ own: Bool, _ after: Bool) -> (CGFloat, CGFloat) {
+            let parts = (before ? at : 0) + (own ? size : 0) + (after ? was - at - size : 0), extra = now - was, count = CGFloat([before, own, after].count { $0 })
+            guard count > 0 else { return (at, size) }
+            func share(_ part: CGFloat) -> CGFloat { parts > 0 ? extra * part / parts : extra / count }
+            return (at + (before ? share(at) : 0), size + (own ? share(size) : 0))
+        }
+        let m = autoresizingMask, f = frame
+        let (x, w) = fit(f.minX, f.width, old.width, new.width, m.contains(.flexibleLeftMargin), m.contains(.flexibleWidth), m.contains(.flexibleRightMargin))
+        let (y, h) = fit(f.minY, f.height, old.height, new.height, m.contains(.flexibleTopMargin), m.contains(.flexibleHeight), m.contains(.flexibleBottomMargin))
+        frame = CGRect(x: x, y: y, width: w, height: h)
+    }
+    open func convert(_ p: CGPoint, to view: UIView?) -> CGPoint { layer.convert(p, to: (view ?? window)?.layer) }
+    open func convert(_ p: CGPoint, from view: UIView?) -> CGPoint { layer.convert(p, from: (view ?? window)?.layer) }
+    open func convert(_ r: CGRect, to view: UIView?) -> CGRect { layer.convert(r, to: (view ?? window)?.layer) }
+    open func convert(_ r: CGRect, from view: UIView?) -> CGRect { layer.convert(r, from: (view ?? window)?.layer) }
+    /// A window fills its screen, so the screen's space is the window's own.
+    private func layer(of space: any UICoordinateSpace) -> CALayer? { (space as? UIView)?.layer ?? window?.layer }
+    open func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint { layer.convert(p, to: layer(of: space)) }
+    open func convert(_ p: CGPoint, from space: any UICoordinateSpace) -> CGPoint { layer.convert(p, from: layer(of: space)) }
+    open func convert(_ r: CGRect, to space: any UICoordinateSpace) -> CGRect { layer.convert(r, to: layer(of: space)) }
+    open func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { layer.convert(r, from: layer(of: space)) }
+
+    // MARK: The tree
+    public private(set) weak var superview: UIView?
+    public private(set) var subviews: [UIView] = []
+    open internal(set) var window: UIWindow? { get { self as? UIWindow ?? inWindow } set { inWindow = newValue } }
+    private weak var inWindow: UIWindow?
+    weak var controller: UIViewController?
+    open override var next: UIResponder? { controller ?? superview }
+    open func addSubview(_ view: UIView) { insertSubview(view, at: subviews.count) }
+    open func insertSubview(_ view: UIView, at: Int) {
+        if view.superview === self { subviews.removeAll { $0 === view }; view.layer.removeFromSuperlayer() } else { view.removeFromSuperview() }
+        let new = view.superview !== self, at = min(at, subviews.count)
+        if new { view.willMove(toSuperview: self) }
+        let above = subviews[at...].first?.layer
+        subviews.insert(view, at: at)
+        view.superview = self
+        if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
+        if new { view.enter(window) ; didAddSubview(view); view.didMoveToSuperview() }
+        setNeedsLayout()
+    }
+    open func insertSubview(_ view: UIView, belowSubview other: UIView) { insertSubview(view, at: subviews.firstIndex(of: other) ?? 0) }
+    open func insertSubview(_ view: UIView, aboveSubview other: UIView) { insertSubview(view, at: (subviews.firstIndex(of: other) ?? subviews.count - 1) + 1) }
+    open func bringSubviewToFront(_ view: UIView) { if view.superview === self { insertSubview(view, at: subviews.count) } }
+    open func sendSubviewToBack(_ view: UIView) { if view.superview === self { insertSubview(view, at: 0) } }
+    open func exchangeSubview(at a: Int, withSubviewAt b: Int) { let (x, y) = (subviews[a], subviews[b]); insertSubview(x, at: b); insertSubview(y, at: a) }
+    open func removeFromSuperview() {
+        guard let from = superview else { return }
+        willMove(toSuperview: nil)
+        from.willRemoveSubview(self)
+        if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
+        from.subviews.removeAll { $0 === self }
+        layer.removeFromSuperlayer()
+        superview = nil
+        enter(nil)
+        didMoveToSuperview()
+        from.setNeedsLayout()
+    }
+    private func enter(_ new: UIWindow?) {
+        guard inWindow !== new else { return }
+        willMove(toWindow: new)
+        inWindow = new
+        for one in subviews { one.enter(new) }
+        didMoveToWindow()
+        if new != nil { setNeedsLayout(); traitsMayHaveChanged() }
+    }
+    open func isDescendant(of view: UIView) -> Bool { sequence(first: self) { $0.superview }.contains { $0 === view } }
+    open func viewWithTag(_ tag: Int) -> UIView? { self.tag == tag ? self : subviews.lazy.compactMap { $0.viewWithTag(tag) }.first }
+    open func didAddSubview(_ view: UIView) {}
+    open func willRemoveSubview(_ view: UIView) {}
+    open func willMove(toSuperview: UIView?) {}
+    open func didMoveToSuperview() {}
+    open func willMove(toWindow: UIWindow?) {}
+    open func didMoveToWindow() {}
+
+    // MARK: Look
+    open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { let old = alpha; layer.opacity = Float(newValue); changed(\UIView.alpha, from: old, to: newValue) } }
+    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; changed(\UIView.isHidden, from: old, to: newValue) } }
+    open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
+    open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
+    open var backgroundColor: UIColor? { didSet { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    private var ownTint: UIColor?
+    open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
+    open var tintAdjustmentMode = TintAdjustmentMode.automatic
+    open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, mask: UIView?, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { traitCollection.layoutDirection }
+    open func setNeedsDisplay() { layer.setNeedsDisplay() }
+    open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
+    open func draw(_ rect: CGRect) {}
+    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; draw(bounds) }
+    open func display(_ layer: CALayer) {}
+    open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { NSNull() }
+    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool { unready("the pixels of a view") }
+    open func snapshotView(afterScreenUpdates: Bool) -> UIView? { unready("the pixels of a view") }
+
+    // MARK: Layout
+    open func setNeedsLayout() { layer.setNeedsLayout() }
+    open func layoutIfNeeded() { layer.layoutIfNeeded() }
+    open func layoutSubviews() {}
+    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } }
+    open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
+    open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
+    open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
+    open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout() }
+    public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
+    open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { unready("the size of a view by its constraints") }
+    open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize { unready("the size of a view by its constraints") }
+    private var hugs: [NSLayoutAxis: UILayoutPriority] = [:], resists: [NSLayoutAxis: UILayoutPriority] = [:]
+    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { hugs[axis] = p }
+    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { resists[axis] = p }
+    open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { hugs[axis] ?? .defaultLow }
+    open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { resists[axis] ?? .defaultHigh }
+    open var layoutMargins = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8), directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8), preservesSuperviewLayoutMargins = false, insetsLayoutMarginsFromSafeArea = true
+    /// The part of the window's own safe area that falls on this view.
+    open var safeAreaInsets: UIEdgeInsets {
+        guard let window, window !== self else { return .zero }
+        let all = window.bounds.inset(by: window.safeAreaInsets), own = convert(bounds, to: window)
+        return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: max(0, min(own.width, all.minX - own.minX)), bottom: max(0, min(own.height, own.maxY - all.maxY)), right: max(0, min(own.width, own.maxX - all.maxX)))
+    }
+    open func safeAreaInsetsDidChange() {}
+
+    // MARK: Fingers
+    open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
+    open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
+    open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, point(inside: p, with: event) else { return nil }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.convert(p, from: self), with: event) { return hit } }
+        return self
+    }
+    open private(set) var gestureRecognizers: [UIGestureRecognizer]?
+    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
+    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
+    open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
+    open var interactions: [any UIInteraction] = []
+    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); interactions.append(i); i.didMove(to: self) }
+    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); interactions.removeAll { $0 === i }; i.didMove(to: nil) }
+    open var canBecomeFocused: Bool { false }
+    open var isFocused: Bool { false }
+    open var focusEffect: UIFocusEffect?
+    open func setNeedsFocusUpdate() {}
+    open func updateFocusIfNeeded() {}
+
+    // MARK: Traits
+    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.traitsMayHaveChanged() }
+    open var traitCollection: UITraitCollection {
+        let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
+        let own = traitOverrides as! TraitChanges
+        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty else { return from }
+        return from.modifyingTraits { t in for one in own.all.values { one(&t) }; if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle } }
+    }
+    private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
+    func traitsMayHaveChanged() {
+        let was = lastTraits, now = traitCollection
+        lastTraits = now
+        if let was, was !== now {
+            layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor
+            traitCollectionDidChange(was)
+            for one in watches where one.traits.contains(where: { differs($0, was, now) }) { one.told(self, was) }
+        }
+        for one in subviews { one.traitsMayHaveChanged() }
+    }
+    private func differs<T: UITraitDefinition>(_ t: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool { (a[t] as? AnyHashable) != (b[t] as? AnyHashable) }
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    @discardableResult public func registerForTraitChanges<T: AnyObject>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watches.append(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (UIView, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! UIView, $1) }; watches.append(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watches.append(w); return w }
+    public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
+
+    // MARK: Movement: the end is there at once
+    public class func animate(withDuration: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animations(); if let completion { DispatchQueue.main.asyncAfter(deadline: .now() + withDuration + delay) { completion(true) } } }
+    public class func animate(withDuration: TimeInterval, animations: @escaping () -> Void) { animations() }
+    public class func animate(withDuration: TimeInterval, delay: TimeInterval, usingSpringWithDamping: CGFloat, initialSpringVelocity: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { animate(withDuration: withDuration, delay: delay, options: options, animations: animations, completion: completion) }
+    public class func transition(with view: UIView, duration: TimeInterval, options: AnimationOptions = [], animations: (() -> Void)?, completion: ((Bool) -> Void)? = nil) { animate(withDuration: duration, options: options, animations: animations ?? {}, completion: completion) }
+    public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
+    public private(set) static var areAnimationsEnabled = true
+    public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
+    public class var inheritedAnimationDuration: TimeInterval { 0 }
+
+    open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
+    private var givenFrame: CGRect?
+    public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { named(key) } }
+    open func named(_ key: String) -> Any? { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("\(type(of: self)) value(forKey: \"\(key)\")") }
+}
+public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
+@MainActor public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }
+final class TraitChanges: UITraitOverrides {
+    var all: [ObjectIdentifier: (inout any UIMutableTraits) -> Void] = [:], values: [ObjectIdentifier: Any] = [:]
+    let told: () -> Void
+    init(_ told: @escaping () -> Void) { self.told = told }
+    nonisolated subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value {
+        get { nonisolated(unsafe) let t = trait; return MainActor.assumeIsolated { Given(values[ObjectIdentifier(t)] as? T.Value ?? T.defaultValue) }.value }
+        set { nonisolated(unsafe) let (t, v) = (trait, newValue); MainActor.assumeIsolated { values[ObjectIdentifier(t)] = v; all[ObjectIdentifier(t)] = { $0[t] = v }; told() } }
+    }
+    func contains(_ t: any UITraitDefinition.Type) -> Bool { all[ObjectIdentifier(t)] != nil }
+    func remove(_ t: any UITraitDefinition.Type) { all[ObjectIdentifier(t)] = nil; values[ObjectIdentifier(t)] = nil; told() }
+}
+/// Carries a value out of a closure that says it runs on the main actor.
+nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
+
+open class UIFocusEffect: NSObject {}
+@MainActor public protocol UIFocusItem: AnyObject { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+extension UIView: UIFocusItem {}
+public final class UIFocusSystem: NSObject {
+    public weak var focusedItem: (any UIFocusItem)?
+    static let one = UIFocusSystem()
+    public class func focusSystem(for environment: Any) -> UIFocusSystem? { one }
+    public func requestFocusUpdate(to: Any) {}
+    public func updateFocusIfNeeded() {}
+}
+
+open class UIImageView: UIView {
+    open var image: UIImage?, highlightedImage: UIImage?, isHighlighted = false, preferredSymbolConfiguration: UIImage.SymbolConfiguration?
+    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
+    public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open override var intrinsicContentSize: CGSize { image?.size ?? super.intrinsicContentSize }
+}
+open class UILabel: UIView {
+    open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { unready("the size of a label's text") }
+}
+public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
+open class UIVisualEffect: NSObject {}
+open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
+open class UIVisualEffectView: UIView {
+    open var effect: UIVisualEffect?
+    public let contentView = UIView()
+    public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+}
+open class UIActivityIndicatorView: UIView {
+    public nonisolated enum Style: Int, Sendable { case medium = 100, large }
+    open var style = Style.medium, hidesWhenStopped = true, color: UIColor! = .gray
+    public private(set) var isAnimating = false
+    public init(style: Style) { self.style = style; super.init(frame: .zero) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open func startAnimating() { isAnimating = true; isHidden = false }
+    open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
+}
