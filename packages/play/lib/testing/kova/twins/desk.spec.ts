@@ -91,6 +91,48 @@ test.describe('Desk', () => {
     }
   });
 
+  test('a slow line to the till', async ({ page }) => {
+    const total = `${(await shop.orders()).length} orders`, counts = await shop.counts(), till = page.getByTestId('till'), count = page.getByRole('button', { name: 'Count' });
+    const tills: { isOpen: boolean; sent: number; received: number }[] = [];
+    let held: (() => void)[] | undefined;
+    const release = () => { const sends = held ?? []; held = undefined; for (const send of sends) send(); };
+    const sent = () => tills.reduce((sum, till) => sum + till.sent, 0);
+    await page.routeWebSocket('**/till?*', socket => {
+      const server = socket.connectToServer(), state = { isOpen: true, sent: 0, received: 0 };
+      tills.push(state);
+      socket.onMessage(message => { state.sent++; const send = () => { if (state.isOpen) server.send(message); }; if (held) held.push(send); else send(); });
+      server.onMessage(message => { state.received++; socket.send(message); });
+      socket.onClose(() => { state.isOpen = false; void server.close(); });
+    });
+    await page.goto(address());
+    await expect(till).toHaveText('open');
+
+    await test.step('the answer comes when the line lets the question go', async () => {
+      held = [];
+      await count.click();
+      await count.click();
+      await expect.poll(sent).toBe(2);
+      await expect(till).toHaveText('counting');
+      expect(await shop.counts()).toBe(counts);
+      release();
+      await expect(till).toHaveText(total);
+      await expect.poll(() => shop.counts()).toBe(counts + 2);
+    });
+
+    await test.step('a page that goes away takes its question along', async () => {
+      held = [];
+      await count.click();
+      await expect.poll(sent).toBe(3);
+      await page.reload();
+      await expect(till).toHaveText('open');
+      release();
+      await count.click();
+      await expect(till).toHaveText(total);
+      expect(await shop.counts()).toBe(counts + 3);
+      expect(tills).toEqual([{ isOpen: false, sent: 3, received: 2 }, { isOpen: true, sent: 1, received: 1 }]);
+    });
+  });
+
   test('the till comes back after a cut', async ({ page }) => {
     const total = `${(await shop.orders()).length} orders`, till = page.getByTestId('till'), count = page.getByRole('button', { name: 'Count' });
     const sent: string[] = [], cuts: (() => void)[] = [];
@@ -108,7 +150,7 @@ test.describe('Desk', () => {
     await test.step('an answer that is late', async () => {
       await count.click();
       await expect.poll(() => sent).toEqual(['count']);
-      await expect(till).toHaveText('open');
+      await expect(till).toHaveText('counting');
       release();
       await expect(till).toHaveText(total);
     });

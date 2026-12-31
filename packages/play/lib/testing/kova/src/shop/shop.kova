@@ -61,6 +61,11 @@ pub fn (s: Shop).visitors(io: std::Io) u32!blinkrun::Failure {
     return try read<u32>(try ask(http::Method.Get, "/${s.id}/visitors", "", io))
 }
 
+// How often its till was asked to count.
+pub fn (s: Shop).counts(io: std::Io) u32!blinkrun::Failure {
+    return try read<u32>(try ask(http::Method.Get, "/${s.id}/counts", "", io))
+}
+
 fn read<T: serde::Deserialize>(text: String) T!blinkrun::Failure {
     let value: T!serde::DocumentError = json::deserialize<T>(text.clone())
     if value.error != null {

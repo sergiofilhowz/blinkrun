@@ -14,6 +14,8 @@ export class Shop {
   orders(): Promise<any[]> { return this.ask('GET', `/${this.id}/orders`); }
   /** How many pages show its orders now. */
   visitors(): Promise<number> { return this.ask('GET', `/${this.id}/visitors`); }
+  /** How often its till was asked to count. */
+  counts(): Promise<number> { return this.ask('GET', `/${this.id}/counts`); }
   private async ask(method: string, path: string, body?: any) {
     return (await fetch(`${process.env.SHOP}/api/shops${path}`, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' } })).json();
   }

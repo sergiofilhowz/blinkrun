@@ -456,6 +456,26 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
         try line.close(3001, io)
     }
 
+    if t.it("the socket of a page that is closed", io) {
+        let other: blinkrun::Page = try page.context().new_page(io)
+        let line: blinkrun::SocketRoute = try (
+            other.answer_web_socket("**/live", on_message, "", io)
+        )
+        try (
+            other.set_content(
+                "<p>new</p><script>new WebSocket('ws://calls.test/live').onopen = () => { document.querySelector('p').textContent = 'open'; }</script>",
+                io,
+            )
+        )
+        try t.expect(other.locator("p")).to_have_text("open", io)
+        try t.expect((try line.sockets(io))[0].is_open).to_be(true, io)
+        try other.close(io)
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            try rounds.expect((try line.sockets(io))[0].is_open).to_be(false, io)
+        }
+    }
+
     t.describe("before each", io)
     t.before_each(of_group)
 

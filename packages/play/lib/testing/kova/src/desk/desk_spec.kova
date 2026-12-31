@@ -30,6 +30,18 @@ fn passes(_: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blink
     return blinkrun::OnMessage.Pass
 }
 
+fn all_sent(
+    t: blinkrun::Test,
+    line: blinkrun::SocketRoute,
+    count: usize,
+    io: std::Io,
+) !blinkrun::Failure {
+    let sent: blinkrun::Poll = t.poll()
+    for try sent.again(io) {
+        try sent.expect((try line.messages(io)).len()).to_be(count, io)
+    }
+}
+
 // The total is there at a later visit, once.
 fn total_is_ready(page: blinkrun::Page, total: String, io: std::Io) !blinkrun::Failure {
     try page.reload(io)
@@ -168,6 +180,70 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
         }
     }
 
+    if t.it("a slow line to the till", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let counts: u32 = try given.counts(io)
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+
+        try t.step("the answer comes when the line lets the question go", io)
+        try line.hold_messages(io)
+        try count.click(io)
+        try count.click(io)
+        try all_sent(t, line, 2, io)
+        try t.expect(till).to_have_text("counting", io)
+        try t.expect(try given.counts(io)).to_be(counts, io)
+        try line.release(io)
+        try t.expect(till).to_have_text(total, io)
+        let asked: blinkrun::Poll = t.poll()
+        for try asked.again(io) {
+            try asked.expect(try given.counts(io)).to_be(counts + 2, io)
+        }
+
+        try t.step("a page that goes away takes its question along", io)
+        try line.hold_messages(io)
+        try count.click(io)
+        try all_sent(t, line, 3, io)
+        try t.page.reload(io)
+        try t.expect(till).to_have_text("open", io)
+        try line.release(io)
+        try count.click(io)
+        try t.expect(till).to_have_text(total, io)
+        try t.expect(try given.counts(io)).to_be(counts + 3, io)
+        try (
+            t
+            .expect(try line.sockets(io))
+            .to_equal(
+                List<blinkrun::Socket>.from([
+                    blinkrun::Socket{ is_open: false, sent: 3, received: 2 },
+                    blinkrun::Socket{ is_open: true, sent: 1, received: 1 },
+                ]),
+                io,
+            )
+        )
+    }
+
+    // Without a twin: over Chromium Playwright loses it, for what stands between a page and its
+    // server is in the page there, and goes with it.
+    if t.it("the last word of a page that goes away", io) {
+        let counts: u32 = try given.counts(io)
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        let left: json::Value = try t.page.evaluate(
+            "() => { socket.send('count'); location.reload(); }",
+            json::Value.Null,
+            io,
+        )
+        try t.expect(left).to_be_null(io)
+        let told: blinkrun::Poll = t.poll()
+        for try told.again(io) {
+            try told.expect(try given.counts(io)).to_be(counts + 1, io)
+        }
+        try t.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
+    }
+
     if t.it("the till comes back after a cut", io) {
         let total: String = "${(try given.orders(io)).len()} orders"
         let line: blinkrun::SocketRoute = try t.page.route_web_socket(
@@ -185,7 +261,7 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
         for try sent.again(io) {
             try sent.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
         }
-        try t.expect(till).to_have_text("open", io)
+        try t.expect(till).to_have_text("counting", io)
         try line.release(io)
         try t.expect(till).to_have_text(total, io)
 

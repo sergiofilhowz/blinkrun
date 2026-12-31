@@ -378,6 +378,8 @@ class Program {
     if (call === '$routeSocket') {
       const sockets = new Sockets(args[1], (url, text) => this._ask(message.id, { message: { url, text } }));
       await turn.call(site, () => target.routeWebSocket(args[0], (socket: any) => sockets.take(socket)));
+      // A route hears nothing of a page that is closed, as with Playwright.
+      target.once('close', () => sockets.end());
       return this.keep(sockets);
     }
     if (call[0] === '$') return turn.call(site, () => (special as any)[call](target, args, this));
@@ -550,45 +552,69 @@ class Tries {
 }
 
 interface SocketState { isOpen: boolean; sent: number; received: number }
+type Gate = ReturnType<typeof deferred<void>>;
+/** `lost` is the `hold` that was on when the page went away: what it held is for nobody. */
+interface SocketPair { socket: any; server?: any; state: SocketState; left: Gate; lost?: Gate; isCut?: boolean }
 /** The WebSockets that a route of the program's has caught. */
 class Sockets {
   _ask: (url: string, text: string) => Promise<any>;
   _hasServer: boolean;
-  _open = new Set<{ socket: any; server?: any; state: SocketState }>();
+  _open = new Set<SocketPair>();
   _all: SocketState[] = [];
   _messages: string[] = [];
   _refused?: number;
   /** What waits for `release`; undefined once it has come. */
   _held?: (() => void)[] = [];
+  /** From `hold` to `release`: what a page sends waits for it, and nobody is asked about it before. */
+  _line?: Gate;
   constructor(hasServer: boolean, ask: (url: string, text: string) => Promise<any>) { this._hasServer = hasServer; this._ask = ask; }
   take(socket: any) {
     const state: SocketState = { isOpen: this._refused === undefined, sent: 0, received: 0 };
     this._all.push(state);
     if (this._refused !== undefined) return void socket.close({ code: this._refused });
-    const pair = { socket, server: this._hasServer ? socket.connectToServer() : undefined, state };
-    socket._watch = (type: string) => { if (type === 'messageFromPage') state.sent++; else if (type === 'messageFromServer') state.received++; else { state.isOpen = false; this._open.delete(pair); } };
+    const pair: SocketPair = { socket, server: this._hasServer ? socket.connectToServer() : undefined, state, left: deferred() };
+    socket._watch = (type: string) => { if (type === 'messageFromPage') state.sent++; else if (type === 'messageFromServer') state.received++; else this._leave(pair); };
     this._open.add(pair);
+    let last = Promise.resolve(), asked = 0, end: (() => void) | undefined;
     // One after another: the program answers each on its own.
-    let last = Promise.resolve();
-    socket.onMessage((message: any) => { this._messages.push(String(message)); last = last.then(() => this._answer(pair, message)); });
+    socket.onMessage((message: any) => {
+      const line = this._line;
+      this._messages.push(String(message));
+      asked++;
+      last = last.then(async () => {
+        if (line) await Promise.race([line.promise, pair.left.promise]);
+        if (!pair.isCut && !(line && pair.lost === line)) await this._answer(pair, message);
+        if (!--asked) end?.();
+      });
+    });
+    // What the page said before it went still goes to the server, though the program is asked about it only now.
+    if (pair.server) socket.onClose((code: any, reason: any) => { end = () => void pair.server.close({ code, reason }); if (!asked) end(); });
   }
-  async _answer(pair: { socket: any; server?: any; state: SocketState }, message: any) {
+  async _answer(pair: SocketPair, message: any) {
     const url = pair.socket.url(), said = await this._ask(url, String(message)), answer = said?.answer;
     if (said?.failure !== undefined) throw new Error(`The handler of a WebSocket failed for a message to ${url}: ${said.failure}`);
-    if (!answer || !this._open.has(pair)) return;
-    if (answer.text !== undefined) return pair.socket.send(answer.text);
+    if (!answer || pair.isCut) return;
+    if (answer.text !== undefined) return void (this._open.has(pair) && pair.socket.send(answer.text));
     if (answer.close !== undefined) return this._cut(pair, answer.close);
     if (answer.drop) return;
-    const pass = () => { if (this._open.has(pair)) pair.server.send(message); };
     if (!pair.server) throw new Error(`The handler of a WebSocket let a message to ${url} pass, and there is no server behind \`answer_web_socket\``);
-    if (answer.hold && this._held) this._held.push(pass); else pass();
+    if (answer.hold && this._held) this._held.push(() => { if (this._open.has(pair)) pair.server.send(message); });
+    else pair.server.send(message);
   }
-  _cut(pair: { socket: any; server?: any; state: SocketState }, code: number) { this._open.delete(pair); pair.state.isOpen = false; void pair.server?.close(); void pair.socket.close({ code }); }
+  _leave(pair: SocketPair) { this._open.delete(pair); pair.state.isOpen = false; pair.lost ??= this._line; pair.left.resolve(); }
+  _cut(pair: SocketPair, code: number) { pair.isCut = true; this._leave(pair); void pair.server?.close(); void pair.socket.close({ code }); }
   send(text: string) { for (const { socket } of this._open) socket.send(text); }
+  end() { for (const pair of [...this._open]) this._leave(pair); }
   close(code: number) { if (this._held) this._held = []; for (const pair of [...this._open]) this._cut(pair, code); }
   refuse(code: number) { this._refused = code; this.close(code); }
   accept() { this._refused = undefined; }
-  release() { const held = this._held; this._held = undefined; for (const pass of held ?? []) pass(); }
+  hold() { this._line ??= deferred(); }
+  release() {
+    const held = this._held, line = this._line;
+    this._held = this._line = undefined;
+    for (const pass of held ?? []) pass();
+    line?.resolve();
+  }
   messages() { return this._messages; }
   sockets() { return this._all; }
 }

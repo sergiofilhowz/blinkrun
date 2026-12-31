@@ -107,14 +107,21 @@ pub fn (r: SocketRoute).accept(io: std::Io) !Failure {
     try r.act("accept", "", io)
 }
 
-// Sends on what is held. From now on `Hold` is `Pass`.
+// A slow network: all that the pages send from now on waits for `release`, on sockets that open
+// later too, and the function is asked about it only then. What the server sends still comes. A
+// page that goes away takes what is held along: nobody gets it, as on a network that is gone.
+pub fn (r: SocketRoute).hold_messages(io: std::Io) !Failure {
+    try r.act("hold", "", io)
+}
+
+// Sends on what is held, in its order. From now on `OnMessage.Hold` is `Pass`.
 pub fn (r: SocketRoute).release(io: std::Io) !Failure {
     try r.act("release", "", io)
 }
 
 // One of the route's sockets, as it is now.
 pub struct Socket implements serde::Serialize, serde::Deserialize {
-    // False once either side has closed it, and of one that was refused.
+    // False once either side has closed it or its page is gone, and of one that was refused.
     pub is_open: bool #key("isOpen"),
     // How many messages the page has sent on it, whatever became of them.
     pub sent: u32 #key("sent"),

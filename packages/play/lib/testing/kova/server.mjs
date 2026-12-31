@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…24 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…25 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -78,7 +78,7 @@ function connect() {
   socket.onclose = event => { show('closed (' + event.code + ')'); ${fault === 11 ? '' : `${fault === 24 ? 'new WebSocket(socket.url);' : ''} setTimeout(connect, 300);`} };
 }
 connect();
-count.onclick = () => socket.send('count');
+count.onclick = () => { show('${fault === 25 ? '0 orders' : 'counting'}'); socket.send('count'); };
 </script>`);
 
 const counter = page(`
@@ -151,13 +151,14 @@ const server = createServer(async (request, response) => {
   if (!way[2]) {
     if (request.method !== 'POST') return json([...shops.keys()]);
     const id = `shop-${++lastShop}`;
-    shops.set(id, { orders: [], listeners: new Set() });
+    shops.set(id, { orders: [], listeners: new Set(), counts: 0 });
     return json({ id }, 201);
   }
   const shop = shops.get(way[2]);
   if (!shop) return json({ error: 'no such shop' }, 404);
   if (!way[3]) { shops.delete(way[2]); for (const listener of shop.listeners) listener.end(); return json({}); }
   if (way[3] === 'visitors') return json(shop.listeners.size);
+  if (way[3] === 'counts') return json(shop.counts);
   if (way[3] === 'counter') return json({ said: fault === 17 ? 'no' : 'yes' }, fault === 17 ? 500 : 200);
   if (way[3] === 'export') {
     response.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="orders.csv"' });
@@ -180,15 +181,18 @@ const server = createServer(async (request, response) => {
   if (request.method === 'DELETE') { shop.orders = shop.orders.filter(order => order.id !== +way[4]); json({}); return tell(shop); }
   json(fault === 2 ? shop.orders.slice(1) : shop.orders);
 });
-// The till: it says how many orders there are when it is asked to count. Its messages are short and come whole.
+// The till: it says how many orders there are when it is asked to count. Its messages are short and come whole, several at once maybe.
 server.on('upgrade', (request, socket) => {
   const shop = shops.get(new URL(request.url, 'http://shop').searchParams.get('shop')), key = createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: upgrade\r\nsec-websocket-accept: ${key}\r\n\r\n`);
   socket.on('error', () => {});
-  socket.on('data', frame => {
-    if ((frame[0] & 15) === 8) return socket.end(Buffer.from([0x88, 0]));
-    const text = Buffer.from(frame.subarray(6, 6 + (frame[1] & 127)).map((byte, i) => byte ^ frame[2 + (i % 4)])).toString(), answer = Buffer.from(text === 'count' ? `${shop?.orders.length} orders` : 'what?');
-    socket.write(Buffer.concat([Buffer.from([0x81, answer.length]), answer]));
+  socket.on('data', bytes => {
+    for (let at = 0; at < bytes.length;) {
+      const frame = bytes.subarray(at, at += 6 + (bytes[at + 1] & 127));
+      if ((frame[0] & 15) === 8) return socket.end(Buffer.from([0x88, 0]));
+      const text = Buffer.from(frame.subarray(6).map((byte, i) => byte ^ frame[2 + (i % 4)])).toString(), answer = Buffer.from(text === 'count' && shop && ++shop.counts ? `${shop.orders.length} orders` : 'what?');
+      socket.write(Buffer.concat([Buffer.from([0x81, answer.length]), answer]));
+    }
   });
 });
 server.listen(Number(process.env.PORT), '127.0.0.1');
