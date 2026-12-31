@@ -174,7 +174,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         h.combine(count)
         withUnsafeBytes { h.combine(bytes: UnsafeRawBufferPointer(rebasing: $0.prefix(80))) }
     }
-    public var description: String { count == 1 ? "1 byte" : "\(count) bytes" }
+    public var description: String { "\(count) bytes" }
     public var debugDescription: String { description }
 
     public init(from decoder: any Decoder) throws {
@@ -292,7 +292,7 @@ extension Data {
     }()
     private static func fromBase64(_ x: UnsafeBufferPointer<UInt8>, _ lenient: Bool) -> [UInt8]? {
         let n = x.count
-        if !lenient, n % 4 != 0 { return nil }
+        if n > 0, n < 4 { return nil }
         var fine = true
         let out = [UInt8](unsafeUninitializedCapacity: n / 4 * 3 + 3) { out, made in
             values.withUnsafeBufferPointer { values in
@@ -310,7 +310,8 @@ extension Data {
                     i += 1
                     if v == 255 { if lenient { continue }; fine = false; break }
                     if v == 64 {
-                        // Two at most, and only where three or four would have been.
+                        // After whole groups there may be any number of them; else only where three or four would have been.
+                        if have == 0, o > 0 { pads = 4; break }
                         if have + pads < 2 { fine = false; break }
                         pads += 1
                         if have + pads == 4 {
@@ -329,8 +330,8 @@ extension Data {
                         (bits, have) = (0, 0)
                     }
                 }
-                // Nothing of the alphabet may come after the end.
-                while fine, i < n { if values[Int(x[i])] != 255 || !lenient { fine = false }; i += 1 }
+                // What comes after a group that ended isn't looked at when strangers are let in; else there may only be more of the same.
+                while fine, i < n, !lenient || pads == 4 { let v = values[Int(x[i])]; if v != 64, !(lenient && v == 255) { fine = false }; i += 1 }
                 if have != 0 { fine = false }
                 made = o
             }
@@ -434,6 +435,14 @@ extension ContiguousArray: MutableDataProtocol where Element == UInt8 {}
 
 // MARK: Bytes in an object
 
+/// Bytes of Swift's taken for an object, which print in the way that all once did.
+final class SwiftData: NSData, @unchecked Sendable {
+    override var description: String {
+        var out = "<"
+        for (i, b) in held.enumerated() { if i > 0, i % 4 == 0 { out += " " }; out += (b < 16 ? "0" : "") + String(b, radix: 16) }
+        return out + ">"
+    }
+}
 open class NSData: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
     public typealias ReadingOptions = Data.ReadingOptions
     public typealias WritingOptions = Data.WritingOptions

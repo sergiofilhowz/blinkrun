@@ -55,7 +55,12 @@ public func NSIntersectionRange(_ a: NSRange, _ b: NSRange) -> NSRange {
     return to > from ? NSRange(location: from, length: to - from) : NSRange()
 }
 public func NSStringFromRange(_ r: NSRange) -> String { r.description }
-public func NSRangeFromString(_ s: String) -> NSRange { NSRange(s) ?? NSRange() }
+public func NSRangeFromString(_ s: String) -> NSRange {
+    if let r = NSRange(s) { return r }
+    // One number alone is a place.
+    let digits = s.utf8.drop { $0 < 48 || $0 > 57 }.prefix { $0 >= 48 && $0 <= 57 }
+    return NSRange(location: Int(Substring(digits)) ?? 0, length: 0)
+}
 
 extension Range where Bound: BinaryInteger {
     public init?(_ r: NSRange) {
@@ -72,12 +77,18 @@ extension Range where Bound == Int {
 extension Range where Bound == String.Index {
     public init?(_ r: NSRange, in text: String) { self.init(r, within: text) }
     public init?<S: StringProtocol>(_ r: NSRange, in text: S) { self.init(r, within: text) }
-    /// None when an end is in the middle of a character of two units.
+    /// None when an end is in the middle of a character.
     private init?<S: StringProtocol>(_ r: NSRange, within text: S) {
         let units = text.utf16
         guard r.location != NSNotFound, r.location >= 0, r.length >= 0,
-              let a = units.index(units.startIndex, offsetBy: r.location, limitedBy: units.endIndex), let b = units.index(a, offsetBy: r.length, limitedBy: units.endIndex),
-              a == units.endIndex || units[a] & 0xFC00 != 0xDC00, b == units.endIndex || units[b] & 0xFC00 != 0xDC00 else { return nil }
+              let a = units.index(units.startIndex, offsetBy: r.location, limitedBy: units.endIndex), let b = units.index(a, offsetBy: r.length, limitedBy: units.endIndex) else { return nil }
+        // What isn't between two plain letters is looked at in full.
+        func fits(_ i: String.Index) -> Bool {
+            if i == units.startIndex || i == units.endIndex { return true }
+            let x = units[i], y = units[units.index(before: i)]
+            return x < 128 && y < 128 && x != 10 || String.Index(i, within: text) != nil
+        }
+        guard fits(a), fits(b) else { return nil }
         self = a..<b
     }
 }
@@ -139,7 +150,7 @@ public struct IndexSet: BidirectionalCollection, SetAlgebra, Hashable, Codable, 
         return low
     }
     public func contains(_ i: Int) -> Bool { let p = place(i); return p < runs.count && runs[p].lowerBound <= i }
-    public func contains(integersIn r: Range<Int>) -> Bool { if r.isEmpty { return true }; let p = place(r.lowerBound); return p < runs.count && runs[p].lowerBound <= r.lowerBound && runs[p].upperBound >= r.upperBound }
+    public func contains(integersIn r: Range<Int>) -> Bool { if r.isEmpty { return false }; let p = place(r.lowerBound); return p < runs.count && runs[p].lowerBound <= r.lowerBound && runs[p].upperBound >= r.upperBound }
     public func contains<R: RangeExpression>(integersIn r: R) -> Bool where R.Bound == Int { contains(integersIn: Self.whole(r)) }
     public func contains(integersIn s: IndexSet) -> Bool { s.runs.allSatisfy { contains(integersIn: $0) } }
     public func intersects(integersIn r: Range<Int>) -> Bool { let p = place(r.lowerBound); return !r.isEmpty && p < runs.count && runs[p].lowerBound < r.upperBound }
