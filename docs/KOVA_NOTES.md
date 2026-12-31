@@ -64,6 +64,9 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
 - `--internal-symbols` needs Kova's own linker, so no `c.h` in the program. A program with C keeps its symbols anyway: `nm` and `objdump` show them.
 - C with a `c.h`: a function of ours that calls C needs `#c(never_blocks)` on the line above it; a C function that returns a pointer gives `?Ptr<T>`; a struct
   with a `Ptr` field is a handle, whose `Cleanup`, `Clone` and `AnyThread` are written by hand; `ptr::cast` is only accepted as the value of a `let` with a type.
+- What `std::crypto` marks `#c(blocks)` (`update` of every hash, `hmac`, `seal`, `open`) goes to another thread and back at each call, once the program has tasks, however few bytes
+  it has. For a large body that costs nothing, for 32 bytes many times the hashing: PBKDF2 with 4096 turns took 31 ms of processor and stopped the loop for 50 to 200 ms. Now it takes 2.5 ms
+  (`Hasher.near` in `packages/keys`). A small program may not show it: outside of a loop that waits for descriptors the call is a plain one.
 - Release programs use mimalloc, whose large blocks ask for huge pages: a list of 4 MB of which 100 KB are used can take 2 MB for each
   part that is touched. `madvise(MADV_NOHUGEPAGE)` on the block, and `MADV_DONTNEED` on what isn't needed any more, brought a realm from 4 MB to 0.5 MB.
 - `return` of a sum over `u32`s that can pass 4 billion panics in a check build and wraps in a build without checks: count bytes in `usize`.

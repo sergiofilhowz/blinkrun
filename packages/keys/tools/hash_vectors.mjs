@@ -13,4 +13,10 @@ for (const name of names) {
   console.log('hkdf', name, 90, hex(hkdfSync(name, bytes(33, 4), bytes(12, 5), bytes(9, 6), 90)))
   console.log('hkdf0', name, 20, hex(hkdfSync(name, bytes(33, 4), '', '', 20)))
 }
+// What the length of a password, its text, the salt and the number of turns may change.
+for (const name of names) {
+  for (const n of [0, 1, 63, 64, 65, 127, 128, 129, 200]) console.log('kdf', name, hex(bytes(n, 6)), hex(bytes(16, 7)), 2, 40, pbkdf2Sync(bytes(n, 6), bytes(16, 7), 2, 40, name).toString('hex'))
+  for (const n of [0, 1, 200]) console.log('kdf', name, hex(bytes(9, 6)), hex(bytes(n, 7)), 1, 70, pbkdf2Sync(bytes(9, 6), bytes(n, 7), 1, 70, name).toString('hex'))
+}
+for (const name of ['sha1', 'sha256', 'sha512']) console.log('kdf', name, hex('pässwörd ключ 鍵 🔑'), hex(bytes(16, 7)), 4096, 32, pbkdf2Sync('pässwörd ключ 鍵 🔑', bytes(16, 7), 4096, 32, name).toString('hex'))
 for (const [N, r, p, n] of [[16, 1, 1, 64], [1024, 8, 2, 64], [2, 8, 1, 10]]) console.log('scrypt', N, r, p, n, scryptSync('password', 'NaCl', n, { N, r, p }).toString('hex'))

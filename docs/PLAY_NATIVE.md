@@ -158,6 +158,34 @@ reserves gigabytes of them for a heap that it never fills.
 | `BLINKRUN_LIBRARY=<dir>` | The library from there instead of the embedded one |
 | `packages/play/oracle/library.sh` | The library's own checks with this program (`node`, `expect`, `runner`), and projects run by both this and the real Playwright, printed line by line (`pages`; `pages native` for those in `oracle/projects/native`) |
 
+## Where the processor goes
+
+Samples of each millisecond of processor in the runner and its workers, over two folders of tests of one application (React, a production build, a WebSocket for changes),
+with `trace: 'retain-on-failure'` and three workers. December 2026, one round each.
+
+| Part | 60 tests with boards and lists, 46.9 s | 31 tests on a phone, 12.0 s |
+|---|---|---|
+| The interpreter, the page's scripts | 49.3 % | 41.6 % |
+| The interpreter, the library's own | 2.3 % | 4.1 % |
+| Style | 7.6 % | 7.2 % |
+| Lists, maps, system calls | 7.3 % | 8.3 % |
+| Memory allocation | 5.8 % | 5.4 % |
+| The collector of the scripts' heaps | 4.7 % | 2.1 % |
+| Layout and text | 4.5 % | 3.7 % |
+| DOM and the page's interfaces | 4.5 % | 3.9 % |
+| What drives the browser | 3.3 % | 4.2 % |
+| Painting | 3.1 % | 1.7 % |
+| Keys from passwords, for connections to a database | 2.5 % | 8.3 % |
+| Network, with TLS and inflate | 1.8 % | 2.4 % |
+| Compiling scripts | 1.7 % | 5.0 % |
+| Waiting and changing between tasks | 1.0 % | 1.7 % |
+| Pictures | 0.3 % | 0.0 % |
+
+- The pictures that a trace keeps while the test runs are 4.1 and 2.7 % of it, spread over painting, layout and DOM.
+- The keys were a mistake and are nearly gone since: see `Hasher.near` in `packages/keys`.
+- In the interpreter no single instruction stands out. Of all the processor, reading a property takes 8.4 %, more than half of it at two loads of the object's memory; going from
+  one instruction to the next 6.0 %; a call 3.0 %; every other one less than 1.5 %. That is the first folder.
+
 ## Known differences from Playwright
 
 - `textContent` right after an `evaluate` that sets `location.href` still sees the old page; in Chromium the new one is there as a rule.

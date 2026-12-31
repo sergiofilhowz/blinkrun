@@ -85,7 +85,7 @@ for (const [workers, run] of [[12, run30], [3, { ...run30, full: 20000 }], [3, {
 // What only `blinkrun test` has: the memory of a worker. BLINKRUN: the program, in place of the library on Node.
 const program = process.env.BLINKRUN ? [process.env.BLINKRUN] : [process.execPath, '--experimental-vm-modules', '--expose-internals', '--no-warnings', import.meta.dirname + '/host.ts'];
 const cache = fs.mkdtempSync(os.tmpdir() + '/blinkrun-unit-');
-process.on('exit', () => { for (const folder of [cache, ...['memory', 'order', 'simulated', 'stuck'].map(name => '/tmp/blinkrun-' + name)]) fs.rmSync(folder, { recursive: true, force: true }); });
+process.on('exit', () => { for (const folder of [cache, ...['memory', 'order', 'simulated', 'stuck', 'threads'].map(name => '/tmp/blinkrun-' + name)]) fs.rmSync(folder, { recursive: true, force: true }); });
 const runIn = (project: string, ...args: string[]) => spawnSync(program[0], [...program.slice(1), 'test', ...args], { cwd: `${import.meta.dirname}/${project}`, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0', BLINKRUN_CACHE: cache } });
 const run = (...args: string[]) => {
   const { status, stdout, stderr } = runIn('memory', '--reporter=list', ...args);
@@ -101,6 +101,9 @@ const over = /Error: worker used (\d+) MB \(limit (\d+) MB\)/;
 }
 for (const limit of ['0', '4000']) { const { status, stdout, counts } = run('--worker-memory', limit); assert.equal(`${status} ${counts}`, '0 3 passed', stdout); }
 for (const wrong of ['much', '-1', '1.5']) { const { status, stderr } = run('--worker-memory', wrong); assert.equal(status, 1); assert.match(stderr, /--worker-memory must be a number of megabytes, 0 for no limit/); }
+
+// A client of PostgreSQL makes such a key for every connection.
+if (process.platform === 'linux') { const { status, stdout } = runIn('threads', '--workers=1'); assert.equal(status, 0, stdout); assert.match(stdout, /3 passed/); }
 
 { // Each attempt that didn't end as expected keeps its journal once, with its pages if it failed before they went.
   const { stdout } = runIn('stuck', 'journal.spec.ts', '--workers=1', '--config=journal.config.ts'), lines = stdout.split('\n').filter(line => /^(kept|thing gone)/.test(line)).join('\n');
