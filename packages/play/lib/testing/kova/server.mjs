@@ -1,4 +1,4 @@
-// The shop that both kinds of specs test. FAULT=1…22 plants a mistake in its pages: both kinds have to find it.
+// The shop that both kinds of specs test. FAULT=1…24 plants a mistake in its pages: both kinds have to find it.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -40,7 +40,7 @@ changes.onopen = () => setTimeout(load, 300);
 document.querySelector('[type=search]').oninput = show;
 form.oninput = () => { form.elements[3].disabled = !form.customer.value; };
 form.onsubmit = async event => {
-  event.preventDefault();
+  event.preventDefault();${fault === 23 ? "\n  say('Saved the order of ' + form.customer.value);" : ''}
   const answer = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ customer: form.customer.value, kind: form.kind.value, gift: form.gift.checked }) });
   say(answer.ok ? 'Saved the order of ' + form.customer.value : 'The order was not saved');
   if (answer.ok) { form.reset(); form.oninput(); }
@@ -75,7 +75,7 @@ function connect() {
   socket = new WebSocket('ws://' + location.host + '/till?shop=' + shop);
   socket.onopen = () => show('open');
   socket.onmessage = event => show(event.data);
-  socket.onclose = event => { show('closed (' + event.code + ')'); ${fault === 11 ? '' : 'setTimeout(connect, 300);'} };
+  socket.onclose = event => { show('closed (' + event.code + ')'); ${fault === 11 ? '' : `${fault === 24 ? 'new WebSocket(socket.url);' : ''} setTimeout(connect, 300);`} };
 }
 connect();
 count.onclick = () => socket.send('count');

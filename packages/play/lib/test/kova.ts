@@ -218,6 +218,8 @@ class Program {
   _handles: any[] = [undefined];
   /** The contexts that a test opened beside its own. */
   _contexts: any[] = [];
+  /** What lets go the requests that a test holds. */
+  _held: (() => void)[] = [];
   /** The loops of a test, by their number in it. */
   _loops = new Map<number, Polled | Tries>();
   _routes = new Map<number, ReturnType<typeof deferred<any>>>();
@@ -274,8 +276,16 @@ class Program {
     const open = this._contexts;
     this._contexts = [];
     this._handles = [undefined];
+    this.letGo();
     await Promise.all(open.map(context => context.close().catch(() => {})));
   }
+  /** At the end of a test, after its pictures and before its pages close: a request that is held then would never be answered. */
+  hold(release: () => void) {
+    const { info } = this._turn!.turn, last = info._onTestFunctionEnd;
+    if (!this._held.length) info._onTestFunctionEnd = async () => { await last?.(); this.letGo(); };
+    this._held.push(release);
+  }
+  letGo() { for (const release of this._held.splice(0)) release(); }
   /** Ends it, and gives the places that the last failure passed, the innermost first. */
   async quit(): Promise<Frame[]> {
     this._last = '';
@@ -453,11 +463,24 @@ class Kept { told: any; constructor(told: any) { this.told = told; } }
 const parts = ['$keyboard', '$mouse', '$touchscreen', '$request', '$clock'];
 const toldOf = (request: any, headers: any) => ({ url: request.url(), method: request.method(), body: request.postData() ?? '', headers });
 
+const hasMethod = (request: any, method: string | RegExp) => (method instanceof RegExp ? method.test(request.method()) : request.method() === method);
+
 /** Calls whose shape in Kova is another one. */
 const special = {
   $nextResponse(page: any, [method, url]: any[], program: Program) {
     const base = page.context()._options.baseURL;
-    return coming(program, page.waitForResponse(method ? (response: any) => (method instanceof RegExp ? method.test(response.request().method()) : response.request().method() === method) && urlMatches(base, response.url(), url) : url));
+    return coming(program, page.waitForResponse(method ? (response: any) => hasMethod(response.request(), method) && urlMatches(base, response.url(), url) : url));
+  },
+  async $holdRequests(page: any, [method, url]: any[], program: Program) {
+    const over = deferred();
+    let isOver = false;
+    const release = () => { isOver = true; over.resolve(); };
+    program.hold(release);
+    await page.route(url, async (route: any) => {
+      if (!isOver && hasMethod(route.request(), method)) await over.promise;
+      return route.fallback();
+    });
+    return program.keep({ release });
   },
   $requests(page: any, [url]: any[], program: Program) {
     const base = page.context()._options.baseURL, seen: any[] = [];
@@ -526,25 +549,30 @@ class Tries {
   }
 }
 
+interface SocketState { isOpen: boolean; sent: number; received: number }
 /** The WebSockets that a route of the program's has caught. */
 class Sockets {
   _ask: (url: string, text: string) => Promise<any>;
   _hasServer: boolean;
-  _open = new Set<{ socket: any; server?: any }>();
+  _open = new Set<{ socket: any; server?: any; state: SocketState }>();
+  _all: SocketState[] = [];
   _messages: string[] = [];
   _refused?: number;
   /** What waits for `release`; undefined once it has come. */
   _held?: (() => void)[] = [];
   constructor(hasServer: boolean, ask: (url: string, text: string) => Promise<any>) { this._hasServer = hasServer; this._ask = ask; }
   take(socket: any) {
+    const state: SocketState = { isOpen: this._refused === undefined, sent: 0, received: 0 };
+    this._all.push(state);
     if (this._refused !== undefined) return void socket.close({ code: this._refused });
-    const pair = { socket, server: this._hasServer ? socket.connectToServer() : undefined };
+    const pair = { socket, server: this._hasServer ? socket.connectToServer() : undefined, state };
+    socket._watch = (type: string) => { if (type === 'messageFromPage') state.sent++; else if (type === 'messageFromServer') state.received++; else { state.isOpen = false; this._open.delete(pair); } };
     this._open.add(pair);
     // One after another: the program answers each on its own.
     let last = Promise.resolve();
     socket.onMessage((message: any) => { this._messages.push(String(message)); last = last.then(() => this._answer(pair, message)); });
   }
-  async _answer(pair: { socket: any; server?: any }, message: any) {
+  async _answer(pair: { socket: any; server?: any; state: SocketState }, message: any) {
     const url = pair.socket.url(), said = await this._ask(url, String(message)), answer = said?.answer;
     if (said?.failure !== undefined) throw new Error(`The handler of a WebSocket failed for a message to ${url}: ${said.failure}`);
     if (!answer || !this._open.has(pair)) return;
@@ -555,11 +583,12 @@ class Sockets {
     if (!pair.server) throw new Error(`The handler of a WebSocket let a message to ${url} pass, and there is no server behind \`answer_web_socket\``);
     if (answer.hold && this._held) this._held.push(pass); else pass();
   }
-  _cut(pair: { socket: any; server?: any }, code: number) { this._open.delete(pair); void pair.server?.close(); void pair.socket.close({ code }); }
+  _cut(pair: { socket: any; server?: any; state: SocketState }, code: number) { this._open.delete(pair); pair.state.isOpen = false; void pair.server?.close(); void pair.socket.close({ code }); }
   send(text: string) { for (const { socket } of this._open) socket.send(text); }
   close(code: number) { if (this._held) this._held = []; for (const pair of [...this._open]) this._cut(pair, code); }
   refuse(code: number) { this._refused = code; this.close(code); }
   accept() { this._refused = undefined; }
   release() { const held = this._held; this._held = undefined; for (const pass of held ?? []) pass(); }
   messages() { return this._messages; }
+  sockets() { return this._all; }
 }

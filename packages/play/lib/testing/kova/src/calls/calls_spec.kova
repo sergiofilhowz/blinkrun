@@ -46,6 +46,27 @@ fn ask(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
     return (said.text() ?? "").clone()
 }
 
+// Sends two that write, and keeps what comes back.
+const SLOW: String = r"""
+    () => {
+      window.came = [];
+      for (const method of ['POST', 'PUT']) fetch('/slow', { method }).then(answer => answer.text()).then(text => came.push(method + ' ' + text));
+    }
+    """
+
+fn came(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
+    return blinkrun::written(try p.evaluate("() => [...came].sort()", json::Value.Null, io))
+}
+
+fn said_by(method: String, p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
+    let said: json::Value = try p.evaluate(
+        "method => fetch('/slow', { method }).then(answer => answer.text())",
+        method,
+        io,
+    )
+    return (said.text() ?? "").clone()
+}
+
 fn now(p: blinkrun::Page, io: std::Io) String!blinkrun::Failure {
     let said: json::Value = try p.evaluate("() => new Date().toISOString()", json::Value.Null, io)
     return (said.text() ?? "").clone()
@@ -291,6 +312,45 @@ pub fn calls(t: blinkrun::Test, given: Visits, io: std::Io) !blinkrun::Failure {
             )
             .to_equal(json::Value.Text{ value: "gone" }, io)
         )
+    }
+
+    if t.it("a request that is held, and all others go on", io) {
+        try page.route(
+            "**",
+            blinkrun::Answer{ content_type: "text/html", body: "from the first", .. },
+            io,
+        )
+        try page.route_to("**/hello", hello, given.who, io)
+        try page.goto("http://calls.test/", io)
+        let writes: blinkrun::Regex = blinkrun::regex("^(POST|PUT)$")
+        let held: blinkrun::HeldRequests = try page.hold_requests(writes, "**/slow", io)
+        let sent: json::Value = try page.evaluate(SLOW, json::Value.Null, io)
+        try t.expect(sent).to_be_null(io)
+        // Two wait. The same address with another method passes, and so does what a function
+        // answers.
+        try t.expect(try ask(page, io)).to_be("Ada got tea at home", io)
+        try t.expect(try said_by("GET", page, io)).to_be("from the first", io)
+        try t.expect(try came(page, io)).to_be("[]", io)
+        try held.release(io)
+        let rounds: blinkrun::Poll = t.poll()
+        for try rounds.again(io) {
+            try (
+                rounds
+                .expect(try came(page, io))
+                .to_be(r#"["POST from the first","PUT from the first"]"#, io)
+            )
+        }
+        try t.expect(try said_by("PUT", page, io)).to_be("from the first", io)
+    }
+
+    if t.it("a request that nobody lets go", io) {
+        try page.route("**", blinkrun::Answer{ content_type: "text/html", body: PAGE, .. }, io)
+        try page.goto("http://calls.test/", io)
+        let held: bool = page.hold_requests("POST", "**/slow", io).error == null
+        try t.expect(held).to_be(true, io)
+        let sent: json::Value = try page.evaluate(SLOW, json::Value.Null, io)
+        try t.expect(sent).to_be_null(io)
+        try t.expect(try came(page, io)).not().to_contain("POST", io)
     }
 
     if t.it("a clock that stands, runs and jumps", io) {

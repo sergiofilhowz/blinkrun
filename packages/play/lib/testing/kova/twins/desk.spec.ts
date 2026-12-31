@@ -69,6 +69,28 @@ test.describe('Desk', () => {
     await expect(page.getByTestId('till')).toHaveText('7 orders');
   });
 
+  test('one till at a time', async ({ page }) => {
+    const total = `${(await shop.orders()).length} orders`, till = page.getByTestId('till');
+    const tills: { isOpen: boolean; sent: number; received: number }[] = [];
+    let cut = () => {};
+    await page.routeWebSocket('**/till?*', socket => {
+      const server = socket.connectToServer(), state = { isOpen: true, sent: 0, received: 0 };
+      tills.push(state);
+      socket.onMessage(message => { state.sent++; server.send(message); });
+      server.onMessage(message => { state.received++; socket.send(message); });
+      cut = () => { state.isOpen = false; void server.close(); void socket.close({ code: 3001 }); };
+    });
+    await page.goto(address());
+    for (const cuts of [0, 1]) {
+      await expect(till).toHaveText('open');
+      await page.getByRole('button', { name: 'Count' }).click();
+      await expect(till).toHaveText(total);
+      expect(tills).toEqual([...Array(cuts + 1).keys()].map(i => ({ isOpen: i === cuts, sent: 1, received: 1 })));
+      cut();
+      await expect(till).toHaveText('closed (3001)');
+    }
+  });
+
   test('the till comes back after a cut', async ({ page }) => {
     const total = `${(await shop.orders()).length} orders`, till = page.getByTestId('till'), count = page.getByRole('button', { name: 'Count' });
     const sent: string[] = [], cuts: (() => void)[] = [];

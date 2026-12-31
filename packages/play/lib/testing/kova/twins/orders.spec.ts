@@ -59,6 +59,23 @@ test.describe('Orders', () => {
     await expect.poll(async () => (await shop.orders()).length).toBe(before + 1);
   });
 
+  test('an order is told only when it is saved', async ({ page }) => {
+    const screen = new OrdersPage(page);
+    await screen.open(shop);
+    let release = () => {};
+    const released = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/orders', async route => { if (route.request().method() === 'POST') await released; await route.fallback(); });
+    await screen.customer.fill('Vera');
+    await screen.save.click();
+    await shop.add({ customer: 'Barbara' });
+    await expect(screen.row('Barbara')).toBeVisible();
+    await expect(screen.status).toHaveText('');
+    await expect(screen.row('Vera')).toHaveCount(0);
+    release();
+    await expect(screen.status).toHaveText('Saved the order of Vera');
+    await expect(screen.row('Vera')).toBeVisible();
+  });
+
   test("an order that isn't saved is told", async ({ page }) => {
     const screen = new OrdersPage(page);
     await page.route('**/orders', route => route.fulfill({ status: 500, body: '{}' }));

@@ -17,7 +17,7 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
 }
 ```
 
-`packages/play/lib/testing/kova` has 27 tests with their twins in TypeScript, and a server that can make 22 mistakes for both to find.
+`packages/play/lib/testing/kova` has 29 tests with their twins in TypeScript, and a server that can make 24 mistakes for both to find.
 
 ## The library
 
@@ -66,7 +66,12 @@ it from the checkout, as it does with the library in TypeScript.
   and returns an answer, or null to let the request go on. It gets nothing else, for a function in Kova takes nothing along.
 - `page.route_web_socket(url, function, text)` stands between a page and its server, `page.answer_web_socket` has no server behind it. The function gets each
   message of the page and says what becomes of it: `Pass`, `Drop`, `Hold` until `release`, `Answer` or `Close`. What the call returns speaks to the pages:
-  `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, and `messages` that were seen.
+  `send`, `close`, `refuse` for all sockets to come until `accept`, `release`, `messages` that were seen, and `sockets`.
+- `line.sockets(io)` gives a route's sockets in the order the page opened them, the refused ones too: `is_open` is false for these, as after a close.
+  `sent` counts the page's messages, whatever became of them. `received` counts only the server's: what the test sends itself isn't in it, so behind
+  `answer_web_socket` it is always 0.
+- `let held = try page.hold_requests("POST", "**/orders", io)` keeps requests waiting until `held.release(io)`, or the end of the test. Everything else goes on,
+  which a function of `route_to` that waits would stop: the functions of a spec are asked one after another.
 - What must begin before the click that causes it returns something to wait for: `next_response`, `next_popup`, `next_download`, `next_file_chooser`,
   `answer_next_dialog`.
 - What takes options in TypeScript has a second function here: `click_with(blinkrun::Click{ button: "right", .. }, io)`, `screenshot_with(…)`,

@@ -289,6 +289,29 @@ pub fn (c: Context).route(url: serde::Serialize, answer: Answer, io: std::Io) !F
     if try c.act("$route", "${written(url)},${written(answer)}", io) == json::Value.Null {}
 }
 
+// The requests with this method that a page makes from now on wait for `release`: what does it show
+// meanwhile? `method` is as in `next_response_to`. Requests with another one pass, and so does all
+// else that the page asks for. A request that was let go is for the routes before this one, and for
+// the server at last. A route that comes after it is asked first, and what it answers isn't held.
+pub struct HeldRequests {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).hold_requests(
+    method: serde::Serialize,
+    url: serde::Serialize,
+    io: std::Io,
+) HeldRequests!Failure {
+    let held: json::Value = try p.act("$holdRequests", "${written(method)},${written(url)}", io)
+    return HeldRequests{ at: handle_of(held), line: p.line.clone() }
+}
+
+// From now on they pass. The end of the test does it too.
+pub fn (h: HeldRequests).release(io: std::Io) !Failure {
+    if try h.line.ask(on(h.at, "release", ""), io) == json::Value.Null {}
+}
+
 pub fn (p: Page).unroute(url: serde::Serialize, io: std::Io) !Failure {
     if try p.act("unroute", written(url), io) == json::Value.Null {}
 }

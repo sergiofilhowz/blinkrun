@@ -267,6 +267,8 @@ export class WebSocketRoute {
   _url: string;
   _connected = false;
   _handlers: Record<string, any> = {};
+  /** Told of each event before anything is done with it. It changes nothing, as a handler would. */
+  _watch?: (type: string) => void;
   _server: any;
   constructor(id: number, url: string) {
     this._id = id;
@@ -285,6 +287,7 @@ export class WebSocketRoute {
   }
   _event(data: any) {
     const handler = this._handlers[data.type];
+    this._watch?.(data.type);
     if (data.type.startsWith('message')) {
       const message = typeof data.message === 'string' ? data.message : wrap(data.message);
       if (handler) handler(message);

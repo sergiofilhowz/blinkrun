@@ -112,6 +112,26 @@ pub fn (r: SocketRoute).release(io: std::Io) !Failure {
     try r.act("release", "", io)
 }
 
+// One of the route's sockets, as it is now.
+pub struct Socket implements serde::Serialize, serde::Deserialize {
+    // False once either side has closed it, and of one that was refused.
+    pub is_open: bool #key("isOpen"),
+    // How many messages the page has sent on it, whatever became of them.
+    pub sent: u32 #key("sent"),
+    // How many came from the server. What the test sends in its place isn't counted.
+    pub received: u32 #key("received"),
+}
+
+// In the order in which the page opened them.
+pub fn (r: SocketRoute).sockets(io: std::Io) List<Socket>!Failure {
+    let told: String = written(try r.line.ask(on(r.at, "sockets", ""), io))
+    let sockets: List<Socket>!serde::DocumentError = json::deserialize<List<Socket>>(told.clone())
+    if sockets.error != null {
+        return Failure.new("${told}: ${sockets.error}")
+    }
+    return sockets
+}
+
 // All that the page has sent, whatever became of it.
 pub fn (r: SocketRoute).messages(io: std::Io) List<String>!Failure {
     return as_texts(try r.line.ask(on(r.at, "messages", ""), io))

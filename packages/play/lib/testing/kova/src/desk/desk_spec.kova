@@ -26,6 +26,10 @@ fn count_waits(
     return blinkrun::OnMessage.Pass
 }
 
+fn passes(_: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blinkrun::Failure {
+    return blinkrun::OnMessage.Pass
+}
+
 // The total is there at a later visit, once.
 fn total_is_ready(page: blinkrun::Page, total: String, io: std::Io) !blinkrun::Failure {
     try page.reload(io)
@@ -144,6 +148,24 @@ pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failur
         try t.expect(till).to_have_text("open", io)
         try count.click(io)
         try t.expect(till).to_have_text("7 orders", io)
+    }
+
+    if t.it("one till at a time", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        for cuts in u32(0)..<2 {
+            try t.expect(till).to_have_text("open", io)
+            try count.click(io)
+            try t.expect(till).to_have_text(total, io)
+            var tills = List<blinkrun::Socket>.new()
+            for i in u32(0)..=cuts {
+                tills->push(blinkrun::Socket{ is_open: i == cuts, sent: 1, received: 1 })
+            }
+            try t.expect(try line.sockets(io)).to_equal(tills, io)
+            try line.close(3001, io)
+            try t.expect(till).to_have_text("closed (3001)", io)
+        }
     }
 
     if t.it("the till comes back after a cut", io) {

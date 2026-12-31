@@ -57,6 +57,21 @@ pub fn orders(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Fail
         }
     }
 
+    if t.it("an order is told only when it is saved", io) {
+        try screen.open(given, io)
+        let held: blinkrun::HeldRequests = try t.page.hold_requests("POST", "**/orders", io)
+        try screen.customer.fill("Vera", io)
+        try screen.save.click(io)
+        // The page goes on meanwhile: it asks for the list at the same address.
+        try given.add(shop::NewOrder{ customer: "Barbara", .. }, io)
+        try t.expect(screen.row("Barbara")).to_be_visible(io)
+        try t.expect(screen.status).to_have_text("", io)
+        try t.expect(screen.row("Vera")).to_have_count(0, io)
+        try held.release(io)
+        try t.expect(screen.status).to_have_text("Saved the order of Vera", io)
+        try t.expect(screen.row("Vera")).to_be_visible(io)
+    }
+
     if t.it("an order that isn't saved is told", io) {
         try t.page.route("**/orders", blinkrun::Answer{ status: 500, body: "{}", .. }, io)
         try t.page.goto(given.address(), io)
