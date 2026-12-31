@@ -336,7 +336,11 @@ func _rounded(_ x: Double, _ rule: FloatingPointRoundingRule) -> Double {
 @_native("rt.text_of_double") func _textOf(_ x: Double) -> String
 @_native("rt.text_of_float") func _textOf(_ x: Float) -> String
 @_native("rt.text_radix") func _textOf(_ x: UInt64, _ negative: Bool, _ radix: Int, _ uppercase: Bool) -> String
-@_native("rt.parse_double") func _parseDouble(_ text: String) -> Double?
+@_native("rt.parse_double") func _readDouble(_ text: String, _ out: inout Double) -> Bool
+func _parseDouble(_ text: String) -> Double? {
+    var out = 0.0
+    return _readDouble(text, &out) ? out : nil
+}
 
 // ---- yes and no ----
 

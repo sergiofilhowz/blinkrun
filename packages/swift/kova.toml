@@ -1,6 +1,6 @@
 name    = "swiftc"
 version = "0.1.0"
-public  = ["lang", "run"]
+public  = ["lang", "code", "make", "raw", "run"]
 
 [deps]
 text = { path = "../text" }

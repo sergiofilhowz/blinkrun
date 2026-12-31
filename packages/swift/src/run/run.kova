@@ -1,0 +1,763 @@
+import std
+import std::fs
+import std::time
+import swiftc::code
+import swiftc::lang
+import swiftc::make
+import swiftc::raw
+
+// Runs a program: a function is made when it is first called. The program runs on stacks of its
+// own, one for each of its tasks, and comes here for what only the compiler knows, for what goes in
+// and out, and when a task waits.
+
+// Room for code, for constant data, and for where calls go until there is code: near each other, so
+// that an instruction reaches all of it.
+const CODE_BYTES: u64 = 512 << 20
+
+const DATA_BYTES: u64 = 256 << 20
+
+const DOOR_BYTES: u64 = 64 << 20
+
+// The stack of the program's main task, and of each other one
+const MAIN_STACK: u64 = 64 << 20
+
+const TASK_STACK_BYTES: u64 = 1 << 20
+
+const GUARD: u64 = 64 << 10
+
+struct Stack {
+    // Where its memory is, and how much
+    at: u64,
+    bytes: u64,
+    pointer: u64,
+    job: u64,
+    // It waits to be woken
+    parked: bool,
+    // It was woken before it came to wait
+    woken: bool,
+    ended: bool,
+}
+
+struct Alarm {
+    at: u64,
+    stack: u32,
+}
+
+// Where the code of an instance is
+struct Made {
+    at: u64,
+    end: u64,
+    id: u32,
+}
+
+pub struct Runner {
+    pub m: make::Maker,
+    e: code::Emitter,
+    ways: Ways,
+    // Calls a function with what it holds, and lets that go
+    begin: u64,
+    // Where the next code goes, and where there is no more room
+    next: u64,
+    end: u64,
+    made: List<Made>,
+    // Which node of the program each place in the code is of
+    marks: List<code::Mark>,
+    marks_of: List<u32>,
+    stacks: List<Stack>,
+    // Stacks that have ended, to be used again
+    free: List<u32>,
+    ready: List<u32>,
+    first: usize,
+    alarms: List<Alarm>,
+    out: List<u8>,
+    // What the program ends with
+    code: u8,
+    over: bool,
+    names: Map<u32, String>,
+}
+
+pub fn Runner.new(w: own lang::Program) Runner {
+    let shared: u64 = raw::pages(STATE_BYTES, false)
+    if shared == 0 {
+        panic("there is no memory for the program")
+    }
+    raw::be_here(shared)
+    take_heap()
+    set_kept(SEED, raw::chance())
+    let room: u64 = raw::pages(CODE_BYTES + DATA_BYTES + DOOR_BYTES, true)
+    if room == 0 {
+        panic("there is no memory for the program's code")
+    }
+    var next: u64 = room
+    let ways: Ways = make_ways(mut next)
+    var b = Builder{
+        c: code::Code.new(),
+        e: code::Emitter.new(code::Stubs{ trap: ways.trap, release: 0, dispatch: 0 }),
+        at: next,
+    }
+    let heap: Heap = b->make_heap()
+    next = b.at
+    let release: u64 = make_release(mut next, heap.release)
+    let stubs = code::Stubs{ trap: ways.trap, release: release, dispatch: ways.dispatch }
+    b.e = code::Emitter.new(stubs)
+    b.at = next
+    let begin: u64 = b->make_begin()
+    next = b.at
+    let data = make::Store{ at: room + CODE_BYTES, end: room + CODE_BYTES + DATA_BYTES }
+    let doors = make::Store{
+        at: room + CODE_BYTES + DATA_BYTES,
+        end: room + CODE_BYTES + DATA_BYTES + DOOR_BYTES,
+    }
+    var r = Runner{
+        m: make::Maker.new(own w, data, doors),
+        e: code::Emitter.new(stubs),
+        ways: ways,
+        begin: begin,
+        next: next,
+        end: room + CODE_BYTES,
+        made: List<Made>.new(),
+        marks: List<code::Mark>.new(),
+        marks_of: List<u32>.new(),
+        stacks: List<Stack>.new(),
+        free: List<u32>.new(),
+        ready: List<u32>.new(),
+        first: 0,
+        alarms: List<Alarm>.new(),
+        out: List<u8>.new(),
+        code: 0,
+        over: false,
+        names: Map<u32, String>.new(),
+    }
+    r.m.make_stub = ways.make
+    r->name_heap(heap)
+    r->name_functions()
+    return r
+}
+
+// Memory for objects, as much of it as the system lets anybody name: it is only had when used.
+fn take_heap() {
+    var bytes: u64 = 64 << 30
+    var at: u64 = 0
+    for at == 0 {
+        at = raw::pages(bytes, false)
+        if at == 0 {
+            bytes /= 2
+        }
+        if bytes < (1 << 28) {
+            panic("there is no memory for the program")
+        }
+    }
+    let from: u64 = (at + CHUNK - 1) & ~(CHUNK - 1)
+    set_kept(HEAP, from)
+    set_kept(CHUNK_NEXT, 0)
+    set_kept(CHUNK_END, (at + bytes - from) / CHUNK)
+}
+
+// begin(code, held): what a new stack calls
+fn (b: mut Builder)->make_begin() u64 {
+    let v: List<u32> = b->begin(2)
+    var i: code::Ins = code::Op.CallTo.blank()
+    i.a = v[0]
+    i.c = b.c->list([v[1]])
+    i.b = b.c->list([])
+    b.c->push(i)
+    var r: code::Ins = code::Op.Release.blank()
+    r.a = v[1]
+    r.cc = 1
+    b.c->push(r)
+    b.c->give([])
+    return b->end()
+}
+
+fn (r: mut Runner)->name(name: String, at: u64) {
+    r.m.runtime->put(name.clone(), at)
+}
+
+fn (r: mut Runner)->name_heap(h: Heap) {
+    r->name("alloc", h.alloc)
+    r->name("object", h.object)
+    r->name("weak_keep", h.weak_keep)
+    r->name("weak_drop", h.weak_drop)
+    r->name("weak_load", h.weak_load)
+    r->name("unowned_load", h.unowned_load)
+    r->name("give_back", h.give_back)
+    r->name("free", raw::at1(rt_give))
+    r->name("room", raw::at1(rt_room))
+    r->name("copy_bytes", raw::at3(copy_bytes))
+    r->name("fill_bytes", raw::at3(fill_bytes))
+    r->name("compare_bytes", raw::at3(compare_bytes))
+}
+
+c fn copy_bytes(to: u64, from: u64, count: u64) u64 {
+    raw::move_bytes(to, from, count)
+    return 0
+}
+
+c fn fill_bytes(at: u64, byte: u64, count: u64) u64 {
+    raw::fill(at, u8(byte & 0xFF), count)
+    return 0
+}
+
+c fn compare_bytes(a: u64, b: u64, count: u64) u64 {
+    return u64.wrap(i64(raw::compare(a, b, count)))
+}
+
+c fn co_current(_: u64) u64 {
+    return kept(CURRENT)
+}
+
+// The job is kept by who set it, for as long as it is here.
+c fn co_job(_: u64) u64 {
+    let job: u64 = kept(JOB)
+    if job != 0 {
+        raw::set32(job + COUNT, raw::get32(job + COUNT) + 1)
+    }
+    return job
+}
+
+c fn co_set_job(job: u64) u64 {
+    set_kept(JOB, job)
+    return 0
+}
+
+// What the compiler answers, each by its place here
+const ASKS: [18]String = [
+    "trap",
+    "unready",
+    "try_failed",
+    "rt.write",
+    "rt.read_line",
+    "type_name",
+    "meta_cast",
+    "rt.reflect_kind",
+    "rt.reflect_count",
+    "rt.reflect_label",
+    "rt.reflect_child",
+    "rt.reflect_case",
+    "rt.co_spawn",
+    "rt.co_park",
+    "rt.co_wake",
+    "rt.co_wake_at",
+    "rt.co_yield",
+    "rt.scalar_name",
+]
+
+fn (r: mut Runner)->name_functions() {
+    r->name("rt.str_make", raw::at3(str_make))
+    r->name("rt.str_repair", raw::at3(str_repair))
+    r->name("rt.str_valid", raw::at2(str_valid))
+    r->name("rt.str_append", raw::at5(str_append))
+    r->name("rt.str_append_scalar", raw::at2(str_append_scalar))
+    r->name("rt.str_reserve", raw::at2(str_reserve))
+    r->name("rt.str_slice", raw::at5(str_slice))
+    r->name("rt.str_equal", raw::at8(str_equal))
+    r->name("rt.str_less", raw::at8(str_less))
+    r->name("rt.str_hash", raw::at4(str_hash))
+    r->name("rt.str_find", raw::at6(str_find))
+    r->name("rt.str_next", raw::at4(str_next))
+    r->name("rt.str_previous", raw::at4(str_previous))
+    r->name("rt.str_count", raw::at4(str_count))
+    r->name("rt.str_utf16_count", raw::at4(str_utf16_count))
+    r->name("rt.str_utf16_at", raw::at4(str_utf16_at))
+    r->name("rt.str_case", raw::at6(str_case))
+    r->name("rt.str_copy", raw::at5(str_copy))
+    r->name("rt.str_normal", raw::at6(str_normal))
+    r->name("rt.scalar_info", raw::at2(scalar_info))
+    r->name("rt.static_bytes", raw::at2(static_bytes))
+    r->name("rt.hash_bytes", raw::at2(hash_bytes))
+    r->name("rt.text_of_int", raw::at2(text_of_int))
+    r->name("rt.text_of_uint", raw::at2(text_of_uint))
+    r->name("rt.text_of_double", raw::at2(text_of_double))
+    r->name("rt.text_of_float", raw::at2(text_of_float))
+    r->name("rt.text_radix", raw::at5(text_radix))
+    r->name("rt.parse_double", raw::at3(parse_double))
+    r->name("rt.round", raw::at2(round_real))
+    r->name("rt.scale", raw::at2(scale))
+    r->name("rt.fmod", raw::at2(fmod))
+    r->name("rt.remainder", raw::at2(remainder))
+    r->name("rt.fma", raw::at3(fma))
+    r->name("rt.random", raw::at1(random))
+    r->name("rt.now", raw::at1(clock_now))
+    r->name("rt.co_current", raw::at1(co_current))
+    r->name("rt.co_job", raw::at1(co_job))
+    r->name("rt.co_set_job", raw::at1(co_set_job))
+    for i, name in ASKS {
+        var next: u64 = r.next
+        let at: u64 = r.ways.ask_function(ASK_FIRST + i64(i), mut next)
+        r.next = next
+        r->name(name, at)
+    }
+}
+
+// ---- making ----
+
+// Where the code of an instance is, made now if it isn't there.
+fn (r: mut Runner)->make(id: u32) u64 {
+    let i: usize = usize(id)
+    if r.m.insts[i].made {
+        return r.m.entries[i]
+    }
+    r.m->make(id)
+    if r.next + u64(r.m.c.ins.len()) * 64 + 4096 > r.end {
+        panic("the program is too large")
+    }
+    let at: u64 = r.next
+    let door: u64 = r.m.entries[i]
+    r.e->emit(mut r.m.c, at, r.m.entries)
+    raw::put(at, r.e.asm.bytes)
+    let size: u64 = u64(r.e.asm.bytes.len())
+    r.m.insts[i].made = true
+    r.m.insts[i].at = at
+    r.m.insts[i].size = u32(size)
+    r.m.entries[i] = at
+    // Whoever has gone to the door before goes on from there: `jmp at`
+    raw::set8(door, 0xE9)
+    raw::set32(door + 1, u32.wrap(at -% (door + 5)))
+    r.next = (at + size + 15) & ~u64(15)
+    r.made->push(Made{ at: at, end: at + size, id: id })
+    r.marks_of->push(u32(r.marks.len()))
+    r.marks->append(r.e.places)
+    return at
+}
+
+// ---- running ----
+
+fn asked(i: u64) u64 {
+    return kept(GIVEN + i * 8)
+}
+
+// Runs the program's main file until it ends, and gives what the process is to end with.
+pub fn (r: mut Runner)->run_main(io: std::Io) u8!std::IoError {
+    let main: u32 = r.m.w->main_function()
+    if main == 0 {
+        panic("the program has no main file")
+    }
+    if r.m.w.problems.len() > 0 {
+        var wrong = ""
+        for p in r.m.w.problems {
+            wrong->append("${r.m.w.place_of(p.at)}: ${p.text}\n")
+        }
+        var err = fs::FileWriter.stderr(io)
+        try err->write(wrong.bytes(), io)
+        return 1
+    }
+    let id: u32 = r.m->instance(make::Key.of(make::Ik.Main, main, 0))
+    let at: u64 = r->make(id)
+    r->new_stack(MAIN_STACK, at, 0)
+    r.go_to(1)
+    for !r.over {
+        raw::enter(r.ways.enter, raw::here(), 0)
+        try r->answer(io)
+    }
+    try r->flush(io)
+    return r.code
+}
+
+fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
+    let kind: u64 = kept(ASKED)
+    var out: u64 = 0
+    if kind >= u64(ASK_FIRST) {
+        out = try r->answer_function(ASKS[usize(kind - u64(ASK_FIRST))], io)
+    } else if kind == u64(ASK_MAKE) {
+        out = r->make(u32(asked(0)))
+    } else if kind == u64(ASK_DISPATCH) {
+        out = r->dispatch(asked(0), asked(1))
+    } else if kind == u64(ASK_TRAP) {
+        try r->trapped(asked(0), io)
+    } else if kind == u64(ASK_ENDED) {
+        try r->stack_ended(io)
+    } else {
+        try r->fail("an error that nobody caught: ${r->error_text(asked(0), asked(1))}", 0, io)
+    }
+    set_kept(ANSWER, out)
+}
+
+fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError {
+    match name {
+        "trap" => {
+            var text: String = text_of(asked(0), asked(1))
+            if text.len() == 0 {
+                text = "Fatal error"
+            }
+            try r->fail(text, r.node_of_caller(), io)
+        }
+        "unready" => {
+            let what: String = text_of(asked(0), asked(1))
+            try r->fail("not ready: ${what}", r.node_of_caller(), io)
+            r.code = 86
+        }
+        "try_failed" => {
+            let text: String = r->error_text(asked(0), asked(1))
+            let shown = "'try!' expression unexpectedly raised an error: ${text}"
+            try r->fail(shown, r.node_of_caller(), io)
+        }
+        "rt.write" => {
+            let b: Bytes = bytes_of(asked(0), asked(1), 0)
+            if asked(2) == 2 {
+                try r->flush(io)
+                var err = fs::FileWriter.stderr(io)
+                try err->write(text_of(asked(0), asked(1)).bytes(), io)
+            } else {
+                raw::take(b.at, b.count, mut r.out)
+                if r.out.len() > 32768 {
+                    try r->flush(io)
+                }
+            }
+        }
+        "rt.read_line" => {
+            try r->flush(io)
+            return try read_line(asked(0), io)
+        }
+        "type_name" => {
+            let type: u32 = r.m.info_types.get(asked(1)) ?? 0
+            put_kova_text(asked(0), r->type_name(type, asked(2) != 0))
+        }
+        "meta_cast" => return r->meta_cast(asked(0), asked(1))
+        "rt.reflect_kind" => return r->reflect_kind(asked(0), asked(1))
+        "rt.reflect_count" => return r->reflect_count(asked(0), asked(1))
+        "rt.reflect_label" => {
+            let label: String = r->reflect_label(asked(1), asked(2), i64.wrap(asked(3)))
+            put_kova_text(asked(0), label)
+        }
+        "rt.reflect_child" => r->reflect_child(asked(0), asked(1), asked(2), i64.wrap(asked(3)))
+        "rt.reflect_case" => {
+            let case: String = r->reflect_case(asked(1), asked(2))
+            put_kova_text(asked(0), case)
+        }
+        "rt.co_spawn" => return r->begin_stack(asked(0), asked(1))
+        "rt.co_park" => {
+            let me: usize = usize(kept(CURRENT))
+            if r.stacks[me - 1].woken {
+                r.stacks[me - 1].woken = false
+            } else {
+                r.stacks[me - 1].parked = true
+                try r->go_on(io)
+            }
+        }
+        "rt.co_wake" => r->wake(u32(asked(0)))
+        "rt.co_wake_at" => r->set_alarm(Alarm{ at: asked(1), stack: u32(asked(0)) })
+        "rt.co_yield" => {
+            r.ready->push(u32(kept(CURRENT)))
+            try r->go_on(io)
+        }
+        "rt.scalar_name" => set_words(asked(0), 0, ASCII)
+        _ => panic("`${name}` isn't answered")
+    }
+    return 0
+}
+
+fn (r: mut Runner)->flush(io: std::Io) !std::IoError {
+    if r.out.len() == 0 {
+        return
+    }
+    var out = fs::FileWriter.stdout(io)
+    try out->write(r.out, io)
+    r.out->clear()
+}
+
+fn read_line(to: u64, io: std::Io) u64!std::IoError {
+    var input = fs::FileReader.stdin(io)
+    var line = List<u8>.new()
+    var one: [1]u8 = [0]
+    for {
+        let got: ?[]u8 = try input->read(mut one, io)
+        if got == null || got.len() == 0 {
+            break
+        }
+        let c: u8 = got[0]
+        line->push(c)
+        if c == '\n' {
+            break
+        }
+    }
+    if line.len() == 0 {
+        return 0
+    }
+    let old: u64 = raw::get64(to + 8)
+    put_kova_text(to, String.from(own line))
+    let_go_text(old)
+    return 1
+}
+
+// Which code answers the question of a cell for a type: known from then on.
+fn (r: mut Runner)->dispatch(cell: u64, info: u64) u64 {
+    let question: u32 = u32(raw::get64(cell + 16))
+    let st: String = r.m.w->show_type(r.m.info_types.get(info) ?? 0)
+    let id: ?u32 = r.m->answer(question, info)
+    if id == null {
+        panic("nothing answers for a type")
+    }
+    let at: u64 = r->make(id)
+    raw::set64(cell, info)
+    raw::set64(cell + 8, at)
+    let mixed: u64 = (info >> 4) ^ (u64(question) *% 0x9E3B)
+    let place: u64 = raw::here() + KNOWN + (mixed & (KNOWN_COUNT - 1)) * 32
+    raw::set64(place, info)
+    raw::set64(place + 8, u64(question))
+    raw::set64(place + 16, at)
+    return at
+}
+
+// ---- stacks ----
+
+fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
+    var id: u32 = 0
+    if bytes == TASK_STACK_BYTES && r.free.len() > 0 {
+        id = r.free->pop() ?? 0
+    } else {
+        let room: u64 = raw::pages(bytes, false)
+        if room == 0 {
+            panic("there is no memory for another task")
+        }
+        raw::guard(room, GUARD)
+        r.stacks->push(
+            Stack{
+                at: room,
+                bytes: bytes,
+                pointer: 0,
+                job: 0,
+                parked: false,
+                woken: false,
+                ended: false,
+            },
+        )
+        id = u32(r.stacks.len())
+    }
+    let i: usize = usize(id) - 1
+    let top: u64 = r.stacks[i].at + r.stacks[i].bytes
+    r.stacks[i].pointer = r.ways.new_stack(top, r.begin, at, held)
+    r.stacks[i].job = 0
+    r.stacks[i].parked = false
+    r.stacks[i].woken = false
+    r.stacks[i].ended = false
+    return id
+}
+
+fn (r: Runner).go_to(id: u32) {
+    let s: Stack = r.stacks[usize(id) - 1]
+    set_kept(TASK_STACK, s.pointer)
+    set_kept(JOB, s.job)
+    set_kept(CURRENT, u64(id))
+}
+
+// A stack for a closure, which this one keeps until it has ended.
+fn (r: mut Runner)->begin_stack(at: u64, held: u64) u64 {
+    if held != 0 {
+        raw::set32(held + COUNT, raw::get32(held + COUNT) + 1)
+    }
+    let id: u32 = r->new_stack(TASK_STACK_BYTES, at, held)
+    r.ready->push(id)
+    return u64(id)
+}
+
+fn (r: mut Runner)->wake(id: u32) {
+    if id == 0 || usize(id) > r.stacks.len() || r.stacks[usize(id) - 1].ended {
+        return
+    }
+    let i: usize = usize(id) - 1
+    if r.stacks[i].parked {
+        r.stacks[i].parked = false
+        r.ready->push(id)
+    } else {
+        r.stacks[i].woken = true
+    }
+}
+
+fn (r: mut Runner)->set_alarm(a: Alarm) {
+    var i: usize = r.alarms.len()
+    for i > 0 && r.alarms[i - 1].at < a.at {
+        i -= 1
+    }
+    // The next one is the last.
+    r.alarms->insert_at(i, a)
+}
+
+// Leaves the stack that has asked, and goes on with the next that is ready: if none is, waits for
+// the time that one waits for.
+fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
+    let me: usize = usize(kept(CURRENT)) - 1
+    r.stacks[me].pointer = kept(TASK_STACK)
+    r.stacks[me].job = kept(JOB)
+    for {
+        r->ring()
+        if r.first < r.ready.len() {
+            let id: u32 = r.ready[r.first]
+            r.first += 1
+            if r.first == r.ready.len() {
+                r.ready->clear()
+                r.first = 0
+            }
+            r.go_to(id)
+            return
+        }
+        try r->flush(io)
+        let left: usize = r.alarms.len()
+        if left == 0 {
+            try r->fail("all tasks wait, and nothing is left that wakes one", 0, io)
+            return
+        }
+        let now: u64 = raw::clock(false)
+        let until: u64 = r.alarms[left - 1].at
+        if until > now {
+            try time::sleep(i64(until - now) * 1ns, io)
+        }
+    }
+}
+
+// Wakes those whose time has come.
+fn (r: mut Runner)->ring() {
+    if r.alarms.len() == 0 {
+        return
+    }
+    let now: u64 = raw::clock(false)
+    for r.alarms.len() > 0 && r.alarms[r.alarms.len() - 1].at <= now {
+        let one: ?Alarm = r.alarms->pop()
+        if one != null {
+            r->wake(one.stack)
+        }
+    }
+}
+
+fn (r: mut Runner)->stack_ended(io: std::Io) !std::IoError {
+    let me: u32 = u32(kept(CURRENT))
+    if me == 1 {
+        // The main task has ended, and the program with it.
+        r.over = true
+        return
+    }
+    r.stacks[usize(me) - 1].ended = true
+    r.free->push(me)
+    try r->go_on(io)
+}
+
+// ---- the end ----
+
+// Where in the program the code at an address is of: a node, or 0
+fn (r: Runner).node_at(at: u64) u32 {
+    let k: ?usize = r.made_at(at)
+    if k == null {
+        return 0
+    }
+    var node: u32 = 0
+    let from: usize = usize(r.marks_of[k])
+    var end: usize = r.marks.len()
+    if k + 1 < r.made.len() {
+        end = usize(r.marks_of[k + 1])
+    }
+    for i in from..<end {
+        if u64(r.marks[i].from) + r.made[k].at >= at {
+            break
+        }
+        node = r.marks[i].node
+    }
+    return node
+}
+
+fn (r: Runner).made_at(at: u64) ?usize {
+    var low: usize = 0
+    var high: usize = r.made.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if r.made[middle].at <= at {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    if low == 0 || at > r.made[low - 1].end {
+        return null
+    }
+    return low - 1
+}
+
+// The address that who has asked goes back to: over the six registers and the call to the way
+// itself
+fn (r: Runner).node_of_caller() u32 {
+    return r.node_at(raw::get64(kept(TASK_STACK) + 56))
+}
+
+fn (r: mut Runner)->trapped(at: u64, io: std::Io) !std::IoError {
+    let which: u32 = raw::get32(at)
+    let node: u32 = raw::get32(at + 4)
+    try r->fail(trap_text(which), node, io)
+    if which == code::TRAP_UNREADY {
+        r.code = 86
+    }
+}
+
+fn trap_text(which: u32) String {
+    match which {
+        code::TRAP_OVERFLOW => return "Fatal error: arithmetic overflow"
+        code::TRAP_DIVISION => return "Fatal error: Division by zero, or its result doesn't fit"
+        code::TRAP_FLOAT => {
+            return "Fatal error: this value cannot be converted to a whole number of that type"
+        }
+        code::TRAP_SHIFT => return "Fatal error: a shift by less than 0"
+        code::TRAP_NIL => {
+            return "Fatal error: Unexpectedly found nil while unwrapping an Optional value"
+        }
+        code::TRAP_CAST => return "Could not cast value to that type"
+        code::TRAP_TRY => return "Fatal error: 'try!' expression unexpectedly raised an error"
+        code::TRAP_UNOWNED => {
+            return "Fatal error: Attempted to read an unowned reference but the object was already deallocated"
+        }
+        code::TRAP_UNREADY => return "not ready"
+        code::TRAP_RANGE => return "Fatal error: a number doesn't fit into its type"
+        code::TRAP_ENDED => return "Fatal error: a function that never returns has returned"
+        _ => return "Fatal error"
+    }
+}
+
+// Ends the program with a message, where it happened, and what was being called.
+fn (r: mut Runner)->fail(text: String, node: u32, io: std::Io) !std::IoError {
+    try r->flush(io)
+    var all = ""
+    if node != 0 {
+        all->append("${r.m.w.place_of(r.m.w.node(node).at)}: ")
+    }
+    all->append("${text}\n")
+    all->append(r->trace())
+    for one in r.m.problems {
+        all->append("not understood: ${one}\n")
+    }
+    var err = fs::FileWriter.stderr(io)
+    try err->write(all.bytes(), io)
+    r.over = true
+    r.code = 132
+}
+
+// The functions that are being called: whatever is on the stack that is an address in one of them.
+fn (r: mut Runner)->trace() String {
+    var out = ""
+    let me: usize = usize(kept(CURRENT)) - 1
+    let end: u64 = r.stacks[me].at + r.stacks[me].bytes
+    var at: u64 = kept(TASK_STACK)
+    var count: usize = 0
+    for at < end && count < 24 {
+        let x: u64 = raw::get64(at)
+        at += 8
+        let k: ?usize = r.made_at(x)
+        if k == null || x < r.made[0].at {
+            continue
+        }
+        let node: u32 = r.node_at(x)
+        var place = ""
+        if node != 0 {
+            place = r.m.w.place_of(r.m.w.node(node).at)
+        }
+        let id: u32 = r.made[k].id
+        out->append("    in ${r.m->name_of(id)}  ${place}\n")
+        count += 1
+    }
+    return out
+}
+
+// How much a program has made
+pub fn (r: Runner).show_use() String {
+    var bytes: u64 = 0
+    for one in r.made {
+        bytes += one.end - one.at
+    }
+    let chunks: u64 = kept(CHUNK_NEXT)
+    return "${r.made.len()} functions, ${bytes / 1024} KB of code, ${chunks * 64} KB for objects"
+}

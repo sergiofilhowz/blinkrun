@@ -425,7 +425,7 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
             let error: u32 = w->caught(before)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
-                let inside: u32 = w->catch_scope(c.a, error, scope)
+                let inside: u32 = w->catch_scope(w.p.tree.item(n.b, i), error, scope)
                 w->branches(c.b, inside, to)
             }
             return given
@@ -441,6 +441,20 @@ fn (w: mut Program)->block(node: u32, scope: u32, f: mut Frame) {
     var at: u32 = w->hoist(list, scope)
     for i in 0..<w.p.tree.count(list) {
         at = w->statement(w.p.tree.item(list, i), at, mut f)
+    }
+}
+
+// The statements of a file. What it declares is seen by all of it, and checked by itself.
+fn (w: mut Program)->main_statements(node: u32) {
+    let list: u32 = w.node(node).a
+    var f = Frame{ result: T_VOID, found: 0, builder: 0 }
+    var at: u32 = 0
+    for i in 0..<w.p.tree.count(list) {
+        let one: u32 = w.p.tree.item(list, i)
+        match w.node(one).kind {
+            Nk.Var, Nk.Function, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Macro => {}
+            _ => at = w->statement(one, at, mut f)
+        }
     }
 }
 
@@ -567,7 +581,7 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             let error: u32 = w->caught(before)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
-                let inside: u32 = w->catch_scope(c.a, error, scope)
+                let inside: u32 = w->catch_scope(w.p.tree.item(n.b, i), error, scope)
                 w->block(c.b, inside, mut f)
             }
         }
@@ -617,7 +631,7 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
 }
 
 // What an `any P<X>` says of an associated type of its protocol.
-fn (w: mut Program)->bound_member(any: u32, name: u32) u32 {
+pub fn (w: mut Program)->bound_member(any: u32, name: u32) u32 {
     w.s.opened += 1
     let opened: u32 = w.types->make(Kd.Opened, any, [w.s.opened])
     let member: u32 = w->member_type(opened, name, w.env)
@@ -886,9 +900,10 @@ fn (w: mut Program)->thrown_by(from: usize) {
     }
 }
 
-fn (w: mut Program)->catch_scope(list: u32, error: u32, scope: u32) u32 {
+fn (w: mut Program)->catch_scope(node: u32, error: u32, scope: u32) u32 {
+    let list: u32 = w.node(node).a
     if list == 0 {
-        return w->error_name(list, error, scope)
+        return w->error_name(node, error, scope)
     }
     var at: u32 = scope
     for i in 0..<w.p.tree.count(list) {
@@ -908,6 +923,7 @@ fn (w: mut Program)->catch_scope(list: u32, error: u32, scope: u32) u32 {
 // `error`, which a `catch` without a pattern has
 fn (w: mut Program)->error_name(node: u32, type: u32, scope: u32) u32 {
     let decl: u32 = w->local(node, W_ERROR, type, D_LET, 1)
+    w->pick_note(node, decl, 0, 0, HOW_LOCAL)
     return w->enter(scope, decl)
 }
 

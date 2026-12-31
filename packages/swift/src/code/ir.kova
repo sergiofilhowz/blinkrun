@@ -78,7 +78,7 @@ pub enum Op implements std::Equality {
     CallCell,
     // imm: address of a C function
     CallC,
-    // a: object, or 0 where `cc` is 1
+    // a: object; `cc`: + 1 if it may be 0, + 2 if it is a text that may be all in its words
     Retain,
     Release,
     // a: type word, b: the word beside it

@@ -1,0 +1,263 @@
+import std::utf8
+
+// What is asked of a checked program by who makes code of it.
+
+// The members `name` of a type or a protocol, those of its extensions too.
+pub fn (w: mut Program)->members_of(decl: u32, name: u32) List<u32> {
+    w->open(decl)
+    var out = List<u32>.new()
+    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    for at != 0 {
+        out->push(at)
+        at = w.decl(at).next
+    }
+    return out
+}
+
+// A member of that name, or 0: of a protocol, what it asks for.
+pub fn (w: mut Program)->member_named(decl: u32, name: u32) u32 {
+    w->open(decl)
+    let first: u32 = w.members.get(pair(decl, name)) ?? 0
+    var at: u32 = first
+    for at != 0 {
+        if (w.decl(at).flags & D_REQUIREMENT) != 0 {
+            return at
+        }
+        at = w.decl(at).next
+    }
+    return first
+}
+
+// All protocols that a type conforms to, those that they refine too.
+pub fn (w: mut Program)->protocols_of(type: u32) List<u32> {
+    var out = List<u32>.new()
+    if w.types.kind(type) == Kd.Any {
+        for i in 0..<(usize(w.types.at(type).count) / 2) {
+            w->add_protocol(mut out, w.types.part(type, 2 * i))
+        }
+        return out
+    }
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        let decl: u32 = w.types.at(at).a
+        w->trace(decl)
+        let info: usize = usize(w.decl(decl).info)
+        for i in 0..<w.nominals[info].conforms.len() {
+            w->add_protocol(mut out, w.conformances[usize(w.nominals[info].conforms[i])].protocol)
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
+    return out
+}
+
+fn (w: mut Program)->add_protocol(out: mut List<u32>, protocol: u32) {
+    w->refine(protocol)
+    if !out.contains(protocol) {
+        out->push(protocol)
+    }
+    for i in 0..<w.nominal(protocol).refines.len() {
+        let one: u32 = w.nominal(protocol).refines[i]
+        if !out.contains(one) {
+            out->push(one)
+        }
+    }
+}
+
+// The name `self` of a member's body
+pub fn (w: mut Program)->self_decl(decl: u32) u32 {
+    let ctx: u32 = w.s.ctx
+    w.s.ctx = decl
+    let scope: u32 = w->self_scope(decl)
+    w.s.ctx = ctx
+    return w.scopes[usize(scope)].decl
+}
+
+// Which parameter each argument of a call goes to. `trailing`: how many closures come after the
+// brackets.
+pub fn (w: mut Program)->fit_of(list: u32, trailing: usize, decl: u32, type: u32) List<u32> {
+    let count: usize = w.p.tree.count(list)
+    let first: usize = w.s.args.len()
+    for i in 0..<count {
+        let a: Node = w.node(w.p.tree.item(list, i))
+        w.s.args->push(ArgInfo{ label: a.a, type: 0, node: a.b, trailing: i + trailing >= count })
+    }
+    w.s.calls->push(CallInfo{ first: u32(first), count: u32(count), node: 0 })
+    let call: u32 = u32(w.s.calls.len()) - 1
+    w->fit(call, decl, type)
+    let out: List<u32> = w.s.fits.clone()
+    w.s.calls->pop()
+    w.s.args->keep_first(first)
+    return out
+}
+
+pub fn (w: Program).core_module() u32 {
+    return w.core
+}
+
+// The protocol that says how the texts of a type are put together
+pub fn (w: Program).member_type_protocol(_: u32) u32 {
+    return w.core_type(W_BIG_STRING_INTERPOLATION_PROTOCOL)
+}
+
+// ---- texts ----
+
+// How far the lines of a text of many lines are moved in: as far as its last quotes are.
+pub fn (p: Parser).indent_of(end: u32) usize {
+    var n: usize = 0
+    var at: usize = usize(end)
+    for at > 0 && (p.src[at - 1] == ' ' || p.src[at - 1] == '\t') {
+        at -= 1
+        n += 1
+    }
+    return n
+}
+
+// What a part of a text literal says. `first` and `last`: it is that part of a text of many lines.
+pub fn (p: Parser).text_of(n: Node, first: bool, last: bool, indent: usize) String {
+    var out = ""
+    let multi: bool = (n.c & 256) != 0
+    let hashes: usize = usize(n.c & 255)
+    var i: usize = usize(n.a)
+    var end: usize = usize(n.b)
+    if multi && first {
+        for i < end && p.src[i] != '\n' {
+            i += 1
+        }
+        i = p.next_line(i, end, indent)
+    }
+    if multi && last {
+        // The line break before the last quotes isn't part of it.
+        for end > i && p.src[end - 1] != '\n' {
+            end -= 1
+        }
+        if end > i {
+            end -= 1
+        } else {
+            return out
+        }
+    }
+    var from: usize = i
+    for i < end {
+        let c: u8 = p.src[i]
+        if c == '\n' && multi {
+            out->append(p.src[from..<(i + 1)])
+            i = p.next_line(i, end, indent)
+            from = i
+            continue
+        }
+        if c != '\\' || !p.marks(i + 1, hashes) {
+            i += 1
+            continue
+        }
+        out->append(p.src[from..<i])
+        i += 1 + hashes
+        if i >= end {
+            from = end
+            break
+        }
+        let what: u8 = p.src[i]
+        i += 1
+        match what {
+            'n' => out->push('\n')
+            't' => out->push('\t')
+            'r' => out->push(13)
+            '0' => out->push(0)
+            'u' => {
+                var code: u32 = 0
+                i += 1
+                for i < end && p.src[i] != '}' {
+                    let d: u8 = p.src[i]
+                    if d >= '0' && d <= '9' {
+                        code = code * 16 + u32(d - '0')
+                    } else if d >= 'a' {
+                        code = code * 16 + u32(d - 'a') + 10
+                    } else {
+                        code = code * 16 + u32(d - 'A') + 10
+                    }
+                    i += 1
+                }
+                i += 1
+                utf8::push(mut out, code)
+            }
+            ' ', '\t', '\n' => {
+                // The line goes on in the next one.
+                i -= 1
+                for i < end && p.src[i] != '\n' {
+                    i += 1
+                }
+                i = p.next_line(i, end, indent)
+            }
+            _ => out->push(what)
+        }
+        from = i
+    }
+    if from < end {
+        out->append(p.src[from..<end])
+    }
+    return out
+}
+
+// Where what a line says begins, the line break before it being at `at`.
+fn (p: Parser).next_line(at: usize, end: usize, indent: usize) usize {
+    var i: usize = at + 1
+    var n: usize = 0
+    for n < indent && i < end && (p.src[i] == ' ' || p.src[i] == '\t') {
+        i += 1
+        n += 1
+    }
+    return i
+}
+
+// The last declaration of a name in a module, or 0.
+pub fn (w: Program).global_named(module: u32, name: u32) u32 {
+    return w.globals.get(pair(module, name)) ?? 0
+}
+
+// A tuple of these types, even of one.
+pub fn (t: mut Types)->tuple_of(types: []u32) u32 {
+    return t->tuple(types)
+}
+
+// The variables outside of bodies that a `Bind` declares
+pub fn (w: Program).declared_by(bind: u32) List<u32> {
+    var out = List<u32>.new()
+    for i in 1..<w.decls.len() {
+        if w.decls[i].node == bind && w.decls[i].kind == Dk.Var {
+            if (w.decls[i].flags & (D_LOCAL | D_SYNTHETIC)) == 0 {
+                out->push(u32(i))
+            }
+        }
+    }
+    return out
+}
+
+// Checks the statements of the file that is the program; the function that they are, or 0 where
+// there is no such file.
+pub fn (w: mut Program)->main_function() u32 {
+    for i in 0..<w.files.len() {
+        if !w.files[i].main {
+            continue
+        }
+        let block: u32 = w.files[i].block
+        let id: u32 = u32(w.decls.len())
+        w.decls->push(
+            Decl{
+                kind: Dk.Function,
+                state: S_KNOWN,
+                name: W_MAIN,
+                node: block,
+                parent: w.modules[usize(w.files[i].module)].decl,
+                file: u32(i),
+                flags: D_SYNTHETIC,
+                type: w.types->make(Kd.Function, 0, [T_VOID, 0]),
+                generics: NO_GENERICS,
+                ..
+            },
+        )
+        w->begin_body(id)
+        w->main_statements(block)
+        w->end_body()
+        return id
+    }
+    return 0
+}

@@ -1,5 +1,6 @@
 import std::testing
 import swiftc::code
+import swiftc::raw
 
 // Code that is made here and run here.
 
@@ -14,14 +15,14 @@ struct Lab {
 }
 
 fn lab() Lab {
-    return Lab{ c: code::Code.new(), e: code::Emitter.new(stubs()), at: pages(1 << 20, true) }
+    return Lab{ c: code::Code.new(), e: code::Emitter.new(stubs()), at: raw::pages(1 << 20, true) }
 }
 
 fn (l: mut Lab)->run(a: u64, b: u64) u64 {
     let none: []u64 = []
     l.e->emit(mut l.c, l.at, none)
-    put(l.at, l.e.asm.bytes)
-    return enter(l.at, a, b)
+    raw::put(l.at, l.e.asm.bytes)
+    return raw::enter(l.at, a, b)
 }
 
 fn (l: mut Lab)->begin() [2]u32 {

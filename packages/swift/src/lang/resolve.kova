@@ -44,7 +44,7 @@ pub fn (w: Program).unwrapped(type: u32) u32 {
 
 // ---- names of types ----
 
-fn (k: Dk).names_type() bool {
+pub fn (k: Dk).names_type() bool {
     match k {
         Dk.Alias, Dk.Associated, Dk.Generic => return true
         _ => return k.is_type()

@@ -1,0 +1,302 @@
+import swiftc::code
+import swiftc::lang
+import swiftc::make
+import swiftc::raw
+
+// What a program asks of the types of its values while it runs. A value of any type is two words:
+// the value itself, or an object with it, and what is known of its type, + 1 if it is an object.
+
+const NOTHING: u64 = 0
+
+const STRUCT: u64 = 1
+
+const CLASS: u64 = 2
+
+const ENUM: u64 = 3
+
+const TUPLE: u64 = 4
+
+const TYPE: u64 = 5
+
+const OPTIONAL: u64 = 6
+
+struct Seen {
+    type: u32,
+    // Where the value is
+    at: u64,
+}
+
+// The type of a value, and where it lies.
+fn (r: mut Runner)->see(low: u64, high: u64) Seen {
+    let type: u32 = r.m.info_types.get(high & ~u64(1)) ?? 0
+    if r.m.is_class(type) {
+        return Seen{ type: type, at: low }
+    }
+    if (high & 1) != 0 && !r.m->is_object_form(type) {
+        return Seen{ type: type, at: low + u64(r.m->box_at(type)) }
+    }
+    let slot: u64 = raw::here() + SHOWN + 128
+    raw::set64(slot, low)
+    return Seen{ type: type, at: slot }
+}
+
+fn (r: mut Runner)->reflect_kind(low: u64, high: u64) u64 {
+    let s: Seen = r->see(low, high)
+    match r.m.kind_of(s.type) {
+        lang::Kd.Tuple => return TUPLE
+        lang::Kd.Meta => return TYPE
+        lang::Kd.Nominal => {
+            if r.m.is_class(s.type) {
+                return CLASS
+            }
+            if r.m.w.unwrapped(s.type) != 0 {
+                return OPTIONAL
+            }
+            if r.m.w.decl(r.m.decl_of(s.type)).kind == lang::Dk.Enum {
+                return ENUM
+            }
+            return STRUCT
+        }
+        _ => return NOTHING
+    }
+}
+
+// Which case the enum at an address is of
+fn (r: mut Runner)->case_of(type: u32, at: u64) usize {
+    let l: make::Layout = r.m->layout(type)
+    if l.how == make::Ek.None {
+        return 0
+    }
+    let tag: u64 = read_as(l.tag.w, at + u64(l.tag.at))
+    if l.how != make::Ek.Niche {
+        return usize(tag)
+    }
+    for i in 0..<usize(l.fields) {
+        if i != usize(l.full) && u64(r.m.case_at(l, i).order) == tag {
+            return i
+        }
+    }
+    return usize(l.full)
+}
+
+fn read_as(w: u8, at: u64) u64 {
+    match code::size_of(w) {
+        1 => return u64(raw::get8(at))
+        2 => return u64(raw::get16(at))
+        4 => return u64(raw::get32(at))
+        _ => return raw::get64(at)
+    }
+}
+
+struct Part {
+    name: u32,
+    type: u32,
+    at: u64,
+}
+
+// What a value is made of, as its mirror shows it.
+fn (r: mut Runner)->parts_of(type: u32, at: u64) List<Part> {
+    var out = List<Part>.new()
+    match r.m.kind_of(type) {
+        lang::Kd.Tuple => {
+            let l: make::Layout = r.m->layout(type)
+            for i in 0..<usize(l.fields) {
+                let f: make::FieldAt = r.m.field_at(l, i)
+                let name: u32 = r.m.w.types.part(type, 2 * i)
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+            }
+        }
+        lang::Kd.Nominal => {
+            if !r.m.is_class(type) && r.m.w.decl(r.m.decl_of(type)).kind == lang::Dk.Enum {
+                let l: make::Layout = r.m->layout(type)
+                if l.fields == 0 {
+                    return out
+                }
+                let i: usize = r->case_of(type, at)
+                let one: make::CaseAt = r.m.case_at(l, i)
+                if one.type == 0 {
+                    return out
+                }
+                var held: u32 = one.type
+                var place: u64 = at
+                if r.m.kind_of(held) == lang::Kd.Stored {
+                    held = r.m.w.types.at(held).a
+                    place = raw::get64(at) + u64(r.m->box_at(held))
+                }
+                if r.m.kind_of(held) == lang::Kd.Tuple {
+                    return r->parts_of(held, place)
+                }
+                out->push(Part{ name: r.case_label(one.decl), type: held, at: place })
+                return out
+            }
+            var l: make::Layout = r.m->layout(type)
+            if r.m.is_class(type) {
+                l = r.m->class_fields(type)
+            }
+            for i in 0..<usize(l.fields) {
+                let f: make::FieldAt = r.m.field_at(l, i)
+                let name: u32 = r.m.w.decl(f.decl).name
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// The label of the one value that a case holds, or 0
+fn (r: Runner).case_label(decl: u32) u32 {
+    let d: lang::Decl = r.m.w.decl(decl)
+    if d.count != 1 {
+        return 0
+    }
+    return r.m.w.params[usize(d.info)].label
+}
+
+fn (r: mut Runner)->reflect_count(low: u64, high: u64) u64 {
+    let s: Seen = r->see(low, high)
+    return u64(r->parts_of(s.type, s.at).len())
+}
+
+fn (r: mut Runner)->reflect_label(low: u64, high: u64, i: i64) String {
+    let s: Seen = r->see(low, high)
+    let all: List<Part> = r->parts_of(s.type, s.at)
+    if i < 0 || usize(i) >= all.len() {
+        return ""
+    }
+    let name: u32 = all[usize(i)].name
+    if name == 0 {
+        if r.m.kind_of(s.type) == lang::Kd.Tuple {
+            return ".${i}"
+        }
+        return ""
+    }
+    return r.m.w.name_of(name).clone()
+}
+
+fn (r: mut Runner)->reflect_case(low: u64, high: u64) String {
+    let s: Seen = r->see(low, high)
+    if r.m.is_class(s.type) {
+        return r->type_name(s.type, false)
+    }
+    let l: make::Layout = r.m->layout(s.type)
+    let i: usize = r->case_of(s.type, s.at)
+    return r.m.w.name_of(r.m.w.decl(r.m.case_at(l, i).decl).name).clone()
+}
+
+// A part of a value as a value of any type, at `out`: a copy, whose objects the program then keeps.
+fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
+    let s: Seen = r->see(low, high)
+    var part = Part{ name: 0, type: s.type, at: s.at }
+    if i >= 0 {
+        part = r->parts_of(s.type, s.at)[usize(i)]
+    } else {
+        // All that a case holds, as one value
+        let l: make::Layout = r.m->layout(s.type)
+        let which: usize = r->case_of(s.type, s.at)
+        let one: make::CaseAt = r.m.case_at(l, which)
+        part.type = one.type
+        if r.m.kind_of(one.type) == lang::Kd.Stored {
+            part.type = r.m.w.types.at(one.type).a
+            part.at = raw::get64(s.at) + u64(r.m->box_at(part.type))
+        }
+    }
+    r->put_any(out, part.type, part.at)
+}
+
+fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
+    let l: make::Layout = r.m->layout(type)
+    if l.kind == make::Lk.Any {
+        // It is one already.
+        let low: u64 = raw::get64(at)
+        let high: u64 = raw::get64(at + 8)
+        set_words(out, low, high)
+        if (high & 1) != 0 {
+            raw::set32(low + COUNT, raw::get32(low + COUNT) + 1)
+        }
+        return
+    }
+    if l.kind == make::Lk.Weak || l.kind == make::Lk.Unowned {
+        set_words(out, 0, r.m->info(lang::T_VOID))
+        return
+    }
+    if r.m.is_class(type) {
+        let object: u64 = raw::get64(at)
+        raw::set32(object + COUNT, raw::get32(object + COUNT) + 1)
+        set_words(out, object, raw::get64(object) | 1)
+        return
+    }
+    let info: u64 = r.m->info(type)
+    if r.m->is_small(type) || r.m->is_object_form(type) {
+        let slot: u64 = raw::here() + SHOWN + 144
+        raw::set64(slot, 0)
+        raw::move_bytes(slot, at, u64(l.size))
+        var high: u64 = info
+        if r.m->is_object_form(type) {
+            high |= 1
+            let object: u64 = raw::get64(slot)
+            raw::set32(object + COUNT, raw::get32(object + COUNT) + 1)
+        }
+        set_words(out, raw::get64(slot), high)
+        return
+    }
+    let offset: u64 = u64(r.m->box_at(type))
+    let object: u64 = get_block(offset + u64(l.size))
+    let stored: u32 = r.m.w.types->make(lang::Kd.Stored, type, [])
+    raw::set64(object, r.m->info(stored))
+    raw::set64(object + COUNT, 1)
+    raw::move_bytes(object + offset, at, u64(l.size))
+    set_words(out, object, info | 1)
+    if !l.plain {
+        let copy: u32 = r.m->instance(make::Key.for_type(make::Ik.CopyAt, type, 0))
+        set_kept(THEN, r->make(copy))
+        set_kept(THEN_WORD, object + offset)
+    }
+}
+
+// A type as `_typeName` says it
+fn (r: mut Runner)->type_name(type: u32, whole: bool) String {
+    if !whole {
+        return r.m.w->show_type(type)
+    }
+    return r.m.w->show_whole(type)
+}
+
+// An error: what is known of its type, then the value
+fn (r: mut Runner)->error_text(high: u64, low: u64) String {
+    let s: Seen = r->see(low, high)
+    var out: String = r->type_name(s.type, true)
+    if r->reflect_kind(low, high) == ENUM && r->reflect_count(low, high) == 0 {
+        out->append(".")
+        out->append(r->reflect_case(low, high))
+    }
+    return out
+}
+
+// What is known of a type if it is, or conforms to, what `to` is; else 0.
+fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
+    let type: u32 = r.m.info_types.get(info) ?? 0
+    let wanted: u32 = r.m.info_types.get(to) ?? 0
+    if type == wanted {
+        return info
+    }
+    if r.m.kind_of(wanted) == lang::Kd.Any {
+        if r.m->holds(type, wanted) {
+            return info
+        }
+        return 0
+    }
+    if r.m.is_class(wanted) && r.m.is_class(type) {
+        var at: u32 = type
+        for at != 0 {
+            if at == wanted {
+                return info
+            }
+            at = r.m.w->superclass(at, lang::NO_GENERICS)
+            if at != 0 {
+                at = r.m->plain_type(at)
+            }
+        }
+    }
+    return 0
+}

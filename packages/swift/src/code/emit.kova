@@ -895,9 +895,9 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
         Op.Retain => {
             let r: u8 = e->int(c, one.a, R_11)
             var over: usize = 0
-            if one.cc == 1 {
+            if one.cc != 0 {
                 e.asm->compare_number(r, 0)
-                over = e->short_when(EQUAL)
+                over = e->short_when(NOT_THERE[usize(one.cc)])
             }
             e.asm->rm(0, false, 0xFF, 0, Mem{ base: r, disp: 8 }, false, 0)
             e->land(over)
@@ -905,9 +905,9 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
         Op.Release => {
             let r: u8 = e->int(c, one.a, R_11)
             var over: usize = 0
-            if one.cc == 1 {
+            if one.cc != 0 {
                 e.asm->compare_number(r, 0)
-                over = e->short_when(EQUAL)
+                over = e->short_when(NOT_THERE[usize(one.cc)])
             }
             e->drop_one(r)
             e->land(over)
@@ -950,6 +950,10 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
         Op.Trap => e->trap_here(one.a)
     }
 }
+
+// When there is no object to count: by `cc`, where the word is 0, where its highest bit is set (a
+// text that is all in its words), and where it is either.
+const NOT_THERE: [4]u8 = [0, EQUAL, 8, NOT_GREATER]
 
 // Counts an object down; what ends is ended behind the function.
 fn (e: mut Emitter)->drop_one(r: u8) {

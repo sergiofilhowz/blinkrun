@@ -1,0 +1,393 @@
+import std
+import swiftc::code
+import swiftc::lang
+
+// The function that is being made: its names, and what has to be done when parts of it end.
+
+pub struct Bind {
+    pub val: Val,
+    // It is a `let`: the value itself, which nobody changes
+    pub fixed: bool,
+    // It was declared without a value: there may be none yet
+    pub late: bool,
+}
+
+pub enum Ew implements std::Equality {
+    // Around it all
+    Base,
+    Drop,
+    // The value may not have been made yet: then it is all zeros.
+    DropSafe,
+    // An object whose `init` didn't end
+    Unmake,
+    // The statements of a `defer`
+    Defer,
+    // Where something is caught
+    Catch,
+}
+
+// Something to do at the end of a part of the function, however it ends. Each knows the one that
+// comes after it; none is ever changed, as the ways out that are already made go by them.
+struct End {
+    below: u32,
+    // It keeps this when what is below it changes
+    tag: u32,
+    what: Ew,
+    val: Val,
+    frame: usize,
+    node: u32,
+    // Where a call that throws goes, and where one goes that has the error already; 0 if nobody
+    // does
+    entry: u32,
+    way: u32,
+}
+
+struct Loop {
+    // The statement, and the name it has or 0
+    node: u32,
+    name: u32,
+    // Where `break` and `continue` go; `continue` is 0 for what isn't a loop
+    out: u32,
+    again: u32,
+    // What ends before the statement stays
+    top: u32,
+    // Where `fallthrough` goes
+    fall: u32,
+    // Only who says its name means it: an `if` or a `do`
+    named: bool,
+}
+
+// How the body of an `init` goes about its `self`
+pub enum Sh implements std::Equality {
+    None,
+    // `self` is a value that is put together
+    Value,
+    // An object whose fields are set
+    Object,
+}
+
+pub struct Frame {
+    pub inst: u32,
+    pub id: u32,
+    // The frame whose names are seen too, or itself
+    pub outer: usize,
+    pub decl: u32,
+    pub g: u32,
+    pub pack: u32,
+    pub self_type: u32,
+    // What it gives, and where that goes
+    pub result: u32,
+    pub out: Val,
+    pub exit: u32,
+    // Where `return nil` of an `init?` goes
+    pub fail: u32,
+    // Whether anybody goes there
+    pub leaves: bool,
+    pub fails: bool,
+    // The ends below it stay when it is left
+    pub base: u32,
+    pub how: Sh,
+    // `init?`
+    pub failable: bool,
+    // Fields of `self` that are sure not to be set yet
+    pub fresh: bool,
+    // How many of them are
+    pub count: u32,
+    // The name of the `self` that is made
+    pub self_decl: u32,
+    // What a closure or a function inside of another one holds, or 0
+    pub context: u32,
+}
+
+pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) usize {
+    m.serial += 1
+    let at: usize = m.frames.len()
+    m.frames->push(
+        Frame{
+            inst: 0,
+            id: m.serial,
+            outer: at,
+            decl: decl,
+            g: g,
+            pack: pack,
+            self_type: self_type,
+            result: lang::T_VOID,
+            out: Val.nothing(lang::T_VOID),
+            exit: 0,
+            fail: 0,
+            leaves: false,
+            fails: false,
+            base: m.mark(),
+            how: Sh.None,
+            failable: false,
+            fresh: false,
+            count: 0,
+            self_decl: 0,
+            context: 0,
+        },
+    )
+    m.at = at
+    return at
+}
+
+// ---- names ----
+
+pub fn (m: mut Maker)->bind(decl: u32, val: Val, fixed: bool) {
+    let key: u64 = (u64(m.frames[m.at].id) << 32) | u64(decl)
+    m.binds->put(key, Bind{ val: val, fixed: fixed, late: false })
+}
+
+// Whether an `init` has set a field for sure.
+fn (m: Maker).is_set(frame: usize, field: u32) bool {
+    return m.set.contains((u64(m.frames[frame].id) << 32) | u64(field))
+}
+
+fn (m: mut Maker)->now_set(frame: usize, field: u32) {
+    m.frames[frame].count += 1
+    m.set->add((u64(m.frames[frame].id) << 32) | u64(field))
+}
+
+pub fn (m: Maker).find(decl: u32) ?Bind {
+    var at: usize = m.at
+    for {
+        let key: u64 = (u64(m.frames[at].id) << 32) | u64(decl)
+        let found: ?Bind = m.binds.get(key)
+        if found != null {
+            return found
+        }
+        if m.frames[at].outer == at {
+            return null
+        }
+        at = m.frames[at].outer
+    }
+}
+
+// What comes next may not be reached, or more than once: an `init` can't be sure any more of what
+// it has set.
+pub fn (m: mut Maker)->nest() {
+    for i in 0..<m.frames.len() {
+        if m.frames[i].fresh {
+            m->calm_frame(i)
+        }
+    }
+}
+
+// The same before something that may throw.
+pub fn (m: mut Maker)->calm() {
+    m->nest()
+}
+
+fn (m: mut Maker)->calm_frame(i: usize) {
+    m.frames[i].fresh = false
+    if m.frames[i].how != Sh.Value {
+        return
+    }
+    let found: ?Bind = m.binds.get((u64(m.frames[i].id) << 32) | u64(m.frames[i].self_decl))
+    if found == null || found.val.form != Vf.Memory {
+        return
+    }
+    let place: Val = found.val
+    let l: Layout = m->layout(place.type)
+    if l.plain {
+        return
+    }
+    if l.kind != Lk.Struct {
+        m.c->clear(m->address_of(place), i64(l.size))
+        return
+    }
+    for k in 0..<usize(l.fields) {
+        let f: FieldAt = m.field_at(l, k)
+        let of: Layout = m->layout(f.type)
+        if !of.plain && !m.is_set(i, f.decl) {
+            let at: Val = Val.memory(f.type, place.base, place.at + i64(f.at))
+            if of.words {
+                for j in 0..<usize(of.count) {
+                    let zero: u32 = m.c->number(0)
+                    var w: u8 = of.leaves[j].w & 3
+                    if of.leaves[j].w == code::AS_F64 {
+                        w = code::AS_64
+                    } else if of.leaves[j].w == code::AS_F32 {
+                        w = code::AS_U32
+                    }
+                    m.c->store(w, at.base, at.at + i64(of.leaves[j].at), zero)
+                }
+            } else {
+                m.c->clear(m->address_of(at), i64(of.size))
+            }
+        }
+    }
+}
+
+// ---- ends ----
+
+pub fn (m: mut Maker)->push_end(what: Ew, val: Val) u32 {
+    let id: u32 = u32(m.ends.len())
+    m.ends->push(
+        End{
+            below: m.top,
+            tag: id,
+            what: what,
+            val: val,
+            frame: m.at,
+            node: m.node,
+            entry: 0,
+            way: 0,
+        },
+    )
+    m.top = id
+    return id
+}
+
+// The end with this tag is not to be done any more.
+pub fn (m: mut Maker)->cancel(tag: u32) {
+    var above = List<u32>.new()
+    var at: u32 = m.top
+    for at != 0 && m.ends[usize(at)].tag != tag {
+        above->push(at)
+        at = m.ends[usize(at)].below
+    }
+    if at == 0 {
+        panic("an end that isn't there")
+    }
+    var top: u32 = m.ends[usize(at)].below
+    var i: usize = above.len()
+    for i > 0 {
+        i -= 1
+        var one: End = m.ends[usize(above[i])]
+        one.below = top
+        one.entry = 0
+        if one.what != Ew.Catch {
+            one.way = 0
+        }
+        top = u32(m.ends.len())
+        m.ends->push(one)
+    }
+    m.top = top
+}
+
+fn (m: mut Maker)->do_end(e: End) {
+    match e.what {
+        Ew.Drop => m->let_go(e.val, false)
+        Ew.DropSafe => m->let_go(e.val, true)
+        Ew.Unmake => {
+            let id: u32 = m->instance(Key.for_type(Ik.End, e.val.type, 1))
+            m->call_plain(id, [e.val.v[0]])
+            m->call_runtime("give_back", [e.val.v[0]], 0)
+        }
+        Ew.Defer => {
+            let at: usize = m.at
+            m.at = e.frame
+            m->block(m.w.node(e.node).a)
+            m.at = at
+        }
+        Ew.Base, Ew.Catch => {}
+    }
+}
+
+// Whether an end is still to come where we are.
+fn (m: Maker).has_end(end: u32) bool {
+    var at: u32 = m.top
+    for {
+        if at == end {
+            return true
+        }
+        if at == 0 {
+            return false
+        }
+        at = m.ends[usize(at)].below
+    }
+}
+
+// How many ends there are, below which all stays as it is.
+pub fn (m: Maker).mark() u32 {
+    var n: u32 = 0
+    var at: u32 = m.top
+    for at != 0 {
+        n += 1
+        at = m.ends[usize(at)].below
+    }
+    return n
+}
+
+// Does all that came after `mark`.
+pub fn (m: mut Maker)->close(mark: u32) {
+    var n: u32 = m.mark()
+    for n > mark {
+        let e: End = m.ends[usize(m.top)]
+        m.top = e.below
+        if !m.c.ended() {
+            m->do_end(e)
+        }
+        n -= 1
+    }
+}
+
+// The same for who leaves now, while the others go on.
+fn (m: mut Maker)->leave_to(mark: u32) {
+    let top: u32 = m.top
+    m->close(mark)
+    m.top = top
+}
+
+// ---- what is thrown ----
+
+// Where a call goes that throws here.
+pub fn (m: mut Maker)->way_out() u32 {
+    let at: usize = usize(m.top)
+    if m.ends[at].entry == 0 {
+        m.ends[at].entry = m.c->label()
+        m.pads->push(m.top)
+    }
+    return m.ends[at].entry
+}
+
+// Where one goes that has the error in the two variables for it.
+pub fn (m: mut Maker)->way_from(end: u32) u32 {
+    let at: usize = usize(end)
+    if m.ends[at].way == 0 {
+        m.ends[at].way = m.c->label()
+        m.pads->push(end)
+    }
+    return m.ends[at].way
+}
+
+// Writes the ways out that were asked for, which stand after all else.
+pub fn (m: mut Maker)->write_pads() {
+    var i: usize = 0
+    m.c.depth = 0
+    for i < m.pads.len() {
+        let id: u32 = m.pads[i]
+        i += 1
+        let e: End = m.ends[usize(id)]
+        if e.entry != 0 && !m.is_placed(e.entry) {
+            m.c->put(e.entry)
+            m.placed->push(e.entry)
+            var t: code::Ins = code::Op.TakeError.blank()
+            t.dst = m.error_type
+            t.c = m.error_word
+            m.c->push(t)
+            m.c->jump(m->way_from(id))
+            continue
+        }
+        if e.way == 0 || e.what == Ew.Catch || m.is_placed(e.way) {
+            continue
+        }
+        m.c->put(e.way)
+        m.placed->push(e.way)
+        if id == 0 {
+            var t: code::Ins = code::Op.Throw.blank()
+            t.a = m.error_type
+            t.b = m.error_word
+            m.c->push(t)
+            continue
+        }
+        m.top = e.below
+        m.at = e.frame
+        m->do_end(e)
+        m.c->jump(m->way_from(m.top))
+    }
+}
+
+fn (m: Maker).is_placed(label: u32) bool {
+    return m.placed.contains(label)
+}

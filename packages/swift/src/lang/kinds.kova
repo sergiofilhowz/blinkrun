@@ -37,7 +37,19 @@ pub enum Kd implements std::Equality {
     Pack,
     // a: module
     Module,
+    // a: type, list: `STORED_…`; how a variable is kept that isn't kept as itself. Only for who
+    // lays values out
+    Stored,
 }
+
+pub const STORED_WEAK: u32 = 1
+
+pub const STORED_UNOWNED: u32 = 2
+
+pub const STORED_UNSAFE: u32 = 3
+
+// In an object of its own
+pub const STORED_BOXED: u32 = 4
 
 fn (k: Kd).number() u32 {
     match k {
@@ -57,6 +69,7 @@ fn (k: Kd).number() u32 {
         Kd.Each => return 13
         Kd.Pack => return 14
         Kd.Module => return 15
+        Kd.Stored => return 16
     }
 }
 
@@ -181,7 +194,7 @@ fn (t: Types).has_of(kind: Kd, a: u32, list: []u32) u8 {
                 has |= t.items[usize(list[2 * i + 1])].has
             }
         }
-        Kd.Module => {}
+        Kd.Module, Kd.Stored => {}
     }
     return has
 }

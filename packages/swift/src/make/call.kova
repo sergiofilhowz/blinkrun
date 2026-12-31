@@ -1,0 +1,975 @@
+import std
+import std::math
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// Calls: which code it is, and how what it takes and gives goes there and back.
+//
+// Up to four words of a value go each by itself, others by their address. What is given to a
+// function stays the caller's; what it gives is the caller's to let go of. Last comes `self`, or
+// what a closure holds. A result that isn't held in registers is put where the first word says.
+
+enum Tk implements std::Equality {
+    Entry,
+    Address,
+    Cell,
+    Runtime,
+}
+
+struct Target {
+    kind: Tk,
+    // Number of the instance, or a variable with the address of the code
+    at: u32,
+    // Address of the cell, or of the function in the runtime
+    cell: u64,
+    // The type that a cell goes by
+    word: u32,
+}
+
+pub fn (m: mut Maker)->pass(out: mut List<u32>, v: Val) {
+    if v.place {
+        if v.form != Vf.Nothing {
+            out->push(m->address_of(m->in_memory(v)))
+        }
+        return
+    }
+    let one: Val = m->loaded(v)
+    match one.form {
+        Vf.Words => {
+            for k in 0..<usize(one.n) {
+                out->push(one.v[k])
+            }
+        }
+        Vf.Memory => out->push(m->address_of(one))
+        _ => {}
+    }
+}
+
+fn (m: mut Maker)->emit_call(t: Target, args: own List<u32>, result: u32, throws: bool) Val {
+    var out: Val = Val.nothing(result)
+    let l: Layout = m->layout(result)
+    var given = List<u32>.new()
+    var all: List<u32> = own args
+    if l.size > 0 && t.kind != Tk.Runtime {
+        out = m->home(result)
+        if l.words {
+            for k in 0..<usize(out.n) {
+                given->push(out.v[k])
+            }
+        } else {
+            all->insert_at(0, m->address_of(out))
+        }
+    } else if l.size > 0 {
+        out = m->home(result)
+        for k in 0..<usize(out.n) {
+            given->push(out.v[k])
+        }
+    }
+    var op: code::Op = code::Op.Call
+    match t.kind {
+        Tk.Entry => op = code::Op.Call
+        Tk.Address => op = code::Op.CallTo
+        Tk.Cell => op = code::Op.CallCell
+        Tk.Runtime => op = code::Op.CallC
+    }
+    var i: code::Ins = op.blank()
+    i.c = m.c->list(all)
+    i.b = m.c->list(given)
+    match t.kind {
+        Tk.Entry => i.imm = i64(t.at)
+        Tk.Address => i.a = t.at
+        Tk.Cell => {
+            i.imm = i64(t.cell)
+            i.a = t.word
+        }
+        Tk.Runtime => i.imm = i64(t.cell)
+    }
+    if throws {
+        m->calm()
+        i.dst = m->way_out()
+    }
+    m.c->place(m.node)
+    m.c->push(i)
+    if result == m.ids.never {
+        m.c->trap(code::TRAP_ENDED)
+    }
+    return out
+}
+
+// A function of the runtime, with words; what it gives in `count` words.
+pub fn (m: mut Maker)->call_runtime(name: String, args: []u32, count: usize) Val {
+    let at: u64 = m.runtime.get(name) ?? 0
+    if at == 0 {
+        m->say("the runtime has no `${name}`")
+    }
+    var given = List<u32>.new()
+    for _ in 0..<count {
+        given->push(m.c->variable(code::AS_64))
+    }
+    var i: code::Ins = code::Op.CallC.blank()
+    i.c = m.c->list(args)
+    i.b = m.c->list(given)
+    i.imm = i64(at)
+    m.c->place(m.node)
+    m.c->push(i)
+    return Val.words(lang::T_VOID, given)
+}
+
+// A function that takes words and gives nothing
+fn (m: mut Maker)->call_plain(id: u32, args: []u32) {
+    var i: code::Ins = code::Op.Call.blank()
+    i.c = m.c->list(args)
+    i.imm = i64(id)
+    m.c->push(i)
+}
+
+// ---- which code it is ----
+
+// The type of a declaration for these arguments.
+pub fn (m: mut Maker)->type_of_decl(decl: u32, pack: u32, self: u32) u32 {
+    let type: u32 = m.w->type_of(decl)
+    return m->type_with(type, m.w->generics_of(decl), pack, self)
+}
+
+// The type that a member is of, for these arguments.
+pub fn (m: mut Maker)->self_of(decl: u32, pack: u32) u32 {
+    let holder: u32 = m.w.holder(decl)
+    if holder == 0 {
+        return 0
+    }
+    let subject: u32 = m.w.subject(holder)
+    if m.w.decl(subject).kind == lang::Dk.Protocol {
+        return m.w.types.part(pack, 0)
+    }
+    let g: u32 = m.w->generics_of(subject)
+    let count: usize = m.w.generics[usize(g)].all.len()
+    let list: List<u32> = m.w.types.list_of(pack).clone()
+    return m.w.types->make(lang::Kd.Nominal, subject, list[0..<count])
+}
+
+// What a call is given.
+pub struct Request {
+    pub decl: u32,
+    pub pack: u32,
+    // The type that `Self` is
+    pub self_type: u32,
+    // No one overrides it: `super.f()`
+    pub above: bool,
+    // Ends before this one stay
+    pub mark: u32,
+}
+
+fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
+    return Request{ decl: decl, pack: pack, self_type: self_type, above: false, mark: mark }
+}
+
+pub fn is_static(d: lang::Decl) bool {
+    return (d.flags & lang::D_STATIC) != 0
+}
+
+// Whether what is called is found by what an `any` holds.
+fn (m: Maker).is_dynamic(d: lang::Decl, self_type: u32) bool {
+    return (d.flags & lang::D_REQUIREMENT) != 0 && m.kind_of(self_type) == lang::Kd.Any
+}
+
+// Calls a function, a subscript's getter, a case or an `init`. `args` are values of the parameters'
+// types, `self` the value, or the place of it where it may be changed.
+pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    if (d.flags & lang::D_REQUIREMENT) != 0 {
+        if m.kind_of(r.self_type) == lang::Kd.Any {
+            return m->call_unknown(r, own args, self, Ik.Body)
+        }
+        let found: Found = m->witness(r.decl, r.pack, r.self_type)
+        if found.decl == 0 {
+            m.c->trap(code::TRAP_UNREADY)
+            return Val.nothing(m.ids.never)
+        }
+        var next: Request = r
+        next.decl = found.decl
+        next.pack = found.pack
+        next.self_type = found.type
+        if m.w.decl(found.decl).kind == lang::Dk.Var {
+            return m->read_member(found.decl, found.pack, self, found.type, false)
+        }
+        return m->call(next, own args, self)
+    }
+    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    match d.kind {
+        lang::Dk.Case => {
+            let l: Layout = m->layout(r.self_type)
+            var held: Val = Val.nothing(lang::T_VOID)
+            let i: usize = m.case_index(l, r.decl)
+            let one: CaseAt = m.case_at(l, i)
+            if one.type != 0 {
+                var of: u32 = one.type
+                if m.kind_of(of) == lang::Kd.Stored {
+                    of = m.w.types.at(of).a
+                }
+                if args.len() == 1 {
+                    held = args[0]
+                } else {
+                    held = m->join(of, args)
+                }
+            }
+            return m->make_case(r.self_type, i, held)
+        }
+        lang::Dk.Init => return m->call_init(r, own args, self, type)
+        _ => {}
+    }
+    let result: u32 = m.w.types.result(type)
+    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    let native: String = m.native_of(d.mods)
+    if native.len() > 0 {
+        return m->finish_call(m->native(native, r, args, self, result), r.mark)
+    }
+    if d.kind != lang::Dk.Subscript && (d.flags & lang::D_LOCAL) != 0 && d.parent != 0 {
+        if m.w.holder(r.decl) == 0 {
+            var list = List<u32>.new()
+            for a in args {
+                m->pass(mut list, a)
+            }
+            list->push(m->local_context(r.decl))
+            let id: u32 = m->instance(Key.of(Ik.Body, r.decl, r.pack))
+            let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+            return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+        }
+    }
+    var kind: Ik = Ik.Body
+    if d.kind == lang::Dk.Subscript {
+        kind = Ik.Getter
+    }
+    if !r.above && m->may_be_overridden(r.decl) {
+        return m->call_overridden(r, own args, self, result, throws, kind)
+    }
+    if m->is_inlined(r.decl) {
+        return m->expand(r, args, self, result, kind)
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    m->pass_self(mut list, r.decl, kind, 0, self, r.self_type)
+    var key: Key = Key.of(kind, r.decl, r.pack)
+    key.type = m.self_key(r.self_type)
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+}
+
+// A member of a class above it is made for the class that has it.
+fn (m: Maker).self_key(self_type: u32) u32 {
+    if self_type == 0 || m.is_class(self_type) {
+        return 0
+    }
+    return self_type
+}
+
+// Whether `self` goes to a member by its address: the member may change it.
+fn (m: mut Maker)->by_place(decl: u32, kind: Ik, word: u32, type: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    if type == 0 || is_static(d) || m.is_class(type) || m.kind_of(type) == lang::Kd.Meta {
+        return false
+    }
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        return false
+    }
+    match kind {
+        Ik.Setter => return (d.flags & lang::D_NONMUTATING) == 0
+        Ik.Address => {
+            return word == lang::W_UNSAFE_MUTABLE_ADDRESS && (d.flags & lang::D_NONMUTATING) == 0
+        }
+        Ik.Getter => return (d.flags & (lang::D_MUTATING | lang::D_LAZY)) != 0
+        _ => return (d.flags & lang::D_MUTATING) != 0
+    }
+}
+
+fn (m: mut Maker)->pass_self(
+    list: mut List<u32>,
+    decl: u32,
+    kind: Ik,
+    word: u32,
+    self: Val,
+    type: u32,
+) {
+    if self.form != Vf.Nothing && m->by_place(decl, kind, word, type) {
+        list->push(m->address_of(m->in_memory(self)))
+        return
+    }
+    var one: Val = self
+    one.place = false
+    m->pass(mut list, one)
+}
+
+// What was made for the call ends, and the result is the caller's.
+fn (m: mut Maker)->finish_call(v: Val, mark: u32) Val {
+    if v.end != 0 || v.form == Vf.Closure {
+        return v
+    }
+    m->close(mark)
+    return m->owed(v)
+}
+
+fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u32) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let native: String = m.native_of(d.mods)
+    let result: u32 = m.w.types.result(type)
+    if native.len() > 0 {
+        return m->finish_call(m->native(native, r, args, self, result), r.mark)
+    }
+    if (d.flags & lang::D_SYNTHETIC) != 0 && !m.is_class(r.self_type) {
+        return m->join_fields(r, args)
+    }
+    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    var list = List<u32>.new()
+    if m.is_class(r.self_type) {
+        for a in args {
+            m->pass(mut list, a)
+        }
+        let known: bool = self.form != Vf.Words
+        if known {
+            var key: Key = Key.of(Ik.New, r.decl, r.pack)
+            key.type = r.self_type
+            let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+            return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+        }
+        // `type(of: x).init()`
+        let q: u32 = m->question(
+            Question{ kind: Qk.New, decl: r.decl, pack: r.pack, type: r.self_type },
+        )
+        let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: self.v[0] }
+        return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+    }
+    if m->is_inlined(r.decl) {
+        return m->expand(r, args, Val.nothing(lang::T_VOID), result, Ik.Body)
+    }
+    for a in args {
+        m->pass(mut list, a)
+    }
+    var key: Key = Key.of(Ik.Body, r.decl, r.pack)
+    key.type = r.self_type
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+}
+
+// The `init` that nobody wrote: each field gets what is given, or its own first value.
+fn (m: mut Maker)->join_fields(r: Request, args: []Val) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let l: Layout = m->layout(r.self_type)
+    var parts = List<Val>.new()
+    let at: usize = m.at
+    for i in 0..<usize(l.fields) {
+        let f: FieldAt = m.field_at(l, i)
+        var given: i32 = -1
+        for k in 0..<usize(d.count) {
+            if m.w.params[usize(d.info) + k].node == m.w.decl(f.decl).node {
+                if m.w.params[usize(d.info) + k].name == m.w.decl(f.decl).name {
+                    given = i32(k)
+                }
+            }
+        }
+        if given >= 0 {
+            parts->push(m->field_from(f, args[usize(given)], r))
+        } else {
+            parts->push(m->first_value(f.decl, f.type, r.self_type))
+        }
+    }
+    m.at = at
+    let whole: Val = m->join(r.self_type, parts)
+    return whole
+}
+
+// What a field is kept as, made of the value that the `init` was given for it.
+fn (m: mut Maker)->field_from(f: FieldAt, v: Val, r: Request) Val {
+    let d: lang::Decl = m.w.decl(f.decl)
+    if (d.flags & lang::D_WRAPPED) != 0 && v.type != f.type {
+        // `@State var x: Int`, given an `Int`
+        return m->wrap_value(f.decl, f.type, r.self_type, v)
+    }
+    return m->to_kept(v, f.type)
+}
+
+// ---- a value that a parameter has when nothing is given ----
+
+pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let p: lang::ParamInfo = m.w.params[usize(d.info) + i]
+    if p.value == lang::VALUE_NIL {
+        return m->nil(type)
+    }
+    if p.value == lang::VALUE_OWN {
+        let l: Layout = m->layout(r.self_type)
+        for k in 0..<usize(l.fields) {
+            let f: FieldAt = m.field_at(l, k)
+            if m.w.decl(f.decl).name == p.name {
+                let v: Val = m->first_value(f.decl, f.type, r.self_type)
+                return v
+            }
+        }
+        return Val.nothing(type)
+    }
+    let n: lang::Node = m.w.node(p.value)
+    if n.kind == lang::Nk.MacroUse {
+        // `#line` is that of the caller.
+        return m->place_value(n.a, type)
+    }
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
+    m.frames[frame].inst = m.frames[at].inst
+    var v: Val = Val.nothing(type)
+    if (p.flags & lang::ARG_AUTOCLOSURE) != 0 {
+        v = m.closure_value(p.value, type, true)
+        v = m->solid(v)
+    } else {
+        v = m->expr_to(p.value, type)
+    }
+    m.at = at
+    m.node = node
+    return v
+}
+
+// ---- found while it runs ----
+
+// Room for the last type that was asked for, its code, and the number of the question.
+pub fn (m: mut Maker)->cell(question: u32) u64 {
+    let at: u64 = m.data->room(24, 8)
+    raw::set64(at, 1)
+    raw::set64(at + 8, 0)
+    raw::set64(at + 16, u64(question))
+    return at
+}
+
+// The signature of a requirement where only an `any` type is known of its `Self`.
+fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
+    return m->type_of_decl(decl, pack, any)
+}
+
+fn (m: mut Maker)->call_unknown(r: Request, args: own List<Val>, self: Val, kind: Ik) Val {
+    let d: lang::Decl = m.w.decl(r.decl)
+    let type: u32 = m->type_by_any(r.decl, r.pack, r.self_type)
+    let result: u32 = m.w.types.result(type)
+    let throws: bool = (m.w.types.at(type).a & lang::FUN_THROWS) != 0
+    var ask: Qk = Qk.Witness
+    if kind == Ik.Getter || d.kind == lang::Dk.Subscript {
+        ask = Qk.WitnessGetter
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    return m->finish_call(m->ask_any(ask, r, own list, self, result, throws), r.mark)
+}
+
+// Calls what an `any`, or the type that is in it, has for a requirement.
+fn (m: mut Maker)->ask_any(
+    ask: Qk,
+    r: Request,
+    args: own List<u32>,
+    self: Val,
+    result: u32,
+    throws: bool,
+) Val {
+    var list: List<u32> = own args
+    let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
+    var word: u32 = 0
+    if m.kind_of(self.type) == lang::Kd.Meta {
+        let one: Val = m->loaded(self)
+        word = one.v[0]
+        list->push(word)
+    } else if self.form == Vf.Memory && m.is_changing(r.decl, ask) {
+        word = m.c->load(code::AS_64, self.base, self.at + 8)
+        list->push(m->address_of(self))
+    } else {
+        let one: Val = m->loaded(self)
+        word = one.v[1]
+        m->pass(mut list, one)
+    }
+    let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
+    let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
+    return m->emit_call(t, own list, result, throws)
+}
+
+// Whether a member changes the value it is of.
+fn (m: Maker).is_changing(decl: u32, ask: Qk) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    if ask == Qk.WitnessSetter || ask == Qk.Setter {
+        return (d.flags & lang::D_NONMUTATING) == 0
+    }
+    return (d.flags & lang::D_MUTATING) != 0
+}
+
+// The type word of an object: that of its class
+pub fn (m: mut Maker)->class_word(object: u32) u32 {
+    return m.c->load(code::AS_64, object, 0)
+}
+
+fn (m: mut Maker)->call_overridden(
+    r: Request,
+    args: own List<Val>,
+    self: Val,
+    result: u32,
+    throws: bool,
+    kind: Ik,
+) Val {
+    var ask: Qk = Qk.Method
+    if kind == Ik.Getter {
+        ask = Qk.Getter
+    } else if kind == Ik.Setter {
+        ask = Qk.Setter
+    }
+    var list = List<u32>.new()
+    for a in args {
+        m->pass(mut list, a)
+    }
+    let one: Val = m->loaded(self)
+    list->push(one.v[0])
+    var word: u32 = one.v[0]
+    if m.kind_of(self.type) != lang::Kd.Meta {
+        word = m->class_word(one.v[0])
+    }
+    let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
+    let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: word }
+    return m->finish_call(m->emit_call(t, own list, result, throws), r.mark)
+}
+
+// Whether a class below the one that has a member may have its own.
+fn (m: mut Maker)->may_be_overridden(decl: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    let holder: u32 = m.w.holder(decl)
+    if holder == 0 || (d.flags & lang::D_FINAL) != 0 || d.kind == lang::Dk.Init {
+        return false
+    }
+    let subject: u32 = m.w.subject(holder)
+    if !m.w.decl(subject).kind.is_class() || m.w.decl(subject).kind == lang::Dk.Actor {
+        return false
+    }
+    return m->overridden_names().contains(d.name)
+}
+
+fn (m: mut Maker)->overridden_names() Set<u32> in m {
+    if !m.know_overrides {
+        m.know_overrides = true
+        var i: u32 = 1
+        for i < u32(m.w.decls.len()) {
+            let d: lang::Decl = m.w.decl(i)
+            if d.kind == lang::Dk.Class && d.node != 0 {
+                let list: u32 = m.w.field(m.w.node(d.node).c, lang::TY_INHERITS)
+                if m.w.p.tree.count(list) > 0 {
+                    m.w->open(i)
+                }
+            }
+            i += 1
+        }
+        for one in 0..<m.w.decls.len() {
+            let d: lang::Decl = m.w.decls[one]
+            if (d.flags & lang::D_OVERRIDE) != 0 {
+                m.overrides->add(d.name)
+            }
+        }
+    }
+    return m.overrides
+}
+
+// ---- put in place of the call ----
+
+const DEEPEST: usize = 24
+
+fn (m: mut Maker)->is_inlined(decl: u32) bool {
+    if m.active.len() >= DEEPEST || m.frames.len() > 600 || m.active.contains(decl) {
+        return false
+    }
+    if m.frames[0].decl == decl {
+        return false
+    }
+    let known: ?bool = m.inlined.get(decl)
+    if known != null {
+        return known
+    }
+    let yes: bool = m->wants_inline(decl)
+    m.inlined->put(decl, yes)
+    return yes
+}
+
+fn (m: mut Maker)->wants_inline(decl: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & (lang::D_SYNTHETIC | lang::D_LOCAL)) != 0 || d.node == 0 {
+        return false
+    }
+    if m.w.has_attribute(d.mods, lang::W_X_TRANSPARENT) {
+        return true
+    }
+    let a: u32 = m.w.attribute_of(d.mods, lang::W_INLINE)
+    if a != 0 {
+        let list: u32 = m.w.node(a).b
+        if m.w.p.tree.count(list) == 1 {
+            let how: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(list, 0)).b)
+            return m.w.name_of(how.a) == "__always"
+        }
+    }
+    // One short expression
+    let n: lang::Node = m.w.node(d.node)
+    if d.kind != lang::Dk.Function && d.kind != lang::Dk.Var {
+        return false
+    }
+    var body: u32 = 0
+    if d.kind == lang::Dk.Function {
+        body = m.w.field(n.c, lang::FN_BODY)
+    } else if n.kind == lang::Nk.Bind && m.w.p.tree.count(n.c) == 1 {
+        let one: lang::Node = m.w.node(m.w.p.tree.item(n.c, 0))
+        if one.a == lang::W_GET {
+            body = m.w.field(one.c, lang::AC_BODY)
+        }
+    }
+    if body == 0 || m.w.node(body).end - m.w.node(body).at > 90 {
+        return false
+    }
+    m->check(decl)
+    let block: u32 = m->block_of(body)
+    let list: u32 = m.w.node(block).a
+    if m.w.p.tree.count(list) != 1 {
+        return false
+    }
+    let only: lang::Nk = m.w.node(m.w.p.tree.item(list, 0)).kind
+    return only.is_value() || only == lang::Nk.Return
+}
+
+pub fn (m: mut Maker)->block_of(body: u32) u32 {
+    if m.w.node(body).kind == lang::Nk.Body {
+        return m.w.p->body(body)
+    }
+    return body
+}
+
+// The body of the function as if it were written here.
+fn (m: mut Maker)->expand(r: Request, args: []Val, self: Val, result: u32, kind: Ik) Val {
+    m->check(r.decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    m.active->push(r.decl)
+    let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
+    m.frames[frame].inst = m.frames[at].inst
+    m.frames[frame].base = m.mark()
+    m.frames[frame].result = result
+    m.frames[frame].exit = m.c->label()
+    m->bind_params(r.decl, args)
+    m->bind_self(r.decl, self)
+    let v: Val = m->body_of(r.decl, kind)
+    m.active->pop()
+    m.at = at
+    m.node = node
+    return m->finish_call(v, r.mark)
+}
+
+fn (m: mut Maker)->bind_params(decl: u32, args: []Val) {
+    let d: lang::Decl = m.w.decl(decl)
+    for i in 0..<args.len() {
+        let p: lang::ParamInfo = m.w.params[usize(d.info) + i]
+        let local: u32 = m.local_at(p.node)
+        if local == 0 {
+            continue
+        }
+        var v: Val = args[i]
+        v.end = 0
+        m->bind(local, v, (p.flags & lang::ARG_INOUT) == 0)
+    }
+}
+
+// The name that a node declares, or 0.
+pub fn (m: Maker).local_at(node: u32) u32 {
+    if usize(node) >= m.w.facts.len() {
+        return 0
+    }
+    var at: u32 = m.w.facts[usize(node)].pick
+    for at != 0 {
+        let p: lang::Pick = m.w.picks[usize(at)]
+        if p.how == lang::HOW_LOCAL {
+            return p.decl
+        }
+        at = p.next
+    }
+    return 0
+}
+
+fn (m: mut Maker)->bind_self(decl: u32, self: Val) {
+    if m.w.holder(decl) == 0 {
+        return
+    }
+    let local: u32 = m.w->self_decl(decl)
+    let d: lang::Decl = m.w.decl(decl)
+    var v: Val = self
+    v.end = 0
+    let changes: bool = (
+        (d.flags & lang::D_MUTATING) != 0 || d.kind == lang::Dk.Init || v.form == Vf.Memory
+    )
+    m->bind(local, v, !changes || m.is_class(self.type))
+}
+
+// ---- what a type has for what a protocol asks ----
+
+pub fn (m: mut Maker)->witness(decl: u32, pack: u32, type: u32) Found {
+    let key = Key{ kind: Ik.Witness, decl: decl, node: 0, pack: pack, type: type, b: 0 }
+    let known: ?Found = m.witnesses.get(key)
+    if known != null {
+        return known
+    }
+    let found: Found = m->find_witness(decl, pack, type)
+    if found.decl == 0 {
+        let name: String = m.w.name_of(m.w.decl(decl).name).clone()
+        m->say("`${m.w->show_type(type)}` has no `${name}`")
+    }
+    m.witnesses->put(key, found)
+    return found
+}
+
+struct Candidate {
+    found: Found,
+    rank: u32,
+}
+
+fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
+    let none = Found{ decl: 0, pack: 0, type: 0 }
+    var best: Found = none
+    var rank: u32 = 0
+    // The type itself, and the classes above it
+    var at: u32 = type
+    for at != 0 && m.kind_of(at) == lang::Kd.Nominal {
+        let list: List<u32> = m.w->members_of(m.w.types.at(at).a, m.w.decl(decl).name)
+        for one in list {
+            let made: Found = m->answers(one, decl, pack, type, at)
+            if made.decl != 0 {
+                let r: u32 = 1000000 + m->specific(one)
+                if r > rank {
+                    best = made
+                    rank = r
+                }
+            }
+        }
+        if best.decl != 0 {
+            return best
+        }
+        let above: u32 = m.w->superclass(at, lang::NO_GENERICS)
+        if above == 0 {
+            break
+        }
+        at = m->plain_type(above)
+    }
+    // What protocols have for all that conform to them
+    let all: List<u32> = m.w->protocols_of(type)
+    for protocol in all {
+        let list: List<u32> = m.w->members_of(protocol, m.w.decl(decl).name)
+        for one in list {
+            if (m.w.decl(one).flags & lang::D_REQUIREMENT) != 0 {
+                continue
+            }
+            let made: Found = m->answers(one, decl, pack, type, type)
+            if made.decl == 0 {
+                continue
+            }
+            let refines: u32 = u32(m.w.nominal(protocol).refines.len())
+            let r: u32 = 1 + refines * 1000 + m->specific(one)
+            if r > rank {
+                best = made
+                rank = r
+            }
+        }
+    }
+    return best
+}
+
+// How much a declaration asks of who uses it
+fn (m: mut Maker)->specific(decl: u32) u32 {
+    let parent: u32 = m.w.decl(decl).parent
+    var count: u32 = 0
+    if m.w.decl(parent).kind == lang::Dk.Extension {
+        let g: u32 = m.w->generics_of(parent)
+        if m.w.generics[usize(g)].owner == parent {
+            count += 2 * u32(m.w.generics[usize(g)].requirements.len())
+        }
+    }
+    if (m.w.decl(decl).flags & lang::D_DISFAVORED) == 0 {
+        count += 1
+    }
+    return count * 4 + 1
+}
+
+// Whether `one`, a member of `holder`, is what `asked` asks for of `type`; with its arguments.
+fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u32) Found {
+    let none = Found{ decl: 0, pack: 0, type: 0 }
+    let a: lang::Decl = m.w.decl(asked)
+    let d: lang::Decl = m.w.decl(one)
+    if one == asked {
+        return none
+    }
+    let both_static: bool = (a.flags & lang::D_STATIC) == (d.flags & lang::D_STATIC)
+    if d.kind == lang::Dk.Case {
+        if !is_static(a) {
+            return none
+        }
+    } else if d.kind != a.kind || !both_static {
+        return none
+    }
+    if d.kind != lang::Dk.Var && d.kind != lang::Dk.Case && !m.w.same_labels(one, asked) {
+        return none
+    }
+    // The arguments of what is around it are known.
+    let g: u32 = m.w->generics_of(one)
+    var args = List<u32>.new()
+    let subject: u32 = m.w.subject(m.w.holder(one))
+    if m.w.decl(subject).kind == lang::Dk.Protocol {
+        args->push(type)
+    } else {
+        args->append(m.w.types.list_of(holder))
+    }
+    let place: u32 = d.parent
+    if m.w.decl(place).kind == lang::Dk.Extension {
+        let of: u32 = m.w->generics_of(place)
+        if m.w.generics[usize(of)].owner == place {
+            let around: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            if !m.w->requirements_hold(of, around, lang::NO_GENERICS) {
+                return none
+            }
+        }
+    }
+    let first: usize = args.len()
+    let count: usize = m.w.generics[usize(g)].all.len()
+    for _ in first..<count {
+        args->push(0)
+    }
+    let wanted: u32 = m->type_of_decl(asked, pack, type)
+    let given: u32 = m.w->type_of(one)
+    if !m->matches(given, wanted, g, mut args, type, 0) {
+        return none
+    }
+    for i in first..<count {
+        if args[i] == 0 {
+            return none
+        }
+    }
+    let made: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+    if count > first && !m.w->requirements_hold(g, made, lang::NO_GENERICS) {
+        return none
+    }
+    return Found{ decl: one, pack: made, type: type }
+}
+
+// Whether the type `a`, which has the parameters of `g` in it, is `b` for some arguments; those
+// that aren't known are put into `args`.
+fn (m: mut Maker)->matches(
+    a: u32,
+    b: u32,
+    g: u32,
+    args: mut List<u32>,
+    self: u32,
+    depth: u32,
+) bool {
+    if a == b {
+        return true
+    }
+    let x: lang::Ty = m.w.types.at(a)
+    let y: lang::Ty = m.w.types.at(b)
+    if x.kind == lang::Kd.Param {
+        for i in 0..<math::min(m.w.generics[usize(g)].all.len(), args.len()) {
+            if m.w.generics[usize(g)].all[i] != x.a {
+                continue
+            }
+            if args[i] == 0 {
+                args[i] = b
+                return true
+            }
+            let made: u32 = m->plain_type(args[i])
+            return made == b
+        }
+        return false
+    }
+    if !m.w.types.has(a, lang::HAS_PARAM | lang::HAS_DYNAMIC | lang::HAS_OPAQUE) {
+        if m->plain_type(a) == b {
+            return true
+        }
+    }
+    if x.kind == lang::Kd.Dynamic {
+        return b == self
+    }
+    if x.kind == lang::Kd.Opaque {
+        return true
+    }
+    if x.kind == lang::Kd.Member {
+        // Known once its base is
+        let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+        let of: u32 = m->type_with(a, g, pack, self)
+        return of == b || of == lang::T_ERROR
+    }
+    if x.kind == lang::Kd.Function && y.kind == lang::Kd.Function {
+        if x.count != y.count || ((x.a & ~y.a) & (lang::FUN_ASYNC | lang::FUN_THROWS)) != 0 {
+            return false
+        }
+        for i in 1..<(usize(x.count) / 2) {
+            let p: u32 = m.w.types.part(a, 2 * i)
+            let q: u32 = m.w.types.part(b, 2 * i)
+            if !m->matches(p, q, g, mut args, self, depth + 1) {
+                return false
+            }
+        }
+        let p: u32 = m.w.types.part(a, 0)
+        let q: u32 = m.w.types.part(b, 0)
+        if m->matches(p, q, g, mut args, self, depth + 1) {
+            return true
+        }
+        // `init` for `init?`, a subclass for a class
+        if depth == 0 {
+            let inner: u32 = m.w.unwrapped(q)
+            if inner != 0 && m->matches(p, inner, g, mut args, self, depth + 1) {
+                return true
+            }
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            let given: u32 = m->type_with(p, g, pack, self)
+            return m.is_class(given) && m.w->as_type(given, m.decl_of(q), lang::NO_GENERICS) != 0
+        }
+        return false
+    }
+    if x.kind != y.kind || x.count != y.count {
+        return false
+    }
+    match x.kind {
+        lang::Kd.Nominal, lang::Kd.Pack => {
+            if x.a != y.a {
+                return false
+            }
+            for i in 0..<usize(x.count) {
+                let p: u32 = m.w.types.part(a, i)
+                let q: u32 = m.w.types.part(b, i)
+                if !m->matches(p, q, g, mut args, self, depth + 1) {
+                    return false
+                }
+            }
+            return true
+        }
+        lang::Kd.Tuple => {
+            for i in 0..<(usize(x.count) / 2) {
+                let p: u32 = m.w.types.part(a, 2 * i + 1)
+                let q: u32 = m.w.types.part(b, 2 * i + 1)
+                if !m->matches(p, q, g, mut args, self, depth + 1) {
+                    return false
+                }
+            }
+            return true
+        }
+        lang::Kd.Meta, lang::Kd.Inout => return m->matches(x.a, y.a, g, mut args, self, depth + 1)
+        lang::Kd.Any => {
+            for i in 0..<(usize(x.count) / 2) {
+                if m.w.types.part(a, 2 * i) != m.w.types.part(b, 2 * i) {
+                    return false
+                }
+                let p: u32 = m.w.types.part(a, 2 * i + 1)
+                let q: u32 = m.w.types.part(b, 2 * i + 1)
+                if p != q && !m->matches(p, q, g, mut args, self, depth + 1) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}

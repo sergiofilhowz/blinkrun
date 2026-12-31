@@ -643,7 +643,7 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             let inner: u32 = w->rewrite(t.a, how)
             return w.types->make(Kd.Each, inner, [])
         }
-        Kd.Error, Kd.Module => return type
+        Kd.Error, Kd.Module, Kd.Stored => return type
     }
 }
 
@@ -1049,7 +1049,7 @@ fn (w: Program).has_params_of(type: u32, decl: u32) bool {
     return false
 }
 
-fn (w: Program).same_labels(a: u32, b: u32) bool {
+pub fn (w: Program).same_labels(a: u32, b: u32) bool {
     let x: Decl = w.decl(a)
     let y: Decl = w.decl(b)
     if x.kind == Dk.Var {

@@ -1,0 +1,323 @@
+import swiftc::code
+import swiftc::raw
+
+// The ways between generated code and the compiler. A program runs on stacks of its own; where it
+// needs what only the compiler knows, it leaves what it asks in the shared state and goes over to
+// the compiler's stack, which has waited for that, and which comes back with the answer.
+
+pub struct Ways {
+    // Goes on with the stack at `TASK_STACK`, until it asks something
+    pub enter: u64,
+    leave: u64,
+    // Where a new stack begins: calls `rbx` with `rbp` and `r13`
+    pub start: u64,
+    pub trap: u64,
+    pub dispatch: u64,
+    pub make: u64,
+}
+
+// What a program may ask
+pub const ASK_MAKE: i64 = 1
+
+pub const ASK_DISPATCH: i64 = 2
+
+pub const ASK_TRAP: i64 = 3
+
+// A stack has come to its end, or an error has that nobody caught.
+pub const ASK_ENDED: i64 = 4
+
+pub const ASK_UNCAUGHT: i64 = 5
+
+// From here on, functions of the runtime, by their place in a list
+pub const ASK_FIRST: i64 = 16
+
+const KEPT: [6]u8 = [code::RBX, code::RBP, code::R_12, code::R_13, code::R_14, code::R_15]
+
+fn mem(base: u8, disp: u64) code::Mem {
+    return code::Mem{ base: base, disp: i64(disp) }
+}
+
+struct Writer {
+    a: code::Asm,
+}
+
+fn Writer.new(base: u64) Writer {
+    return Writer{ a: code::Asm.new(base) }
+}
+
+fn (w: mut Writer)->load(to: u8, from: code::Mem) {
+    w.a->load(code::AS_64, to, from)
+}
+
+fn (w: mut Writer)->store(to: code::Mem, from: u8) {
+    w.a->store(code::AS_64, to, from)
+}
+
+fn (w: mut Writer)->push_kept() {
+    for r in KEPT {
+        w.a->push(r)
+    }
+}
+
+fn (w: mut Writer)->pop_kept() {
+    for i in 0..<KEPT.len() {
+        w.a->pop(KEPT[KEPT.len() - 1 - i])
+    }
+}
+
+fn (w: Writer).end() u64 {
+    let base: u64 = w.a.base
+    raw::put(base, w.a.bytes)
+    return base
+}
+
+// The registers that hold what a function is given, over a call that may change them
+fn (w: mut Writer)->push_given() {
+    for r in code::GIVEN {
+        w.a->push(r)
+    }
+    w.a->math_number(code::X_SUB, code::RSP, 64)
+    for i in 0..<8 {
+        w->real(i, u64(i) * 8, true)
+    }
+}
+
+fn (w: mut Writer)->pop_given() {
+    for i in 0..<8 {
+        w->real(i, u64(i) * 8, false)
+    }
+    w.a->math_number(code::X_ADD, code::RSP, 64)
+    for i in 0..<code::GIVEN.len() {
+        w.a->pop(code::GIVEN[code::GIVEN.len() - 1 - i])
+    }
+}
+
+// movsd [rsp + at], xmm; or the other way
+fn (w: mut Writer)->real(register: usize, place: u64, out: bool) {
+    let to: code::Mem = mem(code::RSP, place)
+    if out {
+        w.a->store(code::AS_F64, to, u8(register))
+    } else {
+        w.a->load(code::AS_F64, u8(register), to)
+    }
+}
+
+// Writes the ways at `at`, which is then where what follows can go.
+pub fn make_ways(at: mut u64) Ways {
+    let shared: i64 = i64(raw::here())
+    var next: u64 = at
+    // enter(state): called by the compiler
+    var w = Writer.new(next)
+    w->push_kept()
+    w->store(mem(code::RDI, KOVA_STACK), code::RSP)
+    w->load(code::RSP, mem(code::RDI, TASK_STACK))
+    w->pop_kept_and_answer()
+    let enter: u64 = w.end()
+    next = w.after()
+    // leave: jumped to by who asks, with what is asked in the state
+    w = Writer.new(next)
+    w.a->number(code::R_11, shared)
+    w->push_kept()
+    w->store(mem(code::R_11, TASK_STACK), code::RSP)
+    w->load(code::RSP, mem(code::R_11, KOVA_STACK))
+    w->pop_kept()
+    w.a->back()
+    let leave: u64 = w.end()
+    next = w.after()
+    // start
+    w = Writer.new(next)
+    w.a->move(code::RDI, code::RBP)
+    w.a->move(code::RSI, code::R_13)
+    w.a->number(code::R_12, 0)
+    w.a->call_register(code::RBX)
+    w.a->move(code::RDI, code::R_12)
+    w.a->move(code::RSI, code::RAX)
+    w.a->compare_number(code::R_12, 0)
+    let caught: usize = w.a->jump_when(code::EQUAL)
+    w->ask(ASK_UNCAUGHT, leave)
+    let here: usize = w.a.bytes.len()
+    w.a->aim(caught, here)
+    w->ask(ASK_ENDED, leave)
+    let start: u64 = w.end()
+    next = w.after()
+    // trap: called, with two numbers after the call
+    w = Writer.new(next)
+    w->load(code::RDI, mem(code::RSP, 0))
+    w->ask(ASK_TRAP, leave)
+    let trap: u64 = w.end()
+    next = w.after()
+    // make: jumped to instead of a function, with its number in r11
+    w = Writer.new(next)
+    let ask_make: u64 = next
+    w->ask(ASK_MAKE, leave)
+    w.end()
+    next = w.after()
+    w = Writer.new(next)
+    w->push_given()
+    w.a->move(code::RDI, code::R_11)
+    w.a->call(ask_make)
+    w.a->move(code::R_11, code::RAX)
+    w->pop_given()
+    w.a->jump_register(code::R_11)
+    let make: u64 = w.end()
+    next = w.after()
+    let dispatch: u64 = make_dispatch(mut next, shared, leave)
+    at.* = next
+    return Ways{
+        enter: enter,
+        leave: leave,
+        start: start,
+        trap: trap,
+        dispatch: dispatch,
+        make: make,
+    }
+}
+
+// Called with an object in r11 of which nobody has kept the last: `body` ends it. No register
+// changes.
+pub fn make_release(at: mut u64, body: u64) u64 {
+    var w = Writer.new(at)
+    let saved: [9]u8 = [
+        code::RAX,
+        code::RCX,
+        code::RDX,
+        code::RSI,
+        code::RDI,
+        code::R_8,
+        code::R_9,
+        code::R_10,
+        code::R_11,
+    ]
+    for r in saved {
+        w.a->push(r)
+    }
+    w.a->math_number(code::X_SUB, code::RSP, 128)
+    for i in 0..<16 {
+        w->real(i, u64(i) * 8, true)
+    }
+    w.a->move(code::RDI, code::R_11)
+    w.a->call(body)
+    for i in 0..<16 {
+        w->real(i, u64(i) * 8, false)
+    }
+    w.a->math_number(code::X_ADD, code::RSP, 128)
+    for i in 0..<saved.len() {
+        w.a->pop(saved[saved.len() - 1 - i])
+    }
+    w.a->back()
+    let release: u64 = w.end()
+    at.* = w.after()
+    return release
+}
+
+// Called instead of what a cell says when the type isn't the one it knows: the type in r10, the
+// cell in r11. What has been asked before is found here, by the type and the question.
+fn make_dispatch(next: mut u64, shared: i64, leave: u64) u64 {
+    var w = Writer.new(next)
+    let ask: u64 = next
+    w->ask(ASK_DISPATCH, leave)
+    w.end()
+    next.* = w.after()
+    w = Writer.new(next)
+    w.a->push(code::RCX)
+    w.a->push(code::RDX)
+    // rcx: the question; rax: where the answer would be
+    w->load(code::RCX, mem(code::R_11, 16))
+    w.a->move(code::RAX, code::R_10)
+    w.a->shift_number(5, code::RAX, 4)
+    w.a->multiply_number(code::RDX, code::RCX, 0x9E3B)
+    w.a->math(code::X_XOR, code::RAX, code::RDX)
+    w.a->math_number(code::X_AND, code::RAX, i64(KNOWN_COUNT) - 1)
+    w.a->shift_number(4, code::RAX, 5)
+    w.a->number(code::RDX, shared + i64(KNOWN))
+    w.a->math(code::X_ADD, code::RAX, code::RDX)
+    w.a->math_memory(code::X_COMPARE, code::R_10, mem(code::RAX, 0))
+    let other: usize = w.a->jump_when(code::NOT_EQUAL)
+    w.a->math_memory(code::X_COMPARE, code::RCX, mem(code::RAX, 8))
+    let another: usize = w.a->jump_when(code::NOT_EQUAL)
+    w->load(code::RAX, mem(code::RAX, 16))
+    w->store(mem(code::R_11, 0), code::R_10)
+    w->store(mem(code::R_11, 8), code::RAX)
+    w.a->pop(code::RDX)
+    w.a->pop(code::RCX)
+    w.a->jump_register(code::RAX)
+    let here: usize = w.a.bytes.len()
+    w.a->aim(other, here)
+    w.a->aim(another, here)
+    w.a->pop(code::RDX)
+    w.a->pop(code::RCX)
+    w->push_given()
+    w.a->move(code::RDI, code::R_11)
+    w.a->move(code::RSI, code::R_10)
+    w.a->call(ask)
+    w.a->move(code::R_11, code::RAX)
+    w->pop_given()
+    w.a->jump_register(code::R_11)
+    let out: u64 = w.end()
+    next.* = w.after()
+    return out
+}
+
+fn (w: mut Writer)->pop_kept_and_answer() {
+    w->pop_kept()
+    w->load(code::RAX, mem(code::RDI, ANSWER))
+    w.a->back()
+}
+
+fn (w: Writer).after() u64 {
+    return (w.a.base + u64(w.a.bytes.len()) + 15) & ~u64(15)
+}
+
+// Leaves what is given to a function in the state, and goes over to the compiler. What comes back
+// goes on after the call.
+fn (w: mut Writer)->ask(kind: i64, leave: u64) {
+    w.a->number(code::R_11, i64(raw::here()))
+    for i in 0..<code::GIVEN.len() {
+        w->store(mem(code::R_11, GIVEN + u64(i) * 8), code::GIVEN[i])
+    }
+    for i in 0..<2 {
+        w->load(code::RAX, mem(code::RSP, 8 + u64(i) * 8))
+        w->store(mem(code::R_11, GIVEN + 48 + u64(i) * 8), code::RAX)
+    }
+    w.a->number(code::RAX, kind)
+    w->store(mem(code::R_11, ASKED), code::RAX)
+    w.a->jump(leave)
+}
+
+// A function of the runtime that the compiler answers. The compiler may leave the rest to a
+// function of the program, which then gets one word.
+pub fn (w: Ways).ask_function(kind: i64, at: mut u64) u64 {
+    var one = Writer.new(at)
+    let ask: u64 = at
+    one->ask(kind, w.leave)
+    one.end()
+    at.* = one.after()
+    one = Writer.new(at)
+    one.a->call(ask)
+    one.a->number(code::R_11, i64(raw::here()))
+    one->load(code::RCX, mem(code::R_11, THEN))
+    one.a->compare_number(code::RCX, 0)
+    let none: usize = one.a->jump_when(code::EQUAL)
+    one->load(code::RDI, mem(code::R_11, THEN_WORD))
+    one.a->number(code::RAX, 0)
+    one->store(mem(code::R_11, THEN), code::RAX)
+    one.a->jump_register(code::RCX)
+    one.a->aim(none, one.a.bytes.len())
+    one.a->back()
+    let out: u64 = one.end()
+    at.* = one.after()
+    return out
+}
+
+// A new stack, which will call `address` with two words: where its pointer is to be.
+pub fn (w: Ways).new_stack(top: u64, address: u64, first: u64, second: u64) u64 {
+    let t: u64 = (top & ~u64(15)) - 64
+    raw::set64(t - 8, w.start)
+    raw::set64(t - 16, address)
+    raw::set64(t - 24, first)
+    raw::set64(t - 32, 0)
+    raw::set64(t - 40, second)
+    raw::set64(t - 48, 0)
+    raw::set64(t - 56, 0)
+    return t - 56
+}

@@ -10,7 +10,7 @@ protocol CustomLeafReflectable: CustomReflectable {}
 protocol CustomPlaygroundDisplayConvertible { var playgroundDescription: Any { get } }
 
 @_native("rt.write") func _write(_ text: String, _ stream: Int)
-@_native("rt.read_line") func _readLine() -> String?
+@_native("rt.read_line") func _readLine(_ out: inout String) -> Bool
 
 struct _Stdout: TextOutputStream { mutating func write(_ string: String) { _write(string, 1) } }
 
@@ -47,7 +47,12 @@ func debugPrint(_ items: Any..., separator: String = " ", terminator: String = "
     out.append(terminator)
     _write(out, 1)
 }
-func readLine(strippingNewline: Bool = true) -> String? { return _readLine() }
+func readLine(strippingNewline: Bool = true) -> String? {
+    var out = ""
+    if !_readLine(&out) { return nil }
+    if strippingNewline && out.utf8.last == 10 { out.removeLast() }
+    return out
+}
 
 func _print<T>(_ value: T, _ out: inout String) { _printAny(value, &out) }
 func _debugPrint<T>(_ value: T, _ out: inout String) { _debugPrintAny(value, &out) }

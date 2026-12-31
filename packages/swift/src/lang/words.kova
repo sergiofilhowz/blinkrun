@@ -1116,67 +1116,139 @@ pub const W_BIG_PARTIAL_RANGE_THROUGH: u32 = 371
 // `PartialRangeUpTo`
 pub const W_BIG_PARTIAL_RANGE_UP_TO: u32 = 372
 
+// `IntegerLiteralType`
+pub const W_BIG_INTEGER_LITERAL_TYPE: u32 = 373
+
+// `FloatLiteralType`
+pub const W_BIG_FLOAT_LITERAL_TYPE: u32 = 374
+
+// `BooleanLiteralType`
+pub const W_BIG_BOOLEAN_LITERAL_TYPE: u32 = 375
+
+// `StringLiteralType`
+pub const W_BIG_STRING_LITERAL_TYPE: u32 = 376
+
+// `ExtendedGraphemeClusterLiteralType`
+pub const W_BIG_EXTENDED_GRAPHEME_CLUSTER_LITERAL_TYPE: u32 = 377
+
+// `UnicodeScalarLiteralType`
+pub const W_BIG_UNICODE_SCALAR_LITERAL_TYPE: u32 = 378
+
+// `StringInterpolationProtocol`
+pub const W_BIG_STRING_INTERPOLATION_PROTOCOL: u32 = 379
+
+// `_Buffer`
+pub const W_X_BUFFER: u32 = 380
+
+// `_write`
+pub const W_X_WRITE: u32 = 381
+
+// `_put`
+pub const W_X_PUT: u32 = 382
+
+// `_parts`
+pub const W_X_PARTS: u32 = 383
+
+// `_PathPart`
+pub const W_X_PATH_PART: u32 = 384
+
+// `_castArray`
+pub const W_X_CAST_ARRAY: u32 = 385
+
+// `_castSet`
+pub const W_X_CAST_SET: u32 = 386
+
+// `_castDictionary`
+pub const W_X_CAST_DICTIONARY: u32 = 387
+
+// `_mapArray`
+pub const W_X_MAP_ARRAY: u32 = 388
+
+// `_text`
+pub const W_X_TEXT: u32 = 389
+
+// `_asyncLet`
+pub const W_X_ASYNC_LET: u32 = 390
+
+// `base`
+pub const W_BASE: u32 = 391
+
+// `_unshare`
+pub const W_X_UNSHARE: u32 = 392
+
+// `_base`
+pub const W_X_BASE: u32 = 393
+
+// `_readAny`
+pub const W_X_READ_ANY: u32 = 394
+
+// `_readPart`
+pub const W_X_READ_PART: u32 = 395
+
+// `append`
+pub const W_APPEND: u32 = 396
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 373
+pub const W_OP_ASSIGN: u32 = 397
 
 // `->`
-pub const W_OP_ARROW: u32 = 374
+pub const W_OP_ARROW: u32 = 398
 
 // `<`
-pub const W_OP_LESS: u32 = 375
+pub const W_OP_LESS: u32 = 399
 
 // `>`
-pub const W_OP_GREATER: u32 = 376
+pub const W_OP_GREATER: u32 = 400
 
 // `&`
-pub const W_OP_AMP: u32 = 377
+pub const W_OP_AMP: u32 = 401
 
 // `?`
-pub const W_OP_QUESTION: u32 = 378
+pub const W_OP_QUESTION: u32 = 402
 
 // `!`
-pub const W_OP_BANG: u32 = 379
+pub const W_OP_BANG: u32 = 403
 
 // `.`
-pub const W_OP_DOT: u32 = 380
+pub const W_OP_DOT: u32 = 404
 
 // `*`
-pub const W_OP_STAR: u32 = 381
+pub const W_OP_STAR: u32 = 405
 
 // `-`
-pub const W_OP_MINUS: u32 = 382
+pub const W_OP_MINUS: u32 = 406
 
 // `+`
-pub const W_OP_PLUS: u32 = 383
+pub const W_OP_PLUS: u32 = 407
 
 // `~`
-pub const W_OP_TILDE: u32 = 384
+pub const W_OP_TILDE: u32 = 408
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 385
+pub const W_OP_ELLIPSIS: u32 = 409
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 386
+pub const W_OP_HALF_OPEN: u32 = 410
 
 // `&&`
-pub const W_OP_AND: u32 = 387
+pub const W_OP_AND: u32 = 411
 
 // `||`
-pub const W_OP_OR: u32 = 388
+pub const W_OP_OR: u32 = 412
 
 // `??`
-pub const W_OP_COALESCE: u32 = 389
+pub const W_OP_COALESCE: u32 = 413
 
 // `==`
-pub const W_OP_EQUAL: u32 = 390
+pub const W_OP_EQUAL: u32 = 414
 
 // `~=`
-pub const W_OP_MATCH: u32 = 391
+pub const W_OP_MATCH: u32 = 415
 
 // `/`
-pub const W_OP_SLASH: u32 = 392
+pub const W_OP_SLASH: u32 = 416
 
-pub const WORD_COUNT: usize = 392
+pub const WORD_COUNT: usize = 416
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1554,6 +1626,30 @@ const WORDS: [WORD_COUNT]String = [
     "PartialRangeFrom",
     "PartialRangeThrough",
     "PartialRangeUpTo",
+    "IntegerLiteralType",
+    "FloatLiteralType",
+    "BooleanLiteralType",
+    "StringLiteralType",
+    "ExtendedGraphemeClusterLiteralType",
+    "UnicodeScalarLiteralType",
+    "StringInterpolationProtocol",
+    "_Buffer",
+    "_write",
+    "_put",
+    "_parts",
+    "_PathPart",
+    "_castArray",
+    "_castSet",
+    "_castDictionary",
+    "_mapArray",
+    "_text",
+    "_asyncLet",
+    "base",
+    "_unshare",
+    "_base",
+    "_readAny",
+    "_readPart",
+    "append",
     "=",
     "->",
     "<",

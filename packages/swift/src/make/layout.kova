@@ -1,0 +1,577 @@
+import std
+import std::math
+import swiftc::code
+import swiftc::lang
+
+// How values lie in memory, and which of them are held in registers: up to four words are, each by
+// itself.
+
+pub enum Lk implements std::Equality {
+    // `()`, `Never`, a type that is known
+    Empty,
+    // One number or address
+    Number,
+    // Two words, the second an object unless its highest bit is set
+    Text,
+    // An object that is counted
+    Object,
+    // Its code, and what it holds: an object or 0
+    Function,
+    // The value in a word, or an object with it; what is known of its type, + 1 if it is an object
+    Any,
+    // What is known of a type, or of the class of an object
+    Type,
+    // Structs, tuples
+    Struct,
+    Enum,
+    // Objects that aren't kept by this
+    Weak,
+    Unowned,
+}
+
+// How an enum says which case it is
+pub enum Ek implements std::Equality {
+    None,
+    // By a number of its own
+    Tag,
+    // One case has a value; the others are what this value never is
+    Niche,
+    // One case has a value, and there is a number after it
+    Single,
+    // Several have values, one over the other, and a number after them
+    Many,
+}
+
+pub struct Leaf {
+    pub at: u32,
+    pub w: u8,
+}
+
+pub struct FieldAt {
+    pub decl: u32,
+    pub type: u32,
+    pub at: u32,
+    // The first of its registers among those of the whole
+    pub leaf: u8,
+}
+
+pub struct CaseAt {
+    pub decl: u32,
+    // Of its value, or 0; a tuple if there are several
+    pub type: u32,
+    // Where a niche is used: which of its numbers, from 0
+    pub order: u32,
+}
+
+// Values that never are in a word of it
+pub struct Niche {
+    pub leaf: u8,
+    pub at: u32,
+    pub w: u8,
+    pub first: u32,
+    pub count: u32,
+}
+
+pub struct Layout {
+    pub type: u32,
+    pub kind: Lk,
+    pub size: u32,
+    pub align: u32,
+    // A copy is its bytes
+    pub plain: bool,
+    // It is held in registers
+    pub words: bool,
+    pub count: u8,
+    pub leaves: [4]Leaf,
+    pub first: u32,
+    pub fields: u32,
+    pub how: Ek,
+    pub tag: Leaf,
+    pub tag_leaf: u8,
+    // The case that has a value, where only one has
+    pub full: u32,
+    pub niche: Niche,
+}
+
+const NO_NICHE: Niche = Niche{ leaf: 0, at: 0, w: 0, first: 0, count: 0 }
+
+fn Layout.empty(type: u32) Layout {
+    return Layout{
+        type: type,
+        kind: Lk.Empty,
+        size: 0,
+        align: 1,
+        plain: true,
+        words: true,
+        count: 0,
+        leaves: [_]Leaf([
+            Leaf{ at: 0, w: 0 },
+            Leaf{ at: 0, w: 0 },
+            Leaf{ at: 0, w: 0 },
+            Leaf{ at: 0, w: 0 },
+        ]),
+        first: 0,
+        fields: 0,
+        how: Ek.None,
+        tag: Leaf{ at: 0, w: 0 },
+        tag_leaf: 0,
+        full: 0,
+        niche: NO_NICHE,
+    }
+}
+
+fn Layout.number(type: u32, w: u8) Layout {
+    var l: Layout = Layout.empty(type)
+    l.kind = Lk.Number
+    l.size = code::size_of(w)
+    l.align = l.size
+    l.count = 1
+    l.leaves[0] = Leaf{ at: 0, w: w }
+    return l
+}
+
+fn Layout.pair(type: u32, kind: Lk) Layout {
+    var l: Layout = Layout.empty(type)
+    l.kind = kind
+    l.size = 16
+    l.align = 8
+    l.plain = false
+    l.count = 2
+    l.leaves[0] = Leaf{ at: 0, w: code::AS_64 }
+    l.leaves[1] = Leaf{ at: 8, w: code::AS_64 }
+    return l
+}
+
+pub fn (l: Layout).stride() u32 {
+    return math::max(up(l.size, l.align), 1)
+}
+
+fn up(x: u32, by: u32) u32 {
+    return (x + by - 1) & ~(by - 1)
+}
+
+pub fn (m: mut Maker)->layout(type: u32) Layout {
+    let known: ?u32 = m.layout_at.get(type)
+    if known != null {
+        return m.layouts[usize(known)]
+    }
+    let made: Layout = m->lay(type)
+    m.layout_at->put(type, u32(m.layouts.len()))
+    m.layouts->push(made)
+    return made
+}
+
+fn native_width(name: String) u8 {
+    match name {
+        "i8" => return code::AS_S8
+        "i16" => return code::AS_S16
+        "i32" => return code::AS_S32
+        "i64" => return code::AS_S64
+        "u8", "bool" => return code::AS_U8
+        "u16" => return code::AS_U16
+        "u32" => return code::AS_U32
+        "f64" => return code::AS_F64
+        "f32" => return code::AS_F32
+        _ => return code::AS_64
+    }
+}
+
+fn (m: mut Maker)->lay(type: u32) Layout {
+    let t: lang::Ty = m.w.types.at(type)
+    match t.kind {
+        lang::Kd.Error => return Layout.empty(type)
+        lang::Kd.Function => {
+            var l: Layout = Layout.pair(type, Lk.Function)
+            l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
+            return l
+        }
+        lang::Kd.Any => {
+            var l: Layout = Layout.pair(type, Lk.Any)
+            l.niche = Niche{ leaf: 1, at: 8, w: code::AS_64, first: 0, count: 1 }
+            return l
+        }
+        lang::Kd.Meta => {
+            if m.kind_of(t.a) != lang::Kd.Any && !m.is_class(t.a) {
+                return Layout.empty(type)
+            }
+            var l: Layout = Layout.number(type, code::AS_64)
+            l.kind = Lk.Type
+            l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
+            return l
+        }
+        lang::Kd.Tuple => {
+            var parts = List<FieldAt>.new()
+            for i in 0..<(usize(t.count) / 2) {
+                parts->push(
+                    FieldAt{ decl: 0, type: m.w.types.part(type, 2 * i + 1), at: 0, leaf: 0 },
+                )
+            }
+            return m->lay_fields(type, parts)
+        }
+        lang::Kd.Inout => return Layout.number(type, code::AS_64)
+        lang::Kd.Stored => {
+            let how: u32 = m.w.types.part(type, 0)
+            if how == lang::STORED_BOXED {
+                return Layout.object(type)
+            }
+            var of: u32 = m.w.unwrapped(t.a)
+            if of == 0 {
+                of = t.a
+            }
+            var l: Layout = m->layout(of)
+            l.type = type
+            l.plain = how == lang::STORED_UNSAFE
+            if how == lang::STORED_WEAK {
+                l.kind = Lk.Weak
+            } else if how == lang::STORED_UNOWNED {
+                l.kind = Lk.Unowned
+            }
+            l.niche = NO_NICHE
+            return l
+        }
+        lang::Kd.Nominal => return m->lay_nominal(type, t.a)
+        _ => {
+            m->say("`${m.w->show_type(type)}` has no layout")
+            return Layout.empty(type)
+        }
+    }
+}
+
+fn Layout.object(type: u32) Layout {
+    var l: Layout = Layout.number(type, code::AS_64)
+    l.kind = Lk.Object
+    l.plain = false
+    l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
+    return l
+}
+
+fn (m: mut Maker)->lay_nominal(type: u32, decl: u32) Layout {
+    let d: lang::Decl = m.w.decl(decl)
+    m.w->open(decl)
+    match d.kind {
+        lang::Dk.Class, lang::Dk.Actor => return Layout.object(type)
+        lang::Dk.Enum => return m->lay_enum(type, decl)
+        lang::Dk.Struct => {
+            let native: String = m.native_of(d.mods)
+            if native.len() > 0 {
+                if native == "string" {
+                    var l: Layout = Layout.pair(type, Lk.Text)
+                    l.niche = Niche{ leaf: 1, at: 8, w: code::AS_64, first: 0, count: 1 }
+                    return l
+                }
+                var l: Layout = Layout.number(type, native_width(native))
+                if native == "ptr" {
+                    l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
+                } else if native == "bool" {
+                    l.niche = Niche{ leaf: 0, at: 0, w: code::AS_U8, first: 2, count: 254 }
+                }
+                return l
+            }
+            let parts: List<FieldAt> = m->stored_in(type, decl)
+            return m->lay_fields(type, parts)
+        }
+        _ => return Layout.empty(type)
+    }
+}
+
+// The fields that a struct or a class has itself, with the types they are kept as.
+pub fn (m: mut Maker)->stored_in(type: u32, decl: u32) List<FieldAt> {
+    m.w->open(decl)
+    let info: usize = usize(m.w.decl(decl).info)
+    let g: u32 = m.w->generics_of(decl)
+    let pack: u32 = m->pack_of(type)
+    var parts = List<FieldAt>.new()
+    for i in 0..<m.w.nominals[info].fields.len() {
+        let field: u32 = m.w.nominals[info].fields[i]
+        let kept: u32 = m->kept_type(field, g, pack)
+        parts->push(FieldAt{ decl: field, type: kept, at: 0, leaf: 0 })
+    }
+    return parts
+}
+
+// The type that a variable is kept as.
+pub fn (m: mut Maker)->kept_type(decl: u32, g: u32, pack: u32) u32 {
+    let d: lang::Decl = m.w.decl(decl)
+    var type: u32 = lang::T_ERROR
+    if (d.flags & lang::D_WRAPPED) != 0 {
+        type = m.w->type_of(d.info)
+    } else {
+        type = m.w->type_of(decl)
+    }
+    type = m->type_with(type, g, pack, 0)
+    if (d.flags & lang::D_LAZY) != 0 {
+        type = m.w->optional(type)
+    }
+    if (d.flags & lang::D_WEAK) != 0 {
+        type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_WEAK])
+    } else if (d.flags & lang::D_UNOWNED) != 0 {
+        if (d.flags & lang::D_UNSAFE) != 0 {
+            type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_UNSAFE])
+        } else {
+            type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_UNOWNED])
+        }
+    }
+    return type
+}
+
+// Places the parts one after the other, from `size` on.
+fn (m: mut Maker)->lay_fields(type: u32, parts: []FieldAt) Layout {
+    var l: Layout = Layout.empty(type)
+    l.kind = Lk.Struct
+    m->place_fields(mut l, parts, 0)
+    if l.fields == 0 {
+        l.kind = Lk.Empty
+    }
+    return l
+}
+
+fn (m: mut Maker)->place_fields(l: mut Layout, parts: []FieldAt, from: u32) {
+    var made = List<FieldAt>.new()
+    var at: u32 = from
+    for p in parts {
+        let one: Layout = m->layout(p.type)
+        at = up(at, one.align)
+        l.align = math::max(l.align, one.align)
+        made->push(FieldAt{ decl: p.decl, type: p.type, at: at, leaf: l.count })
+        if !one.plain {
+            l.plain = false
+        }
+        if l.niche.count == 0 && one.niche.count > 0 {
+            l.niche = one.niche
+            l.niche.at += at
+            l.niche.leaf += l.count
+        }
+        if l.words && one.words && u32(l.count) + u32(one.count) <= 4 {
+            for k in 0..<usize(one.count) {
+                l.leaves[usize(l.count) + k] = Leaf{ at: at + one.leaves[k].at, w: one.leaves[k].w }
+            }
+            l.count += one.count
+        } else {
+            l.words = false
+        }
+        at += one.size
+    }
+    l.size = at
+    l.first = u32(m.fields.len())
+    l.fields = u32(made.len())
+    m.fields->append(own made)
+    if !l.words {
+        l.count = 0
+    }
+}
+
+// The type of what a case holds, or 0.
+fn (m: mut Maker)->held_type(decl: u32, g: u32, pack: u32, all_boxed: bool) u32 {
+    let of: u32 = m.w->type_of(decl)
+    if m.kind_of(of) != lang::Kd.Function {
+        return 0
+    }
+    let n: usize = m.w.types.arity(of)
+    var type: u32 = 0
+    let only_label: u32 = m.w.params[usize(m.w.decl(decl).info)].label
+    if n == 1 && (only_label == 0 || true) {
+        type = m->type_with(m.w.types.param(of, 0), g, pack, 0)
+    } else {
+        var list = List<u32>.new()
+        for i in 0..<n {
+            list->push(m.w.params[usize(m.w.decl(decl).info) + i].label)
+            list->push(m->type_with(m.w.types.param(of, i), g, pack, 0))
+        }
+        type = m.w.types->make(lang::Kd.Tuple, 0, list)
+    }
+    if all_boxed || (m.w.decl(decl).flags & lang::D_INDIRECT) != 0 {
+        type = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_BOXED])
+    }
+    return type
+}
+
+fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
+    let info: usize = usize(m.w.decl(decl).info)
+    let g: u32 = m.w->generics_of(decl)
+    let pack: u32 = m->pack_of(type)
+    let boxed: bool = (m.w.decl(decl).flags & lang::D_INDIRECT) != 0
+    var cases = List<CaseAt>.new()
+    var full: usize = 0
+    var holding: u32 = 0
+    for i in 0..<m.w.nominals[info].cases.len() {
+        let one: u32 = m.w.nominals[info].cases[i]
+        let held: u32 = m->held_type(one, g, pack, boxed)
+        if held != 0 && m.kind_of(held) != lang::Kd.Stored {
+            // What takes no room is as if it weren't there, but for its type.
+            let of: Layout = m->layout(held)
+            if of.size == 0 {
+                cases->push(CaseAt{ decl: one, type: held, order: 0 })
+                continue
+            }
+        }
+        if held != 0 {
+            holding += 1
+            full = i
+        }
+        cases->push(CaseAt{ decl: one, type: held, order: 0 })
+    }
+    var l: Layout = Layout.empty(type)
+    l.kind = Lk.Enum
+    l.first = u32(m.cases.len())
+    l.fields = u32(cases.len())
+    l.full = u32(full)
+    var tag: u8 = code::AS_U8
+    if cases.len() > 250 {
+        tag = code::AS_U16
+    }
+    if cases.len() == 0 {
+        l.kind = Lk.Empty
+        return l
+    }
+    if holding == 0 {
+        l.how = Ek.Tag
+        if cases.len() == 1 {
+            // It is always the same.
+            l.how = Ek.None
+            m.cases->append(own cases)
+            return l
+        }
+        l.size = code::size_of(tag)
+        l.align = l.size
+        l.count = 1
+        l.leaves[0] = Leaf{ at: 0, w: tag }
+        l.tag = l.leaves[0]
+    } else if holding == 1 {
+        let of: Layout = m->layout(cases[full].type)
+        l.size = of.size
+        l.align = of.align
+        l.plain = of.plain
+        l.words = of.words
+        l.count = of.count
+        l.leaves = of.leaves
+        let others: u32 = u32(cases.len()) - 1
+        if of.niche.count >= others {
+            l.how = Ek.Niche
+            l.tag = Leaf{ at: of.niche.at, w: of.niche.w }
+            l.tag_leaf = of.niche.leaf
+            var order: u32 = 0
+            for i in 0..<cases.len() {
+                if i != full {
+                    cases[i].order = of.niche.first + order
+                    order += 1
+                }
+            }
+            l.niche = of.niche
+            l.niche.first += others
+            l.niche.count -= others
+            m.cases->append(own cases)
+            return l
+        }
+        l.how = Ek.Single
+    } else {
+        l.how = Ek.Many
+        var words: u8 = 0
+        for one in cases {
+            if one.type == 0 {
+                continue
+            }
+            let of: Layout = m->layout(one.type)
+            l.size = math::max(l.size, up(of.size, 8))
+            l.align = math::max(l.align, math::max(of.align, 8))
+            if !of.plain {
+                l.plain = false
+            }
+            if !of.words {
+                l.words = false
+                continue
+            }
+            // Each word has at most one of them.
+            for k in 0..<usize(of.count) {
+                let word: u32 = of.leaves[k].at / 8
+                if word >= 3 || (k > 0 && of.leaves[k - 1].at / 8 == word) {
+                    l.words = false
+                } else {
+                    words = math::max(words, u8(word) + 1)
+                }
+            }
+        }
+        l.count = words
+        for k in 0..<usize(words) {
+            l.leaves[k] = Leaf{ at: u32(k) * 8, w: code::AS_64 }
+        }
+    }
+    if l.how != Ek.Tag {
+        // The number after the value
+        l.tag = Leaf{ at: up(l.size, code::size_of(tag)), w: tag }
+        l.size = l.tag.at + code::size_of(tag)
+        l.align = math::max(l.align, code::size_of(tag))
+        if l.words && l.count < 4 {
+            l.tag_leaf = l.count
+            l.leaves[usize(l.count)] = l.tag
+            l.count += 1
+        } else {
+            l.words = false
+        }
+    }
+    if !l.words {
+        l.count = 0
+    }
+    var spare: u32 = 256 - math::min(u32(cases.len()), 256)
+    if tag == code::AS_U16 {
+        spare = 65536 - u32(cases.len())
+    }
+    l.niche = Niche{ leaf: l.tag_leaf, at: l.tag.at, w: tag, first: u32(cases.len()), count: spare }
+    m.cases->append(own cases)
+    return l
+}
+
+pub fn (m: Maker).field_at(l: Layout, i: usize) FieldAt {
+    return m.fields[usize(l.first) + i]
+}
+
+pub fn (m: Maker).case_at(l: Layout, i: usize) CaseAt {
+    return m.cases[usize(l.first) + i]
+}
+
+pub fn (m: Maker).case_index(l: Layout, decl: u32) usize {
+    for i in 0..<usize(l.fields) {
+        if m.cases[usize(l.first) + i].decl == decl {
+            return i
+        }
+    }
+    return 0
+}
+
+// ---- objects ----
+
+// The first bytes of an object: what is known of its type, how many keep it, how many know of it
+pub const OBJECT: u32 = 16
+
+// Where the fields of a class are: those of the class above it first. Its size is that of all.
+pub fn (m: mut Maker)->class_fields(type: u32) Layout {
+    // Not the type itself: that is laid out as the address of an object.
+    let key: u32 = type | 0x80000000
+    let known: ?u32 = m.layout_at.get(key)
+    if known != null {
+        return m.layouts[usize(known)]
+    }
+    var parts: List<FieldAt> = List<FieldAt>.new()
+    let above: u32 = m.w->superclass(type, lang::NO_GENERICS)
+    if above != 0 {
+        let over: Layout = m->class_fields(m->plain_type(above))
+        for i in 0..<usize(over.fields) {
+            parts->push(m.field_at(over, i))
+        }
+    }
+    parts->append(m->stored_in(type, m.decl_of(type)))
+    var l: Layout = Layout.empty(type)
+    l.kind = Lk.Struct
+    l.words = false
+    l.align = 8
+    m->place_fields(mut l, parts, OBJECT)
+    l.size = up(math::max(l.size, OBJECT), 8)
+    m.layout_at->put(key, u32(m.layouts.len()))
+    m.layouts->push(l)
+    return l
+}
+
+// Where the one value is that a box of this type holds.
+pub fn (m: mut Maker)->box_at(type: u32) u32 {
+    let l: Layout = m->layout(type)
+    return up(OBJECT, l.align)
+}

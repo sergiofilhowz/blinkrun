@@ -1,0 +1,763 @@
+import swiftc::code
+import swiftc::lang
+
+// What the standard library leaves to the compiler: `@_native("…")`.
+
+// The words that an operation goes by: `self` first, then its arguments.
+fn (m: mut Maker)->operands(r: Request, args: []Val, self: Val) List<Val> {
+    let d: lang::Decl = m.w.decl(r.decl)
+    var out = List<Val>.new()
+    if m.w.holder(r.decl) != 0 && !is_static(d) && d.kind != lang::Dk.Init {
+        out->push(m->loaded(self))
+    }
+    for a in args {
+        if a.form == Vf.Closure || a.place {
+            out->push(a)
+        } else {
+            out->push(m->loaded(a))
+        }
+    }
+    return out
+}
+
+fn bits_of(w: u8) i64 {
+    return i64(code::size_of(w)) * 8
+}
+
+fn is_signed(w: u8) bool {
+    return w >= code::AS_S8 && w <= code::AS_S64
+}
+
+fn is_whole(w: u8) bool {
+    return w == code::AS_64 || w == code::AS_S64
+}
+
+fn is_real(w: u8) bool {
+    return w >= code::AS_F64
+}
+
+// The greatest number of a width
+fn most_of(w: u8) i64 {
+    match w {
+        code::AS_U8 => return 0xFF
+        code::AS_U16 => return 0xFFFF
+        code::AS_U32 => return 0xFFFFFFFF
+        code::AS_S8 => return 0x7F
+        code::AS_S16 => return 0x7FFF
+        code::AS_S32 => return 0x7FFFFFFF
+        _ => return 0x7FFFFFFFFFFFFFFF
+    }
+}
+
+fn least_of(w: u8) i64 {
+    if !is_signed(w) {
+        return 0
+    }
+    return -most_of(w) - 1
+}
+
+fn (m: mut Maker)->width_of(type: u32) u8 {
+    let l: Layout = m->layout(type)
+    return l.leaves[0].w
+}
+
+pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, result: u32) Val {
+    let x: List<Val> = m->operands(r, args, self)
+    if name.starts_with("rt.") {
+        return m->ask_runtime(name, x, result)
+    }
+    if m.c.ended() {
+        return Val.nothing(result)
+    }
+    var a: u32 = 0
+    var b: u32 = 0
+    var of: u32 = result
+    if x.len() > 0 {
+        a = x[0].v[0]
+        of = x[0].type
+    }
+    if x.len() > 1 {
+        b = x[1].v[0]
+    }
+    let w: u8 = m->width_of(of)
+    match name {
+        "add" => return m->math(code::Op.Add, w, a, b, code::TRAP_OVERFLOW, result)
+        "sub" => return m->math(code::Op.Sub, w, a, b, code::TRAP_OVERFLOW, result)
+        "mul" => return m->math(code::Op.Mul, w, a, b, code::TRAP_OVERFLOW, result)
+        "div" => return m->math(code::Op.Div, w, a, b, 0, result)
+        "rem" => return m->math(code::Op.Rem, w, a, b, 0, result)
+        "wrap_add" => return m->math(code::Op.Add, w, a, b, 0, result)
+        "wrap_sub" => return m->math(code::Op.Sub, w, a, b, 0, result)
+        "wrap_mul" => return m->math(code::Op.Mul, w, a, b, 0, result)
+        "and" => return m->math(code::Op.And, w, a, b, 0, result)
+        "or" => return m->math(code::Op.Or, w, a, b, 0, result)
+        "xor" => return m->math(code::Op.Xor, w, a, b, 0, result)
+        "not" => {
+            let ones: u32 = m.c->number(most_of(w))
+            if is_signed(w) || w == code::AS_64 {
+                return m->math(code::Op.Xor, w, a, m.c->number(-1), 0, result)
+            }
+            return m->math(code::Op.Xor, w, a, ones, 0, result)
+        }
+        "neg" => {
+            let zero: u32 = m.c->number(0)
+            return m->math(code::Op.Sub, w, zero, a, code::TRAP_OVERFLOW, result)
+        }
+        "shl", "shr" => {
+            let mask: u32 = m.c->number(bits_of(w) - 1)
+            let by: u32 = m.c->operate(code::Op.And, code::AS_64, b, mask, 0)
+            if name == "shl" {
+                return m->math(code::Op.Shl, w, a, by, 0, result)
+            }
+            return m->math(code::Op.Shr, w, a, by, 0, result)
+        }
+        "eq" => return Val.words(result, [m.c->compare(code::EQUAL, a, b)])
+        "ne" => return Val.words(result, [m.c->compare(code::NOT_EQUAL, a, b)])
+        "lt" => return m->order(w, code::LESS, code::BELOW, a, b, result)
+        "le" => return m->order(w, code::NOT_GREATER, code::NOT_ABOVE, a, b, result)
+        "gt" => return m->order(w, code::GREATER, code::ABOVE, a, b, result)
+        "ge" => return m->order(w, code::NOT_LESS, code::NOT_BELOW, a, b, result)
+        "popcount" => {
+            let whole: u32 = m->unsigned(a, w)
+            return Val.words(
+                result,
+                [m.c->unary(code::Op.CountOnes, code::AS_64, 0, whole, code::AS_64)],
+            )
+        }
+        "clz" => {
+            let whole: u32 = m->unsigned(a, w)
+            let n: u32 = m.c->unary(code::Op.LeadingZeros, code::AS_64, 0, whole, code::AS_64)
+            return Val.words(result, [m.c->add_number(n, bits_of(w) - 64)])
+        }
+        "ctz" => {
+            var whole: u32 = a
+            if !is_whole(w) {
+                let end: u32 = m.c->number(i64(1) << bits_of(w))
+                whole = m.c->operate(code::Op.Or, code::AS_64, a, end, 0)
+            }
+            return Val.words(
+                result,
+                [m.c->unary(code::Op.TrailingZeros, code::AS_64, 0, whole, code::AS_64)],
+            )
+        }
+        "byteswap" => {
+            var out: u32 = m.c->unary(code::Op.SwapBytes, code::AS_64, 0, a, code::AS_64)
+            if !is_whole(w) {
+                let by: u32 = m.c->number(64 - bits_of(w))
+                out = m.c->operate(code::Op.Shr, code::AS_64, out, by, 0)
+                out = m.c->extend(out, w)
+            }
+            return Val.words(result, [out])
+        }
+        "add_flag" => return m->flagged(code::Op.Add, w, a, b, result)
+        "sub_flag" => return m->flagged(code::Op.Sub, w, a, b, result)
+        "mul_flag" => return m->flagged(code::Op.Mul, w, a, b, result)
+        "mul_wide" => {
+            let high: u32 = m.c->variable(code::AS_64)
+            let low: u32 = m.c->variable(code::AS_64)
+            m->multiply(high, low, a, b, false)
+            return Val.words(result, [high, low])
+        }
+        "convert", "truncate", "clamp" => {
+            if x.len() == 0 || x[0].form != Vf.Words || m->layout(of).kind != Lk.Number {
+                m->say("a number of a type that the compiler doesn't know")
+                return Val.nothing(result)
+            }
+            let to: u8 = m->width_of(result)
+            if name == "truncate" {
+                return Val.words(result, [m.c->extend(a, to)])
+            }
+            if name == "clamp" {
+                return Val.words(result, [m->clamped(a, w, to)])
+            }
+            return Val.words(result, [m->fitted(a, w, to)])
+        }
+        "from_float" => return Val.words(result, [m->to_whole(a, w, m->width_of(result))])
+        "from_int" => return Val.words(result, [m->to_real(a, w, m->width_of(result))])
+        "convert_float" => {
+            let to: u8 = m->width_of(result)
+            if to == w {
+                return x[0].as_type(result)
+            }
+            return Val.words(result, [m.c->unary(code::Op.FloatToFloat, w, 0, a, to)])
+        }
+        "from_bits" => {
+            let to: u8 = m->width_of(result)
+            return Val.words(result, [m.c->unary(code::Op.BitsToFloat, to, 0, a, to)])
+        }
+        "to_bits" => {
+            return Val.words(result, [m.c->unary(code::Op.FloatToBits, w, 0, a, code::AS_64)])
+        }
+        "same", "same_bits" => {
+            if name == "same_bits" && x[0].form == Vf.Words && !is_real(w) {
+                return Val.words(result, [m.c->extend(a, m->width_of(result))])
+            }
+            var one: Val = x[0]
+            one.end = 0
+            one.shaky = true
+            return m->take(one.as_type(result))
+        }
+        "zero" => {
+            if is_real(m->width_of(result)) {
+                return Val.words(result, [m.c->real(0, m->width_of(result))])
+            }
+            return Val.words(result, [m.c->number(0)])
+        }
+        "zero_str" => return m->text_value("").as_type(result)
+        "fadd" => return Val.words(result, [m.c->reals(code::Op.FloatAdd, w, a, b)])
+        "fsub" => return Val.words(result, [m.c->reals(code::Op.FloatSub, w, a, b)])
+        "fmul" => return Val.words(result, [m.c->reals(code::Op.FloatMul, w, a, b)])
+        "fdiv" => return Val.words(result, [m.c->reals(code::Op.FloatDiv, w, a, b)])
+        "fneg" => return Val.words(result, [m.c->unary(code::Op.FloatNeg, w, 0, a, w)])
+        "fabs" => return Val.words(result, [m.c->unary(code::Op.FloatAbs, w, 0, a, w)])
+        "fsqrt" => return Val.words(result, [m.c->unary(code::Op.FloatSqrt, w, 0, a, w)])
+        "feq" => return Val.words(result, [m.c->compare_real(code::EQUAL, w, a, b)])
+        "fne" => return Val.words(result, [m.c->compare_real(code::NOT_EQUAL, w, a, b)])
+        "flt" => return Val.words(result, [m.c->compare_real(code::LESS, w, a, b)])
+        "fle" => return Val.words(result, [m.c->compare_real(code::NOT_GREATER, w, a, b)])
+        "fgt" => return Val.words(result, [m.c->compare_real(code::GREATER, w, a, b)])
+        "fge" => return Val.words(result, [m.c->compare_real(code::NOT_LESS, w, a, b)])
+        "fmin" => return m->least(w, a, b, code::LESS, result)
+        "fmax" => return m->least(w, a, b, code::GREATER, result)
+        "bool_not" => return Val.words(result, [m.c->compare_number(code::EQUAL, a, 0)])
+        "bool_and", "bool_or" => return m->both(name == "bool_and", a, x[1], result)
+        "is_some" => return m->has_some(x[0])
+        "is_nil" => {
+            let some: Val = m->has_some(x[0])
+            return Val.words(result, [m.c->compare_number(code::EQUAL, some.v[0], 0)])
+        }
+        _ => {}
+    }
+    if name.starts_with("str_") {
+        return m->text_part(name, x, result)
+    }
+    return m->native_memory(name, r, x, args, result)
+}
+
+fn (m: mut Maker)->math(op: code::Op, w: u8, a: u32, b: u32, trap: u32, type: u32) Val {
+    m.c->place(m.node)
+    return Val.words(type, [m.c->operate(op, w, a, b, trap)])
+}
+
+fn (m: mut Maker)->order(w: u8, signed: u8, plain: u8, a: u32, b: u32, type: u32) Val {
+    var cc: u8 = plain
+    if is_signed(w) {
+        cc = signed
+    }
+    return Val.words(type, [m.c->compare(cc, a, b)])
+}
+
+// The bits of a number of a width, with nothing above them
+fn (m: mut Maker)->unsigned(a: u32, w: u8) u32 {
+    if is_whole(w) || !is_signed(w) {
+        return a
+    }
+    return m.c->extend(a, w - 4)
+}
+
+fn (m: mut Maker)->multiply(high: u32, low: u32, a: u32, b: u32, signed: bool) {
+    var i: code::Ins = code::Op.MulWide.blank()
+    i.w = code::AS_64
+    i.dst = high
+    i.c = low
+    i.a = a
+    i.b = b
+    if signed {
+        i.cc = 1
+    }
+    m.c->push(i)
+}
+
+// What an operation gives, and whether that is wrong.
+fn (m: mut Maker)->flagged(op: code::Op, w: u8, a: u32, b: u32, type: u32) Val {
+    if !is_whole(w) {
+        let raw_value: u32 = m.c->operate(op, code::AS_64, a, b, 0)
+        let made: u32 = m.c->extend(raw_value, w)
+        return Val.words(type, [made, m.c->compare(code::NOT_EQUAL, raw_value, made)])
+    }
+    if op == code::Op.Mul {
+        let high: u32 = m.c->variable(code::AS_64)
+        let low: u32 = m.c->variable(code::AS_64)
+        m->multiply(high, low, a, b, is_signed(w))
+        if !is_signed(w) {
+            return Val.words(type, [low, m.c->compare_number(code::NOT_EQUAL, high, 0)])
+        }
+        let sign: u32 = m.c->operate(code::Op.Shr, code::AS_S64, low, m.c->number(63), 0)
+        return Val.words(type, [low, m.c->compare(code::NOT_EQUAL, high, sign)])
+    }
+    let made: u32 = m.c->operate(op, code::AS_64, a, b, 0)
+    if !is_signed(w) {
+        if op == code::Op.Add {
+            return Val.words(type, [made, m.c->compare(code::BELOW, made, a)])
+        }
+        return Val.words(type, [made, m.c->compare(code::BELOW, a, b)])
+    }
+    // The signs of both say what that of the result can be.
+    let x: u32 = m.c->operate(code::Op.Xor, code::AS_64, a, made, 0)
+    var y: u32 = 0
+    if op == code::Op.Add {
+        y = m.c->operate(code::Op.Xor, code::AS_64, b, made, 0)
+    } else {
+        y = m.c->operate(code::Op.Xor, code::AS_64, a, b, 0)
+    }
+    let both: u32 = m.c->operate(code::Op.And, code::AS_64, x, y, 0)
+    return Val.words(type, [made, m.c->compare_number(code::LESS, both, 0)])
+}
+
+// ---- from one kind of number to another ----
+
+// Whether all numbers of one width are there in another.
+fn holds_all(from: u8, to: u8) bool {
+    if from == to {
+        return true
+    }
+    if is_signed(from) && !is_signed(to) {
+        return false
+    }
+    if is_signed(from) == is_signed(to) {
+        return bits_of(from) <= bits_of(to)
+    }
+    return bits_of(from) < bits_of(to)
+}
+
+fn (m: mut Maker)->fitted(a: u32, from: u8, to: u8) u32 {
+    if holds_all(from, to) {
+        return a
+    }
+    m.c->place(m.node)
+    if from == code::AS_64 {
+        // Greater than all that there are
+        m.c->trap_if(code::ABOVE, a, m.c->number(most_of(to)), code::TRAP_OVERFLOW)
+        return a
+    }
+    if to == code::AS_64 {
+        m.c->trap_if(code::LESS, a, m.c->number(0), code::TRAP_OVERFLOW)
+        return a
+    }
+    let made: u32 = m.c->extend(a, to)
+    if m.c.number_of(made) != null && m.c.number_of(made) == m.c.number_of(a) {
+        return made
+    }
+    m.c->trap_if(code::NOT_EQUAL, a, made, code::TRAP_OVERFLOW)
+    return made
+}
+
+fn (m: mut Maker)->clamped(a: u32, from: u8, to: u8) u32 {
+    if holds_all(from, to) {
+        return a
+    }
+    let out: u32 = m.c->variable(code::AS_64)
+    m.c->copy_to(out, a)
+    let done: u32 = m.c->label()
+    let high: u32 = m.c->label()
+    let more: u32 = m.c->label()
+    var above: u8 = code::GREATER
+    if !is_signed(from) {
+        above = code::ABOVE
+    }
+    if to != code::AS_64 {
+        m.c->branch(above, a, m.c->number(most_of(to)), high, more)
+        m.c->put(high)
+        m.c->copy_to(out, m.c->number(most_of(to)))
+        m.c->jump(done)
+        m.c->put(more)
+    }
+    if is_signed(from) {
+        let low: u32 = m.c->label()
+        m.c->branch(code::LESS, a, m.c->number(least_of(to)), low, done)
+        m.c->put(low)
+        m.c->copy_to(out, m.c->number(least_of(to)))
+    }
+    m.c->jump(done)
+    m.c->put(done)
+    return out
+}
+
+// A real number without what comes after its point; it has to fit.
+fn (m: mut Maker)->to_whole(a: u32, from: u8, to: u8) u32 {
+    var x: u32 = a
+    if from != code::AS_F64 {
+        x = m.c->unary(code::Op.FloatToFloat, from, 0, a, code::AS_F64)
+    }
+    m.c->place(m.node)
+    var below: f64 = f64(least_of(to)) - 1.0
+    var above: f64 = f64(most_of(to)) + 1.0
+    var cc: u8 = code::GREATER
+    if to == code::AS_S64 {
+        below = -9223372036854775808.0
+        above = 9223372036854775808.0
+        cc = code::NOT_LESS
+    } else if to == code::AS_64 {
+        above = 18446744073709551616.0
+    }
+    let low: u32 = m.c->real(real_bits(below, code::AS_F64), code::AS_F64)
+    let high: u32 = m.c->real(real_bits(above, code::AS_F64), code::AS_F64)
+    // What isn't a number fails both.
+    let first: u32 = m.c->compare_real(cc, code::AS_F64, x, low)
+    m.c->trap_if(code::EQUAL, first, m.c->number(0), code::TRAP_FLOAT)
+    let second: u32 = m.c->compare_real(code::LESS, code::AS_F64, x, high)
+    m.c->trap_if(code::EQUAL, second, m.c->number(0), code::TRAP_FLOAT)
+    if to != code::AS_64 {
+        return m.c->unary(code::Op.FloatToInt, code::AS_F64, 0, x, code::AS_64)
+    }
+    let out: u32 = m.c->variable(code::AS_64)
+    let half: f64 = 9223372036854775808.0
+    let middle: u32 = m.c->real(real_bits(half, code::AS_F64), code::AS_F64)
+    let large: u32 = m.c->label()
+    let small: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->when(m.c->compare_real(code::NOT_LESS, code::AS_F64, x, middle), large, small)
+    m.c->put(small)
+    m.c->copy_to(out, m.c->unary(code::Op.FloatToInt, code::AS_F64, 0, x, code::AS_64))
+    m.c->jump(done)
+    m.c->put(large)
+    let rest: u32 = m.c->reals(code::Op.FloatSub, code::AS_F64, x, middle)
+    let whole: u32 = m.c->unary(code::Op.FloatToInt, code::AS_F64, 0, rest, code::AS_64)
+    let top: u32 = m.c->number(i64.wrap(u64(1) << 63))
+    m.c->copy_to(out, m.c->operate(code::Op.Xor, code::AS_64, whole, top, 0))
+    m.c->jump(done)
+    m.c->put(done)
+    return out
+}
+
+fn (m: mut Maker)->to_real(a: u32, from: u8, to: u8) u32 {
+    if from != code::AS_64 {
+        return m.c->unary(code::Op.IntToFloat, to, 0, a, to)
+    }
+    let out: u32 = m.c->variable(to)
+    let large: u32 = m.c->label()
+    let small: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->branch_number(code::LESS, a, 0, large, small)
+    m.c->put(small)
+    m.c->copy_to(out, m.c->unary(code::Op.IntToFloat, to, 0, a, to))
+    m.c->jump(done)
+    m.c->put(large)
+    // Half of it, its last bit kept so that it is rounded the same way
+    let one: u32 = m.c->number(1)
+    let half: u32 = m.c->operate(code::Op.Shr, code::AS_64, a, one, 0)
+    let last: u32 = m.c->operate(code::Op.And, code::AS_64, a, one, 0)
+    let both: u32 = m.c->operate(code::Op.Or, code::AS_64, half, last, 0)
+    let real: u32 = m.c->unary(code::Op.IntToFloat, to, 0, both, to)
+    m.c->copy_to(out, m.c->reals(code::Op.FloatAdd, to, real, real))
+    m.c->jump(done)
+    m.c->put(done)
+    return out
+}
+
+// The one of two that compares so; the other where one isn't a number.
+fn (m: mut Maker)->least(w: u8, a: u32, b: u32, cc: u8, type: u32) Val {
+    let out: u32 = m.c->variable(w)
+    let other: u32 = m.c->label()
+    let second: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->copy_to(out, a)
+    m.c->when(m.c->compare_real(cc, w, a, b), done, other)
+    m.c->put(other)
+    // `b` is not a number: `a` it is.
+    m.c->when(m.c->compare_real(code::EQUAL, w, b, b), second, done)
+    m.c->put(second)
+    m.c->copy_to(out, b)
+    m.c->jump(done)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+// `a && b`, `a || b`: the second is only asked if it matters.
+fn (m: mut Maker)->both(all: bool, a: u32, second: Val, type: u32) Val {
+    let out: u32 = m.c->variable(code::AS_64)
+    let more: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->copy_to(out, a)
+    if all {
+        m.c->when(a, more, done)
+    } else {
+        m.c->when(a, done, more)
+    }
+    m->nest()
+    m.c->put(more)
+    let mark: u32 = m.mark()
+    let v: Val = m->loaded(m->call_value(second, List<Val>.new(), mark))
+    if !m.c.ended() {
+        m.c->copy_to(out, v.v[0])
+        m->close(mark)
+        m.c->jump(done)
+    }
+    m->cut(mark)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+// ---- the runtime ----
+
+// What it gives in more than one word goes where its first argument says.
+fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
+    let l: Layout = m->layout(result)
+    var list = List<u32>.new()
+    var out: Val = Val.nothing(result)
+    let beside: bool = l.size > 0 && l.count != 1
+    if beside {
+        out = m->room(result)
+        list->push(m->address_of(out))
+    }
+    for v in x {
+        m->pass(mut list, v)
+    }
+    let at: u64 = m.runtime.get(name) ?? 0
+    if at == 0 {
+        m->say("the runtime has no `${name}`")
+        m->unready(name)
+        return Val.nothing(result)
+    }
+    var given = List<u32>.new()
+    if l.size > 0 && !beside {
+        given->push(m.c->variable(register_kind(l.leaves[0].w)))
+    }
+    var i: code::Ins = code::Op.CallC.blank()
+    i.c = m.c->list(list)
+    i.b = m.c->list(given)
+    i.imm = i64(at)
+    m.c->place(m.node)
+    m.c->push(i)
+    if beside {
+        return m->loaded(out)
+    }
+    if given.len() == 0 {
+        return out
+    }
+    let w: u8 = l.leaves[0].w
+    if is_real(w) {
+        return Val.words(result, given)
+    }
+    return Val.words(result, [m.c->extend(given[0], w)])
+}
+
+// ---- texts ----
+
+fn (m: mut Maker)->text_part(name: String, x: []Val, type: u32) Val {
+    let low: u32 = x[0].v[0]
+    let high: u32 = x[0].v[1]
+    let out: u32 = m.c->variable(code::AS_64)
+    let small: u32 = m.c->label()
+    let large: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->branch_number(code::LESS, high, 0, small, large)
+    let sign: u32 = m.c->variable(code::AS_64)
+    match name {
+        "str_count" => {
+            m.c->put(small)
+            let top: u32 = m.c->operate(code::Op.Shr, code::AS_64, high, m.c->number(56), 0)
+            let few: u32 = m.c->operate(code::Op.And, code::AS_64, top, m.c->number(15), 0)
+            m.c->copy_to(out, few)
+            m.c->jump(done)
+            m.c->put(large)
+            m.c->copy_to(sign, m.c->number(0x7FFFFFFFFFFFFFFF))
+            m.c->copy_to(out, m.c->operate(code::Op.And, code::AS_64, low, sign, 0))
+        }
+        "str_ascii" => {
+            m.c->put(small)
+            let rest: u32 = m.c->operate(code::Op.Shl, code::AS_64, high, m.c->number(8), 0)
+            let all: u32 = m.c->operate(code::Op.Or, code::AS_64, low, rest, 0)
+            m.c->copy_to(sign, m.c->number(i64.wrap(0x8080808080808080)))
+            let bits: u32 = m.c->operate(code::Op.And, code::AS_64, all, sign, 0)
+            m.c->copy_to(out, m.c->compare_number(code::EQUAL, bits, 0))
+            m.c->jump(done)
+            m.c->put(large)
+            m.c->copy_to(out, m.c->compare_number(code::LESS, low, 0))
+        }
+        "str_byte" => {
+            let i: u32 = x[1].v[0]
+            let second: u32 = m.c->label()
+            let first: u32 = m.c->label()
+            let cut: u32 = m.c->label()
+            let word: u32 = m.c->variable(code::AS_64)
+            m.c->put(small)
+            m.c->copy_to(word, low)
+            m.c->branch_number(code::LESS, i, 8, first, second)
+            m.c->put(second)
+            m.c->copy_to(word, high)
+            m.c->jump(cut)
+            m.c->put(first)
+            m.c->jump(cut)
+            m.c->put(cut)
+            let in_word: u32 = m.c->operate(code::Op.And, code::AS_64, i, m.c->number(7), 0)
+            let by: u32 = m.c->operate(code::Op.Shl, code::AS_64, in_word, m.c->number(3), 0)
+            let down: u32 = m.c->operate(code::Op.Shr, code::AS_64, word, by, 0)
+            m.c->copy_to(out, m.c->extend(down, code::AS_U8))
+            m.c->jump(done)
+            m.c->put(large)
+            let at: u32 = m.c->operate(code::Op.Add, code::AS_64, high, i, 0)
+            m.c->copy_to(out, m.c->load(code::AS_U8, at, i64(TEXT_BYTES)))
+        }
+        _ => m->say("`${name}` isn't known")
+    }
+    m.c->jump(done)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+// ---- memory and objects ----
+
+// Where the bytes after an object's fields begin
+pub fn (m: mut Maker)->tail_of(type: u32) i64 {
+    let l: Layout = m->class_fields(type)
+    return i64((l.size + 15) & ~u32(15))
+}
+
+fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val, result: u32) Val {
+    var t: u32 = lang::T_VOID
+    if usize(m.w.types.at(r.pack).count) > 0 {
+        t = m.w.types.part(r.pack, 0)
+    }
+    var a: u32 = 0
+    if x.len() > 0 {
+        a = x[0].v[0]
+    }
+    let l: Layout = m->layout(t)
+    let none: Val = Val.nothing(lang::T_VOID)
+    match name {
+        "size" => return m->int(i64(l.size)).as_type(result)
+        "stride" => return m->int(i64(l.stride())).as_type(result)
+        "align" => return m->int(i64(l.align)).as_type(result)
+        "plain" => return Val.words(result, [m.c->number(i64(l.plain))])
+        "load" => {
+            var one: Val = Val.memory(t, a, 0)
+            if l.size == 0 {
+                return Val.nothing(t)
+            }
+            one.shaky = true
+            return m->take(one)
+        }
+        "take" => {
+            if l.size == 0 {
+                return Val.nothing(t)
+            }
+            let one: Val = Val.memory(t, a, 0)
+            if l.words {
+                return m->loaded(one)
+            }
+            let to: Val = m->room(t)
+            m->store_bits(one, to.base, 0)
+            return to
+        }
+        "store" => {
+            m->put(args[1], a, 0)
+            return none
+        }
+        "assign" => {
+            if l.size > 0 {
+                m->replace(args[1], a, 0, false)
+            }
+            return none
+        }
+        "destroy" => {
+            if l.size > 0 {
+                m->let_go(Val.memory(t, a, 0), false)
+            }
+            return none
+        }
+        "copy" => {
+            m->call_runtime("copy_bytes", [a, x[1].v[0], x[2].v[0]], 0)
+            return none
+        }
+        "fill" => {
+            m->call_runtime("fill_bytes", [a, x[1].v[0], x[2].v[0]], 0)
+            return none
+        }
+        "compare" => {
+            let out: Val = m->call_runtime("compare_bytes", [a, x[1].v[0], x[2].v[0]], 1)
+            return out.as_type(result)
+        }
+        "alloc" => return m->call_runtime("alloc", [a], 1).as_type(result)
+        "free" => {
+            m->call_runtime("free", [a], 0)
+            return none
+        }
+        "object" => {
+            // The type may be left out: it is known.
+            let bytes: u32 = x[x.len() - 1].v[0]
+            let whole: u32 = m.c->add_number(bytes, m->tail_of(t))
+            let info: u32 = m.c->number(i64(m->info(t)))
+            return m->call_runtime("object", [info, whole], 1).as_type(result)
+        }
+        "tail" => return Val.words(result, [m.c->add_number(a, m->tail_of(t))])
+        "room" => {
+            let all: Val = m->call_runtime("room", [a], 1)
+            return Val.words(result, [m.c->add_number(all.v[0], -m->tail_of(t))])
+        }
+        "empty" => return m->empty_object(t)
+        "unique" => {
+            let object: Val = m->loaded(args[0])
+            let count: u32 = m.c->load(code::AS_U32, object.v[0], 8)
+            return Val.words(result, [m.c->compare_number(code::EQUAL, count, 1)])
+        }
+        "retain" => {
+            m->keep(x[0])
+            return none
+        }
+        "release" => {
+            m->let_go(x[0], false)
+            return none
+        }
+        "bits" => {
+            let to: Layout = m->layout(result)
+            if to.size == 0 {
+                return Val.nothing(result)
+            }
+            var size: u32 = l.size
+            if to.size > size {
+                size = to.size
+            }
+            let slot: u32 = m.c->slot(size, 16)
+            m.c->clear(m.c->address(slot, 0), i64(size))
+            m->store_bits(args[0], slot, 0)
+            var one: Val = Val.memory(result, slot, 0)
+            one.shaky = true
+            return m->take(one)
+        }
+        "tag" => return m->tag_number(x[0], result)
+        "identity" => return Val.words(result, [a])
+        "name" => return m->ask_runtime("type_name", x, result)
+        "address" => return Val.words(result, [m->address_of(m->in_memory(args[0]))])
+        "type_of" => return m->dynamic_type(x[0])
+        "trap" => {
+            m->call_runtime("trap", [x[0].v[0], x[0].v[1]], 0)
+            m.c->trap(code::TRAP_ENDED)
+            return Val.nothing(result)
+        }
+        "as_hashable" => {
+            let to: u32 = m.w.unwrapped(result)
+            let out: Val = m->ask_cast(m->loaded(x[0]), to)
+            return m->take(out)
+        }
+        _ => {
+            m->say("`${name}` isn't known")
+            return Val.nothing(result)
+        }
+    }
+}
+
+// Which case a value is of, by the order they are declared in.
+fn (m: mut Maker)->tag_number(v: Val, type: u32) Val {
+    let l: Layout = m->layout(v.type)
+    if l.how == Ek.None {
+        return Val.words(type, [m.c->number(0)])
+    }
+    if l.how != Ek.Niche {
+        return Val.words(type, [m->tag_of(v, l)])
+    }
+    let out: u32 = m.c->variable(code::AS_64)
+    let done: u32 = m.c->label()
+    for i in 0..<usize(l.fields) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m->when_case(v, i, yes, no)
+        m.c->put(yes)
+        m.c->copy_to(out, m.c->number(i64(i)))
+        m.c->jump(done)
+        m.c->put(no)
+    }
+    m.c->trap(code::TRAP_ENDED)
+    m.c->put(done)
+    return Val.words(type, [out])
+}

@@ -131,7 +131,7 @@ fn (w: mut Program)->declare_storage(decl: u32, of: u32) {
 }
 
 // The attribute that is a wrapper
-fn (w: Program).wrapper_of(mods: u32) u32 {
+pub fn (w: Program).wrapper_of(mods: u32) u32 {
     for x in w.p.tree.items(w.node(mods).b) {
         if w.wraps(x) {
             return x
@@ -318,7 +318,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
 }
 
 // Whether a field needs nothing to be given
-fn (w: Program).has_value(field: u32) bool {
+pub fn (w: Program).has_value(field: u32) bool {
     let f: Decl = w.decl(field)
     let bind: Node = w.node(f.node)
     if bind.b != 0 {

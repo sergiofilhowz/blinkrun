@@ -1746,6 +1746,10 @@ fn (w: mut Program)->next_step() Step {
             }
             if b.open {
                 rank = 120
+                if w.types.kind(b.upper) == Kd.Any && info.kind == V_PLAIN {
+                    // Whatever comes goes to an `any`, and is what it is before that.
+                    rank = 270
+                }
             }
         }
         if info.kind == V_LITERAL && rank > 300 && info.lit != u8(LIT_NIL) {

@@ -261,6 +261,7 @@ fn (w: mut Program)->written(node: u32) u32 {
     let type: u32 = w->type_at(node, w.s.ctx)
     w.open_holes = holes
     w->note_vars()
+    w->note(Nt.Type, node, type, 0, 0, 0)
     return type
 }
 
@@ -1086,17 +1087,27 @@ fn (w: Program).path_kind(node: u32) u32 {
         let part: u32 = w.p.tree.item(list, i)
         for n in w.s.notes {
             if n.node == part && n.what == Nt.Pick && n.a != 0 && n.how != HOW_ITEM {
-                let d: Decl = w.decl(n.a)
-                if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
-                    return W_BIG_KEY_PATH
-                }
-                if w.decl(w.type_around(d.parent)).kind.is_class() {
-                    out = W_BIG_REFERENCE_WRITABLE_KEY_PATH
-                }
+                out = w.path_step(n.a, out)
             }
+        }
+        if w.node(part).kind == Nk.PathChain {
+            out = W_BIG_KEY_PATH
         }
     }
     return out
+}
+
+// What can be done with a path that goes on by a member. An object can be written to however it was
+// come by.
+pub fn (w: Program).path_step(decl: u32, before: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
+        return W_BIG_KEY_PATH
+    }
+    if w.decl(w.type_around(d.parent)).kind.is_class() || (d.flags & D_NONMUTATING) != 0 {
+        return W_BIG_REFERENCE_WRITABLE_KEY_PATH
+    }
+    return before
 }
 
 // ---- closures ----
@@ -1152,7 +1163,7 @@ fn (w: mut Program)->is_single(node: u32) bool {
 }
 
 // Whether a node is an expression.
-fn (k: Nk).is_value() bool {
+pub fn (k: Nk).is_value() bool {
     match k {
         Nk.IntLiteral,
         Nk.FloatLiteral,
@@ -1189,7 +1200,7 @@ fn (k: Nk).is_value() bool {
 }
 
 // Whether each way through an `if` or a `switch` is one expression.
-fn (w: Program).gives_value(node: u32) bool {
+pub fn (w: Program).gives_value(node: u32) bool {
     let n: Node = w.node(node)
     match n.kind {
         Nk.If => return n.c != 0 && w.gives_value(n.b) && w.gives_value(n.c)

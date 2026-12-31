@@ -1,0 +1,90 @@
+import std
+import std::fs
+import std::time
+import swiftc::lang
+import swiftc::run
+
+// Runs a Swift program:
+//
+//     kova run --release cmd/swift -- std.txt main.swift [more.swift]...
+//
+// `std.txt` has `module Name` on a line and the paths of its files on those after it: the standard
+// library, and whatever else the program imports. The file called `main.swift`, or the only one,
+// has the program's statements.
+
+const FLAGS: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+
+const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    let begun: std::Instant = time::monotonic(io)
+    let names: String = try read_all(args[1], io)
+    var atoms: lang::Atoms = lang::Atoms.new()
+    var config = lang::Config{ .. }
+    for word in FLAGS {
+        config.flags->add(atoms->intern(word.bytes()))
+    }
+    for word in TARGET {
+        config.target->add(atoms->intern(word.bytes()))
+    }
+    for line in names.split("\n") {
+        if line.starts_with("module ") {
+            config.modules->add(atoms->intern(line[7..].bytes()))
+        }
+    }
+    var w: lang::Program = lang::Program.new(own config, own atoms)
+    var module: u32 = 0
+    for line in names.split("\n") {
+        if line.len() == 0 {
+            continue
+        }
+        if line.starts_with("module ") {
+            module = w->module_named(line[7..])
+            continue
+        }
+        w->add_file(line, try read_all(line, io), module)
+    }
+    module = w->module_named("main")
+    var timed = false
+    var sources: usize = 0
+    for path in args[2..] {
+        if path == "--time" {
+            timed = true
+            continue
+        }
+        w->add_file(path, try read_all(path, io), module)
+        sources += 1
+    }
+    if sources == 1 {
+        // A file by itself has the program's statements, whatever its name is.
+        w.files[w.files.len() - 1].main = true
+    }
+    w->link()
+    var wrong = ""
+    for p in w.problems {
+        wrong->append("${w.place_of(p.at)}: ${p.text}\n")
+    }
+    if wrong.len() > 0 {
+        var err = fs::FileWriter.stderr(io)
+        try err->write(wrong.bytes(), io)
+        return 1
+    }
+    var r: run::Runner = run::Runner.new(own w)
+    let ready: std::Instant = time::monotonic(io)
+    let code: u8 = try r->run_main(io)
+    for one in r.m.problems {
+        var err = fs::FileWriter.stderr(io)
+        try err->write("not understood: ${one}\n".bytes(), io)
+    }
+    if timed {
+        let now: std::Instant = time::monotonic(io)
+        var err = fs::FileWriter.stderr(io)
+        try err->write("read ${ready - begun}, run ${now - ready}; ${r.show_use()}\n".bytes(), io)
+    }
+    return code
+}
+
+fn read_all(path: String, io: std::Io) String!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(path, io)
+    return try file->read_all(64_000_000, io)
+}

@@ -3,8 +3,11 @@
 // Kova knows.
 #include <stdbool.h>
 #include <stdint.h>
+#include <math.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/random.h>
+#include <time.h>
 
 static inline uint64_t sw_get64(uint64_t at) {
     uint64_t x;
@@ -73,6 +76,13 @@ static inline uint64_t sw_enter(uint64_t code, uint64_t a, uint64_t b) {
     return ((uint64_t(*)(uint64_t, uint64_t))code)(a, b);
 }
 
+static inline uint32_t sw_f32_bits(double x) {
+    float y = (float)x;
+    uint32_t bits;
+    memcpy(&bits, &y, 4);
+    return bits;
+}
+
 static inline double sw_f64(uint64_t bits) {
     double x;
     memcpy(&x, &bits, 8);
@@ -83,4 +93,72 @@ static inline uint64_t sw_bits(double x) {
     uint64_t bits;
     memcpy(&bits, &x, 8);
     return bits;
+}
+
+// Where the state of the program that this thread runs is, for what the program calls.
+static _Thread_local uint64_t sw_state;
+
+static inline uint64_t sw_here(void) { return sw_state; }
+
+static inline void sw_be_here(uint64_t at) { sw_state = at; }
+
+// Pages whose bytes nobody needs any more; they are zeros when they are read again.
+static inline void sw_forget(uint64_t at, uint64_t bytes) {
+    madvise((void *)at, bytes, MADV_DONTNEED);
+}
+
+// The addresses of functions that generated code calls
+typedef uint64_t (*sw_go1)(uint64_t);
+typedef uint64_t (*sw_go2)(uint64_t, uint64_t);
+typedef uint64_t (*sw_go3)(uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go4)(uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go5)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go6)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go8)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                           uint64_t);
+
+static inline uint64_t sw_at1(sw_go1 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at2(sw_go2 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at3(sw_go3 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at4(sw_go4 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at5(sw_go5 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at6(sw_go6 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at8(sw_go8 f) { return (uint64_t)f; }
+
+// ---- numbers and clocks ----
+
+static inline double sw_f64_of(uint32_t bits) {
+    float x;
+    memcpy(&x, &bits, 4);
+    return x;
+}
+
+static inline double sw_scale(double x, int64_t by) {
+    int n = by > 5000 ? 5000 : by < -5000 ? -5000 : (int)by;
+    return scalbn(x, n);
+}
+
+static inline double sw_fmod(double x, double y) { return fmod(x, y); }
+
+static inline double sw_remainder(double x, double y) { return remainder(x, y); }
+
+static inline double sw_fma(double x, double y, double z) { return fma(x, y, z); }
+
+// Nanoseconds since the machine began, or since 1970
+static inline uint64_t sw_clock(bool real) {
+    struct timespec t;
+    clock_gettime(real ? CLOCK_REALTIME : CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec;
+}
+
+static inline uint64_t sw_chance(void) {
+    uint64_t x = 0;
+    if (getrandom(&x, 8, 0) != 8) x = sw_clock(true);
+    return x;
 }

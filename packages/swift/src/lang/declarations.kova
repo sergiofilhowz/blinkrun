@@ -230,7 +230,12 @@ pub fn (p: mut Parser)->attribute() u32 {
             _ => {
                 let text: String = p.atoms.name(name)
                 raw = (
-                    (begins == '_' && text != "_silgen_name" && text != "_cdecl")
+                    (
+                        begins == '_'
+                        && text != "_silgen_name"
+                        && text != "_cdecl"
+                        && text != "_native"
+                    )
                     || text == "inline"
                     || text == "backDeployed"
                     || text == "attached"
