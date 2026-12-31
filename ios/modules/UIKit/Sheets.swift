@@ -79,11 +79,16 @@ final class Stage: UIView {
         c.stands(onGlass: isGlass, over: ground != nil)
         setNeedsDisplay()
     }
-    /// On its way in or out: a sheet from under the screen, a question a fifth too large and hardly to be seen. A popover is there at once.
+    /// On its way in or out: a sheet from under the screen, a question a fifth too large and hardly to be seen. What has an arrow comes out of its end.
     private var swing: Swing?, goes = false
     private var share: CGFloat { guard let p = swing?.part else { return goes ? 0 : 1 }; return goes ? 1 - p : p }
     func comes() {
-        guard way == .sheet || way == .question && !isBalloon else { return }
+        if way == .popover || isBalloon, let small = atTip {
+            let s = Swing.balloon
+            swing = s
+            s.move(plate.layer, "transform", small, CATransform3DIdentity)
+            return s.move(plate.layer, "opacity", 0, 1)
+        }
         let s = way == .sheet ? Swing.sheet : .question
         swing = s
         if let below, below.above === self { below.above = nil; below.plate.transform = .identity; below.covered(by: self, s) }
@@ -95,13 +100,27 @@ final class Stage: UIView {
     /// It goes, and is out of the window once it is away.
     func leaves(now: Bool = false, _ done: @escaping () -> Void) {
         isUserInteractionEnabled = false
-        guard !now, window != nil, way == .sheet || way == .question && !isBalloon else { shown?.viewIfLoaded?.removeFromSuperview(); below?.covered(by: nil, nil); removeFromSuperview(); return DispatchQueue.main.async { done() } }
+        guard !now, window != nil, way == .sheet || way == .question || atTip != nil else { shown?.viewIfLoaded?.removeFromSuperview(); below?.covered(by: nil, nil); removeFromSuperview(); return DispatchQueue.main.async { done() } }
+        if way == .popover || isBalloon, let small = atTip {
+            let s = Swing.burst
+            (swing, goes) = (s, true)
+            setNeedsDisplay()
+            s.move(plate.layer, "transform", CATransform3DIdentity, small)
+            s.move(plate.layer, "opacity", 1, 0)
+            return s.after { [self] in removeFromSuperview(); done() }
+        }
         let s = way == .sheet ? Swing.sheet : .question
         below?.covered(by: nil, s)
         (swing, goes) = (s, true)
         if way == .sheet { s.move(plate.layer, "position", CGPoint.zero, CGPoint(x: 0, y: bounds.maxY - plate.frame.minY), adds: true) } else { s.move(plate.layer, "opacity", 1, 0) }
         setNeedsDisplay()
         s.after { [self] in removeFromSuperview(); done() }
+    }
+    /// As small as nothing, at the end of the arrow.
+    private var atTip: CATransform3D? {
+        guard let tip else { return nil }
+        let k = 0.001, x = tip.x - plate.center.x, y = tip.y - plate.center.y
+        return CATransform3DScale(CATransform3DMakeTranslation(x * (1 - k), y * (1 - k), 0), k, k, 1)
     }
     private var isBalloon: Bool { (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true }
     /// A sheet that another one covers steps back: a little smaller, with some of it in sight over the other, and in the shade.
@@ -139,7 +158,10 @@ final class Stage: UIView {
         guard isGlass, ground == nil, share > 0 else { return }
         list.save()
         defer { list.restore() }
-        if share < 1 {
+        if share != 1, let tip {
+            list.transform(CGAffineTransform(translationX: tip.x * (1 - share), y: tip.y * (1 - share)).scaledBy(x: share, y: share))
+            if share < 1 { list.layer(opacity: share) }
+        } else if share < 1 {
             if way == .sheet { list.transform(CGAffineTransform(translationX: 0, y: (bounds.maxY - plate.frame.minY) * (1 - share))) }
             else {
                 if !goes { let c = plate.center, k = 1 + 0.2 * (1 - share); list.transform(CGAffineTransform(translationX: c.x * (1 - k), y: c.y * (1 - k)).scaledBy(x: k, y: k)) }
@@ -196,15 +218,28 @@ extension UIPopoverPresentationController {
         let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { $0.convert(sourceRect.isNull ? $0.bounds : sourceRect, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
         let x = max(10, min(all.maxX - 10 - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
         func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
-        if from.maxY + arrow + size.height <= all.maxY { return (CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY)) }
-        if from.minY - arrow - size.height >= all.minY { return (CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY)) }
+        // Over it, under it, before it or after it: wherever its middle can be that of what it comes from, and else where it has to move aside.
+        let y = max(all.minY, min(all.maxY - size.height, from.midY - size.height / 2)), beside = max(y + 34 + 15, min(y + size.height - 34 - 15, from.midY))
+        let ways: [(fits: Bool, mid: Bool, CGRect, CGPoint)] = [
+            (from.minY - arrow - size.height >= all.minY, x == from.midX - size.width / 2, CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY)),
+            (from.maxY + arrow + size.height <= all.maxY, x == from.midX - size.width / 2, CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY)),
+            (from.minX - arrow - size.width >= 10, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside)),
+            (from.maxX + arrow + size.width <= all.maxX - 10, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside))]
+        if let w = ways.first(where: { $0.fits && $0.mid }) ?? ways.first(where: { $0.fits }) { return (w.2, w.3) }
         return (CGRect(x: x, y: px(max(all.minY, from.midY - size.height / 2 - 0.83)), width: size.width, height: size.height), nil)
     }
 }
 extension Looks {
-    /// A plate with an arrow at its top or bottom edge.
+    /// A plate with an arrow at one of its edges.
     static func balloon(_ r: CGRect, _ radius: CGFloat, _ tip: CGPoint) -> CGPath {
-        let p = UIBezierPath(roundedRect: r, cornerRadius: radius).cgPath.mutableCopy()!, up = tip.y < r.minY, y = up ? r.minY : r.maxY, d: CGFloat = up ? 1 : -1, a = CGMutablePath()
+        let p = UIBezierPath(roundedRect: r, cornerRadius: radius).cgPath.mutableCopy()!
+        // At a side it is the same, lying down.
+        if tip.x < r.minX || tip.x > r.maxX {
+            let lies = CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0), all = balloon(r.applying(lies), radius, tip.applying(lies)), m = CGMutablePath()
+            m.addPath(all, transform: lies)
+            return m
+        }
+        let up = tip.y < r.minY, y = up ? r.minY : r.maxY, d: CGFloat = up ? 1 : -1, a = CGMutablePath()
         func at(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint { CGPoint(x: tip.x + dx, y: tip.y + d * dy) }
         a.move(to: CGPoint(x: tip.x - 14.5, y: y + d * 0.5))
         a.addLine(to: CGPoint(x: tip.x - 14.5, y: y))

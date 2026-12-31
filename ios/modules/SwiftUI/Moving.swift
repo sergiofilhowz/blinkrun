@@ -84,11 +84,12 @@ final class MovesBlend: Moves {
 /// Words that become others: the same ones in other letters go there letter by letter, and any others fade into each other.
 class MovesPart: Moves {
     private var flow = Flow(0.0)
+    let began = Frame.time
     init(_ a: Animation) { super.init(); flow.go(to: 1, a) }
     override var isMoving: Bool { flow.isMoving }
     var part: CGFloat { CGFloat(flow.now()) }
 }
-final class MovesWords: MovesPart {
+class MovesWords: MovesPart {
     let text: NSAttributedString, lines: TextLines, spot: CGRect, env: EnvironmentValues
     @MainActor init(_ b: TextBox, _ e: EnvironmentValues, _ a: Animation) { (text, lines) = b.drawn(b.proposal); (spot, env) = (b.spot, e); super.init(a) }
     /// The same words in letters between the two sizes and weights, as far apart as is between the two.
@@ -137,10 +138,36 @@ extension UIFont.Weight {
         self.init(rawValue: a.1 + (b.1 - a.1) * (w - a.0) / (b.0 - a.0))
     }
 }
+/// Digits that roll: whatever animation it is made with, each other one comes from below with a spring of its own, a little after the one
+/// before it, and pushes the old one out at the top.
+final class MovesDigits: MovesWords {
+    let down: Bool
+    /// For each letter of the new words the one of the old it was, if it stays.
+    private let same: [Bool], count: Int
+    @MainActor init(_ b: TextBox, _ e: EnvironmentValues, _ a: Animation, _ new: String, down: Bool) {
+        let old = Array(b.string.string.utf16), now = Array(new.utf16)
+        (self.down, count) = (down, max(old.count, now.count))
+        same = (0..<max(old.count, now.count)).map { i in i < old.count && i < now.count && old[i] == now[i] }
+        super.init(b, e, a)
+    }
+    private var age: Double { Frame.time - began }
+    override var isMoving: Bool { let m = age < 0.11 * Double(max(0, same.filter { !$0 }.count - 1)) + 0.9; if m { Frame.moves = true }; return m }
+    func stays(_ i: Int) -> Bool { i < count && same[i] }
+    /// How far the letter there has come, and how much of it is to be seen.
+    func way(_ i: Int) -> (part: CGFloat, share: CGFloat) {
+        let t = age - 0.11 * Double(same[..<min(i, count)].filter { !$0 }.count)
+        guard t > 0 else { return (0, 0) }
+        return (CGFloat(Spring(response: 0.34, dampingRatio: 0.55).value(target: 1.0, initialVelocity: 0, time: t)), CGFloat(min(1, Spring(response: 0.5, dampingRatio: 1).value(target: 1.0, initialVelocity: 0, time: t))))
+    }
+}
 /// A picture, or a symbol, that becomes another.
 final class MovesPicture: MovesPart {
     let image: Image, size: CGSize, env: EnvironmentValues
     @MainActor init(_ b: PictureBox, _ e: EnvironmentValues, _ a: Animation) { (image, size, env) = (b.image, b.spot.size, e); super.init(a) }
+    private var last: CGFloat = 0
+    private var isSymbol: Bool { switch image.own { case .symbol: return true; case .ui(let u): return u.symbolName != nil; default: return false } }
+    /// Apple's symbols follow a slow animation for half a second, stand still then, and are the others at its end.
+    override var part: CGFloat { if Frame.time - began <= 0.5 || !isMoving || !isSymbol { last = super.part }; return last }
 }
 extension Color.Resolved {
     init(_ c: CGColor) { self = Color(cgColor: c).resolve(in: EnvironmentValues()) }

@@ -19,10 +19,11 @@ import CoreGraphics
         // What it came out of isn't seen until it is gone.
         let away = lift == nil && who === v ? v.layer : nil
         away?.away = true
-        (s.who, s.gone, s.fixed, s.margin) = (who, { away?.away = false; gone?() }, fixed, margin)
+        (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
         now = s
         w.addSubview(s)
         s.layoutIfNeeded()
+        s.comes(out: away)
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
     static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
@@ -34,7 +35,7 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
     }
-    public static func close() { guard let s = now else { return }; now = nil; s.removeFromSuperview(); let f = s.gone; s.gone = nil; f?() }
+    public static func close() { guard let s = now else { return }; now = nil; s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
 final class MenuStage: UIView {
@@ -54,6 +55,33 @@ final class MenuStage: UIView {
         if inRow { let c = MenuCells(m, self); cells = c; addSubview(c) } else { add(MenuPanel(m, self)) }
     }
     required init?(coder: NSCoder) { unready() }
+    /// It grows out of what it comes from like a drop, and back into it. What it came out of isn't seen until then.
+    private weak var source: CALayer?
+    func comes(out of: CALayer?) {
+        source = of
+        if UIView.areAnimationsEnabled, lift == nil { panels.first?.grow(from, goes: false) }
+    }
+    func leaves() {
+        isUserInteractionEnabled = false
+        guard window != nil, UIView.areAnimationsEnabled, lift == nil, cells == nil, let first = panels.first else { source?.away = false; return removeFromSuperview() }
+        for p in panels.dropFirst() { p.removeFromSuperview() }
+        first.put(first.over, under: false)
+        first.grow(from, goes: true)
+        let s = source, back = Growth.back, slow = Frame.time
+        DispatchQueue.main.asyncAfter(deadline: .now() + back[0].at) {
+            guard let s, s.away, Menus.now?.source !== s else { return }
+            s.away = false
+            // It comes to its place from where the drop was.
+            let a = CAKeyframeAnimation(keyPath: "position"), o = CABasicAnimation(keyPath: "opacity"), long = back.last!.at
+            a.values = back.map { CGPoint(x: $0.x, y: $0.y) }
+            a.keyTimes = back.map { NSNumber(value: $0.at / long) }
+            (a.isAdditive, a.duration, a.beginTime, a.fillMode) = (true, long, slow, .both)
+            (o.fromValue, o.toValue, o.duration) = (0.3, 1, 0.05)
+            s.add(a, forKey: "menu position")
+            s.add(o, forKey: "menu opacity")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Growth.leaving.last!.at) { [self] in removeFromSuperview() }
+    }
     private func add(_ p: MenuPanel) { panels.append(p); addSubview(p); setNeedsLayout() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
@@ -67,7 +95,11 @@ final class MenuStage: UIView {
         let safe = window?.safeAreaInsets ?? .zero, all = CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top)
         if let cells { return cells.place(from, in: all) }
         guard let first = panels.first else { return }
-        let x = max(from.minX == 16 && from.minY == safe.top ? 43 / 3 : margin, min(bounds.width - margin - MenuPanel.wide, from.midX - MenuPanel.wide / 2)), high = min(first.high, all.height, MenuPanel.most)
+        // In the middle of what it comes from; where there is no room for that, along its edge.
+        let most = bounds.width - margin - MenuPanel.wide
+        var x = from.midX - MenuPanel.wide / 2
+        if from.minX == 16 && from.minY == safe.top { x = 43 / 3 } else if x < margin { x = min(most, max(margin, from.minX)) } else if x > most { x = max(margin, min(most, from.maxX - MenuPanel.wide)) }
+        let high = min(first.high, all.height, MenuPanel.most)
         moved = 0
         var up = false
         var y = from.minY
@@ -122,6 +154,33 @@ final class MenuStage: UIView {
     }
 }
 
+/// How a menu grows out of a button and goes back into it, as measured on Apple's: parts of the way at some moments, and evenly between them.
+struct Growth {
+    struct Step { let at: Double, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, bend: CGFloat, glass: CGFloat, ink: CGFloat, blur: CGFloat, size: CGFloat }
+    private static func s(_ at: Double, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ bend: CGFloat, _ glass: CGFloat, _ ink: CGFloat, _ blur: CGFloat, _ size: CGFloat) -> Step { Step(at: at, x: x, y: y, w: w, h: h, bend: bend, glass: glass, ink: ink, blur: blur, size: size) }
+    /// `x` and `y`: how far its middle is, and it goes too far down at first; `w` and `h`: its size;
+    /// `bend`: how much of a drop it still is; then how much there is of the glass and the words, how far these are blurred, and their size.
+    static let coming = [
+        s(0, 0, 0, 0, 0, 1, 0, 0, 4, 1.2), s(0.038, 0.04, 0, 0.013, 0, 1, 0.15, 0, 4, 1.2), s(0.053, 0.067, 0.15, 0.047, 0, 1, 0.25, 0, 4, 1.2), s(0.07, 0.22, 0.44, 0.16, 0.25, 1, 0.35, 0, 4, 1.2),
+        s(0.082, 0.52, 0.92, 0.434, 0.658, 1, 0.45, 0, 4, 1.2), s(0.098, 0.635, 1.1, 0.565, 0.826, 1, 0.5, 0, 4, 1.2), s(0.133, 0.735, 1.23, 0.68, 0.945, 1, 0.7, 0.05, 4, 1.2), s(0.15, 0.818, 1.29, 0.77, 1.017, 1, 0.8, 0.12, 4, 1.2),
+        s(0.167, 0.885, 1.33, 0.843, 1.035, 1, 0.9, 0.25, 3.5, 1.2), s(0.183, 0.933, 1.33, 0.9, 1.035, 1, 0.95, 0.5, 2.5, 1.19), s(0.2, 0.973, 1.31, 0.94, 1.017, 1, 1, 0.7, 1.5, 1.18), s(0.217, 0.996, 1.28, 0.97, 0.995, 0.9, 1, 0.85, 0.7, 1.16),
+        s(0.232, 1.014, 1.23, 0.989, 1, 0.7, 1, 0.95, 0.3, 1.145), s(0.248, 1.024, 1.17, 1.012, 1.005, 0.5, 1, 1, 0, 1.129), s(0.263, 1.027, 1.12, 1.025, 1.005, 0.33, 1, 1, 0, 1.095), s(0.28, 1.027, 1.08, 1.028, 1.005, 0.2, 1, 1, 0, 1.065),
+        s(0.297, 1.027, 1.043, 1.028, 1.005, 0.1, 1, 1, 0, 1.045), s(0.313, 1.024, 1.032, 1.025, 1.005, 0, 1, 1, 0, 1.026), s(0.33, 1.02, 1.006, 1.022, 1.004, 0, 1, 1, 0, 1.012), s(0.363, 1.014, 0.995, 1.014, 1.003, 0, 1, 1, 0, 1.002),
+        s(0.397, 1.006, 0.99, 1.008, 1, 0, 1, 1, 0, 1), s(0.43, 1.003, 0.993, 1.003, 1, 0, 1, 1, 0, 1), s(0.46, 1, 1, 1, 1, 0, 1, 1, 0, 1)]
+    static let leaving = [
+        s(0, 1, 1, 1, 1, 0, 1, 1, 0, 1), s(0.015, 0.99, 1.158, 0.98, 0.995, 0.15, 1, 0.9, 0.5, 1.01), s(0.025, 0.92, 1.283, 0.89, 1.005, 0.4, 0.95, 0.75, 1, 1.03), s(0.038, 0.76, 1.24, 0.667, 0.96, 0.7, 0.9, 0.4, 2, 1.05), s(0.072, 0.58, 1.04, 0.42, 0.75, 1, 0.7, 0, 4, 1.05),
+        s(0.103, 0.5, 0.89, 0.3, 0.64, 1, 0.6, 0, 4, 1.05), s(0.122, 0.415, 0.71, 0.195, 0.565, 1, 0.5, 0, 4, 1.05), s(0.137, 0.35, 0.553, 0.1, 0.47, 1, 0.4, 0, 4, 1.05), s(0.153, 0.27, 0.41, 0.04, 0.39, 1, 0.3, 0, 4, 1.05), s(0.173, 0.17, 0.28, -0.015, 0.31, 1, 0.25, 0, 4, 1.05),
+        s(0.203, 0.035, 0.08, -0.07, 0.15, 1, 0.15, 0, 4, 1.05), s(0.233, 0.02, -0.066, -0.04, 0.01, 1, 0.1, 0, 4, 1.05), s(0.268, 0.005, -0.08, -0.02, 0, 1, 0.05, 0, 4, 1.05), s(0.3, 0, -0.06, 0, 0, 1, 0, 0, 4, 1.05)]
+    /// How far from its place a button is when it is seen again.
+    static let back: [(at: Double, x: CGFloat, y: CGFloat)] = [(0.137, 10, -8.8), (0.173, 8, -8.3), (0.203, 5, -7.5), (0.233, 2.5, -6), (0.268, 1, -4.2), (0.3, 0.3, -3.3), (0.335, 0, -2), (0.37, 0, -1), (0.43, 0, 0)]
+    static func at(_ t: Double, _ all: [Step]) -> Step {
+        guard let i = all.firstIndex(where: { $0.at > t }) else { return all.last! }
+        guard i > 0 else { return all[0] }
+        let a = all[i - 1], b = all[i], k = CGFloat((t - a.at) / (b.at - a.at))
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * k }
+        return s(t, mix(a.x, b.x), mix(a.y, b.y), mix(a.w, b.w), mix(a.h, b.h), mix(a.bend, b.bend), mix(a.glass, b.glass), mix(a.ink, b.ink), mix(a.blur, b.blur), mix(a.size, b.size))
+    }
+}
 /// One menu: rows on a plate of glass.
 final class MenuPanel: UIView {
     static let wide: CGFloat = 250, most: CGFloat = 520, edge: CGFloat = 10, under: CGFloat = 0.972
@@ -174,8 +233,39 @@ final class MenuPanel: UIView {
         for p in parts { if let v = p.view { room.addSubview(v) } }
     }
     required init?(coder: NSCoder) { unready() }
+    /// While it grows or goes: what out of, and whether back into it.
+    private var growth: (swing: Swing, from: CGRect, goes: Bool)?
+    func grow(_ r: CGRect, goes: Bool) {
+        growth = (.menu, r, goes)
+        room.layer.away = true
+        setNeedsDisplay()
+        if !goes { growth!.swing.after { [weak self] in guard let self, growth?.goes == false else { return }; growth = nil; room.layer.away = false; setNeedsDisplay() } }
+    }
+    private func paint(_ g: (swing: Swing, from: CGRect, goes: Bool), into list: DisplayList, dark: Bool, scale: CGFloat) {
+        let s = Growth.at(g.swing.time, g.goes ? Growth.leaving : Growth.coming), r = g.from.offsetBy(dx: -frame.minX, dy: -frame.minY), small = CGSize(width: max(36, r.width / 2), height: min(36, max(24, r.height)))
+        let w = small.width + (bounds.width - small.width) * s.w, h = small.height + (bounds.height - small.height) * s.h
+        let x = r.midX + (bounds.midX - r.midX) * s.x, y = r.midY + (bounds.midY - r.midY) * s.y
+        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(34, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
+        if s.glass > 0 {
+            list.layer(opacity: s.glass)
+            Looks.glass(into: list, shape, as: .menu, dark: dark)
+            list.restore()
+        }
+        guard s.ink > 0 else { return }
+        list.save()
+        list.clip(shape)
+        list.layer(opacity: s.ink, filters: s.blur > 0 ? [.blur(s.blur)] : [])
+        list.transform(CGAffineTransform(a: s.size, b: 0, c: 0, d: s.size, tx: x - bounds.midX * s.size, ty: y - bounds.midY * s.size))
+        paintLines(into: list, dark: dark)
+        room.layer.writeOwn(into: list, scale: scale)
+        list.restore()
+        list.restore()
+    }
+    /// Where it is when no other covers it.
+    private(set) var over = CGRect.zero
     /// Puts it there; one that another covers is a little smaller, and pale.
     func put(_ r: CGRect, under: Bool) {
+        over = r
         let k = under ? Self.under : 1
         frame = CGRect(x: r.midX - r.width * k / 2, y: r.minY, width: r.width * k, height: r.height * k)
         isUnder = under
@@ -200,8 +290,13 @@ final class MenuPanel: UIView {
     func place(of row: MenuRow) -> CGRect { stage.convert(row.bounds, from: row) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, r = min(34, bounds.height / 2)
+        if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
         Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: .menu, dark: dark)
+        paintLines(into: list, dark: dark)
+    }
+    private func paintLines(into list: DisplayList, dark: Bool) {
         guard !lines.isEmpty else { return }
+        let r = min(34, bounds.height / 2)
         let k = isUnder ? Self.under : 1, ink = CGColor(gray: dark ? 1 : 0, alpha: 0.08 * (isUnder ? 0.5 : 1))
         list.save()
         list.clip(.rounded(bounds, r, smooth: true))

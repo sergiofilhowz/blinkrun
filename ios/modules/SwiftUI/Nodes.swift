@@ -396,9 +396,13 @@ extension Text: Leaf {
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
         n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
         guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
-        // Digits that roll are at their end at once.
         let how: ContentTransition = e.told("contentTransition") ?? .interpolate
-        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) } else { n.ways?[3] = nil }
+        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
+        else if let a = n.host?.motion(for: n), how.own == 3 {
+            let before = (was.told("contentTransition") as ContentTransition?)?.value, down = how.value.flatMap { v in before.map { v < $0 } } ?? how.down
+            n.ways = n.ways ?? [:]
+            n.ways![3] = MovesDigits(b, was, a, new.attributed(e).string, down: down)
+        } else { n.ways?[3] = nil }
     }
 }
 extension Image: Leaf {

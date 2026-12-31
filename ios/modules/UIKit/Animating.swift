@@ -1,24 +1,34 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
-/// A movement of the system's own: a spring that comes to rest without swinging. Whoever draws asks how far it is.
+/// A movement of the system's own: a spring, that for the most part comes to rest without swinging. Whoever draws asks how far it is.
 @_spi(Modules) @MainActor public struct Swing {
     /// How fast it is, how fast it is pushed off, and when at the latest it is over.
     public let speed: Double, push: Double, lasts: Double
+    /// Below 1 it goes a little too far first.
+    let damping: Double
     public let from: CFTimeInterval
-    private init(_ s: Double, push: Double = 0, lasts: Double) { (speed, self.push, self.lasts, from) = (s, push, lasts, Frame.time) }
+    private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1) { (speed, self.push, self.lasts, self.damping, from) = (s, push, lasts, damping, Frame.time) }
     /// A sheet, whatever covers the screen, and the keyboard.
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
+    /// What comes out of a point, and what goes back into it.
+    public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
+    public static var burst: Swing { Swing(20, lasts: 0.19) }
+    /// A menu has a way of its own, and only takes the time from here.
+    static var menu: Swing { Swing(1, lasts: 0.46) }
     private var age: Double { Frame.time - from }
+    /// How long ago it began.
+    var time: Double { if isMoving { Frame.moves = true }; return age }
     public var isMoving: Bool { age < lasts }
     /// From 0 to 1; who asks before the end has to be asked again.
     public var part: CGFloat {
         guard isMoving else { return 1 }
         Frame.moves = true
+        if damping < 1 { let w = speed * (1 - damping * damping).squareRoot(); return 1 - exp(-damping * speed * age) * (cos(w * age) + (damping * speed - push) / w * sin(w * age)) }
         return 1 - exp(-speed * age) * (1 + (speed - push) * age)
     }
     /// What starts and ends within it, slowly at both ends or evenly.
@@ -26,7 +36,7 @@ import CoreGraphics
     /// The same for a layer.
     func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any, adds: Bool = false) {
         let s = CASpringAnimation(keyPath: key)
-        (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed, push, lasts)
+        (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed * damping, push, lasts)
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, .both)
         l.add(s, forKey: "swing " + key)
     }

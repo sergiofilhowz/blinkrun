@@ -371,6 +371,31 @@ extension TextBox {
         guard let w = node?.ways?[3] as? MovesWords else { return paint(text, lines, room(spot.size), d, e, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
+        if let w = w as? MovesDigits {
+            guard w.lines.lines.count == 1, lines.lines.count == 1, w.isMoving else { return paint(text, lines, room(spot.size), d, e, pen) }
+            let sign: CGFloat = w.down ? -1 : 1
+            func roll(_ text: NSAttributedString, _ lines: TextLines, _ e: EnvironmentValues, _ from: CGPoint, new: Bool) {
+                for i in 0..<text.length {
+                    let part = text.attributedSubstring(from: NSRange(location: i, length: 1)), l = part.lines(width: .infinity, atMost: 1, font: e.words), first = l.lines.first?.baseline ?? 0
+                    let x = from.x + lines.lines[0].x + lines.pens[i], y = from.y + lines.lines[0].baseline, size = ((part.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).pointSize
+                    if w.stays(i) {
+                        guard new else { continue }
+                        let was = w.spot.minX + w.lines.lines[0].x + w.lines.pens[i], p = min(1, w.way(i).part)
+                        paint(part, l, CGRect(x: was + (x - was) * p, y: y - first, width: l.size.width, height: l.size.height), d, e, pen)
+                        continue
+                    }
+                    let (p, s) = w.way(i), gone = new ? 1 - p : p, share = new ? s * s : (1 - s) * (1 - s)
+                    guard share > 0.004 else { continue }
+                    let z = 1 - 0.2 * max(0, min(1, gone)), up = (new ? 0.25 : -0.3) * gone * size * sign, mid = CGPoint(x: x + l.size.width / 2, y: y - size * 0.35)
+                    pen.list.layer(opacity: share, filters: gone > 0.01 ? [.blur(0.05 * size * min(1, gone))] : [])
+                    pen.list.transform(CGAffineTransform(a: z, b: 0, c: 0, d: z, tx: mid.x * (1 - z), ty: mid.y * (1 - z) + up))
+                    paint(part, l, CGRect(x: x, y: y - first, width: l.size.width, height: l.size.height), d, e, pen)
+                    pen.list.restore()
+                }
+            }
+            roll(w.text, w.lines, w.env, w.spot.origin, new: false)
+            return roll(text, lines, e, now.origin, new: true)
+        }
         if k >= 1 { return paint(text, lines, room(spot.size), d, e, pen) }
         if let between = w.between(text, k, e) {
             if w.lines.lines.count == 1, lines.lines.count == 1 { let l = between.lines(width: .infinity, atMost: 1, font: e.words); return paint(between, l, room(l.size), d, e, pen) }
