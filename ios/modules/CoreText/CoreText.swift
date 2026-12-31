@@ -3,6 +3,7 @@ import CoreGraphics
 nonisolated(unsafe) public let kCTFontNameAttribute = "NSFontNameAttribute" as CFString, kCTFontFamilyNameAttribute = "NSFontFamilyAttribute" as CFString, kCTFontSizeAttribute = "NSFontSizeAttribute" as CFString
 nonisolated(unsafe) public let kCTFontVariationAttribute = "NSCTFontVariationAttribute" as CFString, kCTFontCascadeListAttribute = "NSCTFontCascadeListAttribute" as CFString, kCTFontTraitsAttribute = "NSCTFontTraitsAttribute" as CFString
 nonisolated(unsafe) public let kCTFontFeatureSettingsAttribute = "NSCTFontFeatureSettingsAttribute" as CFString, kCTFontOpenTypeFeatureTag = "CTFeatureOpenTypeTag" as CFString, kCTFontOpenTypeFeatureValue = "CTFeatureOpenTypeValue" as CFString
+nonisolated(unsafe) public let kCTFontFeatureTypeIdentifierKey = "CTFeatureTypeIdentifier" as CFString, kCTFontFeatureSelectorIdentifierKey = "CTFeatureSelectorIdentifier" as CFString
 nonisolated(unsafe) public let kCTFontMatrixAttribute = "NSCTFontMatrixAttribute" as CFString, kCTFontWeightTrait = "NSCTFontWeightTrait" as CFString, kCTFontSymbolicTrait = "NSCTFontSymbolicTrait" as CFString
 
 public enum CTFontOrientation: UInt32, Sendable { case `default`, horizontal, vertical }

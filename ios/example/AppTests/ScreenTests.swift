@@ -382,5 +382,95 @@ import XCTest
         XCTAssertEqual(alert.actions.map(\.style), [.destructive, .cancel])
     }
     private func first<V: UIView>(_ kind: V.Type) -> V? { func find(_ v: UIView) -> V? { if let f = v as? V { return f }; for s in v.subviews { if let f = find(s) { return f } }; return nil }; return window.flatMap(find) }
+
+    /// A canvas is asked what it draws once it is in its place, and again when something that it read is another.
+    func testACanvasIsAskedWhatItDraws() {
+        @Observable final class Level { var now = 1 }
+        final class Seen { var sizes: [CGSize] = [], levels: [Int] = [], label = CGSize.zero }
+        struct Screen: View {
+            let level: Level, seen: Seen
+            var body: some View {
+                Canvas { ctx, size in
+                    seen.sizes.append(size)
+                    seen.levels.append(level.now)
+                    let t = ctx.resolve(Text("Label").font(.system(size: 20)))
+                    seen.label = t.measure(in: size)
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.red))
+                    ctx.draw(t, at: .zero)
+                }
+                .frame(width: 120, height: 40)
+            }
+        }
+        let level = Level(), seen = Seen(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: Screen(level: level, seen: seen))
+        XCTAssertEqual(seen.sizes, [])
+        window.isHidden = false
+        window.layoutIfNeeded()
+        XCTAssertEqual(seen.sizes, [CGSize(width: 120, height: 40)])
+        XCTAssertGreaterThan(seen.label.width, 30)
+        XCTAssertGreaterThan(seen.label.height, 20)
+        level.now = 2
+        RunLoop.main.run(until: Date() + 0.1)
+        XCTAssertEqual(seen.levels, [1, 2])
+        window.isHidden = true
+    }
+
+    /// What is under something that scrolls, and the one of several that fits, is read as well.
+    func testAllThatShowsIsRead() throws {
+        struct Fits: View {
+            var words = ["Stop", "Restart"]
+            var body: some View {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { ForEach(words, id: \.self) { w in Button(w) {}.frame(minWidth: 130) } }
+                    VStack(spacing: 8) { ForEach(words, id: \.self) { w in Button(w) {} } }
+                }
+            }
+        }
+        struct Panel: View {
+            var body: some View {
+                VStack(spacing: 0) {
+                    ScrollView { Text("Its versions") }
+                    Fits().onAppear {}.padding(.top, 16)
+                }
+                .accessibilityElement(children: .contain).accessibilityIdentifier("panel")
+            }
+        }
+        func names(_ o: NSObject) -> [String] { o.isAccessibilityElement ? [o.accessibilityLabel ?? "?"] : (o.accessibilityElements as? [NSObject] ?? (o as? UIView)?.subviews ?? []).flatMap(names) }
+        XCTAssertEqual(names(show(Fits())), ["Stop", "Restart"])
+        let group = try XCTUnwrap(show(HStack { Button("Mute") {}; Button("End") {} }.accessibilityElement(children: .contain).accessibilityLabel("The call")).accessibilityElements?.first as? NSObject)
+        XCTAssertEqual(names(group), ["Mute", "End"], "a group's name is its own")
+        XCTAssertEqual(group.accessibilityLabel, "The call")
+        XCTAssertEqual(names(show(Panel())), ["Its versions", "Stop", "Restart"])
+        XCTAssertEqual(names(show(ScrollView { Fits() })), ["Stop", "Restart"])
+    }
+
+    /// Told to scroll with an animation it is on its way for a while, and the end is told once it is there.
+    func testItScrollsAlongAnAnimation() throws {
+        final class Out { var go: (Animation?) -> Void = { _ in }; var ended = 0 }
+        struct Screen: View {
+            let out: Out
+            @State private var page: Int? = 0
+            var body: some View {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) { ForEach(0..<9, id: \.self) { Text("\($0)").containerRelativeFrame(.horizontal) } }.scrollTargetLayout()
+                }
+                .scrollPosition(id: $page)
+                .onAppear { out.go = { a in withAnimation(a) { page = 3 } completion: { out.ended += 1 } } }
+            }
+        }
+        for a in [Animation.easeInOut(duration: 0.3), nil] {
+            let out = Out(), v = show(Screen(out: out))
+            func find(_ v: UIView) -> UIScrollView? { (v as? UIScrollView) ?? v.subviews.lazy.compactMap(find).first }
+            let scroll = try XCTUnwrap(find(v))
+            var seen: Set<CGFloat> = []
+            out.go(a)
+            let began = Date()
+            while Date().timeIntervalSince(began) < 0.6 { RunLoop.main.run(until: Date() + 0.01); seen.insert(scroll.contentOffset.x) }
+            XCTAssertEqual(scroll.contentOffset.x, 1200, accuracy: 0.5)
+            XCTAssertEqual(out.ended, 1)
+            if a == nil { XCTAssertLessThan(seen.count, 3) } else { XCTAssertGreaterThan(seen.count, 5) }
+        }
+    }
 }
+
 private protocol Animal { var name: String { get } }

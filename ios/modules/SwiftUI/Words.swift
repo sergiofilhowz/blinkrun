@@ -19,8 +19,9 @@ extension Font {
         }
         for c in changes {
             switch c {
-            case .weight(let w): if (f.file == nil) { f = system(f.pointSize, w, f.isMono ? .monospaced : nil) }
+            case .weight(let w): f = f.file == nil ? system(f.pointSize, w, f.isMono ? .monospaced : nil) : f.atWeight(w.value)
             case .mono: f = .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: (f.file == nil) ? f.weight : 0))
+            case .digits: f = f.withEvenDigits
             default: break
             }
         }
@@ -35,6 +36,7 @@ extension EnvironmentValues {
         if let on: Bool = told("monospaced"), on { f = f.monospaced() }
         if let w: Font.Weight = told("fontWeight") { f = f.weight(w) }
         if let on: Bool = told("bold"), on { f = f.bold() }
+        if told["monospacedDigit"] != nil { f = f.monospacedDigit() }
         return f.uiKit(self)
     }
 }
@@ -57,6 +59,7 @@ extension Text {
             case "italic": if v as? Bool == true { font = font.italic(); changed = true }
             case "monospaced": if v as? Bool == true { font = font.monospaced(); changed = true }
             case "fontDesign": if v as? Font.Design == .monospaced { font = font.monospaced(); changed = true }
+            case "monospacedDigit": font = font.monospacedDigit(); changed = true
             case "kerning", "tracking": a[.kern] = NSNumber(value: Double(v as! CGFloat))
             case "baselineOffset": a[.baselineOffset] = NSNumber(value: Double(v as! CGFloat))
             case "foregroundColor", "foregroundStyle": if let c = v as? Color { a[.foregroundColor] = UIColor(c) }

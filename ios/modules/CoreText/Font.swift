@@ -1,6 +1,6 @@
 @_exported import CoreGraphics
 
-/// A font file's own words: its names, its vertical measures and how wide its letters are. Their shapes aren't read yet.
+/// A font file's own words: its names, its vertical measures and how wide its letters are (`FontCut`). Their shapes aren't read yet.
 public final class FontFile: @unchecked Sendable {
     public let family: String, subfamily: String, postScript: String, full: String
     public let unitsPerEm: Int, ascent: Int, descent: Int, lineGap: Int, xHeight: Int, capHeight: Int, italicAngle: Double
@@ -8,6 +8,8 @@ public final class FontFile: @unchecked Sendable {
     public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)]
     /// The glyph of each letter, and how wide each glyph is.
     public let glyphs: [UInt32: UInt16], widths: [UInt16]
+    let bytes: [UInt8], tables: [String: Int], lock = NSLock()
+    var cuts: [[Double]: FontCut] = [:], swaps: [String: [UInt16: UInt16]] = [:]
 
     public init?(_ data: Data) {
         let bytes = [UInt8](data)
@@ -18,6 +20,7 @@ public final class FontFile: @unchecked Sendable {
         guard [0x0001_0000, 0x4F54_544F, 0x7472_7565].contains(u32(0)) else { return nil }
         var tables: [String: Int] = [:]
         for i in 0..<u16(4) { let at = 12 + 16 * i; if at + 16 <= bytes.count { tables[String(decoding: bytes[at..<at + 4], as: UTF8.self)] = u32(at + 8) } }
+        (self.bytes, self.tables) = (bytes, tables)
         guard let head = tables["head"], let hhea = tables["hhea"], let name = tables["name"] else { return nil }
         var names: [Int: String] = [:]
         for i in 0..<u16(name + 2) {
@@ -54,8 +57,6 @@ public final class FontFile: @unchecked Sendable {
         let long = u16(hhea + 34)
         widths = tables["hmtx"].map { at in (0..<long).map { UInt16(u16(at + 4 * $0)) } } ?? []
     }
-    /// How wide a letter is, in units of the file.
-    public func width(_ letter: UInt32) -> Int? { glyphs[letter].flatMap { g in widths.isEmpty ? nil : Int(widths[min(Int(g), widths.count - 1)]) } }
 }
 
 /// The fonts an app registered, by each name they answer to.
@@ -112,12 +113,41 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         let i = min(2, max(0, Int((w - 400) / 100)))
         return (i, i + 1, (w - 400) / 100 - CGFloat(i), min(1, max(0, (size - Letters.sizes[0]) / (Letters.sizes[1] - Letters.sizes[0]))))
     }()
+    private lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
+    /// The features that somebody turned on, by their four letters.
+    private lazy var features: [String] = {
+        var on: [String] = []
+        for one in descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? [] {
+            func value(_ k: CFString) -> Any? { one[AnyHashable(k as NSString)] ?? one[AnyHashable(k as String)] }
+            let n = (value(kCTFontOpenTypeFeatureValue) as? NSNumber)?.intValue ?? value(kCTFontOpenTypeFeatureValue) as? Int
+            if let tag = value(kCTFontOpenTypeFeatureTag) as? String ?? (value(kCTFontOpenTypeFeatureTag) as? NSString).map({ $0 as String }), n ?? 1 != 0 { on.append(tag) }
+            // Apple's own number for how digits are spaced, and for each as wide as the others.
+            else if ((value(kCTFontFeatureTypeIdentifierKey) as? NSNumber)?.intValue ?? value(kCTFontFeatureTypeIdentifierKey) as? Int) == 6, ((value(kCTFontFeatureSelectorIdentifierKey) as? NSNumber)?.intValue ?? value(kCTFontFeatureSelectorIdentifierKey) as? Int) == 0 { on.append("tnum") }
+        }
+        return on
+    }()
+    public var evenDigits: Bool { lock.withLock { features.contains("tnum") } }
+    /// The glyph for a letter, or the one that a feature has in its place.
+    private func glyph(_ c: UInt32) -> UInt16? {
+        guard let file, var g = file.glyphs[c] else { return nil }
+        for one in features { if let other = file.others(one)[g] { g = other } }
+        return g
+    }
+    /// What has the letters that this one lacks.
+    private lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
+    /// How much farther than its width the pen goes after a letter, for the one that comes next.
+    public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        guard let file, let (g, h, cut) = lock.withLock({ () -> (UInt16, UInt16, FontCut)? in guard let g = glyph(a), let h = glyph(b), let cut else { return nil }; return (g, h, cut) }) else { return 0 }
+        return CGFloat(cut.kern(g, h)) * size / CGFloat(file.unitsPerEm)
+    }
     private var known: [UInt32: CGFloat] = [:]
     private let lock = NSLock()
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
     private func freshAdvance(_ c: UInt32) -> CGFloat {
-        if let file, let w = file.width(c) { return CGFloat(w) * size / CGFloat(file.unitsPerEm) }
+        if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
+        if file != nil, let other = rest.first(where: { $0.file?.glyphs[c] != nil }) { return other.advance(c) }
+        if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
         if isMono, c < 0x2E80 { return size * 1266 / 2048 }

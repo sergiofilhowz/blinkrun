@@ -102,12 +102,12 @@ extension ProgressView: Made { func made(_ n: Node) -> some View { VStack { if l
 struct Room: Leaf { let width: CGFloat?, height: CGFloat?; func box(_ n: Node) -> Box { let (w, h) = (width, height); return Filling(n) { CGSize(width: w ?? $0.width ?? 10, height: h ?? $0.height ?? 10) } } }
 extension Slider: Made { func made(_ n: Node) -> some View { Room(width: nil, height: 31) } }
 extension Stepper: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); HStack(spacing: 0) { Button(action: { down?() }) { Room(width: 47, height: 32) }; Button(action: { up?() }) { Room(width: 47, height: 32) } } } } }
-extension Picker: Made { func made(_ n: Node) -> some View { let hidden = n.env[told: "labelsHidden"] != nil; return HStack { if !hidden { label; Spacer() }; Room(width: n.env[told: "pickerStyle"]?.first is SegmentedPickerStyle ? nil : 100, height: 32) } } }
+extension Picker: Made { func made(_ n: Node) -> some View { let hidden = n.env[told: "labelsHidden"] != nil; let style = n.env[told: "pickerStyle"]?.first; return HStack { if !hidden { label; Spacer() }; if style is WheelPickerStyle { RowWheel(selection: selection, tags: Tags.of(content, n)) } else { Room(width: style is SegmentedPickerStyle ? nil : 100, height: 32) } } } }
 extension ColorPicker: Made { func made(_ n: Node) -> some View { let hidden = n.env[told: "labelsHidden"] != nil; return HStack { if !hidden { label; Spacer() }; Room(width: 28, height: 28) } } }
 extension DatePicker: Made {
     func made(_ n: Node) -> some View {
         let hidden = n.env[told: "labelsHidden"] != nil, style = n.env[told: "datePickerStyle"]?.first
         let size: (CGFloat?, CGFloat) = style is WheelDatePickerStyle ? (320, 216) : style is GraphicalDatePickerStyle ? (nil, shown == .hourAndMinute ? 34 : 390) : (shown == [.hourAndMinute, .date] ? 208 : shown == .date ? 123 : 77, 34)
-        return HStack { if !hidden { label; Spacer() }; Room(width: size.0, height: size.1) }
+        return HStack { if !hidden { label; Spacer() }; if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown) } else { Room(width: size.0, height: size.1) } }
     }
 }

@@ -36,7 +36,7 @@ extension Host {
         if let f = view.window?.holder as? UIView, f !== view {
             var found: Node?
             func look(_ b: Box) { if found != nil { return }; if let h = b as? HostedBox, f.isDescendant(of: h.view) { found = h.node } else { b.inside.forEach(look) } }
-            look(root.box)
+            look(shown)
             if let found { return found }
         }
         return focused.flatMap { $0.gone ? nil : $0 }

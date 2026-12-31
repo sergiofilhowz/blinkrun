@@ -172,7 +172,8 @@ public protocol KeyValueObserving: AnyObject {
 
 extension KeyValueObserving {
     public func observe<Value>(_ key: KeyPath<Self, Value>, options: NSKeyValueObservingOptions = [], changeHandler: @escaping (Self, NSKeyValueObservedChange<Value>) -> Void) -> NSKeyValueObservation {
-        let id = watchers.add(key) { [unowned self] old, new in
+        let id = watchers.add(key) { [weak self] old, new in
+            guard let self else { return }
             changeHandler(self, NSKeyValueObservedChange(newValue: options.contains(.new) ? new as? Value : nil, oldValue: options.contains(.old) ? old as? Value : nil))
         }
         if options.contains(.initial) { changeHandler(self, NSKeyValueObservedChange(newValue: options.contains(.new) ? self[keyPath: key] : nil, oldValue: nil)) }

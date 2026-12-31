@@ -64,15 +64,16 @@ extension NSAttributedString { @MainActor public convenience init(attachment: NS
 
 extension NSString {
     @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines().size }
-    @MainActor public func draw(at p: CGPoint, withAttributes: [NSAttributedString.Key: Any]? = nil) { unready("drawing a text") }
-    @MainActor public func draw(in r: CGRect, withAttributes: [NSAttributedString.Key: Any]? = nil) { unready("drawing a text") }
+    @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(at: p) }
+    @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).boundingRect(with: s, options: options, context: context) }
 }
 extension NSAttributedString {
     @MainActor public func size() -> CGSize { lines().size }
-    @MainActor public func draw(at p: CGPoint) { unready("drawing a text") }
-    @MainActor public func draw(in r: CGRect) { unready("drawing a text") }
-    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) { unready("drawing a text") }
+    @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size())) }
+    /// Written down among the marks of the context that is drawn in, for whoever makes pixels of them; without one it draws nothing, as on an iPhone.
+    @MainActor public func draw(in r: CGRect) { UIGraphicsGetCurrentContext()?.add(.words(NSAttributedString(attributedString: self), r)) }
+    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) { draw(in: r) }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect {
         // Without the lines' own origin it is one line, above and below its baseline.
         guard options.contains(.usesLineFragmentOrigin) else { let one = lines(atMost: 1); return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: one.size.width, height: one.size.height) }

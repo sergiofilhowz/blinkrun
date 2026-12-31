@@ -150,10 +150,13 @@ public func XCTMain(_ suites: [XCTSuite], app: () -> Void = {}) -> Never {
     while ended == nil { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1)) }
     try ended!.get()
 }
+/// Each test's own object lives until the last test is over, as in Apple's: what it made may still be asked for by work that goes on.
+@MainActor private var kept: [XCTestCase] = []
 @MainActor private func run(_ s: XCTSuite, _ name: String, _ way: XCTSuite.Way) -> Bool {
     (Going.name, Going.failures) = ("\(s.name).\(name)", 0)
     print("Test Case '\(s.name).\(name)' started")
     let began = ProcessInfo.processInfo.systemUptime, test = s.kind.init()
+    kept.append(test)
     test.invocation = NSInvocation(name)
     var skipped: XCTSkip?
     func attempt(_ f: () throws -> Void) -> Bool {

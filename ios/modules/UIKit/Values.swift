@@ -171,7 +171,19 @@ extension CTFont {
     public nonisolated class func systemFont(ofSize size: CGFloat, weight: Weight = .regular) -> CTFont { system(size, weight) }
     public nonisolated class func boldSystemFont(ofSize size: CGFloat) -> CTFont { system(size, .bold) }
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight, ".AppleSystemUIFontMonospaced-Regular") }
-    public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight) }
+    public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight).withEvenDigits }
+    /// This font with digits as wide as each other.
+    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontOpenTypeFeatureTag): "tnum", AnyHashable(kCTFontOpenTypeFeatureValue): 1]]]), size: size, matrix: matrix) }
+    /// This font at another weight, if its file has them all.
+    public nonisolated func atWeight(_ w: CGFloat) -> CTFont {
+        let wght: UInt32 = 0x7767_6874
+        guard let file, file.axes.contains(where: { $0.tag == wght }) else { return self }
+        let all: [(CGFloat, CGFloat)] = [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)], i = max(1, all.firstIndex { $0.0 >= w - 0.001 } ?? all.count - 1), (a, b) = (all[i - 1], all[i])
+        let css = a.1 + (b.1 - a.1) * max(0, min(1, (w - a.0) / (b.0 - a.0)))
+        var v = descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any] ?? [:]
+        v[AnyHashable(Int(wght))] = css
+        return CTFont(descriptor.adding([kCTFontVariationAttribute: v]), size: size, matrix: matrix)
+    }
     public nonisolated class func preferredFont(forTextStyle style: TextStyle, compatibleWith traits: UITraitCollection? = nil) -> CTFont { system(UIFontMetrics(forTextStyle: style).scaledValue(for: style.points, compatibleWith: traits), style == .headline ? .semibold : .regular) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard FontShelf.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }

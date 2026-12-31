@@ -1,11 +1,22 @@
+@_spi(Modules) import UIKit
+
 // What scrolls: a scroll view of UIKit with the boxes of a tree in it.
 
-@MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func show(_ r: CGRect, _ anchor: UnitPoint?) }
+@MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? }
+extension Scrolls {
+    /// Has `r` in view, or at `anchor` of it: at once, or along an animation.
+    func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil) {
+        guard let v = scroll, let to = spot(r, anchor), to != v.contentOffset else { return }
+        if let a { v.glide(a.rests, along: a.value) { to } } else { v.stops(); v.contentOffset = to }
+    }
+}
 
 final class HostingScrollView: UIScrollView {
     weak var node: (any Scrolls)?
     override func layoutSubviews() { super.layoutSubviews(); node?.host?.scrolled() }
-    private var top: Box? { (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
+    /// What is in it, as it was last put in its place.
+    weak var last: Box?
+    private var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
     override var accessibilityElements: [Any]? { get { top?.spoken() } set {} }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
@@ -41,12 +52,16 @@ class ScrollNode: OneNode, Scrolls {
     private(set) var axes: Axis.Set = .vertical
     var axes_: Axis.Set { axes }
     private lazy var canvas = Board(view)
+    /// Apple's has one; what it is told, the view here is told by itself.
+    private final class Heard: NSObject, UIScrollViewDelegate {}
+    private let heard = Heard()
     private var fresh = true, held: UnitPoint?, wants: [(role: ScrollAnchorRole?, at: UnitPoint?)] = []
     var scroll: UIScrollView? { view }
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> any View, _ about: @escaping (Any) -> (Axis.Set, Bool)) {
         (self.of, self.about) = (of, about)
         super.init(kind, up, host, env)
         view.node = self
+        view.delegate = heard
         view.contentInsetAdjustmentBehavior = .never
     }
     override func take(_ v: Any, _ env: EnvironmentValues) {
@@ -80,17 +95,19 @@ class ScrollNode: OneNode, Scrolls {
     override func makeBoxes() -> [Box] { let b = ScrollBox(content(kid?.boxes ?? []), self); return [b] }
     final class ScrollBox: Box {
         let own: Box
-        private unowned let scroll: ScrollNode
+        /// Gone, when somebody still holds a box of a view that is.
+        private weak var scroll: ScrollNode?
         init(_ own: Box, _ n: ScrollNode) { (self.own, scroll) = (own, n); super.init(n) }
         override var inside: [Box] { [own] }
-        var view: UIScrollView { scroll.view }
-        private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: scroll.axes.contains(.horizontal) ? nil : p.width, height: scroll.axes.contains(.vertical) ? nil : p.height) }
+        var view: UIScrollView { scroll?.view ?? UIScrollView() }
+        private func inner(_ p: ProposedViewSize) -> ProposedViewSize { guard let scroll else { return p }; return ProposedViewSize(width: scroll.axes.contains(.horizontal) ? nil : p.width, height: scroll.axes.contains(.vertical) ? nil : p.height) }
         /// All it is offered the way it scrolls; the other way, as large as what is in it.
         override func measure(_ p: ProposedViewSize) -> CGSize {
+            guard let scroll else { return .zero }
             let m = scroll.margins, q = ProposedViewSize(width: p.width.map { max(0, $0 - m.leading - m.trailing) }, height: p.height.map { max(0, $0 - m.top - m.bottom) }), s = own.size(inner(q))
             return CGSize(width: scroll.axes.contains(.horizontal) ? p.width ?? s.width : max(s.width + m.leading + m.trailing, p.width.map { $0.isFinite && scroll.axes.contains(.vertical) ? $0 : 0 } ?? 0), height: scroll.axes.contains(.vertical) ? p.height ?? s.height : s.height + m.top + m.bottom)
         }
-        override func place(_ g: Ground) { scroll.place(own, frame, g, by: self) { self.inner($0) } }
+        override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         let room = bled(frame, g, axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
@@ -113,20 +130,27 @@ class ScrollNode: OneNode, Scrolls {
             if room.width > 0, room.height > 0 { fresh = false }
             view.contentOffset = end(size, room.size, under, anchor(.initialOffset) ?? (env.layoutDirection == .rightToLeft && axes.contains(.horizontal) ? .topTrailing : .topLeading))
         } else if was.size != size || was.inset != under || was.bounds != room.size {
-            // Where it was, unless that was an end that it holds on to.
-            let hold = anchor(.sizeChanges)
+            // Where it was, unless that was an end that it holds on to. Whoever heard of the new size or place meanwhile, and went elsewhere, stays there.
+            let hold = view.contentOffset == was.offset ? anchor(.sizeChanges) : nil
             if let hold, let b = was.bounds, close(was.offset, end(was.size, b, was.inset, hold)) { view.contentOffset = end(size, room.size, under, hold) }
             else {
-                var to = CGPoint(x: was.offset.x + was.inset.left - under.left, y: was.offset.y + was.inset.top - under.top)
+                var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top - under.top)
                 let most = end(size, room.size, under, .bottomTrailing)
-                to.x = max(-under.left, min(to.x, most.x)); to.y = max(-under.top, min(to.y, most.y))
+                // Past all that a lazy stack has left it stays, and shows nothing, as on an iPhone.
+                let past = (to.y > most.y && to.y + under.top >= s.height && axes.contains(.vertical) || to.x > most.x && to.x + under.left >= s.width && axes.contains(.horizontal)) && isLazy
+                if !past { to.x = max(-under.left, min(to.x, most.x)); to.y = max(-under.top, min(to.y, most.y)) }
                 if to != view.contentOffset { view.contentOffset = to }
             }
         }
     }
     private var lastRoom: CGSize?
+    /// What it shows is in a lazy stack.
+    private var isLazy: Bool {
+        func look(_ n: Node) -> Bool { n is any Lazy || !(n is any Scrolls) && n.kids.contains(where: look) }
+        return kids.contains(where: look)
+    }
     private func close(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 1 && abs(a.y - b.y) < 1 }
-    func show(_ r: CGRect, _ anchor: UnitPoint?) {
+    func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? {
         let i = view.contentInset, room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
         var to = view.contentOffset
         if let a = anchor { to = CGPoint(x: r.minX + r.width * a.x - room.width * a.x - i.left, y: r.minY + r.height * a.y - room.height * a.y - i.top) }
@@ -136,7 +160,7 @@ class ScrollNode: OneNode, Scrolls {
         }
         to.x = axes.contains(.horizontal) ? max(-i.left, min(to.x, max(0, view.contentSize.width - room.width) - i.left)) : -i.left
         to.y = axes.contains(.vertical) ? max(-i.top, min(to.y, max(0, view.contentSize.height - room.height) - i.top)) : -i.top
-        if to != view.contentOffset { view.contentOffset = to }
+        return to
     }
     override func ended() { view.removeFromSuperview() }
 }
@@ -185,15 +209,23 @@ extension Node {
         for k in kids { if let n = k.named(id) { return n } }
         return nil
     }
-    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, again: Int = 4) {
-        guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first, let v = own.scroll else { return }
+    /// Where what has this name is, in the scroll view that it is in.
+    private func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
+        guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first, let v = own.scroll else { return nil }
         var r = CGRect.null
         for b in late.map({ [$0] }) ?? it.boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
-        guard !r.isNull else { return }
-        let was = v.contentOffset
-        own.show(r, anchor)
+        return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
+    }
+    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
+        guard let p = place(of: id) else { return }
+        if let a, p.view.window != nil {
+            // How long those on the way are is known as they come: where it goes is looked up at each step.
+            return p.view.glide(a.rests, along: a.value) { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } } done: { [weak self] in self?.scrollTo(id, anchor) }
+        }
+        let was = p.view.contentOffset
+        p.own.show(p.at, anchor)
         // Those that come into sight on the way are as long as they are, which moves it: it goes there again.
-        if again > 0, late != nil || v.contentOffset != was, it.lazyAbove != nil || late != nil { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
+        if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }
 }
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get } }
@@ -225,11 +257,13 @@ final class ScrollTo<V: Hashable>: Doing {
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         if was != .some(now) {
             was = .some(now)
-            if let now { node.scrollTo(AnyHashable(now), anchor) }
+            if let now { node.scrollTo(AnyHashable(now), anchor, with: h.motion) }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
         }
+        // On its way there it isn't anybody's choice.
+        if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
         if let old = offset, old.at != v.contentOffset, old.size == v.contentSize, let top = s.target(anchor ?? .top) as? V, top != now {
             // Somebody scrolled: the binding says what is there now.
             was = .some(top)
@@ -248,8 +282,8 @@ final class ScrollAt: Doing {
         let now = reading { place.wrappedValue }
         guard was != now, let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         was = now
-        if let id = now.name { node.scrollTo(id, anchor) }
-        else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading) }
-        else if let e = now.edge { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing) }
+        if let id = now.name { node.scrollTo(id, anchor, with: h.motion) }
+        else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
+        else if let e = now.edge { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: h.motion) }
     }
 }

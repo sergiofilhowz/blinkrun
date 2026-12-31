@@ -169,27 +169,28 @@ extension Gesture { fileprivate func anyFelt() -> Any { felt() } }
 // MARK: Which box, and who wins
 
 extension Box {
-    /// The box in front at a point, if anything there can be touched.
-    func hit(_ p: CGPoint) -> Box? {
+    /// The box in front at a point, if anything there can be touched. A view of UIKit's that won't have it leaves it to what is under.
+    func hit(_ p: CGPoint, _ e: UIEvent? = nil) -> Box? {
         guard env.isEnabled || !(self is PressBox) else { return nil }
         if let m = self as? Marked {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
             if ["clipShape", "clipped", "cornerRadius"].contains(m.name), !frame.contains(p) { return nil }
-            if m.name == "contentShape", frame.contains(p) { return m.own.hit(p) ?? self }
+            if m.name == "contentShape", frame.contains(p) { return m.own.hit(p, e) ?? self }
         }
         if let s = self as? ScrollNode.ScrollBox { return s.frame.contains(p) || (s.node as? ScrollNode)?.scroll?.frame.contains(p) == true ? s : nil }
         switch self {
-        case is TextBox, is PictureBox, is HostedBox: return frame.contains(p) ? self : nil
+        case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
+        case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
         case is Filling: return frame.contains(p) && !clear ? self : nil
         default: break
         }
-        for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, let h = one.element.hit(p) { return h } }
+        for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, let h = one.element.hit(p, e) { return h } }
         return nil
     }
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
     func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
-        let b = hit(p)
+        let b = hit(p, e)
         if let h = b as? HostedBox { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
         if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
         return v
@@ -284,6 +285,24 @@ extension Box {
     }
 }
 extension Host {
+    /// A finger is no point: a button has what comes down as far from it as half the finger's radius, ten points or more, before what holds that button.
+    private func beside(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box) -> Box? {
+        guard f.type == .direct else { return nil }
+        let far = max(10, f.majorRadius / 2), holds = on.flatMap { sequence(first: $0, next: \.over).first { $0 is PressBox } }
+        if let holds, holds === on { return nil }
+        var best: (box: Box, off: CGFloat)?
+        func look(_ b: Box) {
+            guard b.canvas === top.canvas || b.canvas == nil else { return }
+            if let m = b as? Marked, m.name == "allowsHitTesting" && m.values[0] as? Bool == false || m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return }
+            if let q = b as? PressBox, q !== holds, let n = q.pressed, !n.isOff, q.canvas === top.canvas {
+                let off = hypot(max(q.frame.minX - p.x, p.x - q.frame.maxX, 0), max(q.frame.minY - p.y, p.y - q.frame.maxY, 0))
+                if off > 0, off <= far, off < best?.off ?? .infinity { best = (q, off) }
+            }
+            b.inside.forEach(look)
+        }
+        look(holds ?? top)
+        return best?.box
+    }
     /// A tap at a point of the canvas that this box is in.
     func tapped(_ p: CGPoint, from box: Box) -> Bool {
         let t = Touching(box, p, self)
@@ -299,7 +318,7 @@ extension Host {
             held.removeAll { $0.over }
             // The second tap of two goes on with those that wait for it.
             if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
-            guard let b = top.hit(p) else { return }
+            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) else { return }
             fingers[ObjectIdentifier(f)] = Touching(b, p, self)
         case .moved, .stationary: fingers[ObjectIdentifier(f)]?.go(.moved, p)
         case .ended, .cancelled:

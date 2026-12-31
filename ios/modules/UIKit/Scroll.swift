@@ -56,7 +56,36 @@ extension UIScrollViewDelegate {
         return UIEdgeInsets(top: contentInset.top + safe.top, left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + safe.bottom, right: contentInset.right + (across ? safe.right : 0))
     }
     open func adjustedContentInsetDidChange() {}
-    open func setContentOffset(_ p: CGPoint, animated: Bool) { contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } } }
+    open func setContentOffset(_ p: CGPoint, animated: Bool) {
+        guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
+        // Slowly, faster, slowly.
+        glide(0.3, along: { let k = min(1, $0 / 0.3); return k * k * (3 - 2 * k) }) { p }
+    }
+    private var gliding: Timer?
+    /// Goes on for `seconds` to where `to` says, which may be another place at each step; `along`: how far it is, of 1. Whoever
+    /// moves the content meanwhile moves the way that is left with it, but for a finger, which stops it.
+    @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
+        stops()
+        let began = CACurrentMediaTime()
+        var from = contentOffset, last = from, goal = to() ?? from
+        guard goal != from else { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self); done?() }; return }
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, self.gliding === t else { return t.invalidate() }
+                let past = CACurrentMediaTime() - began, now = self.contentOffset
+                from.x += now.x - last.x; from.y += now.y - last.y
+                goal = to() ?? goal
+                let k = past >= seconds ? 1 : along(past)
+                last = CGPoint(x: from.x + (goal.x - from.x) * k, y: from.y + (goal.y - from.y) * k)
+                if past >= seconds { self.stops() }
+                self.contentOffset = last
+                if past >= seconds { self.delegate?.scrollViewDidEndScrollingAnimation(self); done?() }
+            }
+        }
+        gliding = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    @_spi(Modules) public func stops() { gliding?.invalidate(); gliding = nil }
     open func scrollRectToVisible(_ r: CGRect, animated: Bool) {
         let i = adjustedContentInset, seen = bounds.inset(by: i)
         var to = contentOffset
@@ -70,11 +99,11 @@ extension UIScrollViewDelegate {
     open var showsVerticalScrollIndicator = true, showsHorizontalScrollIndicator = true, indicatorStyle = IndicatorStyle.default, verticalScrollIndicatorInsets = UIEdgeInsets.zero, horizontalScrollIndicatorInsets = UIEdgeInsets.zero, automaticallyAdjustsScrollIndicatorInsets = true, scrollIndicatorInsets = UIEdgeInsets.zero
     open func flashScrollIndicators() {}
     open var decelerationRate = DecelerationRate.normal, delaysContentTouches = true, canCancelContentTouches = true, scrollsToTop = true, keyboardDismissMode = KeyboardDismissMode.none, refreshControl: UIRefreshControl?
-    var hand = false
+    var hand = false { didSet { if hand { stops() } } }
     open var isTracking: Bool { hand }
     open var isDragging: Bool { hand }
     open var isDecelerating: Bool { false }
-    open var isScrollAnimating: Bool { false }
+    open var isScrollAnimating: Bool { gliding != nil }
     open var minimumZoomScale: CGFloat = 1, maximumZoomScale: CGFloat = 1
     open var zoomScale: CGFloat = 1 { didSet { if zoomScale != oldValue { delegate?.viewForZooming(in: self)?.transform = CGAffineTransform(scaleX: zoomScale, y: zoomScale); delegate?.scrollViewDidZoom(self) } } }
     open func setZoomScale(_ s: CGFloat, animated: Bool) { zoomScale = max(minimumZoomScale, min(maximumZoomScale, s)) }
@@ -96,7 +125,7 @@ extension UIScrollViewDelegate {
     open func touchesShouldCancel(in view: UIView) -> Bool { true }
     public private(set) lazy var contentLayoutGuide = UILayoutGuide(self) { v in CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
     public private(set) lazy var frameLayoutGuide = UILayoutGuide(self) { v in v.bounds }
-    open func stopScrollingAndZooming() {}
+    open func stopScrollingAndZooming() { stops() }
 }
 
 // MARK: Controls
@@ -166,32 +195,6 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIRefreshControl: UIControl { public private(set) var isRefreshing = false; open func beginRefreshing() { isRefreshing = true }; open func endRefreshing() { isRefreshing = false } }
 @MainActor @preconcurrency open class UISwitch: UIControl { open var isOn = false, onTintColor: UIColor?; open func setOn(_ on: Bool, animated: Bool) { isOn = on } }
 
-@MainActor @preconcurrency open class UIDatePicker: UIControl {
-    public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
-    open var date = Date(), minimumDate: Date?, maximumDate: Date?, calendar: Calendar! = .current, locale: Locale?, timeZone: TimeZone?, datePickerMode = Mode.dateAndTime, preferredDatePickerStyle = UIDatePickerStyle.automatic, minuteInterval = 1, countDownDuration: TimeInterval = 0, roundsToMinuteInterval = true
-    open func setDate(_ d: Date, animated: Bool) { date = d }
-    /// Wheels are as large as they always were.
-    open override var intrinsicContentSize: CGSize {
-        switch preferredDatePickerStyle {
-        case .wheels: return CGSize(width: 320, height: 216)
-        case .inline: unready("the size of a calendar to pick from")
-        default: return datePickerMode == .countDownTimer ? CGSize(width: 320, height: 216) : CGSize(width: datePickerMode == .time ? 87 : datePickerMode == .date ? 122 : 217, height: 34.333)
-        }
-    }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
-}
-public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }
-
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol { func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String?; func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) }
 extension UIPickerViewDelegate { public func pickerView(_ v: UIPickerView, titleForRow: Int, forComponent: Int) -> String? { nil }; public func pickerView(_ v: UIPickerView, didSelectRow: Int, inComponent: Int) {} }
-@MainActor @preconcurrency open class UIPickerView: UIView {
-    open weak var dataSource: (any UIPickerViewDataSource)?, delegate: (any UIPickerViewDelegate)?
-    private var picked: [Int: Int] = [:]
-    open var numberOfComponents: Int { dataSource?.numberOfComponents(in: self) ?? 0 }
-    open func numberOfRows(inComponent c: Int) -> Int { dataSource?.pickerView(self, numberOfRowsInComponent: c) ?? 0 }
-    open func selectRow(_ r: Int, inComponent c: Int, animated: Bool) { picked[c] = r }
-    open func selectedRow(inComponent c: Int) -> Int { picked[c] ?? (numberOfRows(inComponent: c) > 0 ? 0 : -1) }
-    open func reloadAllComponents() {}
-    open func reloadComponent(_ c: Int) {}
-}

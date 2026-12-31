@@ -103,18 +103,21 @@ import CoreGraphics
     static func advances(_ units: [UInt16], _ runs: [Run]) -> [CGFloat] {
         var out = [CGFloat](repeating: 0, count: units.count), at = 0, joined = false, flag = false
         for run in runs {
-            let end = min(units.count, at + run.count)
+            let end = min(units.count, at + run.count), kerned = run.room == nil && run.font.file != nil
+            var last: Int?
             while at < end {
                 let c = units[at]
                 if let room = run.room { out[at] = room.width; at += 1; continue }
                 if c & 0xFC00 == 0xD800, at + 1 < units.count, units[at + 1] & 0xFC00 == 0xDC00 {
                     let letter = 0x10000 + (UInt32(c & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)), pair = (0x1F1E6...0x1F1FF).contains(letter)
                     out[at] = joined || pair && flag ? 0 : run.font.advance(letter) + run.kern
-                    flag = pair && !flag; joined = false; at += 2
+                    flag = pair && !flag; joined = false; at += 2; last = nil
                     continue
                 }
                 let w = run.font.advance(UInt32(c))
                 out[at] = joined ? 0 : w == 0 ? 0 : w + run.kern
+                if kerned, let last { out[last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
+                last = at
                 joined = c == 0x200D; flag = false; at += 1
             }
         }

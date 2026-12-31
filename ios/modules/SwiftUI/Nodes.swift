@@ -109,11 +109,12 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
             count[id] = nth + 1
             names.append(name)
             let had = known.removeValue(forKey: name)
-            // The first has its view at once: the others are taken to be as long.
-            guard !late || had != nil || fresh.isEmpty && names.count == 1 && known.isEmpty else { continue }
+            guard !late || had != nil else { continue }
             let n = made(one, had)
             fresh[name] = n; all.append(n)
         }
+        // One at least has its view: the others are taken to be as long.
+        if late, all.isEmpty, let first = elements.first { let n = made(first, nil); fresh[names[0]] = n; all = [n] }
         for gone in known.values { gone.end() }
         let moved = names != order || all.count != self.all.count || !zip(all, self.all).allSatisfy { $0 === $1 }
         (known, order, self.all) = (fresh, names, all)
@@ -286,7 +287,8 @@ final class GeometryNode<Content: View>: OneNode, Settling {
     override func again() { was = nil; host?.unplaced() }
     override func makeBoxes() -> [Box] {
         box = RoomBox(self)
-        box.fill = { [unowned self] g in
+        box.fill = { [weak self] g in
+            guard let self else { return }
             let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: 0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: 0)
             let at = box.frame(in: .global)
             if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
@@ -339,14 +341,19 @@ final class TimelineNode<S: TimelineSchedule, Content: View>: OneNode {
 // MARK: With nothing inside
 
 /// A view that is one box, made again when the view is another.
-@MainActor protocol Leaf: Basic, Grown { func box(_ n: Node) -> Box }
+@MainActor protocol Leaf: Basic, Grown {
+    func box(_ n: Node) -> Box
+    /// Whether `box`, the one before it had, is as good for this one, which takes as much room.
+    func takes(_ box: Box) -> Bool
+}
+extension Leaf { func takes(_ box: Box) -> Bool { false } }
 extension Leaf { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LeafNode<Self>(Self.self, up, host, env) } }
 final class LeafNode<V: Leaf>: Node {
     private(set) var view: V!
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.stamp
         (view, self.env) = (v, env)
-        if !same { reshaped() } else if old != env.stamp { resize() }
+        if !same { if old != env.stamp || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.stamp { resize() }
     }
     override func makeBoxes() -> [Box] { [view.box(self)] }
 }
@@ -356,7 +363,10 @@ extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
-extension Canvas: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension Canvas: Leaf {
+    func box(_ n: Node) -> Box { InkBox(n, renderer) }
+    func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer) != nil }
+}
 extension _ShapeView: Leaf { func box(_ n: Node) -> Box { let s = shape; return Filling(n) { s.sizeThatFits($0) } } }
 extension Text: Leaf { func box(_ n: Node) -> Box { TextBox(self, n) } }
 extension Image: Leaf { func box(_ n: Node) -> Box { PictureBox(self, n) } }

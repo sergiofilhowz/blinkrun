@@ -129,11 +129,12 @@ extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
 }
 @MainActor @preconcurrency open class UIPresentationController: NSObject {
-    public private(set) unowned var presentedViewController: UIViewController
+    private weak var shown: UIViewController?
+    public var presentedViewController: UIViewController { shown ?? UIViewController() }
     open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
     open var containerView: UIView? { presentedViewController.viewIfLoaded?.superview }
     open var presentedView: UIView? { presentedViewController.viewIfLoaded }
-    public init(presentedViewController c: UIViewController, presenting: UIViewController?) { presentedViewController = c }
+    public init(presentedViewController c: UIViewController, presenting: UIViewController?) { shown = c }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }

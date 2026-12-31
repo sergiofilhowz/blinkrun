@@ -47,7 +47,7 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     }
     override func makeBoxes() -> [Box] {
         guard let own else { return [] }
-        return [HostedBox(own, self) { [unowned self] p in view!.sizeThatFits(p, uiView: own, context: context) ?? own.taken(p) }]
+        return [HostedBox(own, self) { [weak self, own] p in self.flatMap { n in n.view?.sizeThatFits(p, uiView: own, context: n.context) } ?? own.taken(p) }]
     }
     override func ended() { if let own, let coordinator { V.dismantleUIView(own, coordinator: coordinator) }; (own, coordinator, view, slots) = (nil, nil, nil, []) }
 }
@@ -67,7 +67,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     }
     override func makeBoxes() -> [Box] {
         guard let own else { return [] }
-        return [HostedBox(own.view, self) { [unowned self] p in view!.sizeThatFits(p, uiViewController: own, context: context) ?? (own.preferredContentSize != .zero ? own.preferredContentSize : own.view.taken(p)) }]
+        return [HostedBox(own.view, self) { [weak self, own] p in self.flatMap { n in n.view?.sizeThatFits(p, uiViewController: own, context: n.context) } ?? (own.preferredContentSize != .zero ? own.preferredContentSize : own.view.taken(p)) }]
     }
     override func ended() {
         if let own, let coordinator { V.dismantleUIViewController(own, coordinator: coordinator); own.willMove(toParent: nil); own.view.removeFromSuperview(); own.removeFromParent() }
@@ -127,7 +127,8 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     func focus() { host?.view.setNeedsLayout() }
     func entered() { submit(env) }
     override func makeBoxes() -> [Box] {
-        [HostedBox(field, self) { [unowned self] p in
+        [HostedBox(field, self) { [weak self] p in
+            guard let self else { return .zero }
             let f = env.words, px = env.displayScale, h = (f.lineHeight * px).rounded(.up) / px, border = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
             return CGSize(width: p.width.map { $0.isFinite ? $0 : max(words, 10) } ?? max(words, 10), height: border ? h + 14 : h)
@@ -194,7 +195,8 @@ final class AreaNode: Node {
     /// On a field that grows, Return is "done" when somebody waits for that.
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
     override func makeBoxes() -> [Box] {
-        [HostedBox(area, self) { [unowned self] p in
+        [HostedBox(area, self) { [weak self] p in
+            guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
             let f = env.words, px = env.displayScale, width = p.width.map { $0.isFinite ? $0 : CGFloat.infinity } ?? .infinity
             let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, one = f.lineHeight, least: Int = env.told("leastLines") ?? 1

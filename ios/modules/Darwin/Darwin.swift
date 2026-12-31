@@ -13,9 +13,18 @@ public let CLOCK_UPTIME_RAW: Int32 = 1, CLOCK_MONOTONIC_RAW_APPROX: Int32 = 4
 
 public func clock_gettime_nsec_np(_ c: Int32) -> UInt64 { var t = timespec(); clock_gettime(c, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
 @_silgen_name("malloc_trim") private func trim(_ keep: Int) -> Int32
+/// Whether what a screen reader reads is drawn up though none asks for it. Here it always is; a test that has Apple's libAccessibility do it is told so.
+nonisolated(unsafe) private var drawnUp: Int32 = 1
+private let accessibility = UnsafeMutableRawPointer(bitPattern: 0xA110)
+/// Libraries of Apple's aren't here, and nil says so, but for the one above.
+public func dlopen(_ path: String, _ mode: Int32) -> UnsafeMutableRawPointer? { path.hasSuffix("/libAccessibility.dylib") ? accessibility : Glibc.dlopen(path, mode) }
 /// Everything there is, and what comes next, have other numbers here. It takes a String to go before glibc's, which Foundation brings too.
 public func dlsym(_ from: UnsafeMutableRawPointer?, _ name: String) -> UnsafeMutableRawPointer! {
-    switch Int(bitPattern: from) { case -2, -3, -5: Glibc.dlsym(nil, name); default: Glibc.dlsym(from, name) }
+    if let accessibility, from == accessibility {
+        let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
+        return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil
+    }
+    switch Int(bitPattern: from) { case -2, -3, -5: return Glibc.dlsym(nil, name); default: return Glibc.dlsym(from, name) }
 }
 @_silgen_name("malloc_usable_size") private func usable(_ p: UnsafeRawPointer?) -> Int
 public func malloc_size(_ p: UnsafeRawPointer?) -> Int { usable(p) }

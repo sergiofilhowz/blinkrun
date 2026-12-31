@@ -10,6 +10,8 @@ public struct Pen: @unchecked Sendable {
 public enum Mark: @unchecked Sendable {
     case fill(CGPath, CGPathFillRule), stroke(CGPath), image(CGImage, CGRect), clear(CGRect), glyphs([CGGlyph], [CGPoint], font: AnyObject)
     case linear(CGGradient, CGPoint, CGPoint, CGGradientDrawingOptions), radial(CGGradient, CGPoint, CGFloat, CGPoint, CGFloat, CGGradientDrawingOptions), beginLayer(CGRect?), endLayer
+    /// Words with their look, in a room or from a point on.
+    case words(NSAttributedString, CGRect)
 }
 
 /// Keeps what is drawn, in order. Nothing turns the marks into pixels yet: asking for them says so.

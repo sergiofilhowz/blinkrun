@@ -31,7 +31,7 @@ extension State: @unchecked Sendable where Value: Sendable {}
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) { self.get = get; put = { v, _ in set(v) } }
     public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) { self.get = get; put = set }
     public static func constant(_ v: Value) -> Binding { Binding(get: { v }, set: { _ in }) }
-    public var wrappedValue: Value { get { get() } nonmutating set { put(newValue, transaction) } }
+    public var wrappedValue: Value { get { get() } nonmutating set { if transaction.animation != nil { withTransaction(transaction) { put(newValue, transaction) } } else { put(newValue, transaction) } } }
     public var projectedValue: Binding<Value> { self }
     public init(projectedValue: Binding<Value>) { self = projectedValue }
     public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }

@@ -6,10 +6,12 @@
 RUN is the folder that build.py made, OUT/run, or a program and its first words. The tests of XCTest and those of Swift Testing
 are both run. A test that asks for something not ready yet ends its process (`unready`, exit 86): it is counted by what it asked
 for, and the tests after it go on in a new one. The same for a test that crashes or that takes longer than --time. Each process has its own home, so no two write the same settings.
+How long each took is kept beside the program, in `times.json`: the next time the long ones begin first, few in each process.
 Where a crash was is not said, as it takes half a minute each: SWIFT_BACKTRACE=enable=yes says it.
 """
 import argparse
 import collections
+import contextlib
 import json
 import os
 import plistlib
@@ -23,10 +25,12 @@ import tempfile
 import threading
 import time
 
-EACH = 15
+# How many tests a process gets at most, and how many seconds of them, by what each took the last time.
+EACH, LONG = 30, 5
 STARTED = re.compile(r"Test Case '([\w.]+)' started")
 ENDED = re.compile(r"Test Case '([\w.]+)' (passed|failed|skipped) \(([\d.]+) seconds\)")
 WRONG = re.compile(r'(\S+?:\d+): error: ([\w.]+) : (.*)')
+SKIPPED = re.compile(r': Test skipped(?: - (.*))?$')
 UNREADY = re.compile(r'blinkrun: not ready yet: (.*)')
 OPEN = 'blinkrun: the app is open'
 FATAL = re.compile(r'(?:Fatal error|fatal error|Precondition failed)[^\n]*|[^\n]*: Fatal error[^\n]*')
@@ -106,6 +110,8 @@ class Runner:
                 tail.append(line.rstrip('\n'))
                 if m := WRONG.search(line):
                     wrong.append(f'{m[1]}: {m[3]}')
+                elif m := SKIPPED.search(line.rstrip('\n')):
+                    wrong.append(m[1] or 'no reason given')
         return self.over(tests, process, on, late, tail, home, opened)
 
     def new(self, tests):
@@ -134,7 +140,7 @@ class Runner:
                         at = what.get('issue', {}).get('sourceLocation') or {}
                         wrong[one].append(f"{at.get('_filePath') or at.get('filePath') or at.get('fileID')}:{at.get('line')}: " + ' '.join(m['text'] for m in what.get('messages', [])))
                     elif kind == 'testSkipped':
-                        self.says(one, 'skipped')
+                        self.says(one, 'skipped', [' '.join(m['text'] for m in what.get('messages', [])) or 'no reason given'])
                     elif kind == 'testEnded':
                         self.says(one, 'failed' if wrong[one] else 'passed', wrong[one] or None, time.time() - on[0][1])
                         on[0] = (None, 0)
@@ -186,13 +192,26 @@ def main():
         if re.search(ask.only, one):
             classes[one.split('/')[0]].append(one)
     new = [one for one in new if re.search(ask.only, one)]
+    kept = os.path.join(os.path.dirname(runner.own[0]), 'times.json')
+    try:
+        with open(kept, encoding='utf-8') as f:
+            times = json.load(f)
+    except (OSError, ValueError):
+        times = {}
+    groups = []
+    for some in (new, [one for tests in sorted(classes.values(), key=len, reverse=True) for one in tests]):
+        group, long = [], 0
+        for one in some:
+            if group and (len(group) == EACH or long + times.get(one, 0) > LONG):
+                groups.append((long, group))
+                group, long = [], 0
+            group.append(one)
+            long += times.get(one, 0)
+        if group:
+            groups.append((long, group))
     work = queue.Queue()
-    for i in range(0, len(new), EACH):
-        work.put(new[i:i + EACH])
-    # A process begins in a tenth of a second: few tests in each, so that a class whose tests all wait doesn't end alone.
-    old = [one for tests in sorted(classes.values(), key=len, reverse=True) for one in tests]
-    for i in range(0, len(old), EACH):
-        work.put(old[i:i + EACH])
+    for _, group in sorted(groups, key=lambda g: -g[0]):
+        work.put(group)
 
     def turn():
         while True:
@@ -212,17 +231,22 @@ def main():
             one.join(10)
             if one.is_alive():
                 print(f'{time.time() - began:4.0f} s  {len(runner.done)} of {all_of_them}', file=sys.stderr, flush=True)
+    times |= runner.took | {one: ask.time for one, how in runner.done.items() if how == 'late'}
+    with contextlib.suppress(OSError), open(kept, 'w', encoding='utf-8') as f:
+        json.dump(times, f)
     count = collections.Counter(runner.done.values())
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     print(f'{len(runner.done)} tests in {time.time() - began:.0f} s: ' + ', '.join(f'{n} {k}' for k, n in count.most_common()))
     print(f'{used.ru_utime + used.ru_stime:.0f} s of processor, {used.ru_maxrss / 1024:.0f} MB at most in one process')
     if runner.shut:
         print(f'\nThe app itself did not open, and the tests ran without it: {runner.shut}')
-    asked = collections.Counter(runner.why[one][0] for one, how in runner.done.items() if how == 'unready')
-    if asked:
-        print('\nAsked for, and not ready:')
-        for what, n in asked.most_common(40):
-            print(f'{n:6} {what}')
+    # A test that skips itself is counted by what it says: it may be for something that an iPhone has and this doesn't.
+    for of, title in ('unready', 'Asked for, and not ready:'), ('skipped', 'Skipped by themselves, as they say:'):
+        asked = collections.Counter(runner.why.get(one, ['no reason given'])[0] for one, how in runner.done.items() if how == of)
+        if asked:
+            print('\n' + title)
+            for what, n in asked.most_common(40):
+                print(f'{n:6} {what}')
     if ask.json:
         with open(ask.json, 'w', encoding='utf-8') as f:
             json.dump({one: {'result': how, 'seconds': runner.took.get(one), 'why': runner.why.get(one)} for one, how in sorted(runner.done.items())}, f, indent=1)

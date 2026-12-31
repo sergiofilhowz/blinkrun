@@ -34,6 +34,8 @@ enum Reading {
     /// What it shows, in order. Kept until something under it changes.
     final var boxes: [Box] { if let shown { return shown }; let b = makeBoxes(); shown = b; return b }
     private var shown: [Box]?
+    /// Its boxes, if they were asked for since its shape last changed.
+    final var made: [Box]? { shown }
     func makeBoxes() -> [Box] { kids.flatMap(\.boxes) }
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
@@ -79,6 +81,7 @@ enum Reading {
 
     /// To be asked again before the next frame.
     final func changed() {
+        if let m = Moving.now, !gone { m.touched = true; host?.motion = m.animation }
         guard !gone, !waiting else { return }
         waiting = true
         host?.wait(self)

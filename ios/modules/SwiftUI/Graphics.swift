@@ -1,3 +1,4 @@
+@_spi(Modules) import UIKit
 /// What a canvas is asked to draw, in order. The marks are kept with the state they were made in; no pixel is made yet.
 public struct GraphicsContext: @unchecked Sendable {
     public struct BlendMode: Hashable, Sendable { let own: SwiftUI.BlendMode; public static let normal = Self(own: .normal), multiply = Self(own: .multiply), screen = Self(own: .screen), overlay = Self(own: .overlay), darken = Self(own: .darken), lighten = Self(own: .lighten), plusLighter = Self(own: .plusLighter), sourceAtop = Self(own: .sourceAtop), destinationOut = Self(own: .destinationOut), destinationOver = Self(own: .destinationOver); public static let clear = Self(own: .destinationOut), copy = Self(own: .normal), sourceIn = Self(own: .sourceAtop) }
@@ -29,7 +30,14 @@ public struct GraphicsContext: @unchecked Sendable {
     public struct BlurOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let opaque = Self(rawValue: 1) }
     public struct ShadowOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let shadowOnly = Self(rawValue: 1), invertsAlpha = Self(rawValue: 2) }
     public struct FilterOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let linearColor = Self(rawValue: 1) }
-    public struct ResolvedText { let own: Text; public var shading = Shading.foreground; public func measure(in: CGSize) -> CGSize { unready("the size of a text in a canvas") }; public func firstBaseline(in: CGSize) -> CGFloat { unready("the line of a text in a canvas") }; public func lastBaseline(in: CGSize) -> CGFloat { unready("the line of a text in a canvas") } }
+    public struct ResolvedText {
+        let own: Text, env: EnvironmentValues
+        public var shading = Shading.foreground
+        private func lines(_ s: CGSize) -> TextLines { MainActor.assumeIsolated { own.attributed(env).lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words) } }
+        public func measure(in s: CGSize) -> CGSize { let l = lines(s).size, k = env.displayScale; return CGSize(width: (l.width * k - 0.001).rounded(.up) / k, height: (l.height * k - 0.001).rounded(.up) / k) }
+        public func firstBaseline(in s: CGSize) -> CGFloat { lines(s).lines.first?.baseline ?? 0 }
+        public func lastBaseline(in s: CGSize) -> CGFloat { lines(s).lines.last?.baseline ?? 0 }
+    }
     public struct ResolvedImage { let own: Image; public var shading: Shading?; public var size: CGSize { if case .ui(let u) = own.own { u.size } else { unready("the size of an image in a canvas") } }; public var baseline: CGFloat { size.height } }
     public struct ResolvedSymbol { public var size: CGSize { unready("the size of a view in a canvas") } }
 
@@ -46,7 +54,7 @@ public struct GraphicsContext: @unchecked Sendable {
     public mutating func clip(to p: Path, style: FillStyle = FillStyle(), options: ClipOptions = []) { clips.append(p) }
     public mutating func clipToLayer(opacity: Double = 1, options: ClipOptions = [], content: (inout GraphicsContext) throws -> Void) rethrows { unready("a clip by a layer") as Void }
     public mutating func addFilter(_ f: Filter, options: FilterOptions = []) { filters.append(f) }
-    public func resolve(_ t: Text) -> ResolvedText { ResolvedText(own: t) }
+    public func resolve(_ t: Text) -> ResolvedText { ResolvedText(own: t, env: environment) }
     public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i) }
     public func resolve(_ s: Shading) -> Shading { s }
     public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? { unready("a view in a canvas") }
@@ -75,6 +83,32 @@ public struct Canvas<Symbols: View>: Basic {
     public nonisolated init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void, @ViewBuilder symbols: () -> Symbols) { (self.renderer, isOpaque, self.rendersAsynchronously, self.symbols) = (renderer, opaque, rendersAsynchronously, symbols()) }
 }
 extension Canvas where Symbols == EmptyView { public nonisolated init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) { self.init(opaque: opaque, colorMode: colorMode, rendersAsynchronously: rendersAsynchronously, renderer: renderer) { EmptyView() } } }
+
+/// Where a canvas is. Once all is in its place it is asked what it draws, as it would be for a frame, and again when that, its
+/// size or something that it read is another. The marks come and go: nobody can look at them before there are pixels.
+final class InkBox: Box {
+    private var ink: (inout GraphicsContext, CGSize) -> Void, drawn: CGSize?, listed = false
+    init(_ n: Node, _ ink: @escaping (inout GraphicsContext, CGSize) -> Void) { self.ink = ink; super.init(n) }
+    override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
+    override func forget() { super.forget(); drawn = nil }
+    override func place(_ g: Ground) { if drawn != frame.size { waits() } }
+    func take(_ other: @escaping (inout GraphicsContext, CGSize) -> Void) { ink = other; drawn = nil; waits() }
+    private func waits() { if !listed, let h = node?.host { listed = true; h.draws(self) } }
+    /// Whether it could be drawn: it is on the screen, and there is something of it.
+    func draw(_ h: Host) -> Bool {
+        guard let node, !node.gone, node.boxes.first === self else { return true }
+        guard canvas != nil, h.shows(node) else { return false }
+        listed = false
+        drawn = frame.size
+        guard frame.width > 0, frame.height > 0 else { return true }
+        var c = GraphicsContext()
+        c.environment = env
+        withObservationTracking { ink(&c, frame.size) } onChange: { [weak self] in
+            DispatchQueue.main.async { if let self, self.drawn != nil { self.drawn = nil; self.waits() } }
+        }
+        return true
+    }
+}
 
 /// A picture of a view.
 @MainActor public final class ImageRenderer<Content: View>: ObservableObject {

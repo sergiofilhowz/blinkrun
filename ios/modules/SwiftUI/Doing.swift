@@ -312,6 +312,8 @@ final class Measures<T: Equatable>: Doing {
     override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
+        // One of a lazy stack that was only measured, and never in sight, says nothing.
+        if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
         let now = of(GeometryProxy(box))
         if let was, was == now { return }
         let old = was ?? now

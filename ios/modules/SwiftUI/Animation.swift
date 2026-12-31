@@ -1,4 +1,5 @@
-// How things move. The curves are real; nothing plays them yet, so a change is there at once.
+// How things move. The curves are real. What scrolls goes along them; any other change is there at once, and whoever waits
+// for its end is told when that would be.
 
 public nonisolated protocol Animatable { associatedtype AnimatableData: VectorArithmetic = EmptyAnimatableData; var animatableData: AnimatableData { get set } }
 extension Animatable where AnimatableData == EmptyAnimatableData { public var animatableData: EmptyAnimatableData { get { EmptyAnimatableData() } set {} } }
@@ -92,9 +93,58 @@ public struct Transaction {
     public mutating func addAnimationCompletion(criteria: AnimationCompletionCriteria = .logicallyComplete, _ done: @escaping () -> Void) { ends.append(done) }
 }
 public struct AnimationCompletionCriteria: Hashable, Sendable { let own: Int; public static let logicallyComplete = Self(own: 0), removed = Self(own: 1) }
-public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R { let r = try body(); for end in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
-public func withTransaction<R, V>(_ path: WritableKeyPath<Transaction, V>, _ v: V, _ body: () throws -> R) rethrows -> R { try body() }
-public func withAnimation<R>(_ a: Animation? = .default, _ body: () throws -> R) rethrows -> R { try body() }
+/// How what changes now is to change, while it does.
+final class Moving {
+    nonisolated(unsafe) static var now: Moving?
+    let animation: Animation?
+    /// Something on a screen will be another for it.
+    var touched = false
+    init(_ a: Animation?) { animation = a }
+}
+extension Animation {
+    /// How far it has gone, of 1, after some seconds.
+    func value(at t: Double) -> Double { Self.value(own, t) }
+    private static func value(_ o: Own, _ t: Double) -> Double {
+        switch o {
+        case .curve(let c, let d): return d > 0 ? c.value(at: t / d) : 1
+        case .spring(let s): return s.value(at: max(0, t))
+        case .delayed(let o, let d): return value(o, max(0, t - d))
+        case .faster(let o, let k): return value(o, t * k)
+        case .again(let o, let n, let back):
+            let one = lasts(o), turn = (t / one).rounded(.down)
+            if let n, turn >= Double(n) { return back && n % 2 == 0 ? 0 : 1 }
+            let k = value(o, t - turn * one)
+            return back && Int(turn) % 2 == 1 ? 1 - k : k
+        case .custom(let a): return (a.v.base as? any CustomAnimation).flatMap { own in var c = AnimationContext<Double>(); return own.animate(value: 1.0, time: t, context: &c) } ?? 1
+        }
+    }
+    /// Until it is as good as there, in seconds, and until nothing of it moves any more.
+    var lasts: Double { Self.lasts(own) }
+    var rests: Double { if case .spring(let s) = own { return s.settlingDuration }; return lasts }
+    private static func lasts(_ o: Own) -> Double {
+        switch o {
+        case .curve(_, let d): d
+        case .spring(let s): s.response
+        case .delayed(let o, let d): lasts(o) + d
+        case .faster(let o, let k): lasts(o) / max(k, 0.001)
+        case .again(let o, let n, _): n.map { lasts(o) * Double($0) } ?? .infinity
+        case .custom: 0.35
+        }
+    }
+}
+public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
+    guard Thread.isMainThread else { let r = try body(); for end in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
+    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation)
+    Moving.now = m
+    defer { Moving.now = was }
+    let r = try body()
+    // Of an animation that moves nothing the end is here already.
+    let wait = m.touched ? m.animation?.lasts ?? 0 : 0
+    for end in t.ends { nonisolated(unsafe) let end = end; if wait > 0 { if wait.isFinite { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { end() } } } else { DispatchQueue.main.async { end() } } }
+    return r
+}
+public func withTransaction<R, V>(_ path: WritableKeyPath<Transaction, V>, _ v: V, _ body: () throws -> R) rethrows -> R { var t = Transaction(animation: Moving.now?.animation); t[keyPath: path] = v; return try withTransaction(t, body) }
+public func withAnimation<R>(_ a: Animation? = .default, _ body: () throws -> R) rethrows -> R { try withTransaction(Transaction(animation: a), body) }
 public func withAnimation<R>(_ a: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ body: () throws -> R, completion: @escaping () -> Void) rethrows -> R { var t = Transaction(animation: a); t.addAnimationCompletion(completion); return try withTransaction(t, body) }
 
 // MARK: Coming and going

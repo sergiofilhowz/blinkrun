@@ -228,9 +228,17 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
     open override func layoutSubviews() {
         super.layoutSubviews()
         fit(bounds.width)
-        guard isScrollEnabled else { return }
-        let h = layoutManager.usedRect(for: textContainer).maxY + textContainerInset.top + textContainerInset.bottom
-        if contentSize != CGSize(width: bounds.width, height: h) { contentSize = CGSize(width: bounds.width, height: h) }
+        measured()
+    }
+    private var measuring = false
+    /// Whoever asks how large the content is has it with the words that there are now, laid out again or not.
+    open override var contentSize: CGSize { get { if window != nil, bounds.width > 0 { measured() }; return super.contentSize } set { super.contentSize = newValue } }
+    private func measured() {
+        guard isScrollEnabled, !measuring else { return }
+        measuring = true
+        defer { measuring = false }
+        let h = layoutManager.usedRect(for: textContainer).maxY + textContainerInset.top + textContainerInset.bottom, s = CGSize(width: bounds.width, height: h)
+        if super.contentSize != s { super.contentSize = s }
     }
     private func fit(_ width: CGFloat) { let w = max(0, width - textContainerInset.left - textContainerInset.right); if textContainer.widthTracksTextView, textContainer.size.width != w { textContainer.size = CGSize(width: w, height: .greatestFiniteMagnitude) } }
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top) }

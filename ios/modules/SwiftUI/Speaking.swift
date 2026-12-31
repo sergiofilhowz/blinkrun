@@ -96,7 +96,11 @@ extension Marked {
         case "accessibilityHidden": return values.allSatisfy { $0 as? Bool == true } ? [] : own.spoken()
         case "accessibilityElement":
             let how = values[0] as! AccessibilityChildBehavior, inside = own.spoken()
-            if how == .contain { return inside }
+            // A group: what is said of it is its own, and not of each one in it.
+            if how == .contain {
+                guard !inside.isEmpty else { return [] }
+                return [voice { v in v.isAccessibilityElement = false; v.accessibilityElements = inside }]
+            }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
         case "labelled":

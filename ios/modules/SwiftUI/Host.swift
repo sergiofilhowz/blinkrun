@@ -42,24 +42,37 @@
         }
         late.removeAll { $0.gone }
     }
+    /// How what has changed since the last frame changes.
+    var motion: Animation?
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() {
         guard !busy else { return }
         busy = true
-        defer { busy = false }
+        defer { busy = false; motion = nil }
         for _ in 0..<60 {
             renew()
             let whole = view.bounds, safe = whole.inset(by: safeInsets)
             if unplaced_ || last.map({ $0 != (whole, safe) }) ?? true { unplaced_ = false; last = (whole, safe); place(whole, safe) }
             watching.removeAll { $0.node == nil || $0.node!.gone }
             for one in watching { if let n = one.node as? any Settling, !n.gone { n.settle(self) } }
-            if late.isEmpty, !unplaced_ { if after.isEmpty { return }; let all = after; after = []; for f in all { f() } }
+            if late.isEmpty, !unplaced_ { if after.isEmpty { return draw() }; let all = after; after = []; for f in all { f() } }
         }
     }
+    /// The canvases that are to be drawn, once all is in its place.
+    private var blank: [InkBox] = []
+    func draws(_ b: InkBox) { blank.append(b); if !busy { view.setNeedsLayout() } }
+    private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
     var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    /// The boxes as they were last put in their places. They stay until the next time, so that where something is can be asked while what heard of it already changes the tree.
+    private var placed: Box?
+    /// What is on the screen: a change shows once it is in its place.
+    var shown: Box { placed ?? root.box }
+    /// What a screen reader finds: nothing is read before it was put in its place.
+    func read() -> [NSObject] { if placed == nil, !busy { view.layoutIfNeeded() }; return shown.spoken() }
     private func place(_ whole: CGRect, _ safe: CGRect) {
         canvas.start()
+        placed = root.box
         let p = ProposedViewSize(safe.size), s = root.box.size(p)
         // Smaller or larger than its room, it is in the middle of it.
         root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe), by: nil)
@@ -74,7 +87,7 @@
         if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: v.adjustedContentInset).size } } }
         return view.bounds.inset(by: safeInsets).size
     }
-    func end() { root.end() }
+    func end() { root.end(); placed = nil }
     /// Something scrolled: those that ask where they are, or whether they are seen, look again.
     func scrolled() { guard !busy else { return }; view.setNeedsLayout() }
     private var after: [() -> Void] = []
@@ -125,13 +138,13 @@ final class HostView: UIView {
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
-        return host.root.box.under(p, self, event)
+        return host.shown.under(p, self, event)
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override var accessibilityElements: [Any]? { get { host.root.box.spoken() } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override var accessibilityElements: [Any]? { get { host.read() } set {} }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
@@ -171,13 +184,13 @@ final class HostContent: UIView, UIContentView {
     required init?(coder: NSCoder) { unready() }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
-        return host.root.box.under(p, self, event)
+        return host.shown.under(p, self, event)
     }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.root.box) } }
-    override var accessibilityElements: [Any]? { get { host.root.box.spoken() } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { host.finger(one, self, host.shown) } }
+    override var accessibilityElements: [Any]? { get { host.read() } set {} }
     private func show() { host.show((configuration as! any Showing).shown) }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
