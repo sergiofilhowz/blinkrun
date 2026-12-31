@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>blinkrun, Lose the Phone</title>
+<style>body{margin:0;background:#000;color:#9aa4a8;font:16px sans-serif}canvas{display:block;width:100vw;max-height:calc(100vh - 60px);object-fit:contain}audio{width:calc(100vw - 20px);margin:10px}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/", "opentype": "/opentype/dist/opentype.module.js" } }</script>
+</head>
+<body>
+<canvas id="film" width="1920" height="1080"></canvas>
+<audio id="song" controls></audio>
+<script type="module">
+// To watch it: ?song=<address of the song>&shots=<how many make a frame>. render.mjs serves it and uses window.film.
+import { FPS, loadFonts, setup, shoot } from './stage.js'
+const FONTS = { display700: ['Funnel Display', 700], display800: ['Funnel Display', 800], sans400: ['Funnel Sans', 400], sans600: ['Funnel Sans', 600], mono400: ['Geist Mono', 400], mono600: ['Geist Mono', 600] }
+const canvas = document.getElementById('film'), song = document.getElementById('song'), asked = new URLSearchParams(location.search)
+const ready = (async () => {
+  await Promise.all(Object.entries(FONTS).map(async ([file, [family, weight]]) => { const f = new FontFace(family, `url(/fonts/${file}.ttf)`, { weight }); await f.load(); document.fonts.add(f) }))
+  await loadFonts({ display800: '/fonts/display800.ttf' }); setup(canvas); return import('./film.js')
+})()
+window.film = { ready: ready.then(f => f.LENGTH), async send(frame, shots, to) { const f = await ready; shoot(frame, shots, f.pose, f.shutter?.(frame / FPS)); const picture = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .96)); const said = await fetch(to, { method: 'PUT', body: picture }); if (!said.ok) throw new Error(`frame ${frame}: ${said.status}`) } }
+if (asked.get('song')) { song.src = asked.get('song'); const f = await ready, show = () => { shoot(Math.round(song.currentTime * FPS), +(asked.get('shots') ?? 8), f.pose); requestAnimationFrame(show) }; show() }
+</script>
+</body>
+</html>
