@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs an app's own tests, built with Blinkrun's modules, a class at a time and several at once.
+"""Runs an app's own tests, built with Blinkrun's modules, some in each process and several processes at once.
 
     test.py RUNNER [--jobs N] [--only WORDS] [--time SECONDS] [--json FILE]
 
@@ -7,6 +7,7 @@ RUNNER is the program that was built from the tests adapt.py wrote. Those of XCT
 the first with a process that goes on after each test, the second with Swift Testing's own way in. A test that asks for something not ready yet ends its process
 (`unready`, exit 86): it is counted by what it asked for, and the tests after it go on in a new one. The same for a test that
 crashes or that takes longer than --time. Each process has its own home, so no two write the same settings.
+Where a crash was is not said, as it takes half a minute each: SWIFT_BACKTRACE=enable=yes says it.
 """
 import argparse
 import collections
@@ -17,10 +18,12 @@ import re
 import resource
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
+EACH = 15
 STARTED = re.compile(r"Test Case '([\w.]+)' started")
 ENDED = re.compile(r"Test Case '([\w.]+)' (passed|failed|skipped) \(([\d.]+) seconds\)")
 WRONG = re.compile(r'(\S+?:\d+): error: ([\w.]+) : (.*)')
@@ -35,13 +38,13 @@ class Runner:
         self.lock = threading.Lock()
 
     def listed(self):
-        """Those of XCTest, `Class/test`; and those of Swift Testing, `Module.Suite/test()/File.swift:12:3`."""
+        """Those of XCTest, `Class/test`; and those of Swift Testing, `Module.Suite/test()`."""
         def ask(*words):
             return subprocess.run([*self.own, *words], capture_output=True, text=True, check=True).stdout.splitlines()
         return [one for one in ask('--list') if re.fullmatch(r'\w+/\w+', one)], [one.strip() for one in ask('--testing-library', 'swift-testing', '--list-tests') if one.strip()]
 
     def begin(self, home, words):
-        where = {**os.environ, 'HOME': home, 'CFFIXED_USER_HOME': home, 'TMPDIR': home, 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'XDG_DATA_HOME': home + '/data', 'TZ': os.environ.get('TZ', 'UTC')}
+        where = {'SWIFT_BACKTRACE': 'enable=no', **os.environ, 'HOME': home, 'CFFIXED_USER_HOME': home, 'TMPDIR': home, 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'XDG_DATA_HOME': home + '/data', 'TZ': os.environ.get('TZ', 'UTC')}
         return subprocess.Popen([*self.own, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=where, cwd=home, bufsize=1)
 
     def says(self, one, how, why=None, took=None):
@@ -61,7 +64,7 @@ class Runner:
 
     def run(self, tests):
         """Runs these, and gives back those that a test which ended the process left without a turn."""
-        return self.new(tests) if '()' in tests[0] or '.swift:' in tests[0] else self.old(tests)
+        return self.new(tests) if '(' in tests[0] else self.old(tests)
 
     def watched(self, process, on):
         """Ends a process whose test takes too long. `on`: the test that is on, and since when."""
@@ -105,7 +108,7 @@ class Runner:
         home = tempfile.mkdtemp(prefix='blinkrun-test-')
         events = home + '/events'
         os.mkfifo(events)
-        process = self.begin(home, ['--testing-library', 'swift-testing', '--no-parallel', '--event-stream-version', '0', '--event-stream-output-path', events, '--filter', '^(?:' + '|'.join(re.escape(one).replace('/', '\\/') for one in tests) + ')$'])
+        process = self.begin(home, ['--testing-library', 'swift-testing', '--no-parallel', '--event-stream-version', '0', '--event-stream-output-path', events, '--filter', '^(?:' + '|'.join(re.escape(one).replace('/', '\\/') for one in tests) + ')(/|$)'])
         on, tail, wrong, own = [(None, 0)], collections.deque(maxlen=60), collections.defaultdict(list), set(tests)
         late = self.watched(process, on)
 
@@ -116,7 +119,8 @@ class Runner:
                         what = json.loads(line).get('payload', {})
                     except ValueError:
                         continue
-                    one, kind = what.get('testID'), what.get('kind')
+                    # What it is called there ends in where it is: `…/File.swift:12:3`.
+                    one, kind = re.sub(r'/[^/]+\.swift:\d+:\d+$', '', what.get('testID') or ''), what.get('kind')
                     if one not in own:
                         continue
                     if kind == 'testStarted':
@@ -168,20 +172,12 @@ def main():
             classes[one.split('/')[0]].append(one)
     new = [one for one in new if re.search(ask.only, one)]
     work = queue.Queue()
-    for i in range(0, len(new), 60):
-        work.put(new[i:i + 60])
-    # Small classes go together, so that what a process costs to begin is shared.
-    batch = []
-    for tests in sorted(classes.values(), key=len, reverse=True):
-        if len(tests) >= 40:
-            work.put(tests)
-        else:
-            batch += tests
-            if len(batch) >= 40:
-                work.put(batch)
-                batch = []
-    if batch:
-        work.put(batch)
+    for i in range(0, len(new), EACH):
+        work.put(new[i:i + EACH])
+    # A process begins in a tenth of a second: few tests in each, so that a class whose tests all wait doesn't end alone.
+    old = [one for tests in sorted(classes.values(), key=len, reverse=True) for one in tests]
+    for i in range(0, len(old), EACH):
+        work.put(old[i:i + EACH])
 
     def turn():
         while True:
@@ -191,11 +187,16 @@ def main():
                 return
             while tests:
                 tests = runner.run(tests)
-    turns = [threading.Thread(target=turn) for _ in range(ask.jobs)]
+    # No picture of a crashed process's memory: 1 and not 0, which the kernel doesn't heed where a program takes the picture.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, resource.getrlimit(resource.RLIMIT_CORE)[1]))
+    turns, all_of_them = [threading.Thread(target=turn) for _ in range(ask.jobs)], sum(map(len, classes.values())) + len(new)
     for one in turns:
         one.start()
     for one in turns:
-        one.join()
+        while one.is_alive():
+            one.join(10)
+            if one.is_alive():
+                print(f'{time.time() - began:4.0f} s  {len(runner.done)} of {all_of_them}', file=sys.stderr, flush=True)
     count = collections.Counter(runner.done.values())
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     print(f'{len(runner.done)} tests in {time.time() - began:.0f} s: ' + ', '.join(f'{n} {k}' for k, n in count.most_common()))

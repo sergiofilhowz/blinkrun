@@ -39,7 +39,7 @@ Run both tools inside that container, or wherever there is a Swift 6.4 for Linux
   Swift, `@Observable` is written out, an override in an extension moves to its class, and each test is written down by name, as there is no runtime to ask. Its own text says each change it makes.
 - **`modules/`** are the modules. The app's `import Foundation` becomes `import BlinkrunFoundation`, which is Linux's own Foundation and what it lacks.
 - **`tools/build.py`** takes three builds: the open packages, the modules, and the app with its tests. Next to the modules, a package such as swift-nio would take their `Darwin` for Apple's.
-- **`tools/test.py`** runs the tests in processes of some forty, several at once, each with a home of its own. When a test ends its process, the ones after it go on in a new one.
+- **`tools/test.py`** runs the tests fifteen to a process, several at once, each with a home of its own. When a test ends its process, the ones after it go on in a new one.
 
 ## What it doesn't do
 

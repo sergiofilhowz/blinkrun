@@ -11,20 +11,24 @@ for Apple's (`canImport(Darwin)`). PLAN.json, with paths from its own folder:
       "open": "open",                            a package of the open ones the app uses, swift-crypto (3 or later) among them,
                                                  whose own target is named Open and needs them all
       "flags": ["-I", "maps"],                   what else swiftc is told, as for a module map of the app's own
+      "info": ["../app/Info.plist", {"CFBundleIdentifier": "com.example.app"}],
       "targets": [
         {"name": "App", "path": "../app/App", "isolation": "MainActor", "features": ["InferIsolatedConformances"]},
         {"name": "AppTests", "path": "../app/AppTests", "isolation": "MainActor", "needs": ["App"], "runs": true}
       ]
     }
 
-Each target is first copied to OUT/app by adapt.py; "exclude" names files that are left out. OUT/app/run is a link to the
-program of the last target that runs: test.py runs it.
+Each target is first copied to OUT/app by adapt.py; "exclude" names files that are left out. What is made is OUT/run, the
+folder that an .app is on an iPhone: the program (that of the last target that runs), which test.py runs, and beside it each
+file of the targets that isn't code, whatever folder it came from. "resources" of a target names more of them, from elsewhere:
+a folder there stays a folder. "info" is what Info.plist says, or where it is, or a list of both.
 """
 import argparse
 import filecmp
 import glob
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -33,6 +37,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 IOS = os.path.dirname(HERE)
 JOBS = str(os.cpu_count())
+# Left to itself, lld drops the lists of types and conformances that Swift looks through as it runs.
+LINK = ['-use-ld=lld', '-Xlinker', '-z', '-Xlinker', 'nostart-stop-gc', '-lz', '-lstdc++']
 
 
 def swift(folder, scratch, **more):
@@ -83,11 +89,42 @@ def package(plan, there, own, opened):
         settings += [] if one.get('runs') else [f'.unsafeFlags(["-Xfrontend", "-entry-point-function-name", "-Xfrontend", {say(one["name"] + "_main")}])']
         parts = [f'name: {say(one["name"])}', f'dependencies: {say(one.get("needs", []))}', f'path: {say(one["name"])}', f'exclude: {say(one.get("exclude", []))}', f'swiftSettings: [{", ".join(settings)}]']
         lines.append(f'    .{"executableTarget" if one.get("runs") else "target"}({", ".join(parts)}{", linkerSettings: [.unsafeFlags(objects)]" if one.get("runs") else ""}),')
-    text = '\n'.join(['// swift-tools-version: 6.2', '// Written by build.py.', 'import PackageDescription', f'let flags = {say(flags)}', f'let objects = {say(["-use-ld=lld", "-lz", "-lstdc++", *objects])}', 'let package = Package(name: "App", targets: [', *lines, '], swiftLanguageModes: [.v5])', ''])
+    text = '\n'.join(['// swift-tools-version: 6.2', '// Written by build.py.', 'import PackageDescription', f'let flags = {say(flags)}', f'let objects = {say([*LINK, *objects])}', 'let package = Package(name: "App", targets: [', *lines, '], swiftLanguageModes: [.v5])', ''])
     place = os.path.join(there, 'Package.swift')
     if not os.path.exists(place) or open(place, encoding='utf-8').read() != text:
         with open(place, 'w', encoding='utf-8') as f:
             f.write(text)
+
+
+def bundle(plan, base, out, program):
+    """The folder of the app. Bundle.main and every other bundle are it, as it is where the program is."""
+    there = os.path.join(out, 'run')
+    shutil.rmtree(there, ignore_errors=True)
+    os.makedirs(there)
+    for one in plan['targets']:
+        root = os.path.join(base, one['path'])
+        for folder, inner, files in os.walk(root):
+            for whole in [f for f in inner if f.endswith('.lproj')]:
+                shutil.copytree(os.path.join(folder, whole), os.path.join(there, whole), dirs_exist_ok=True)
+            inner[:] = [f for f in inner if not f.endswith(('.lproj', '.xcassets', '.icon'))]
+            for file in files:
+                if not file.endswith(('.swift', '.plist', '.entitlements')) and not file.startswith('.'):
+                    shutil.copy(os.path.join(folder, file), there)
+        for more in one.get('resources', []):
+            more = os.path.join(base, more)
+            if os.path.isdir(more):
+                shutil.copytree(more, os.path.join(there, os.path.basename(more)), dirs_exist_ok=True)
+            else:
+                shutil.copy(more, there)
+    info = {'CFBundleExecutable': os.path.basename(program), 'CFBundleName': plan['targets'][0]['name'], 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1'}
+    for part in plan['info'] if isinstance(plan.get('info'), list) else [plan.get('info', {})]:
+        if isinstance(part, str):
+            with open(os.path.join(base, part), 'rb') as f:
+                part = plistlib.load(f)
+        info.update(part)
+    with open(os.path.join(there, 'Info.plist'), 'wb') as f:
+        plistlib.dump(info, f)
+    os.link(program, os.path.join(there, os.path.basename(program)))
 
 
 def main():
@@ -114,10 +151,7 @@ def main():
             os.remove(old)
         swift(app, program)
         if runs:
-            link = os.path.join(app, 'run')
-            if os.path.lexists(link):
-                os.remove(link)
-            os.symlink(os.path.join(products(program), runs[-1]), link)
+            bundle(plan, base, out, os.path.join(products(program), runs[-1]))
 
 
 if __name__ == '__main__':

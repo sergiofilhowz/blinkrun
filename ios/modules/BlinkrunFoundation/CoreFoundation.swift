@@ -31,7 +31,20 @@ public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date().timeIntervalSi
 public func CFErrorGetCode(_ error: CFError) -> Int { error.code }
 public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localizedDescription as CFString }
 public func CFArrayGetCount(_ array: CFArray) -> Int { array.count }
-public func CFArrayGetValueAtIndex(_ array: CFArray, _ at: Int) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(array.object(at: at) as AnyObject).toOpaque()) }
+public func CFArrayGetValueAtIndex(_ array: CFArray, _ at: Int) -> UnsafeRawPointer! {
+    guard let own = array as? CFObjects else { unready("CFArrayGetValueAtIndex of an array that isn't a system's own") }
+    return UnsafeRawPointer(Unmanaged.passUnretained(own.all[at]).toOpaque())
+}
+/// An array whose objects stay the ones they are: Linux's own gives a new dictionary of Swift's for each that it holds.
+public final class CFObjects: NSArray, @unchecked Sendable {
+    let all: [AnyObject]
+    public init(own: [AnyObject]) { all = own; super.init(objects: nil, count: 0) }
+    public required init(objects: UnsafePointer<AnyObject>?, count: Int) { all = Array(UnsafeBufferPointer(start: objects, count: count)); super.init(objects: nil, count: 0) }
+    public required init?(coder: NSCoder) { unready("an array out of an archive") }
+    public required convenience init(arrayLiteral all: Any...) { self.init(own: all.map { $0 as AnyObject }) }
+    public override var count: Int { all.count }
+    public override func object(at: Int) -> Any { all[at] }
+}
 public func CFDictionarySetValue(_ to: CFMutableDictionary, _ key: UnsafeRawPointer?, _ value: UnsafeRawPointer?) {
     guard let key, let value else { return }
     to.setObject(Unmanaged<AnyObject>.fromOpaque(value).takeUnretainedValue(), forKey: Unmanaged<NSString>.fromOpaque(key).takeUnretainedValue())
