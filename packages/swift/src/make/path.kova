@@ -496,7 +496,8 @@ fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
         lang::W_FUNCTION,
         lang::W_LINE,
         lang::W_COLUMN,
-        lang::W_DSOHANDLE => return m->place_value(n.a, type)
+        lang::W_DSOHANDLE,
+        lang::W_ISOLATION => return m->place_value(n.a, type)
         _ => {}
     }
     m->unready("`#${m.w.name_of(n.a)}`")

@@ -6,19 +6,8 @@ import swiftc::raw
 // What a program asks of the types of its values while it runs. A value of any type is two words:
 // the value itself, or an object with it, and what is known of its type, + 1 if it is an object.
 
-const NOTHING: u64 = 0
-
-const STRUCT: u64 = 1
-
-const CLASS: u64 = 2
-
+// The kind of an enum: see `make::Maker.sort_of`
 const ENUM: u64 = 3
-
-const TUPLE: u64 = 4
-
-const TYPE: u64 = 5
-
-const OPTIONAL: u64 = 6
 
 struct Seen {
     type: u32,
@@ -40,25 +29,8 @@ fn (r: mut Runner)->see(low: u64, high: u64) Seen {
     return Seen{ type: type, at: slot }
 }
 
-fn (r: mut Runner)->reflect_kind(low: u64, high: u64) u64 {
-    let s: Seen = r->see(low, high)
-    match r.m.kind_of(s.type) {
-        lang::Kd.Tuple => return TUPLE
-        lang::Kd.Meta => return TYPE
-        lang::Kd.Nominal => {
-            if r.m.is_class(s.type) {
-                return CLASS
-            }
-            if r.m.w.unwrapped(s.type) != 0 {
-                return OPTIONAL
-            }
-            if r.m.w.decl(r.m.decl_of(s.type)).kind == lang::Dk.Enum {
-                return ENUM
-            }
-            return STRUCT
-        }
-        _ => return NOTHING
-    }
+c fn reflect_kind(_: u64, high: u64) u64 {
+    return u64(raw::get32((high & ~u64(1)) + 20))
 }
 
 // Which case the enum at an address is of
@@ -256,17 +228,14 @@ fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
 
 // A type as `_typeName` says it
 fn (r: mut Runner)->type_name(type: u32, whole: bool) String {
-    if !whole {
-        return r.m.w->show_type(type)
-    }
-    return r.m.w->show_whole(type)
+    return r.m.w->show_whole(type, whole)
 }
 
 // An error: what is known of its type, then the value
 fn (r: mut Runner)->error_text(high: u64, low: u64) String {
     let s: Seen = r->see(low, high)
     var out: String = r->type_name(s.type, true)
-    if r->reflect_kind(low, high) == ENUM && r->reflect_count(low, high) == 0 {
+    if reflect_kind(low, high) == ENUM && r->reflect_count(low, high) == 0 {
         out->append(".")
         out->append(r->reflect_case(low, high))
     }

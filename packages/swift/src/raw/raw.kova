@@ -201,3 +201,11 @@ pub fn clock(real: bool) u64 {
 pub fn chance() u64 {
     return c::sw_chance()
 }
+
+// ---- a program that goes wrong ----
+
+// Has what stops a program noted in the eight words at an address: see `c.h`.
+#c(never_blocks)
+pub fn watch(words: u64) {
+    c::sw_watch(words)
+}

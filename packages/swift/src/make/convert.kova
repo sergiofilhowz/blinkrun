@@ -11,6 +11,10 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
     if v.type == m.ids.never {
         return Val.nothing(to)
     }
+    if v.type == lang::T_VOID && m.w.unwrapped(to) == 0 && m.kind_of(to) != lang::Kd.Any {
+        // `self.init(…)`, which sets `self` and is nothing itself
+        return Val.nothing(to)
+    }
     let from: lang::Ty = m.w.types.at(v.type)
     let into: lang::Ty = m.w.types.at(to)
     if from.kind == lang::Kd.Function && into.kind == lang::Kd.Function {
@@ -374,9 +378,6 @@ pub fn (m: mut Maker)->cast(v: Val, to: u32) Val {
         let any: Val = Val.words(lang::T_ANY, [word.v[0], m->class_word(word.v[0])])
         return m->ask_cast(any, to)
     }
-    if kind == lang::Kd.Meta {
-        return m->cast_meta(one, to)
-    }
     return m->cast_known(one, to, out)
 }
 
@@ -429,6 +430,9 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     let from: u32 = v.type
     if from == to || to == lang::T_ANY {
         return m->some(m->convert(v, to))
+    }
+    if m.kind_of(from) == lang::Kd.Meta && m.w.unwrapped(to) == 0 {
+        return m->cast_meta(v, to)
     }
     let inner: u32 = m.w.unwrapped(from)
     let wanted: u32 = m.w.unwrapped(to)

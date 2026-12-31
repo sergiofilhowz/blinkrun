@@ -1532,6 +1532,7 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
     m.info_types->put(at, type)
     let boxed: bool = m.kind_of(type) == lang::Kd.Stored
     raw::set32(at + 16, type)
+    raw::set32(at + 20, m.sort_of(type))
     if m.is_class(type) || boxed {
         let id: u32 = m->instance(Key.for_type(Ik.End, type, 0))
         raw::set64(at, m.entries[usize(id)])
@@ -1553,6 +1554,28 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
         }
     }
     return at
+}
+
+// What a value is to who looks at it from outside: 0 nothing to say, 1 struct, 2 class, 3 enum, 4
+// tuple, 5 a type, 6 optional
+fn (m: Maker).sort_of(type: u32) u32 {
+    match m.kind_of(type) {
+        lang::Kd.Tuple => return 4
+        lang::Kd.Meta => return 5
+        lang::Kd.Nominal => {
+            if m.is_class(type) {
+                return 2
+            }
+            if m.w.unwrapped(type) != 0 {
+                return 6
+            }
+            if m.w.decl(m.decl_of(type)).kind == lang::Dk.Enum {
+                return 3
+            }
+            return 1
+        }
+        _ => return 0
+    }
 }
 
 // The instance that answers a question for a type that was found; or null if there is none.

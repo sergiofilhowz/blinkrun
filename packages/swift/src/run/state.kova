@@ -37,6 +37,18 @@ pub const CURRENT: u64 = 152
 
 pub const JOB: u64 = 160
 
+// What is watched for when a program goes wrong: where its stack begins and ends, where to go on
+// then, and with which stack; and what is found then
+pub const WATCHED: u64 = 168
+
+pub const WRONG_CODE: u64 = 200
+
+pub const WRONG_STACK: u64 = 208
+
+pub const WRONG_ADDRESS: u64 = 216
+
+pub const WRONG_SIGNAL: u64 = 224
+
 // For each class of sizes: its first free block; the next that nobody has had, and where those end
 pub const FREE: u64 = 1024
 

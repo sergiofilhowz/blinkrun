@@ -46,10 +46,15 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     }
     module = w->module_named("main")
     var timed = false
+    var look = ""
     var sources: usize = 0
     for path in args[2..] {
         if path == "--time" {
             timed = true
+            continue
+        }
+        if path.starts_with("--look=") {
+            look = path[7..].clone()
             continue
         }
         w->add_file(path, try read_all(path, io), module)
@@ -70,8 +75,13 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         return 1
     }
     var r: run::Runner = run::Runner.new(own w)
+    r.look_at = own look
     let ready: std::Instant = time::monotonic(io)
     let code: u8 = try r->run_main(io)
+    if r.looked.len() > 0 {
+        var err = fs::FileWriter.stderr(io)
+        try err->write(r.looked.bytes(), io)
+    }
     for one in r.m.problems {
         var err = fs::FileWriter.stderr(io)
         try err->write("not understood: ${one}\n".bytes(), io)

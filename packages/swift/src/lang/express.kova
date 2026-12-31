@@ -951,6 +951,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         W_FILE, W_FILE_ID, W_FILE_PATH, W_FUNCTION => return w->literal(node, LIT_TEXT)
         W_LINE, W_COLUMN => return w->literal(node, LIT_INT)
         W_DSOHANDLE => return w->core_of(W_BIG_UNSAFE_RAW_POINTER, [])
+        W_ISOLATION => return w->literal(node, LIT_NIL)
         _ => {}
     }
     // Others are functions of that name with a mark before it.

@@ -52,6 +52,9 @@ struct Made {
 
 pub struct Runner {
     pub m: make::Maker,
+    // The instance whose instructions are to be seen, by the beginning of its name
+    pub look_at: String,
+    pub looked: String,
     e: code::Emitter,
     ways: Ways,
     // Calls a function with what it holds, and lets that go
@@ -110,6 +113,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
     }
     var r = Runner{
         m: make::Maker.new(own w, data, doors),
+        look_at: "",
+        looked: "",
         e: code::Emitter.new(stubs),
         ways: ways,
         begin: begin,
@@ -129,6 +134,11 @@ pub fn Runner.new(w: own lang::Program) Runner {
         names: Map<u32, String>.new(),
     }
     r.m.make_stub = ways.make
+    // A little stack for the one step from there to here
+    let spare: u64 = raw::pages(65536, false)
+    set_kept(WATCHED + 16, ways.wrong)
+    set_kept(WATCHED + 24, spare + 65536 - 256)
+    raw::watch(shared + WATCHED)
     r->name_heap(heap)
     r->name_functions()
     return r
@@ -221,7 +231,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [18]String = [
+const ASKS: [17]String = [
     "trap",
     "unready",
     "try_failed",
@@ -229,7 +239,6 @@ const ASKS: [18]String = [
     "rt.read_line",
     "type_name",
     "meta_cast",
-    "rt.reflect_kind",
     "rt.reflect_count",
     "rt.reflect_label",
     "rt.reflect_child",
@@ -278,6 +287,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.fma", raw::at3(fma))
     r->name("rt.random", raw::at1(random))
     r->name("rt.now", raw::at1(clock_now))
+    r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))
     r->name("rt.co_job", raw::at1(co_job))
     r->name("rt.co_set_job", raw::at1(co_set_job))
@@ -303,8 +313,23 @@ fn (r: mut Runner)->make(id: u32) u64 {
     }
     let at: u64 = r.next
     let door: u64 = r.m.entries[i]
+    var look = false
+    if r.look_at.len() > 0 {
+        let name: String = r.m->name_of(id)
+        look = name.starts_with(r.look_at)
+        if look {
+            r.looked->append("${name}\n${r.m.c.show()}")
+        }
+    }
     r.e->emit(mut r.m.c, at, r.m.entries)
     raw::put(at, r.e.asm.bytes)
+    if look {
+        r.looked->append("after:\n${r.m.c.show()}bytes at ${at}:")
+        for b in r.e.asm.bytes {
+            r.looked->append(" ${b}")
+        }
+        r.looked->append("\n")
+    }
     let size: u64 = u64(r.e.asm.bytes.len())
     r.m.insts[i].made = true
     r.m.insts[i].at = at
@@ -366,6 +391,8 @@ fn (r: mut Runner)->answer(io: std::Io) !std::IoError {
         try r->trapped(asked(0), io)
     } else if kind == u64(ASK_ENDED) {
         try r->stack_ended(io)
+    } else if kind == u64(ASK_WRONG) {
+        try r->gone_wrong(io)
     } else {
         try r->fail("an error that nobody caught: ${r->error_text(asked(0), asked(1))}", 0, io)
     }
@@ -413,7 +440,6 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), r->type_name(type, asked(2) != 0))
         }
         "meta_cast" => return r->meta_cast(asked(0), asked(1))
-        "rt.reflect_kind" => return r->reflect_kind(asked(0), asked(1))
         "rt.reflect_count" => return r->reflect_count(asked(0), asked(1))
         "rt.reflect_label" => {
             let label: String = r->reflect_label(asked(1), asked(2), i64.wrap(asked(3)))
@@ -538,6 +564,8 @@ fn (r: Runner).go_to(id: u32) {
     set_kept(TASK_STACK, s.pointer)
     set_kept(JOB, s.job)
     set_kept(CURRENT, u64(id))
+    set_kept(WATCHED, s.at)
+    set_kept(WATCHED + 8, s.at + s.bytes)
 }
 
 // A stack for a closure, which this one keeps until it has ended.
@@ -685,6 +713,25 @@ fn (r: mut Runner)->trapped(at: u64, io: std::Io) !std::IoError {
     }
 }
 
+// The machine has stopped the program: it has used up its stack, or what it reads isn't there.
+fn (r: mut Runner)->gone_wrong(io: std::Io) !std::IoError {
+    let at: u64 = kept(WRONG_CODE)
+    let address: u64 = kept(WRONG_ADDRESS)
+    let s: Stack = r.stacks[usize(kept(CURRENT)) - 1]
+    var text = "Fatal error: the program has read or written at ${address}, which isn't there"
+    if address >= s.at && address < s.at + GUARD {
+        text = "Fatal error: the stack is used up: a function calls itself without an end"
+    } else if kept(WRONG_SIGNAL) != 11 {
+        text = "Fatal error: the program was stopped, by signal ${kept(WRONG_SIGNAL)}"
+    }
+    let k: ?usize = r.made_at(at)
+    if k != null {
+        text->append(" (${at - r.made[k].at} bytes into ${r.m->name_of(r.made[k].id)})")
+    }
+    set_kept(TASK_STACK, kept(WRONG_STACK))
+    try r->fail(text, r.node_at(at), io)
+}
+
 fn trap_text(which: u32) String {
     match which {
         code::TRAP_OVERFLOW => return "Fatal error: arithmetic overflow"
@@ -731,8 +778,12 @@ fn (r: mut Runner)->trace() String {
     var out = ""
     let me: usize = usize(kept(CURRENT)) - 1
     let end: u64 = r.stacks[me].at + r.stacks[me].bytes
-    var at: u64 = kept(TASK_STACK)
+    var at: u64 = (kept(TASK_STACK) + 7) & ~u64(7)
+    if at < r.stacks[me].at + GUARD {
+        at = r.stacks[me].at + GUARD
+    }
     var count: usize = 0
+    var last: u32 = 0
     for at < end && count < 24 {
         let x: u64 = raw::get64(at)
         at += 8
@@ -741,6 +792,10 @@ fn (r: mut Runner)->trace() String {
             continue
         }
         let node: u32 = r.node_at(x)
+        if node == last {
+            continue
+        }
+        last = node
         var place = ""
         if node != 0 {
             place = r.m.w.place_of(r.m.w.node(node).at)

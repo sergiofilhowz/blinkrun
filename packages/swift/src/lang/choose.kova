@@ -1725,6 +1725,13 @@ fn (w: mut Program)->next_step() Step {
         if info.kind == V_CLOSURE || info.kind == V_KEY_PATH {
             continue
         }
+        if info.source != 0 {
+            let from: Con = w.s.cons[usize(info.source - 1)]
+            if from.kind == Ck.Named && !from.done {
+                // An operator by itself: which one it is says its type.
+                continue
+            }
+        }
         let v: u32 = w.types->make(Kd.Var, w.s.base + u32(i), [])
         let b: Bounds = w->bounds_of(v)
         var rank: u32 = 1000
@@ -1748,7 +1755,7 @@ fn (w: mut Program)->next_step() Step {
                 rank = 120
                 if w.types.kind(b.upper) == Kd.Any && info.kind == V_PLAIN {
                     // Whatever comes goes to an `any`, and is what it is before that.
-                    rank = 270
+                    rank = 460
                 }
             }
         }
@@ -1762,6 +1769,19 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
         }
+        if (
+            info.kind == V_LITERAL
+            && (info.lit == u8(LIT_ARRAY) || info.lit == u8(LIT_DICTIONARY))
+            && b.upper != 0
+            && w.types.kind(b.upper) == Kd.Nominal
+        ) {
+            // `let all: [any P] = [a, b]`: each goes to an `any P`, and not all of them after.
+            rank = 8
+        }
+        if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
+            // `"a,b".split(…)`: nothing else says what it is.
+            rank = 28
+        }
         if rank < best.rank {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
@@ -1771,6 +1791,23 @@ fn (w: mut Program)->next_step() Step {
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// Whether a member of this variable is waited for
+fn (w: mut Program)->is_member_base(variable: usize) bool {
+    var at: u32 = w.s.infos[variable].wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.kind == Ck.Member && !c.done {
+            let base: u32 = w->head(c.a)
+            if w.types.kind(base) == Kd.Var && usize(w.types.at(base).a - w.s.base) == variable {
+                return true
+            }
+        }
+        at = one.next
+    }
+    return false
 }
 
 fn (w: mut Program)->say_no_fit(c: Con) {
@@ -1940,7 +1977,7 @@ fn (w: mut Program)->try_types(v: u32) bool {
             ways->push(above)
             above = w->superclass(above, w.env)
         }
-    } else if b.upper != 0 {
+    } else if b.upper != 0 && (b.literals == 0 || w.types.kind(b.upper) != Kd.Any) {
         if info.kind == V_LITERAL && info.lit != u8(LIT_NIL) {
             // A literal is what the optional has in it.
             var inner: u32 = b.upper
@@ -1982,6 +2019,9 @@ fn (w: mut Program)->try_types(v: u32) bool {
                 type = w->optional(type)
             }
             ways->push(type)
+        }
+        if b.upper != 0 {
+            ways->push(b.upper)
         }
     }
     if info.kind == V_LITERAL {
@@ -2102,8 +2142,19 @@ fn (w: mut Program)->is_better(made: Solution) bool {
     return better > 0 && worse == 0
 }
 
-// Whether whatever `x` takes, `y` takes too: then `x` is the more particular of the two.
+// Whether `x` is at least as particular as `y`.
 fn (w: mut Program)->outranks(x: Choice, y: Choice) bool {
+    if !w->goes_into(x, y) {
+        return false
+    }
+    let a: u32 = w.decl(x.decl).flags & D_REQUIREMENT
+    let b: u32 = w.decl(y.decl).flags & D_REQUIREMENT
+    // What a protocol asks for goes before what an extension of it has for everyone.
+    return a != 0 || b == 0 || !w->goes_into(y, x)
+}
+
+// Whether whatever `x` takes, `y` takes too: then `x` is the more particular of the two.
+fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let a: Decl = w.decl(x.decl)
     let b: Decl = w.decl(y.decl)
     if a.kind != b.kind {
@@ -2121,6 +2172,10 @@ fn (w: mut Program)->outranks(x: Choice, y: Choice) bool {
     if count != w.types.arity(q) {
         // The one that leaves less to its default values
         return count < w.types.arity(q)
+    }
+    if w.is_operator(a.name) && w->has_own_types(x.decl) != w->has_own_types(y.decl) {
+        // `a < b` of one type, before that of any two
+        return w->has_own_types(y.decl)
     }
     let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
     w.s.ctx = saved.ctx
@@ -2165,6 +2220,15 @@ fn (w: mut Program)->outranks(x: Choice, y: Choice) bool {
         return true
     }
     return fits
+}
+
+// Whether a function has type parameters of its own
+fn (w: mut Program)->has_own_types(decl: u32) bool {
+    let g: u32 = w->generics_of(decl)
+    if g <= NO_GENERICS || w.generics[usize(g)].owner != decl {
+        return false
+    }
+    return w.generics[usize(g)].all.len() > usize(w.generics[usize(g)].count_around)
 }
 
 fn (w: mut Program)->search_plain() bool {

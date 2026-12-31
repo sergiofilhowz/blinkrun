@@ -58,6 +58,7 @@ func _print<T>(_ value: T, _ out: inout String) { _printAny(value, &out) }
 func _debugPrint<T>(_ value: T, _ out: inout String) { _debugPrintAny(value, &out) }
 
 func _printAny(_ value: Any, _ out: inout String) {
+    if _reflectKind(value) == 6 { _structure(value, &out); return }
     if let text = value as? String { out.append(text); return }
     if let one = value as? any CustomStringConvertible { out.append(one.description); return }
     if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
@@ -65,6 +66,7 @@ func _printAny(_ value: Any, _ out: inout String) {
     _structure(value, &out)
 }
 func _debugPrintAny(_ value: Any, _ out: inout String) {
+    if _reflectKind(value) == 6 { _structure(value, &out); return }
     if let one = value as? any CustomDebugStringConvertible { out.append(one.debugDescription); return }
     if let one = value as? any CustomStringConvertible { out.append(one.description); return }
     if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
@@ -124,6 +126,11 @@ func _structure(_ value: Any, _ out: inout String) {
         }
         out.append(")")
     case 5: out.append(_typeName(value as! Any.Type, false))
+    case 6:
+        if _reflectCount(value) == 0 { out.append("nil"); return }
+        out.append("Optional(")
+        _debugPrintAny(_reflectChild(value, 0), &out)
+        out.append(")")
     default: out.append("(Function)")
     }
 }

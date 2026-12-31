@@ -1805,6 +1805,9 @@ fn (m: mut Maker)->dictionary_literal(list: u32, type: u32) Val {
 
 // `#line`, `#file` and the others, of the node that is made now.
 pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
+    if name == lang::W_ISOLATION {
+        return m->nil(type)
+    }
     let at: u32 = m.w.node(m.node).at
     let place: String = m.w.place_of(at)
     var parts = List<String>.new()

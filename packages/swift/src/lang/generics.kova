@@ -20,6 +20,11 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
     if w.decl(decl).generics != 0 {
         return w.decl(decl).generics
     }
+    if (d.flags & D_SYNTHETIC) != 0 && (d.node == 0 || d.kind == Dk.Init) {
+        // No one wrote it: its node is that of the type.
+        w.decls[usize(decl)].generics = around
+        return around
+    }
     var params: u32 = 0
     var requirements: u32 = 0
     var more = false
@@ -46,11 +51,6 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             }
         }
         _ => {}
-    }
-    if (d.flags & D_SYNTHETIC) != 0 && d.node == 0 {
-        params = 0
-        more = false
-        requirements = 0
     }
     if params == 0 && requirements == 0 && !more {
         w.decls[usize(decl)].generics = around
@@ -1049,6 +1049,15 @@ fn (w: Program).has_params_of(type: u32, decl: u32) bool {
     return false
 }
 
+// What an argument for a parameter is written with, or 0
+fn (w: Program).label_of(d: Decl, node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.a == W_WILD || (d.kind == Dk.Subscript && n.b == 0) || w.is_operator(d.name) {
+        return 0
+    }
+    return n.a
+}
+
 pub fn (w: Program).same_labels(a: u32, b: u32) bool {
     let x: Decl = w.decl(a)
     let y: Decl = w.decl(b)
@@ -1063,7 +1072,7 @@ pub fn (w: Program).same_labels(a: u32, b: u32) bool {
             return false
         }
         for i in 0..<w.p.tree.count(p) {
-            if w.node(w.p.tree.item(p, i)).a != w.node(w.p.tree.item(q, i)).a {
+            if w.label_of(x, w.p.tree.item(p, i)) != w.label_of(y, w.p.tree.item(q, i)) {
                 return false
             }
         }

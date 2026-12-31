@@ -1,0 +1,123 @@
+import std
+
+// Instructions as text, for who looks for what is wrong with them.
+
+fn (op: Op).name() String {
+    match op {
+        Op.Nop => return "Nop"
+        Op.Entry => return "Entry"
+        Op.Label => return "Label"
+        Op.Jump => return "Jump"
+        Op.Branch => return "Branch"
+        Op.FloatBranch => return "FloatBranch"
+        Op.Switch => return "Switch"
+        Op.Const => return "Const"
+        Op.FloatConst => return "FloatConst"
+        Op.Move => return "Move"
+        Op.Add => return "Add"
+        Op.Sub => return "Sub"
+        Op.Mul => return "Mul"
+        Op.And => return "And"
+        Op.Or => return "Or"
+        Op.Xor => return "Xor"
+        Op.Shl => return "Shl"
+        Op.Shr => return "Shr"
+        Op.Div => return "Div"
+        Op.Rem => return "Rem"
+        Op.Extend => return "Extend"
+        Op.Set => return "Set"
+        Op.FloatSet => return "FloatSet"
+        Op.Load => return "Load"
+        Op.Store => return "Store"
+        Op.StoreConst => return "StoreConst"
+        Op.Address => return "Address"
+        Op.FloatAdd => return "FloatAdd"
+        Op.FloatSub => return "FloatSub"
+        Op.FloatMul => return "FloatMul"
+        Op.FloatDiv => return "FloatDiv"
+        Op.FloatSqrt => return "FloatSqrt"
+        Op.FloatNeg => return "FloatNeg"
+        Op.FloatAbs => return "FloatAbs"
+        Op.FloatRound => return "FloatRound"
+        Op.IntToFloat => return "IntToFloat"
+        Op.FloatToInt => return "FloatToInt"
+        Op.FloatToFloat => return "FloatToFloat"
+        Op.BitsToFloat => return "BitsToFloat"
+        Op.FloatToBits => return "FloatToBits"
+        Op.CountOnes => return "CountOnes"
+        Op.LeadingZeros => return "LeadingZeros"
+        Op.TrailingZeros => return "TrailingZeros"
+        Op.SwapBytes => return "SwapBytes"
+        Op.MulWide => return "MulWide"
+        Op.Copy => return "Copy"
+        Op.Clear => return "Clear"
+        Op.Call => return "Call"
+        Op.CallTo => return "CallTo"
+        Op.CallCell => return "CallCell"
+        Op.CallC => return "CallC"
+        Op.Retain => return "Retain"
+        Op.Release => return "Release"
+        Op.RetainAny => return "RetainAny"
+        Op.ReleaseAny => return "ReleaseAny"
+        Op.Return => return "Return"
+        Op.Throw => return "Throw"
+        Op.TakeError => return "TakeError"
+        Op.TrapIf => return "TrapIf"
+        Op.Trap => return "Trap"
+    }
+}
+
+fn (c: Code).show_list(list: u32) String {
+    var out = "["
+    for i, one in c.items(list) {
+        if i > 0 {
+            out->append(" ")
+        }
+        out->append("${one}")
+    }
+    out->push(']')
+    return out
+}
+
+fn show_base(a: u32) String {
+    if (a & SLOT) != 0 {
+        return "slot${a & ~SLOT}"
+    }
+    return "v${a}"
+}
+
+pub fn (c: Code).show() String {
+    var out = ""
+    for i, one in c.ins {
+        for m in c.marks {
+            if usize(m.from) == i {
+                out->append("  -- node ${m.node}\n")
+            }
+        }
+        out->append("${i}: ${one.op.name()}")
+        match one.op {
+            Op.Label => out->append(" L${one.a} depth ${one.imm}")
+            Op.Jump => out->append(" L${one.a}")
+            Op.Branch, Op.FloatBranch => {
+                out->append(
+                    " cc${one.cc} v${one.a} v${one.b} #${one.imm} -> L${one.dst} else L${one.c}",
+                )
+            }
+            Op.Call, Op.CallTo, Op.CallC, Op.CallCell => {
+                out->append(" #${one.imm} v${one.a} ${c.show_list(one.c)} -> ${c.show_list(one.b)}")
+                if one.dst != 0 {
+                    out->append(" throws L${one.dst}")
+                }
+            }
+            Op.Switch => out->append(" v${one.a} ${c.show_list(one.b)} else L${one.c}")
+            Op.Entry, Op.Return => out->append(" ${c.show_list(one.c)}")
+            _ => {
+                out->append(
+                    " w${one.w} cc${one.cc} v${one.dst} = ${show_base(one.a)} ${show_base(one.b)} c${one.c} #${one.imm}",
+                )
+            }
+        }
+        out->append("\n")
+    }
+    return out
+}

@@ -1,13 +1,18 @@
 // What the compiler and the programs it makes need of memory: words at an address, pages, and a
 // way into code. An address is a number here, as all that generated code holds lies outside of what
 // Kova knows.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <math.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <time.h>
+#include <ucontext.h>
 
 static inline uint64_t sw_get64(uint64_t at) {
     uint64_t x;
@@ -161,4 +166,45 @@ static inline uint64_t sw_chance(void) {
     uint64_t x = 0;
     if (getrandom(&x, 8, 0) != 8) x = sw_clock(true);
     return x;
+}
+
+// ---- a program that goes wrong ----
+
+// Eight words: where the stack that runs begins and ends, where to go on, with which stack; then
+// what was found: the instruction, the stack, the address that isn't there, the signal.
+static uint64_t *sw_watched;
+
+static void sw_crash(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
+    if (sw_watched && sp >= sw_watched[0] && sp < sw_watched[1]) {
+        sw_watched[4] = (uint64_t)u->uc_mcontext.gregs[REG_RIP];
+        sw_watched[5] = sp;
+        sw_watched[6] = (uint64_t)info->si_addr;
+        sw_watched[7] = (uint64_t)signal;
+        u->uc_mcontext.gregs[REG_RIP] = (int64_t)sw_watched[2];
+        u->uc_mcontext.gregs[REG_RSP] = (int64_t)sw_watched[3];
+        return;
+    }
+    // Not the program's: it happens again, and ends the process.
+    struct sigaction plain;
+    memset(&plain, 0, sizeof plain);
+    plain.sa_handler = SIG_DFL;
+    sigaction(signal, &plain, NULL);
+}
+
+static inline void sw_watch(uint64_t words) {
+    static char room[65536];
+    static const int all[5] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP};
+    stack_t stack;
+    memset(&stack, 0, sizeof stack);
+    stack.ss_sp = room;
+    stack.ss_size = sizeof room;
+    sigaltstack(&stack, NULL);
+    sw_watched = (uint64_t *)words;
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_sigaction = sw_crash;
+    act.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (int i = 0; i < 5; i++) sigaction(all[i], &act, NULL);
 }

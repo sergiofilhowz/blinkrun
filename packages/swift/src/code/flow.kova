@@ -102,6 +102,7 @@ pub fn (c: Code).reads_of(i: Ins, out: mut List<u32>) {
     match i.op {
         Op.Nop, Op.Entry, Op.Label, Op.Jump, Op.Const, Op.FloatConst, Op.Trap, Op.TakeError => {}
         Op.Address => {}
+        Op.Switch => out->push(i.a)
         Op.Return => out->append(c.items(i.c))
         Op.Call, Op.CallC => out->append(c.items(i.c))
         Op.CallTo, Op.CallCell => {

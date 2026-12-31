@@ -63,6 +63,10 @@ fn (m: mut Maker)->width_of(type: u32) u8 {
 
 pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, result: u32) Val {
     let x: List<Val> = m->operands(r, args, self)
+    if name == "rt.call_now" {
+        // One thread: what is `async` runs where it is called, and waits there.
+        return m->loaded(m->call_value(x[0], List<Val>.new(), m.mark()))
+    }
     if name.starts_with("rt.") {
         return m->ask_runtime(name, x, result)
     }
@@ -501,7 +505,7 @@ fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
         list->push(m->address_of(out))
     }
     for v in x {
-        m->pass(mut list, v)
+        m->pass(mut list, m->as_bits(v))
     }
     let at: u64 = m.runtime.get(name) ?? 0
     if at == 0 {
@@ -511,7 +515,7 @@ fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
     }
     var given = List<u32>.new()
     if l.size > 0 && !beside {
-        given->push(m.c->variable(register_kind(l.leaves[0].w)))
+        given->push(m.c->variable(code::AS_64))
     }
     var i: code::Ins = code::Op.CallC.blank()
     i.c = m.c->list(list)
@@ -527,9 +531,23 @@ fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
     }
     let w: u8 = l.leaves[0].w
     if is_real(w) {
-        return Val.words(result, given)
+        return Val.words(result, [m.c->unary(code::Op.BitsToFloat, w, 0, given[0], w)])
     }
     return Val.words(result, [m.c->extend(given[0], w)])
+}
+
+// The runtime takes a real number as its bits.
+fn (m: mut Maker)->as_bits(v: Val) Val {
+    if v.form != Vf.Words || v.place {
+        return v
+    }
+    let l: Layout = m->layout(v.type)
+    if l.count != 1 || !is_real(l.leaves[0].w) {
+        return v
+    }
+    var out: Val = v
+    out.v[0] = m.c->unary(code::Op.FloatToBits, l.leaves[0].w, 0, v.v[0], code::AS_64)
+    return out
 }
 
 // ---- texts ----

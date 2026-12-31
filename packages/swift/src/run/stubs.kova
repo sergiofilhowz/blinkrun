@@ -14,6 +14,8 @@ pub struct Ways {
     pub trap: u64,
     pub dispatch: u64,
     pub make: u64,
+    // Where a program goes on that has gone wrong
+    pub wrong: u64,
 }
 
 // What a program may ask
@@ -27,6 +29,8 @@ pub const ASK_TRAP: i64 = 3
 pub const ASK_ENDED: i64 = 4
 
 pub const ASK_UNCAUGHT: i64 = 5
+
+pub const ASK_WRONG: i64 = 6
 
 // From here on, functions of the runtime, by their place in a list
 pub const ASK_FIRST: i64 = 16
@@ -161,6 +165,10 @@ pub fn make_ways(at: mut u64) Ways {
     w.a->jump_register(code::R_11)
     let make: u64 = w.end()
     next = w.after()
+    w = Writer.new(next)
+    w->ask(ASK_WRONG, leave)
+    let wrong: u64 = w.end()
+    next = w.after()
     let dispatch: u64 = make_dispatch(mut next, shared, leave)
     at.* = next
     return Ways{
@@ -170,6 +178,7 @@ pub fn make_ways(at: mut u64) Ways {
         trap: trap,
         dispatch: dispatch,
         make: make,
+        wrong: wrong,
     }
 }
 

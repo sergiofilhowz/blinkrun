@@ -20,7 +20,7 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
     var type: u32 = T_ERROR
     match d.kind {
         Dk.Function, Dk.Init, Dk.Subscript, Dk.Macro => {
-            if d.node == 0 || w.node(d.node).kind == Nk.Struct || w.node(d.node).kind == Nk.Class {
+            if d.kind == Dk.Init && (d.flags & D_SYNTHETIC) != 0 && !w.is_function_node(d.node) {
                 type = w->member_init_type(decl)
             } else {
                 type = w->signature(decl)
@@ -154,6 +154,14 @@ fn (w: mut Program)->params_type(flags: u32, result: u32, thrown: u32, first: u3
     return w->function(flags, own list)
 }
 
+// Whether a node says parameters itself, rather than the type that has them.
+fn (w: Program).is_function_node(node: u32) bool {
+    match w.node(node).kind {
+        Nk.Function, Nk.Init, Nk.Subscript, Nk.Macro => return node != 0
+        _ => return false
+    }
+}
+
 fn (w: mut Program)->signature(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     let n: Node = w.node(d.node)
@@ -280,27 +288,37 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
 
 // ---- text ----
 
+const AS_WRITTEN: u32 = 0
+
+const AS_CALLED: u32 = 1
+
+const AS_WHOLE: u32 = 2
+
 pub fn (w: mut Program)->show_type(type: u32) String {
     var out = ""
-    w->show_into(mut out, type, false)
+    w->show_into(mut out, type, AS_WRITTEN)
     return out
 }
 
-// The same, with the module that each type is of.
-pub fn (w: mut Program)->show_whole(type: u32) String {
+// What a program that runs says a type is called, with the module that each is of or without.
+pub fn (w: mut Program)->show_whole(type: u32, modules: bool) String {
     var out = ""
-    w->show_into(mut out, type, true)
+    var how: u32 = AS_CALLED
+    if modules {
+        how = AS_WHOLE
+    }
+    w->show_into(mut out, type, how)
     return out
 }
 
-fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
+fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
     let t: Ty = w.types.at(type)
     match t.kind {
         Kd.Error => out->append("<<error>>")
         Kd.Nominal => {
             let d: Decl = w.decl(t.a)
             let around: u32 = w.type_around(d.parent)
-            if whole {
+            if how == AS_WHOLE {
                 out->append(w.name_of(w.modules[usize(w.module_of(t.a))].name))
                 out->append(".")
             }
@@ -315,7 +333,7 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                     if i > 0 {
                         out->append(", ")
                     }
-                    w->show_into(mut out, w.types.part(type, i), whole)
+                    w->show_into(mut out, w.types.part(type, i), how)
                 }
                 out->append(">")
             }
@@ -329,7 +347,7 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                 if w.types.part(type, 2 * i) != 0 {
                     out->append("${w.name_of(w.types.part(type, 2 * i))}: ")
                 }
-                w->show_into(mut out, w.types.part(type, 2 * i + 1), whole)
+                w->show_into(mut out, w.types.part(type, 2 * i + 1), how)
             }
             out->append(")")
         }
@@ -342,7 +360,7 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                 if (w.types.param_flags(type, i) & ARG_INOUT) != 0 {
                     out->append("inout ")
                 }
-                w->show_into(mut out, w.types.param(type, i), whole)
+                w->show_into(mut out, w.types.param(type, i), how)
                 if (w.types.param_flags(type, i) & ARG_VARIADIC) != 0 {
                     out->append("...")
                 }
@@ -355,10 +373,10 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                 out->append(" throws")
             }
             out->append(" -> ")
-            w->show_into(mut out, w.types.result(type), whole)
+            w->show_into(mut out, w.types.result(type), how)
         }
         Kd.Meta => {
-            w->show_into(mut out, t.a, whole)
+            w->show_into(mut out, t.a, how)
             out->append(".Type")
         }
         Kd.Any => {
@@ -366,17 +384,24 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                 out->append("Any")
                 return
             }
-            out->append("any ")
+            if how == AS_WRITTEN {
+                out->append("any ")
+            }
             if t.a != 0 {
-                w->show_into(mut out, t.a, whole)
+                w->show_into(mut out, t.a, how)
             }
             for i in 0..<(usize(t.count) / 2) {
                 if i > 0 || t.a != 0 {
                     out->append(" & ")
                 }
-                out->append(w.name_of(w.decl(w.types.part(type, 2 * i)).name))
+                let protocol: u32 = w.types.part(type, 2 * i)
+                if how == AS_WHOLE {
+                    out->append(w.name_of(w.modules[usize(w.module_of(protocol))].name))
+                    out->append(".")
+                }
+                out->append(w.name_of(w.decl(protocol).name))
                 if w.types.part(type, 2 * i + 1) != 0 {
-                    w->show_into(mut out, w.types.part(type, 2 * i + 1), whole)
+                    w->show_into(mut out, w.types.part(type, 2 * i + 1), how)
                 }
             }
         }
@@ -388,7 +413,7 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
             }
         }
         Kd.Member => {
-            w->show_into(mut out, t.a, whole)
+            w->show_into(mut out, t.a, how)
             out->append(".")
             out->append(w.name_of(w.types.part(type, 0)))
         }
@@ -399,16 +424,16 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
         Kd.Var => out->append("$${t.a}")
         Kd.Opened => {
             out->append("opened ")
-            w->show_into(mut out, t.a, whole)
+            w->show_into(mut out, t.a, how)
         }
         Kd.Dynamic => out->append("Self")
         Kd.Inout => {
             out->append("inout ")
-            w->show_into(mut out, t.a, whole)
+            w->show_into(mut out, t.a, how)
         }
         Kd.Each => {
             out->append("repeat ")
-            w->show_into(mut out, t.a, whole)
+            w->show_into(mut out, t.a, how)
         }
         Kd.Pack => {
             out->append("Pack{")
@@ -416,11 +441,11 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, whole: bool) {
                 if i > 0 {
                     out->append(", ")
                 }
-                w->show_into(mut out, w.types.part(type, i), whole)
+                w->show_into(mut out, w.types.part(type, i), how)
             }
             out->append("}")
         }
         Kd.Module => out->append("module")
-        Kd.Stored => w->show_into(mut out, w.types.at(type).a, whole)
+        Kd.Stored => w->show_into(mut out, w.types.at(type).a, how)
     }
 }
