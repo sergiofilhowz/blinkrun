@@ -749,6 +749,19 @@ func _codingProblem(_ what: String, _ path: [any CodingKey], _ text: String, _ u
     if let one = under { out += ". Underlying error: " + String(describing: one) }
     return out
 }
+extension EncodingError {
+    var _domain: String { return "NSCocoaErrorDomain" }
+    var _code: Int { return 4866 }
+}
+extension DecodingError {
+    var _domain: String { return "NSCocoaErrorDomain" }
+    var _code: Int {
+        switch self {
+        case .keyNotFound, .valueNotFound: return 4865
+        case .typeMismatch, .dataCorrupted: return 4864
+        }
+    }
+}
 extension EncodingError: CustomDebugStringConvertible {
     var debugDescription: String {
         switch self {

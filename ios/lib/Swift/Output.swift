@@ -330,33 +330,103 @@ struct _Dump {
 
 struct AnyHashable: Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     let _box: _HashableBox
+    init(_box: _HashableBox) { self._box = _box }
     init<H: Hashable>(_ base: H) {
-        if H.self == AnyHashable.self { self = base as! AnyHashable } else { _box = _ConcreteHashable(base) }
+        if H.self == AnyHashable.self {
+            self = base as! AnyHashable
+        } else if let own = base as? any _HasCustomAnyHashableRepresentation, let made = own._toCustomAnyHashable() {
+            self = made
+        } else {
+            _box = _ConcreteHashable(base)
+        }
     }
     var base: Any { return _box._any }
-    static func == (a: AnyHashable, b: AnyHashable) -> Bool { return a._box._equals(b._box) }
-    func hash(into hasher: inout Hasher) { _box._hash(&hasher) }
+    static func == (a: AnyHashable, b: AnyHashable) -> Bool { return a._box._plain._equals(b._box._plain) }
+    func hash(into hasher: inout Hasher) { _box._plain._hash(&hasher) }
     var description: String { return String(describing: base) }
     var debugDescription: String { return "AnyHashable(" + String(reflecting: base) + ")" }
 }
 class _HashableBox {
     var _any: Any { fatalError() }
+    /// What it is compared by: 1, 1.0 and UInt8(1) are the same key.
+    var _plain: _HashableBox { return self }
     func _equals(_ other: _HashableBox) -> Bool { fatalError() }
     func _hash(_ hasher: inout Hasher) { fatalError() }
+    func _holds(_ other: _HashableBox) -> Bool { return false }
 }
 final class _ConcreteHashable<H: Hashable>: _HashableBox {
     let _value: H
     init(_ value: H) { _value = value }
     override var _any: Any { return _value }
+    override var _plain: _HashableBox {
+        if let of = _value as? any _HashesAsOther { return of._plainBox }
+        return self
+    }
     override func _equals(_ other: _HashableBox) -> Bool {
         if let same = other as? _ConcreteHashable<H> { return same._value == _value }
-        // Numbers are equal across types
-        if let a = _value as? any BinaryInteger, let b = other._any as? any BinaryInteger { return _sameNumber(a, b) }
-        if let a = _value as? any BinaryFloatingPoint, let b = other._any as? any BinaryFloatingPoint { return _sameReal(a, b) }
+        if H.self is AnyObject.Type {
+            // Objects of one class seen as this one and as one above it
+            if let there = other._any as? H { return there == _value }
+            return other._holds(self)
+        }
         return false
     }
     override func _hash(_ hasher: inout Hasher) { _value.hash(into: &hasher) }
+    override func _holds(_ other: _HashableBox) -> Bool {
+        if let there = other._any as? H { return there == _value }
+        return false
+    }
 }
-func _sameNumber<A: BinaryInteger, B: BinaryInteger>(_ a: A, _ b: B) -> Bool { return a == b }
-func _sameReal<A: BinaryFloatingPoint, B: BinaryFloatingPoint>(_ a: A, _ b: B) -> Bool { return Double(a) == Double(b) }
-protocol _HasCustomAnyHashableRepresentation {}
+protocol _HasCustomAnyHashableRepresentation { func _toCustomAnyHashable() -> AnyHashable? }
+
+/// Values that are the same key as others of another type
+protocol _HashesAsOther { var _plainBox: _HashableBox { get } }
+extension _HashesAsOther where Self: FixedWidthInteger {
+    var _plainBox: _HashableBox {
+        if self < 0 {
+            if let less = Int64(exactly: self) { return _ConcreteHashable(less) }
+            return _ConcreteHashable(Int128(truncatingIfNeeded: self))
+        }
+        if let more = UInt64(exactly: self) { return _ConcreteHashable(more) }
+        return _ConcreteHashable(UInt128(truncatingIfNeeded: self))
+    }
+}
+extension Int: _HashesAsOther {}
+extension Int8: _HashesAsOther {}
+extension Int16: _HashesAsOther {}
+extension Int32: _HashesAsOther {}
+extension Int64: _HashesAsOther {}
+extension Int128: _HashesAsOther {}
+extension UInt: _HashesAsOther {}
+extension UInt8: _HashesAsOther {}
+extension UInt16: _HashesAsOther {}
+extension UInt32: _HashesAsOther {}
+extension UInt64: _HashesAsOther {}
+extension UInt128: _HashesAsOther {}
+func _boxOfReal(_ x: Double) -> _HashableBox {
+    if x < 0, let whole = Int64(exactly: x) { return _ConcreteHashable(whole) }
+    if let whole = UInt64(exactly: x) { return _ConcreteHashable(whole) }
+    return _ConcreteHashable(x)
+}
+extension Double: _HashesAsOther { var _plainBox: _HashableBox { return _boxOfReal(self) } }
+extension Float: _HashesAsOther { var _plainBox: _HashableBox { return _boxOfReal(Double(self)) } }
+extension CGFloat: _HashesAsOther { var _plainBox: _HashableBox { return _boxOfReal(Double(self)) } }
+extension Array: _HashesAsOther where Element: Hashable {
+    var _plainBox: _HashableBox { return _ConcreteHashable(map { AnyHashable($0) }) }
+}
+extension Set: _HashesAsOther {
+    var _plainBox: _HashableBox { return _ConcreteHashable(Set<AnyHashable>(map { AnyHashable($0) })) }
+}
+extension Dictionary: _HashesAsOther where Value: Hashable {
+    var _plainBox: _HashableBox {
+        var all: [AnyHashable: AnyHashable] = [:]
+        for (key, value) in self { all[AnyHashable(key)] = AnyHashable(value) }
+        return _ConcreteHashable(all)
+    }
+}
+extension Optional: _HashesAsOther where Wrapped: Hashable {
+    var _plainBox: _HashableBox {
+        if let value = self { return AnyHashable(value)._box._plain }
+        return _ConcreteHashable(self)
+    }
+}

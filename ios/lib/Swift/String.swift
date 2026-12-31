@@ -17,6 +17,15 @@
 @_native("rt.str_next") func _strNext(_ s: String, _ at: Int, _ high: Int) -> Int
 @_native("rt.str_previous") func _strPrevious(_ s: String, _ at: Int, _ low: Int) -> Int
 @_native("rt.str_count") func _strCount(_ s: String, _ low: Int, _ high: Int) -> Int
+func _strIsBetween(_ s: String, _ low: Int, _ high: Int, _ i: String.Index) -> Bool {
+    let at = i._at
+    if i._raw & 3 != 0 || at < low || at > high { return false }
+    if at == low || at == high { return true }
+    if s._byte(at) & 0xC0 == 0x80 { return false }
+    var end = at + 1
+    while end < high && s._byte(end) & 0xC0 == 0x80 { end += 1 }
+    return _strPrevious(s, end, low) == at
+}
 @_native("rt.str_utf16_count") func _strUTF16Count(_ s: String, _ low: Int, _ high: Int) -> Int
 // The raw index that is `n` units of UTF-16 after `at`, which is also a raw index
 @_native("rt.str_utf16_at") func _strUTF16At(_ s: String, _ at: Int, _ n: Int) -> Int
@@ -42,9 +51,13 @@ extension String {
         @inline(__always) init(_at: Int) { _raw = _at &<< 2 }
         init(utf16Offset offset: Int, in text: some StringProtocol) { _raw = _strUTF16At(text._base, text._from &<< 2, offset) }
         init(encodedOffset: Int) { _raw = encodedOffset &<< 2 }
+        // Between two characters, or it is nil
         init?(_ from: String.Index, within text: String) {
-            if from._raw & 3 != 0 || from._at > text._count { return nil }
-            if from._at < text._count && text._byte(from._at) & 0xC0 == 0x80 { return nil }
+            guard _strIsBetween(text, 0, text._count, from) else { return nil }
+            self = from
+        }
+        init?<S: StringProtocol>(_ from: String.Index, within text: S) {
+            guard _strIsBetween(text._base, text._from, text._to, from) else { return nil }
             self = from
         }
         init?(_ from: String.Index, within text: String.UTF16View) { self = from }

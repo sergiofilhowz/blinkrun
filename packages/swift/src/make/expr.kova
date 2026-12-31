@@ -444,6 +444,11 @@ fn (m: mut Maker)->attempt(node: u32, n: lang::Node, type: u32) Val {
     }
     let done: u32 = m.c->label()
     let home: Val = m->home(type)
+    let inner: lang::Node = m.w.node(n.b)
+    var own_self: ?usize = null
+    if inner.kind == lang::Nk.Call {
+        own_self = m.making(m.self_name(m.w.node(inner.a)))
+    }
     let v: Val = m->expr(n.b)
     m->settle(m->convert(v, type), home)
     m->close(mark)
@@ -451,6 +456,13 @@ fn (m: mut Maker)->attempt(node: u32, n: lang::Node, type: u32) Val {
     m.c->put(caught)
     m->nest()
     m->drop_error()
+    if own_self != null {
+        // `try? self.init(…)`: without the value there is no `self`.
+        let frame: Frame = m.frames[own_self]
+        if frame.failable_from(m.w.decl(frame.decl)) {
+            m->fail_unless(m.c->number(0), frame)
+        }
+    }
     m->settle(m->nil(type), home)
     m.c->jump(done)
     m.c->put(done)

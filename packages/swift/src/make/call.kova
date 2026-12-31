@@ -164,6 +164,16 @@ fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
     return Request{ decl: decl, pack: pack, self_type: self_type, above: false, mark: mark }
 }
 
+// Whether a protocol asks for an `init?` and the type's own always gives a value.
+pub fn (m: Maker).fails_no_more(asked: u32, own_one: u32) bool {
+    return (
+        m.w.decl(asked).kind == lang::Dk.Init
+        && m.w.decl(own_one).kind == lang::Dk.Init
+        && (m.w.decl(asked).flags & lang::D_FAILABLE) != 0
+        && (m.w.decl(own_one).flags & lang::D_FAILABLE) == 0
+    )
+}
+
 pub fn is_static(d: lang::Decl) bool {
     return (d.flags & lang::D_STATIC) != 0
 }
@@ -188,7 +198,11 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
         if m.w.decl(found.decl).kind == lang::Dk.Var {
             return m->read_member(found.decl, found.pack, self, found.type, false)
         }
-        return m->call(next, own args, self)
+        let given: Val = m->call(next, own args, self)
+        if m.fails_no_more(r.decl, found.decl) {
+            return m->some(given)
+        }
+        return given
     }
     if m->to_be_opened(r.decl, r.pack) != 0 {
         return m->call_open(r, own args, self)

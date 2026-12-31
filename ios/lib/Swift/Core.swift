@@ -130,6 +130,8 @@ typealias ConcurrentValue = Sendable
 @_native("release") func _release<C: AnyObject>(_ object: C)
 @_native("bits") func _bits<T, U>(_ value: T, _ type: U.Type) -> U
 @_native("tag") func _tag<T>(_ value: T) -> Int
+/// 1, or which case it is: those that hold something come first.
+@_native("error_code") func _errorCode<T>(_ value: T) -> Int
 // A number for each type
 @_native("identity") func _identity(_ type: Any.Type) -> Int
 @_native("name") func _typeName(_ type: Any.Type, _ qualified: Bool) -> String
@@ -396,7 +398,10 @@ protocol Error: Sendable {
 }
 extension Error {
     var _domain: String { return _typeName(_typeOf(self), true) }
-    var _code: Int { return 1 }
+    var _code: Int { return _errorCode(self) }
+}
+extension Error where Self: RawRepresentable, Self.RawValue: FixedWidthInteger {
+    var _code: Int { return Int(truncatingIfNeeded: rawValue) }
 }
 
 @frozen enum Result<Success, Failure: Error> {

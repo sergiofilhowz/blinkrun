@@ -331,7 +331,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
             ) {
-                if w.same_labels(own_one, above) {
+                if w.same_labels(own_one, above) && w->same_params(own_one, above) {
                     hidden = true
                 }
             }
@@ -342,6 +342,32 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             i += 1
         }
     }
+}
+
+// Whether they take the same, by what is written: `init(array: [Any])` isn't
+// `init(array: NSArray)`.
+fn (w: mut Program)->same_params(a: u32, b: u32) bool {
+    if w.decl(a).kind == Dk.Var {
+        return true
+    }
+    w->type_of(a)
+    w->type_of(b)
+    let x: Decl = w.decl(a)
+    let y: Decl = w.decl(b)
+    if x.count != y.count {
+        return false
+    }
+    for i in 0..<x.count {
+        let p: u32 = w.params[usize(x.info + i)].type
+        let q: u32 = w.params[usize(y.info + i)].type
+        if p != q && !w.types.has(p, HAS_PARAM) && !w.types.has(q, HAS_PARAM) {
+            // One that takes more stands for it too.
+            if w->clear(p) != w->clear(q) && !w->may_go(q, p, w.env) {
+                return false
+            }
+        }
+    }
+    return true
 }
 
 // `@dynamicMemberLookup`
@@ -2147,7 +2173,7 @@ fn (w: Program).takes_all(type: u32) bool {
     if inner != 0 {
         return w.takes_all(inner)
     }
-    return w.types.kind(type) == Kd.Any
+    return w.types.kind(type) == Kd.Any || w.is_core(type, W_BIG_ANY_HASHABLE)
 }
 
 fn (w: Program).is_pointer(type: u32) bool {
@@ -2524,12 +2550,13 @@ fn (w: mut Program)->try_types(v: u32) bool {
         // `[1, "a"]`: what has nothing in common is in an `any`.
         ways->push(T_ANY)
     }
+    let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
     for type in ways {
-        if type == T_ANY && w.s.best != null {
+        if type == T_ANY && !is_any && w.s.best != null {
             break
         }
         let m: Mark = w.mark()
-        if type == T_ANY && b.lower != T_ANY && b.upper != T_ANY {
+        if type == T_ANY && !is_any {
             w->cost(SC_DISFAVORED)
         }
         if w->unify(v, type) && w->search() {

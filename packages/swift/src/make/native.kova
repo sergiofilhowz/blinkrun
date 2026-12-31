@@ -501,12 +501,13 @@ fn (m: mut Maker)->both(all: bool, a: u32, second: Val, type: u32) Val {
     let more: u32 = m.c->label()
     let done: u32 = m.c->label()
     m.c->copy_to(out, a)
+    // Before the way parts: what is set then is set on both.
+    m->nest()
     if all {
         m.c->when(a, more, done)
     } else {
         m.c->when(a, done, more)
     }
-    m->nest()
     m.c->put(more)
     let mark: u32 = m.mark()
     let v: Val = m->loaded(m->call_value(second, List<Val>.new(), mark))
@@ -762,6 +763,7 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             return m->take(one)
         }
         "tag" => return m->tag_number(x[0], result)
+        "error_code" => return m->error_code(x[0], result)
         "identity" => return Val.words(result, [a])
         "name" => return m->ask_runtime("type_name", x, result)
         "address" => return Val.words(result, [m->address_of(m->in_memory(args[0]))])
@@ -781,6 +783,57 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             return Val.nothing(result)
         }
     }
+}
+
+// The `_code` of an error: 1, or of an `enum` which case it is, those that hold something first.
+fn (m: mut Maker)->error_code(v: Val, type: u32) Val {
+    let l: Layout = m->layout(v.type)
+    if l.kind != Lk.Enum || l.fields < 2 {
+        return Val.words(type, [m.c->number(i64(l.kind != Lk.Enum))])
+    }
+    let tag: u32 = m->tag_number(v, type).v[0]
+    var next: u32 = 0
+    var codes = List<u32>.new()
+    var moved = false
+    for i in 0..<usize(l.fields) {
+        codes->push(next)
+        if m->takes_room(m.case_at(l, i).type) {
+            next += 1
+        }
+    }
+    for i in 0..<usize(l.fields) {
+        if !m->takes_room(m.case_at(l, i).type) {
+            codes[i] = next
+            next += 1
+        }
+        if usize(codes[i]) != i {
+            moved = true
+        }
+    }
+    if !moved {
+        return Val.words(type, [tag])
+    }
+    let out: u32 = m.c->variable(code::AS_64)
+    let done: u32 = m.c->label()
+    for i in 0..<usize(l.fields) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m.c->when(m.c->compare_number(code::EQUAL, tag, i64(i)), yes, no)
+        m.c->put(yes)
+        m.c->copy_to(out, m.c->number(i64(codes[i])))
+        m.c->jump(done)
+        m.c->put(no)
+    }
+    m.c->trap(code::TRAP_ENDED)
+    m.c->put(done)
+    return Val.words(type, [out])
+}
+
+fn (m: mut Maker)->takes_room(type: u32) bool {
+    if type == 0 {
+        return false
+    }
+    return m.kind_of(type) == lang::Kd.Stored || m->layout(type).size > 0
 }
 
 // Which case a value is of, by the order they are declared in.
