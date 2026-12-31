@@ -1,0 +1,23 @@
+import std
+import std::fs
+import std::stdout
+import swiftc::syntax
+
+// Prints the tree of a Swift file, or of each of its lines when `lines` follows its path:
+//
+//     kova run cmd/show -- a.swift [lines]
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var file: fs::FileReader = try fs::FileReader.open(args[1], io)
+    let src: String = try file->read_all(64_000_000, io)
+    if args.len() < 3 {
+        try stdout::print("${syntax::outline(src)}\n", io)
+        return 0
+    }
+    for line in src.split("\n") {
+        if line.len() > 0 {
+            try stdout::print("${line}\n    ${syntax::outline(line)}\n", io)
+        }
+    }
+    return 0
+}

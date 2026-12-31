@@ -1,0 +1,400 @@
+// Types, and what may stand in brackets after a name.
+
+pub fn (p: mut Parser)->type_whole() u32 {
+    let at: u32 = p.tok.at
+    let mods: u32 = p->type_mods()
+    var inner: u32 = 0
+    if p.word(W_SOME) || p.word(W_ANY) {
+        let kind: Nk = p.some_or_any()
+        p->next()
+        let of: u32 = p->type_all()
+        inner = p->node(kind, at, of, 0, 0)
+    } else if p.word(W_REPEAT) {
+        p->next()
+        let of: u32 = p->type_whole()
+        inner = p->node(Nk.TypeRepeat, at, of, 0, 0)
+    } else if p.word(W_EACH) {
+        p->next()
+        let of: u32 = p->type_postfix()
+        inner = p->node(Nk.TypeEach, at, of, 0, 0)
+    } else {
+        inner = p->type_all()
+    }
+    if p.is(Tk.Arrow) || p->effect_ahead() {
+        inner = p->type_function(inner, at)
+    }
+    if mods != 0 {
+        return p->node(Nk.TypeMarked, at, inner, mods, 0)
+    }
+    return inner
+}
+
+fn (p: Parser).some_or_any() Nk {
+    if p.tok.atom == W_SOME {
+        return Nk.TypeSome
+    }
+    return Nk.TypeAny
+}
+
+fn (p: mut Parser)->effect_ahead() bool {
+    if !(p.word(W_ASYNC) || p.word(W_THROWS) || p.word(W_RETHROWS) || p.word(W_REASYNC)) {
+        return false
+    }
+    if !p.tok.fresh {
+        return true
+    }
+    // On a line of its own `async let` is a declaration.
+    let ahead: Token = p->peek()
+    return ahead.kind == Tk.Arrow || (ahead.kind == Tk.Name && ahead.atom == W_THROWS)
+}
+
+// `@escaping`, `inout`, `isolated`… before a type: a `Mods`, or 0.
+fn (p: mut Parser)->type_mods() u32 {
+    let at: u32 = p.tok.at
+    var bits: u32 = 0
+    var attributes = List<u32>.new()
+    for {
+        if p.is(Tk.At) {
+            attributes->push(p->attribute())
+            continue
+        }
+        if !p.is(Tk.Name) || p.tok.quoted {
+            break
+        }
+        var bit: u32 = 0
+        match p.tok.atom {
+            W_INOUT => bit = MOD_INOUT
+            W_BORROWING, W_XX_SHARED => bit = MOD_BORROWING
+            W_CONSUMING, W_XX_OWNED => bit = MOD_CONSUMING
+            W_ISOLATED => bit = MOD_ISOLATED
+            W_SENDING => bit = MOD_SENDING
+            W_NONISOLATED => bit = MOD_NONISOLATED
+            _ => break
+        }
+        p->next()
+        if bit == MOD_NONISOLATED && p.is(Tk.LeftParen) {
+            p->skip_group()
+        }
+        bits |= bit
+    }
+    if bits == 0 && attributes.len() == 0 {
+        return 0
+    }
+    let list: u32 = p.tree->list(attributes)
+    return p->node(Nk.Mods, at, bits, list, 0)
+}
+
+// `A & B`
+fn (p: mut Parser)->type_all() u32 {
+    let at: u32 = p.tok.at
+    let first: u32 = p->type_postfix()
+    if !(p.tok.kind == Tk.Infix && p.tok.atom == W_OP_AMP) {
+        return first
+    }
+    var parts = List<u32>.new()
+    parts->push(first)
+    for p.tok.kind == Tk.Infix && p.tok.atom == W_OP_AMP {
+        p->next()
+        parts->push(p->type_postfix())
+    }
+    let list: u32 = p.tree->list(parts)
+    return p->node(Nk.TypeAll, at, list, 0, 0)
+}
+
+fn (p: mut Parser)->type_postfix() u32 {
+    let at: u32 = p.tok.at
+    if p.begins('~') {
+        p->split(1)
+        p->next()
+        let of: u32 = p->type_postfix()
+        return p->node(Nk.TypeNot, at, of, 0, 0)
+    }
+    if p.word(W_SOME) || p.word(W_ANY) {
+        let kind: Nk = p.some_or_any()
+        p->next()
+        let of: u32 = p->type_all()
+        return p->node(kind, at, of, 0, 0)
+    }
+    var inner: u32 = p->type_simple()
+    for !p.tok.fresh {
+        if p.is(Tk.Question) {
+            p->next()
+            inner = p->node(Nk.TypeOptional, at, inner, 0, 0)
+        } else if p.is(Tk.Bang) {
+            p->next()
+            inner = p->node(Nk.TypeForced, at, inner, 0, 0)
+        } else if p.is(Tk.Dot) {
+            // `[Int].Type`, `(any P).Type`: names have eaten their own members.
+            p->next()
+            if p.word(W_BIG_TYPE) {
+                p->next()
+                inner = p->node(Nk.TypeMeta, at, inner, 0, 0)
+            } else if p.word(W_BIG_PROTOCOL) {
+                p->next()
+                inner = p->node(Nk.TypeProtocol, at, inner, 0, 0)
+            } else {
+                let member: u32 = p->type_member()
+                let arguments: u32 = p->type_arguments()
+                inner = p->node(Nk.TypeName, at, member, arguments, inner)
+            }
+        } else {
+            break
+        }
+    }
+    return inner
+}
+
+fn (p: mut Parser)->type_member() u32 {
+    if !p.is(Tk.Name) {
+        p->fail(p.tok.at, "the name of a type")
+        return 0
+    }
+    let atom: u32 = p.tok.atom
+    p->next()
+    return atom
+}
+
+fn (p: mut Parser)->type_simple() u32 {
+    let at: u32 = p.tok.at
+    match p.tok.kind {
+        Tk.Name => {
+            if p.word(W_WILD) {
+                p->next()
+                return p->node(Nk.TypeHole, at, 0, 0, 0)
+            }
+            if !p.names() && !p.word(W_BIG_ANY) && !p.word(W_BIG_SELF) {
+                p->fail(at, "a type")
+                return 0
+            }
+            var of: u32 = 0
+            for {
+                let atom: u32 = p.tok.atom
+                p->next()
+                let arguments: u32 = p->type_arguments()
+                of = p->node(Nk.TypeName, at, atom, arguments, of)
+                if !p.is(Tk.Dot) || p.tok.fresh {
+                    return of
+                }
+                // `.Type` is no member; the loop of `type_postfix` reads it.
+                let ahead: Token = p->peek()
+                if (
+                    ahead.kind != Tk.Name
+                    || ahead.atom == W_BIG_TYPE
+                    || ahead.atom == W_BIG_PROTOCOL
+                    || ahead.atom == W_SELF
+                    || ahead.atom == W_INIT
+                ) {
+                    return of
+                }
+                p->next()
+            }
+        }
+        Tk.LeftBracket => {
+            p->next()
+            let first: u32 = p->type_whole()
+            if p->take(Tk.Colon) {
+                let value: u32 = p->type_whole()
+                p->want(Tk.RightBracket, "`]`")
+                return p->node(Nk.TypeDictionary, at, first, value, 0)
+            }
+            p->want(Tk.RightBracket, "`]`")
+            return p->node(Nk.TypeArray, at, first, 0, 0)
+        }
+        Tk.LeftParen => {
+            let items: u32 = p->type_items()
+            return p->node(Nk.TypeTuple, at, items, 0, 0)
+        }
+        _ => {
+            p->fail(at, "a type")
+            return 0
+        }
+    }
+}
+
+// `(Int, label: String, _ x: Int...)`
+fn (p: mut Parser)->type_items() u32 {
+    p->want(Tk.LeftParen, "`(`")
+    var items = List<u32>.new()
+    for !p.is(Tk.RightParen) && !p.is(Tk.End) {
+        let at: u32 = p.tok.at
+        var label: u32 = 0
+        if p.is(Tk.Name) {
+            let ahead: Token = p->peek()
+            if ahead.kind == Tk.Colon {
+                label = p.tok.atom
+                p->next()
+                p->next()
+            } else if ahead.kind == Tk.Name && !ahead.fresh && (p.names() || p.word(W_WILD)) {
+                // Two names: the second is only for who reads it. `any P` and `inout T` are types.
+                let here: Place = p.place()
+                let first: u32 = p.tok.atom
+                p->next()
+                p->next()
+                if p.is(Tk.Colon) {
+                    label = first
+                    p->next()
+                } else {
+                    p->back(here)
+                }
+            }
+        }
+        let type: u32 = p->type_whole()
+        var more: u32 = 0
+        if p.operator(W_OP_ELLIPSIS) {
+            p->next()
+            more = 1
+        }
+        // A default has no place in a type, but one that is read as an expression may have it.
+        items->push(p->node(Nk.TypeItem, at, label, type, more))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p->want(Tk.RightParen, "`)`")
+    return p.tree->list(items)
+}
+
+struct Effects {
+    bits: u32,
+    // The type that it throws, or 0
+    throws: u32,
+}
+
+fn (p: mut Parser)->effects() Effects {
+    var e = Effects{ bits: 0, throws: 0 }
+    for {
+        if p.word(W_ASYNC) || p.word(W_REASYNC) {
+            e.bits |= EFFECT_ASYNC
+            p->next()
+        } else if p.word(W_THROWS) {
+            e.bits |= EFFECT_THROWS
+            p->next()
+            if p.is(Tk.LeftParen) {
+                p->next()
+                e.throws = p->type_whole()
+                p->want(Tk.RightParen, "`)`")
+            }
+        } else if p.word(W_RETHROWS) {
+            e.bits |= EFFECT_THROWS | EFFECT_RETHROWS
+            p->next()
+        } else {
+            return e
+        }
+    }
+}
+
+// What follows the parameters of a function's type; `from` is what was read as their tuple.
+fn (p: mut Parser)->type_function(from: u32, at: u32) u32 {
+    let e: Effects = p->effects()
+    p->want(Tk.Arrow, "`->`")
+    let result: u32 = p->type_whole()
+    var items: u32 = p.tree.at(from).a
+    if p.tree.at(from).kind != Nk.TypeTuple {
+        let one: u32 = p->node(Nk.TypeItem, at, 0, from, 0)
+        items = p.tree->list([one])
+    }
+    let record: u32 = p.tree->list([e.bits, e.throws])
+    return p->node(Nk.TypeFunction, at, items, result, record)
+}
+
+// `<A, B>` right after a name: a list, or 0.
+fn (p: mut Parser)->type_arguments() u32 {
+    if !p.begins('<') || p.tok.fresh {
+        return 0
+    }
+    p->split(1)
+    p->next()
+    var types = List<u32>.new()
+    for !p.begins('>') && !p.is(Tk.End) {
+        types->push(p->type_or_number())
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p->close_angle()
+    return p.tree->list(types)
+}
+
+fn (p: mut Parser)->type_or_number() u32 {
+    if p.is(Tk.Int) {
+        let at: u32 = p.tok.at
+        p->next()
+        return p->node(Nk.IntLiteral, at, 0, 0, 0)
+    }
+    return p->type_whole()
+}
+
+fn (p: mut Parser)->close_angle() {
+    if !p.begins('>') {
+        p->fail(p.tok.at, "`>`")
+        return
+    }
+    p->split(1)
+    p->next()
+}
+
+// `<T, each U: P, let N: Int>`: a list of `GenericParameter`, or 0. `where` inside is of old.
+fn (p: mut Parser)->generics() u32 {
+    if !p.begins('<') {
+        return 0
+    }
+    p->split(1)
+    p->next()
+    var out = List<u32>.new()
+    for !p.begins('>') && !p.is(Tk.End) {
+        let at: u32 = p.tok.at
+        for p.is(Tk.At) {
+            p->attribute()
+        }
+        var kind: u32 = 0
+        if p.word(W_EACH) {
+            p->next()
+            kind = 1
+        } else if p.word(W_LET) {
+            p->next()
+            kind = 2
+        }
+        let name: u32 = p->name("the name of a type")
+        var bound: u32 = 0
+        if p->take(Tk.Colon) {
+            bound = p->type_whole()
+        }
+        out->push(p->node(Nk.GenericParameter, at, name, bound, kind))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p->close_angle()
+    return p.tree->list(out)
+}
+
+// `where T: P, T.A == B`: a list of `Requirement`, or 0.
+fn (p: mut Parser)->requirements() u32 {
+    if !p->take_word(W_WHERE) {
+        return 0
+    }
+    var out = List<u32>.new()
+    for {
+        let at: u32 = p.tok.at
+        let left: u32 = p->type_whole()
+        var same: u32 = 0
+        if p.operator(W_OP_EQUAL) {
+            same = 1
+            p->next()
+        } else {
+            p->want(Tk.Colon, "`:` or `==`")
+        }
+        let right: u32 = p->type_or_number()
+        out->push(p->node(Nk.Requirement, at, left, right, same))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->skip_group() {
+    p.at = p.past_group(usize(p.tok.at))
+    p.tok.end = u32(p.at)
+    p->next()
+}

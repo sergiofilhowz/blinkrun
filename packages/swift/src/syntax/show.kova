@@ -1,0 +1,238 @@
+// The tree as text, for tests and for who looks for a mistake: `(Kind part part…)`.
+
+// What `a`, `b` and `c` of each kind are, a letter each: `n` a node, `a` a name, `l` a list of
+// nodes, `s` a list of names, `x` a number, `t` a place in the text, `r` a record, `-` nothing.
+pub fn (kind: Nk).parts_of() String {
+    match kind {
+        Nk.TypeName => return "aln"
+        Nk.TypeArray,
+        Nk.TypeOptional,
+        Nk.TypeForced,
+        Nk.TypeMeta,
+        Nk.TypeProtocol,
+        Nk.TypeSome,
+        Nk.TypeAny => return "n--"
+        Nk.TypeNot, Nk.TypeEach, Nk.TypeRepeat => return "n--"
+        Nk.TypeDictionary => return "nn-"
+        Nk.TypeTuple, Nk.TypeAll => return "l--"
+        Nk.TypeItem => return "anx"
+        Nk.TypeFunction => return "lnr"
+        Nk.TypeMarked => return "nn-"
+        Nk.TextLiteral => return "ttx"
+        Nk.Interpolation,
+        Nk.TextValue,
+        Nk.Tuple,
+        Nk.ArrayLiteral,
+        Nk.DictionaryLiteral,
+        Nk.Sequence,
+        Nk.PathIndex => return "l--"
+        Nk.BoolLiteral => return "x--"
+        Nk.Name => return "aa-"
+        Nk.Dollar, Nk.Op => return "a--"
+        Nk.Member => return "naa"
+        Nk.Specialized => return "nl-"
+        Nk.Labelled => return "ns-"
+        Nk.Call, Nk.Index => return "nlx"
+        Nk.Argument => return "an-"
+        Nk.Paren,
+        Nk.OpChoose,
+        Nk.OpIs,
+        Nk.Await,
+        Nk.AddressOf,
+        Nk.Chain,
+        Nk.Force,
+        Nk.TypeValue,
+        Nk.IsPattern => return "n--"
+        Nk.Closure, Nk.For => return "r--"
+        Nk.MacroUse => return "alx"
+        Nk.Prefix, Nk.Postfix, Nk.Marked => return "an-"
+        Nk.OpAs, Nk.Try => return "xn-"
+        Nk.KeyPath => return "nl-"
+        Nk.PathMember => return "as-"
+        Nk.Binding => return "nx-"
+        Nk.PatternName, Nk.Break, Nk.Continue => return "a--"
+        Nk.PatternTuple, Nk.Block => return "l--"
+        Nk.PatternItem => return "anx"
+        Nk.PatternTyped => return "nn-"
+        Nk.Body => return "ttn"
+        Nk.Return, Nk.Throw, Nk.Defer => return "n--"
+        Nk.If => return "lnn"
+        Nk.Guard, Nk.While, Nk.Catch => return "ln-"
+        Nk.Repeat => return "nn-"
+        Nk.Switch => return "nl-"
+        Nk.Case => return "lnx"
+        Nk.CaseItem => return "nn-"
+        Nk.Do => return "nln"
+        Nk.Labeled => return "an-"
+        Nk.ConditionLet => return "nnx"
+        Nk.ConditionCase => return "nn-"
+        Nk.Available => return "xx-"
+        Nk.Import => return "snx"
+        Nk.Var => return "lnx"
+        Nk.Bind => return "nnl"
+        Nk.Accessor,
+        Nk.Function,
+        Nk.Init,
+        Nk.Deinit,
+        Nk.Subscript,
+        Nk.Struct,
+        Nk.Class,
+        Nk.Enum,
+        Nk.Actor => return "anr"
+        Nk.Protocol, Nk.Extension, Nk.TypeAlias, Nk.Associated, Nk.PrecedenceGroup, Nk.Macro => {
+            return "anr"
+        }
+        Nk.EnumCase => return "ln-"
+        Nk.EnumItem => return "aln"
+        Nk.Operator => return "ana"
+        Nk.Parameter => return "aar"
+        Nk.GenericParameter => return "anx"
+        Nk.Requirement => return "nnx"
+        Nk.Mods => return "xlx"
+        Nk.Attribute => return "aln"
+        Nk.Capture => return "anx"
+        _ => return "---"
+    }
+}
+
+// The same for the record of a kind that has one.
+pub fn (kind: Nk).record_of() String {
+    match kind {
+        Nk.TypeFunction => return "xn"
+        Nk.Closure => return "llxnnnnx"
+        Nk.For => return "nnnnx"
+        Nk.Accessor => return "axnn"
+        Nk.Function, Nk.Init, Nk.Deinit, Nk.Macro => return "llnlxnnx"
+        Nk.Subscript => return "llnlxnlx"
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return "lllln"
+        Nk.Protocol => return "lllls"
+        Nk.Extension => return "lllln"
+        Nk.TypeAlias, Nk.Associated => return "lnll"
+        Nk.PrecedenceGroup => return "ssax"
+        Nk.Parameter => return "nnnx"
+        _ => return ""
+    }
+}
+
+pub fn (p: Parser).show(id: u32) String {
+    var out = ""
+    p.show_node(mut out, id)
+    return out
+}
+
+fn (p: Parser).show_node(out: mut String, id: u32) {
+    let n: Node = p.tree.at(id)
+    match n.kind {
+        Nk.IntLiteral, Nk.FloatLiteral, Nk.RegexLiteral => {
+            out->append(p.src[usize(n.at)..<usize(n.end)])
+            return
+        }
+        Nk.TextLiteral => {
+            out->append("'${p.src[usize(n.a)..<usize(n.b)]}'")
+            return
+        }
+        Nk.Name, Nk.Dollar, Nk.PatternName, Nk.Op => {
+            if n.kind == Nk.Name && n.b != 0 {
+                out->append("${p.atoms.name(n.b)}::")
+            }
+            out->append(p.atoms.name(n.a))
+            return
+        }
+        Nk.TypeName => {
+            if n.b == 0 && n.c == 0 {
+                out->append(p.atoms.name(n.a))
+                return
+            }
+        }
+        Nk.Argument => {
+            if n.a != 0 {
+                out->append("${p.atoms.name(n.a)}: ")
+            }
+            p.show_node(mut out, n.b)
+            return
+        }
+        Nk.Body => {
+            if n.c == 0 {
+                out->append("{…}")
+            } else {
+                p.show_node(mut out, n.c)
+            }
+            return
+        }
+        _ => {}
+    }
+    let name: String = "${n.kind}"
+    out->append("(${name[(name.last_index_of(".") ?? 0) + 1..]}")
+    let parts: String = n.kind.parts_of()
+    p.show_part(mut out, n.kind, parts[0], n.a)
+    p.show_part(mut out, n.kind, parts[1], n.b)
+    p.show_part(mut out, n.kind, parts[2], n.c)
+    out->append(")")
+}
+
+fn (p: Parser).show_part(out: mut String, kind: Nk, what: u8, value: u32) {
+    if value == 0 {
+        return
+    }
+    match what {
+        'n' => {
+            out->append(" ")
+            p.show_node(mut out, value)
+        }
+        'a' => out->append(" ${p.atoms.name(value)}")
+        'x' => out->append(" #${value}")
+        'l' => {
+            out->append(" [")
+            for i in 0..<p.tree.count(value) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                p.show_node(mut out, p.tree.item(value, i))
+            }
+            out->append("]")
+        }
+        's' => {
+            out->append(" <")
+            for i in 0..<p.tree.count(value) {
+                if i > 0 {
+                    out->append(" ")
+                }
+                out->append(p.atoms.name(p.tree.item(value, i)))
+            }
+            out->append(">")
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<p.tree.count(value) {
+                p.show_part(mut out, kind, fields[i], p.tree.item(value, i))
+            }
+        }
+        _ => {}
+    }
+}
+
+// What the text `src` reads as, its bodies too; or what was wanted, and where.
+pub fn outline(src: String) String {
+    var p: Parser = Parser.new(src.clone(), Atoms.new(), Config{ .. })
+    let root: u32 = p->file()
+    var i: usize = 0
+    for i < p.tree.nodes.len() && p.failure == null {
+        if p.tree.nodes[i].kind == Nk.Body {
+            p->body(u32(i))
+        }
+        i += 1
+    }
+    let bad: ?Failure = p.failure.clone()
+    if bad != null {
+        return "${bad.at}: wanted ${bad.wanted}"
+    }
+    let list: u32 = p.tree.at(root).a
+    var out = ""
+    for k in 0..<p.tree.count(list) {
+        if k > 0 {
+            out->append("\n")
+        }
+        out->append(p.show(p.tree.item(list, k)))
+    }
+    return out
+}

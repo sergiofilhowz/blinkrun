@@ -1,0 +1,9 @@
+name    = "swiftc"
+version = "0.1.0"
+public  = ["syntax"]
+
+[deps]
+text = { path = "../text" }
+
+[release]
+checks = true

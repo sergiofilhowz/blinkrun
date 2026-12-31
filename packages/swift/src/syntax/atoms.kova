@@ -1,0 +1,79 @@
+// Names as numbers: the same text has the same one everywhere. The first are those of `WORDS`, in
+// its order, so that the parser compares with constants. 0 is no name.
+
+struct Span {
+    at: u32,
+    end: u32,
+}
+
+pub struct Atoms {
+    text: String,
+    spans: List<Span>,
+    // Open addressing, a power of two: the atom, or 0.
+    table: List<u32>,
+}
+
+pub fn Atoms.new() Atoms {
+    var a = Atoms{ text: "", spans: List<Span>.new(), table: List<u32>.filled(65536, 0) }
+    a.spans->push(Span{ at: 0, end: 0 })
+    for word in WORDS {
+        a->intern(word)
+    }
+    return a
+}
+
+fn hash_of(bytes: []u8) u32 {
+    var h: u32 = 0x811c9dc5
+    for b in bytes {
+        h = (h ^ u32(b)) *% 0x01000193
+    }
+    return h ^ (h >> 15)
+}
+
+pub fn (a: mut Atoms)->intern(name: []u8) u32 {
+    let mask: usize = a.table.len() - 1
+    var slot: usize = usize(hash_of(name)) & mask
+    for a.table[slot] != 0 {
+        let known: Span = a.spans[usize(a.table[slot])]
+        if (
+            usize(known.end - known.at) == name.len()
+            && a.text.bytes()[usize(known.at)..<usize(known.end)] == name
+        ) {
+            return a.table[slot]
+        }
+        slot = (slot + 1) & mask
+    }
+    let atom: u32 = u32(a.spans.len())
+    let at: u32 = u32(a.text.len())
+    a.text->append(String.over(name))
+    a.spans->push(Span{ at: at, end: at + u32(name.len()) })
+    a.table[slot] = atom
+    if a.spans.len() * 2 > a.table.len() {
+        a->grow()
+    }
+    return atom
+}
+
+fn (a: mut Atoms)->grow() {
+    let size: usize = a.table.len() * 2
+    a.table = List<u32>.filled(size, 0)
+    for i in 1..<a.spans.len() {
+        let span: Span = a.spans[i]
+        var slot: usize = (
+            usize(hash_of(a.text.bytes()[usize(span.at)..<usize(span.end)])) & (size - 1)
+        )
+        for a.table[slot] != 0 {
+            slot = (slot + 1) & (size - 1)
+        }
+        a.table[slot] = u32(i)
+    }
+}
+
+pub fn (a: Atoms).name(atom: u32) String in a {
+    let span: Span = a.spans[usize(atom)]
+    return a.text[usize(span.at)..<usize(span.end)]
+}
+
+pub fn (a: Atoms).len() usize {
+    return a.spans.len()
+}

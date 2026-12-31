@@ -1,0 +1,845 @@
+// Written by tools/words.py: what the compiler knows by number.
+
+// `associatedtype`
+pub const W_ASSOCIATEDTYPE: u32 = 1
+
+// `class`
+pub const W_CLASS: u32 = 2
+
+// `deinit`
+pub const W_DEINIT: u32 = 3
+
+// `enum`
+pub const W_ENUM: u32 = 4
+
+// `extension`
+pub const W_EXTENSION: u32 = 5
+
+// `fileprivate`
+pub const W_FILEPRIVATE: u32 = 6
+
+// `func`
+pub const W_FUNC: u32 = 7
+
+// `import`
+pub const W_IMPORT: u32 = 8
+
+// `init`
+pub const W_INIT: u32 = 9
+
+// `inout`
+pub const W_INOUT: u32 = 10
+
+// `internal`
+pub const W_INTERNAL: u32 = 11
+
+// `let`
+pub const W_LET: u32 = 12
+
+// `operator`
+pub const W_OPERATOR: u32 = 13
+
+// `private`
+pub const W_PRIVATE: u32 = 14
+
+// `precedencegroup`
+pub const W_PRECEDENCEGROUP: u32 = 15
+
+// `protocol`
+pub const W_PROTOCOL: u32 = 16
+
+// `public`
+pub const W_PUBLIC: u32 = 17
+
+// `rethrows`
+pub const W_RETHROWS: u32 = 18
+
+// `static`
+pub const W_STATIC: u32 = 19
+
+// `struct`
+pub const W_STRUCT: u32 = 20
+
+// `subscript`
+pub const W_SUBSCRIPT: u32 = 21
+
+// `typealias`
+pub const W_TYPEALIAS: u32 = 22
+
+// `var`
+pub const W_VAR: u32 = 23
+
+// `break`
+pub const W_BREAK: u32 = 24
+
+// `case`
+pub const W_CASE: u32 = 25
+
+// `catch`
+pub const W_CATCH: u32 = 26
+
+// `continue`
+pub const W_CONTINUE: u32 = 27
+
+// `default`
+pub const W_DEFAULT: u32 = 28
+
+// `defer`
+pub const W_DEFER: u32 = 29
+
+// `do`
+pub const W_DO: u32 = 30
+
+// `else`
+pub const W_ELSE: u32 = 31
+
+// `fallthrough`
+pub const W_FALLTHROUGH: u32 = 32
+
+// `for`
+pub const W_FOR: u32 = 33
+
+// `guard`
+pub const W_GUARD: u32 = 34
+
+// `if`
+pub const W_IF: u32 = 35
+
+// `in`
+pub const W_IN: u32 = 36
+
+// `repeat`
+pub const W_REPEAT: u32 = 37
+
+// `return`
+pub const W_RETURN: u32 = 38
+
+// `throw`
+pub const W_THROW: u32 = 39
+
+// `switch`
+pub const W_SWITCH: u32 = 40
+
+// `where`
+pub const W_WHERE: u32 = 41
+
+// `while`
+pub const W_WHILE: u32 = 42
+
+// `Any`
+pub const W_BIG_ANY: u32 = 43
+
+// `as`
+pub const W_AS: u32 = 44
+
+// `await`
+pub const W_AWAIT: u32 = 45
+
+// `false`
+pub const W_FALSE: u32 = 46
+
+// `is`
+pub const W_IS: u32 = 47
+
+// `nil`
+pub const W_NIL: u32 = 48
+
+// `self`
+pub const W_SELF: u32 = 49
+
+// `Self`
+pub const W_BIG_SELF: u32 = 50
+
+// `super`
+pub const W_SUPER: u32 = 51
+
+// `throws`
+pub const W_THROWS: u32 = 52
+
+// `true`
+pub const W_TRUE: u32 = 53
+
+// `try`
+pub const W_TRY: u32 = 54
+
+// `_`
+pub const W_WILD: u32 = 55
+
+// `open`
+pub const W_OPEN: u32 = 56
+
+// `actor`
+pub const W_ACTOR: u32 = 57
+
+// `any`
+pub const W_ANY: u32 = 58
+
+// `some`
+pub const W_SOME: u32 = 59
+
+// `async`
+pub const W_ASYNC: u32 = 60
+
+// `macro`
+pub const W_MACRO: u32 = 61
+
+// `nonisolated`
+pub const W_NONISOLATED: u32 = 62
+
+// `isolated`
+pub const W_ISOLATED: u32 = 63
+
+// `lazy`
+pub const W_LAZY: u32 = 64
+
+// `weak`
+pub const W_WEAK: u32 = 65
+
+// `unowned`
+pub const W_UNOWNED: u32 = 66
+
+// `final`
+pub const W_FINAL: u32 = 67
+
+// `override`
+pub const W_OVERRIDE: u32 = 68
+
+// `mutating`
+pub const W_MUTATING: u32 = 69
+
+// `nonmutating`
+pub const W_NONMUTATING: u32 = 70
+
+// `consuming`
+pub const W_CONSUMING: u32 = 71
+
+// `borrowing`
+pub const W_BORROWING: u32 = 72
+
+// `__consuming`
+pub const W_XX_CONSUMING: u32 = 73
+
+// `__owned`
+pub const W_XX_OWNED: u32 = 74
+
+// `__shared`
+pub const W_XX_SHARED: u32 = 75
+
+// `convenience`
+pub const W_CONVENIENCE: u32 = 76
+
+// `required`
+pub const W_REQUIRED: u32 = 77
+
+// `indirect`
+pub const W_INDIRECT: u32 = 78
+
+// `dynamic`
+pub const W_DYNAMIC: u32 = 79
+
+// `optional`
+pub const W_OPTIONAL: u32 = 80
+
+// `prefix`
+pub const W_PREFIX: u32 = 81
+
+// `postfix`
+pub const W_POSTFIX: u32 = 82
+
+// `infix`
+pub const W_INFIX: u32 = 83
+
+// `left`
+pub const W_LEFT: u32 = 84
+
+// `right`
+pub const W_RIGHT: u32 = 85
+
+// `none`
+pub const W_NONE: u32 = 86
+
+// `precedence`
+pub const W_PRECEDENCE: u32 = 87
+
+// `associativity`
+pub const W_ASSOCIATIVITY: u32 = 88
+
+// `higherThan`
+pub const W_HIGHER_THAN: u32 = 89
+
+// `lowerThan`
+pub const W_LOWER_THAN: u32 = 90
+
+// `assignment`
+pub const W_ASSIGNMENT: u32 = 91
+
+// `get`
+pub const W_GET: u32 = 92
+
+// `set`
+pub const W_SET: u32 = 93
+
+// `willSet`
+pub const W_WILL_SET: u32 = 94
+
+// `didSet`
+pub const W_DID_SET: u32 = 95
+
+// `_modify`
+pub const W_X_MODIFY: u32 = 96
+
+// `_read`
+pub const W_X_READ: u32 = 97
+
+// `unsafeAddress`
+pub const W_UNSAFE_ADDRESS: u32 = 98
+
+// `unsafeMutableAddress`
+pub const W_UNSAFE_MUTABLE_ADDRESS: u32 = 99
+
+// `yield`
+pub const W_YIELD: u32 = 100
+
+// `unsafe`
+pub const W_UNSAFE: u32 = 101
+
+// `safe`
+pub const W_SAFE: u32 = 102
+
+// `package`
+pub const W_PACKAGE: u32 = 103
+
+// `each`
+pub const W_EACH: u32 = 104
+
+// `then`
+pub const W_THEN: u32 = 105
+
+// `Type`
+pub const W_BIG_TYPE: u32 = 106
+
+// `Protocol`
+pub const W_BIG_PROTOCOL: u32 = 107
+
+// `escaping`
+pub const W_ESCAPING: u32 = 108
+
+// `autoclosure`
+pub const W_AUTOCLOSURE: u32 = 109
+
+// `convention`
+pub const W_CONVENTION: u32 = 110
+
+// `Sendable`
+pub const W_SENDABLE: u32 = 111
+
+// `MainActor`
+pub const W_MAIN_ACTOR: u32 = 112
+
+// `available`
+pub const W_AVAILABLE: u32 = 113
+
+// `unavailable`
+pub const W_UNAVAILABLE: u32 = 114
+
+// `sending`
+pub const W_SENDING: u32 = 115
+
+// `consume`
+pub const W_CONSUME: u32 = 116
+
+// `copy`
+pub const W_COPY: u32 = 117
+
+// `discard`
+pub const W_DISCARD: u32 = 118
+
+// `reasync`
+pub const W_REASYNC: u32 = 119
+
+// `distributed`
+pub const W_DISTRIBUTED: u32 = 120
+
+// `preconcurrency`
+pub const W_PRECONCURRENCY: u32 = 121
+
+// `testable`
+pub const W_TESTABLE: u32 = 122
+
+// `_exported`
+pub const W_X_EXPORTED: u32 = 123
+
+// `elseif`
+pub const W_ELSEIF: u32 = 124
+
+// `endif`
+pub const W_ENDIF: u32 = 125
+
+// `selector`
+pub const W_SELECTOR: u32 = 126
+
+// `keyPath`
+pub const W_KEY_PATH: u32 = 127
+
+// `file`
+pub const W_FILE: u32 = 128
+
+// `fileID`
+pub const W_FILE_ID: u32 = 129
+
+// `filePath`
+pub const W_FILE_PATH: u32 = 130
+
+// `line`
+pub const W_LINE: u32 = 131
+
+// `column`
+pub const W_COLUMN: u32 = 132
+
+// `function`
+pub const W_FUNCTION: u32 = 133
+
+// `dsohandle`
+pub const W_DSOHANDLE: u32 = 134
+
+// `sourceLocation`
+pub const W_SOURCE_LOCATION: u32 = 135
+
+// `error`
+pub const W_ERROR: u32 = 136
+
+// `warning`
+pub const W_WARNING: u32 = 137
+
+// `isolation`
+pub const W_ISOLATION: u32 = 138
+
+// `os`
+pub const W_OS: u32 = 139
+
+// `arch`
+pub const W_ARCH: u32 = 140
+
+// `canImport`
+pub const W_CAN_IMPORT: u32 = 141
+
+// `targetEnvironment`
+pub const W_TARGET_ENVIRONMENT: u32 = 142
+
+// `swift`
+pub const W_SWIFT: u32 = 143
+
+// `compiler`
+pub const W_COMPILER: u32 = 144
+
+// `hasFeature`
+pub const W_HAS_FEATURE: u32 = 145
+
+// `hasAttribute`
+pub const W_HAS_ATTRIBUTE: u32 = 146
+
+// `_runtime`
+pub const W_X_RUNTIME: u32 = 147
+
+// `_endian`
+pub const W_X_ENDIAN: u32 = 148
+
+// `_pointerBitWidth`
+pub const W_X_POINTER_BIT_WIDTH: u32 = 149
+
+// `_compiler_version`
+pub const W_X_COMPILER_VERSION: u32 = 150
+
+// `iOS`
+pub const W_I_OS: u32 = 151
+
+// `Linux`
+pub const W_LINUX: u32 = 152
+
+// `macOS`
+pub const W_MAC_OS: u32 = 153
+
+// `simulator`
+pub const W_SIMULATOR: u32 = 154
+
+// `x86_64`
+pub const W_X86_64: u32 = 155
+
+// `DEBUG`
+pub const W_DEBUG: u32 = 156
+
+// `setter`
+pub const W_SETTER: u32 = 157
+
+// `getter`
+pub const W_GETTER: u32 = 158
+
+// `obj_c`
+pub const W_OBJ_C: u32 = 159
+
+// `objc`
+pub const W_OBJC: u32 = 160
+
+// `Observable`
+pub const W_OBSERVABLE: u32 = 161
+
+// `ObservationIgnored`
+pub const W_OBSERVATION_IGNORED: u32 = 162
+
+// `ObservationTracked`
+pub const W_OBSERVATION_TRACKED: u32 = 163
+
+// `resultBuilder`
+pub const W_RESULT_BUILDER: u32 = 164
+
+// `propertyWrapper`
+pub const W_PROPERTY_WRAPPER: u32 = 165
+
+// `dynamicMemberLookup`
+pub const W_DYNAMIC_MEMBER_LOOKUP: u32 = 166
+
+// `dynamicCallable`
+pub const W_DYNAMIC_CALLABLE: u32 = 167
+
+// `main`
+pub const W_MAIN: u32 = 168
+
+// `globalActor`
+pub const W_GLOBAL_ACTOR: u32 = 169
+
+// `frozen`
+pub const W_FROZEN: u32 = 170
+
+// `inlinable`
+pub const W_INLINABLE: u32 = 171
+
+// `discardableResult`
+pub const W_DISCARDABLE_RESULT: u32 = 172
+
+// `wrappedValue`
+pub const W_WRAPPED_VALUE: u32 = 173
+
+// `projectedValue`
+pub const W_PROJECTED_VALUE: u32 = 174
+
+// `buildBlock`
+pub const W_BUILD_BLOCK: u32 = 175
+
+// `buildExpression`
+pub const W_BUILD_EXPRESSION: u32 = 176
+
+// `newValue`
+pub const W_NEW_VALUE: u32 = 177
+
+// `oldValue`
+pub const W_OLD_VALUE: u32 = 178
+
+// `unknown`
+pub const W_UNKNOWN: u32 = 179
+
+// `of`
+pub const W_OF: u32 = 180
+
+// `count`
+pub const W_COUNT: u32 = 181
+
+// `result`
+pub const W_RESULT: u32 = 182
+
+// `rawValue`
+pub const W_RAW_VALUE: u32 = 183
+
+// `allCases`
+pub const W_ALL_CASES: u32 = 184
+
+// `callAsFunction`
+pub const W_CALL_AS_FUNCTION: u32 = 185
+
+// `shared`
+pub const W_SHARED: u32 = 186
+
+// `borrow`
+pub const W_BORROW: u32 = 187
+
+// `mutate`
+pub const W_MUTATE: u32 = 188
+
+// `objectFormat`
+pub const W_OBJECT_FORMAT: u32 = 189
+
+// `=`
+pub const W_OP_ASSIGN: u32 = 190
+
+// `->`
+pub const W_OP_ARROW: u32 = 191
+
+// `<`
+pub const W_OP_LESS: u32 = 192
+
+// `>`
+pub const W_OP_GREATER: u32 = 193
+
+// `&`
+pub const W_OP_AMP: u32 = 194
+
+// `?`
+pub const W_OP_QUESTION: u32 = 195
+
+// `!`
+pub const W_OP_BANG: u32 = 196
+
+// `.`
+pub const W_OP_DOT: u32 = 197
+
+// `*`
+pub const W_OP_STAR: u32 = 198
+
+// `-`
+pub const W_OP_MINUS: u32 = 199
+
+// `+`
+pub const W_OP_PLUS: u32 = 200
+
+// `~`
+pub const W_OP_TILDE: u32 = 201
+
+// `...`
+pub const W_OP_ELLIPSIS: u32 = 202
+
+// `..<`
+pub const W_OP_HALF_OPEN: u32 = 203
+
+// `&&`
+pub const W_OP_AND: u32 = 204
+
+// `||`
+pub const W_OP_OR: u32 = 205
+
+// `??`
+pub const W_OP_COALESCE: u32 = 206
+
+// `==`
+pub const W_OP_EQUAL: u32 = 207
+
+// `~=`
+pub const W_OP_MATCH: u32 = 208
+
+// `/`
+pub const W_OP_SLASH: u32 = 209
+
+pub const WORD_COUNT: usize = 209
+
+// Up to this one a word is reserved: it is a name only between backticks.
+pub const LAST_RESERVED: u32 = 55
+
+const WORDS: [WORD_COUNT]String = [
+    "associatedtype",
+    "class",
+    "deinit",
+    "enum",
+    "extension",
+    "fileprivate",
+    "func",
+    "import",
+    "init",
+    "inout",
+    "internal",
+    "let",
+    "operator",
+    "private",
+    "precedencegroup",
+    "protocol",
+    "public",
+    "rethrows",
+    "static",
+    "struct",
+    "subscript",
+    "typealias",
+    "var",
+    "break",
+    "case",
+    "catch",
+    "continue",
+    "default",
+    "defer",
+    "do",
+    "else",
+    "fallthrough",
+    "for",
+    "guard",
+    "if",
+    "in",
+    "repeat",
+    "return",
+    "throw",
+    "switch",
+    "where",
+    "while",
+    "Any",
+    "as",
+    "await",
+    "false",
+    "is",
+    "nil",
+    "self",
+    "Self",
+    "super",
+    "throws",
+    "true",
+    "try",
+    "_",
+    "open",
+    "actor",
+    "any",
+    "some",
+    "async",
+    "macro",
+    "nonisolated",
+    "isolated",
+    "lazy",
+    "weak",
+    "unowned",
+    "final",
+    "override",
+    "mutating",
+    "nonmutating",
+    "consuming",
+    "borrowing",
+    "__consuming",
+    "__owned",
+    "__shared",
+    "convenience",
+    "required",
+    "indirect",
+    "dynamic",
+    "optional",
+    "prefix",
+    "postfix",
+    "infix",
+    "left",
+    "right",
+    "none",
+    "precedence",
+    "associativity",
+    "higherThan",
+    "lowerThan",
+    "assignment",
+    "get",
+    "set",
+    "willSet",
+    "didSet",
+    "_modify",
+    "_read",
+    "unsafeAddress",
+    "unsafeMutableAddress",
+    "yield",
+    "unsafe",
+    "safe",
+    "package",
+    "each",
+    "then",
+    "Type",
+    "Protocol",
+    "escaping",
+    "autoclosure",
+    "convention",
+    "Sendable",
+    "MainActor",
+    "available",
+    "unavailable",
+    "sending",
+    "consume",
+    "copy",
+    "discard",
+    "reasync",
+    "distributed",
+    "preconcurrency",
+    "testable",
+    "_exported",
+    "elseif",
+    "endif",
+    "selector",
+    "keyPath",
+    "file",
+    "fileID",
+    "filePath",
+    "line",
+    "column",
+    "function",
+    "dsohandle",
+    "sourceLocation",
+    "error",
+    "warning",
+    "isolation",
+    "os",
+    "arch",
+    "canImport",
+    "targetEnvironment",
+    "swift",
+    "compiler",
+    "hasFeature",
+    "hasAttribute",
+    "_runtime",
+    "_endian",
+    "_pointerBitWidth",
+    "_compiler_version",
+    "iOS",
+    "Linux",
+    "macOS",
+    "simulator",
+    "x86_64",
+    "DEBUG",
+    "setter",
+    "getter",
+    "obj_c",
+    "objc",
+    "Observable",
+    "ObservationIgnored",
+    "ObservationTracked",
+    "resultBuilder",
+    "propertyWrapper",
+    "dynamicMemberLookup",
+    "dynamicCallable",
+    "main",
+    "globalActor",
+    "frozen",
+    "inlinable",
+    "discardableResult",
+    "wrappedValue",
+    "projectedValue",
+    "buildBlock",
+    "buildExpression",
+    "newValue",
+    "oldValue",
+    "unknown",
+    "of",
+    "count",
+    "result",
+    "rawValue",
+    "allCases",
+    "callAsFunction",
+    "shared",
+    "borrow",
+    "mutate",
+    "objectFormat",
+    "=",
+    "->",
+    "<",
+    ">",
+    "&",
+    "?",
+    "!",
+    ".",
+    "*",
+    "-",
+    "+",
+    "~",
+    "...",
+    "..<",
+    "&&",
+    "||",
+    "??",
+    "==",
+    "~=",
+    "/",
+]
