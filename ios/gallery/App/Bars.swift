@@ -116,12 +116,14 @@ struct KeyBarScreen: View {
             .onAppear { here = true }
     }
 }
+/// The keys for each kind of field, and what the key that ends a line says.
 struct KeysScreen: View {
-    let kind: UIKeyboardType
+    var kind = UIKeyboardType.default, ends = SubmitLabel.return, plain = false, secret = false, dark = false
     @State private var words = ""
     @FocusState private var here: Bool
+    @ViewBuilder private var field: some View { if secret { SecureField("Name", text: $words) } else { TextField("Name", text: $words) } }
     var body: some View {
-        VStack { TextField("Name", text: $words).textFieldStyle(.roundedBorder).focused($here).keyboardType(kind).submitLabel(kind == .default ? .search : .return); Text("Above the keys") }.padding().frame(maxHeight: .infinity, alignment: .top).onAppear { here = true }
+        VStack { field.textFieldStyle(.roundedBorder).focused($here).keyboardType(kind).submitLabel(ends).autocorrectionDisabled(plain).textInputAutocapitalization(plain ? .never : nil).preferredColorScheme(dark ? .dark : nil); Text("Above the keys") }.padding().frame(maxHeight: .infinity, alignment: .top).onAppear { here = true }
     }
 }
 struct MenuScreen: View {
@@ -278,4 +280,106 @@ struct GlassScreen: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
+}
+/// Sheets of other heights, with other grounds, and with a bar or the keys in them.
+struct SheetsScreen: View {
+    @State private var shown = false
+    @State private var second = false
+    @State private var words = ""
+    @FocusState private var typing: Bool
+    let kind: Int
+    private var lines: some View { VStack { Text("At the top"); Spacer(); Button("In the middle") {}.buttonStyle(.bordered); Spacer(); Text("At the bottom") } }
+    var body: some View {
+        VStack { Text("What is below"); Color.orange.frame(height: 100) }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .sheet(isPresented: $shown) {
+                switch kind {
+                case 0: lines.presentationDetents([.height(200)])
+                case 1: lines.presentationDetents([.fraction(0.3)])
+                case 2: lines.presentationDetents([.fraction(0.8)])
+                case 3: lines.presentationDetents([.medium, .large])
+                case 4: lines.presentationDetents([.medium]).presentationBackground(.yellow).presentationCornerRadius(20)
+                case 5: NavigationStack { List(0..<4) { Text("Row \($0)") }.navigationTitle("A sheet").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") {} } } }.presentationDetents([.medium])
+                case 6: VStack { TextField("Name", text: $words).textFieldStyle(.roundedBorder).focused($typing); Text("Under it") }.padding().presentationDetents([.medium]).onAppear { Task { try? await Task.sleep(for: .seconds(1)); typing = true } }
+                case 7: lines.sheet(isPresented: $second) { Text("The second") }.onAppear { Task { try? await Task.sleep(for: .seconds(1)); second = true } }
+                default: Form { TextField("Name", text: $words).focused($typing); Text("Under it") }.onAppear { Task { try? await Task.sleep(for: .seconds(1)); typing = true } }
+                }
+            }
+            .onAppear { shown = true }
+    }
+}
+#if BLINKRUN_IOS
+/// Not yet.
+extension View { func searchable(text: Binding<String>, prompt: LocalizedStringKey) -> some View { self } }
+#endif
+struct SearchScreen: View {
+    @State private var words = ""
+    var body: some View { NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Search").searchable(text: $words, prompt: "Find a row") } }
+}
+/// UIKit's own bar, over a controller.
+struct StackOfUIKit: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let c = UIViewController()
+        c.view.backgroundColor = .systemYellow
+        c.navigationItem.title = "Of UIKit"
+        c.navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Edit", style: .plain, target: nil, action: nil)
+        c.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: nil, action: nil)
+        return UINavigationController(rootViewController: c)
+    }
+    func updateUIViewController(_ c: UINavigationController, context: Context) {}
+}
+/// What UIKit itself brings over a screen.
+struct OverUIKit: UIViewControllerRepresentable {
+    let kind: Int
+    final class Own: UIViewController, UIEditMenuInteractionDelegate {
+        var kind = 0
+        private var done = false
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .systemBackground
+            let b = UIView(frame: CGRect(x: 0, y: 200, width: 402, height: 100))
+            b.backgroundColor = .systemTeal
+            view.addSubview(b)
+        }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard !done else { return }
+            done = true
+            switch kind {
+            case 0:
+                let a = UIAlertController(title: "What now?", message: "Choose one of these.", preferredStyle: .actionSheet)
+                for (t, s) in [("Copy", UIAlertAction.Style.default), ("Delete", .destructive), ("Cancel", .cancel)] { a.addAction(UIAlertAction(title: t, style: s)) }
+                present(a, animated: false)
+            case 1:
+                let a = UIAlertController(title: "Sign in", message: "With your name.", preferredStyle: .alert)
+                a.addTextField { $0.placeholder = "Name" }
+                a.addTextField { $0.placeholder = "Password"; $0.isSecureTextEntry = true }
+                for (t, s) in [("Sign in", UIAlertAction.Style.default), ("Cancel", .cancel)] { a.addAction(UIAlertAction(title: t, style: s)) }
+                a.preferredAction = a.actions[0]
+                present(a, animated: false)
+            case 2:
+                let i = UIEditMenuInteraction(delegate: self)
+                view.addInteraction(i)
+                i.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: 400)))
+            case 3:
+                let f = UITextField(frame: CGRect(x: 20, y: 80, width: 362, height: 34)), bar = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 44))
+                f.borderStyle = .roundedRect
+                bar.backgroundColor = .systemYellow
+                f.inputAccessoryView = bar
+                f.autocorrectionType = .no
+                view.addSubview(f)
+                f.becomeFirstResponder()
+            default:
+                let t = UIScrollView(frame: view.bounds), r = UIRefreshControl()
+                t.contentSize = CGSize(width: 402, height: 1000)
+                t.refreshControl = r
+                view.addSubview(t)
+                r.beginRefreshing()
+                t.contentOffset = CGPoint(x: 0, y: -t.adjustedContentInset.top)
+            }
+        }
+        func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? { UIMenu(children: [UIAction(title: "Copy") { _ in }, UIAction(title: "Paste") { _ in }, UIAction(title: "Look at it") { _ in }]) }
+    }
+    func makeUIViewController(context: Context) -> Own { let c = Own(); c.kind = kind; return c }
+    func updateUIViewController(_ c: Own, context: Context) {}
 }

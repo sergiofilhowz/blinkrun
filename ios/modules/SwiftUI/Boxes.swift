@@ -25,8 +25,9 @@
 }
 /// The view of a tree that has none any more.
 @MainActor let nowhere = UIView()
-/// Where a box is put: the view under it, all the room there and the part of it that nothing covers.
-struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, alpha: CGFloat = 1, hidden = false }
+/// Where a box is put: the view under it, all the room there and the part of it that nothing covers; and, when the keyboard covers
+/// some of it, where that part would end without.
+struct Ground { var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false }
 
 @MainActor class Box {
     private(set) weak var node: Node?
@@ -441,22 +442,24 @@ final class Layered: Around {
     }
 }
 /// A place that touches the edge of what is safe goes on to the edge of all there is.
-func bled(_ r: CGRect, _ g: Ground, _ edges: Edge.Set) -> CGRect {
+func bled(_ r: CGRect, _ g: Ground, _ edges: Edge.Set, _ of: SafeAreaRegions = .all) -> CGRect {
     var (l, t, right, b) = (r.minX, r.minY, r.maxX, r.maxY)
+    if !of.contains(.container) { return edges.contains(.bottom) && b >= g.safe.maxY - 0.01 && g.own ?? 0 > b ? CGRect(x: l, y: t, width: right - l, height: g.own! - t) : r }
     if edges.contains(.leading), l <= g.safe.minX + 0.01, g.whole.minX < l { l = g.whole.minX }
     if edges.contains(.top), t <= g.safe.minY + 0.01, g.whole.minY < t { t = g.whole.minY }
     if edges.contains(.trailing), right >= g.safe.maxX - 0.01, g.whole.maxX > right { right = g.whole.maxX }
-    if edges.contains(.bottom), b >= g.safe.maxY - 0.01, g.whole.maxY > b { b = g.whole.maxY }
+    if edges.contains(.bottom), b >= g.safe.maxY - 0.01, g.whole.maxY > b, g.own == nil || of.contains(.keyboard) { b = g.whole.maxY }
     return CGRect(x: l, y: t, width: right - l, height: b - t)
 }
 final class Bleeding: Around {
-    let edges: Edge.Set
-    init(_ e: Edge.Set, _ own: Box, _ n: Node) { edges = e; super.init(own, n) }
+    let edges: Edge.Set, of: SafeAreaRegions
+    init(_ e: Edge.Set, _ of: SafeAreaRegions, _ own: Box, _ n: Node) { (edges, self.of) = (e, of); super.init(own, n) }
     override func place(_ g: Ground) {
         let offered = CGRect(origin: frame.origin, size: CGSize(width: proposal.width ?? frame.width, height: proposal.height ?? frame.height))
-        let room = bled(offered, g, edges), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - offered.width }, height: proposal.height.map { $0 + room.height - offered.height })
+        let room = bled(offered, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - offered.width }, height: proposal.height.map { $0 + room.height - offered.height })
         var g = g
-        g.safe = bled(g.safe, g, edges)
+        g.safe = bled(g.safe, g, edges, of)
+        if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // Smaller than its room, it stays in the middle of what it had; else it fills the new one.
         let d = own.dimensions(q)
         own.put(CGPoint(x: room.minX + (room.width - d.width) / 2, y: room.minY + (room.height - d.height) / 2), q, g, by: self)
@@ -476,7 +479,7 @@ final class Inset: Around {
         var g2 = g, at = frame.origin
         switch edge {
         case .top: at.y += t; g2.safe = CGRect(x: g.safe.minX, y: max(g.safe.minY, frame.minY) + t, width: g.safe.width, height: g.safe.maxY - max(g.safe.minY, frame.minY) - t)
-        case .bottom: g2.safe.size.height = min(g.safe.maxY, frame.maxY) - t - g.safe.minY
+        case .bottom: g2.safe.size.height = min(g.safe.maxY, frame.maxY) - t - g.safe.minY; g2.own = nil
         case .leading: at.x += t; g2.safe = CGRect(x: max(g.safe.minX, frame.minX) + t, y: g.safe.minY, width: g.safe.maxX - max(g.safe.minX, frame.minX) - t, height: g.safe.height)
         case .trailing: g2.safe.size.width = min(g.safe.maxX, frame.maxX) - t - g.safe.minX
         }

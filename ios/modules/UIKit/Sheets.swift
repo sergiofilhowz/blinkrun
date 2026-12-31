@@ -1,0 +1,258 @@
+@_spi(Modules) import QuartzCore
+import CoreGraphics
+
+// What comes over a screen and leaves some of it in sight: sheets, questions, popovers. Each stands on a stage as large as the
+// window, which makes what lies below darker and takes the fingers that miss it.
+
+final class Stage: UIView {
+    enum Way { case sheet, question, popover }
+    private(set) weak var shown: UIViewController?
+    let way: Way
+    let plate = Panel()
+    private let grabber = Grabber()
+    init(_ c: UIViewController, _ way: Way, in window: UIWindow) {
+        (shown, self.way) = (c, way)
+        super.init(frame: window.bounds)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(plate)
+        plate.layer.masksToBounds = true
+        plate.layer.cornerCurve = .continuous
+        // What is over something else is a little lighter in the dark.
+        plate.traitOverrides.userInterfaceLevel = .elevated
+        plate.addSubview(c.view)
+        plate.addSubview(grabber)
+    }
+    required init?(coder: NSCoder) { unready() }
+    override func layoutSubviews() { super.layoutSubviews(); place() }
+    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+
+    /// Lets a part of what is below through, as glass.
+    private(set) var isGlass = false
+    /// Where a popover's arrow ends.
+    private var tip: CGPoint?
+    /// What the app wants under the view in the place of the glass.
+    var ground: UIView? { didSet { if oldValue !== ground { oldValue?.removeFromSuperview(); if let ground { plate.insertSubview(ground, at: 0) }; setNeedsLayout() } } }
+    func place() {
+        guard let c = shown, let view = c.viewIfLoaded else { return }
+        let safe = window?.safeAreaInsets ?? .zero, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
+        grabber.isHidden = true
+        plate.transform = .identity
+        switch way {
+        case .sheet:
+            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = s.height(most), r = s.preferredCornerRadius
+            isGlass = own < most
+            if isGlass {
+                // It is laid out as wide as the screen, and is a little smaller than that.
+                let k = (bounds.width - 16) / bounds.width, h = own + safe.bottom
+                plate.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+                plate.transform = CGAffineTransform(scaleX: k, y: k)
+                plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - 8 - h * k / 2)
+                plate.corners = r.map { [$0, $0, $0, $0] } ?? [38, 38, 55, 55]
+            } else {
+                plate.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: bounds.height - safe.top)
+                plate.corners = [r ?? 38, r ?? 38, 0, 0]
+            }
+            plate.safe = UIEdgeInsets(top: 0, left: 0, bottom: safe.bottom, right: 0)
+            grabber.isHidden = !s.prefersGrabberVisible
+            grabber.frame = CGRect(x: bounds.midX - 30, y: 6, width: 60, height: 4)
+        case .question:
+            let v = view as! QuestionView, size = CGSize(width: v.wide, height: v.fit())
+            isGlass = true
+            if v.isBalloon { (plate.frame, tip) = c.popoverPresentationController!.place(size, in: self, safe: safe, end: end) }
+            else { plate.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: ((safe.top + end - size.height) / 2).rounded(), width: size.width, height: size.height) }
+            plate.corners = [34, 34, 34, 34]
+        case .popover:
+            isGlass = true
+            var size = c.preferredContentSize
+            if size == .zero { size = view.sizeThatFits(CGSize(width: bounds.width - 32, height: end - safe.top)); (size.width, size.height) = (max(68, size.width), max(68, size.height)) }
+            (plate.frame, tip) = c.popoverPresentationController!.place(size, in: self, safe: safe, end: end)
+            let r = min(34, min(size.width, size.height) * 0.3676)
+            plate.corners = [r, r, r, r]
+        }
+        view.autoresizingMask = []
+        view.transform = .identity
+        view.frame = plate.bounds
+        ground?.frame = plate.bounds
+        c.stands(onGlass: isGlass, over: ground != nil)
+        setNeedsDisplay()
+    }
+    /// How dark it makes what is below.
+    private var shade: CGFloat {
+        guard let c = shown, way != .popover, (c.viewIfLoaded as? QuestionView)?.isBalloon != true else { return 0 }
+        if way == .sheet, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let i = s.detents.firstIndex(where: { $0.identifier == free }), let at = s.detents.firstIndex(where: { $0 === s.now }), at <= i { return 0 }
+        return traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2
+    }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark, shade = shade
+        if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
+        guard isGlass, ground == nil else { return }
+        let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
+        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
+    }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self && shade == 0 && way == .sheet ? nil : v }
+    /// A tap next to it sends it away, unless it is a question that has to be answered.
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        guard let c = shown, let p = t.first?.location(in: self), !plate.frame.contains(p) else { return }
+        if let a = c as? UIAlertController { if a.preferredStyle == .actionSheet { a.answer(a.actions.first { $0.style == .cancel }) }; return }
+        guard let how = c.presentationController else { return }
+        guard !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false else { how.delegate?.presentationControllerDidAttemptToDismiss(how); return }
+        how.delegate?.presentationControllerWillDismiss(how)
+        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
+    }
+}
+/// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
+final class Panel: UIView {
+    var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
+    var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { tell(self) } } }
+    private func tell(_ v: UIView) { v.safeAreaInsetsDidChange(); v.subviews.forEach(tell) }
+}
+/// The short line that a finger takes a sheet by.
+private final class Grabber: UIView {
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { let dark = traitCollection.userInterfaceStyle == .dark; list.fill(Looks.capsule(bounds), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.314 : 0.263))) }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+extension UIViewController {
+    /// The one that a presented controller is on; one that fills the screen has none.
+    var stage: Stage? { sequence(first: viewIfLoaded as UIView?) { $0?.superview }.lazy.compactMap { $0 as? Stage }.first { $0.shown === self } }
+    var stageWay: Stage.Way? {
+        if self is UIAlertController { return .question }
+        switch modalPresentationStyle {
+        case .automatic, .pageSheet, .formSheet: return .sheet
+        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p) ?? .automatic) == .none ? .popover : .sheet
+        default: return nil
+        }
+    }
+}
+extension UISheetPresentationController {
+    /// The detent that it stands at.
+    var now: Detent? { detents.first { $0.identifier == selectedDetentIdentifier } ?? detents.min { $0.height(1000) < $1.height(1000) } }
+    func height(_ most: CGFloat) -> CGFloat { min(most, now?.height(most) ?? most) }
+}
+
+extension UIPopoverPresentationController {
+    /// Under what it comes from or over it, where there is room, with an arrow that ends there; else in its middle.
+    func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
+        let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { $0.convert(sourceRect.isNull ? $0.bounds : sourceRect, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
+        let x = max(10, min(all.maxX - 10 - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
+        func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
+        if from.maxY + arrow + size.height <= all.maxY { return (CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY)) }
+        if from.minY - arrow - size.height >= all.minY { return (CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY)) }
+        return (CGRect(x: x, y: px(max(all.minY, from.midY - size.height / 2 - 0.83)), width: size.width, height: size.height), nil)
+    }
+}
+extension Looks {
+    /// A plate with an arrow at its top or bottom edge.
+    static func balloon(_ r: CGRect, _ radius: CGFloat, _ tip: CGPoint) -> CGPath {
+        let p = UIBezierPath(roundedRect: r, cornerRadius: radius).cgPath.mutableCopy()!, up = tip.y < r.minY, y = up ? r.minY : r.maxY, d: CGFloat = up ? 1 : -1, a = CGMutablePath()
+        func at(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint { CGPoint(x: tip.x + dx, y: tip.y + d * dy) }
+        a.move(to: CGPoint(x: tip.x - 14.5, y: y + d * 0.5))
+        a.addLine(to: CGPoint(x: tip.x - 14.5, y: y))
+        a.addQuadCurve(to: at(-10.7, 11), control: at(-12.4, 13))
+        a.addLine(to: at(-2.4, 1.3))
+        a.addQuadCurve(to: at(2.4, 1.3), control: at(0, -0.9))
+        a.addLine(to: at(10.7, 11))
+        a.addQuadCurve(to: CGPoint(x: tip.x + 14.5, y: y), control: at(12.4, 13))
+        a.addLine(to: CGPoint(x: tip.x + 14.5, y: y + d * 0.5))
+        a.closeSubpath()
+        p.addPath(a)
+        return p
+    }
+}
+
+// MARK: Questions
+
+/// The title, what is said, the fields and the buttons of an alert.
+final class QuestionView: UIView {
+    private unowned let c: UIAlertController
+    /// All its buttons are under one another; it hangs on what it comes from, if it knows that, with the one that takes all back left out.
+    var isSheet: Bool { c.preferredStyle == .actionSheet }
+    var isBalloon: Bool { isSheet && c.popoverPresentationController?.sourceView != nil }
+    var wide: CGFloat { isBalloon ? 240 : 320 }
+    private let title = UILabel(), words = UILabel()
+    private var buttons: [Answer] = [], plates: [CGRect] = []
+    init(_ c: UIAlertController) {
+        self.c = c
+        super.init(frame: .zero)
+        for l in [title, words] { l.numberOfLines = 0; addSubview(l) }
+    }
+    required init?(coder: NSCoder) { unready() }
+    private func set(_ l: UILabel, _ s: String?, _ f: UIFont, _ i: UIColor, _ a: NSTextAlignment, _ lead: CGFloat) {
+        l.isHidden = (s ?? "").isEmpty
+        let p = NSMutableParagraphStyle()
+        (p.alignment, p.lineSpacing) = (a, lead)
+        l.attributedText = NSAttributedString(string: s ?? "", attributes: [.font: f, .foregroundColor: i, .paragraphStyle: p])
+    }
+    /// Puts all in its place and says how high it is.
+    func fit() -> CGFloat {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        words.vibrance = dark ? 0.302 : 0.4
+        let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
+        func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
+        set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? .left : .center, 0)
+        set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : .left, 2)
+        var y: CGFloat = 65 / px
+        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 : y, width: room.width, height: h); y = title.frame.maxY }
+        if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
+        plates = []
+        let fields = c.textFields ?? []
+        if !fields.isEmpty { y = (y + 16).rounded() }
+        if !fields.isEmpty { plates = [CGRect(x: 15, y: y, width: wide - 30, height: 48 * CGFloat(fields.count))] }
+        for f in fields {
+            if f.superview !== self { addSubview(f) }
+            f.borderStyle = .none
+            f.vibrance = dark ? 0.204 : 0.167
+            if f.font == nil { f.font = .systemFont(ofSize: 17) }
+            f.frame = CGRect(x: 30, y: y + 7, width: wide - 60, height: 35)
+            y += 48
+        }
+        y += 4 + 16
+        // The one that takes nothing back comes first, or last where they are under one another.
+        var all = c.actions.filter { !isBalloon || $0.style != .cancel }
+        let cancel = all.filter { $0.style == .cancel }, half = (wide - 40) / 2, font = Answer.font
+        all.removeAll { $0.style == .cancel }
+        let two = !isSheet && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
+        all = two ? cancel + all : all + cancel
+        if buttons.map(\.own) != all { buttons.forEach { $0.removeFromSuperview() }; buttons = all.map { a in Answer(a, first: a === c.preferredAction) { [weak c] in c?.answer(a) } }; buttons.forEach(addSubview) }
+        for (i, b) in buttons.enumerated() {
+            b.isEnabled = b.own.isEnabled
+            b.frame = two ? CGRect(x: 16 + CGFloat(i) * (half + 8), y: y, width: half, height: 48) : CGRect(x: 16, y: y + CGFloat(i) * 56, width: wide - 32, height: 48)
+        }
+        return (buttons.last?.frame.maxY ?? y - 16) + 16
+    }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        for r in plates {
+            list.backdrop(Looks.sunk(dark: dark), in: .rounded(r, 24))
+            // A line between one field and the next.
+            for y in stride(from: r.minY + 47, to: r.maxY - 2, by: 48) { list.backdrop(Looks.sunk(dark: dark, twice: true), in: .rect(CGRect(x: 30, y: y, width: wide - 60, height: 1))) }
+        }
+    }
+}
+/// A button of a question.
+private final class Answer: UIControl {
+    static let font = UIFont.systemFont(ofSize: 17, weight: .medium)
+    /// The one that the app would have chosen has the tint.
+    private let first: Bool
+    let own: UIAlertAction
+    init(_ a: UIAlertAction, first: Bool, _ f: @escaping () -> Void) { (own, self.first) = (a, first); super.init(frame: .zero); addAction(UIAction { _ in f() }, for: .touchUpInside) }
+    required init?(coder: NSCoder) { unready() }
+    override var isHighlighted: Bool { didSet { setNeedsDisplay() } }
+    override var isEnabled: Bool { didSet { setNeedsDisplay() } }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let first = first && isEnabled
+        if first { list.fill(Looks.capsule(bounds), .color(Looks.ink(tintColor, traitCollection))) }
+        else { list.backdrop(Looks.sunk(dark: traitCollection.userInterfaceStyle == .dark, twice: isHighlighted), in: Looks.capsule(bounds)) }
+        let dark = traitCollection.userInterfaceStyle == .dark, red = CGColor(red: dark ? 1 : 235.0 / 255, green: dark ? 103.0 / 255 : 42.0 / 255, blue: dark ? 106.0 / 255 : 45.0 / 255, alpha: 1)
+        let font = first ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
+        let s = NSAttributedString(string: own.title ?? "", attributes: [.font: font]), l = s.lines(width: bounds.width - 24, atMost: 1, font: font)
+        s.write(l, at: CGPoint(x: (bounds.width - l.size.width) / 2, y: 14), font: font, color: ink, into: list)
+    }
+}
+extension Looks {
+    /// A button or a field in a piece of glass: a little darker than it, or lighter in the dark.
+    static func sunk(dark: Bool, twice: Bool = false) -> [ListFilter] {
+        let k: CGFloat = dark ? 0.989 : 0.981, b: CGFloat = (dark ? 0.114 : -0.1035) * (twice ? 2 : 1)
+        return [.colors([k, 0, 0, 0, b, 0, k, 0, 0, b, 0, 0, k, 0, b, 0, 0, 0, 1, 0])]
+    }
+}

@@ -51,7 +51,7 @@ struct Plate {
         let red: AnyShapeStyle? = role == .destructive && e.ownTint == nil ? EnvironmentValues.system(.systemRed) : nil
         if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
         else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
-        else { (p.ground, p.ink) = (e.ownTint.map { AnyShapeStyle($0.opacity(e.colorScheme == .dark ? 0.25 : 0.18)) } ?? EnvironmentValues.system(.secondarySystemFill), red ?? e.tinted) }
+        else { (p.ground, p.ink) = (e.ownTint.map { AnyShapeStyle($0.opacity(e.colorScheme == .dark ? 0.25 : 0.18)) } ?? (e.told["onGlass"] != nil ? AnyShapeStyle(e.colorScheme == .dark ? Color.black.opacity(0.5) : Color.white.opacity(0.6)) : EnvironmentValues.system(.secondarySystemFill)), red ?? e.tinted) }
         p.dim = down ? 0.5 : 1
         return p
     }

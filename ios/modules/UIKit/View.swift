@@ -125,6 +125,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         inWindow = new
         for one in subviews { one.enter(new) }
         didMoveToWindow()
+        controller?.moved(in: new != nil)
         if new != nil { setNeedsLayout(); traitsMayHaveChanged() }
     }
     open func isDescendant(of view: UIView) -> Bool { sequence(first: self) { $0.superview }.contains { $0 === view } }
@@ -203,10 +204,17 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     /// The part of the window's own safe area that falls on this view.
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
+        // In a sheet it is what the sheet says.
+        if let panel = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? Panel }).first {
+            let all = panel.bounds.inset(by: panel.safe), own = convert(bounds, to: panel)
+            return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: 0, bottom: max(0, min(own.height, own.maxY - all.maxY)), right: 0)
+        }
         let all = window.bounds.inset(by: window.safeAreaInsets), own = convert(bounds, to: window)
         return UIEdgeInsets(top: max(0, min(own.height, all.minY - own.minY)), left: max(0, min(own.width, all.minX - own.minX)), bottom: max(0, min(own.height, own.maxY - all.maxY)), right: max(0, min(own.width, own.maxX - all.maxX)))
     }
     open func safeAreaInsetsDidChange() {}
+    /// The keyboard came, went or has another height. Views that make room for it are laid out again.
+    @_spi(Modules) open func keyboardMoved() { for v in subviews { v.keyboardMoved() } }
 
     // MARK: Fingers
     open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
@@ -364,6 +372,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         write(into: list, in: r)
         ctx.add(.list(list))
     }
+    /// On glass, pale words take the same from every colour that is below, or add it in the dark: how much.
+    var vibrance: CGFloat?
     /// Whether an app draws the words in a room of its own, which `draw` then does.
     private func write(into list: DisplayList, in r: CGRect) {
         let given = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
@@ -378,6 +388,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
             while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
         }
         let px = 1 / max(1, traitCollection.displayScale), y = r.minY + (((r.height - t.size.height) / 2) / px).rounded() * px, color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        // A label's own shadow has hard edges.
+        let shade = attributedText == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
+        if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
+        defer { if shade != nil { list.restore() } }
+        if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
+        defer { if vibrance != nil { list.restore() } }
         seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.

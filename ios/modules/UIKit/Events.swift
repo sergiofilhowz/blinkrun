@@ -104,6 +104,8 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     @discardableResult open func becomeFirstResponder() -> Bool {
         guard !isFirstResponder else { return true }
         guard canBecomeFirstResponder, let window = windowOfResponder else { return false }
+        Keyboard.moves += 1
+        defer { Keyboard.moves -= 1 }
         if let was = window.first { guard was.canResignFirstResponder, was.resignFirstResponder() else { return false } }
         window.first = self
         return true
@@ -119,7 +121,7 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open var inputViewController: UIViewController? { nil }
     open var textInputMode: UITextInputMode? { .english }
     open var textInputContextIdentifier: String? { nil }
-    open func reloadInputViews() {}
+    open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
     open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
     open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }

@@ -48,7 +48,7 @@ extension UIWindow {
         return false
     }
     private func type(_ p: UIPress) {
-        guard let k = p.key, let input = first as? any UITextInput else { return }
+        guard let k = p.key, let input = first as? any UIKeyInput else { return }
         let held = k.modifierFlags
         if held.contains(.command) {
             switch k.charactersIgnoringModifiers.lowercased() {
@@ -62,7 +62,7 @@ extension UIWindow {
             return
         }
         func go(_ d: UITextLayoutDirection) {
-            guard let r = input.selectedTextRange else { return }
+            guard let input = input as? any UITextInput, let r = input.selectedTextRange else { return }
             let back = d == .left || d == .up
             if !r.isEmpty, !held.contains(.shift) { let p = back ? r.start : r.end; input.selectedTextRange = input.textRange(from: p, to: p); return }
             guard let p = input.position(from: back ? r.start : r.end, in: d, offset: 1) else { return }

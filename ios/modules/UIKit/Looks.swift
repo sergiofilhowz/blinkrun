@@ -24,12 +24,20 @@ import CoreGraphics
         }
     }
     private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
+    /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
+    /// what is below and next to it, and has a wider shadow.
+    public enum Glazing { case bar, sheet, question, balloon }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, dark: Bool) {
-        if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, as what: Glazing = .bar, dark: Bool) {
+        if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
+        else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
             : dark ? ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(1.027, [0.135, 0.769, -0.024, -0.181]), line: 0.145, glow: 0.055, side: 0.8, cap: 0.35)
             : ListGlass(wide: 16, narrow: 2.5, share: 0.25, tone: ListTone(0.847, [0.545, 0.438, 0.011, -0.012]), line: 0.2, glow: 0.07, side: 0.325, cap: 0.1)
+        if what != .bar {
+            g.tone = dark ? ListTone(1.08, [what == .sheet ? 0.1255 : 0.1275, 0.733, 0, 0]) : ListTone(0.96, [what == .sheet ? 0.457 : 0.48, 0.751, -0.237, 0])
+            (g.wide, g.narrow, g.share, g.open, g.line, g.glow) = (what == .balloon ? 70 : 59, 10, 0.5, true, 0.12, 0)
+        }
         if let c = tint?.rgba, c.3 > 0 { g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]) }
         // The lens is strong in large pieces, and small ones have none.
         let small = min(s.bounds.width, s.bounds.height)
@@ -67,6 +75,8 @@ import CoreGraphics
         list.fill(shape, .color(dark ? CGColor(gray: enabled ? 0 : 0.11, alpha: 1) : CGColor(gray: enabled ? 1 : 0.98, alpha: 1)))
         list.stroke(.rounded(r.insetBy(dx: px / 2, dy: px / 2), 5 - px / 2), .color(CGColor(gray: dark ? 1 : 0, alpha: enabled ? 0.2 : 0.17)), ListLine(px))
     }
+    /// The tint that the app gave, or the system's own for this, which isn't that of its buttons.
+    static func caretInk(_ v: UIView) -> CGColor { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor ? CGColor(red: 66.0 / 255, green: 107.0 / 255, blue: 242.0 / 255, alpha: 1) : c }
     /// The line where the next letter goes. A real one comes and goes; this one is there.
     public static func caret(into list: DisplayList, in r: CGRect, _ color: CGColor) { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(color)) }
     public static let stepperSize = CGSize(width: 94, height: 32)

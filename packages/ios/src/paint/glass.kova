@@ -20,6 +20,8 @@ pub struct Glass {
     // How dark the hair around it is, at the sides and above and below.
     pub side: f32,
     pub cap: f32,
+    // Whether what lies next to it shows in it too, not only what it covers.
+    pub open: bool,
 }
 
 // How far the light glows, how wide the bright line and the dark hair are, in points.
@@ -42,6 +44,59 @@ fn blurred(ground: gfx::Surface, sigma: f32, inside: raster::Rect) gfx::Surface 
         },
     )
     return p->finish()
+}
+
+// The same for a part of the ground, with what is around it: made small first, since nobody sees
+// the px of a wide blur.
+fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
+    let seen: raster::Region = h.painter.clip_region()
+    let more: i32 = i32(math::ceil(sigma * 2.5))
+    let from = raster::Region{
+        left: math::max(area.left - more, seen.left),
+        top: math::max(area.top - more, seen.top),
+        right: math::min(area.right + more, seen.right),
+        bottom: math::min(area.bottom + more, seen.bottom),
+    }
+    let ground: gfx::Surface = h.painter.pixels_in(from)
+    let step: u32 = math::max(u32(sigma / 6.0), 1)
+    var low = gfx::Surface.new((ground.width + step - 1) / step, (ground.height + step - 1) / step)
+    for y in 0..<low.height {
+        for x in 0..<low.width {
+            var sum: [4]u32 = [4]u32.filled(0)
+            var count: u32 = 0
+            for v in (y * step)..<math::min((y + 1) * step, ground.height) {
+                for u in (x * step)..<math::min((x + 1) * step, ground.width) {
+                    let p: u32 = ground.pixels[usize(v) * usize(ground.width) + usize(u)]
+                    for k in 0..<4 {
+                        sum[k] += (p >> (u32(k) * 8)) & 0xFF
+                    }
+                    count += 1
+                }
+            }
+            var p: u32 = 0
+            for k in 0..<4 {
+                p |= ((sum[k] + count / 2) / count) << (u32(k) * 8)
+            }
+            low.pixels[usize(y) * usize(low.width) + usize(x)] = p
+        }
+    }
+    let whole = raster::Rect{ left: 0.0, top: 0.0, right: f32(low.width), bottom: f32(low.height) }
+    low = blurred(low, sigma / f32(step), whole)
+    var out = gfx::Surface.new(u32(area.right - area.left), u32(area.bottom - area.top))
+    for y in 0..<out.height {
+        let at_y: f32 = (f32(i32(y) + area.top - from.top) + 0.5) / f32(step) - 0.5
+        for x in 0..<out.width {
+            let at_x: f32 = (f32(i32(x) + area.left - from.left) + 0.5) / f32(step) - 0.5
+            let c: Light3 = sample(low, at_x, at_y)
+            out.pixels[usize(y) * usize(out.width) + usize(x)] = gfx::pack(
+                byte_of(c.r),
+                byte_of(c.g),
+                byte_of(c.b),
+                255,
+            )
+        }
+    }
+    return out
 }
 
 // Where the edge of a mask is from each px.
@@ -269,8 +324,15 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         right: math::min(box.right - left, f32(ground.width)),
         bottom: math::min(box.bottom - top, f32(ground.height)),
     }
-    let wide: gfx::Surface = blurred(ground, g.wide * scale, inside)
-    let narrow: gfx::Surface = blurred(ground, g.narrow * scale, inside)
+    var wide = gfx::Surface.new(0, 0)
+    var narrow = gfx::Surface.new(0, 0)
+    if g.open {
+        wide = h.spread(area, g.wide * scale)
+        narrow = h.spread(area, g.narrow * scale)
+    } else {
+        wide = blurred(ground, g.wide * scale, inside)
+        narrow = blurred(ground, g.narrow * scale, inside)
+    }
     var cut = gfx::Painter.new(ground.width, ground.height)
     cut->translate(-left, -top)
     cut->transform(m)

@@ -258,6 +258,7 @@ fn (r: mut Reader)->glass() Glass {
         glow: r->number(),
         side: r->number(),
         cap: r->number(),
+        open: r->word() == 1,
     }
 }
 

@@ -23,7 +23,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         inner[told: "inList"] = [look.side]
         super.take(v, inner)
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
-        scroll?.backgroundColor = hidden ? nil : look.ground
+        scroll?.backgroundColor = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)
     }
     func settle(_ h: Host) { rouse(h) }
@@ -88,7 +88,7 @@ final class RowBox: Around {
     func look(_ pen: Pen) {
         let e = env, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: false)) }
-        if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
+        if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
         own.write(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }

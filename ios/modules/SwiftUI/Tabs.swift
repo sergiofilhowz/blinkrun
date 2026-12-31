@@ -137,7 +137,7 @@ final class TabsBox: Box {
     override func place(_ g: Ground) {
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY
         var room = frame, g2 = g
-        if row != nil { room.size.height = max(0, min(frame.maxY, end - 83) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY }
+        if row != nil { room.size.height = max(0, min(frame.maxY, end - 83) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - 83) } }
         let p = ProposedViewSize(room.size), s = own.size(p)
         own.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self)
         if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - 83), p, g, by: self) }

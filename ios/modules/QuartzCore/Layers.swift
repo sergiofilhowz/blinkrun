@@ -140,6 +140,8 @@ extension CALayerDelegate {
 
     // MARK: Look
     open var opacity: Float = 1, isHidden = false, masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false
+    /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
+    @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor?, cornerRadius: CGFloat = 0, cornerCurve = CALayerCornerCurve.circular, borderWidth: CGFloat = 0, borderColor: CGColor? = .black
     open var maskedCorners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
     open var shadowColor: CGColor? = .black, shadowOpacity: Float = 0, shadowOffset = CGSize(width: 0, height: -3), shadowRadius: CGFloat = 3, shadowPath: CGPath?

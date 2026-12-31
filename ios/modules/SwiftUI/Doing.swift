@@ -188,7 +188,7 @@ private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "
     case "safeAreaInset":
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n) }
         return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n)
-    case "ignoresSafeArea": return (v[0] as! SafeAreaRegions).contains(.container) ? Bleeding(v[1] as! Edge.Set, b, n) : b
+    case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, b, n)
     case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
     case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
     case "offset": return Moved(v[0] as! CGSize, b, n)

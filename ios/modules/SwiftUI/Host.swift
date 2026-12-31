@@ -18,9 +18,14 @@
     /// How many bodies were asked for and boxes put, for whoever measures.
     var bodies = 0, puts = 0
     private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
-    private var last: (CGRect, CGRect)?
+    private var last: (CGRect, CGRect, CGFloat?)?
+    /// The buttons that the app wants over the keys.
+    private var keysRow: KeysRow?
+    var overKeys: UIView? { keysRow }
     /// What else its views see: a sheet can be dismissed.
     var more: (inout EnvironmentValues) -> Void = { _ in }
+    /// In a sheet that lets something through, where grounds of the system are pieces of glass too.
+    var onGlass = false
 
     init(_ view: UIView) { own = view; canvas = Board(view); root = RootNode(RootNode.self, nil, self, EnvironmentValues()) }
 
@@ -28,6 +33,7 @@
     func environment() -> EnvironmentValues {
         var e = EnvironmentValues(traits: view.traitCollection)
         more(&e)
+        if onGlass { e[told: "onGlass"] = [true] }
         return e
     }
     func traitsChanged() { root.show(nil, environment()) }
@@ -55,11 +61,13 @@
         defer { busy = false; motion = nil }
         for _ in 0..<60 {
             renew()
-            let whole = view.bounds, safe = whole.inset(by: safeInsets)
-            if unplaced_ || last.map({ $0 != (whole, safe) }) ?? true { unplaced_ = false; last = (whole, safe); place(whole, safe) }
+            let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
+            // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
+            let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
+            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own) }
             watching.removeAll { $0.node == nil || $0.node!.gone }
             for one in watching { if let n = one.node as? any Settling, !n.gone { n.settle(self) } }
-            if late.isEmpty, !unplaced_ { if after.isEmpty { return draw() }; let all = after; after = []; for f in all { f() } }
+            if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
     /// The canvases that are to be drawn, once all is in its place.
@@ -68,18 +76,35 @@
     private func draw() { let all = blank; blank = []; blank += all.filter { !$0.draw(self) } }
     var regions = SafeAreaRegions.all
     var safeInsets: UIEdgeInsets { regions.contains(.container) ? view.safeAreaInsets : .zero }
+    /// Where the keyboard begins, in this view.
+    private var keysTop: CGFloat? {
+        guard regions.contains(.keyboard), let w = view.window, w !== Keyboard.window, Keyboard.isThere else { return nil }
+        return view.convert(CGPoint(x: 0, y: Keyboard.top(in: w)), from: w).y
+    }
+    /// Who has the focus in this tree has the buttons over the keys that the views on the screen want there; and it is brought into sight.
+    private func overKeysLook() {
+        guard let w = view.window, w !== Keyboard.window, let first = w.holder, let here = first as? UIView, here.isDescendant(of: view) else { keysRow = nil; return }
+        let items = Notes(keysOf: root).items, had = keysRow
+        if items.isEmpty { keysRow = nil } else { let r = keysRow ?? KeysRow(self); r.fill(items, root); keysRow = r }
+        if had !== keysRow { first.reloadInputViews() }
+        guard lastTop != keysTop || lastFocus !== first else { return }
+        (lastTop, lastFocus) = (keysTop, first)
+        for v in sequence(first: here, next: \.superview) { if let s = v as? HostingScrollView, s.isScrollEnabled { s.scrollRectToVisible(here.convert(here.bounds.insetBy(dx: 0, dy: -8), to: s), animated: false) }; if v === view { break } }
+    }
+    private var lastTop: CGFloat?
+    private weak var lastFocus: UIResponder?
     /// The boxes as they were last put in their places. They stay until the next time, so that where something is can be asked while what heard of it already changes the tree.
     private var placed: Box?
     /// What is on the screen: a change shows once it is in its place.
     var shown: Box { placed ?? root.box }
     /// What a screen reader finds: nothing is read before it was put in its place.
     func read() -> [NSObject] { if placed == nil, !busy { view.layoutIfNeeded() }; return shown.spoken() }
-    private func place(_ whole: CGRect, _ safe: CGRect) {
+    private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
         canvas.start()
         placed = root.box
         let p = ProposedViewSize(safe.size), s = root.box.size(p)
         // Smaller or larger than its room, it is in the middle of it.
-        root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe), by: nil)
+        root.box.put(CGPoint(x: safe.midX - s.width / 2, y: safe.midY - s.height / 2), p, Ground(canvas: canvas, whole: whole, safe: safe, own: own), by: nil)
         canvas.settle()
     }
     func size(_ p: ProposedViewSize) -> CGSize { renew(); return root.box.size(p) }
@@ -157,6 +182,8 @@ final class HostView: UIView {
     override var intrinsicContentSize: CGSize { host.size(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
+    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    override var inputAccessoryView: UIView? { host.overKeys }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { host.pass() } else { host.traitsChanged(); setNeedsLayout() } }
 }
 public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let preferredContentSize = Self(rawValue: 1), intrinsicContentSize = Self(rawValue: 2) }
@@ -179,17 +206,31 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
         own.host.show(rootView)
         view = own
     }
+    @_spi(Modules) open override func stands(onGlass: Bool, over ground: Bool) {
+        super.stands(onGlass: onGlass, over: ground)
+        own.backgroundColor = onGlass || ground ? nil : .systemBackground
+        let seen = onGlass && !ground
+        if own.host.onGlass != seen { own.host.onGlass = seen; own.host.traitsChanged() }
+    }
+    /// The scheme that its views want is that of the whole window, or of the sheet that they are in.
+    private func scheme() {
+        guard own.window != nil else { return }
+        let said = own.host.said(["preferredColorScheme"])["preferredColorScheme"]?.first as? ColorScheme, want: UIUserInterfaceStyle = said == .dark ? .dark : said == .light ? .light : .unspecified, on: UIView = presentingViewController == nil && parent == nil ? own.window! : own
+        if on.overrideUserInterfaceStyle != want, want != .unspecified || wanted { on.overrideUserInterfaceStyle = want; wanted = want != .unspecified }
+    }
+    private var wanted = false
+    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
-    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
+    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
 }
 final class HostContent: UIView, UIContentView {
     private lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     var configuration: any UIContentConfiguration { didSet { show() } }
-    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); show() }
+    init(_ c: any UIContentConfiguration) { configuration = c; super.init(frame: .zero); host.regions = .container; show() }
     required init?(coder: NSCoder) { unready() }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }

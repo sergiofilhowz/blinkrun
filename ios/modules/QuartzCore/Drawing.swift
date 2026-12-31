@@ -48,6 +48,7 @@ extension CALayer {
     /// The shape of its background, with its corners.
     public var outline: Outline { outline(bounds, inset: 0) }
     private func outline(_ r: CGRect, inset: CGFloat) -> Outline {
+        if let own = corners { return .rounded(r.insetBy(dx: inset, dy: inset), own.map { max(0, $0 - inset) }, smooth: cornerCurve == .continuous) }
         let r = r.insetBy(dx: inset, dy: inset), most = min(bounds.width, bounds.height) / 2, k = max(0, min(cornerRadius, most) - inset)
         guard k > 0 else { return .rect(r) }
         func of(_ c: CACornerMask) -> CGFloat { maskedCorners.contains(c) ? k : 0 }

@@ -429,7 +429,7 @@ extension UITextFieldDelegate {
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder ?? attributedPlaceholder?.string : words, []) }
-    private func move(to r: NSRange) { guard r != picked else { return }; picked = r; delegate?.textFieldDidChangeSelection(self) }
+    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); delegate?.textFieldDidChangeSelection(self) }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
@@ -447,8 +447,10 @@ extension UITextFieldDelegate {
     }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, delegate?.textField(self, shouldChangeCharactersIn: r, replacementString: s) == false { return }
+        inputDelegate?.textWillChange(self)
         words = (words as NSString).replacingCharacters(in: r, with: s)
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
+        inputDelegate?.textDidChange(self)
         sendActions(for: .editingChanged)
         NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self)
     }
@@ -508,11 +510,17 @@ extension UITextFieldDelegate {
     open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
     private var box: CGRect { isEditing ? editingRect(forBounds: bounds) : textRect(forBounds: bounds) }
     private func lines(_ shown: String) -> TextLines { NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: [.font: font as Any]).lines(font: font ?? .systemFont(ofSize: 17)) }
+    /// The points of a secret are larger than the letter, and as far from one another.
+    private static let dot: (size: CGFloat, step: CGFloat, start: CGFloat) = (0.431, 0.603, 0.098)
     private func pen(_ i: Int) -> CGFloat {
+        if isSecureTextEntry { let step = Self.dot.step * (font?.pointSize ?? 17), rest = max(0, box.width - step * CGFloat(words.count)); return box.minX + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + step * CGFloat((words as NSString).substring(to: min(i, words.utf16.count)).count) }
         let l = lines(words), rest = max(0, box.width - l.size.width)
         return box.minX + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + (l.pens.indices.contains(i) ? l.pens[i] : l.size.width)
     }
-    private func rect(_ a: Int, _ b: Int) -> CGRect { let h = font?.lineHeight ?? 0, x = pen(a); return CGRect(x: x, y: box.midY - h / 2, width: a == b ? 2 : pen(b) - x, height: h) }
+    private func rect(_ a: Int, _ b: Int) -> CGRect {
+        let h = (font?.lineHeight ?? 0) + max(0, font?.leading ?? 0), x = pen(a), y = (box.midY - h / 2 + 0.01).rounded(.down)
+        return CGRect(x: x, y: y, width: a == b ? 2 : pen(b) - x, height: (box.midY + h / 2 - 0.01).rounded(.up) - y)
+    }
     open func firstRect(for r: UITextRange) -> CGRect { rect(at(r.start), at(r.end)) }
     open func caretRect(for p: UITextPosition) -> CGRect { rect(at(p), at(p)) }
     open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { r.isEmpty ? [] : [Picked(firstRect(for: r), first: true, last: true)] }
@@ -533,6 +541,7 @@ extension UITextFieldDelegate {
     open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero; return CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
     private func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
+    var vibrance: CGFloat?
     private var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
     /// The room of the words, between what stands beside them.
     private func inner(_ r: CGRect) -> CGRect {
@@ -557,8 +566,11 @@ extension UITextFieldDelegate {
         case .roundedRect: Looks.field(into: list, in: r, enabled: isEnabled, t)
         case .line: list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(ink(.label)), ListLine(1))
         case .bezel:
-            list.fill(.rect(r), .color(ink(.label, 0.04)))
-            list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(ink(.label, 0.35)), ListLine(1))
+            // As if it were cut into the ground: a second line at the top and on the left.
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: r.minX + 1.5, y: r.maxY - 1)); p.addLine(to: CGPoint(x: r.minX + 1.5, y: r.minY + 1.5)); p.addLine(to: CGPoint(x: r.maxX - 1, y: r.minY + 1.5))
+            list.stroke(.path(p), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 1.0 / 3)), ListLine(1))
+            list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(CGColor(gray: 0.5, alpha: 1)), ListLine(1))
         }
         if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
@@ -567,13 +579,18 @@ extension UITextFieldDelegate {
         defer { list.restore() }
         if isEditing, picked.length > 0 { list.fill(.rect(rect(picked.location, NSMaxRange(picked))), .color(ink(tintColor, 0.2))) }
         let shown: NSAttributedString = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: words.count) : words, attributes: [.font: font])
-        if shown.length > 0 {
+        if isSecureTextEntry, !empty {
+            let size = font.pointSize, d = Self.dot.size * size
+            for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }
+        } else if shown.length > 0 {
             let l = shown.lines(font: font), rest = box.width - l.size.width, x = textAlignment == .center ? max(0, rest / 2) : textAlignment == .right ? max(0, rest) : 0, one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
             // The letters are in the middle; what a line has besides them is under it.
             let y = ((box.midY - high / 2) * scale).rounded() / scale - (one.map { $0.baseline - $0.ascent } ?? 0)
-            seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), mode: .byTruncatingTail, room: box.width, into: list) }
+            // As with a label on glass.
+            if empty, let vibrance { list.layer(blend: t.userInterfaceStyle == .dark ? .plusLighter : .difference); defer { list.restore() }; shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: CGColor(gray: vibrance, alpha: 1), mode: .byTruncatingTail, room: box.width, into: list) }
+            else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), mode: .byTruncatingTail, room: box.width, into: list) } }
         }
-        if isEditing, picked.length == 0 { Looks.caret(into: list, in: rect(picked.location, picked.location), ink(tintColor)) }
+        if isEditing, picked.length == 0 { Looks.caret(into: list, in: rect(picked.location, picked.location).offsetBy(dx: 1, dy: 0), Looks.caretInk(self)) }
     }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default

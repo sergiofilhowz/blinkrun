@@ -229,7 +229,8 @@ extension UIApplication {
         public static func + (a: Self, b: CGFloat) -> Self { Self(a.rawValue + b) }
         public static func - (a: Self, b: CGFloat) -> Self { Self(a.rawValue - b) }
     }
-    weak var first: UIResponder?
+    deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
+    weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
     open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
@@ -258,6 +259,7 @@ extension UIApplication {
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.layoutIfNeeded() } }
             setNeedsLayout()
+            if first != nil { Keyboard.update(again: true) }
         }
     }
     private struct Shown { weak var window: UIWindow? }

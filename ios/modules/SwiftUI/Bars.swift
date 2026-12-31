@@ -60,6 +60,18 @@ final class Leads: Doing {
     struct Item { let at: ToolbarItemPlacement.Own, node: Node }
     var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
     init(under n: Node?) { if let n { look(n) } }
+    /// Only those that go over the keys, of all that is on the screen.
+    init(keysOf n: Node) { keys(n) }
+    private mutating func keys(_ n: Node) {
+        if let t = n as? any Told, t.toldName == "toolbar", !(t.toldValues.first is Visibility), let s = n as? any Sided {
+            var own: [Item] = []
+            for one in s.sides { Self.gather(one, &own) }
+            items.insert(contentsOf: own.filter { $0.at == .keyboard }.map { Item(at: .bottom, node: $0.node) }, at: 0)
+            if let k = s.inner { keys(k) }
+            return
+        }
+        for k in n.kids where (n as? any Covers)?.covers(k) != true { keys(k) }
+    }
     private mutating func look(_ n: Node) {
         // It has bars of its own.
         if n is any Navigates || n is any Tabbed { return }
@@ -252,10 +264,12 @@ final class ScreenBox: Box, Drawn {
         var cells: [Box] = [], rooms: [CGRect] = [], frame = CGRect.zero, glass = true, prominent = false
         init(_ c: [Box]) { cells = c }
     }
+    /// Over the keys there is nothing else.
+    private let isKeys: Bool
     private let own: [Box], title: TitleBox?, big: TitleBox?, middle: [Box], shows: Bool, large: Bool
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
-    init(_ own: [Box], back: Box?, _ notes: Notes, large: Bool, _ n: Node) {
-        self.own = own
+    init(_ own: [Box], back: Box?, _ notes: Notes, large: Bool, keys: Bool = false, _ n: Node) {
+        (self.own, isKeys) = (own, keys)
         let items = notes.items.map { (at: $0.at, boxes: $0.node.boxes, parts: ($0.node as? any Told)?.toldValues.count == 2) }
         func at(_ all: ToolbarItemPlacement.Own...) -> [(at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
         middle = at(.principal).flatMap(\.boxes)
@@ -308,6 +322,7 @@ final class ScreenBox: Box, Drawn {
         var g2 = g
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: shows ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (shows ? room.minY : g.safe.minY))
+        if hasLow, g.own != nil { g2.own = max(room.maxY, end - Self.low) }
         for one in own { let p = ProposedViewSize(room.size), s = one.size(p); one.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self) }
 
         let y = frame.minY + over_
@@ -335,9 +350,9 @@ final class ScreenBox: Box, Drawn {
         }
         if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + 3.67), p, g, by: self) }
         if hasLow {
-            let y = end - 76, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, 48) }, gaps = low.filter { $0 == nil }.count
-            let room = max(0, frame.width - 56 - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
-            var x = gaps > 0 ? frame.minX + 28 : frame.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
+            let y = isKeys ? frame.minY : end - 76, side: CGFloat = isKeys ? 16 : 28, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, 48) }, gaps = low.filter { $0 == nil }.count
+            let room = max(0, frame.width - 2 * side - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
+            var x = gaps > 0 ? frame.minX + side : frame.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
             for (i, p) in low.enumerated() {
                 guard let p else { x += one; continue }
                 let w = width(p, 48)
@@ -389,6 +404,35 @@ final class ScreenBox: Box, Drawn {
         // Over a large one the small one only comes once that is gone.
         if let title { let share = big == nil ? 1 : max(0, min(1, (gone - 36) / 16)); if share > 0 { list.layer(opacity: share); title.look(pen); list.restore() } }
     }
+}
+/// The buttons over the keys: they are of the app's own tree, and lie in the keyboard's window.
+final class KeysRow: UIView {
+    private weak var host: Host?
+    private lazy var canvas = Board(self)
+    private var row: ScreenBox?, had: [Notes.Item] = []
+    init(_ h: Host) { host = h; super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 48)) }
+    required init?(coder: NSCoder) { unready() }
+    func fill(_ items: [Notes.Item], _ root: Node) {
+        var n = Notes(under: nil)
+        (n.items, had) = (items, items)
+        row = ScreenBox([], back: nil, n, large: false, keys: true, root)
+        place()
+    }
+    private func place() {
+        guard let row, bounds.width > 0 else { return }
+        canvas.start()
+        row.put(.zero, ProposedViewSize(bounds.size), Ground(canvas: canvas, whole: bounds, safe: bounds), by: nil)
+        canvas.settle()
+        setNeedsDisplay()
+    }
+    override func layoutSubviews() { super.layoutSubviews(); place() }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { seen { row?.write(Pen(list: list, scale: scale)) } }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = row?.under(p, self, event); return v === self && row?.cell(at: p) == nil ? nil : v }
+    override var accessibilityElements: [Any]? { get { row?.spoken() } set {} }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { for one in t { if let row { host?.finger(one, self, row) } } }
 }
 extension Box {
     /// A button, or one with something around it.
