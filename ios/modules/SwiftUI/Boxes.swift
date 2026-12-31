@@ -577,8 +577,11 @@ final class LineBox: Box {
 /// As large as it is let: a colour, a shape.
 final class Filling: Box {
     let of: (ProposedViewSize) -> CGSize
-    init(_ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize = { $0.replacingUnspecifiedDimensions() }) { self.of = of; super.init(n) }
+    /// What a shape covers of its room, or its line does. Nothing: all of it.
+    let outline: ((CGRect, CGPoint) -> Bool)?
+    init(_ n: Node, outline: ((CGRect, CGPoint) -> Bool)? = nil, _ of: @escaping (ProposedViewSize) -> CGSize = { $0.replacingUnspecifiedDimensions() }) { (self.of, self.outline) = (of, outline); super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
+    func covers(_ p: CGPoint) -> Bool { outline?(frame, p) ?? frame.contains(p) }
 }
 /// The parts of a `Section`.
 final class SectionBox: Box {

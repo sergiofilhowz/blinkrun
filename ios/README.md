@@ -2,15 +2,15 @@
 
 An iPhone app's own Swift code, built and run on Linux with nothing of Apple's: no Xcode, no SDK, no simulator runtime and no Mac.
 
-The open Swift compiler builds the app's sources against modules that have Apple's names (`UIKit`, `SwiftUI`, `WebKit`, `AVFoundation`, 33 in all) and are Blinkrun's own.
+The open Swift compiler builds the app's sources against modules that have Apple's names (`UIKit`, `SwiftUI`, `WebKit`, `AVFoundation`, 34 in all) and are Blinkrun's own.
 The program that comes out is a Linux one: there is no iOS in it to start, and nothing to emulate.
 
-**This is stage 1 of 3.** An app compiles whole, and its tests run as far as they ask for nothing that isn't written yet.
+**This is stage 2 of 3.** An app compiles whole, opens, and its screens work: they keep their state, have their places, and take fingers and keys. Nothing is drawn yet.
 
 | Stage | What | State |
 | --- | --- | --- |
-| 1 | Every name an app uses, declared; what needs no screen, working | here |
-| 2 | Screens that work: state, places, touches, keys | not begun |
+| 1 | Every name an app uses, declared; what needs no screen, working | done |
+| 2 | Screens that work: state, places, touches, keys | here |
 | 3 | Screens drawn, with the program's own `gfx`, `text` and `paint` | not begun |
 
 ## The rule: never in silence
@@ -18,7 +18,7 @@ The program that comes out is a Linux one: there is no iOS in it to start, and n
 What isn't written yet says so and ends the process, with exit code 86. It never gives a made up answer:
 
 ```
-blinkrun: not ready yet: a finger on the screen (AppTests/CartTests.swift:41)
+blinkrun: not ready yet: the pixels of a view (AppTests/CartTests.swift:41)
 ```
 
 `test.py` counts those apart from what fails, by what they asked for: that is the list of what to write next.
@@ -30,44 +30,63 @@ docker build -t blinkrun-ios ios                              # swift:6.4.2 and 
 docker run --rm -it -v $PWD:/blinkrun -u $(id -u) -e HOME=/tmp -w /blinkrun blinkrun-ios bash
 
 ios/tools/build.py plan.json                                  # the three builds; what plan.json has: build.py --help
-ios/tools/test.py build/run --jobs 8 --json results.json  # the app's own tests, XCTest and Swift Testing
+ios/tools/test.py build/run --jobs 8 --json results.json      # the app's own tests, XCTest and Swift Testing
 ```
 
 Run both tools inside that container, or wherever there is a Swift 6.4 for Linux, and always by the same path: a build isn't good for another.
 
-`example/` is a small app with six tests, five of which pass and one asks for a finger: `cd ios/example && ../tools/build.py plan.json && ../tools/test.py build/run`.
+`example/` is a small app with 49 tests. 48 pass, and one asks for pixels: `cd ios/example && ../tools/build.py plan.json && ../tools/test.py build/run`.
 
-## What it takes
+## Beside Apple's simulator
 
-Measured with an app of 554 files and its 790 files of tests, SwiftUI for the most part, on eight cores in the container above:
+An app of 554 Swift files and its 10,619 tests, on December 31, 2026:
 
-| | |
-| --- | --- |
-| Built from nothing | 4 minutes for the app and its tests, 16 s for the modules, 2 minutes for the open packages |
-| Built again after a change within a function of the modules | 10 s |
-| All 10,619 tests, 20 processes at once | 80 to 130 s, 7 minutes of processor |
-| Memory of one process | 440 MB at most, 40 MB for the example |
-| Passed | 9,320 |
-| Asked for what isn't ready | 1,007: 629 for a SwiftUI view on the screen, 130 for the height or width of a text, 58 for a drawing's pixels |
-| Skipped by themselves | 265 |
-| Failed, crashed or late | 27 |
+| | Blinkrun | Apple's simulator |
+| --- | --- | --- |
+| All the tests | **314 s** | 1,440 s |
+| Processor time | **1,471 s** | 6,034 s |
+| Memory, half of the time / at most | **1.0 GB / 2.1 GB** | 48.4 GB / 52.6 GB |
+| Processes at once | 20 | 1,101 at most |
+| Before the first test | nothing to start | 17 s for a device never used, 2 s for one that has been |
+| A build from nothing, 8 jobs | 252 s | **160 s** |
+| The app and its tests again, the open packages kept | 74 s | not measured |
+| Pass | 9,839 | **10,387** |
+| Fail / too long | 51 / 8 | 15 / 0 |
+| Not ready yet | 506 | – |
+| Skipped by the tests themselves | 215 | 216 |
 
-Of those 27, eleven want the app itself open behind them, four ask Apple's allocator what it gave, eight come and go with how busy the computer is, and four miss a time, a file
-or what the app's own code says. Eight files of tests were changed first, as they call the Objective-C runtime or Apple's private functions. No run on an iPhone stands beside these numbers yet.
+Of the 10,387 that pass on Apple's, 9,833 pass here, 94.7%. Of the rest, 499 asked for something that isn't written yet, nearly all pixels, web pages, JavaScript, sound or video; 50 failed, 3 took longer than
+60 s and 2 were skipped. Three pass here and fail there.
+
+What to know of these numbers:
+
+- **The machines aren't the same.** Blinkrun: Linux, a Ryzen 7 9800X3D, in a container with 8 threads and 20 GB. Apple's: a Mac mini M5 Pro, 18 cores and 64 GB, four simulators at once.
+- The tests that aren't ready end at the first thing they ask for, so 5% of the work isn't done here. Those that pass on both take about as long one by one, 3,011 s here and 2,798 s there added up: many wait
+  for a clock. What is saved is all that runs around them.
+- Memory here is each process's share of what they have in common, added up (PSS); on the Mac, what the system charges each process with. Both were asked every 2 s.
+- Each may take 60 s. A few of the test files were changed to build here: most use Apple's private functions for keys and fingers, or the Objective-C runtime. The Mac was set to Brazil and this side to the United States.
+- One simulator alone had done 2,856 of the tests after 1,854 s, with 11.6 GB, when it was stopped.
+
 
 ## How it works
 
 - **`tools/adapt.py`** writes a copy of the app's sources that the open compiler takes; the sources stay as they are. There is no Objective-C on Linux, so `@objc` and `#selector` become
   Swift, `@Observable` is written out, an override in an extension moves to its class, and each test is written down by name, as there is no runtime to ask. Its own text says each change it makes.
 - **`modules/`** are the modules. The app's `import Foundation` becomes `import BlinkrunFoundation`, which is Linux's own Foundation and what it lacks.
+- **`modules/SwiftUI`** has a node for each view, which lives as long as the view's place in the tree does and keeps its state, and a box for each thing that has a place. A body is
+  asked for again when something it read has changed. A frame asks what changed, puts the boxes in their places, tells those that want to know where they are, and goes round again while that changes something.
 - **`tools/build.py`** takes three builds: the open packages, the modules, and the app with its tests. Next to the modules, a package such as swift-nio would take their `Darwin` for Apple's.
-- **`tools/test.py`** runs the tests fifteen to a process, several at once, each with a home of its own. When a test ends its process, the ones after it go on in a new one.
+- **`tools/test.py`** opens the app and runs its tests inside it, as an iPhone does, thirty to a process, or five of the slow ones, several processes at once, each with a home of its own. When a
+  test ends its process, the ones after it go on in a new one. It keeps what each took in `times.json`, beside the program, and begins with the longest.
 
 ## What it doesn't do
 
-- **Screens.** Views keep what they were given. A window that shows lays its views out, by frames and by constraints, once a turn as an iPhone does; a SwiftUI view in it
-  says that it isn't ready, and so does whatever needs a picture or the width of a text.
-- **The app itself, opened.** An iPhone opens the app and then runs the tests inside it. Here they run with the app's code and no app: a test that looks for its window finds none.
+- **Pixels.** `ImageRenderer`, `UIGraphicsImageRenderer`, a layer's `render(in:)` and a picture's `pngData` say that they aren't ready. What is drawn in a `CGContext` or a `Canvas` is noted and can be counted, not seen.
+- **Pages and scripts.** `WKWebView` and `JSContext` take what they are given and run none of it. Neither does a video, a sound file or a WebRTC call play.
+- **The system's font.** An iPhone's own font isn't free to use: its text has Inter's widths and the iPhone's heights, so a line may be a few points longer or shorter than there. A font that
+  the app brings is measured from its file, axes, kerning and features too, and is as wide as Core Text says to a thousandth of a point; ligatures are the exception.
+- **Symbols** are as large as their font says, not as each one's own drawing is.
+- **`FocusedValue`** is always nil, a menu bar's commands do nothing, and a `DatePicker` with the look of a calendar isn't ready.
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). A test that uses them has to be changed or left out.
 - **An app that comes compiled.** It wants the sources: an `.ipa` or `.app` has Apple's code in it.
 - **Being the judge.** What passes here and fails on an iPhone is a bug here.

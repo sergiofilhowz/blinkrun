@@ -468,6 +468,55 @@ import XCTest
         XCTAssertEqual(names(show(GeometryReader { g in Button("\(Int(g.size.width)) wide") {} })), ["400 wide"])
     }
 
+    /// A shape has the fingers that come down on it, its line only those on the line, and one finger presses one button: the innermost.
+    func testAFingerIsForWhatIsThere() throws {
+        final class Out { var said: [String] = [] }
+        let out = Out()
+        let view = show(Button { out.said.append("card") } label: {
+            Button { out.said.append("open") } label: { Text("Open").frame(width: 100, height: 60).contentShape(Rectangle()) }
+                .frame(width: 300, height: 300)
+                .background { Rectangle().fill(.white) }
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.gray, lineWidth: 1) }
+        }.buttonStyle(.plain))
+        // It is in the middle of 400 by 800.
+        tap(CGPoint(x: 200, y: 400))
+        tap(CGPoint(x: 80, y: 300))
+        XCTAssertEqual(out.said, ["open", "card"])
+        let card = try XCTUnwrap(view.accessibilityElements?.first as? NSObject), inner = try XCTUnwrap(card.accessibilityCustomActions?.first)
+        XCTAssertEqual(inner.name, "Open", "the button in it is an action of it")
+        XCTAssertEqual(inner.actionHandler?(inner), true)
+        XCTAssertEqual(out.said, ["open", "card", "open"])
+        _ = show(Color.red.frame(width: 200, height: 200).contentShape(Circle()).onTapGesture { out.said.append("round") })
+        tap(CGPoint(x: 105, y: 305))
+        XCTAssertEqual(out.said.count, 3, "a corner is out of the circle")
+        tap(CGPoint(x: 200, y: 400))
+        XCTAssertEqual(out.said.last, "round")
+    }
+
+    /// What a binding names stays in sight as those before it go.
+    func testWhatIsNamedStaysInSight() throws {
+        final class Out { var drop: () -> Void = {} }
+        struct Pages: View {
+            let out: Out
+            @State private var page: Int? = 3
+            @State private var all = [1, 2, 3]
+            var body: some View {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) { ForEach(all, id: \.self) { Text("\($0)").containerRelativeFrame(.horizontal) } }.scrollTargetLayout()
+                }
+                .scrollPosition(id: $page)
+                .onAppear { out.drop = { all.removeFirst() } }
+            }
+        }
+        func find(_ v: UIView) -> UIScrollView? { (v as? UIScrollView) ?? v.subviews.lazy.compactMap(find).first }
+        let out = Out(), scroll = try XCTUnwrap(find(show(Pages(out: out))))
+        RunLoop.main.run(until: Date() + 0.05)
+        XCTAssertEqual(scroll.contentOffset.x, 800, accuracy: 0.5)
+        out.drop()
+        RunLoop.main.run(until: Date() + 0.05)
+        XCTAssertEqual(scroll.contentOffset.x, 400, accuracy: 0.5)
+    }
+
     /// Told to scroll with an animation it is on its way for a while, and the end is told once it is there.
     func testItScrollsAlongAnAnimation() throws {
         final class Out { var go: (Animation?) -> Void = { _ in }; var ended = 0 }

@@ -176,13 +176,18 @@ extension Box {
             if m.name == "allowsHitTesting", m.values[0] as? Bool == false { return nil }
             if m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return nil }
             if ["clipShape", "clipped", "cornerRadius"].contains(m.name), !frame.contains(p) { return nil }
-            if m.name == "contentShape", frame.contains(p) { return m.own.hit(p, e) ?? self }
+            if m.name == "clipShape", let s = m.values[0] as? any Shape, !s.path(in: frame).contains(p, eoFill: (m.values[1] as? FillStyle)?.isEOFilled == true) { return nil }
+            // What is touched is the shape, whatever is drawn; a shape for another end, as the menu's preview, changes nothing here.
+            if m.name == "contentShape", frame.contains(p), (m.values[0] as? ContentShapeKinds)?.contains(.interaction) != false {
+                guard let s = m.values.lazy.compactMap({ $0 as? any Shape }).first, s.path(in: frame).contains(p, eoFill: m.values.last as? Bool == true) else { return nil }
+                return m.own.hit(p, e) ?? self
+            }
         }
         if let s = self as? ScrollNode.ScrollBox { return s.frame.contains(p) || (s.node as? ScrollNode)?.scroll?.frame.contains(p) == true ? s : nil }
         switch self {
         case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
-        case is Filling: return frame.contains(p) && !clear ? self : nil
+        case let f as Filling: return f.covers(p) && !clear ? self : nil
         default: break
         }
         for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, let h = one.element.hit(p, e) { return h } }
@@ -213,7 +218,8 @@ extension Box {
     init(press p: any Pressed, _ b: Box) {
         (box, alone, press) = (b, true, p)
         feel = { at in
-            let near = b.frame.insetBy(dx: -40, dy: -40).contains(at.at)
+            // Where the button is now: it may have moved from under the finger, or be gone.
+            let near = p.host?.shows(p) != false && (p.boxes.first ?? b).frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
             case .down, .moved: p.press(near); return .waiting
             case .up: p.press(false); if near { p.fire(); return .done }; return .failed
@@ -232,11 +238,11 @@ extension Box {
     init(_ box: Box, _ p: CGPoint, _ h: Host) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
-        // A button that is off keeps what comes down on it from the button that holds it.
+        // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
         var kept = false
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
-            if let q = b as? PressBox, let n = q.pressed { if !q.env.isEnabled { kept = true } else if !kept, !n.isOff { usual.append(Rival(press: n, q)) } }
+            if !kept, let q = b as? PressBox, let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
@@ -263,6 +269,10 @@ extension Box {
         }
         rivals = high + usual
         go(.down, p)
+    }
+    func shares(_ other: Touching) {
+        for a in rivals where a.press != nil { for b in other.rivals where b.press != nil && b.box.node === a.box.node { for r in [a, b] { r.stop(); r.state = .failed } } }
+        rivals.removeAll { $0.state == .failed }; other.rivals.removeAll { $0.state == .failed }
     }
     func go(_ phase: Point.Phase, _ p: CGPoint) {
         timer?.invalidate(); timer = nil
@@ -298,7 +308,7 @@ extension Host {
             if let m = b as? Marked, m.name == "allowsHitTesting" && m.values[0] as? Bool == false || m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return }
             if let q = b as? PressBox, q !== holds, let n = q.pressed, !n.isOff, q.canvas === top.canvas {
                 let off = hypot(max(q.frame.minX - p.x, p.x - q.frame.maxX, 0), max(q.frame.minY - p.y, p.y - q.frame.maxY, 0))
-                if off > 0, off <= far, off < best?.off ?? .infinity { best = (q, off) }
+                if !q.frame.contains(p), off <= far, off < best?.off ?? .infinity { best = (q, off) }
             }
             b.inside.forEach(look)
         }
@@ -321,7 +331,10 @@ extension Host {
             // The second tap of two goes on with those that wait for it.
             if let waiting = held.last, f.tapCount > 1 { waiting.go(.down, p); fingers[ObjectIdentifier(f)] = waiting; return }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) else { return }
-            fingers[ObjectIdentifier(f)] = Touching(b, p, self)
+            let t = Touching(b, p, self)
+            // Two fingers on one button press nobody.
+            for other in fingers.values { t.shares(other) }
+            fingers[ObjectIdentifier(f)] = t
         case .moved, .stationary: fingers[ObjectIdentifier(f)]?.go(.moved, p)
         case .ended, .cancelled:
             guard let t = fingers.removeValue(forKey: ObjectIdentifier(f)) else { return }

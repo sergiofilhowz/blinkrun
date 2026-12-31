@@ -210,7 +210,7 @@ extension Node {
         return nil
     }
     /// Where what has this name is, in the scroll view that it is in.
-    private func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
+    func place(of id: AnyHashable) -> (own: any Scrolls, view: UIScrollView, at: CGRect, lazy: Bool, late: Bool)? {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first, let v = own.scroll else { return nil }
         var r = CGRect.null
         for b in late.map({ [$0] }) ?? it.boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
@@ -264,6 +264,8 @@ final class ScrollTo<V: Hashable>: Doing {
         }
         // On its way there it isn't anybody's choice.
         if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
+        // What it names stays in sight as others come and go.
+        if let old = offset, old.size != v.contentSize, !v.isTracking, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
         if let old = offset, old.at != v.contentOffset, old.size == v.contentSize, let top = s.target(anchor ?? .top) as? V, top != now {
             // Somebody scrolled: the binding says what is there now.
             was = .some(top)

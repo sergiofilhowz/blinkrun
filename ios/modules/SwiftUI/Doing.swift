@@ -52,7 +52,7 @@ final class KeptNode<Content: View>: Node {
         if !same { reshaped() }
         if doing == nil, afterwards.contains(name) { host?.watch(self) }
     }
-    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "safeAreaInset": 3, "accessibilityRepresentation": 0, "accessibilityChildren": 0] }
+    private static var sides: [String: Int] { ["background": 0, "overlay": 0, "mask": 0, "safeAreaInset": 3, "accessibilityRepresentation": 0, "accessibilityChildren": 0, "accessibilityActions": 0] }
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     override func passes(_ from: Node) -> Bool { from === kid }
     override func makeBoxes() -> [Box] {

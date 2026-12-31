@@ -9,6 +9,11 @@ final class Voiced: UIAccessibilityElement {
     var act: (() -> Void)?, step: ((AccessibilityAdjustmentDirection) -> Void)?, escape: (() -> Void)?
     init(_ b: Box) { box = b; super.init(accessibilityContainer: b.canvas?.view ?? UIView()) }
     override var accessibilityFrame: CGRect { get { box?.frame(in: .global) ?? .zero } set {} }
+    /// A button, as an action of what it is in.
+    var pressed: UIAccessibilityCustomAction? {
+        guard let act, let name = accessibilityLabel, accessibilityTraits.contains(.button), !accessibilityTraits.contains(.notEnabled) else { return nil }
+        return UIAccessibilityCustomAction(name: name) { _ in act(); return true }
+    }
     /// By its own action, or as a finger there would.
     override func accessibilityActivate() -> Bool {
         guard !accessibilityTraits.contains(.notEnabled) else { return false }
@@ -38,7 +43,7 @@ extension Box {
         case let p as PictureBox:
             guard let name = p.image.spoken else { return [] }
             return [voice { $0.accessibilityLabel = name; $0.accessibilityTraits = .image }]
-        case let p as PressBox: return [voice { v in Self.merge(p.own.spoken(), into: v); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image]); v.act = { [weak p] in p?.pressed?.fire() } }]
+        case let p as PressBox: return [voice { v in Self.merge(p.own.spoken(), into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove([.staticText, .image]); let n = p.pressed; v.act = { [weak n] in n?.fire() } }]
         case let h as HostedBox: return [h.view]
         case let m as Marked: return m.marked()
         case let s as ScrollNode.ScrollBox: return (s.node as? ScrollNode)?.scroll.map { [$0] } ?? []
@@ -56,8 +61,8 @@ extension Box {
         dress(v)
         return v
     }
-    /// Several as one: their words one after the other, and the first action there is.
-    static func merge(_ all: [NSObject], into v: Voiced) {
+    /// Several as one: their words one after the other, and the first action there is. The buttons in it, if more than one or `under` another, are actions of it.
+    static func merge(_ all: [NSObject], into v: Voiced, under: Bool = false) {
         let all = all.flatMap(flat)
         let words = all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }
         if !words.isEmpty { v.accessibilityLabel = words.joined(separator: ", ") }
@@ -66,7 +71,8 @@ extension Box {
         v.accessibilityHint = all.lazy.compactMap(\.accessibilityHint).first
         v.accessibilityIdentifier = all.lazy.compactMap(\.accessibilityIdentifier).first
         for one in all { v.accessibilityTraits.formUnion(one.accessibilityTraits) }
-        let acts = all.compactMap { $0.accessibilityCustomActions }.flatMap { $0 }
+        let own = all.compactMap { ($0 as? Voiced)?.pressed }
+        let acts = all.compactMap { $0.accessibilityCustomActions }.flatMap { $0 } + (under || own.count > 1 ? own : [])
         if !acts.isEmpty { v.accessibilityCustomActions = acts }
         if let first = all.lazy.compactMap({ $0 as? Voiced }).first(where: { $0.act != nil }) { v.act = { [weak first] in first?.act?() } }
     }
@@ -120,6 +126,9 @@ extension Marked {
         case "accessibilityHeading": return each { $0.accessibilityTraits.insert(.header) }
         case "accessibilityRespondsToUserInteraction": return each { $0.accessibilityRespondsToUserInteraction = values[0] as? Bool ?? true }
         case "accessibilityAdjustableAction": return each { ($0 as? Voiced)?.step = values[0] as? (AccessibilityAdjustmentDirection) -> Void; $0.accessibilityTraits.insert(.adjustable) }
+        case "accessibilityActions":
+            let acts = ((node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []).compactMap { ($0 as? Voiced)?.pressed }
+            return acts.isEmpty ? own.spoken() : each { $0.accessibilityCustomActions = ($0.accessibilityCustomActions ?? []) + acts }
         case "accessibilityAction":
             let f = values[1] as! () -> Void
             if let k = values[0] as? AccessibilityActionKind {

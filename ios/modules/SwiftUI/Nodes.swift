@@ -369,6 +369,11 @@ extension Canvas: Leaf {
     func box(_ n: Node) -> Box { InkBox(n, renderer) }
     func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer) != nil }
 }
-extension _ShapeView: Leaf { func box(_ n: Node) -> Box { let s = shape; return Filling(n) { s.sizeThatFits($0) } } }
+extension _ShapeView: Leaf {
+    func box(_ n: Node) -> Box {
+        let s = shape, fill = fill, line = line
+        return Filling(n, outline: { room, p in line.map { s.path(in: room).strokedPath($0).contains(p) } ?? s.path(in: room).contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
+    }
+}
 extension Text: Leaf { func box(_ n: Node) -> Box { TextBox(self, n) } }
 extension Image: Leaf { func box(_ n: Node) -> Box { PictureBox(self, n) } }

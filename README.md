@@ -61,7 +61,7 @@ One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (
 | [docs/WEB.md](docs/WEB.md) | the browser side |
 | [docs/KOVA_NOTES.md](docs/KOVA_NOTES.md) | what is easy to trip over in Kova |
 | [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |
-| [ios/](ios/README.md) | iPhone apps' code on Linux, with nothing of Apple's: stage 1 of 3, on its own and not in the program yet |
+| [ios/](ios/README.md) | iPhone apps' code on Linux, with nothing of Apple's: stage 2 of 3, on its own and not in the program yet |
 | [docs/SUITES.md](docs/SUITES.md) | the public suites and the fonts that the tests want, and where to get them |
 | [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again, and a push to `main` puts it on GitHub Pages |
 
