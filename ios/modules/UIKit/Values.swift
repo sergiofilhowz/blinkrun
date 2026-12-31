@@ -277,7 +277,8 @@ public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
     public convenience init(rect: CGRect) { self.init(); own.addRect(rect) }
     public convenience init(ovalIn r: CGRect) { self.init(); own.addEllipse(in: r) }
     public convenience init(cgPath: CGPath) { self.init(); own.addPath(cgPath) }
-    public convenience init(roundedRect r: CGRect, cornerRadius c: CGFloat) { self.init(); own.addRoundedRect(in: r, cornerWidth: c, cornerHeight: c) }
+    /// The system's own corners where they fit, and plain circles where they don't.
+    public convenience init(roundedRect r: CGRect, cornerRadius c: CGFloat) { self.init(); let most = min(r.width, r.height) / 2; if c * 1.528665 <= most { own.addSmoothRect(r, radii: [c, c, c, c]) } else { own.addRoundedRect(in: r, cornerWidth: min(c, most), cornerHeight: min(c, most)) } }
     public convenience init(roundedRect r: CGRect, byRoundingCorners which: UIRectCorner, cornerRadii c: CGSize) {
         self.init()
         let k = min(c.width, r.width / 2, r.height / 2), at: [(CGPoint, CGPoint, UIRectCorner)] = [(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), .topRight), (CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), .bottomRight), (CGPoint(x: r.minX, y: r.maxY), r.origin, .bottomLeft), (r.origin, CGPoint(x: r.maxX, y: r.minY), .topLeft)]
@@ -314,7 +315,7 @@ public nonisolated func UIGraphicsPushContext(_ c: CGContext) { contexts.append(
 public nonisolated func UIGraphicsPopContext() { contexts.removeLast() }
 /// The marks of a drawing begun here, and its scale: nil outside of one.
 nonisolated(unsafe) private var drawings: [(CGContext, CGSize, CGFloat)] = []
-public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k)); c.scaleBy(x: k, y: k); drawings.append((c, s, k)); UIGraphicsPushContext(c) }
+public nonisolated func UIGraphicsBeginImageContextWithOptions(_ s: CGSize, _ opaque: Bool, _ scale: CGFloat) { let k = scale == 0 ? UIScreen.main.scale : scale, c = CGContext(marksIn: CGSize(width: s.width * k, height: s.height * k), opaque: opaque); c.scaleBy(x: k, y: k); c.base = c.ctm; drawings.append((c, s, k)); UIGraphicsPushContext(c) }
 public nonisolated func UIGraphicsBeginImageContext(_ s: CGSize) { UIGraphicsBeginImageContextWithOptions(s, false, 1) }
 public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? { drawings.last.map { UIImage(marks: $0.0, size: $0.1, scale: $0.2) } }
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
@@ -334,7 +335,7 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
     public func fill(_ r: CGRect) { cgContext.fill(r) }
     public func stroke(_ r: CGRect) { cgContext.stroke(r) }
     public func clip(to r: CGRect) { cgContext.clip(to: r) }
-    public var currentImage: UIImage { unready() }
+    public var currentImage: UIImage { cgContext.makeImage().map { UIImage(cgImage: $0, scale: format.scale, orientation: .up) } ?? UIImage() }
 }
 @MainActor @preconcurrency public final class UIGraphicsImageRenderer: NSObject {
     public let format: UIGraphicsImageRendererFormat
@@ -342,18 +343,19 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
     public init(bounds: CGRect, format: UIGraphicsImageRendererFormat = .default()) { (self.bounds, self.format) = (bounds, format) }
     public convenience init(size: CGSize, format: UIGraphicsImageRendererFormat = .default()) { self.init(bounds: CGRect(origin: .zero, size: size), format: format) }
     private func marks(_ body: (UIGraphicsImageRendererContext) -> Void) -> CGContext {
-        let ctx = CGContext(marksIn: CGSize(width: bounds.width * format.scale, height: bounds.height * format.scale))
+        let ctx = CGContext(marksIn: CGSize(width: bounds.width * format.scale, height: bounds.height * format.scale), opaque: format.opaque)
         ctx.scaleBy(x: format.scale, y: format.scale)
+        ctx.base = ctx.ctm
         ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
         body(UIGraphicsImageRendererContext(ctx, format))
         return ctx
     }
-    /// The picture keeps the marks. Its pixels aren't made yet.
+    /// The picture keeps the marks, until somebody looks at it.
     public func image(actions: (UIGraphicsImageRendererContext) -> Void) -> UIImage { UIImage(marks: marks(actions), size: bounds.size, scale: format.scale) }
-    public func pngData(actions: (UIGraphicsImageRendererContext) -> Void) -> Data { unready() }
-    public func jpegData(withCompressionQuality: CGFloat, actions: (UIGraphicsImageRendererContext) -> Void) -> Data { unready() }
+    public func pngData(actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).pngData() ?? Data() }
+    public func jpegData(withCompressionQuality q: CGFloat, actions: (UIGraphicsImageRendererContext) -> Void) -> Data { image(actions: actions).jpegData(compressionQuality: q) ?? Data() }
 }
 
 public nonisolated final class UIImage: NSObject, @unchecked Sendable {
@@ -361,11 +363,12 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     public enum ResizingMode: Int, Sendable { case tile, stretch }
     public enum SymbolScale: Int, Sendable { case `default` = -1, unspecified, small, medium, large }
-    public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black }
+    public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
     public class Configuration: NSObject, @unchecked Sendable { public override init() { super.init() } }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
         public init(pointSize: CGFloat, weight: SymbolWeight = .regular, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
+        var look: Symbol.Look { .init(size: pointSize > 0 ? pointSize : 17, weight: weight.value, scale: scale == .small ? .small : scale == .large ? .large : .medium) }
     }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), none }
     let own: Own
@@ -379,26 +382,36 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
         self.init(.pixels(c), points: turned ? CGSize(width: h, height: w) : CGSize(width: w, height: h), scale: scale, orientation: orientation)
     }
-    public convenience init?(data: Data, scale: CGFloat = 1) { guard let c = CGImageSourceCreateWithData(data as CFData, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) else { return nil }; self.init(cgImage: c, scale: scale, orientation: .up) }
+    public convenience init?(data: Data, scale: CGFloat = 1) {
+        guard let s = CGImageSourceCreateWithData(data as CFData, nil), let c = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
+        let turned = Int(number((CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as NSDictionary?)?["Orientation"]) ?? 1)
+        self.init(cgImage: c, scale: scale, orientation: [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left][max(1, min(8, turned)) - 1])
+    }
     public convenience init?(contentsOfFile path: String) { guard let data = FileManager.default.contents(atPath: path) else { return nil }; self.init(data: data) }
     public convenience init?(named: String, in bundle: Bundle? = nil, compatibleWith: UITraitCollection? = nil) { unready("UIImage(named: \"\(named)\")") as Void; return nil }
-    /// Apple's symbols are its own and aren't here: the name is kept, the size and the drawing say they aren't ready.
-    public convenience init?(systemName: String, withConfiguration: Configuration? = nil) { self.init(.symbol(systemName), points: nil, scale: 3) }
-    public var size: CGSize { points ?? unready("the size of a symbol") }
+    /// Apple's symbols are its own and aren't here: Symbols.swift has drawings of ours for some of the names, and says how large each is.
+    public convenience init?(systemName: String, withConfiguration c: Configuration? = nil) { self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { symbolLook = c.look } }
+    public private(set) var symbolLook = Symbol.Look()
+    public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks: unready("the pixels of a drawing"); case .symbol(let name): unready("the drawing of the symbol \(name)") } }
-    public func withRenderingMode(_ m: RenderingMode) -> UIImage { UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m) }
-    public func withConfiguration(_ c: Configuration) -> UIImage { self }
-    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { self }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol: MainActor.assumeIsolated { pixels() } } }
+    public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
+    private func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges) = (look ?? symbolLook, tint, edges); return i }
+    public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
+    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.look) }
+    private(set) var edges: Edges?
     /// The colour it is drawn in, which `withTintColor` gave it.
     @_spi(Modules) public private(set) var tint: UIColor?
-    public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m); i.tint = c; return i }
-    public func preparingThumbnail(of size: CGSize) -> UIImage? { unready() }
-    public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { unready() }
+    public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = with(m); i.tint = c; return i }
+    public func preparingThumbnail(of size: CGSize) -> UIImage? { MainActor.assumeIsolated { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
+    public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
     public func preparingForDisplay() -> UIImage? { self }
-    public func resizableImage(withCapInsets: UIEdgeInsets, resizingMode: ResizingMode = .tile) -> UIImage { unready() }
-    public func pngData() -> Data? { unready() }
-    public func jpegData(compressionQuality: CGFloat) -> Data? { unready() }
-    @MainActor public func draw(in r: CGRect) { if case .none = own { return }; guard let ctx = UIGraphicsGetCurrentContext() else { return }; ctx.draw(cgImage!, in: r) }
+    public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
+    /// The picture as it lies in the file that is made has no turn to be told of.
+    private var flatPixels: CGImage? { if case .pixels(let c) = own, tint == nil, edges == nil { return c.redrawn(width: c.width, height: c.height, orientation: exif) }; return MainActor.assumeIsolated { pixels() } }
+    public func pngData() -> Data? { flatPixels.map { Painter.png($0) } }
+    public func jpegData(compressionQuality q: CGFloat) -> Data? { flatPixels.map { Painter.jpeg($0, q) } }
+    @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
 }

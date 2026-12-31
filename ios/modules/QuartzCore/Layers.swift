@@ -11,7 +11,6 @@ public struct CATransform3D: Equatable, Sendable {
 public let CATransform3DIdentity = CATransform3D(.identity)
 public func CATransform3DMakeTranslation(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { var t = CATransform3D(CGAffineTransform(translationX: x, y: y)); t.m43 = z; return t }
 public func CATransform3DMakeScale(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { var t = CATransform3D(CGAffineTransform(scaleX: x, y: y)); t.m33 = z; return t }
-public func CATransform3DMakeRotation(_ a: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { if x != 0 || y != 0 { unready("a turn out of the screen's plane") }; return CATransform3D(CGAffineTransform(rotationAngle: z < 0 ? -a : a)) }
 public func CATransform3DMakeAffineTransform(_ t: CGAffineTransform) -> CATransform3D { CATransform3D(t) }
 public func CATransform3DGetAffineTransform(_ t: CATransform3D) -> CGAffineTransform { t.flat }
 public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransform3DIdentity }
@@ -42,8 +41,11 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func draw(_ layer: CALayer, in ctx: CGContext)
     func layoutSublayers(of layer: CALayer)
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
+    /// What a view of UIKit's own shows, straight into the list.
+    func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
 }
 extension CALayerDelegate {
+    public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
     public func layoutSublayers(of layer: CALayer) {}
@@ -51,7 +53,7 @@ extension CALayerDelegate {
 }
 
 /// The turn in which what is on the screen is laid out: after what asked for it, and 120 times a second at most. UIKit says what
-/// `pass` is once a window shows. It lays out, and draws nothing yet.
+/// `pass` is once a window shows. It lays out; pixels are only made for who asks for them.
 @_spi(Modules) public enum Frame {
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
@@ -149,12 +151,41 @@ extension CALayerDelegate {
 
     open func setNeedsDisplay() { display_ = true }
     open func setNeedsDisplay(_ r: CGRect) { display_ = true }
-    private var display_ = false, layout_ = false
+    private var display_ = true, layout_ = false
     open func needsDisplay() -> Bool { display_ }
     open func displayIfNeeded() { if display_ { display_ = false; display() } }
-    open func display() { MainActor.assumeIsolated { delegate?.display(self) } }
+    /// Its delegate may give it a picture; if not, it is asked to draw one, which is kept as the marks that were made.
+    open func display() {
+        MainActor.assumeIsolated { delegate?.display(self) }
+        drawn = nil
+        guard contents == nil, !bounds.isEmpty else { return }
+        let ctx = CGContext(marksIn: CGSize(width: bounds.width * contentsScale, height: bounds.height * contentsScale))
+        ctx.scaleBy(x: contentsScale, y: contentsScale)
+        ctx.base = ctx.ctm
+        ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
+        draw(in: ctx)
+        guard ctx.hasMarks else { return }
+        let list = DisplayList()
+        ctx.write(into: list)
+        drawn = (list, bounds, contentsScale)
+    }
+    private var drawn: (list: DisplayList, room: CGRect, scale: CGFloat)?
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
-    open func render(in ctx: CGContext) { unready("CALayer.render(in:)") }
+    /// Draws it with all it holds, in its own space.
+    open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))); ctx.add(.list(list)) }
+    /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
+    open func paint(into list: DisplayList, scale: CGFloat) {
+        paintContents(into: list)
+        if let drawn {
+            list.save()
+            list.clip(.rect(bounds))
+            // What was drawn for another size stretches until it is drawn anew.
+            if drawn.room == bounds, drawn.scale >= scale || drawn.scale == 0 { list.transform(CGAffineTransform(a: 1 / drawn.scale, b: 0, c: 0, d: 1 / drawn.scale, tx: bounds.minX, ty: bounds.minY)); list.append(drawn.list) }
+            else { list.image(drawn.list.image(width: max(1, Int((drawn.room.width * drawn.scale).rounded(.up))), height: max(1, Int((drawn.room.height * drawn.scale).rounded(.up))), scale: 1), to: CALayer.place(drawn.room.size, in: bounds, contentsGravity)) }
+            list.restore()
+        }
+        MainActor.assumeIsolated { delegate?.paint(self, into: list, scale: scale) }
+    }
 
     open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }

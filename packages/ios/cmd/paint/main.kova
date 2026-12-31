@@ -10,9 +10,15 @@
 //   3 the file of a picture: width, height, px
 //   4 width, height, px: a PNG
 //   5 quality from 0 to 100, width, height, px: a JPEG
-//   6 the file of a picture: width and height as its header says them, turned
+//   6 the file of a picture: width and height as it lies there, how it is to be turned (1 to 8, as
+//     Exif counts), how many pictures follow each other
+//   7 the file of a picture: how many there are, for each how many ms it stands, width, height, px
+//   8 the number of a font from a list before, a size, the numbers of glyphs: for each how many
+//     words follow, then its steps (0 move, 1 line, 2 quadratic, 3 cubic, 4 close), each with its
+//     points, y up
 
 import gfx
+import gfx::codec
 import ios::paint
 import std
 import std::fs
@@ -96,7 +102,7 @@ fn answer_to(easel: mut paint::Easel, kind: u32, bytes: []u8, problem: mut Strin
             }
         }
         3 => {
-            let picture: ?gfx::Surface = paint::decode(bytes)
+            let picture: ?gfx::Surface = gfx::decode(bytes)
             if picture == null {
                 problem.* = "not a picture"
             } else {
@@ -121,15 +127,49 @@ fn answer_to(easel: mut paint::Easel, kind: u32, bytes: []u8, problem: mut Strin
             }
         }
         6 => {
-            let size: ?[2]u32 = paint::size_of(bytes)
-            if size == null {
+            let header: ?codec::Header = gfx::read_header(bytes)
+            if header == null {
                 problem.* = "not a picture"
             } else {
                 var out = List<u8>.new()
-                push_word(mut out, size[0])
-                push_word(mut out, size[1])
+                push_word(mut out, header.width)
+                push_word(mut out, header.height)
+                push_word(mut out, u32(header.orientation))
+                push_word(mut out, header.frames)
                 return out
             }
+        }
+        7 => {
+            let frames: ?List<gfx::Frame> = gfx::decode_frames(bytes)
+            if frames == null {
+                problem.* = "not a picture"
+            } else {
+                var out = List<u8>.new()
+                push_word(mut out, u32(frames.len()))
+                for f in frames {
+                    push_word(mut out, f.delay)
+                    out->append(sized(f.surface))
+                }
+                return out
+            }
+        }
+        8 => {
+            var out = List<u8>.new()
+            var at: usize = 8
+            for at + 4 <= bytes.len() {
+                let size: f32 = f32.from_bits(word_at(bytes, 4))
+                let steps: ?List<u32> = easel->outline(word_at(bytes, 0), size, word_at(bytes, at))
+                if steps == null {
+                    problem.* = "no such font: ${word_at(bytes, 0)}"
+                    break
+                }
+                push_word(mut out, u32(steps.len()))
+                for word in steps {
+                    push_word(mut out, word)
+                }
+                at += 4
+            }
+            return out
         }
         _ => problem.* = "no such request: ${kind}"
     }

@@ -3566,7 +3566,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### SIL Open Font License
+## SIL Open Font License
 
 Inter: Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter). Geist Mono: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git).
 

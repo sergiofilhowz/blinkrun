@@ -5,6 +5,8 @@ import Foundation
 /// iPhone's do; two letters that a font draws as one (`GSUB`) are still counted apart.
 public final class FontCut: @unchecked Sendable {
     let file: FontFile
+    /// The place itself, axis by axis.
+    let key: [Double]
     private let b: [UInt8], at: [Double], lock = NSLock()
     private var wide: Store?, near: Store?, kerns: [Int] = [], pairs: [UInt32: Int] = [:]
 
@@ -14,8 +16,8 @@ public final class FontCut: @unchecked Sendable {
     private func part(_ i: Int) -> Double { Double(i16(i)) / 16_384 }
 
     /// `values`: of the axes that aren't at their usual place. An optical size that nobody gives is the size of the font.
-    init(_ file: FontFile, _ values: [UInt32: Double], size: Double) {
-        (self.file, b) = (file, file.bytes)
+    init(_ file: FontFile, _ values: [UInt32: Double], size: Double, key: [Double]) {
+        (self.file, b, self.key) = (file, file.bytes, key)
         let b = file.bytes
         func u16(_ i: Int) -> Int { i + 1 < b.count ? Int(b[i]) << 8 | Int(b[i + 1]) : 0 }
         func part(_ i: Int) -> Double { Double(Int16(truncatingIfNeeded: u16(i))) / 16_384 }
@@ -182,6 +184,6 @@ extension FontFile {
         for (k, x) in variation ?? [:] { if let tag = (k as? NSNumber)?.uint32Value ?? (k as? Int).map(UInt32.init), let x = (x as? NSNumber)?.doubleValue ?? x as? Double ?? (x as? CGFloat).map(Double.init) ?? (x as? Int).map(Double.init) { v[tag] = x } }
         // An optical size past the ends of the axis is the same one.
         let key = axes.map { a in min(max(v[a.tag] ?? (a.tag == 0x6F70_737A ? Double(size) : a.usual), a.min), a.max) }
-        return lock.withLock { if let c = cuts[key] { return c }; let c = FontCut(self, v, size: Double(size)); cuts[key] = c; return c }
+        return lock.withLock { if let c = cuts[key] { return c }; let c = FontCut(self, v, size: Double(size), key: key); cuts[key] = c; return c }
     }
 }

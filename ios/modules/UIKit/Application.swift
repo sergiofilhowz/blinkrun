@@ -37,7 +37,7 @@ public nonisolated struct Phone: Sendable {
     }
     public var coordinateSpace: any UICoordinateSpace { ScreenSpace() }
     public var fixedCoordinateSpace: any UICoordinateSpace { ScreenSpace() }
-    public func snapshotView(afterScreenUpdates: Bool) -> UIView { unready() }
+    public func snapshotView(afterScreenUpdates: Bool) -> UIView { UIApplication.shared.keyWindow?.snapshotView(afterScreenUpdates: afterScreenUpdates) ?? UIView() }
 }
 private final class ScreenSpace: NSObject, UICoordinateSpace {
     var bounds: CGRect { UIScreen.main.bounds }

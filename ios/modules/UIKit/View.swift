@@ -39,6 +39,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         super.init()
         layer.delegate = self
         layer.frame = frame
+        layer.setNeedsDisplay()
     }
     public override convenience init() { self.init(frame: .zero) }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
@@ -152,8 +153,25 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; draw(bounds) }
     open func display(_ layer: CALayer) {}
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { NSNull() }
-    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool { unready("the pixels of a view") }
-    open func snapshotView(afterScreenUpdates: Bool) -> UIView? { unready("the pixels of a view") }
+    /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
+    open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    /// False where there is nothing to be seen, as in a view of no size.
+    @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
+        guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }
+        layer.layoutIfNeeded()
+        let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
+        list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
+        list.clip(.rect(bounds))
+        layer.writeOwn(into: list, scale: max(1, abs(ctx.ctm.a)))
+        ctx.add(.list(list))
+        return true
+    }
+    open func snapshotView(afterScreenUpdates: Bool) -> UIView? {
+        guard !bounds.isEmpty else { return nil }
+        let k = window?.screen.scale ?? UIScreen.main.scale, v = UIImageView(image: UIImage(cgImage: picture(scale: k), scale: k, orientation: .up))
+        v.frame = CGRect(origin: .zero, size: bounds.size)
+        return v
+    }
 
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
@@ -310,10 +328,25 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open override var intrinsicContentSize: CGSize { image?.size ?? super.intrinsicContentSize }
+    private var shown: UIImage? { let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    open override var intrinsicContentSize: CGSize { shown?.size ?? super.intrinsicContentSize }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard let i = shown else { return }
+        // Symbols keep their proportions unless they are to fill the view.
+        let r = place(i.size)
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+    }
 }
 @MainActor @preconcurrency open class UILabel: UIView {
-    open var text: String?, attributedText: NSAttributedString?, font: UIFont! = .systemFont(ofSize: 17), textColor: UIColor! = .label, textAlignment = NSTextAlignment.natural, numberOfLines = 1, lineBreakMode = NSLineBreakMode.byTruncatingTail, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, isEnabled = true, preferredMaxLayoutWidth: CGFloat = 0
+    open var text: String? { didSet { setNeedsDisplay() } }
+    open var attributedText: NSAttributedString? { didSet { setNeedsDisplay() } }
+    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { setNeedsDisplay() } }
+    open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
+    open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
+    open var numberOfLines = 1 { didSet { setNeedsDisplay() } }
+    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
+    open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0
+    open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (attributedText?.string ?? text, nil, .staticText) }
     private func words(_ width: CGFloat) -> CGSize {
         let all = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
@@ -322,6 +355,32 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    open var highlightedTextColor: UIColor?, isHighlighted = false, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(n == 1 ? 0 : b.width); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func drawText(in r: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let list = DisplayList()
+        write(into: list, in: r)
+        ctx.add(.list(list))
+    }
+    /// Whether an app draws the words in a room of its own, which `draw` then does.
+    private func write(into list: DisplayList, in r: CGRect) {
+        let given = attributedText ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        guard given.length > 0, r.width > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
+        // An alignment of the label holds where the text has none of its own.
+        if attributedText == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
+        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font)
+        if adjustsFontSizeToFitWidth, t.truncated, attributedText == nil {
+            let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
+            var k: CGFloat = 1
+            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
+        }
+        let px = 1 / max(1, traitCollection.displayScale), y = r.minY + (((r.height - t.size.height) / 2) / px).rounded() * px, color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
+    }
+    /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
+    open override func draw(_ rect: CGRect) { drawText(in: rect) }
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width) }
 }
 public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
@@ -339,6 +398,9 @@ public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, ligh
     public private(set) var isAnimating = false
     public init(style: Style) { self.style = style; super.init(frame: .zero) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { writeSpinner(into: list, in: bounds, color.resolvedColor(with: traitCollection).cgColor, large: style == .large) }
     open func startAnimating() { isAnimating = true; isHidden = false }
     open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
 }

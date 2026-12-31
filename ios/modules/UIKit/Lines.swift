@@ -109,7 +109,7 @@ import CoreGraphics
     static func advances(_ units: [UInt16], _ runs: [Run]) -> [CGFloat] {
         var out = [CGFloat](repeating: 0, count: units.count), at = 0, joined = false, flag = false
         for run in runs {
-            let end = min(units.count, at + run.count), kerned = run.room == nil && run.font.file != nil
+            let end = min(units.count, at + run.count), kerned = run.room == nil
             var last: Int?
             while at < end {
                 let c = units[at]
@@ -151,7 +151,7 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: width.isFinite ? width : 1e7, height: 0), glyphPosition: .zero, characterIndex: at) }
-            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: (a[.kern] as? NSNumber).map { CGFloat($0.doubleValue) } ?? a[.kern] as? CGFloat ?? 0, lift: (a[.baselineOffset] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0, room: room))
+            runs.append(.init(count: end - at, font: a[.font] as? CTFont ?? usual, kern: CGFloat(number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room))
             at = end
         }
         if runs.isEmpty { runs = [.init(count: 0, font: usual)] }

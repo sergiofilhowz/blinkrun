@@ -119,7 +119,7 @@ extension CGPath {
 
     // MARK: A part of it, by its length
 
-    @_spi(Modules) public func part(from a: CGFloat, to b: CGFloat) -> CGPath {
+    public func part(from a: CGFloat, to b: CGFloat) -> CGPath {
         let a = max(0, min(1, a)), b = max(0, min(1, b)), out = CGMutablePath()
         guard a < b else { return out }
         if a == 0, b == 1 { return self }

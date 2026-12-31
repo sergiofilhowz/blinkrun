@@ -33,12 +33,6 @@ final class BasketTests: XCTestCase {
         counter.button.sendActions(for: .touchUpInside)
         XCTAssertEqual(counter.count, 1)
     }
-
-    /// Not written yet: it says so, and the ones after it still run.
-    func testAWindowIsAPicture() {
-        UIWindow().drawHierarchy(in: .zero, afterScreenUpdates: true)
-        XCTFail("it went on")
-    }
 }
 
 @Test(arguments: [["a", "b"], ["b", "a"]])

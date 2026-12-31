@@ -114,6 +114,7 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
 @MainActor @preconcurrency open class CAShapeLayer: CALayer, @unchecked Sendable {
     open var path: CGPath?, fillColor: CGColor? = .black, fillRule = CAShapeLayerFillRule.nonZero, strokeColor: CGColor?, strokeStart: CGFloat = 0, strokeEnd: CGFloat = 1
     open var lineWidth: CGFloat = 1, miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintShape(into: list) }
 }
 public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: String; public static let nonZero = Self(rawValue: "non-zero"), evenOdd = Self(rawValue: "even-odd") }
 public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
@@ -121,5 +122,6 @@ public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: St
 public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
 @MainActor @preconcurrency open class CAGradientLayer: CALayer, @unchecked Sendable {
     open var colors: [Any]?, locations: [NSNumber]?, startPoint = CGPoint(x: 0.5, y: 0), endPoint = CGPoint(x: 0.5, y: 1), type = CAGradientLayerType.axial
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list) }
 }
-@MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false }
+@MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false; open override func paint(into list: DisplayList, scale: CGFloat) { unready("a CATextLayer") } }

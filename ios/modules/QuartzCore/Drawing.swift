@@ -1,0 +1,178 @@
+import CoreGraphics
+
+// A tree of layers as operations of a display list.
+
+extension CATransform3D {
+    /// First this one, then `b`: points are rows here.
+    public func then(_ b: CATransform3D) -> CATransform3D {
+        let x = [m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44], y = [b.m11, b.m12, b.m13, b.m14, b.m21, b.m22, b.m23, b.m24, b.m31, b.m32, b.m33, b.m34, b.m41, b.m42, b.m43, b.m44]
+        var out = [CGFloat](repeating: 0, count: 16)
+        for r in 0..<4 { for c in 0..<4 { out[4 * r + c] = x[4 * r] * y[c] + x[4 * r + 1] * y[4 + c] + x[4 * r + 2] * y[8 + c] + x[4 * r + 3] * y[12 + c] } }
+        return CATransform3D(out)
+    }
+    init(_ m: [CGFloat]) { self.init(); (m11, m12, m13, m14, m21, m22, m23, m24) = (m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]); (m31, m32, m33, m34, m41, m42, m43, m44) = (m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]) }
+    /// Whether what lies in the plane of the screen stays in it, seen from straight ahead.
+    public var isFlat: Bool { m13 == 0 && m23 == 0 && m14 == 0 && m24 == 0 && m44 == 1 }
+    /// What it does to the plane, as three rows that a column of x, y and 1 goes through.
+    public var onPlane: [CGFloat] { [m11, m21, m41, m12, m22, m42, m14, m24, m44] }
+}
+public func CATransform3DIsAffine(_ t: CATransform3D) -> Bool { t.isFlat && t.m31 == 0 && t.m32 == 0 && t.m33 == 1 && t.m34 == 0 && t.m43 == 0 }
+public func CATransform3DEqualToTransform(_ a: CATransform3D, _ b: CATransform3D) -> Bool { a == b }
+public func CATransform3DConcat(_ a: CATransform3D, _ b: CATransform3D) -> CATransform3D { a.then(b) }
+public func CATransform3DTranslate(_ t: CATransform3D, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { CATransform3DMakeTranslation(x, y, z).then(t) }
+public func CATransform3DScale(_ t: CATransform3D, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { CATransform3DMakeScale(x, y, z).then(t) }
+public func CATransform3DRotate(_ t: CATransform3D, _ a: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { CATransform3DMakeRotation(a, x, y, z).then(t) }
+/// Around the line from the middle to x, y, z.
+public func CATransform3DMakeRotation(_ a: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    let n = (x * x + y * y + z * z).squareRoot()
+    guard n > 0 else { return CATransform3DIdentity }
+    let (x, y, z) = (x / n, y / n, z / n), (c, s) = (cos(a), sin(a)), k = 1 - c
+    return CATransform3D([c + x * x * k, x * y * k + z * s, x * z * k - y * s, 0, y * x * k - z * s, c + y * y * k, y * z * k + x * s, 0, z * x * k + y * s, z * y * k - x * s, c + z * z * k, 0, 0, 0, 0, 1])
+}
+public func CATransform3DInvert(_ t: CATransform3D) -> CATransform3D {
+    var a = [[t.m11, t.m12, t.m13, t.m14], [t.m21, t.m22, t.m23, t.m24], [t.m31, t.m32, t.m33, t.m34], [t.m41, t.m42, t.m43, t.m44]], b: [[CGFloat]] = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    for i in 0..<4 {
+        var best = i
+        for r in i..<4 where abs(a[r][i]) > abs(a[best][i]) { best = r }
+        // One that flattens everything has no inverse, and stays as it is.
+        guard a[best][i] != 0 else { return t }
+        a.swapAt(i, best); b.swapAt(i, best)
+        let k = a[i][i]
+        for c in 0..<4 { a[i][c] /= k; b[i][c] /= k }
+        for r in 0..<4 where r != i { let f = a[r][i]; if f != 0 { for c in 0..<4 { a[r][c] -= f * a[i][c]; b[r][c] -= f * b[i][c] } } }
+    }
+    return CATransform3D(b.flatMap { $0 })
+}
+
+extension CALayer {
+    /// The shape of its background, with its corners.
+    public var outline: Outline { outline(bounds, inset: 0) }
+    private func outline(_ r: CGRect, inset: CGFloat) -> Outline {
+        let r = r.insetBy(dx: inset, dy: inset), most = min(bounds.width, bounds.height) / 2, k = max(0, min(cornerRadius, most) - inset)
+        guard k > 0 else { return .rect(r) }
+        func of(_ c: CACornerMask) -> CGFloat { maskedCorners.contains(c) ? k : 0 }
+        return .rounded(r, [of(.layerMinXMinYCorner), of(.layerMaxXMinYCorner), of(.layerMaxXMaxYCorner), of(.layerMinXMaxYCorner)], smooth: cornerCurve == .continuous)
+    }
+    /// From its own space to its superlayer's, depth and all.
+    private var toSuper3D: CATransform3D {
+        CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
+    }
+    /// The part of its own space that it and those in it may draw on.
+    private var reach: CGRect {
+        var r = bounds
+        if shadowOpacity > 0 { r = r.union((shadowPath?.boundingBoxOfPath ?? bounds).offsetBy(dx: shadowOffset.width, dy: shadowOffset.height).insetBy(dx: -3 * shadowRadius, dy: -3 * shadowRadius)) }
+        if !masksToBounds { for one in sublayers ?? [] where !one.isHidden { r = r.union(one.reach.applying(one.toSuper)) } }
+        return r
+    }
+
+    /// Writes it and all it holds, in the space of its superlayer. `scale`: how many px a point there has.
+    public func write(into list: DisplayList, scale: CGFloat, under: CATransform3D? = nil) {
+        guard !isHidden, opacity > 0 else { return }
+        var place = toSuper3D
+        if let under { place = place.then(under) }
+        if place.isFlat {
+            list.save()
+            list.transform(place.flat)
+        } else {
+            // Turned away from who looks at it.
+            if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
+            list.turned(reach, place.onPlane)
+        }
+        writeOwn(into: list, scale: scale)
+        list.restore()
+    }
+    /// The same in its own space, without its place, for a picture of it alone.
+    public func writeOwn(into list: DisplayList, scale: CGFloat) {
+        displayIfNeeded()
+        var ends = 0
+        if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
+        if compositingFilter != nil { unready("the compositing filter of a layer") as Void }
+        if isGeometryFlipped { unready("a layer whose y goes up") as Void }
+        if opacity < 1 || mask != nil { list.layer(opacity: CGFloat(opacity)); ends += 1 }
+        if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
+            let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!
+            if let shadowPath { list.shadow(.path(shadowPath), shadowOffset, sigma: shadowRadius, c) }
+            else if let b = backgroundColor, b.alpha == 1, mask == nil { list.shadow(outline, shadowOffset, sigma: shadowRadius, c) }
+            // The shadow of what is really drawn.
+            else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
+        }
+        if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b)) }
+        if masksToBounds { list.save(); list.clip(outline) }
+        paint(into: list, scale: scale)
+        let all = (sublayers ?? []).enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
+        if sublayerTransform == CATransform3DIdentity { for (_, one) in all { one.write(into: list, scale: scale) } }
+        else {
+            // It turns around the anchor point.
+            let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
+            let t = CATransform3DMakeTranslation(-x, -y, 0).then(sublayerTransform).then(CATransform3DMakeTranslation(x, y, 0))
+            for (_, one) in all { one.write(into: list, scale: scale, under: t) }
+        }
+        if masksToBounds { list.restore() }
+        if borderWidth > 0, let c = borderColor, c.alpha > 0 { list.stroke(outline(bounds, inset: borderWidth / 2), .color(c), ListLine(borderWidth)) }
+        if let mask { list.layer(blend: .destinationIn); mask.write(into: list, scale: scale); list.restore() }
+        for _ in 0..<ends { list.restore() }
+    }
+    /// The picture that a layer has, as its gravity says.
+    func paintContents(into list: DisplayList) {
+        guard let contents else { return }
+        guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
+        let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
+        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), quality: CGInterpolationQuality = magnificationFilter == .nearest ? .none : .default
+        let to = CALayer.place(size, in: bounds, contentsGravity)
+        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality) }
+        // Its edges keep their size, and what is between them stretches.
+        let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
+        let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
+        let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), quality: quality) } }
+    }
+    /// Where something of a size goes in a room.
+    public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {
+        func at(_ x: CGFloat, _ y: CGFloat, _ s: CGSize) -> CGRect { CGRect(x: r.minX + (r.width - s.width) * x, y: r.minY + (r.height - s.height) * y, width: s.width, height: s.height) }
+        switch g {
+        case .resizeAspect, .resizeAspectFill:
+            guard s.width > 0, s.height > 0 else { return r }
+            let k = g == .resizeAspect ? min(r.width / s.width, r.height / s.height) : max(r.width / s.width, r.height / s.height)
+            return at(0.5, 0.5, CGSize(width: s.width * k, height: s.height * k))
+        case .center: return at(0.5, 0.5, s)
+        case .top: return at(0.5, 0, s)
+        case .bottom: return at(0.5, 1, s)
+        case .left: return at(0, 0.5, s)
+        case .right: return at(1, 0.5, s)
+        case .topLeft: return at(0, 0, s)
+        case .topRight: return at(1, 0, s)
+        case .bottomLeft: return at(0, 1, s)
+        case .bottomRight: return at(1, 1, s)
+        default: return r
+        }
+    }
+}
+
+extension CAShapeLayer {
+    func paintShape(into list: DisplayList) {
+        guard let path, !path.isEmpty else { return }
+        if let c = fillColor, c.alpha > 0 { list.fill(.path(path), .color(c), rule: fillRule == .evenOdd ? .evenOdd : .winding) }
+        if let c = strokeColor, c.alpha > 0, lineWidth > 0, strokeEnd > strokeStart {
+            let part = strokeStart <= 0 && strokeEnd >= 1 ? path : path.part(from: strokeStart, to: strokeEnd)
+            list.stroke(.path(part), .color(c), ListLine(lineWidth, cap: lineCap == .round ? .round : lineCap == .square ? .square : .butt, join: lineJoin == .round ? .round : lineJoin == .bevel ? .bevel : .miter, miter: miterLimit, dash: (lineDashPattern ?? []).map { CGFloat($0.doubleValue) }, phase: lineDashPhase))
+        }
+    }
+}
+extension CAGradientLayer {
+    func paintGradient(into list: DisplayList) {
+        let all = (colors ?? []).map { $0 as! CGColor }
+        guard !all.isEmpty, !bounds.isEmpty else { return }
+        let stops: [Ink.Stop] = all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }
+        func at(_ p: CGPoint) -> CGPoint { CGPoint(x: bounds.minX + p.x * bounds.width, y: bounds.minY + p.y * bounds.height) }
+        let a = at(startPoint), b = at(endPoint)
+        switch type {
+        case .radial:
+            // An ellipse, whose half width and height the end point says.
+            let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
+            guard rx > 0, ry > 0 else { return }
+            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)))
+        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)))
+        default: list.fill(outline, .linear(stops, a, b))
+        }
+    }
+}

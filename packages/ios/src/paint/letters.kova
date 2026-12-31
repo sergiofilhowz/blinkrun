@@ -168,3 +168,39 @@ fn (f: mut Fonts)->glyph(set: gfx::FontSet, glyph: u32) raster::Path {
     }
     return f.system->run_path(run, 0.0, 0.0)
 }
+
+// The shape of a glyph of a font that a list brought, at a size and with y going up: for each step
+// its kind, as in the shapes of lists, then its points. Null when there is no such font.
+pub fn (e: mut Easel)->outline(font: u32, size: f32, glyph: u32) ?List<u32> {
+    let known: ?ListFont = e.fonts.known.get(font)
+    if known == null || known.kind != FontKind.File {
+        return null
+    }
+    let shape: raster::Path = e.fonts->glyph(known.set, glyph)
+    let grow: f32 = size / KEPT_SIZE
+    let slant: f32 = known.slant
+    var out = List<u32>.new()
+    var at: usize = 0
+    for verb in shape.verbs {
+        let step: [2]u32 = step_of(verb)
+        out->push(step[0])
+        for _ in 0..<step[1] {
+            let p: raster::Point = shape.points[at]
+            at += 1
+            out->push(f32.to_bits((p.x - slant * p.y) * grow))
+            out->push(f32.to_bits(-p.y * grow))
+        }
+    }
+    return out
+}
+
+// The kind of a step in a list, and how many points it has.
+fn step_of(verb: raster::Verb) [2]u32 {
+    match verb {
+        raster::Verb.Move => return [0, 1]
+        raster::Verb.Line => return [1, 1]
+        raster::Verb.Quad => return [2, 2]
+        raster::Verb.Cubic => return [3, 3]
+        _ => return [4, 0]
+    }
+}
