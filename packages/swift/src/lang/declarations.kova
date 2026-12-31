@@ -1,0 +1,793 @@
+// Declarations, their modifiers and attributes.
+
+// A word that can begin a declaration, or stand before it. The rest is decided by `declares`.
+fn (p: Parser).may_declare() bool {
+    match p.tok.atom {
+        W_IMPORT,
+        W_LET,
+        W_VAR,
+        W_FUNC,
+        W_STRUCT,
+        W_CLASS,
+        W_ENUM,
+        W_PROTOCOL,
+        W_EXTENSION,
+        W_TYPEALIAS => return true
+        W_ASSOCIATEDTYPE,
+        W_INIT,
+        W_DEINIT,
+        W_SUBSCRIPT,
+        W_OPERATOR,
+        W_PRECEDENCEGROUP,
+        W_CASE,
+        W_ACTOR,
+        W_MACRO => return true
+        _ => return modifier_bit(p.tok.atom) != 0 || access_level(p.tok.atom) != 0
+    }
+}
+
+fn modifier_bit(atom: u32) u32 {
+    match atom {
+        W_STATIC => return MOD_STATIC
+        W_CLASS => return MOD_CLASS
+        W_FINAL => return MOD_FINAL
+        W_OVERRIDE => return MOD_OVERRIDE
+        W_MUTATING => return MOD_MUTATING
+        W_NONMUTATING => return MOD_NONMUTATING
+        W_LAZY => return MOD_LAZY
+        W_WEAK => return MOD_WEAK
+        W_UNOWNED => return MOD_UNOWNED
+        W_REQUIRED => return MOD_REQUIRED
+        W_CONVENIENCE => return MOD_CONVENIENCE
+        W_INDIRECT => return MOD_INDIRECT
+        W_DYNAMIC => return MOD_DYNAMIC
+        W_OPTIONAL => return MOD_OPTIONAL
+        W_PREFIX => return MOD_PREFIX
+        W_POSTFIX => return MOD_POSTFIX
+        W_INFIX => return MOD_INFIX
+        W_NONISOLATED => return MOD_NONISOLATED
+        W_ISOLATED, W_DISTRIBUTED => return MOD_ISOLATED
+        W_CONSUMING, W_XX_CONSUMING => return MOD_CONSUMING
+        W_BORROWING => return MOD_BORROWING
+        W_ASYNC => return MOD_ASYNC
+        W_UNSAFE => return MOD_UNSAFE
+        _ => return 0
+    }
+}
+
+fn access_level(atom: u32) u32 {
+    match atom {
+        W_PRIVATE => return ACCESS_PRIVATE
+        W_FILEPRIVATE => return ACCESS_FILE
+        W_INTERNAL => return ACCESS_INTERNAL
+        W_PACKAGE => return ACCESS_PACKAGE
+        W_PUBLIC => return ACCESS_PUBLIC
+        W_OPEN => return ACCESS_OPEN
+        _ => return 0
+    }
+}
+
+// Whether what stands at the token declares something, after any number of modifiers. Many of them
+// are names elsewhere.
+fn (p: mut Parser)->declares(member: bool) bool {
+    let here: Place = p.place()
+    let yes: bool = p->reaches_declaration(member)
+    p->back(here)
+    return yes
+}
+
+fn (p: mut Parser)->reaches_declaration(member: bool) bool {
+    var first = true
+    for {
+        if p.is(Tk.At) {
+            return true
+        }
+        if (
+            !p.is(Tk.Name)
+            || p.tok.quoted
+            || (!first && p.tok.fresh && !member && p.tok.atom > LAST_RESERVED)
+        ) {
+            return false
+        }
+        let atom: u32 = p.tok.atom
+        match atom {
+            W_IMPORT,
+            W_LET,
+            W_VAR,
+            W_FUNC,
+            W_STRUCT,
+            W_ENUM,
+            W_PROTOCOL,
+            W_EXTENSION,
+            W_TYPEALIAS => return true
+            W_ASSOCIATEDTYPE, W_DEINIT, W_OPERATOR, W_PRECEDENCEGROUP => return true
+            W_INIT, W_SUBSCRIPT, W_CASE => return member
+            W_ACTOR, W_MACRO => {
+                p->next()
+                return p.names() && !p.tok.fresh
+            }
+            _ => {}
+        }
+        if modifier_bit(atom) == 0 && access_level(atom) == 0 {
+            return false
+        }
+        first = false
+        p->next()
+        if p.is(Tk.LeftParen) && !p.tok.fresh {
+            let inside: String = p.src[usize(p.tok.at)..<p.past_group(usize(p.tok.at))]
+            if atom != W_UNOWNED && atom != W_NONISOLATED && inside != "(set)" {
+                return false
+            }
+            p->skip_group()
+        }
+        // `class Name`
+        if (
+            atom == W_CLASS
+            && p.names()
+            && modifier_bit(p.tok.atom) == 0
+            && access_level(p.tok.atom) == 0
+        ) {
+            return true
+        }
+    }
+}
+
+fn (p: mut Parser)->modifiers() u32 {
+    let at: u32 = p.tok.at
+    var bits: u32 = 0
+    var access: u32 = 0
+    var attributes = List<u32>.new()
+    for {
+        if p.is(Tk.At) {
+            attributes->push(p->attribute())
+            continue
+        }
+        if !p.is(Tk.Name) || p.tok.quoted {
+            break
+        }
+        let atom: u32 = p.tok.atom
+        let level: u32 = access_level(atom)
+        if level != 0 {
+            p->next()
+            if p.is(Tk.LeftParen) {
+                p->skip_group()
+                access = (access & 15) | (level * 16)
+            } else {
+                access = (access & 240) | level
+            }
+            continue
+        }
+        let bit: u32 = modifier_bit(atom)
+        if bit == 0 {
+            break
+        }
+        if atom == W_CLASS {
+            let ahead: Token = p->peek()
+            if ahead.kind != Tk.Name || ahead.quoted || !is_after_class(ahead.atom) {
+                break
+            }
+        }
+        if atom == W_PREFIX || atom == W_POSTFIX || atom == W_INFIX || atom == W_ISOLATED {
+            let ahead: Token = p->peek()
+            if ahead.kind != Tk.Name {
+                break
+            }
+        }
+        p->next()
+        bits |= bit
+        if p.is(Tk.LeftParen) && !p.tok.fresh {
+            let text: String = p.src[usize(p.tok.at)..<p.past_group(usize(p.tok.at))]
+            if text == "(unsafe)" {
+                if atom == W_UNOWNED {
+                    bits |= MOD_UNOWNED_UNSAFE
+                } else {
+                    bits |= MOD_UNSAFE
+                }
+            }
+            p->skip_group()
+        }
+    }
+    if bits == 0 && access == 0 && attributes.len() == 0 {
+        return 0
+    }
+    let list: u32 = p.tree->list(attributes)
+    return p->node(Nk.Mods, at, bits, list, access)
+}
+
+// What makes `class` a modifier.
+fn is_after_class(atom: u32) bool {
+    match atom {
+        W_VAR, W_LET, W_FUNC, W_SUBSCRIPT => return true
+        W_CLASS => return false
+        _ => return modifier_bit(atom) != 0 || access_level(atom) != 0
+    }
+}
+
+pub fn (p: mut Parser)->attribute() u32 {
+    let at: u32 = p.tok.at
+    p->next()
+    if !p.is(Tk.Name) {
+        p->fail(p.tok.at, "the name of an attribute")
+        return 0
+    }
+    let first: u32 = p.tok.atom
+    let begins: u8 = p.src[usize(p.tok.at)]
+    var type: u32 = 0
+    if p.names() {
+        type = p->type_simple()
+    } else {
+        p->next()
+    }
+    var name: u32 = first
+    if type != 0 {
+        name = p.tree.at(type).a
+    }
+    var given: u32 = 0
+    if p.touches(Tk.LeftParen) {
+        var raw = false
+        match name {
+            W_AVAILABLE, W_OBJC, W_CONVENTION, W_ISOLATED => raw = true
+            _ => {
+                let text: String = p.atoms.name(name)
+                raw = (
+                    (
+                        begins == '_'
+                        && text != "_silgen_name"
+                        && text != "_cdecl"
+                        && text != "_native"
+                    )
+                    || text == "inline"
+                    || text == "backDeployed"
+                    || text == "attached"
+                    || text == "freestanding"
+                    || text == "implementation"
+                )
+            }
+        }
+        if raw {
+            p->skip_group()
+        } else {
+            given = p->arguments(Tk.RightParen)
+        }
+    }
+    return p->node(Nk.Attribute, at, name, given, type)
+}
+
+pub fn (p: mut Parser)->declaration(member: bool) u32 {
+    let at: u32 = p.tok.at
+    let mods: u32 = p->modifiers()
+    if p.is(Tk.Pound) {
+        return p->macro_use()
+    }
+    if !p.is(Tk.Name) {
+        p->fail(p.tok.at, "a declaration")
+        return 0
+    }
+    let word: u32 = p.tok.atom
+    match word {
+        W_IMPORT => return p->import_declaration(at, mods)
+        W_LET, W_VAR => return p->variables(at, mods, word == W_LET)
+        W_FUNC => {
+            p->next()
+            let name: u32 = p->function_name()
+            return p->function_rest(Nk.Function, at, name, mods, 0)
+        }
+        W_INIT => {
+            p->next()
+            var kind: u32 = 0
+            if p->take(Tk.Question) {
+                kind = 1
+            } else if p->take(Tk.Bang) {
+                kind = 2
+            }
+            return p->function_rest(Nk.Init, at, W_INIT, mods, kind)
+        }
+        W_DEINIT => {
+            p->next()
+            let body: u32 = p->later_body()
+            let record: u32 = p.tree->list([0, 0, 0, 0, 0, 0, body, 0])
+            return p->node(Nk.Deinit, at, W_DEINIT, mods, record)
+        }
+        W_SUBSCRIPT => {
+            p->next()
+            return p->function_rest(Nk.Subscript, at, W_SUBSCRIPT, mods, 0)
+        }
+        W_MACRO => {
+            p->next()
+            let name: u32 = p->name("the name of a macro")
+            return p->macro_rest(at, name, mods)
+        }
+        W_STRUCT => return p->type_declaration(Nk.Struct, at, mods)
+        W_CLASS => return p->type_declaration(Nk.Class, at, mods)
+        W_ENUM => return p->type_declaration(Nk.Enum, at, mods)
+        W_ACTOR => return p->type_declaration(Nk.Actor, at, mods)
+        W_PROTOCOL => return p->type_declaration(Nk.Protocol, at, mods)
+        W_EXTENSION => {
+            p->next()
+            let subject: u32 = p->type_whole()
+            return p->type_rest(Nk.Extension, at, 0, mods, 0, subject)
+        }
+        W_TYPEALIAS => {
+            p->next()
+            let name: u32 = p->name("the name of a type")
+            let generics: u32 = p->generics()
+            p->want(Tk.Assign, "`=`")
+            let type: u32 = p->type_whole()
+            let requirements: u32 = p->requirements()
+            let record: u32 = p.tree->list([generics, type, requirements, 0])
+            return p->node(Nk.TypeAlias, at, name, mods, record)
+        }
+        W_ASSOCIATEDTYPE => {
+            p->next()
+            let name: u32 = p->name("the name of a type")
+            let inherits: u32 = p->inherits()
+            var type: u32 = 0
+            if p->take(Tk.Assign) {
+                type = p->type_whole()
+            }
+            let requirements: u32 = p->requirements()
+            let record: u32 = p.tree->list([0, type, requirements, inherits])
+            return p->node(Nk.Associated, at, name, mods, record)
+        }
+        W_CASE => {
+            if member {
+                return p->enum_cases(at, mods)
+            }
+        }
+        W_OPERATOR => {
+            p->next()
+            let name: u32 = p.tok.atom
+            p->next()
+            var group: u32 = 0
+            if p->take(Tk.Colon) {
+                group = p->name("the name of a precedence group")
+            }
+            return p->node(Nk.Operator, at, name, mods, group)
+        }
+        W_PRECEDENCEGROUP => return p->precedence_group(at, mods)
+        _ => {}
+    }
+    p->fail(p.tok.at, "a declaration")
+    return 0
+}
+
+fn (p: mut Parser)->import_declaration(at: u32, mods: u32) u32 {
+    p->next()
+    var part: u32 = 0
+    match p.tok.atom {
+        W_CLASS, W_STRUCT, W_ENUM, W_PROTOCOL, W_FUNC, W_VAR, W_LET, W_TYPEALIAS => {
+            part = 1
+            p->next()
+        }
+        _ => {}
+    }
+    var names = List<u32>.new()
+    for {
+        names->push(p->member_name())
+        if !p->take(Tk.Dot) {
+            break
+        }
+    }
+    let list: u32 = p.tree->list(names)
+    return p->node(Nk.Import, at, list, mods, part)
+}
+
+fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool) u32 {
+    p->next()
+    let plain: bool = p.plain
+    p.plain = false
+    var out = List<u32>.new()
+    for {
+        let here: u32 = p.tok.at
+        let pattern: u32 = p->pattern_typed()
+        var value: u32 = 0
+        if p->take(Tk.Assign) {
+            value = p->expression()
+        }
+        var accessors: u32 = 0
+        if p.is(Tk.LeftBrace) && !fixed {
+            accessors = p->accessors()
+        }
+        out->push(p->node(Nk.Bind, here, pattern, value, accessors))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p.plain = plain
+    // `var x, y: Int`: the type is that of those before it too.
+    var i: usize = out.len()
+    for i > 1 {
+        i -= 1
+        let next: Node = p.tree.at(p.tree.at(out[i]).a)
+        let one: Node = p.tree.at(out[i - 1])
+        let pattern: Node = p.tree.at(one.a)
+        if next.kind == Nk.PatternTyped && pattern.kind != Nk.PatternTyped && one.b == 0 {
+            if one.c == 0 {
+                let typed: u32 = p->node(Nk.PatternTyped, pattern.at, one.a, next.b, 0)
+                p.tree.nodes[usize(typed)].end = pattern.end
+                p.tree.nodes[usize(out[i - 1])].a = typed
+            }
+        }
+    }
+    let list: u32 = p.tree->list(out)
+    return p->node(Nk.Var, at, list, mods, u32(fixed))
+}
+
+fn is_accessor(atom: u32) bool {
+    match atom {
+        W_GET, W_SET, W_WILL_SET, W_DID_SET, W_X_MODIFY, W_X_READ, W_BORROW, W_MUTATE => return true
+        W_UNSAFE_ADDRESS, W_UNSAFE_MUTABLE_ADDRESS, W_INIT => return true
+        _ => return false
+    }
+}
+
+// Whether the braces hold accessors, and not the statements of a getter.
+fn (p: mut Parser)->holds_accessors() bool {
+    let here: Place = p.place()
+    p->next()
+    for p.is(Tk.At) {
+        p->next()
+        p->next()
+        if p.touches(Tk.LeftParen) {
+            p->skip_group()
+        }
+    }
+    for (
+        p.is(Tk.Name)
+        && !p.tok.quoted
+        && (
+            p.tok.atom == W_MUTATING
+            || p.tok.atom == W_NONMUTATING
+            || p.tok.atom == W_XX_CONSUMING
+            || p.tok.atom == W_BORROWING
+        )
+    ) {
+        p->next()
+    }
+    var yes = false
+    if p.is(Tk.Name) && !p.tok.quoted && is_accessor(p.tok.atom) {
+        p->next()
+        match p.tok.kind {
+            Tk.LeftBrace, Tk.RightBrace, Tk.LeftParen, Tk.At => yes = true
+            Tk.Name => {
+                yes = (
+                    is_accessor(p.tok.atom)
+                    || p.word(W_ASYNC)
+                    || p.word(W_THROWS)
+                    || p.word(W_MUTATING)
+                    || p.word(W_NONMUTATING)
+                )
+            }
+            _ => {}
+        }
+    }
+    p->back(here)
+    return yes
+}
+
+// A list of `Accessor`, or the `Body` of a getter alone. The two are told apart by the node: a list
+// has none.
+fn (p: mut Parser)->accessors() u32 {
+    let from: u32 = p.tok.at
+    if !p->holds_accessors() {
+        let body: u32 = p->later_body()
+        let record: u32 = p.tree->list([0, 0, 0, body])
+        let getter: u32 = p->node(Nk.Accessor, from, W_GET, 0, record)
+        return p.tree->list([getter])
+    }
+    p->next()
+    var out = List<u32>.new()
+    for !p.is(Tk.RightBrace) && !p.is(Tk.End) {
+        let at: u32 = p.tok.at
+        let mods: u32 = p->modifiers()
+        let word: u32 = p.tok.atom
+        if !p.is(Tk.Name) || !is_accessor(word) {
+            p->fail(p.tok.at, "`get` or `set`")
+            return 0
+        }
+        p->next()
+        var name: u32 = 0
+        if p->take(Tk.LeftParen) {
+            name = p->name("a name")
+            p->want(Tk.RightParen, "`)`")
+        }
+        let e: Effects = p->effects()
+        var body: u32 = 0
+        if p.is(Tk.LeftBrace) {
+            body = p->later_body()
+        }
+        let record: u32 = p.tree->list([name, e.bits, e.throws, body])
+        out->push(p->node(Nk.Accessor, at, word, mods, record))
+        for p->take(Tk.Semi) {}
+    }
+    p->want(Tk.RightBrace, "`}`")
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->function_name() u32 {
+    match p.tok.kind {
+        Tk.Infix, Tk.Prefix, Tk.Postfix, Tk.Bang, Tk.Question, Tk.Amp, Tk.Assign => {
+            // `==<T>(`: the list of types begins inside the operator.
+            let last: usize = usize(p.tok.end)
+            if p.tok.end > p.tok.at + 1 && p.src[last - 1] == '<' && is_name_byte(p.byte(last)) {
+                p->split(p.tok.end - p.tok.at - 1)
+            }
+            let atom: u32 = p->intern_range(usize(p.tok.at), usize(p.tok.end))
+            p->next()
+            return atom
+        }
+        _ => {
+            // No other word that is reserved here is a name in Swift.
+            if p->take_word(W_AWAIT) {
+                return W_AWAIT
+            }
+            return p->name("the name of a function")
+        }
+    }
+}
+
+fn (p: mut Parser)->function_rest(kind: Nk, at: u32, name: u32, mods: u32, made: u32) u32 {
+    let generics: u32 = p->generics()
+    let parameters: u32 = p->parameters()
+    let e: Effects = p->effects()
+    var result: u32 = 0
+    if p->take(Tk.Arrow) {
+        result = p->type_whole()
+    }
+    let requirements: u32 = p->requirements()
+    var body: u32 = 0
+    var how: u32 = made
+    if p.is(Tk.LeftBrace) {
+        if kind == Nk.Subscript {
+            body = p->accessors()
+            how = 4
+        } else {
+            body = p->later_body()
+        }
+    }
+    let record: u32 = p.tree->list([
+        generics,
+        parameters,
+        result,
+        requirements,
+        e.bits,
+        e.throws,
+        body,
+        how,
+    ])
+    return p->node(kind, at, name, mods, record)
+}
+
+fn (p: mut Parser)->macro_rest(at: u32, name: u32, mods: u32) u32 {
+    let generics: u32 = p->generics()
+    var parameters: u32 = 0
+    if p.is(Tk.LeftParen) {
+        parameters = p->parameters()
+    }
+    var result: u32 = 0
+    if p->take(Tk.Arrow) {
+        result = p->type_whole()
+    }
+    var body: u32 = 0
+    if p->take(Tk.Assign) {
+        body = p->expression()
+    }
+    let requirements: u32 = p->requirements()
+    let record: u32 = p.tree->list([generics, parameters, result, requirements, 0, 0, body, 0])
+    return p->node(Nk.Macro, at, name, mods, record)
+}
+
+// `(label name: Type = default, _ x: Int...)`; a closure's may have no types.
+pub fn (p: mut Parser)->parameters() u32 {
+    let plain: bool = p.plain
+    p.plain = false
+    p->want(Tk.LeftParen, "`(`")
+    var out = List<u32>.new()
+    for !p.is(Tk.RightParen) && !p.is(Tk.End) {
+        let at: u32 = p.tok.at
+        var attributes = List<u32>.new()
+        for p.is(Tk.At) {
+            attributes->push(p->attribute())
+        }
+        var bits: u32 = 0
+        // `isolated x: T`, `sending x: T` of old
+        for p.word(W_INOUT) || p.word(W_XX_OWNED) || p.word(W_XX_SHARED) {
+            if p.word(W_INOUT) {
+                bits |= MOD_INOUT
+            }
+            p->next()
+        }
+        let first: u32 = p->member_name()
+        var second: u32 = 0
+        if p.is(Tk.Name) {
+            second = p.tok.atom
+            p->next()
+        }
+        var mods: u32 = 0
+        if attributes.len() > 0 || bits != 0 {
+            let list: u32 = p.tree->list(attributes)
+            mods = p->node(Nk.Mods, at, bits, list, 0)
+        }
+        var type: u32 = 0
+        var more: u32 = 0
+        var value: u32 = 0
+        if p->take(Tk.Colon) {
+            type = p->type_whole()
+            if p.operator(W_OP_ELLIPSIS) {
+                p->next()
+                more = 1
+            }
+        }
+        if p->take(Tk.Assign) {
+            value = p->expression()
+        }
+        let record: u32 = p.tree->list([type, value, mods, more])
+        out->push(p->node(Nk.Parameter, at, first, second, record))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p.plain = plain
+    p->want(Tk.RightParen, "`)`")
+    return p.tree->list(out)
+}
+
+// `: A, B`, a list of types or 0.
+fn (p: mut Parser)->inherits() u32 {
+    if !p->take(Tk.Colon) {
+        return 0
+    }
+    var out = List<u32>.new()
+    for {
+        out->push(p->type_whole())
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->type_declaration(kind: Nk, at: u32, mods: u32) u32 {
+    p->next()
+    let name: u32 = p->name("the name of a type")
+    if kind == Nk.Protocol && p.begins('<') {
+        p->split(1)
+        p->next()
+        var names = List<u32>.new()
+        for !p.begins('>') && !p.is(Tk.End) {
+            names->push(p->name("the name of an associated type"))
+            if !p->take(Tk.Comma) {
+                break
+            }
+        }
+        p->close_angle()
+        let primary: u32 = p.tree->list(names)
+        return p->type_rest(kind, at, name, mods, 0, primary)
+    }
+    let generics: u32 = p->generics()
+    return p->type_rest(kind, at, name, mods, generics, 0)
+}
+
+fn (p: mut Parser)->type_rest(
+    kind: Nk,
+    at: u32,
+    name: u32,
+    mods: u32,
+    generics: u32,
+    subject: u32,
+) u32 {
+    let inherits: u32 = p->inherits()
+    let requirements: u32 = p->requirements()
+    p->want(Tk.LeftBrace, "`{`")
+    let members: u32 = p->member_items()
+    p->want(Tk.RightBrace, "`}`")
+    let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
+    return p->node(kind, at, name, mods, record)
+}
+
+fn (p: mut Parser)->member_items() u32 {
+    var out = List<u32>.new()
+    for {
+        for p->take(Tk.Semi) {}
+        if p.is(Tk.End) || p.is(Tk.RightBrace) {
+            break
+        }
+        out->push(p->declaration(true))
+    }
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->enum_cases(at: u32, mods: u32) u32 {
+    p->next()
+    var out = List<u32>.new()
+    for {
+        let here: u32 = p.tok.at
+        let name: u32 = p->member_name()
+        var from: u32 = 0
+        if p.is(Tk.LeftParen) && !p.tok.fresh {
+            from = p->enum_parameters()
+        }
+        var value: u32 = 0
+        if p->take(Tk.Assign) {
+            value = p->expression()
+        }
+        out->push(p->node(Nk.EnumItem, here, name, from, value))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    let list: u32 = p.tree->list(out)
+    return p->node(Nk.EnumCase, at, list, mods, 0)
+}
+
+fn (p: mut Parser)->enum_parameters() u32 {
+    p->next()
+    var out = List<u32>.new()
+    for !p.is(Tk.RightParen) && !p.is(Tk.End) {
+        let at: u32 = p.tok.at
+        var label: u32 = 0
+        if (
+            p.is(Tk.Name)
+            && p.byte(p.past_blanks(p.word_end(p.past_blanks(usize(p.tok.end))))) == ':'
+        ) {
+            // `_ x: Int` or `x: Int`
+            label = p.tok.atom
+            p->next()
+            if p.is(Tk.Name) {
+                p->next()
+            }
+            p->next()
+        }
+        let type: u32 = p->type_whole()
+        var value: u32 = 0
+        if p->take(Tk.Assign) {
+            value = p->expression()
+        }
+        let record: u32 = p.tree->list([type, value, 0, 0])
+        out->push(p->node(Nk.Parameter, at, label, 0, record))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    p->want(Tk.RightParen, "`)`")
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->precedence_group(at: u32, mods: u32) u32 {
+    p->next()
+    let name: u32 = p->name("the name of a precedence group")
+    p->want(Tk.LeftBrace, "`{`")
+    var higher: u32 = 0
+    var lower: u32 = 0
+    var side: u32 = W_NONE
+    var assigns: u32 = 0
+    for !p.is(Tk.RightBrace) && !p.is(Tk.End) {
+        let word: u32 = p.tok.atom
+        p->next()
+        p->want(Tk.Colon, "`:`")
+        if word == W_ASSOCIATIVITY {
+            side = p.tok.atom
+            p->next()
+        } else if word == W_ASSIGNMENT {
+            assigns = u32(p.word(W_TRUE))
+            p->next()
+        } else {
+            var names = List<u32>.new()
+            for {
+                names->push(p->name("the name of a precedence group"))
+                if !p->take(Tk.Comma) {
+                    break
+                }
+            }
+            let list: u32 = p.tree->list(names)
+            if word == W_HIGHER_THAN {
+                higher = list
+            } else {
+                lower = list
+            }
+        }
+    }
+    p->want(Tk.RightBrace, "`}`")
+    let record: u32 = p.tree->list([higher, lower, side, assigns])
+    return p->node(Nk.PrecedenceGroup, at, name, mods, record)
+}

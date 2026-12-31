@@ -1,0 +1,23 @@
+derived
+plain Derived
+derived
+plain Derived
+<x>
+two 5 b
+plain one: two:with: moveTo:animated: loadWithData: special:
+load Optional(2)
+load nil
+true false true
+t 3
+new 9
+deep deep
+title true
+timer info
+noted hey obj
+name nil Optional(nil)
+level Optional(1) Optional(2) 2
+level Optional(2) Optional(5) 5
+name x Optional(Optional("x"))
+watch level 8 7
+end
+exit 0

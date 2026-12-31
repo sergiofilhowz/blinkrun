@@ -1,0 +1,641 @@
+// What each file declares. Types inside of types are declared at once, as they can be named from
+// anywhere; their other members once the type is asked for one.
+
+// A module by its name; made when it is first named.
+pub fn (w: mut Program)->module(name: u32) u32 {
+    for i, m in w.modules {
+        if m.name == name {
+            return u32(i)
+        }
+    }
+    let decl: u32 = u32(w.decls.len())
+    let id: u32 = u32(w.modules.len())
+    w.decls->push(Decl{ kind: Dk.Module, name: name, info: id, .. })
+    w.modules->push(Module{ name: name, decl: decl, exports: List<u32>.new(), main: false })
+    return id
+}
+
+pub fn (w: mut Program)->module_named(name: String) u32 {
+    return w->module(w.p.atoms->intern(name.bytes()))
+}
+
+// Adds a file of a module. Whether it reads is in `problems`.
+pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
+    let range: [2]u32 = w.p->add(text)
+    let block: u32 = w.p->file_at(range[0], range[1])
+    w->say_failure()
+    w.files->push(
+        SourceFile{
+            path: path.clone(),
+            module: module,
+            from: range[0],
+            to: range[1],
+            block: block,
+            sees: List<u32>.new(),
+            main: path.ends_with("/main.swift") || path == "main.swift",
+        },
+    )
+    let file: u32 = u32(w.files.len()) - 1
+    w->collect(file)
+}
+
+fn (w: mut Program)->say_failure() {
+    let bad: ?Failure = w.p.failure.clone()
+    if bad != null {
+        w.problems->push(Problem{ node: 0, at: bad.at, text: "wanted ${bad.wanted}" })
+        w.p.failure = null
+    }
+}
+
+fn (w: mut Program)->collect(file: u32) {
+    let module: u32 = w.files[usize(file)].module
+    w.files[usize(file)].sees->push(module)
+    let list: u32 = w.node(w.files[usize(file)].block).a
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(item)
+        match n.kind {
+            Nk.Import => w->see_import(file, n)
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
+                w->global(module, w->declare_type(item, 0, file))
+            }
+            Nk.Extension => w->declare_extension(item, file)
+            Nk.TypeAlias => w->global(module, w->declare_plain(item, 0, file))
+            Nk.Function, Nk.Macro => w->global(module, w->declare_plain(item, 0, file))
+            Nk.Var => {
+                let first: u32 = u32(w.decls.len())
+                w->declare_vars(item, 0, file, 0)
+                for d in first..<u32(w.decls.len()) {
+                    w->global(module, d)
+                }
+            }
+            Nk.Operator => w->declare_operator(item)
+            Nk.PrecedenceGroup => w->declare_group(item)
+            _ => {}
+        }
+    }
+}
+
+fn (w: mut Program)->global(module: u32, decl: u32) {
+    let key: u64 = pair(module, w.decl(decl).name)
+    w.decls[usize(decl)].next = w.globals.get(key) ?? 0
+    w.globals->put(key, decl)
+}
+
+fn (w: mut Program)->see_import(file: u32, n: Node) {
+    let name: u32 = w.p.tree.item(n.a, 0)
+    let module: u32 = w->module(name)
+    if !w.files[usize(file)].sees.contains(module) {
+        w.files[usize(file)].sees->push(module)
+    }
+    if w.has_attribute(n.b, W_X_EXPORTED) {
+        let own_module: u32 = w.files[usize(file)].module
+        if !w.modules[usize(own_module)].exports.contains(module) {
+            w.modules[usize(own_module)].exports->push(module)
+        }
+    }
+}
+
+// After all files are there: what each sees through what its modules hand on, and whose the
+// extensions are.
+pub fn (w: mut Program)->link() {
+    for f in 0..<w.files.len() {
+        var i: usize = 0
+        for i < w.files[f].sees.len() {
+            let m: u32 = w.files[f].sees[i]
+            for k in 0..<w.modules[usize(m)].exports.len() {
+                let more: u32 = w.modules[usize(m)].exports[k]
+                if !w.files[f].sees.contains(more) {
+                    w.files[f].sees->push(more)
+                }
+            }
+            i += 1
+        }
+        if !w.files[f].sees.contains(w.core) {
+            w.files[f].sees->push(w.core)
+        }
+    }
+    w->order_groups()
+    // `extension A.B` may be about a type that another extension declares.
+    var left: List<u32> = w.extensions.clone()
+    for turn in 0..<3 {
+        var again = List<u32>.new()
+        for x in left {
+            if !w->link_extension(x, turn == 2) {
+                again->push(x)
+            }
+        }
+        left = own again
+        if left.len() == 0 {
+            break
+        }
+    }
+    w.extensions->clear()
+}
+
+fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
+    let d: Decl = w.decl(id)
+    let record: u32 = w.node(d.node).c
+    let subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
+    if subject == 0 {
+        if last {
+            w->problem(d.node, "extends a type that isn't there")
+        }
+        return false
+    }
+    w.decls[usize(id)].info = subject
+    let info: usize = usize(w.decl(subject).info)
+    w.nominals[info].extensions->push(id)
+    // Its types are its subject's.
+    let members: u32 = w.field(record, TY_MEMBERS)
+    w->declare_nested(members, id, subject, d.file)
+    if w.nominals[info].opened != S_NEW {
+        w->open_part(id, subject, members)
+    }
+    return true
+}
+
+// The type that an extension names: a path, an alias, or `[T]` and its like.
+fn (w: mut Program)->extended(node: u32, file: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeArray => return w.core_type(W_BIG_ARRAY)
+        Nk.TypeDictionary => return w.core_type(W_BIG_DICTIONARY)
+        Nk.TypeOptional => return w.core_type(W_BIG_OPTIONAL)
+        Nk.TypeName => {}
+        _ => return 0
+    }
+    var found: u32 = 0
+    if n.c != 0 {
+        let base: Node = w.node(n.c)
+        if base.kind == Nk.TypeName && base.c == 0 && w->type_named(base.a, 0, file) == 0 {
+            let module: u32 = w.module_seen(base.a, file)
+            if module != 0xFFFFFFFF {
+                found = w.type_in_module(module, n.a, file)
+            }
+        } else {
+            let outer: u32 = w->extended(n.c, file)
+            if outer == 0 {
+                return 0
+            }
+            found = w.nested.get(pair(outer, n.a)) ?? 0
+        }
+    } else {
+        found = w->type_named(n.a, 0, file)
+    }
+    if found == 0 {
+        return 0
+    }
+    let d: Decl = w.decl(found)
+    if d.kind == Dk.Alias {
+        return w->extended(w.field(w.node(d.node).c, AL_TYPE), d.file)
+    }
+    if d.kind.is_type() {
+        return found
+    }
+    return 0
+}
+
+// ---- declaring ----
+
+fn (w: Program).flags_of(mods: u32) u32 {
+    if mods == 0 {
+        return 0
+    }
+    let bits: u32 = w.node(mods).a
+    var flags: u32 = 0
+    if (bits & (MOD_STATIC | MOD_CLASS)) != 0 {
+        flags |= D_STATIC
+    }
+    if (bits & MOD_STATIC) != 0 {
+        flags |= D_FINAL
+    }
+    let from: [_]u32 = [
+        MOD_FINAL,
+        MOD_OVERRIDE,
+        MOD_MUTATING,
+        MOD_NONMUTATING,
+        MOD_LAZY,
+        MOD_WEAK,
+        MOD_UNOWNED,
+        MOD_UNOWNED_UNSAFE,
+        MOD_REQUIRED,
+        MOD_CONVENIENCE,
+        MOD_INDIRECT,
+        MOD_PREFIX,
+        MOD_POSTFIX,
+        MOD_NONISOLATED,
+    ]
+    let to: [_]u32 = [
+        D_FINAL,
+        D_OVERRIDE,
+        D_MUTATING,
+        D_NONMUTATING,
+        D_LAZY,
+        D_WEAK,
+        D_UNOWNED,
+        D_UNSAFE,
+        D_REQUIRED,
+        D_CONVENIENCE,
+        D_INDIRECT,
+        D_PREFIX,
+        D_POSTFIX,
+        D_NONISOLATED,
+    ]
+    for i, bit in from {
+        if (bits & bit) != 0 {
+            flags |= to[i]
+        }
+    }
+    if w.has_attribute(mods, W_BIG_MAIN_ACTOR) {
+        flags |= D_MAIN
+    }
+    if w.has_attribute(mods, W_X_DISFAVORED_OVERLOAD) {
+        flags |= D_DISFAVORED
+    }
+    return flags
+}
+
+fn (w: Program).access_of(mods: u32) u8 {
+    if mods == 0 {
+        return 0
+    }
+    return u8(w.node(mods).c & 15)
+}
+
+fn (w: mut Program)->declare(
+    kind: Dk,
+    node: u32,
+    name: u32,
+    mods: u32,
+    parent: u32,
+    file: u32,
+    flags: u32,
+) u32 {
+    let id: u32 = u32(w.decls.len())
+    w.decls->push(
+        Decl{
+            kind: kind,
+            access: w.access_of(mods),
+            name: name,
+            node: node,
+            mods: mods,
+            parent: parent,
+            file: file,
+            flags: flags | w.flags_of(mods),
+            ..
+        },
+    )
+    return id
+}
+
+fn (kind: Nk).type_kind() Dk {
+    match kind {
+        Nk.Struct => return Dk.Struct
+        Nk.Class => return Dk.Class
+        Nk.Enum => return Dk.Enum
+        Nk.Actor => return Dk.Actor
+        Nk.Protocol => return Dk.Protocol
+        Nk.TypeAlias => return Dk.Alias
+        Nk.Associated => return Dk.Associated
+        Nk.Function => return Dk.Function
+        Nk.Init => return Dk.Init
+        Nk.Deinit => return Dk.Deinit
+        Nk.Subscript => return Dk.Subscript
+        Nk.Macro => return Dk.Macro
+        _ => return Dk.Missing
+    }
+}
+
+fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
+    let n: Node = w.node(node)
+    var flags: u32 = 0
+    match n.kind {
+        Nk.Function, Nk.Init, Nk.Subscript, Nk.Deinit => {
+            let effects: u32 = w.field(n.c, FN_EFFECTS)
+            if (effects & EFFECT_ASYNC) != 0 {
+                flags |= D_ASYNC
+            }
+            if (effects & EFFECT_THROWS) != 0 {
+                flags |= D_THROWS
+            }
+            if (effects & EFFECT_RETHROWS) != 0 {
+                flags |= D_RETHROWS
+            }
+            let made: u32 = w.field(n.c, FN_KIND)
+            if n.kind == Nk.Init && (made & 3) != 0 {
+                flags |= D_FAILABLE
+            }
+            if n.kind == Nk.Subscript {
+                flags |= w.accessor_flags(w.field(n.c, FN_BODY)) | D_COMPUTED
+            }
+        }
+        _ => {}
+    }
+    if w.decl(parent).kind == Dk.Protocol {
+        flags |= D_REQUIREMENT
+    }
+    return w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, flags)
+}
+
+fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
+    let n: Node = w.node(node)
+    let id: u32 = w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, 0)
+    w.decls[usize(id)].info = u32(w.nominals.len())
+    w.nominals->push(empty_nominal(id))
+    if n.kind != Nk.Protocol {
+        w->declare_generics(w.field(n.c, TY_GENERICS), id, file)
+    }
+    w->declare_nested(w.field(n.c, TY_MEMBERS), id, id, file)
+    if (
+        w.decl(parent).kind == Dk.Missing
+        && w.files[usize(file)].module == w.core
+        && n.a <= u32(WORD_COUNT)
+    ) {
+        w.known[usize(n.a)] = id
+    }
+    return id
+}
+
+// `<T, U>` of `owner`: they are found as the types inside of it are.
+fn (w: mut Program)->declare_generics(list: u32, owner: u32, file: u32) {
+    for i in 0..<w.p.tree.count(list) {
+        let node: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(node)
+        var flags: u32 = 0
+        if n.c == 1 {
+            flags = D_PACK
+        }
+        w->nest(owner, w->declare(Dk.Generic, node, n.a, 0, owner, file, flags))
+    }
+}
+
+// The types among the members `list` of `parent`, for who names them in `subject`.
+fn (w: mut Program)->declare_nested(list: u32, parent: u32, subject: u32, file: u32) {
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        var id: u32 = 0
+        match w.node(item).kind {
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
+                id = w->declare_type(item, parent, file)
+            }
+            Nk.TypeAlias => id = w->declare_plain(item, parent, file)
+            Nk.Associated => {
+                id = w->declare_plain(item, parent, file)
+                w.nominals[usize(w.decl(subject).info)].associated->push(id)
+            }
+            _ => continue
+        }
+        w->nest(subject, id)
+    }
+}
+
+fn (w: mut Program)->nest(subject: u32, id: u32) {
+    let key: u64 = pair(subject, w.decl(id).name)
+    w.decls[usize(id)].next = w.nested.get(key) ?? 0
+    w.nested->put(key, id)
+}
+
+fn (w: mut Program)->declare_extension(node: u32, file: u32) {
+    let n: Node = w.node(node)
+    w.extensions->push(w->declare(Dk.Extension, node, 0, n.b, 0, file, 0))
+}
+
+fn (w: Program).accessor_flags(list: u32) u32 {
+    var flags: u32 = 0
+    for i in 0..<w.p.tree.count(list) {
+        let a: Node = w.node(w.p.tree.item(list, i))
+        match a.a {
+            W_SET, W_X_MODIFY, W_UNSAFE_MUTABLE_ADDRESS, W_MUTATE => {
+                flags |= D_SETTABLE | D_COMPUTED
+                if a.b != 0 && (w.node(a.b).a & MOD_NONMUTATING) != 0 {
+                    flags |= D_NONMUTATING
+                }
+            }
+            W_WILL_SET, W_DID_SET => flags |= D_OBSERVED
+            _ => {
+                flags |= D_COMPUTED
+                if a.b != 0 && (w.node(a.b).a & MOD_MUTATING) != 0 {
+                    flags |= D_MUTATING
+                }
+                let effects: u32 = w.field(a.c, AC_EFFECTS)
+                if (effects & EFFECT_ASYNC) != 0 {
+                    flags |= D_ASYNC
+                }
+                if (effects & EFFECT_THROWS) != 0 {
+                    flags |= D_THROWS
+                }
+            }
+        }
+    }
+    return flags
+}
+
+// A declaration for each name of `var a = 1, (b, c) = d`.
+fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) {
+    let n: Node = w.node(node)
+    for i in 0..<w.p.tree.count(n.a) {
+        let bind: u32 = w.p.tree.item(n.a, i)
+        let b: Node = w.node(bind)
+        var flags: u32 = more | w.accessor_flags(b.c)
+        if n.c != 0 {
+            flags |= D_LET
+        } else if (flags & D_COMPUTED) == 0 {
+            flags |= D_SETTABLE
+        }
+        if w.decl(parent).kind == Dk.Protocol {
+            flags |= D_REQUIREMENT
+        }
+        if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
+            flags |= D_WRAPPED
+        }
+        if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
+            // Who watches it by its name is told.
+            flags |= D_OBSERVED
+        }
+        w->declare_pattern(b.a, bind, n.b, parent, file, flags)
+    }
+}
+
+// `dynamic`
+pub fn (w: Program).is_watched(mods: u32) bool {
+    return mods != 0 && (w.node(mods).a & MOD_DYNAMIC) != 0
+}
+
+// An attribute that may be a property wrapper's: the name of a type that isn't one of the
+// language's own.
+fn (w: Program).has_wrapper(mods: u32) bool {
+    for x in w.p.tree.items(w.node(mods).b) {
+        if w.wraps(x) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).wraps(attribute: u32) bool {
+    let name: u32 = w.node(attribute).a
+    let first: u8 = w.name_of(name)[0]
+    if first < 'A' || first > 'Z' {
+        return false
+    }
+    match name {
+        W_BIG_MAIN_ACTOR, W_BIG_SENDABLE, W_BIG_OBSERVATION_IGNORED, W_BIG_OBSERVATION_TRACKED => {
+            return false
+        }
+        _ => return !w.name_of(name).ends_with("Builder")
+    }
+}
+
+fn (w: mut Program)->declare_pattern(
+    pattern: u32,
+    bind: u32,
+    mods: u32,
+    parent: u32,
+    file: u32,
+    flags: u32,
+) {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternName => w->declare(Dk.Var, bind, n.a, mods, parent, file, flags)
+        Nk.PatternTyped => w->declare_pattern(n.a, bind, mods, parent, file, flags)
+        Nk.PatternItem => w->declare_pattern(n.b, bind, mods, parent, file, flags)
+        Nk.PatternTuple => {
+            for i in 0..<w.p.tree.count(n.a) {
+                w->declare_pattern(w.p.tree.item(n.a, i), bind, mods, parent, file, flags)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- members ----
+
+// Declares the members of a type, those of its extensions too.
+pub fn (w: mut Program)->open(decl: u32) {
+    let info: usize = usize(w.decl(decl).info)
+    if w.nominals[info].opened != S_NEW {
+        return
+    }
+    w.nominals[info].opened = S_BUSY
+    let d: Decl = w.decl(decl)
+    w->open_part(decl, decl, w.field(w.node(d.node).c, TY_MEMBERS))
+    for i in 0..<w.nominals[info].extensions.len() {
+        let x: u32 = w.nominals[info].extensions[i]
+        w->open_part(x, decl, w.field(w.node(w.decl(x).node).c, TY_MEMBERS))
+    }
+    w.nominals[info].opened = S_KNOWN
+    w->synthesize(decl)
+}
+
+fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
+    let file: u32 = w.decl(parent).file
+    let info: usize = usize(w.decl(subject).info)
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        let n: Node = w.node(item)
+        let first: u32 = u32(w.decls.len())
+        match n.kind {
+            Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
+            Nk.Var => w->declare_vars(item, parent, file, 0)
+            Nk.EnumCase => {
+                for k in 0..<w.p.tree.count(n.a) {
+                    let one: u32 = w.p.tree.item(n.a, k)
+                    let flags: u32 = w.flags_of(n.b) | D_STATIC
+                    let made: u32 = w->declare(
+                        Dk.Case,
+                        one,
+                        w.node(one).a,
+                        n.b,
+                        parent,
+                        file,
+                        flags,
+                    )
+                    w.nominals[info].cases->push(made)
+                }
+            }
+            _ => continue
+        }
+        for id in first..<u32(w.decls.len()) {
+            w->member(subject, id)
+        }
+    }
+}
+
+// Puts a declaration among the members of a type.
+fn (w: mut Program)->member(subject: u32, id: u32) {
+    let d: Decl = w.decl(id)
+    let key: u64 = pair(subject, d.name)
+    w.decls[usize(id)].next = w.members.get(key) ?? 0
+    w.members->put(key, id)
+    if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
+        w.nominals[usize(w.decl(subject).info)].fields->push(id)
+    }
+    if (d.flags & D_REQUIREMENT) != 0 {
+        w.nominals[usize(w.decl(subject).info)].asks->push(id)
+    }
+}
+
+// ---- operators ----
+
+fn (w: mut Program)->declare_operator(node: u32) {
+    let n: Node = w.node(node)
+    if (w.node(n.b).a & MOD_INFIX) != 0 {
+        w.operators->put(n.a, n.c)
+    }
+}
+
+fn (w: mut Program)->declare_group(node: u32) {
+    let n: Node = w.node(node)
+    var side: i8 = 0
+    match w.field(n.c, PG_SIDE) {
+        W_LEFT => side = -1
+        W_RIGHT => side = 1
+        _ => {}
+    }
+    w.groups->push(
+        Precedence{
+            name: n.a,
+            level: 0,
+            side: side,
+            assigns: w.field(n.c, PG_ASSIGNS) != 0,
+            node: node,
+        },
+    )
+}
+
+// Gives each group a level: above all that it is said to be higher than.
+fn (w: mut Program)->order_groups() {
+    var changed = true
+    var turns: usize = 0
+    for changed && turns < 100 {
+        changed = false
+        turns += 1
+        for i in 0..<w.groups.len() {
+            let record: u32 = w.node(w.groups[i].node).c
+            for k in 0..<w.p.tree.count(w.field(record, PG_HIGHER)) {
+                let other: usize = w.group(w.p.tree.item(w.field(record, PG_HIGHER), k))
+                if other < w.groups.len() && w.groups[i].level <= w.groups[other].level {
+                    w.groups[i].level = w.groups[other].level + 1
+                    changed = true
+                }
+            }
+            for k in 0..<w.p.tree.count(w.field(record, PG_LOWER)) {
+                let other: usize = w.group(w.p.tree.item(w.field(record, PG_LOWER), k))
+                if other < w.groups.len() && w.groups[other].level <= w.groups[i].level {
+                    w.groups[other].level = w.groups[i].level + 1
+                    changed = true
+                }
+            }
+        }
+    }
+}
+
+fn (w: Program).group(name: u32) usize {
+    for i, g in w.groups {
+        if g.name == name {
+            return i
+        }
+    }
+    return w.groups.len()
+}

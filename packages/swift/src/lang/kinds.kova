@@ -1,0 +1,317 @@
+import std
+
+// Types. Equal types are one entry, so a type is a number and comparing two is comparing numbers.
+
+pub enum Kd implements std::Equality {
+    // What could not be made out; it goes with everything, so that one mistake is said once
+    Error,
+    // a: declaration, list: arguments, those of the types around it first
+    Nominal,
+    // list: a label (or 0) and a type for each
+    Tuple,
+    // a: `FUN_…`, list: result, type that it throws (or 0), then a type and `ARG_…` for each
+    // parameter
+    Function,
+    // a: type; the type of a type
+    Meta,
+    // a: superclass or 0, list: a protocol and its arguments (a tuple, or 0) for each; `any P & Q`
+    Any,
+    // a: declaration of the parameter; for a protocol, itself: its `Self`
+    Param,
+    // a: type, list: a name; its associated type of that name, whichever protocol asks for it
+    Member,
+    // a: declaration whose result it is, list: which `some` of it, then the arguments of the
+    // declaration
+    Opaque,
+    // a: number of the variable, while an expression is being solved
+    Var,
+    // a: `any` type, list: a number; the type that is inside of one value of it
+    Opened,
+    // a: class; `Self` in a class
+    Dynamic,
+    // a: type; what `&x` is
+    Inout,
+    // a: type with packs in it; `repeat T`
+    Each,
+    // list: types; what a pack stands for
+    Pack,
+    // a: module
+    Module,
+    // a: type, list: `STORED_…`; how a variable is kept that isn't kept as itself. Only for who
+    // lays values out
+    Stored,
+}
+
+pub const STORED_WEAK: u32 = 1
+
+pub const STORED_UNOWNED: u32 = 2
+
+pub const STORED_UNSAFE: u32 = 3
+
+// In an object of its own
+pub const STORED_BOXED: u32 = 4
+
+fn (k: Kd).number() u32 {
+    match k {
+        Kd.Error => return 0
+        Kd.Nominal => return 1
+        Kd.Tuple => return 2
+        Kd.Function => return 3
+        Kd.Meta => return 4
+        Kd.Any => return 5
+        Kd.Param => return 6
+        Kd.Member => return 7
+        Kd.Opaque => return 8
+        Kd.Var => return 9
+        Kd.Opened => return 10
+        Kd.Dynamic => return 11
+        Kd.Inout => return 12
+        Kd.Each => return 13
+        Kd.Pack => return 14
+        Kd.Module => return 15
+        Kd.Stored => return 16
+    }
+}
+
+// `Function`
+pub const FUN_ASYNC: u32 = 1
+
+pub const FUN_THROWS: u32 = 2
+
+pub const FUN_MAIN: u32 = 4
+
+pub const FUN_SENDABLE: u32 = 8
+
+pub const FUN_ESCAPING: u32 = 16
+
+pub const FUN_C: u32 = 32
+
+// A parameter
+pub const ARG_INOUT: u32 = 1
+
+pub const ARG_VARIADIC: u32 = 2
+
+pub const ARG_AUTOCLOSURE: u32 = 4
+
+pub const ARG_ISOLATED: u32 = 8
+
+// What there is somewhere inside of a type
+pub const HAS_VAR: u8 = 1
+
+pub const HAS_PARAM: u8 = 2
+
+pub const HAS_MEMBER: u8 = 4
+
+pub const HAS_OPENED: u8 = 8
+
+pub const HAS_ERROR: u8 = 16
+
+pub const HAS_DYNAMIC: u8 = 32
+
+pub const HAS_OPAQUE: u8 = 64
+
+pub const HAS_PACK: u8 = 128
+
+pub struct Ty {
+    pub kind: Kd,
+    pub has: u8,
+    pub count: u16,
+    pub a: u32,
+    // Where its list begins in `lists`
+    pub list: u32,
+}
+
+pub struct Types {
+    pub items: List<Ty>,
+    pub lists: List<u32>,
+    table: List<u32>,
+}
+
+pub const T_ERROR: u32 = 0
+
+pub const T_VOID: u32 = 1
+
+pub const T_ANY: u32 = 2
+
+pub fn Types.new() Types {
+    var t = Types{ items: List<Ty>.new(), lists: List<u32>.new(), table: List<u32>.filled(4096, 0) }
+    t->make(Kd.Error, 0, [])
+    t->make(Kd.Tuple, 0, [])
+    t->make(Kd.Any, 0, [])
+    return t
+}
+
+fn mix(h: u32, x: u32) u32 {
+    let m: u32 = (h ^ x) *% 0x9E3779B1
+    return m ^ (m >> 15)
+}
+
+// What the types inside of it have.
+fn (t: Types).has_of(kind: Kd, a: u32, list: []u32) u8 {
+    var has: u8 = 0
+    match kind {
+        Kd.Error => has = HAS_ERROR
+        Kd.Var => has = HAS_VAR
+        Kd.Param => has = HAS_PARAM
+        Kd.Opened => has = HAS_OPENED
+        Kd.Dynamic => has = HAS_DYNAMIC
+        Kd.Member => has = t.items[usize(a)].has | HAS_MEMBER
+        Kd.Meta, Kd.Inout => has = t.items[usize(a)].has
+        Kd.Each => has = t.items[usize(a)].has | HAS_PACK
+        Kd.Nominal => {
+            for x in list {
+                has |= t.items[usize(x)].has
+            }
+        }
+        Kd.Pack => {
+            has = HAS_PACK
+            for x in list {
+                has |= t.items[usize(x)].has
+            }
+        }
+        Kd.Opaque => {
+            has = HAS_OPAQUE
+            for i in 1..<list.len() {
+                has |= t.items[usize(list[i])].has
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(list.len() / 2) {
+                has |= t.items[usize(list[2 * i + 1])].has
+            }
+        }
+        Kd.Function => {
+            has = t.items[usize(list[0])].has | t.items[usize(list[1])].has
+            for i in 1..<(list.len() / 2) {
+                has |= t.items[usize(list[2 * i])].has
+            }
+        }
+        Kd.Any => {
+            if a != 0 {
+                has = t.items[usize(a)].has
+            }
+            for i in 0..<(list.len() / 2) {
+                has |= t.items[usize(list[2 * i + 1])].has
+            }
+        }
+        Kd.Module, Kd.Stored => {}
+    }
+    return has
+}
+
+pub fn (t: mut Types)->make(kind: Kd, a: u32, list: []u32) u32 {
+    var h: u32 = mix(u32(kind.number()) +% 77, a)
+    for x in list {
+        h = mix(h, x)
+    }
+    let mask: u32 = u32(t.table.len()) - 1
+    var i: u32 = h & mask
+    for {
+        let id: u32 = t.table[usize(i)]
+        if id == 0 {
+            break
+        }
+        let it: Ty = t.items[usize(id - 1)]
+        if it.kind == kind && it.a == a && usize(it.count) == list.len() && t.same(it.list, list) {
+            return id - 1
+        }
+        i = (i + 1) & mask
+    }
+    let id: u32 = u32(t.items.len())
+    // `T_ERROR` is 0 and stands for "no type" in lists: it says nothing of itself there.
+    var has: u8 = 0
+    if id > 0 {
+        has = t.has_of(kind, a, list)
+    }
+    t.items->push(
+        Ty{ kind: kind, has: has, count: u16(list.len()), a: a, list: u32(t.lists.len()) },
+    )
+    t.lists->append(list)
+    t.table[usize(i)] = id + 1
+    if t.items.len() * 2 > t.table.len() {
+        t->grow()
+    }
+    return id
+}
+
+fn (t: Types).same(at: u32, list: []u32) bool {
+    let from: usize = usize(at)
+    for i, x in list {
+        if t.lists[from + i] != x {
+            return false
+        }
+    }
+    return true
+}
+
+fn (t: mut Types)->grow() {
+    let size: usize = t.table.len() * 2
+    t.table = List<u32>.filled(size, 0)
+    let mask: u32 = u32(size) - 1
+    for id in 0..<t.items.len() {
+        let it: Ty = t.items[id]
+        var h: u32 = mix(u32(it.kind.number()) +% 77, it.a)
+        for k in 0..<usize(it.count) {
+            h = mix(h, t.lists[usize(it.list) + k])
+        }
+        var i: u32 = h & mask
+        for t.table[usize(i)] != 0 {
+            i = (i + 1) & mask
+        }
+        t.table[usize(i)] = u32(id) + 1
+    }
+}
+
+pub fn (t: Types).at(id: u32) Ty {
+    return t.items[usize(id)]
+}
+
+pub fn (t: Types).kind(id: u32) Kd {
+    return t.items[usize(id)].kind
+}
+
+pub fn (t: Types).has(id: u32, what: u8) bool {
+    return (t.items[usize(id)].has & what) != 0
+}
+
+pub fn (t: Types).list_of(id: u32) []u32 in t {
+    let it: Ty = t.items[usize(id)]
+    let from: usize = usize(it.list)
+    return t.lists[from..<(from + usize(it.count))]
+}
+
+// Item `i` of its list.
+pub fn (t: Types).part(id: u32, i: usize) u32 {
+    return t.lists[usize(t.items[usize(id)].list) + i]
+}
+
+// ---- functions ----
+
+pub fn (t: Types).result(id: u32) u32 {
+    return t.part(id, 0)
+}
+
+pub fn (t: Types).thrown(id: u32) u32 {
+    return t.part(id, 1)
+}
+
+pub fn (t: Types).arity(id: u32) usize {
+    return usize(t.items[usize(id)].count) / 2 - 1
+}
+
+pub fn (t: Types).param(id: u32, i: usize) u32 {
+    return t.part(id, 2 * i + 2)
+}
+
+pub fn (t: Types).param_flags(id: u32, i: usize) u32 {
+    return t.part(id, 2 * i + 3)
+}
+
+pub fn (t: mut Types)->tuple(types: []u32) u32 {
+    var list = List<u32>.new()
+    for x in types {
+        list->push(0)
+        list->push(x)
+    }
+    return t->make(Kd.Tuple, 0, list)
+}

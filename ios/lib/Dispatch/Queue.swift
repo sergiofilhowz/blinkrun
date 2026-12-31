@@ -1,0 +1,344 @@
+import Native
+
+// Queues of blocks. Each block that runs has a stack of its own, and those of a queue that takes one at a time have one between them;
+// the main queue's run on the main stack, when its run loop turns.
+
+public struct DispatchQoS: Equatable, Sendable {
+    public enum QoSClass: Sendable { case background, utility, `default`, userInitiated, userInteractive, unspecified }
+    public let qosClass: QoSClass, relativePriority: Int
+    public init(qosClass: QoSClass, relativePriority: Int) { (self.qosClass, self.relativePriority) = (qosClass, relativePriority) }
+    public static let background = DispatchQoS(qosClass: .background, relativePriority: 0), utility = DispatchQoS(qosClass: .utility, relativePriority: 0)
+    public static let `default` = DispatchQoS(qosClass: .default, relativePriority: 0), userInitiated = DispatchQoS(qosClass: .userInitiated, relativePriority: 0)
+    public static let userInteractive = DispatchQoS(qosClass: .userInteractive, relativePriority: 0), unspecified = DispatchQoS(qosClass: .unspecified, relativePriority: 0)
+}
+public struct DispatchWorkItemFlags: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let barrier = Self(rawValue: 1), detached = Self(rawValue: 2), assignCurrentContext = Self(rawValue: 4), noQoS = Self(rawValue: 8)
+    public static let inheritQoS = Self(rawValue: 16), enforceQoS = Self(rawValue: 32)
+}
+public final class DispatchSpecificKey<T>: Sendable { public init() {} }
+
+public class DispatchObject: @unchecked Sendable {
+    init() {}
+    public func activate() {}
+    public func resume() {}
+    public func suspend() {}
+    public func setTarget(queue: DispatchQueue?) {}
+}
+
+public final class DispatchQueue: DispatchObject, @unchecked Sendable {
+    public struct Attributes: OptionSet, Sendable {
+        public let rawValue: UInt64
+        public init(rawValue: UInt64) { self.rawValue = rawValue }
+        public static let concurrent = Self(rawValue: 1), initiallyInactive = Self(rawValue: 2)
+    }
+    public enum AutoreleaseFrequency: Sendable { case inherit, workItem, never }
+    public enum GlobalQueuePriority: Sendable { case high, `default`, low, background }
+
+    public static let main = DispatchQueue(label: "com.apple.main-thread", isMain: true)
+    private static var shared: [DispatchQoS.QoSClass: DispatchQueue] = [:]
+    public class func global(qos: DispatchQoS.QoSClass = .default) -> DispatchQueue {
+        if let one = shared[qos] { return one }
+        let one = DispatchQueue(label: "com.apple.root.\(qos)-qos", qos: DispatchQoS(qosClass: qos, relativePriority: 0), attributes: .concurrent)
+        one.isGlobal = true
+        shared[qos] = one
+        return one
+    }
+
+    public let label: String, qos: DispatchQoS
+    let isMain: Bool, isConcurrent: Bool
+    private var isGlobal = false
+    private var target: DispatchQueue?
+    private var held = 0
+    private var specific: [ObjectIdentifier: Any] = [:]
+    /// What waits for its turn: a block, or somebody who is to go on by themselves.
+    private struct Entry {
+        let isBarrier: Bool
+        let begin: () -> Void
+        /// A block runs on the stack of the one before it; who waits has a stack.
+        let runs: Bool
+    }
+    private var entries: [Entry] = []
+    private var first = 0
+    private var running = 0, inBarrier = false, hasStack = false
+
+    private init(label: String, isMain: Bool) { (self.label, qos, self.isMain, isConcurrent) = (label, .userInteractive, isMain, false) }
+    public init(label: String, qos: DispatchQoS = .unspecified, attributes: Attributes = [], autoreleaseFrequency: AutoreleaseFrequency = .inherit, target: DispatchQueue? = nil) {
+        (self.label, self.qos, isMain, isConcurrent) = (label, qos, false, attributes.contains(.concurrent))
+        super.init()
+        if attributes.contains(.initiallyInactive) { held = 1 }
+        setTarget(queue: target)
+    }
+    public convenience init(__label label: UnsafePointer<Int8>?, attr: Int?) { self.init(label: label.map { String(cString: $0) } ?? "") }
+    public override func setTarget(queue: DispatchQueue?) { target = queue?.isGlobal ?? true ? nil : queue }
+    public override func activate() { if held > 0 { resume() } }
+    public override func suspend() { held += 1 }
+    public override func resume() {
+        held -= 1
+        if held == 0 { if isMain { DispatchQueue.wakeMain() } else { pump() } }
+    }
+
+    // MARK: Whose turn it is
+
+    private var mayBegin: Bool {
+        guard first < entries.count, held == 0, !inBarrier else { return false }
+        return running == 0 || (isConcurrent && !entries[first].isBarrier)
+    }
+    private func enqueue(_ entry: Entry) {
+        entries.append(entry)
+        if isMain { DispatchQueue.wakeMain() } else { pump() }
+    }
+    private func takeFirst() -> Entry {
+        let entry = entries[first]
+        first += 1
+        if first == entries.count { entries.removeAll(keepingCapacity: true); first = 0 } else if first > 64 && first * 2 > entries.count { entries.removeFirst(first); first = 0 }
+        return entry
+    }
+    private func pump() {
+        while mayBegin {
+            if !isConcurrent && entries[first].runs && target == nil {
+                // One stack for all of them, one after the other
+                if !hasStack { hasStack = true; _ = _spawn { self.drain() } }
+                return
+            }
+            let entry = takeFirst()
+            running += 1
+            inBarrier = entry.isBarrier && isConcurrent
+            guard entry.runs else { entry.begin(); continue }
+            let run = { [self] in
+                within(entry.begin)
+                ended()
+            }
+            if let target { target.async(execute: run) } else { _ = _spawn(run) }
+        }
+    }
+    private func drain() {
+        while mayBegin && entries[first].runs {
+            let entry = takeFirst()
+            running += 1
+            within(entry.begin)
+            running -= 1
+        }
+        hasStack = false
+        pump()
+    }
+    private func ended() {
+        running -= 1
+        inBarrier = false
+        pump()
+    }
+
+    // MARK: The main queue
+
+    /// The run loop of the main stack is waiting for something to do.
+    public static var _mainRests = false
+    static func wakeMain() { if _mainRests { _wake(1) } }
+    public static var _mainHasWork: Bool { return main.held == 0 && main.first < main.entries.count }
+    /// Runs what the main queue has now, and not what that brings.
+    public static func _runMain() -> Bool {
+        let count = main.entries.count - main.first
+        guard count > 0, main.running == 0 else { return false }
+        for _ in 0..<count where main.held == 0 && main.first < main.entries.count {
+            let entry = main.takeFirst()
+            main.running += 1
+            main.within(entry.begin)
+            main.running -= 1
+        }
+        return true
+    }
+
+    // MARK: Which queue it is
+
+    /// For each stack, the queues whose blocks it is in
+    private static var current: [Int: [DispatchQueue]] = [:]
+    private func within<T>(_ body: () throws -> T) rethrows -> T {
+        let me = _stackSerial()
+        DispatchQueue.current[me, default: []].append(self)
+        defer {
+            if DispatchQueue.current[me]!.count == 1 { DispatchQueue.current[me] = nil } else { DispatchQueue.current[me]!.removeLast() }
+        }
+        return try body()
+    }
+    public static var _current: DispatchQueue? { return current[_stackSerial()]?.last ?? (_currentStack() == 1 ? main : nil) }
+    private static func isWithin(_ queue: DispatchQueue) -> Bool {
+        if queue.isMain && (_currentStack() == 1 || (_currentJob()?.main ?? false)) { return true }
+        for one in current[_stackSerial()] ?? [] {
+            var at: DispatchQueue? = one
+            while let queue2 = at { if queue2 === queue { return true }; at = queue2.target }
+        }
+        return false
+    }
+    static func holds(_ condition: DispatchPredicate) -> Bool {
+        switch condition {
+        case .onQueue(let queue), .onQueueAsBarrier(let queue): return isWithin(queue)
+        case .notOnQueue(let queue): return !isWithin(queue)
+        }
+    }
+    public func setSpecific<T>(key: DispatchSpecificKey<T>, value: T?) { specific[ObjectIdentifier(key)] = value }
+    public func getSpecific<T>(key: DispatchSpecificKey<T>) -> T? { return specific[ObjectIdentifier(key)] as? T }
+    public class func getSpecific<T>(key: DispatchSpecificKey<T>) -> T? {
+        var at = _current
+        while let queue = at {
+            if let value = queue.specific[ObjectIdentifier(key)] { return value as? T }
+            at = queue.target
+        }
+        return nil
+    }
+
+    // MARK: Blocks
+
+    public func async(group: DispatchGroup? = nil, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @Sendable @convention(block) () -> Void) {
+        guard let group else { return enqueue(Entry(isBarrier: flags.contains(.barrier), begin: work, runs: true)) }
+        group.enter()
+        enqueue(Entry(isBarrier: flags.contains(.barrier), begin: { work(); group.leave() }, runs: true))
+    }
+    public func async(execute workItem: DispatchWorkItem) { enqueue(Entry(isBarrier: workItem.flags.contains(.barrier), begin: { workItem.perform() }, runs: true)) }
+    public func async(group: DispatchGroup, execute workItem: DispatchWorkItem) { async(group: group, flags: workItem.flags) { workItem.perform() } }
+
+    public func asyncAfter(deadline: DispatchTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @Sendable @convention(block) () -> Void) {
+        after(deadline.rawValue, Entry(isBarrier: flags.contains(.barrier), begin: work, runs: true))
+    }
+    public func asyncAfter(wallDeadline: DispatchWallTime, qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture execute work: @escaping @Sendable @convention(block) () -> Void) {
+        after(wallDeadline.uptime, Entry(isBarrier: flags.contains(.barrier), begin: work, runs: true))
+    }
+    public func asyncAfter(deadline: DispatchTime, execute: DispatchWorkItem) { after(deadline.rawValue, Entry(isBarrier: false, begin: { execute.perform() }, runs: true)) }
+    public func asyncAfter(wallDeadline: DispatchWallTime, execute: DispatchWorkItem) { after(wallDeadline.uptime, Entry(isBarrier: false, begin: { execute.perform() }, runs: true)) }
+    private func after(_ time: UInt64, _ entry: Entry) {
+        if time == .max { return }
+        if time <= _now(0) { return enqueue(entry) }
+        _Clock.at(time) { self.enqueue(entry) }
+    }
+
+    /// Runs here, as soon as it is this queue's turn.
+    private func turn<T>(_ isBarrier: Bool, _ work: () throws -> T) rethrows -> T {
+        if isMain {
+            if _currentStack() == 1 { fatalError("dispatch_sync called on queue already owned by current thread") }
+            return try onMain(work)
+        }
+        if DispatchQueue.isWithin(self) && !isConcurrent { fatalError("dispatch_sync called on queue already owned by current thread") }
+        if first == entries.count && held == 0 && !inBarrier && (running == 0 || (isConcurrent && !isBarrier)) {
+            running += 1
+            inBarrier = isBarrier && isConcurrent
+        } else {
+            let line = _Line()
+            var here = false
+            enqueue(Entry(isBarrier: isBarrier, begin: { here = true; line.callOne() }, runs: false))
+            if !here { line.wait() }
+        }
+        defer { ended() }
+        guard let target else { return try within(work) }
+        return try target.turn(false) { try within(work) }
+    }
+    private func onMain<T>(_ work: () throws -> T) rethrows -> T {
+        let line = _Line()
+        var result: Result<T, any Error>?
+        try withoutActuallyEscaping(work) { work in
+            var done = false
+            enqueue(Entry(isBarrier: false, begin: { result = Result { try work() }; done = true; line.callOne() }, runs: true))
+            if !done { line.wait() }
+        }
+        return try result!.get()
+    }
+
+    public func sync(execute block: () -> Void) { turn(false, block) }
+    public func sync<T>(execute work: () throws -> T) rethrows -> T { return try turn(false, work) }
+    public func sync<T>(flags: DispatchWorkItemFlags, execute work: () throws -> T) rethrows -> T { return try turn(flags.contains(.barrier), work) }
+    public func sync(execute workItem: DispatchWorkItem) { turn(workItem.flags.contains(.barrier)) { workItem.perform() } }
+    public func asyncAndWait(execute workItem: DispatchWorkItem) { sync(execute: workItem) }
+    public func asyncAndWait<T>(execute work: () throws -> T) rethrows -> T { return try turn(false, work) }
+
+    public class func concurrentPerform(iterations: Int, execute work: (Int) -> Void) { for i in 0..<max(0, iterations) { work(i) } }
+}
+extension DispatchQueue: CustomStringConvertible, CustomDebugStringConvertible, Hashable {
+    public var description: String { return "<OS_dispatch_queue_\(isMain ? "main" : isConcurrent ? "concurrent" : "serial"): \(label)>" }
+    public var debugDescription: String { return description }
+    public static func == (a: DispatchQueue, b: DispatchQueue) -> Bool { return a === b }
+    public func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
+public enum DispatchPredicate { case onQueue(DispatchQueue), onQueueAsBarrier(DispatchQueue), notOnQueue(DispatchQueue) }
+public func dispatchPrecondition(condition: @autoclosure () -> DispatchPredicate) {
+    if !DispatchQueue.holds(condition()) { fatalError("BUG IN CLIENT OF LIBDISPATCH: Assertion failed: Block was expected to execute on another queue") }
+}
+public func _dispatchPreconditionTest(_ condition: DispatchPredicate) -> Bool { return DispatchQueue.holds(condition) }
+
+/// The main queue goes on for ever.
+public func dispatchMain() -> Never {
+    while true {
+        if DispatchQueue._runMain() { _yieldStack(); continue }
+        DispatchQueue._mainRests = true
+        _park()
+        DispatchQueue._mainRests = false
+    }
+}
+
+public final class DispatchWorkItem: @unchecked Sendable {
+    let flags: DispatchWorkItemFlags
+    private var block: (() -> Void)?
+    private var done = false
+    private let line = _Line()
+    private var told: [(DispatchQueue, () -> Void)] = []
+    public private(set) var isCancelled = false
+    public init(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], @_implicitSelfCapture block: @escaping @convention(block) () -> Void) { (self.flags, self.block) = (flags, block) }
+    public func perform() {
+        if !isCancelled { block?() }
+        if done { return }
+        done = true
+        line.callAll()
+        let all = told
+        told = []
+        for (queue, body) in all { queue.async(execute: body) }
+    }
+    public func cancel() { isCancelled = true }
+    public func wait() { if !done { line.wait() } }
+    public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return done || line.wait(until: timeout.rawValue) ? .success : .timedOut }
+    public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return done || line.wait(until: wallTimeout.uptime) ? .success : .timedOut }
+    public func notify(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], queue: DispatchQueue, execute: @escaping @convention(block) () -> Void) {
+        if done { queue.async(execute: execute) } else { told.append((queue, execute)) }
+    }
+    public func notify(queue: DispatchQueue, execute: DispatchWorkItem) { notify(queue: queue) { execute.perform() } }
+}
+
+public final class DispatchGroup: DispatchObject, @unchecked Sendable {
+    private var count = 0
+    private let line = _Line()
+    private var told: [(DispatchQueue, () -> Void)] = []
+    public override init() { super.init() }
+    public func enter() { count += 1 }
+    public func leave() {
+        precondition(count > 0, "BUG IN CLIENT OF LIBDISPATCH: Unbalanced call to dispatch_group_leave()")
+        count -= 1
+        if count > 0 { return }
+        line.callAll()
+        let all = told
+        told = []
+        for (queue, body) in all { queue.async(execute: body) }
+    }
+    public func wait() { if count > 0 { line.wait() } }
+    public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: timeout.rawValue) ? .success : .timedOut }
+    public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: wallTimeout.uptime) ? .success : .timedOut }
+    public func notify(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], queue: DispatchQueue, @_implicitSelfCapture execute work: @escaping @convention(block) () -> Void) {
+        if count == 0 { queue.async(execute: work) } else { told.append((queue, work)) }
+    }
+    public func notify(queue: DispatchQueue, work: DispatchWorkItem) { notify(queue: queue) { work.perform() } }
+}
+
+public enum DispatchTimeoutResult: Sendable { case success, timedOut }
+public final class DispatchSemaphore: DispatchObject, @unchecked Sendable {
+    private var value: Int
+    private let line = _Line()
+    public init(value: Int) { self.value = value; super.init() }
+    @discardableResult public func signal() -> Int {
+        if line.callOne() { return 1 }
+        value += 1
+        return 0
+    }
+    public func wait() { if value > 0 { value -= 1 } else { line.wait() } }
+    public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return wait(until: timeout.rawValue) }
+    public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return wait(until: wallTimeout.uptime) }
+    private func wait(until: UInt64) -> DispatchTimeoutResult {
+        if value > 0 { value -= 1; return .success }
+        return line.wait(until: until) ? .success : .timedOut
+    }
+}

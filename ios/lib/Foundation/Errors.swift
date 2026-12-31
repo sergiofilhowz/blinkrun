@@ -43,7 +43,7 @@ extension Error {
 
 /// `error as NSError` calls it.
 public func _convertErrorToNSError(_ error: any Error) -> NSError {
-    if let own = error as? NSError { return own }
+    if let own = error as? any _OwnError { return own._own }
     if let one = error as? any _BridgedNSError { return one._nsError }
     if let own = error as? any CustomNSError { return NSError(of: error, type(of: own).errorDomain, own.errorCode, own.errorUserInfo) }
     // What a coder couldn't read or write says where.
@@ -337,3 +337,7 @@ public struct POSIXError: _BridgedStoredNSError, @unchecked Sendable {
     public static var errorDomain: String { NSPOSIXErrorDomain }
 }
 extension POSIXErrorCode: _ErrorCodeProtocol { public typealias _ErrorType = POSIXError }
+
+/// Who is an `NSError` already: `as? NSError` is what asks for the function above.
+protocol _OwnError { var _own: NSError { get } }
+extension NSError: _OwnError { var _own: NSError { self } }

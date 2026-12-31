@@ -1,0 +1,304 @@
+// Who inherits from whom, and which type conforms to what.
+
+// Finds the superclass of a type and the protocols it conforms to, where it says so and where its
+// extensions do.
+pub fn (w: mut Program)->trace(decl: u32) {
+    let info: usize = usize(w.decl(decl).info)
+    if w.nominals[info].lineage != S_NEW {
+        return
+    }
+    let d: Decl = w.decl(decl)
+    if d.kind == Dk.Protocol {
+        w->refine(decl)
+        return
+    }
+    w.nominals[info].lineage = S_BUSY
+    w->trace_part(decl, decl)
+    for i in 0..<w.nominals[info].extensions.len() {
+        let x: u32 = w.nominals[info].extensions[i]
+        w->trace_part(decl, x)
+    }
+    if d.kind == Dk.Enum {
+        let raw: u32 = w.nominals[info].raw
+        if raw != 0 {
+            w->conform(decl, w.core_type(W_BIG_RAW_REPRESENTABLE), decl)
+        }
+        if raw != 0 || !w.has_payload(decl) {
+            w->conform(decl, w.core_type(W_BIG_HASHABLE), decl)
+            w->conform(decl, w.core_type(W_BIG_EQUATABLE), decl)
+        }
+    }
+    if d.kind == Dk.Actor {
+        w->conform(decl, w.core_type(W_BIG_ACTOR), decl)
+    }
+    if d.kind == Dk.Class && w.has_attribute(d.mods, W_BIG_OBSERVABLE) {
+        let protocol: u32 = w->type_named(W_BIG_OBSERVABLE, 0, d.file)
+        if w.decl(protocol).kind == Dk.Protocol {
+            w->conform(decl, protocol, decl)
+        }
+    }
+    w.nominals[info].lineage = S_KNOWN
+}
+
+fn (w: Program).has_payload(decl: u32) bool {
+    let members: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    for x in w.p.tree.items(members) {
+        if w.node(x).kind == Nk.EnumCase {
+            for item in w.p.tree.items(w.node(x).a) {
+                if w.node(item).b != 0 {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->trace_part(decl: u32, place: u32) {
+    let d: Decl = w.decl(place)
+    let info: usize = usize(w.decl(decl).info)
+    let list: u32 = w.field(w.node(d.node).c, TY_INHERITS)
+    let at = Where{ ctx: place, file: d.file, some: Some.No, whose: 0 }
+    for i in 0..<w.p.tree.count(list) {
+        var found = List<u32>.new()
+        var above: u32 = 0
+        w->join_any(mut found, mut above, w.p.tree.item(list, i), at)
+        if above != 0 {
+            if w.decl(decl).kind == Dk.Enum {
+                w.nominals[info].raw = above
+            } else {
+                w.nominals[info].superclass = above
+            }
+        }
+        for k in 0..<(found.len() / 2) {
+            w->conform(decl, found[2 * k], place)
+        }
+    }
+}
+
+// Notes that a type conforms to a protocol, and so to all that it refines.
+fn (w: mut Program)->conform(decl: u32, protocol: u32, place: u32) {
+    if protocol == 0 {
+        return
+    }
+    w->conform_one(decl, protocol, place)
+    w->refine(protocol)
+    for i in 0..<w.nominal(protocol).refines.len() {
+        w->conform_one(decl, w.nominal(protocol).refines[i], place)
+    }
+}
+
+fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32) {
+    let key: u64 = pair(decl, protocol)
+    let known: ?u32 = w.conforming.get(key)
+    if known != null {
+        // Said twice, once with a condition: the one without it counts.
+        if w.conformances[usize(known)].place != decl && place == decl {
+            w.conformances[usize(known)].place = decl
+        }
+        return
+    }
+    let id: u32 = u32(w.conformances.len())
+    w.conformances->push(Conformance{ type: decl, protocol: protocol, place: place })
+    w.conforming->put(key, id)
+    w.nominals[usize(w.decl(decl).info)].conforms->push(id)
+}
+
+// What a type's conformance rests on: 0 none, `CONFORMS` its bounds or nothing, or a
+// conformance + 2.
+pub const CONFORMS: u32 = 1
+
+pub fn (w: mut Program)->conformance(type: u32, protocol: u32, g: u32) u32 {
+    if w.is_marker(protocol) {
+        return CONFORMS
+    }
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Error => return CONFORMS
+        Kd.Nominal => {
+            if protocol == w.core_type(W_BIG_ANY_OBJECT) {
+                return u32(w.decl(t.a).kind.is_class())
+            }
+            return w->conformance_of(t.a, protocol)
+        }
+        Kd.Dynamic => return w->conformance(t.a, protocol, g)
+        Kd.Any => {
+            // An `any P` isn't a `P`, but for errors.
+            if protocol == w.core_type(W_BIG_ANY_OBJECT) {
+                return u32(w->is_object(type, g))
+            }
+            if protocol != w.core_type(W_BIG_ERROR) {
+                return 0
+            }
+            return u32(w->promises(type, protocol))
+        }
+        Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened => {
+            if protocol == w.core_type(W_BIG_ANY_OBJECT) {
+                return u32(w->is_object(type, g))
+            }
+            let all: u32 = w->bound(type, g)
+            return u32(w->promises(all, protocol))
+        }
+        Kd.Meta => return u32(protocol == w.core_type(W_BIG_ANY_OBJECT))
+        _ => return 0
+    }
+}
+
+// Whether what an `any` type names has a protocol among it, or a superclass that conforms to it.
+fn (w: mut Program)->promises(any: u32, protocol: u32) bool {
+    let t: Ty = w.types.at(any)
+    for i in 0..<(usize(t.count) / 2) {
+        if w->implies(w.types.part(any, 2 * i), protocol) {
+            return true
+        }
+    }
+    return t.a != 0 && w->conformance(t.a, protocol, NO_GENERICS) != 0
+}
+
+// Whether every value of the type is an object.
+pub fn (w: mut Program)->is_object(type: u32, g: u32) bool {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => return w.decl(t.a).kind.is_class()
+        Kd.Dynamic => return true
+        Kd.Any, Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened => {
+            let all: u32 = w->bound(type, g)
+            if w.types.at(all).a != 0 && w.types.kind(w.types.at(all).a) != Kd.Meta {
+                return true
+            }
+            let object: u32 = w.core_type(W_BIG_ANY_OBJECT)
+            for i in 0..<(usize(w.types.at(all).count) / 2) {
+                let one: u32 = w.types.part(all, 2 * i)
+                if w->implies(one, object) || w.nominal(one).superclass != 0 {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->conformance_of(decl: u32, protocol: u32) u32 {
+    var at: u32 = decl
+    for at != 0 {
+        w->trace(at)
+        let found: ?u32 = w.conforming.get(pair(at, protocol))
+        if found != null {
+            return found + 2
+        }
+        let above: u32 = w.nominal(at).superclass
+        if above == 0 {
+            return 0
+        }
+        at = w.types.at(above).a
+    }
+    return 0
+}
+
+// The superclass of a type, with its arguments; 0 without one.
+pub fn (w: mut Program)->superclass(type: u32, g: u32) u32 {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => {
+            if !w.decl(t.a).kind.is_class() {
+                return 0
+            }
+            w->trace(t.a)
+            let above: u32 = w.nominal(t.a).superclass
+            if above == 0 || !w.types.has(above, HAS_PARAM) {
+                return above
+            }
+            let list: List<u32> = w.types.list_of(type).clone()
+            let pack: u32 = w.types->make(Kd.Pack, 0, list)
+            return w->substitute(above, w->generics_of(t.a), pack, g)
+        }
+        Kd.Dynamic => return t.a
+        Kd.Any, Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened => {
+            let all: u32 = w->bound(type, g)
+            let above: u32 = w.types.at(all).a
+            if above != 0 {
+                return above
+            }
+            for i in 0..<(usize(w.types.at(all).count) / 2) {
+                let one: u32 = w.types.part(all, 2 * i)
+                w->refine(one)
+                if w.nominal(one).superclass != 0 {
+                    return w.nominal(one).superclass
+                }
+            }
+            return 0
+        }
+        _ => return 0
+    }
+}
+
+// The type as the class or type `decl` that it is or inherits from, or 0.
+pub fn (w: mut Program)->as_type(type: u32, decl: u32, g: u32) u32 {
+    var at: u32 = type
+    for at != 0 {
+        if w.types.kind(at) == Kd.Nominal && w.types.at(at).a == decl {
+            return at
+        }
+        at = w->superclass(at, g)
+    }
+    return 0
+}
+
+// Whether a type without variables conforms, and what the conformance itself asks for holds.
+pub fn (w: mut Program)->satisfies(type: u32, protocol: u32, g: u32) bool {
+    let found: u32 = w->conformance(type, protocol, g)
+    if found < 2 {
+        return found == CONFORMS
+    }
+    let c: Conformance = w.conformances[usize(found - 2)]
+    if c.place == c.type {
+        return true
+    }
+    let as_it: u32 = w->as_type(type, c.type, g)
+    return w->place_holds(as_it, c.place, g)
+}
+
+// Whether an extension's `where` holds for a type.
+pub fn (w: mut Program)->place_holds(type: u32, place: u32, g: u32) bool {
+    let of: u32 = w->generics_of(place)
+    if w.generics[usize(of)].owner != place {
+        return true
+    }
+    let list: List<u32> = w.types.list_of(type).clone()
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    return w->requirements_hold(of, pack, g)
+}
+
+// Whether what `of` asks for, itself and not what is around it, holds for the arguments `pack`.
+pub fn (w: mut Program)->requirements_hold(of: u32, pack: u32, g: u32) bool {
+    for i in 0..<w.generics[usize(of)].requirements.len() {
+        let r: Requirement = w.generics[usize(of)].requirements[i]
+        let seen: u32 = w->substitute(r.a, of, pack, g)
+        let a: u32 = w->reduce(seen, g)
+        if a == T_ERROR {
+            return false
+        }
+        match r.kind {
+            Rk.Conforms => {
+                if !w->satisfies(a, r.b, g) {
+                    return false
+                }
+            }
+            Rk.Same => {
+                let other: u32 = w->substitute(r.b, of, pack, g)
+                let b: u32 = w->reduce(other, g)
+                if a != b {
+                    return false
+                }
+            }
+            Rk.Inherits => {
+                let b: u32 = w->substitute(r.b, of, pack, g)
+                if w->as_type(a, w.types.at(b).a, g) == 0 {
+                    return false
+                }
+            }
+        }
+    }
+    return true
+}

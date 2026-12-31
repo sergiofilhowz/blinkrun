@@ -1,0 +1,10 @@
+true false true true
+true false
+B(x: 1) B [main.A.B(x: 1)] B [main.A.B] a b(1) E C [main.A.E.b(2)]
+main.A.B main.A.B(x: 1) B Optional(main.A.B(x: 1)) [main.A.C] Optional(main.A.C)
+I(t: main.A.B(x: 1)) G<B> I [main.G<main.A.B>(k: 2)] main.G<main.A.B>.I
+Index Array<Int> (Int, B) (B) -> C nil
+false true
+true true
+Foo(n: 1) Foo [(extension in main):Swift.Int.Foo(n: 1)] (extension in main):Swift.Int.Bar<Swift.Int> J<Bool>(u: true) [main.G<Swift.Int>.J<Swift.Bool>] J<Bool>
+exit 0

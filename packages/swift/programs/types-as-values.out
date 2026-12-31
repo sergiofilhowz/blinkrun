@@ -1,0 +1,11 @@
+Rex
+a: woof [dog]
+Rex: woof [dog]
+Dog
+dog
+woof
+<dog> dog3 dog Dog <dog> true Dog+Dog true x dog
+<fish> fish3 fish Fish <fish> true Fish+Dog false y fish
+q
+fish5
+exit 0

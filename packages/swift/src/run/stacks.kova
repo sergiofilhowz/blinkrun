@@ -1,0 +1,268 @@
+import std
+import swiftc::raw
+
+// The one thread of the program goes from stack to stack: a task, a thread and a block on a queue
+// each have one. Who waits for another, for a time or for a file leaves its stack, and lets the
+// next go on.
+
+const TASK_STACK_BYTES: u64 = 1 << 20
+
+const GUARD: u64 = 64 << 10
+
+struct Stack {
+    // Where its memory is, and how much
+    at: u64,
+    bytes: u64,
+    pointer: u64,
+    job: u64,
+    // It waits to be woken
+    parked: bool,
+    // It was woken before it came to wait
+    woken: bool,
+    ended: bool,
+    // Which of all the stacks there have been
+    serial: u64,
+}
+
+struct Alarm {
+    at: u64,
+    stack: u32,
+}
+
+// A file that a stack waits for: events as `poll` has them
+struct Watch {
+    file: i32,
+    events: u16,
+    came: u16,
+    stack: u32,
+}
+
+fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
+    var id: u32 = 0
+    if bytes == TASK_STACK_BYTES && r.free.len() > 0 {
+        id = r.free->pop() ?? 0
+    } else {
+        let room: u64 = raw::pages(bytes, false)
+        if room == 0 {
+            panic("there is no memory for another task")
+        }
+        raw::guard(room, GUARD)
+        r.stacks->push(
+            Stack{
+                at: room,
+                bytes: bytes,
+                pointer: 0,
+                job: 0,
+                parked: false,
+                woken: false,
+                ended: false,
+                serial: 0,
+            },
+        )
+        id = u32(r.stacks.len())
+    }
+    let i: usize = usize(id) - 1
+    let top: u64 = r.stacks[i].at + r.stacks[i].bytes
+    r.stacks[i].pointer = r.ways.new_stack(top, r.begin, at, held)
+    r.stacks[i].job = 0
+    r.stacks[i].parked = false
+    r.stacks[i].woken = false
+    r.stacks[i].ended = false
+    r.serials += 1
+    r.stacks[i].serial = r.serials
+    return id
+}
+
+fn (r: Runner).go_to(id: u32) {
+    let s: Stack = r.stacks[usize(id) - 1]
+    set_kept(TASK_STACK, s.pointer)
+    set_kept(JOB, s.job)
+    set_kept(CURRENT, u64(id))
+    set_kept(SERIAL, s.serial)
+    set_kept(WATCHED, s.at)
+    set_kept(WATCHED + 8, s.at + s.bytes)
+}
+
+// A stack for a closure, which this one keeps until it has ended.
+fn (r: mut Runner)->begin_stack(at: u64, held: u64) u64 {
+    if held != 0 {
+        raw::set32(held + COUNT, raw::get32(held + COUNT) + 1)
+    }
+    let id: u32 = r->new_stack(TASK_STACK_BYTES, at, held)
+    r.ready->push(id)
+    return u64(id)
+}
+
+fn (r: mut Runner)->wake(id: u32) {
+    if id == 0 || usize(id) > r.stacks.len() || r.stacks[usize(id) - 1].ended {
+        return
+    }
+    let i: usize = usize(id) - 1
+    if r.stacks[i].parked {
+        r.stacks[i].parked = false
+        r.ready->push(id)
+    } else {
+        r.stacks[i].woken = true
+    }
+}
+
+// The one time that a stack is to be woken at; 0: at none.
+fn (r: mut Runner)->set_alarm(a: Alarm) {
+    for k in 0..<r.alarms.len() {
+        if r.alarms[k].stack == a.stack {
+            r.alarms->remove_at(k)
+            break
+        }
+    }
+    if a.at == 0 {
+        return
+    }
+    var i: usize = r.alarms.len()
+    for i > 0 && r.alarms[i - 1].at < a.at {
+        i -= 1
+    }
+    // The next one is the last.
+    r.alarms->insert_at(i, a)
+}
+
+// Leaves the stack that has asked, and goes on with the next that is ready: if none is, waits for
+// the time that one waits for.
+fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
+    let me: usize = usize(kept(CURRENT)) - 1
+    r.stacks[me].pointer = kept(TASK_STACK)
+    r.stacks[me].job = kept(JOB)
+    for {
+        r->ring()
+        if r.first < r.ready.len() {
+            r->look_soon()
+            let id: u32 = r.ready[r.first]
+            r.first += 1
+            if r.first == r.ready.len() {
+                r.ready->clear()
+                r.first = 0
+            }
+            r.go_to(id)
+            return
+        }
+        try r->flush(io)
+        let left: usize = r.alarms.len()
+        if left == 0 && r.watches.len() == 0 {
+            try r->fail("all tasks wait, and nothing is left that wakes one", 0, io)
+            return
+        }
+        var wait: u64 = FOR_EVER
+        if left > 0 {
+            let now: u64 = raw::clock(false)
+            wait = 0
+            if r.alarms[left - 1].at > now {
+                wait = r.alarms[left - 1].at - now
+            }
+        }
+        r->look_at_files(wait)
+    }
+}
+
+const FOR_EVER: u64 = 1 << 60
+
+const POLL: u64 = 271
+
+// How many files can be waited for
+const MOST_FILES: u64 = 8192
+
+// While there is work, the files are asked about every millisecond.
+fn (r: mut Runner)->look_soon() {
+    if r.watches.len() == 0 {
+        return
+    }
+    let now: u64 = raw::clock(false)
+    if now - r.looked_at > 1_000_000 {
+        r->look_at_files(0)
+    }
+}
+
+// Waits so many nanoseconds, or until something comes from a file, and wakes who waits for it.
+fn (r: mut Runner)->look_at_files(wait: u64) {
+    if r.told == 0 {
+        r.told = raw::pages(MOST_FILES * 8 + 16, false)
+    }
+    for i, one in r.watches {
+        let at: u64 = r.told + 16 + u64(i) * 8
+        raw::set32(at, u32.wrap(i64(one.file)))
+        raw::set16(at + 4, one.events)
+        raw::set16(at + 6, 0)
+    }
+    raw::set64(r.told, wait / 1_000_000_000)
+    raw::set64(r.told + 8, wait % 1_000_000_000)
+    var until: u64 = r.told
+    if wait == FOR_EVER {
+        until = 0
+    }
+    let count: u64 = u64(r.watches.len())
+    let got: u64 = raw::system(POLL, r.told + 16, count, until, 0, 8, 0)
+    r.looked_at = raw::clock(false)
+    if i64.wrap(got) <= 0 {
+        return
+    }
+    for i in 0..<r.watches.len() {
+        let came: u16 = raw::get16(r.told + 16 + u64(i) * 8 + 6)
+        if came != 0 {
+            r.watches[i].came = came
+            r->wake(r.watches[i].stack)
+        }
+    }
+}
+
+// The stack that asks is woken when one of these events comes from a file.
+fn (r: mut Runner)->watch_file(file: i32, events: u16) {
+    if u64(r.watches.len()) >= MOST_FILES {
+        panic("the program waits for too many files")
+    }
+    r.watches->push(Watch{ file: file, events: events, came: 0, stack: u32(kept(CURRENT)) })
+}
+
+// What came to the stack that asks, which waits for no file any more. With more than one, each
+// takes 16 bits of the answer, the first that was asked for the lowest.
+fn (r: mut Runner)->watched() u64 {
+    let me: u32 = u32(kept(CURRENT))
+    var out: u64 = 0
+    var by: u64 = 0
+    var i: usize = 0
+    for i < r.watches.len() {
+        if r.watches[i].stack != me {
+            i += 1
+            continue
+        }
+        if by < 64 {
+            out |= u64(r.watches[i].came) << by
+        }
+        by += 16
+        r.watches->remove_at(i)
+    }
+    return out
+}
+
+// Wakes those whose time has come.
+fn (r: mut Runner)->ring() {
+    if r.alarms.len() == 0 {
+        return
+    }
+    let now: u64 = raw::clock(false)
+    for r.alarms.len() > 0 && r.alarms[r.alarms.len() - 1].at <= now {
+        let one: ?Alarm = r.alarms->pop()
+        if one != null {
+            r->wake(one.stack)
+        }
+    }
+}
+
+fn (r: mut Runner)->stack_ended(io: std::Io) !std::IoError {
+    let me: u32 = u32(kept(CURRENT))
+    if me == 1 {
+        // The main task has ended, and the program with it.
+        r.over = true
+        return
+    }
+    r.stacks[usize(me) - 1].ended = true
+    r.free->push(me)
+    try r->go_on(io)
+}

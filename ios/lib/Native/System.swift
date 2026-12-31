@@ -1,0 +1,180 @@
+// The only door to the system, over the kernel's own calls: what Native.swift says that there is. The numbers are those of
+// Linux on x86-64. Text is the runtime's: it has the tables of Unicode.
+//
+// What can fail gives a negative number, -errno, with the numbers that Apple's systems have.
+// What gives something else leaves the errno for `_native_error()`.
+
+@_native("rt.system") func _ask(_ call: Int, _ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int) -> Int
+@_native("rt.flush") func _flush()
+@_native("rt.given") func _given(_ out: inout String, _ kind: Int, _ at: Int) -> Bool
+@_native("rt.exit") func _exit(_ code: Int)
+@_native("rt.class_above") func _classAbove(_ type: AnyClass) -> AnyClass?
+@_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
+@_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
+@_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
+@_native("rt.math") func _math(_ what: Int, _ x: Double, _ y: Double) -> Double
+
+private func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
+    return apple(_ask(call, a, b, c, d, e, 0, 0))
+}
+/// Linux's number for an error, as Apple's systems have it.
+private func apple(_ r: Int) -> Int {
+    if r >= 0 || r < -4095 { return r }
+    switch -r {
+    case 11: return -35
+    case 35: return -11
+    case 36: return -63
+    case 39: return -66
+    case 40: return -62
+    case 38: return -78
+    case 75: return -84
+    case 84: return -92
+    case 95: return -102
+    case 122: return -69
+    case 116: return -70
+    default: return r
+    }
+}
+private var failed: Int32 = 0
+private func with(_ path: String, _ call: (Int) -> Int) -> Int { return path.withCString { call(Int(bitPattern: $0)) } }
+private func with(_ a: String, _ b: String, _ call: (Int, Int) -> Int) -> Int { return with(a) { x in with(b) { y in call(x, y) } } }
+/// -100: a path that isn't whole is from where the process is.
+private let here = -100
+
+public func _native_open(_ path: String, _ flags: Int32, _ mode: Int32) -> Int32 { Int32(with(path) { system(257, here, $0, Int(flags), Int(mode)) }) }
+public func _native_close(_ file: Int32) -> Int32 { Int32(system(3, Int(file))) }
+public func _native_read(_ file: Int32, _ into: UnsafeMutableRawPointer, _ count: Int) -> Int { system(0, Int(file), Int(bitPattern: into), count) }
+public func _native_write(_ file: Int32, _ from: UnsafeRawPointer, _ count: Int) -> Int {
+    if file == 1 || file == 2 { _flush() }
+    return system(1, Int(file), Int(bitPattern: from), count)
+}
+public func _native_seek(_ file: Int32, _ to: Int, _ from: Int32) -> Int { system(8, Int(file), to, Int(from)) }
+public func _native_truncate(_ file: Int32, _ size: Int) -> Int32 { Int32(system(77, Int(file), size)) }
+/// How many bytes can be read at once, or -errno
+public func _native_waiting(_ file: Int32) -> Int {
+    var count: Int32 = 0
+    let r = withUnsafeMutablePointer(to: &count) { system(16, Int(file), 0x541B, Int(bitPattern: $0)) }
+    return r < 0 ? r : Int(count)
+}
+public func _native_sync(_ file: Int32) -> Int32 { Int32(system(74, Int(file))) }
+
+/// Words of `struct statx`.
+private func told(_ call: (Int) -> Int) -> [Int] {
+    var s = [UInt64](repeating: 0, count: 32)
+    let r = s.withUnsafeMutableBytes { call(Int(bitPattern: $0.baseAddress!)) }
+    guard r >= 0 else { failed = Int32(-r); return [] }
+    func low(_ i: Int) -> Int { Int(s[i] & 0xFFFF_FFFF) }
+    func high(_ i: Int) -> Int { Int(s[i] >> 32) }
+    let major = low(17), minor = high(17)
+    let device = (minor & 0xFF) | (major & 0xFFF) << 8 | (minor & ~0xFF) << 12
+    var all = [high(3) & 0xFFFF, Int(s[5]), Int(s[4]), device, low(2), high(2), low(3), Int(s[6])]
+    for at in [8, 14, 12, 10] { all.append(Int(bitPattern: UInt(s[at]))); all.append(low(at + 1)) }
+    // Where the volume doesn't say when a file was made: when it last changed
+    if low(0) & 0x800 == 0 { all[14] = all[12]; all[15] = all[13] }
+    return all
+}
+public func _native_stat(_ path: String, _ follow: Bool) -> [Int] { told { at in with(path) { system(332, here, $0, follow ? 0 : 0x100, 0xFFF, at) } } }
+public func _native_stat(_ file: Int32) -> [Int] { told { at in with("") { system(332, Int(file), $0, 0x1000, 0xFFF, at) } } }
+public func _native_access(_ path: String, _ what: Int32) -> Int32 { Int32(with(path) { system(21, $0, Int(what)) }) }
+public func _native_list(_ path: String) -> [String] {
+    let folder = _native_open(path, 0o2200000, 0)
+    guard folder >= 0 else { failed = -folder; return [] }
+    defer { _ = _native_close(folder) }
+    failed = 0
+    var names: [String] = [], bytes = [UInt8](repeating: 0, count: 32768)
+    while true {
+        let n = bytes.withUnsafeMutableBytes { system(217, Int(folder), Int(bitPattern: $0.baseAddress!), 32768) }
+        if n < 0 { failed = Int32(-n) }
+        if n <= 0 { return names }
+        var at = 0
+        while at < n {
+            var end = at + 19
+            while bytes[end] != 0 { end += 1 }
+            let name = String(decoding: bytes[(at + 19)..<end], as: UTF8.self)
+            if name != ".", name != ".." { names.append(name) }
+            at += Int(bytes[at + 16]) | Int(bytes[at + 17]) << 8
+        }
+    }
+}
+public func _native_mkdir(_ path: String, _ mode: Int32) -> Int32 { Int32(with(path) { system(83, $0, Int(mode)) }) }
+public func _native_rmdir(_ path: String) -> Int32 { Int32(with(path) { system(84, $0) }) }
+public func _native_unlink(_ path: String) -> Int32 { Int32(with(path) { system(87, $0) }) }
+public func _native_rename(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(82, $0, $1) }) }
+public func _native_link(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(86, $0, $1) }) }
+public func _native_symlink(_ says: String, _ at: String) -> Int32 { Int32(with(says, at) { system(88, $0, $1) }) }
+/// What a call writes as text, in as much room as it may take
+private func text(_ room: Int, _ call: (Int, Int) -> Int) -> String? {
+    var bytes = [UInt8](repeating: 0, count: room)
+    let n = bytes.withUnsafeMutableBytes { call(Int(bitPattern: $0.baseAddress!), room) }
+    guard n >= 0 else { failed = Int32(-n); return nil }
+    return String(decoding: bytes[..<n], as: UTF8.self)
+}
+public func _native_readlink(_ path: String) -> String? { text(4096) { at, room in with(path) { system(89, $0, at, room) } } }
+public func _native_chmod(_ path: String, _ mode: Int32) -> Int32 { Int32(with(path) { system(90, $0, Int(mode)) }) }
+public func _native_utimes(_ path: String, _ read: Int, _ written: Int) -> Int32 {
+    var all: [Int] = []
+    for n in [read, written] {
+        let (s, r) = n.quotientAndRemainder(dividingBy: 1_000_000_000)
+        all.append(r < 0 ? s - 1 : s)
+        all.append(r < 0 ? r + 1_000_000_000 : r)
+    }
+    return Int32(all.withUnsafeBytes { times in with(path) { system(280, here, $0, Int(bitPattern: times.baseAddress!), 0) } })
+}
+/// Words of `struct statfs`.
+public func _native_volume(_ path: String) -> [Int] {
+    var s = [Int](repeating: 0, count: 16)
+    let r = s.withUnsafeMutableBytes { at in with(path) { system(137, $0, Int(bitPattern: at.baseAddress!)) } }
+    guard r >= 0 else { failed = Int32(-r); return [] }
+    let size = s[9] == 0 ? s[1] : s[9]
+    return [s[2] * size, s[3] * size, s[4] * size, s[5], s[6]]
+}
+/// The kernel counts the zero at the end.
+public func _native_cwd() -> String { text(4096) { system(79, $0, $1) - 1 } ?? "/" }
+public func _native_chdir(_ path: String) -> Int32 { Int32(with(path) { system(80, $0) }) }
+
+public func _native_mark(_ path: String, _ name: String) -> [UInt8]? {
+    let n = with(path, name) { system(191, $0, $1, 0, 0) }
+    if n < 0 { return nil }
+    var bytes = [UInt8](repeating: 0, count: n + 1)
+    let got = bytes.withUnsafeMutableBytes { at in with(path, name) { system(191, $0, $1, Int(bitPattern: at.baseAddress!), n) } }
+    return Array(bytes[..<max(0, got)])
+}
+public func _native_set_mark(_ path: String, _ name: String, _ value: [UInt8]?) -> Int32 {
+    guard let value else { return Int32(with(path, name) { system(197, $0, $1) }) }
+    return Int32(value.withUnsafeBytes { at in with(path, name) { system(188, $0, $1, Int(bitPattern: at.baseAddress), value.count, 0) } })
+}
+
+public func _native_error() -> Int32 { failed }
+public func _native_pid() -> Int32 { Int32(system(39)) }
+/// What the program was given: 0 its arguments, 1 its environment, 2 where it is.
+private func given(_ kind: Int) -> [String] {
+    var all: [String] = [], one = ""
+    while _given(&one, kind, all.count) { all.append(one) }
+    return all
+}
+public func _native_arguments() -> [String] { given(0) }
+public func _native_environment() -> [String] { given(1) }
+public func _native_program() -> String { given(2)[0] }
+public func _native_user() -> Int32 { Int32(system(102)) }
+public func _native_now() -> Int { Int(_now(1)) }
+public func _native_uptime() -> Int { Int(_now(0)) }
+public func _native_exit(_ code: Int32) -> Never { _exit(Int(code)); fatalError() }
+
+public func _native_superclass(_ type: AnyClass) -> AnyClass? { _classAbove(type) }
+
+public func _native_normalize(_ text: String, _ form: Int32) -> String { _strNormal(text, 0, text.utf8.count, [1, 0, 3, 2][Int(form)]) }
+public func _native_fold(_ text: String, _ what: Int32) -> String { _fold(text, Int(what)) }
+public func _native_collate(_ a: String, _ b: String, _ language: String, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, language, Int(ignore))) }
+public func _native_breaks(_ text: String, _ kind: Int32) -> [Int] {
+    var ends = [Int](repeating: 0, count: text.utf8.count + 1)
+    let room = ends.count
+    let n = ends.withUnsafeMutableBytes { _breaks(text, Int(kind), Int(bitPattern: $0.baseAddress!), room) }
+    return Array(ends[..<n])
+}
+
+public func _native_pow(_ x: Double, _ y: Double) -> Double { _math(0, x, y) }
+public func _native_exp(_ x: Double) -> Double { _math(1, x, 0) }
+public func _native_log(_ x: Double) -> Double { _math(2, x, 0) }
+public func _native_sin(_ x: Double) -> Double { _math(3, x, 0) }
+public func _native_cos(_ x: Double) -> Double { _math(4, x, 0) }
+public func _native_atan2(_ y: Double, _ x: Double) -> Double { _math(5, y, x) }

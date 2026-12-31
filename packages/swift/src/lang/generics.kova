@@ -1,0 +1,1350 @@
+import std::math
+import std
+
+// Generic parameters, what is asked of them, and what follows from it.
+
+// The generic parameters in force inside of a declaration.
+pub fn (w: mut Program)->generics_of(decl: u32) u32 {
+    if decl == 0 {
+        return NO_GENERICS
+    }
+    let d: Decl = w.decl(decl)
+    if d.generics != 0 {
+        return d.generics
+    }
+    if d.kind == Dk.Extension {
+        return w->open_extension(decl)
+    }
+    let around: u32 = w->generics_of(d.parent)
+    // Working that out may have worked out this one.
+    if w.decl(decl).generics != 0 {
+        return w.decl(decl).generics
+    }
+    if (d.flags & D_SYNTHETIC) != 0 && (d.node == 0 || d.kind == Dk.Init) {
+        // No one wrote it: its node is that of the type.
+        w.decls[usize(decl)].generics = around
+        return around
+    }
+    var params: u32 = 0
+    var requirements: u32 = 0
+    var more = false
+    let n: Node = w.node(d.node)
+    match d.kind {
+        Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor => {
+            params = w.field(n.c, TY_GENERICS)
+            requirements = w.field(n.c, TY_WHERE)
+        }
+        Dk.Protocol => more = true
+        Dk.Function, Dk.Init, Dk.Subscript, Dk.Macro => {
+            params = w.field(n.c, FN_GENERICS)
+            requirements = w.field(n.c, FN_WHERE)
+            more = w.takes_some(w.field(n.c, FN_PARAMETERS))
+            if params != 0 {
+                w->declare_generics(params, decl, d.file)
+            }
+        }
+        Dk.Alias => {
+            params = w.field(n.c, AL_GENERICS)
+            requirements = w.field(n.c, AL_WHERE)
+            if params != 0 {
+                w->declare_generics(params, decl, d.file)
+            }
+        }
+        _ => {}
+    }
+    if params == 0 && requirements == 0 && !more {
+        w.decls[usize(decl)].generics = around
+        return around
+    }
+    let g: u32 = w->new_generics(decl, around)
+    for i in 0..<w.p.tree.count(params) {
+        let name: u32 = w.node(w.p.tree.item(params, i)).a
+        w.generics[usize(g)].all->push(w.nested.get(pair(decl, name)) ?? 0)
+    }
+    let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+    if d.kind == Dk.Protocol {
+        w.generics[usize(g)].all->push(decl)
+        w->require_protocol(g, decl, at)
+    }
+    if more && d.kind != Dk.Protocol {
+        w->declare_somes(
+            w.field(n.c, FN_PARAMETERS),
+            Where{ ctx: decl, file: d.file, some: Some.Parameter, whose: 0 },
+        )
+    }
+    for i in 0..<w.p.tree.count(params) {
+        let one: Node = w.node(w.p.tree.item(params, i))
+        if one.b != 0 {
+            let type: u32 = w.types->make(Kd.Param, w.nested.get(pair(decl, one.a)) ?? 0, [])
+            w->constrain(g, type, one.b, at)
+        }
+    }
+    w->require(g, requirements, at)
+    w.generics[usize(g)].ready = true
+    return g
+}
+
+fn (w: mut Program)->new_generics(decl: u32, around: u32) u32 {
+    let g: u32 = u32(w.generics.len())
+    let all: List<u32> = w.generics[usize(around)].all.clone()
+    let count: u32 = u32(all.len())
+    w.generics->push(
+        Generics{
+            parent: around,
+            owner: decl,
+            all: own all,
+            count_around: count,
+            ready: false,
+            requirements: List<Requirement>.new(),
+        },
+    )
+    w.decls[usize(decl)].generics = g
+    return g
+}
+
+fn (w: mut Program)->open_extension(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.info == 0 {
+        return NO_GENERICS
+    }
+    let around: u32 = w->generics_of(d.info)
+    let record: u32 = w.node(d.node).c
+    let subject: Node = w.node(w.field(record, TY_SUBJECT))
+    let requirements: u32 = w.field(record, TY_WHERE)
+    let bound_args: bool = subject.kind != Nk.TypeName || subject.b != 0
+    if requirements == 0 && !bound_args {
+        w.decls[usize(decl)].generics = around
+        return around
+    }
+    let g: u32 = w->new_generics(decl, around)
+    let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+    if bound_args {
+        // `extension [Int]` is `extension Array where Element == Int`
+        var args = List<u32>.new()
+        match subject.kind {
+            Nk.TypeArray, Nk.TypeOptional => args->push(subject.a)
+            Nk.TypeDictionary => {
+                args->push(subject.a)
+                args->push(subject.b)
+            }
+            _ => args->append(w.p.tree.items(subject.b))
+        }
+        for i, node in args {
+            let type: u32 = w->read_type(node, at)
+            if i < w.generics[usize(g)].all.len() {
+                let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
+                w->require_same(g, param, type)
+            }
+        }
+    }
+    w->require(g, requirements, at)
+    w.generics[usize(g)].ready = true
+    return g
+}
+
+// Whether a type among parameters has a `some` in it.
+fn (w: Program).takes_some(parameters: u32) bool {
+    for i in 0..<w.p.tree.count(parameters) {
+        let p: Node = w.node(w.p.tree.item(parameters, i))
+        if w.has_some(w.field(p.c, PA_TYPE)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).has_some(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeSome => return true
+        Nk.TypeArray, Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked, Nk.TypeMeta, Nk.TypeRepeat => {
+            return w.has_some(n.a)
+        }
+        Nk.TypeDictionary => return w.has_some(n.a) || w.has_some(n.b)
+        Nk.TypeName => {
+            for x in w.p.tree.items(n.b) {
+                if w.has_some(x) {
+                    return true
+                }
+            }
+            return false
+        }
+        Nk.TypeTuple => {
+            for x in w.p.tree.items(n.a) {
+                if w.has_some(w.node(x).b) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->declare_somes(parameters: u32, at: Where) {
+    for i in 0..<w.p.tree.count(parameters) {
+        let p: Node = w.node(w.p.tree.item(parameters, i))
+        let type: u32 = w.field(p.c, PA_TYPE)
+        if w.has_some(type) {
+            w->read_type(type, at)
+        }
+    }
+}
+
+// ---- requirements ----
+
+// `where …`
+fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
+    for i in 0..<w.p.tree.count(list) {
+        let r: Node = w.node(w.p.tree.item(list, i))
+        let left: u32 = w->read_type(r.a, at)
+        if left == T_ERROR {
+            continue
+        }
+        if r.c != 0 {
+            let right: u32 = w->read_type(r.b, at)
+            w->require_same(g, left, right)
+            w->follow_same(g, left)
+        } else {
+            w->constrain(g, left, r.b, at)
+        }
+    }
+}
+
+// `subject: node`, a protocol, a class or several of them.
+fn (w: mut Program)->constrain(g: u32, subject: u32, node: u32, at: Where) {
+    var found = List<u32>.new()
+    var above: u32 = 0
+    w->join_any(mut found, mut above, node, at)
+    if above != 0 {
+        w.generics[usize(g)].requirements->push(
+            Requirement{ kind: Rk.Inherits, a: subject, b: above },
+        )
+    }
+    for i in 0..<(found.len() / 2) {
+        let protocol: u32 = found[2 * i]
+        w.generics[usize(g)].requirements->push(
+            Requirement{ kind: Rk.Conforms, a: subject, b: protocol },
+        )
+        let args: u32 = found[2 * i + 1]
+        if args != 0 {
+            let names: u32 = w.primary_names(protocol)
+            for k in 0..<w.p.tree.count(names) {
+                if 2 * k + 1 < usize(w.types.at(args).count) {
+                    let member: u32 = w.types->make(Kd.Member, subject, [w.p.tree.item(names, k)])
+                    w->require_same(g, member, w.types.part(args, 2 * k + 1))
+                }
+            }
+        }
+    }
+}
+
+// `A` and `B` of `protocol P<A, B>`: a list in the tree.
+pub fn (w: Program).primary_names(protocol: u32) u32 {
+    return w.field(w.node(w.decl(protocol).node).c, TY_SUBJECT)
+}
+
+// How many steps from a parameter; 0 for what is no parameter at all.
+fn (w: Program).depth(type: u32) usize {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Param => return 1
+        Kd.Member => {
+            let inner: usize = w.depth(t.a)
+            if inner == 0 {
+                return 0
+            }
+            return inner + 1
+        }
+        _ => return 0
+    }
+}
+
+// Kept so that the first is what is replaced by the second.
+fn (w: mut Program)->require_same(g: u32, a: u32, b: u32) {
+    let left: usize = w.depth(a)
+    let right: usize = w.depth(b)
+    var from: u32 = a
+    var to: u32 = b
+    if left == 0 || (right > left) || (right == left && b > a) {
+        from = b
+        to = a
+    }
+    if from == to || w.depth(from) == 0 {
+        return
+    }
+    w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Same, a: from, b: to })
+}
+
+// What `X.Part == T` says of the rest of `X`: where a collection's parts are a `Substring`, and
+// their elements are its own, those are a `Character`.
+fn (w: mut Program)->follow_same(g: u32, part: u32) {
+    let t: Ty = w.types.at(part)
+    if t.kind != Kd.Member || !w.is_open(t.a) {
+        return
+    }
+    let root: u32 = t.a
+    let self: u32 = w.types->make(Kd.Pack, 0, [root])
+    let above: u32 = w->bound(root, g)
+    for i in 0..<(usize(w.types.at(above).count) / 2) {
+        let protocol: u32 = w.types.part(above, 2 * i)
+        w->refine(protocol)
+        let count: usize = w.nominal(protocol).refines.len()
+        for k in 0..<(count + 1) {
+            var one: u32 = protocol
+            if k > 0 {
+                one = w.nominal(protocol).refines[k - 1]
+            }
+            let of: u32 = w->generics_of(one)
+            if of == g {
+                continue
+            }
+            for n in 0..<w.generics[usize(of)].requirements.len() {
+                let r: Requirement = w.generics[usize(of)].requirements[n]
+                if r.kind != Rk.Same || !w.goes_through(r.a, w.types.part(part, 0)) {
+                    continue
+                }
+                let known: u32 = w->reduce(w->substitute(r.a, of, self, g), g)
+                let other: u32 = w->reduce(w->substitute(r.b, of, self, g), g)
+                if known != other && known != T_ERROR && other != T_ERROR {
+                    w->require_same(g, other, known)
+                }
+            }
+        }
+    }
+}
+
+// Whether `path` is `Self.name.…`
+fn (w: Program).goes_through(path: u32, name: u32) bool {
+    let t: Ty = w.types.at(path)
+    if t.kind != Kd.Member {
+        return false
+    }
+    let base: Ty = w.types.at(t.a)
+    if base.kind == Kd.Member && w.types.part(t.a, 0) == name {
+        return w.types.kind(base.a) == Kd.Param
+    }
+    return w.goes_through(t.a, name)
+}
+
+// What a protocol says of itself and of its associated types.
+fn (w: mut Program)->require_protocol(g: u32, decl: u32, at: Where) {
+    let self: u32 = w.types->make(Kd.Param, decl, [])
+    w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Conforms, a: self, b: decl })
+    let info: usize = usize(w.decl(decl).info)
+    w->refine(decl)
+    for i in 0..<w.nominals[info].associated.len() {
+        let one: Decl = w.decl(w.nominals[info].associated[i])
+        let record: u32 = w.node(one.node).c
+        let member: u32 = w.types->make(Kd.Member, self, [one.name])
+        let list: u32 = w.field(record, AL_INHERITS)
+        for k in 0..<w.p.tree.count(list) {
+            w->constrain(g, member, w.p.tree.item(list, k), at)
+        }
+    }
+    for i in 0..<w.nominals[info].associated.len() {
+        let one: Decl = w.decl(w.nominals[info].associated[i])
+        w->require(g, w.field(w.node(one.node).c, AL_WHERE), at)
+    }
+    let record: u32 = w.node(w.decl(decl).node).c
+    // `protocol P: Q<Int>`
+    let list: u32 = w.field(record, TY_INHERITS)
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        if w.node(item).b != 0 {
+            w->constrain(g, self, item, at)
+        }
+    }
+    w->require(g, w.field(record, TY_WHERE), at)
+}
+
+// ---- what follows ----
+
+// What a type that is a parameter, a member of one, or hidden is known to conform to, as an `any`
+// type.
+pub fn (w: mut Program)->bound(type: u32, g: u32) u32 {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Any => return type
+        Kd.Opened => return t.a
+        Kd.Dynamic => return w.types->make(Kd.Any, t.a, [])
+        Kd.Param, Kd.Member, Kd.Opaque => {}
+        _ => return T_ANY
+    }
+    let key: u64 = pair(g, type)
+    let known: ?u32 = w.bounds.get(key)
+    if known != null {
+        return known
+    }
+    let cut: usize = w.cut
+    w.cut = NO_CUT
+    var found = List<u32>.new()
+    var above: u32 = 0
+    if t.kind == Kd.Opaque {
+        let promise: u32 = w->promised(type)
+        above = w.types.at(promise).a
+        found->append(w.types.list_of(promise))
+        if t.count > 1 {
+            // Said in the parameters of the function: put its arguments there.
+            let whose: u32 = w->generics_of(t.a)
+            let args: List<u32> = w.types.list_of(type)[1..].clone()
+            let pack: u32 = w.types->make(Kd.Pack, 0, args)
+            let all: u32 = w->substitute(promise, whose, pack, g)
+            found->clear()
+            above = w.types.at(all).a
+            found->append(w.types.list_of(all))
+        }
+    } else {
+        if t.kind == Kd.Param && w.decl(t.a).kind == Dk.Protocol {
+            found->push(t.a)
+            found->push(0)
+        }
+        var at: u32 = g
+        for at > NO_GENERICS {
+            for i in 0..<w.generics[usize(at)].requirements.len() {
+                let r: Requirement = w.generics[usize(at)].requirements[i]
+                if r.kind == Rk.Same || (r.a != type && w->reduce(r.a, g) != type) {
+                    continue
+                }
+                if r.kind == Rk.Conforms {
+                    found->push(r.b)
+                    found->push(0)
+                } else if above == 0 || w->comes_from(r.b, above) {
+                    above = r.b
+                }
+            }
+            at = w.generics[usize(at)].parent
+        }
+        // What the protocols of `B` say of `B.X`
+        var root: u32 = type
+        for w.types.kind(root) == Kd.Member {
+            root = w.types.at(root).a
+            let above_it: u32 = w->bound(root, g)
+            for i in 0..<(usize(w.types.at(above_it).count) / 2) {
+                w->bound_from(mut found, mut above, w.types.part(above_it, 2 * i), type, root)
+            }
+        }
+    }
+    let all: u32 = w->make_any(above, own found)
+    if w.cut == NO_CUT {
+        if w.ready(g) && !w.types.has(type, HAS_VAR) {
+            w.bounds->put(key, all)
+        }
+        w.cut = cut
+    } else {
+        w.cut = math::min(w.cut, cut)
+    }
+    return all
+}
+
+fn (w: Program).ready(g: u32) bool {
+    var at: u32 = g
+    for at > NO_GENERICS {
+        if !w.generics[usize(at)].ready {
+            return false
+        }
+        at = w.generics[usize(at)].parent
+    }
+    return true
+}
+
+fn (w: mut Program)->bound_from(
+    found: mut List<u32>,
+    above: mut u32,
+    protocol: u32,
+    type: u32,
+    root: u32,
+) {
+    w->refine(protocol)
+    let count: usize = w.nominal(protocol).refines.len()
+    for k in 0..<(count + 1) {
+        var one: u32 = protocol
+        if k > 0 {
+            one = w.nominal(protocol).refines[k - 1]
+        }
+        let g: usize = usize(w->generics_of(one))
+        for i in 0..<w.generics[g].requirements.len() {
+            let r: Requirement = w.generics[g].requirements[i]
+            if r.kind != Rk.Same && w.is_path(r.a, type, root) {
+                if r.kind == Rk.Conforms {
+                    found->push(r.b)
+                    found->push(0)
+                } else if above == 0 || w->comes_from(r.b, above) {
+                    above.* = r.b
+                }
+            }
+        }
+    }
+}
+
+// Whether the class `type` is below that of `above`.
+fn (w: mut Program)->comes_from(type: u32, above: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.types.at(at).a == w.types.at(above).a {
+            return true
+        }
+        at = w->superclass(at, NO_GENERICS)
+    }
+    return false
+}
+
+// Whether `pattern`, said of a protocol's `Self`, is `type` when `Self` is `root`.
+fn (w: Program).is_path(pattern: u32, type: u32, root: u32) bool {
+    let p: Ty = w.types.at(pattern)
+    if p.kind == Kd.Param {
+        return type == root
+    }
+    let t: Ty = w.types.at(type)
+    return (
+        p.kind == Kd.Member
+        && t.kind == Kd.Member
+        && type != root
+        && w.types.part(pattern, 0) == w.types.part(type, 0)
+        && w.is_path(p.a, t.a, root)
+    )
+}
+
+// ---- rewriting ----
+
+enum Op implements std::Equality {
+    // `g`'s parameters by `args`
+    Substitute,
+    // By what the requirements of `env` say is the same
+    Reduce,
+    // Variables by what they stand for
+    Solve,
+}
+
+struct Rewrite {
+    op: Op,
+    g: u32,
+    args: u32,
+    env: u32,
+    // What `Self` of a class is there, or 0
+    self: u32,
+}
+
+// `type` with the parameters of `g` replaced by the types in the pack `args`, as seen where `env`
+// is in force.
+pub fn (w: mut Program)->substitute(type: u32, g: u32, args: u32, env: u32) u32 {
+    if !w.types.has(type, HAS_PARAM | HAS_PACK) || g <= NO_GENERICS {
+        return type
+    }
+    return w->rewrite(type, Rewrite{ op: Op.Substitute, g: g, args: args, env: env, self: 0 })
+}
+
+// The same, `Self` of a class being `self`.
+pub fn (w: mut Program)->substitute_self(type: u32, g: u32, args: u32, env: u32, self: u32) u32 {
+    if !w.types.has(type, HAS_PARAM | HAS_PACK | HAS_DYNAMIC) {
+        return type
+    }
+    return w->rewrite(type, Rewrite{ op: Op.Substitute, g: g, args: args, env: env, self: self })
+}
+
+pub fn (w: mut Program)->reduce(type: u32, g: u32) u32 {
+    if !w.types.has(type, HAS_PARAM | HAS_MEMBER) {
+        return type
+    }
+    let key: u64 = pair(g, type)
+    let known: ?u32 = w.reduced.get(key)
+    if known != null {
+        return known
+    }
+    for i, x in w.reducing {
+        if x == key {
+            w.cut = math::min(w.cut, i)
+            return type
+        }
+    }
+    let cut: usize = w.cut
+    w.cut = NO_CUT
+    let at: usize = w.reducing.len()
+    w.reducing->push(key)
+    let done: u32 = w->rewrite(type, Rewrite{ op: Op.Reduce, g: 0, args: 0, env: g, self: 0 })
+    w.reducing->pop()
+    if w.cut >= at {
+        if w.ready(g) && !w.types.has(type, HAS_VAR) {
+            w.reduced->put(key, done)
+        }
+        w.cut = cut
+    } else {
+        w.cut = math::min(w.cut, cut)
+    }
+    return done
+}
+
+// `type` with each variable that is known replaced.
+pub fn (w: mut Program)->solved(type: u32) u32 {
+    if !w.types.has(type, HAS_VAR) {
+        return type
+    }
+    return w->rewrite(type, Rewrite{ op: Op.Solve, g: 0, args: 0, env: w.env, self: 0 })
+}
+
+fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
+    let t: Ty = w.types.at(type)
+    match how.op {
+        Op.Substitute => {
+            if (t.has & (HAS_PARAM | HAS_PACK | HAS_DYNAMIC)) == 0 {
+                return type
+            }
+        }
+        Op.Reduce => {
+            if (t.has & (HAS_PARAM | HAS_MEMBER)) == 0 {
+                return type
+            }
+        }
+        Op.Solve => {
+            if (t.has & HAS_VAR) == 0 {
+                return type
+            }
+        }
+    }
+    match t.kind {
+        Kd.Var => {
+            let to: u32 = w.vars[usize(t.a)]
+            if to == 0 {
+                return type
+            }
+            return w->rewrite(to, how)
+        }
+        Kd.Param => {
+            if how.op == Op.Substitute {
+                for i, x in w.generics[usize(how.g)].all {
+                    if x == t.a {
+                        if i < usize(w.types.at(how.args).count) {
+                            return w.types.part(how.args, i)
+                        }
+                        return T_ERROR
+                    }
+                }
+                return type
+            }
+            return w->same_as(type, how.env)
+        }
+        Kd.Member => {
+            let base: u32 = w->rewrite(t.a, how)
+            let name: u32 = w.types.part(type, 0)
+            if how.op == Op.Solve {
+                if w.types.kind(base) == Kd.Var {
+                    return w->var_for_member(base, name)
+                }
+                return w->member_type(base, name, how.env)
+            }
+            if how.op != Op.Reduce {
+                if base == t.a && how.env == how.g {
+                    return type
+                }
+                return w->member_type(base, name, how.env)
+            }
+            if !w.is_open(base) {
+                return w->member_type(base, name, how.env)
+            }
+            let same: u32 = w.types->make(Kd.Member, base, [name])
+            return w->same_as(same, how.env)
+        }
+        Kd.Any => {
+            var above: u32 = 0
+            if t.a != 0 {
+                above = w->rewrite(t.a, how)
+            }
+            var list: List<u32> = w.types.list_of(type).clone()
+            for i in 0..<(list.len() / 2) {
+                if list[2 * i + 1] != 0 {
+                    list[2 * i + 1] = w->rewrite(list[2 * i + 1], how)
+                }
+            }
+            return w.types->make(Kd.Any, above, list)
+        }
+        Kd.Nominal => {
+            let list: List<u32> = w->rewrite_list(type, 0, how)
+            return w.types->make(Kd.Nominal, t.a, list)
+        }
+        Kd.Opaque => {
+            let list: List<u32> = w->rewrite_list(type, 1, how)
+            return w.types->make(Kd.Opaque, t.a, list)
+        }
+        Kd.Pack => {
+            let list: List<u32> = w->rewrite_list(type, 0, how)
+            return w.types->make(Kd.Pack, 0, list)
+        }
+        Kd.Tuple => {
+            let list: List<u32> = w->rewrite_pairs(type, 0, 1, how)
+            if list.len() == 2 && list[0] == 0 && t.count != 2 {
+                return list[1]
+            }
+            if list.len() == 2 && w.types.kind(w.types.part(type, 1)) == Kd.Each {
+                return list[1]
+            }
+            return w.types->make(Kd.Tuple, 0, list)
+        }
+        Kd.Function => {
+            var list: List<u32> = w->rewrite_pairs(type, 2, 0, how)
+            list[0] = w->rewrite(list[0], how)
+            if list[1] != 0 {
+                list[1] = w->rewrite(list[1], how)
+            }
+            return w->function(t.a, own list)
+        }
+        Kd.Dynamic => {
+            if how.self != 0 {
+                return how.self
+            }
+            let inner: u32 = w->rewrite(t.a, how)
+            return w.types->make(Kd.Dynamic, inner, [])
+        }
+        Kd.Meta, Kd.Inout => {
+            let inner: u32 = w->rewrite(t.a, how)
+            return w.types->make(t.kind, inner, [])
+        }
+        Kd.Opened => {
+            let inner: u32 = w->rewrite(t.a, how)
+            let mark: u32 = w.types.part(type, 0)
+            return w.types->make(Kd.Opened, inner, [mark])
+        }
+        Kd.Each => {
+            let inner: u32 = w->rewrite(t.a, how)
+            return w.types->make(Kd.Each, inner, [])
+        }
+        Kd.Error, Kd.Module, Kd.Stored => return type
+    }
+}
+
+// `$n.Element` can't be known before `$n` is: another variable stands for it until then.
+fn (w: mut Program)->var_for_member(base: u32, name: u32) u32 {
+    let member: u32 = w.types->make(Kd.Member, base, [name])
+    let known: ?u32 = w.member_vars.get(member)
+    if known != null {
+        return known
+    }
+    let made: u32 = w->fresh_var()
+    w.member_vars->put(member, made)
+    w.new_members->push(member)
+    return made
+}
+
+// The list of a type from `from` on rewritten, packs spread out in it.
+fn (w: mut Program)->rewrite_list(type: u32, from: usize, how: Rewrite) List<u32> {
+    var out = List<u32>.new()
+    for i in 0..<usize(w.types.at(type).count) {
+        let one: u32 = w.types.part(type, i)
+        if i < from {
+            out->push(one)
+        } else if w.types.kind(one) == Kd.Each && how.op == Op.Substitute {
+            var spread_types = List<u32>.new()
+            w->spread(mut spread_types, one, how)
+            out->append(own spread_types)
+        } else {
+            out->push(w->rewrite(one, how))
+        }
+    }
+    return out
+}
+
+// The same where a word goes with each type: before it (`offset` 1) or after it.
+fn (w: mut Program)->rewrite_pairs(type: u32, from: usize, offset: usize, how: Rewrite) List<u32> {
+    var out = List<u32>.new()
+    for i in 0..<from {
+        out->push(w.types.part(type, i))
+    }
+    var i: usize = from
+    for i < usize(w.types.at(type).count) {
+        let one: u32 = w.types.part(type, i + offset)
+        let word: u32 = w.types.part(type, i + 1 - offset)
+        var types = List<u32>.new()
+        if w.types.kind(one) == Kd.Each && how.op == Op.Substitute {
+            w->spread(mut types, one, how)
+        } else {
+            types->push(w->rewrite(one, how))
+        }
+        for x in types {
+            if offset == 1 {
+                out->push(word)
+                out->push(x)
+            } else {
+                out->push(x)
+                out->push(word)
+            }
+        }
+        i += 2
+    }
+    return out
+}
+
+// `repeat T` as one type for each that the packs in it have; itself while they aren't known.
+fn (w: mut Program)->spread(out: mut List<u32>, each: u32, how: Rewrite) {
+    let pattern: u32 = w.types.at(each).a
+    var count: usize = 0
+    var known = false
+    for i in 0..<w.generics[usize(how.g)].all.len() {
+        if (
+            (w.decl(w.generics[usize(how.g)].all[i]).flags & D_PACK) != 0
+            && i < usize(w.types.at(how.args).count)
+        ) {
+            let arg: u32 = w.types.part(how.args, i)
+            if w.types.kind(arg) == Kd.Pack {
+                known = true
+                count = usize(w.types.at(arg).count)
+            }
+        }
+    }
+    if !known {
+        let inner: u32 = w->rewrite(pattern, how)
+        out->push(w.types->make(Kd.Each, inner, []))
+        return
+    }
+    for k in 0..<count {
+        // The k-th of every pack
+        var args = List<u32>.new()
+        for i in 0..<usize(w.types.at(how.args).count) {
+            let arg: u32 = w.types.part(how.args, i)
+            if w.types.kind(arg) == Kd.Pack && k < usize(w.types.at(arg).count) {
+                args->push(w.types.part(arg, k))
+            } else {
+                args->push(arg)
+            }
+        }
+        let pack: u32 = w.types->make(Kd.Pack, 0, args)
+        out->push(
+            w->rewrite(
+                pattern,
+                Rewrite{ op: Op.Substitute, g: how.g, args: pack, env: how.env, self: how.self },
+            ),
+        )
+    }
+}
+
+// A type whose own type isn't known here: only what it conforms to.
+pub fn (w: Program).is_open(type: u32) bool {
+    match w.types.kind(type) {
+        Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened, Kd.Var => return true
+        _ => return false
+    }
+}
+
+// What the requirements in force say that a parameter or a member is, or itself.
+fn (w: mut Program)->same_as(type: u32, g: u32) u32 {
+    var at: u32 = g
+    for at > NO_GENERICS {
+        for i in 0..<w.generics[usize(at)].requirements.len() {
+            let r: Requirement = w.generics[usize(at)].requirements[i]
+            if r.kind == Rk.Same && r.a == type {
+                return w->reduce(r.b, g)
+            }
+        }
+        at = w.generics[usize(at)].parent
+    }
+    var root: u32 = type
+    for w.types.kind(root) == Kd.Member {
+        root = w.types.at(root).a
+        if w.types.kind(root) == Kd.Var {
+            return type
+        }
+        let above: u32 = w->bound(root, g)
+        for i in 0..<(usize(w.types.at(above).count) / 2) {
+            let protocol: u32 = w.types.part(above, 2 * i)
+            let args: u32 = w.types.part(above, 2 * i + 1)
+            if args != 0 && w.types.at(type).a == root {
+                // `some P<Int>`: its first associated type is `Int`
+                let names: u32 = w.primary_names(protocol)
+                for k in 0..<w.p.tree.count(names) {
+                    if (
+                        w.p.tree.item(names, k) == w.types.part(type, 0)
+                        && 2 * k + 1 < usize(w.types.at(args).count)
+                    ) {
+                        return w->reduce(w.types.part(args, 2 * k + 1), g)
+                    }
+                }
+            }
+            let found: u32 = w->same_from(protocol, type, root, g)
+            if found != 0 {
+                return found
+            }
+        }
+    }
+    return type
+}
+
+fn (w: mut Program)->same_from(protocol: u32, type: u32, root: u32, g: u32) u32 {
+    w->refine(protocol)
+    let count: usize = w.nominal(protocol).refines.len()
+    for k in 0..<(count + 1) {
+        var one: u32 = protocol
+        if k > 0 {
+            one = w.nominal(protocol).refines[k - 1]
+        }
+        let own_g: u32 = w->generics_of(one)
+        for i in 0..<w.generics[usize(own_g)].requirements.len() {
+            let r: Requirement = w.generics[usize(own_g)].requirements[i]
+            if r.kind == Rk.Same && w.is_path(r.a, type, root) {
+                let self: u32 = w.types->make(Kd.Pack, 0, [root])
+                let to: u32 = w->substitute(r.b, own_g, self, g)
+                if to != type {
+                    return w->reduce(to, g)
+                }
+            }
+        }
+        // `typealias X = …` in a protocol, where another one asks for `X`
+        if w.types.at(type).a == root {
+            var head: u32 = w.nested.get(pair(one, w.types.part(type, 0))) ?? 0
+            for head != 0 {
+                let d: Decl = w.decl(head)
+                if d.kind == Dk.Alias && d.parent == one {
+                    let self: u32 = w.types->make(Kd.Pack, 0, [root])
+                    let under: u32 = w->alias_type(head)
+                    return w->substitute(under, own_g, self, g)
+                }
+                head = d.next
+            }
+        }
+    }
+    return 0
+}
+
+// ---- associated types ----
+
+// The associated type `name` of a type.
+pub fn (w: mut Program)->member_type(base: u32, name: u32, env: u32) u32 {
+    let b: Ty = w.types.at(base)
+    match b.kind {
+        Kd.Nominal => {
+            let found: u32 = w->witness_type(b.a, name)
+            if found == 0 {
+                return T_ERROR
+            }
+            let list: List<u32> = w.types.list_of(base).clone()
+            let pack: u32 = w.types->make(Kd.Pack, 0, list)
+            let g: u32 = w->generics_of(b.a)
+            return w->substitute(found, g, pack, env)
+        }
+        Kd.Dynamic => return w->member_type(b.a, name, env)
+        Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened => {
+            let member: u32 = w.types->make(Kd.Member, base, [name])
+            return w->reduce(member, env)
+        }
+        Kd.Var => return w.types->make(Kd.Member, base, [name])
+        Kd.Any => {
+            // `any P<Int>`
+            for i in 0..<(usize(b.count) / 2) {
+                let args: u32 = w.types.part(base, 2 * i + 1)
+                let names: u32 = w.primary_names(w.types.part(base, 2 * i))
+                for k in 0..<w.p.tree.count(names) {
+                    if (
+                        args != 0
+                        && w.p.tree.item(names, k) == name
+                        && 2 * k + 1 < usize(w.types.at(args).count)
+                    ) {
+                        return w.types.part(args, 2 * k + 1)
+                    }
+                }
+            }
+            return T_ERROR
+        }
+        _ => return T_ERROR
+    }
+}
+
+// What the associated type `name` of a type of ours is, in its own parameters; 0 if it has none.
+fn (w: mut Program)->witness_type(decl: u32, name: u32) u32 {
+    let key: u64 = pair(decl, name)
+    let known: ?u32 = w.witnesses.get(key)
+    if known != null {
+        return known
+    }
+    w.witnesses->put(key, 0)
+    let found: u32 = w->find_witness_type(decl, name)
+    if found == 0 {
+        w.witnesses->remove(key)
+    } else {
+        w.witnesses->put(key, found)
+    }
+    return found
+}
+
+fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
+    var head: u32 = w.nested.get(pair(decl, name)) ?? 0
+    for head != 0 {
+        match w.decl(head).kind {
+            Dk.Generic => return w.types->make(Kd.Param, head, [])
+            Dk.Alias => return w->alias_type(head)
+            Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor => return w->own_type(head)
+            _ => {}
+        }
+        head = w.decl(head).next
+    }
+    w->trace(decl)
+    let info: usize = usize(w.decl(decl).info)
+    let above: u32 = w.nominals[info].superclass
+    if above != 0 {
+        let more: u32 = w->member_type(above, name, w->generics_of(decl))
+        if more != T_ERROR {
+            return more
+        }
+    }
+    // From the members that answer what a protocol asks for
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w.asks_for(c.protocol, name) {
+            let more: u32 = w->infer_witness(decl, c.protocol, name)
+            if more != 0 {
+                return more
+            }
+        }
+    }
+    // From what a protocol says is the same: `AsyncIterator.Element == Element`
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w.asks_for(c.protocol, name) {
+            let more: u32 = w->same_witness(decl, c.protocol, name)
+            if more != 0 {
+                return more
+            }
+        }
+    }
+    // What the protocols say it is unless it is said otherwise
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        var at: u32 = w.nested.get(pair(c.protocol, name)) ?? 0
+        for at != 0 {
+            let d: Decl = w.decl(at)
+            var type: u32 = 0
+            if d.kind == Dk.Alias {
+                if w->alias_holds(at, decl) {
+                    type = w->alias_type(at)
+                }
+            } else if d.kind == Dk.Associated && w.field(w.node(d.node).c, AL_TYPE) != 0 {
+                type = w->type_at(w.field(w.node(d.node).c, AL_TYPE), c.protocol)
+            }
+            if type != 0 && type != T_ERROR {
+                let own_type_id: u32 = w->own_type(decl)
+                let self: u32 = w.types->make(Kd.Pack, 0, [own_type_id])
+                return w->substitute(type, w->generics_of(c.protocol), self, w->generics_of(decl))
+            }
+            at = d.next
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->same_witness(decl: u32, protocol: u32, name: u32) u32 {
+    let g: u32 = w->generics_of(protocol)
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    let wanted: u32 = w.types->make(Kd.Member, self, [name])
+    let own_id: u32 = w->own_type(decl)
+    let pack: u32 = w.types->make(Kd.Pack, 0, [own_id])
+    for i in 0..<w.generics[usize(g)].requirements.len() {
+        let r: Requirement = w.generics[usize(g)].requirements[i]
+        if r.kind != Rk.Same {
+            continue
+        }
+        var other: u32 = r.b
+        if r.b == wanted {
+            other = r.a
+        } else if r.a != wanted {
+            continue
+        }
+        if other == wanted {
+            continue
+        }
+        let found: u32 = w->substitute(other, g, pack, w->generics_of(decl))
+        if found != 0 && !w.types.has(found, HAS_ERROR) {
+            return found
+        }
+    }
+    return 0
+}
+
+// Whether a type has the alias that an extension of a protocol of its gives.
+fn (w: mut Program)->alias_holds(alias: u32, decl: u32) bool {
+    let place: u32 = w.decl(alias).parent
+    if !w.is_conditional(place) {
+        return true
+    }
+    let own_type_id: u32 = w->own_type(decl)
+    let self: u32 = w.types->make(Kd.Pack, 0, [own_type_id])
+    return w->requirements_hold(w->generics_of(place), self, w->generics_of(decl))
+}
+
+fn (w: Program).asks_for(protocol: u32, name: u32) bool {
+    var at: u32 = w.nested.get(pair(protocol, name)) ?? 0
+    for at != 0 {
+        if w.decl(at).kind == Dk.Associated {
+            return true
+        }
+        at = w.decl(at).next
+    }
+    return false
+}
+
+fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
+    w->open(protocol)
+    w->open(decl)
+    let info: usize = usize(w.decl(protocol).info)
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    let wanted: u32 = w.types->make(Kd.Member, self, [name])
+    for i in 0..<w.nominals[info].asks.len() {
+        let ask: u32 = w.nominals[info].asks[i]
+        let pattern: u32 = w->type_of(ask)
+        if !w.mentions(pattern, wanted) {
+            continue
+        }
+        let found: u32 = w->infer_from(decl, decl, ask, pattern, wanted)
+        if found != 0 {
+            return found
+        }
+        // From what a protocol's extension has for everyone
+        let own_info: usize = usize(w.decl(decl).info)
+        for k in 0..<w.nominals[own_info].conforms.len() {
+            let c: u32 = w.conformances[usize(w.nominals[own_info].conforms[k])].protocol
+            w->open(c)
+            let more: u32 = w->infer_from(decl, c, ask, pattern, wanted)
+            if more != 0 {
+                return more
+            }
+        }
+    }
+    return 0
+}
+
+fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, wanted: u32) u32 {
+    let a: Decl = w.decl(ask)
+    var at: u32 = w.members.get(pair(holder, a.name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if (
+            d.kind == a.kind
+            && (d.flags & D_REQUIREMENT) == 0
+            && ((d.flags ^ a.flags) & D_STATIC) == 0
+            && d.state != S_BUSY
+            && w.same_labels(at, ask)
+        ) {
+            let type: u32 = w->type_of(at)
+            var found: u32 = w.part_at(pattern, type, wanted)
+            if found != 0 && holder == decl && !w->takes_known(decl, pattern, type, wanted) {
+                found = 0
+            }
+            if found != 0 && found != T_ERROR {
+                if holder != decl {
+                    let own_id: u32 = w->own_type(decl)
+                    let self: u32 = w.types->make(Kd.Pack, 0, [own_id])
+                    found = w->substitute(found, w->generics_of(holder), self, w->generics_of(decl))
+                }
+                if found != T_ERROR && !w.has_params_of(found, at) {
+                    return found
+                }
+            }
+        }
+        at = d.next
+    }
+    return 0
+}
+
+// Whether a function takes what is known of the other associated types: of two `subscript`s, the
+// one that takes an `Index` says what the `Element` is.
+fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32) bool {
+    if w.types.kind(pattern) != Kd.Function {
+        return true
+    }
+    for i in 0..<w.types.arity(pattern) {
+        let asked: u32 = w.types.param(pattern, i)
+        if (
+            asked == wanted
+            || w.types.kind(asked) != Kd.Member
+            || w.types.kind(w.types.at(asked).a) != Kd.Param
+        ) {
+            continue
+        }
+        let known: u32 = w->witness_type(decl, w.types.part(asked, 0))
+        if known != 0 && known != T_ERROR && known != w.types.param(type, i) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a type names a parameter that belongs to this declaration alone.
+fn (w: Program).has_params_of(type: u32, decl: u32) bool {
+    let g: u32 = w.decl(decl).generics
+    if g <= NO_GENERICS || w.generics[usize(g)].owner != decl {
+        return false
+    }
+    for i in usize(w.generics[usize(g)].count_around)..<w.generics[usize(g)].all.len() {
+        if w.mentions_param(type, w.generics[usize(g)].all[i]) {
+            return true
+        }
+    }
+    return false
+}
+
+// What an argument for a parameter is written with, or 0
+fn (w: Program).label_of(d: Decl, node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.a == W_WILD || (d.kind == Dk.Subscript && n.b == 0) || w.is_operator(d.name) {
+        return 0
+    }
+    return n.a
+}
+
+pub fn (w: Program).same_labels(a: u32, b: u32) bool {
+    let x: Decl = w.decl(a)
+    let y: Decl = w.decl(b)
+    if x.kind == Dk.Var {
+        return true
+    }
+    if x.state != S_KNOWN || y.state != S_KNOWN {
+        // Not known yet: the nodes say it.
+        let p: u32 = w.field(w.node(x.node).c, FN_PARAMETERS)
+        let q: u32 = w.field(w.node(y.node).c, FN_PARAMETERS)
+        if w.p.tree.count(p) != w.p.tree.count(q) {
+            return false
+        }
+        for i in 0..<w.p.tree.count(p) {
+            if w.label_of(x, w.p.tree.item(p, i)) != w.label_of(y, w.p.tree.item(q, i)) {
+                return false
+            }
+        }
+        return true
+    }
+    if x.count != y.count {
+        return false
+    }
+    for i in 0..<x.count {
+        if w.params[usize(x.info + i)].label != w.params[usize(y.info + i)].label {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Program).mentions(type: u32, part: u32) bool {
+    if type == part {
+        return true
+    }
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member => return w.mentions(t.a, part)
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.mentions(x, part) {
+                    return true
+                }
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.mentions(w.types.part(type, 2 * i + 1), part) {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            if w.mentions(w.types.result(type), part) {
+                return true
+            }
+            for i in 0..<w.types.arity(type) {
+                if w.mentions(w.types.param(type, i), part) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+fn (w: Program).mentions_param(type: u32, decl: u32) bool {
+    let t: Ty = w.types.at(type)
+    if (t.has & HAS_PARAM) == 0 {
+        return false
+    }
+    match t.kind {
+        Kd.Param => return t.a == decl
+        Kd.Meta, Kd.Inout, Kd.Each, Kd.Member => return w.mentions_param(t.a, decl)
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.mentions_param(x, decl) {
+                    return true
+                }
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.mentions_param(w.types.part(type, 2 * i + 1), decl) {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            if w.mentions_param(w.types.result(type), decl) {
+                return true
+            }
+            for i in 0..<w.types.arity(type) {
+                if w.mentions_param(w.types.param(type, i), decl) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// What stands in `type` where `wanted` stands in `pattern`, or 0.
+fn (w: Program).part_at(pattern: u32, type: u32, wanted: u32) u32 {
+    if pattern == wanted {
+        return type
+    }
+    let p: Ty = w.types.at(pattern)
+    let t: Ty = w.types.at(type)
+    if p.kind != t.kind {
+        return 0
+    }
+    match p.kind {
+        Kd.Nominal => {
+            if p.a != t.a {
+                return 0
+            }
+            for i in 0..<usize(p.count) {
+                let found: u32 = w.part_at(w.types.part(pattern, i), w.types.part(type, i), wanted)
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        Kd.Tuple => {
+            if p.count != t.count {
+                return 0
+            }
+            for i in 0..<(usize(p.count) / 2) {
+                let found: u32 = w.part_at(
+                    w.types.part(pattern, 2 * i + 1),
+                    w.types.part(type, 2 * i + 1),
+                    wanted,
+                )
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        Kd.Function => {
+            if p.count != t.count {
+                return 0
+            }
+            for i in 0..<w.types.arity(pattern) {
+                let found: u32 = w.part_at(
+                    w.types.param(pattern, i),
+                    w.types.param(type, i),
+                    wanted,
+                )
+                if found != 0 {
+                    return found
+                }
+            }
+            return w.part_at(w.types.result(pattern), w.types.result(type), wanted)
+        }
+        Kd.Meta, Kd.Inout => return w.part_at(p.a, t.a, wanted)
+        _ => {}
+    }
+    return 0
+}

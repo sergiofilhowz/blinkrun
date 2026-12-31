@@ -1,0 +1,15 @@
+DecodingError.dataCorrupted: Data was corrupted. Path: x.`a\`b`.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.`a\\b`.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.a
+b.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x..y
+DecodingError.dataCorrupted: Data was corrupted. Path: x. .y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.a[0].y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.á.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.a"b.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.`a.b\`c\\d`.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.[.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.1.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.a-b.y
+DecodingError.dataCorrupted: Data was corrupted. Path: x.😀.y
+exit 0

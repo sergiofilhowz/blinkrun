@@ -1,0 +1,1521 @@
+import swiftc::code
+import swiftc::lang
+
+// Statements, patterns, and what a body gives.
+
+// ---- blocks ----
+
+pub fn (m: mut Maker)->block(node: u32) {
+    let mark: u32 = m.mark()
+    let list: u32 = m.w.node(node).a
+    for i in 0..<m.w.p.tree.count(list) {
+        if m.c.ended() {
+            break
+        }
+        m->statement(m.w.p.tree.item(list, i))
+    }
+    m->close(mark)
+}
+
+fn (m: mut Maker)->statement(node: u32) {
+    m->statement_named(node, 0)
+}
+
+// `name`: what it is called, for `break` and `continue`.
+fn (m: mut Maker)->statement_named(node: u32, name: u32) {
+    let before: u32 = m.node
+    let n: lang::Node = m.w.node(node)
+    m.node = node
+    m.c->place(node)
+    match n.kind {
+        lang::Nk.Var => m->local_vars(node, n)
+        lang::Nk.Return => m->return_from(n)
+        lang::Nk.NilLiteral => {
+            if m.frames[m.at].how != Sh.None {
+                var none: lang::Node = n
+                none.kind = lang::Nk.Return
+                none.a = node
+                m->return_from(none)
+            }
+        }
+        // Of `_read`: what it gives; `open_modify` sees to the others.
+        lang::Nk.Yield => m->return_from(n)
+        lang::Nk.Throw => {
+            let mark: u32 = m.mark()
+            m->throw_value(m->expr(n.a))
+            m->close(mark)
+        }
+        lang::Nk.Break, lang::Nk.Continue => m->leave_loop(n)
+        lang::Nk.Fallthrough => {
+            let l: Loop = m.loops[m.loops.len() - 1]
+            m->leave_to(l.top)
+            m.c->jump(l.fall)
+        }
+        lang::Nk.If => m->if_statement(node, n, name)
+        lang::Nk.Guard => m->guard(n)
+        lang::Nk.While => m->while_loop(node, n, name)
+        lang::Nk.Repeat => m->repeat_loop(node, n, name)
+        lang::Nk.For => m->for_loop(node, n, name)
+        lang::Nk.Switch => m->switch_statement(node, n, name)
+        lang::Nk.Do => m->do_statement(node, n, name)
+        lang::Nk.Defer => {
+            m->nest()
+            m->push_end(Ew.Defer, Val.nothing(lang::T_VOID))
+        }
+        lang::Nk.Labeled => m->statement_named(n.b, n.a)
+        lang::Nk.Block => m->block(node)
+        lang::Nk.Function,
+        lang::Nk.Struct,
+        lang::Nk.Class,
+        lang::Nk.Enum,
+        lang::Nk.Actor,
+        lang::Nk.Protocol,
+        lang::Nk.TypeAlias,
+        lang::Nk.Extension,
+        lang::Nk.Operator,
+        lang::Nk.PrecedenceGroup,
+        lang::Nk.Macro,
+        lang::Nk.Import => {}
+        _ => {
+            let mark: u32 = m.mark()
+            let v: Val = m->expr(node)
+            m->forget(v)
+            m->close(mark)
+        }
+    }
+    m.node = before
+}
+
+// ---- variables of a body ----
+
+fn (m: mut Maker)->local_vars(_: u32, n: lang::Node) {
+    let changes: bool = n.c == 0
+    if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
+        m->unready("`async let`")
+        return
+    }
+    for i in 0..<m.w.p.tree.count(n.a) {
+        let bind: u32 = m.w.p.tree.item(n.a, i)
+        let b: lang::Node = m.w.node(bind)
+        m.node = bind
+        var name: u32 = b.a
+        if m.w.node(name).kind == lang::Nk.PatternTyped {
+            name = m.w.node(name).a
+        }
+        if b.c != 0 {
+            let decl: u32 = m.local_at(name)
+            if (m.w.decl(decl).flags & lang::D_COMPUTED) != 0 {
+                continue
+            }
+            m->unready("a local variable with observers")
+            return
+        }
+        let type: u32 = m->type_of_node(bind)
+        if b.b == 0 {
+            m->declare_late(name, type)
+            continue
+        }
+        let mark: u32 = m.mark()
+        let v: Val = m->take(m->expr_to(b.b, type))
+        m->close(mark)
+        if m.c.ended() {
+            return
+        }
+        m->bind_names(name, m->owed(v), changes)
+    }
+}
+
+// The names of `(a, b)`, or of `a`, for a value that stays until the names end.
+pub fn (m: mut Maker)->bind_names(pattern: u32, v: Val, changes: bool) {
+    let n: lang::Node = m.w.node(pattern)
+    match n.kind {
+        lang::Nk.PatternName => {
+            let decl: u32 = m.local_at(pattern)
+            if decl != 0 {
+                m->declare(decl, v, changes)
+            }
+        }
+        lang::Nk.PatternTyped => m->bind_names(n.a, v, changes)
+        lang::Nk.PatternTuple => {
+            let count: usize = m.w.p.tree.count(n.a)
+            if m.kind_of(v.type) != lang::Kd.Tuple {
+                return
+            }
+            for i in 0..<count {
+                let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+                m->bind_names(item.b, m->part_number(v, i), changes || item.c != 0)
+            }
+        }
+        _ => {}
+    }
+}
+
+// One name for a value: a `let` is the value itself.
+fn (m: mut Maker)->declare(decl: u32, v: Val, changes: bool) {
+    let type: u32 = m->local_type(decl)
+    if !changes && !(m.boxed.get(decl) ?? false) {
+        var one: Val = v
+        if v.type != type {
+            one = m->owed(m->take(m->to_kept(v, type)))
+        } else if v.form == Vf.Closure {
+            one = m->solid(v)
+        }
+        one.end = 0
+        one.shaky = false
+        m->bind(decl, one, true)
+        return
+    }
+    let kept: Val = m->to_kept(m->solid(v), type)
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        m->bind(decl, Val.nothing(type), true)
+        return
+    }
+    if m.boxed.get(decl) ?? false {
+        let boxed: u32 = m.w.types->make(lang::Kd.Stored, type, [lang::STORED_BOXED])
+        let box: Val = m->box_up(kept, boxed)
+        m->bind(decl, Val.memory(type, box.v[0], i64(m->box_at(type))), false)
+        return
+    }
+    let place: Val = m->room(type)
+    m->put(kept, place.base, 0)
+    m->owed(place)
+    m->bind(decl, place, false)
+}
+
+// Names that get their value later, or `nil` for now.
+fn (m: mut Maker)->declare_late(pattern: u32, type: u32) {
+    let n: lang::Node = m.w.node(pattern)
+    if n.kind == lang::Nk.PatternTuple {
+        for i in 0..<m.w.p.tree.count(n.a) {
+            let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+            m->declare_late(item.b, m.w.types.part(type, 2 * i + 1))
+        }
+        return
+    }
+    let decl: u32 = m.local_at(pattern)
+    if decl == 0 {
+        return
+    }
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & lang::D_LET) == 0 && m.w.unwrapped(type) != 0 {
+        m->declare(decl, m->nil(type), true)
+        return
+    }
+    let kept: u32 = m->local_type(decl)
+    let l: Layout = m->layout(kept)
+    if l.size == 0 {
+        m->bind(decl, Val.nothing(kept), true)
+        return
+    }
+    var place: Val = Val.nothing(kept)
+    if m.boxed.get(decl) ?? false {
+        let boxed: u32 = m.w.types->make(lang::Kd.Stored, kept, [lang::STORED_BOXED])
+        let at: u32 = m->box_at(kept)
+        let object: u32 = m->new_object(boxed, i64(at + l.size))
+        m.c->clear(m.c->add_number(object, i64(at)), i64(l.size))
+        m->owed(Val.words(boxed, [object]))
+        place = Val.memory(kept, object, i64(at))
+    } else {
+        place = m->room(kept)
+        if !l.plain {
+            m->clear_place(place, l)
+            m->push_end(Ew.DropSafe, place)
+        }
+    }
+    let key: u64 = (u64(m.frames[m.at].id) << 32) | u64(decl)
+    m.binds->put(key, Bind{ val: place, fixed: false, late: true })
+}
+
+// Zeros, word by word where that lets them stay out of memory.
+pub fn (m: mut Maker)->clear_place(place: Val, l: Layout) {
+    if !l.words {
+        m.c->clear(m->address_of(place), i64(l.size))
+        return
+    }
+    for k in 0..<usize(l.count) {
+        let w: u8 = l.leaves[k].w
+        let at: i64 = place.at + i64(l.leaves[k].at)
+        if w >= code::AS_F64 {
+            m.c->store(w, place.base, at, m.c->real(0, w))
+        } else {
+            m.c->store(w, place.base, at, m.c->number(0))
+        }
+    }
+}
+
+// ---- leaving ----
+
+fn (m: mut Maker)->return_from(n: lang::Node) {
+    let f: Frame = m.frames[m.at]
+    let mark: u32 = m.mark()
+    if f.how != Sh.None {
+        m->calm()
+        var none = false
+        if n.a != 0 {
+            none = m.w.node(n.a).kind == lang::Nk.NilLiteral
+        }
+        m->leave_to(f.base)
+        if none {
+            m.frames[m.at].fails = true
+            m.c->jump(f.fail)
+        } else {
+            m.frames[m.at].leaves = true
+            m.c->jump(f.exit)
+        }
+        return
+    }
+    if n.a != 0 {
+        let v: Val = m->expr_to(n.a, f.result)
+        m->settle(v, f.out)
+    }
+    if m.c.ended() {
+        m->cut(mark)
+        return
+    }
+    m->leave_to(f.base)
+    m->cut(mark)
+    m.frames[m.at].leaves = true
+    m.c->jump(f.exit)
+}
+
+fn (m: mut Maker)->leave_loop(n: lang::Node) {
+    var i: usize = m.loops.len()
+    for i > 0 {
+        i -= 1
+        let l: Loop = m.loops[i]
+        if n.a != 0 {
+            if l.name != n.a {
+                continue
+            }
+        } else if l.named || (n.kind == lang::Nk.Continue && l.again == 0) {
+            continue
+        }
+        m->nest()
+        m->leave_to(l.top)
+        if n.kind == lang::Nk.Continue {
+            m.c->jump(l.again)
+        } else {
+            m.c->jump(l.out)
+        }
+        return
+    }
+    m->say("there is nothing to leave here")
+}
+
+// Goes to who catches it with a value that is an error.
+pub fn (m: mut Maker)->throw_value(v: Val) {
+    let one: Val = m->loaded(m->take(m->convert(v, m.ids.any_error)))
+    if m.c.ended() {
+        return
+    }
+    m->calm()
+    m.c->copy_to(m.error_word, one.v[0])
+    m.c->copy_to(m.error_type, one.v[1])
+    m.c->jump(m->way_from(m.top))
+}
+
+// ---- conditions ----
+
+// On to `no` unless `yes` was reached, doing first what is due since `mark`.
+fn (m: mut Maker)->or_leave(bad: u32, good: u32, mark: u32, no: u32) {
+    m.c->put(bad)
+    m->leave_to(mark)
+    m.c->jump(no)
+    m.c->put(good)
+}
+
+// The label for a test that fails: `no` itself where nothing is due.
+fn (m: mut Maker)->fail_label(mark: u32, no: u32) u32 {
+    if m.mark() == mark {
+        return no
+    }
+    return m.c->label()
+}
+
+// Goes on where it is if all of them are so, with their names; else to `no`.
+fn (m: mut Maker)->conditions(list: u32, no: u32, mark: u32) {
+    for i in 0..<m.w.p.tree.count(list) {
+        if m.c.ended() {
+            return
+        }
+        let node: u32 = m.w.p.tree.item(list, i)
+        let n: lang::Node = m.w.node(node)
+        m.node = node
+        match n.kind {
+            lang::Nk.ConditionLet => {
+                let type: u32 = m->type_of_node(node)
+                var name: u32 = n.a
+                if m.w.node(name).kind == lang::Nk.PatternTyped {
+                    name = m.w.node(name).a
+                }
+                var v: Val = Val.nothing(type)
+                if n.b != 0 {
+                    v = m->expr_to(n.b, type)
+                } else {
+                    let named: lang::Node = m.w.node(name)
+                    let x: Names = m.names_of(node)
+                    v = m->convert(m->name(node, named, x, type), type)
+                }
+                v = m->steady(m->loaded(v))
+                if m.c.ended() {
+                    return
+                }
+                m->need_case(v, CASE_SOME, mark, no)
+                m->bind_names(name, m->inside(v), n.c != 0)
+            }
+            lang::Nk.ConditionCase => {
+                let v: Val = m->steady(m->loaded(m->solid(m->expr(n.b))))
+                m->pattern(n.a, v, false, mark, no)
+            }
+            lang::Nk.Available => {
+                if n.b != 0 {
+                    m->leave_to(mark)
+                    m.c->jump(no)
+                }
+            }
+            _ => m->need(node, mark, no)
+        }
+    }
+}
+
+// Goes on if an expression is `true`.
+fn (m: mut Maker)->need(node: u32, mark: u32, no: u32) {
+    let yes: u32 = m.c->label()
+    let bad: u32 = m->fail_label(mark, no)
+    m->condition(node, yes, bad)
+    if bad != no {
+        m->or_leave(bad, yes, mark, no)
+    } else {
+        m.c->put(yes)
+    }
+}
+
+// Goes on if a value is of case `i`.
+fn (m: mut Maker)->need_case(v: Val, i: usize, mark: u32, no: u32) {
+    let yes: u32 = m.c->label()
+    let bad: u32 = m->fail_label(mark, no)
+    m->when_case(v, i, yes, bad)
+    if bad != no {
+        m->or_leave(bad, yes, mark, no)
+    } else {
+        m.c->put(yes)
+    }
+}
+
+// Goes on if a `Bool` in a variable is `true`.
+fn (m: mut Maker)->need_true(v: Val, mark: u32, no: u32) {
+    let yes: u32 = m.c->label()
+    let bad: u32 = m->fail_label(mark, no)
+    let one: Val = m->loaded(v)
+    m.c->when(one.v[0], yes, bad)
+    if bad != no {
+        m->or_leave(bad, yes, mark, no)
+    } else {
+        m.c->put(yes)
+    }
+}
+
+fn (m: mut Maker)->if_statement(node: u32, n: lang::Node, name: u32) {
+    let mark: u32 = m.mark()
+    let other: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    var ends = false
+    if name != 0 {
+        m->push_loop(node, name, done, 0, mark)
+        m.loops[m.loops.len() - 1].named = true
+        ends = true
+    }
+    m->nest()
+    m->conditions(n.a, other, mark)
+    m->block(n.b)
+    m->close(mark)
+    m->cut(mark)
+    if n.c == 0 {
+        m.c->jump(other)
+        m.c->put(other)
+    } else {
+        if !m.c.ended() {
+            m.c->jump(done)
+            ends = true
+        }
+        m.c->put(other)
+        m->statement(n.c)
+        if !m.c.ended() {
+            m.c->jump(done)
+            ends = true
+        }
+    }
+    if name != 0 {
+        m.loops->pop()
+    }
+    if ends {
+        m.c->put(done)
+    }
+}
+
+fn (m: mut Maker)->guard(n: lang::Node) {
+    let other: u32 = m.c->label()
+    let on: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    m->conditions(n.a, other, mark)
+    let top: u32 = m.top
+    m.c->jump(on)
+    m->cut(mark)
+    m.c->put(other)
+    m->block(n.b)
+    m.c->trap(code::TRAP_ENDED)
+    m.top = top
+    m.c->put(on)
+}
+
+// ---- loops ----
+
+fn (m: mut Maker)->push_loop(node: u32, name: u32, out: u32, again: u32, top: u32) {
+    m.loops->push(
+        Loop{ node: node, name: name, out: out, again: again, top: top, fall: 0, named: false },
+    )
+}
+
+fn (m: mut Maker)->while_loop(node: u32, n: lang::Node, name: u32) {
+    let top: u32 = m.c->label()
+    let out: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    m.c->jump(top)
+    m.c.depth += 1
+    m.c->put(top)
+    m->push_loop(node, name, out, top, mark)
+    m->conditions(n.a, out, mark)
+    m->block(n.b)
+    m->close(mark)
+    m->cut(mark)
+    m.c->jump(top)
+    m.loops->pop()
+    m.c.depth -= 1
+    m.c->put(out)
+}
+
+fn (m: mut Maker)->repeat_loop(node: u32, n: lang::Node, name: u32) {
+    let top: u32 = m.c->label()
+    let again: u32 = m.c->label()
+    let out: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    m.c->jump(top)
+    m.c.depth += 1
+    m.c->put(top)
+    m->push_loop(node, name, out, again, mark)
+    m->block(n.a)
+    m.c->jump(again)
+    m.c->put(again)
+    m->condition(n.b, top, out)
+    m.loops->pop()
+    m.c.depth -= 1
+    m.c->put(out)
+}
+
+// Calls what a protocol of the standard library asks for by this name.
+pub fn (m: mut Maker)->ask(protocol: u32, name: u32, self: Val, args: own List<Val>) Val {
+    var decl: u32 = m.w->member_named(m.w.core_type(protocol), name)
+    for one in m.w->members_of(m.w.core_type(protocol), name) {
+        // `next()`, not `next(isolation:)`
+        let type: u32 = m.w->type_of(one)
+        let d: lang::Decl = m.w.decl(one)
+        if (d.flags & lang::D_REQUIREMENT) != 0 && usize(d.count) == args.len() {
+            if m.kind_of(type) == lang::Kd.Function {
+                decl = one
+            }
+        }
+    }
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [self.type])
+    let r: Request = Request.of(decl, pack, self.type, m.mark())
+    return m->call(r, own args, self)
+}
+
+fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
+    let over: u32 = m.w.field(n.a, lang::FOR_OVER)
+    let pattern: u32 = m.w.field(n.a, lang::FOR_PATTERN)
+    let flags: u32 = m.w.field(n.a, lang::FOR_FLAGS)
+    let when: u32 = m.w.field(n.a, lang::FOR_WHERE)
+    let mark: u32 = m.mark()
+    m->nest()
+    var sequence: u32 = lang::W_BIG_SEQUENCE
+    var stepper: u32 = lang::W_BIG_ITERATOR_PROTOCOL
+    var making: u32 = lang::W_MAKE_ITERATOR
+    if (flags & 2) != 0 {
+        sequence = lang::W_BIG_ASYNC_SEQUENCE
+        stepper = lang::W_BIG_ASYNC_ITERATOR_PROTOCOL
+        making = lang::W_MAKE_ASYNC_ITERATOR
+    }
+    let all: Val = m->expr(over)
+    m.node = node
+    let made: Val = m->ask(sequence, making, all, List<Val>.new())
+    if m.c.ended() {
+        m->cut(mark)
+        return
+    }
+    var place: Val = m->room(made.type)
+    m->put(made, place.base, 0)
+    m->owed(place)
+    place.shaky = true
+    let top: u32 = m.c->label()
+    let out: u32 = m.c->label()
+    m.c->jump(top)
+    m.c.depth += 1
+    m.c->put(top)
+    let inside: u32 = m.mark()
+    m->push_loop(node, name, out, top, inside)
+    m.node = node
+    let next: Val = m->steady(m->ask(stepper, lang::W_NEXT, place, List<Val>.new()))
+    if !m.c.ended() {
+        m->need_case(next, CASE_SOME, inside, out)
+        var one: Val = m->inside(next)
+        let type: u32 = m->type_of_node(node)
+        if one.type != type {
+            one = m->steady(m->convert(one, type))
+        }
+        if (flags & 1) != 0 {
+            m->pattern(pattern, one, false, inside, top)
+        } else {
+            m->bind_names(pattern, one, (flags & 8) != 0)
+        }
+        if when != 0 {
+            m->need(when, inside, top)
+        }
+        m->block(m.w.field(n.a, lang::FOR_BLOCK))
+        m->close(inside)
+    }
+    m->cut(inside)
+    m.c->jump(top)
+    m.loops->pop()
+    m.c.depth -= 1
+    m.c->put(out)
+    m->close(mark)
+}
+
+// ---- `switch` ----
+
+fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
+    let out: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    let v: Val = m->steady(m->loaded(m->solid(m->expr(n.a))))
+    if m.c.ended() {
+        m->cut(mark)
+        return
+    }
+    let inside: u32 = m.mark()
+    m->push_loop(node, name, out, 0, inside)
+    let loop: usize = m.loops.len() - 1
+    let count: usize = m.w.p.tree.count(n.b)
+    var bodies = List<u32>.new()
+    for _ in 0..<(count + 1) {
+        bodies->push(m.c->label())
+    }
+    var ends = false
+    for i in 0..<count {
+        let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
+        let next: u32 = m.c->label()
+        m.loops[loop].fall = bodies[i + 1]
+        m->case_items(c.a, v, bodies[i], inside, next)
+        m->block(c.b)
+        m->close(inside)
+        m->cut(inside)
+        if !m.c.ended() {
+            m.c->jump(out)
+        }
+        m.c->put(next)
+    }
+    // One of them is always right.
+    m.c->trap(code::TRAP_ENDED)
+    m.c->put(bodies[count])
+    m.c->trap(code::TRAP_ENDED)
+    m.loops->pop()
+    ends = true
+    if ends {
+        m.c->put(out)
+    }
+    m->close(mark)
+}
+
+// Goes on at `body` if the value is as one of the items says, else at `next`.
+fn (m: mut Maker)->case_items(list: u32, v: Val, body: u32, mark: u32, next: u32) {
+    let count: usize = m.w.p.tree.count(list)
+    if count == 0 {
+        m.c->jump(body)
+        m.c->put(body)
+        return
+    }
+    if count == 1 {
+        let item: lang::Node = m.w.node(m.w.p.tree.item(list, 0))
+        m->one_item(item, v, mark, next)
+        m.c->jump(body)
+        m.c->put(body)
+        return
+    }
+    // The names that all of them have get their values in places that all of them know.
+    var names = List<u32>.new()
+    m->names_in(mut names, m.w.node(m.w.p.tree.item(list, 0)).a)
+    var homes = List<Val>.new()
+    for one in names {
+        homes->push(m->home(m->local_type(one)))
+    }
+    for i in 0..<count {
+        let item: lang::Node = m.w.node(m.w.p.tree.item(list, i))
+        var no: u32 = next
+        if i + 1 < count {
+            no = m.c->label()
+        }
+        m->one_item(item, v, mark, no)
+        for k, one in names {
+            let found: ?Bind = m.find(one)
+            if found != null {
+                m->settle(found.val, homes[k])
+            }
+        }
+        m->close(mark)
+        m->cut(mark)
+        m.c->jump(body)
+        if i + 1 < count {
+            m.c->put(no)
+        }
+    }
+    m.c->put(body)
+    for k, one in names {
+        let held: Val = m->owed(homes[k])
+        if (m.w.decl(one).flags & lang::D_LET) == 0 || (m.boxed.get(one) ?? false) {
+            m->declare(one, held, true)
+        } else {
+            var kept: Val = held
+            kept.end = 0
+            m->bind(one, kept, true)
+        }
+    }
+}
+
+fn (m: mut Maker)->one_item(item: lang::Node, v: Val, mark: u32, no: u32) {
+    if item.a != 0 {
+        m->pattern(item.a, v, false, mark, no)
+    }
+    if item.b != 0 && !m.c.ended() {
+        m->need(item.b, mark, no)
+    }
+}
+
+// The names that a pattern declares
+fn (m: mut Maker)->names_in(out: mut List<u32>, node: u32) {
+    if node == 0 {
+        return
+    }
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Name => {
+            let decl: u32 = m.local_at(node)
+            if decl != 0 && !out.contains(decl) {
+                out->push(decl)
+            }
+        }
+        lang::Nk.Binding, lang::Nk.Paren, lang::Nk.Chain, lang::Nk.Cast => m->names_in(mut out, n.a)
+        lang::Nk.Tuple => {
+            for i in 0..<m.w.p.tree.count(n.a) {
+                m->names_in(mut out, m.w.node(m.w.p.tree.item(n.a, i)).b)
+            }
+        }
+        lang::Nk.Call => {
+            for i in 0..<m.w.p.tree.count(n.b) {
+                m->names_in(mut out, m.w.node(m.w.p.tree.item(n.b, i)).b)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- patterns ----
+
+// Goes on where it is, with its names, if the value is as the pattern says; else to `no`. The value
+// stays as it is until the names end.
+fn (m: mut Maker)->pattern(node: u32, v: Val, changes: bool, mark: u32, no: u32) {
+    if m.c.ended() {
+        return
+    }
+    let n: lang::Node = m.w.node(node)
+    m.node = node
+    match n.kind {
+        lang::Nk.Discard => return
+        lang::Nk.Binding => {
+            m->pattern(n.a, v, n.b == 1, mark, no)
+            return
+        }
+        lang::Nk.Paren => {
+            m->pattern(n.a, v, changes, mark, no)
+            return
+        }
+        lang::Nk.Name => {
+            let decl: u32 = m.local_at(node)
+            if decl != 0 {
+                m->declare(decl, v, changes)
+                return
+            }
+        }
+        lang::Nk.Chain => {
+            if m.w.unwrapped(v.type) == 0 {
+                m->pattern(n.a, v, changes, mark, no)
+                return
+            }
+            m->need_case(v, CASE_SOME, mark, no)
+            m->pattern(n.a, m->inside(v), changes, mark, no)
+            return
+        }
+        lang::Nk.Tuple => {
+            let count: usize = m.w.p.tree.count(n.a)
+            if m.kind_of(v.type) == lang::Kd.Tuple {
+                if usize(m.w.types.at(v.type).count) == 2 * count {
+                    for i in 0..<count {
+                        let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+                        m->pattern(item.b, m->part_number(v, i), changes, mark, no)
+                    }
+                    return
+                }
+            }
+        }
+        lang::Nk.Cast => {
+            if n.c == 0 {
+                let to: u32 = m->type_of_node(n.b)
+                if v.type == to {
+                    m->pattern(n.a, v, changes, mark, no)
+                    return
+                }
+                let made: Val = m->steady(m->loaded(m->cast(v, to)))
+                m->need_case(made, CASE_SOME, mark, no)
+                m->pattern(n.a, m->inside(made), changes, mark, no)
+                return
+            }
+        }
+        lang::Nk.IsPattern => {
+            let to: u32 = m->type_of_node(n.a)
+            let made: Val = m->steady(m->loaded(m->cast(v, to)))
+            m->need_case(made, CASE_SOME, mark, no)
+            return
+        }
+        lang::Nk.Member, lang::Nk.Call => {
+            let x: Names = m.names_of(node)
+            if x.found && x.main.how == lang::HOW_STATIC {
+                let d: lang::Decl = m.w.decl(x.main.decl)
+                if d.kind == lang::Dk.Case && !m.has_match(node) {
+                    m->case_pattern(n, x.main, v, changes, mark, no)
+                    return
+                }
+            }
+        }
+        _ => {}
+    }
+    m->match_expression(node, v, mark, no)
+}
+
+fn (m: Maker).has_match(node: u32) bool {
+    return m.match_of(node).decl != 0
+}
+
+// The `~=` of a pattern that is an expression
+fn (m: Maker).match_of(node: u32) lang::Pick {
+    var at: u32 = m.w.facts[usize(node)].pick
+    for at != 0 {
+        let p: lang::Pick = m.w.picks[usize(at)]
+        if p.how == lang::HOW_MATCH {
+            return p
+        }
+        at = p.next
+    }
+    return lang::Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 }
+}
+
+fn (m: mut Maker)->match_expression(node: u32, v: Val, mark: u32, no: u32) {
+    let p: lang::Pick = m.match_of(node)
+    if p.decl == 0 {
+        m->say("nothing says how this is compared")
+        return
+    }
+    let before: u32 = m.mark()
+    let pack: u32 = m->pack_here(p.pack)
+    let base: u32 = m->owner_type(p, pack)
+    let of: u32 = m->type_of_decl(p.decl, pack, base)
+    var args = List<Val>.new()
+    args->push(m->expr_to(node, m.w.types.param(of, 0)))
+    var one: Val = v
+    one.end = 0
+    args->push(m->convert(one, m.w.types.param(of, 1)))
+    var self: Val = Val.nothing(lang::T_VOID)
+    if m.is_class(base) {
+        self = m->meta(base)
+    }
+    m.node = node
+    let same: Val = m->loaded(m->call(Request.of(p.decl, pack, base, before), own args, self))
+    m->close(before)
+    if m.c.ended() {
+        return
+    }
+    m->need_true(same, mark, no)
+}
+
+fn (m: mut Maker)->case_pattern(
+    n: lang::Node,
+    p: lang::Pick,
+    v: Val,
+    changes: bool,
+    mark: u32,
+    no: u32,
+) {
+    let base: u32 = m->here(p.base)
+    var one: Val = v
+    // The value may be an optional of it, or an `any` with it.
+    for one.type != base && m.w.unwrapped(one.type) != 0 {
+        m->need_case(one, CASE_SOME, mark, no)
+        one = m->inside(one)
+    }
+    if one.type != base {
+        let made: Val = m->steady(m->loaded(m->cast(one, base)))
+        m->need_case(made, CASE_SOME, mark, no)
+        one = m->inside(made)
+    }
+    let l: Layout = m->layout(base)
+    let i: usize = m.case_index(l, p.decl)
+    m->need_case(one, i, mark, no)
+    if n.kind != lang::Nk.Call {
+        return
+    }
+    let count: usize = m.w.p.tree.count(n.b)
+    let of: CaseAt = m.case_at(l, i)
+    if of.type == 0 {
+        return
+    }
+    var held: Val = m->held(one, l, i)
+    if m.kind_of(of.type) == lang::Kd.Stored {
+        held = m->unboxed(held)
+        held.shaky = false
+    }
+    let whole: u32 = m.w->type_of(p.decl)
+    let arity: usize = m.w.types.arity(whole)
+    if count == 1 || arity == 1 {
+        m->pattern(m.w.node(m.w.p.tree.item(n.b, 0)).b, held, changes, mark, no)
+        return
+    }
+    for k in 0..<count {
+        let item: lang::Node = m.w.node(m.w.p.tree.item(n.b, k))
+        m->pattern(item.b, m->part_number(held, k), changes, mark, no)
+    }
+}
+
+// ---- `do` ----
+
+fn (m: mut Maker)->do_statement(node: u32, n: lang::Node, name: u32) {
+    let done: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m->nest()
+    if name != 0 {
+        m->push_loop(node, name, done, 0, mark)
+        m.loops[m.loops.len() - 1].named = true
+    }
+    if m.w.p.tree.count(n.b) == 0 {
+        m->block(n.a)
+        if name != 0 {
+            m.c->jump(done)
+            m.c->put(done)
+            m.loops->pop()
+        }
+        return
+    }
+    let caught: u32 = m.c->label()
+    let end: u32 = m->push_end(Ew.Catch, Val.nothing(lang::T_VOID))
+    m.ends[usize(end)].way = caught
+    m->block(n.a)
+    m->close(mark)
+    m->cut(mark)
+    var ends: bool = !m.c.ended()
+    if ends {
+        m.c->jump(done)
+    }
+    m.c->put(caught)
+    if m->catches(n) {
+        ends = true
+        m.c->jump(done)
+    }
+    if ends || name != 0 {
+        m.c->put(done)
+    }
+    if name != 0 {
+        m.loops->pop()
+    }
+}
+
+// The `catch` parts, one after the other. Whether any of them ends where it goes on after the `do`.
+fn (m: mut Maker)->catches(n: lang::Node) bool {
+    let mark: u32 = m.mark()
+    let error: Val = m->owed(m->caught_error())
+    let inside: u32 = m.mark()
+    let out: u32 = m.c->label()
+    var ends = false
+    for i in 0..<m.w.p.tree.count(n.b) {
+        let at: u32 = m.w.p.tree.item(n.b, i)
+        let c: lang::Node = m.w.node(at)
+        let next: u32 = m.c->label()
+        let body: u32 = m.c->label()
+        let count: usize = m.w.p.tree.count(c.a)
+        if count == 0 {
+            m->name_error(at, error)
+        }
+        for k in 0..<count {
+            let which: u32 = m.w.p.tree.item(c.a, k)
+            let item: lang::Node = m.w.node(which)
+            var no: u32 = next
+            if k + 1 < count {
+                no = m.c->label()
+            }
+            if item.a == 0 {
+                m->name_error(which, error)
+            } else {
+                m->pattern(item.a, m->known_error(item.a, error), false, inside, no)
+            }
+            if item.b != 0 {
+                m->need(item.b, inside, no)
+            }
+            if k + 1 < count {
+                m->close(inside)
+                m->cut(inside)
+                m.c->jump(body)
+                m.c->put(no)
+            }
+        }
+        m.c->jump(body)
+        m.c->put(body)
+        m->block(c.b)
+        m->close(inside)
+        m->cut(inside)
+        if !m.c.ended() {
+            m.c->jump(out)
+            ends = true
+        }
+        if count == 0 {
+            // It takes all that there is.
+            m->cut(mark)
+            if ends {
+                m.c->put(out)
+                m->let_go(error, false)
+            }
+            return ends
+        }
+        m.c->put(next)
+    }
+    // Nobody wanted it.
+    let one: Val = m->take(error)
+    m->throw_value(one)
+    m->cut(mark)
+    if ends {
+        m.c->put(out)
+        var left: Val = error
+        left.end = 0
+        m->let_go(left, false)
+    }
+    return ends
+}
+
+fn (m: mut Maker)->name_error(node: u32, error: Val) {
+    let decl: u32 = m.local_at(node)
+    if decl == 0 {
+        return
+    }
+    let type: u32 = m->here(m.w.decl(decl).type)
+    var v: Val = error
+    v.end = 0
+    if type != m.ids.any_error {
+        v = m->from_any(v, type)
+    }
+    m->bind(decl, v, true)
+}
+
+// The error as the type that it is known to be of where only one is thrown.
+fn (m: mut Maker)->known_error(pattern: u32, error: Val) Val {
+    var v: Val = error
+    v.end = 0
+    var at: u32 = pattern
+    for m.w.node(at).kind == lang::Nk.Binding || m.w.node(at).kind == lang::Nk.Paren {
+        at = m.w.node(at).a
+    }
+    if m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.IsPattern {
+        return v
+    }
+    if m.match_of(at).decl != 0 {
+        return v
+    }
+    let type: u32 = m->type_of_node(at)
+    if type == m.ids.any_error || type == lang::T_ERROR || m.kind_of(type) == lang::Kd.Any {
+        return v
+    }
+    return m->from_any(v, type)
+}
+
+// ---- what a body gives ----
+
+// Runs a body in the frame that is now. What it gives is the caller's.
+fn (m: mut Maker)->run_block(body: u32) Val {
+    let block: u32 = m->block_of(body)
+    let f: Frame = m.frames[m.at]
+    let list: u32 = m.w.node(block).a
+    let count: usize = m.w.p.tree.count(list)
+    if m.is_built(block) {
+        let v: Val = m->take(m->convert(m->built_body(block), f.result))
+        m->close(f.base)
+        return v
+    }
+    if count == 1 {
+        let only: u32 = m.w.p.tree.item(list, 0)
+        let n: lang::Node = m.w.node(only)
+        var gives: u32 = 0
+        if n.kind == lang::Nk.Return && n.a != 0 {
+            gives = n.a
+        } else if n.kind.is_value() {
+            gives = only
+        } else if n.kind == lang::Nk.If || n.kind == lang::Nk.Switch {
+            if f.result != lang::T_VOID && m.w.gives_value(only) {
+                m.node = only
+                let v: Val = m->take(m->branch_value(only, f.result))
+                m->close(f.base)
+                return v
+            }
+        }
+        if gives != 0 {
+            m.c->place(gives)
+            var v: Val = m->expr(gives)
+            if f.result == lang::T_VOID {
+                m->forget(v)
+                v = Val.nothing(lang::T_VOID)
+            } else {
+                m.node = gives
+                v = m->take(m->convert(v, f.result))
+            }
+            m->close(f.base)
+            return v
+        }
+    }
+    if f.out.form == Vf.Nothing {
+        m.frames[m.at].out = m->home(f.result)
+    }
+    let out: Val = m.frames[m.at].out
+    let exit: u32 = f.exit
+    for i in 0..<count {
+        if m.c.ended() {
+            break
+        }
+        m->statement(m.w.p.tree.item(list, i))
+    }
+    let falls: bool = !m.c.ended()
+    m->close(f.base)
+    if falls {
+        m.c->jump(exit)
+    }
+    if falls || m.frames[m.at].leaves {
+        m.c->put(exit)
+    }
+    return out
+}
+
+// ---- `if`, `switch` and `do` as values ----
+
+pub fn (m: mut Maker)->branch_value(node: u32, type: u32) Val {
+    let home: Val = m->home(type)
+    let done: u32 = m.c->label()
+    m->nest()
+    m->branch(node, type, home, done)
+    m.c->put(done)
+    return m->owed(home)
+}
+
+fn (m: mut Maker)->branch(node: u32, type: u32, home: Val, done: u32) {
+    let n: lang::Node = m.w.node(node)
+    let mark: u32 = m.mark()
+    m.node = node
+    match n.kind {
+        lang::Nk.Block => {
+            let count: usize = m.w.p.tree.count(n.a)
+            for i in 0..<count {
+                if m.c.ended() {
+                    break
+                }
+                let one: u32 = m.w.p.tree.item(n.a, i)
+                if i + 1 < count {
+                    m->statement(one)
+                    continue
+                }
+                match m.w.node(one).kind {
+                    lang::Nk.If, lang::Nk.Switch, lang::Nk.Do => m->branch(one, type, home, done)
+                    lang::Nk.Throw,
+                    lang::Nk.Return,
+                    lang::Nk.Break,
+                    lang::Nk.Continue,
+                    lang::Nk.Fallthrough => m->statement(one)
+                    _ => {
+                        let v: Val = m->expr_to(one, type)
+                        m->settle(v, home)
+                    }
+                }
+            }
+            m->close(mark)
+            m.c->jump(done)
+        }
+        lang::Nk.If => {
+            let other: u32 = m.c->label()
+            m->conditions(n.a, other, mark)
+            m->branch_out(n.b, type, home, done, mark)
+            m->cut(mark)
+            m.c->put(other)
+            if n.c != 0 {
+                m->branch(n.c, type, home, done)
+            } else {
+                m.c->jump(done)
+            }
+        }
+        lang::Nk.Switch => {
+            let v: Val = m->steady(m->loaded(m->solid(m->expr(n.a))))
+            let inside: u32 = m.mark()
+            for i in 0..<m.w.p.tree.count(n.b) {
+                let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
+                let next: u32 = m.c->label()
+                m->case_items(c.a, v, m.c->label(), inside, next)
+                m->branch_out(c.b, type, home, done, mark)
+                m->cut(inside)
+                m.c->put(next)
+            }
+            m.c->trap(code::TRAP_ENDED)
+            m->cut(mark)
+        }
+        lang::Nk.Do => {
+            if m.w.p.tree.count(n.b) == 0 {
+                m->branch(n.a, type, home, done)
+                return
+            }
+            let caught: u32 = m.c->label()
+            let end: u32 = m->push_end(Ew.Catch, Val.nothing(lang::T_VOID))
+            m.ends[usize(end)].way = caught
+            m->branch(n.a, type, home, done)
+            m->cut(mark)
+            m.c->put(caught)
+            let error: Val = m->owed(m->caught_error())
+            let inside: u32 = m.mark()
+            for i in 0..<m.w.p.tree.count(n.b) {
+                let at: u32 = m.w.p.tree.item(n.b, i)
+                let c: lang::Node = m.w.node(at)
+                let next: u32 = m.c->label()
+                if m.w.p.tree.count(c.a) == 0 {
+                    m->name_error(at, error)
+                } else {
+                    let which: u32 = m.w.p.tree.item(c.a, 0)
+                    let item: lang::Node = m.w.node(which)
+                    if item.a == 0 {
+                        m->name_error(which, error)
+                    } else {
+                        m->pattern(item.a, m->known_error(item.a, error), false, inside, next)
+                    }
+                    if item.b != 0 {
+                        m->need(item.b, inside, next)
+                    }
+                }
+                m->branch_out(c.b, type, home, done, mark)
+                m->cut(inside)
+                m.c->put(next)
+            }
+            m->throw_value(m->take(error))
+            m->cut(mark)
+        }
+        _ => {
+            let v: Val = m->expr_to(node, type)
+            m->settle(v, home)
+            m->close(mark)
+            m.c->jump(done)
+        }
+    }
+}
+
+// A way that ends what was begun since `mark` before it goes to `done`.
+fn (m: mut Maker)->branch_out(node: u32, type: u32, home: Val, done: u32, mark: u32) {
+    let out: u32 = m.c->label()
+    m->branch(node, type, home, out)
+    m.c->put(out)
+    m->leave_to(mark)
+    m.c->jump(done)
+}
+
+// ---- result builders ----
+
+// Whether a block is put together by a result builder.
+fn (m: Maker).is_built(block: u32) bool {
+    return m.built_pick(block, 1).decl != 0 || m.built_pick(block, 99).decl != 0
+}
+
+// The builder's function that is called for a node, by its number there.
+fn (m: Maker).built_pick(node: u32, part: u32) lang::Pick {
+    let none = lang::Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 }
+    if usize(node) >= m.w.facts.len() {
+        return none
+    }
+    var at: u32 = m.w.facts[usize(node)].pick
+    for at != 0 {
+        let p: lang::Pick = m.w.picks[usize(at)]
+        if p.how == lang::HOW_BUILT && p.base == part {
+            return p
+        }
+        at = p.next
+    }
+    return none
+}
+
+fn (m: mut Maker)->built_body(block: u32) Val {
+    let v: Val = m->built(block)
+    let last: lang::Pick = m.built_pick(block, 99)
+    if last.decl == 0 {
+        return v
+    }
+    return m->build(last, block, [v])
+}
+
+// Calls one of the builder's functions.
+fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
+    let pack: u32 = m->pack_here(p.pack)
+    let self: u32 = m->plain_type(m->self_of(p.decl, pack))
+    let of: u32 = m->type_of_decl(p.decl, pack, self)
+    m.node = node
+    let r: Request = Request.of(p.decl, pack, self, m.mark())
+    let arity: usize = m.w.types.arity(of)
+    var args = List<Val>.new()
+    if arity == 1 && (m.w.types.param_flags(of, 0) & lang::ARG_VARIADIC) != 0 {
+        args->push(m->array_with(given, m.w.types.param(of, 0)))
+    } else {
+        for i, v in given {
+            if i < arity {
+                args->push(m->convert(v, m.w.types.param(of, i)))
+            }
+        }
+    }
+    return m->call(r, own args, Val.nothing(lang::T_VOID))
+}
+
+fn (m: mut Maker)->append_to(array: Val, v: Val) {
+    let mark: u32 = m.mark()
+    let decl: u32 = m.decl_of(array.type)
+    var done = false
+    for one in m.w->members_of(decl, lang::W_APPEND) {
+        m.w->type_of(one)
+        let d: lang::Decl = m.w.decl(one)
+        if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
+            var place: Val = array
+            place.shaky = true
+            let r: Request = Request.of(one, m->pack_of(array.type), array.type, mark)
+            m->call(r, vals([v]), place)
+            done = true
+            break
+        }
+    }
+    if !done {
+        m->say("an array has no `append`")
+    }
+    m->close(mark)
+}
+
+fn (m: mut Maker)->built(block: u32) Val {
+    let list: u32 = m.w.node(block).a
+    var parts = List<Val>.new()
+    for i in 0..<m.w.p.tree.count(list) {
+        let node: u32 = m.w.p.tree.item(list, i)
+        let kind: lang::Nk = m.w.node(node).kind
+        if m.c.ended() {
+            break
+        }
+        if (
+            kind.is_value()
+            || kind == lang::Nk.If
+            || kind == lang::Nk.Switch
+            || kind == lang::Nk.For
+            || kind == lang::Nk.Do
+        ) {
+            parts->push(m->owed(m->take(m->built_part(node))))
+        } else {
+            m->statement(node)
+        }
+    }
+    if m.c.ended() {
+        return Val.nothing(m.ids.never)
+    }
+    let first: lang::Pick = m.built_pick(block, 1)
+    if first.decl == 0 {
+        m->say("nothing says how this is put together")
+        return Val.nothing(m.ids.never)
+    }
+    if m.w.decl(first.decl).name != lang::W_BUILD_PARTIAL_BLOCK {
+        return m->build(first, block, parts)
+    }
+    var whole: Val = m->build(first, block, [parts[0]])
+    for i in 1..<parts.len() {
+        whole = m->build(m.built_pick(block, u32(i) + 1), block, [whole, parts[i]])
+    }
+    return whole
+}
+
+// What the builder's function for a node gives
+fn (m: mut Maker)->built_type(p: lang::Pick) u32 {
+    let pack: u32 = m->pack_here(p.pack)
+    let self: u32 = m->plain_type(m->self_of(p.decl, pack))
+    let whole: u32 = m->type_of_decl(p.decl, pack, self)
+    return m.w.types.result(whole)
+}
+
+fn (m: mut Maker)->built_part(node: u32) Val {
+    let n: lang::Node = m.w.node(node)
+    m.node = node
+    m.c->place(node)
+    match n.kind {
+        lang::Nk.If => {
+            let mark: u32 = m.mark()
+            let other: u32 = m.c->label()
+            let done: u32 = m.c->label()
+            m->nest()
+            m->conditions(n.a, other, mark)
+            if n.c == 0 {
+                let first: Val = m->some(m->built(n.b))
+                if m.c.ended() {
+                    return first
+                }
+                let home: Val = m->home(first.type)
+                m->settle(first, home)
+                m->close(mark)
+                m->cut(mark)
+                m.c->jump(done)
+                m.c->put(other)
+                m->settle(m->nil(home.type), home)
+                m.c->jump(done)
+                m.c->put(done)
+                return m->build(m.built_pick(node, 3), node, [m->owed(home)])
+            }
+            let one: lang::Pick = m.built_pick(node, 1)
+            let two: lang::Pick = m.built_pick(node, 2)
+            let home: Val = m->home(m->built_type(one))
+            m->settle(m->build(one, node, [m->built(n.b)]), home)
+            m->close(mark)
+            m->cut(mark)
+            m.c->jump(done)
+            m.c->put(other)
+            var second: Val = Val.nothing(lang::T_VOID)
+            if m.w.node(n.c).kind == lang::Nk.If {
+                second = m->built_part(n.c)
+            } else {
+                second = m->built(n.c)
+            }
+            m->settle(m->build(two, node, [second]), home)
+            m->close(mark)
+            m->cut(mark)
+            m.c->jump(done)
+            m.c->put(done)
+            return m->owed(home)
+        }
+        lang::Nk.Switch => return m->built_switch(n)
+        lang::Nk.For => return m->built_for(node, n)
+        lang::Nk.Do => return m->built(n.a)
+        _ => {
+            let p: lang::Pick = m.built_pick(node, 6)
+            let v: Val = m->expr(node)
+            if p.decl == 0 {
+                return v
+            }
+            return m->build(p, node, [v])
+        }
+    }
+}
+
+fn (m: mut Maker)->built_switch(n: lang::Node) Val {
+    let count: usize = m.w.p.tree.count(n.b)
+    let mark: u32 = m.mark()
+    let done: u32 = m.c->label()
+    m->nest()
+    let v: Val = m->steady(m->loaded(m->solid(m->expr(n.a))))
+    let inside: u32 = m.mark()
+    var home: Val = Val.nothing(lang::T_VOID)
+    if count > 1 {
+        home = m->home(m->built_type(m.built_pick(m.w.p.tree.item(n.b, 0), 1)))
+    }
+    for i in 0..<count {
+        let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
+        let next: u32 = m.c->label()
+        m->case_items(c.a, v, m.c->label(), inside, next)
+        var made: Val = m->built(c.b)
+        if count == 1 {
+            home = m->home(made.type)
+        }
+        if i + 1 < count {
+            let of: u32 = m.w.p.tree.item(n.b, i)
+            made = m->build(m.built_pick(of, 1), of, [made])
+        }
+        var k: usize = i
+        for k > 0 {
+            k -= 1
+            let of: u32 = m.w.p.tree.item(n.b, k)
+            made = m->build(m.built_pick(of, 2), of, [made])
+        }
+        m->settle(made, home)
+        m->leave_to(mark)
+        m.c->jump(done)
+        m->cut(inside)
+        m.c->put(next)
+    }
+    m.c->trap(code::TRAP_ENDED)
+    m->cut(mark)
+    m.c->put(done)
+    return m->owed(home)
+}
+
+fn (m: mut Maker)->built_for(node: u32, n: lang::Node) Val {
+    let p: lang::Pick = m.built_pick(node, 4)
+    let pack: u32 = m->pack_here(p.pack)
+    let self: u32 = m->plain_type(m->self_of(p.decl, pack))
+    let of: u32 = m->type_of_decl(p.decl, pack, self)
+    let all: u32 = m.w.types.param(of, 0)
+    let element: u32 = m.w.types.part(all, 0)
+    let place: Val = m->room(all)
+    m->put(m->array_of([], element), place.base, 0)
+    let held: Val = m->owed(place)
+    let mark: u32 = m.mark()
+    m->nest()
+    let over: Val = m->expr(m.w.field(n.a, lang::FOR_OVER))
+    let made: Val = m->ask(lang::W_BIG_SEQUENCE, lang::W_MAKE_ITERATOR, over, List<Val>.new())
+    var stepper: Val = m->room(made.type)
+    m->put(made, stepper.base, 0)
+    m->owed(stepper)
+    stepper.shaky = true
+    let top: u32 = m.c->label()
+    let out: u32 = m.c->label()
+    m.c->jump(top)
+    m.c.depth += 1
+    m.c->put(top)
+    let inside: u32 = m.mark()
+    let next: Val = m->steady(
+        m->ask(lang::W_BIG_ITERATOR_PROTOCOL, lang::W_NEXT, stepper, List<Val>.new()),
+    )
+    m->need_case(next, CASE_SOME, inside, out)
+    let pattern: u32 = m.w.field(n.a, lang::FOR_PATTERN)
+    let one: Val = m->inside(next)
+    if (m.w.field(n.a, lang::FOR_FLAGS) & 1) != 0 {
+        m->pattern(pattern, one, false, inside, top)
+    } else {
+        m->bind_names(pattern, one, false)
+    }
+    let when: u32 = m.w.field(n.a, lang::FOR_WHERE)
+    if when != 0 {
+        m->need(when, inside, top)
+    }
+    m->append_to(place, m->convert(m->built(m.w.field(n.a, lang::FOR_BLOCK)), element))
+    m->close(inside)
+    m->cut(inside)
+    m.c->jump(top)
+    m.c.depth -= 1
+    m.c->put(out)
+    m->close(mark)
+    return m->build(p, node, [m->loaded(held)])
+}

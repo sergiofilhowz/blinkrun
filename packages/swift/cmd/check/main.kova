@@ -1,0 +1,60 @@
+import std
+import std::stdout
+import std::time
+import swiftc::lang
+import swiftc::sources
+
+// Checks the types of a program, and prints what is wrong with it:
+//
+//     kova run --release cmd/check -- --lib=../../ios/lib [--of=Module]... [file.swift]...
+//
+// A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
+// bodies checked are those of the modules named, or of all when neither a name nor a file is given.
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    var all: sources::Sources = sources::Sources.new()
+    var of = List<String>.new()
+    var given = List<sources::File>.new()
+    for path in args[1..] {
+        if path.starts_with("--of=") {
+            of->push(path[5..].clone())
+        } else if path.starts_with("--lib=") {
+            try all->add_folder(path[6..], io)
+        } else {
+            given->push(try sources::File.read(path, io))
+        }
+    }
+    var names: List<String> = of.clone()
+    if given.len() > 0 {
+        all->add_module("main", own given)
+        names->push("main")
+        of->push("main")
+    }
+    if names.len() == 0 {
+        for one in all.modules {
+            names->push(one.name.clone())
+        }
+    }
+    let from: std::Instant = time::monotonic(io)
+    var w: lang::Program = all->program(names)
+    let read: std::Instant = time::monotonic(io)
+    w->link()
+    let linked: std::Instant = time::monotonic(io)
+    var wanted = List<u32>.new()
+    for i, m in w.modules {
+        if of.len() == 0 || of.contains(w.name_of(m.name).clone()) {
+            wanted->push(u32(i))
+        }
+    }
+    let bodies: usize = w->check_modules(wanted)
+    let checked: std::Instant = time::monotonic(io)
+    var out = ""
+    for p in w.problems {
+        out->append("${w.place_of(p.at)}: ${p.text}\n")
+    }
+    out->append(
+        "${w.files.len()} files, ${bodies} bodies, ${w.problems.len()} problems; read ${read - from}, link ${linked - read}, check ${checked - linked}\n",
+    )
+    try stdout::print(out, io)
+    return u8(w.problems.len() > 0)
+}

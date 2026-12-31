@@ -1,0 +1,923 @@
+import std
+
+// Tokens, one at a time as the parser asks for them. `#if` is settled here: what isn't for this
+// program is skipped as if it weren't in the file, so the parser never meets a directive.
+
+pub enum Tk implements std::Equality {
+    End,
+    // A word or a name; `quoted` says that it stood between backticks.
+    Name,
+    // `$0`, `$name`
+    Dollar,
+    Int,
+    Float,
+    Str,
+    Regex,
+    LeftParen,
+    RightParen,
+    LeftBrace,
+    RightBrace,
+    LeftBracket,
+    RightBracket,
+    Comma,
+    Colon,
+    Semi,
+    At,
+    // `#name`, the name without its mark
+    Pound,
+    Backslash,
+    Dot,
+    // An operator between two operands
+    Infix,
+    Prefix,
+    Postfix,
+    Assign,
+    Arrow,
+    // `?` and `!` right after an operand
+    Question,
+    Bang,
+    // `&` right before one
+    Amp,
+}
+
+pub struct Token {
+    pub kind: Tk,
+    pub at: u32,
+    pub end: u32,
+    pub atom: u32,
+    // The first of its line
+    pub fresh: bool,
+    pub quoted: bool,
+}
+
+// What each byte may begin.
+const C_OTHER: u8 = 0
+
+const C_SPACE: u8 = 1
+
+const C_LINE: u8 = 2
+
+const C_NAME: u8 = 3
+
+const C_DIGIT: u8 = 4
+
+const C_OPERATOR: u8 = 5
+
+const C_WIDE: u8 = 6
+
+fn class_of(b: u8) u8 {
+    match b {
+        'a'..='z', 'A'..='Z', '_' => return C_NAME
+        '0'..='9' => return C_DIGIT
+        ' ', '\t', '\r', 0, 11, 12 => return C_SPACE
+        '\n' => return C_LINE
+        '/', '=', '-', '+', '!', '*', '%', '<', '>', '&', '|', '^', '~', '?' => return C_OPERATOR
+        128..=255 => return C_WIDE
+        _ => return C_OTHER
+    }
+}
+
+pub fn is_name_byte(b: u8) bool {
+    match b {
+        'a'..='z', 'A'..='Z', '_', '0'..='9', '$', 128..=255 => return true
+        _ => return false
+    }
+}
+
+fn (p: Parser).byte(i: usize) u8 {
+    if i < p.src.len() {
+        return p.src[i]
+    }
+    return 0
+}
+
+// A character above ASCII that is an operator's and not a name's.
+pub fn wide_operator(src: String, i: usize) usize {
+    if i + 2 >= src.len() + usize(src.len() > i && src[i] < 0xE0) {
+        return 0
+    }
+    let lead: u8 = src[i]
+    var cp: u32 = 0
+    var size: usize = 0
+    if lead >= 0xF0 {
+        return 0
+    } else if lead >= 0xE0 {
+        cp = (u32(lead & 15) << 12) | (u32(src[i + 1] & 63) << 6) | u32(src[i + 2] & 63)
+        size = 3
+    } else if lead >= 0xC0 {
+        cp = (u32(lead & 31) << 6) | u32(src[i + 1] & 63)
+        size = 2
+    } else {
+        return 0
+    }
+    match cp {
+        0xA1..=0xA7, 0xA9, 0xAB, 0xAC, 0xAE, 0xB0, 0xB1, 0xB6, 0xBB, 0xBF, 0xD7, 0xF7 => return size
+        0x2016, 0x2017, 0x2020..=0x2027, 0x2030..=0x203E, 0x2041..=0x2053, 0x2055..=0x205E => {
+            return size
+        }
+        0x2190..=0x23FF,
+        0x2500..=0x2775,
+        0x2794..=0x2BFF,
+        0x2E00..=0x2E7F,
+        0x3001..=0x3003,
+        0x3008..=0x3020 => return size
+        _ => return 0
+    }
+}
+
+fn (p: Parser).is_operator_at(i: usize) usize {
+    let kind: u8 = class_of(p.byte(i))
+    if kind == C_OPERATOR {
+        return 1
+    }
+    if kind == C_WIDE {
+        return wide_operator(p.src, i)
+    }
+    return 0
+}
+
+// Past a comment that begins at `i`, or `i` if none does.
+fn (p: Parser).past_comment(i: usize) usize {
+    if p.byte(i) != '/' {
+        return i
+    }
+    var at: usize = i + 2
+    if p.byte(i + 1) == '/' {
+        for at < p.src.len() && p.src[at] != '\n' {
+            at += 1
+        }
+        return at
+    }
+    if p.byte(i + 1) != '*' {
+        return i
+    }
+    var depth: usize = 1
+    for at < p.src.len() && depth > 0 {
+        let b: u8 = p.src[at]
+        if b == '*' && p.byte(at + 1) == '/' {
+            depth -= 1
+            at += 2
+        } else if b == '/' && p.byte(at + 1) == '*' {
+            depth += 1
+            at += 2
+        } else {
+            at += 1
+        }
+    }
+    return at
+}
+
+pub struct Quote {
+    pub hashes: usize,
+    pub multi: bool,
+    // Where the text begins, and where the closing quote does.
+    pub from: usize,
+    pub to: usize,
+    // Past all of it
+    pub end: usize,
+    pub interpolated: bool,
+}
+
+// The string that begins at `i`, at its first `#` or its quote.
+pub fn (p: Parser).quote_at(i: usize) Quote {
+    var q = Quote{ hashes: 0, multi: false, from: i, to: i, end: i, interpolated: false }
+    for p.byte(q.from) == '#' {
+        q.from += 1
+        q.hashes += 1
+    }
+    // Three quotes open a text of many lines; with a mark, `#"""#` is one quote.
+    if p.byte(q.from + 1) == '"' && p.byte(q.from + 2) == '"' {
+        q.multi = q.hashes == 0 || p.line_ends(q.from + 3)
+    }
+    var at: usize = q.from + 1
+    if q.multi {
+        at += 2
+    }
+    q.from = at
+    for at < p.src.len() {
+        let b: u8 = p.src[at]
+        if b == '\\' && p.marks(at + 1, q.hashes) {
+            let next: usize = at + 1 + q.hashes
+            if p.byte(next) == '(' {
+                q.interpolated = true
+                at = p.past_group(next)
+            } else {
+                at = next + 1
+            }
+        } else if b == '"' && (!q.multi || (p.byte(at + 1) == '"' && p.byte(at + 2) == '"')) {
+            var past: usize = at + 1
+            if q.multi {
+                past += 2
+                // More quotes than three: the last ones close it.
+                for q.hashes == 0 && p.byte(past) == '"' {
+                    past += 1
+                    at += 1
+                }
+            }
+            if p.marks(past, q.hashes) {
+                q.to = at
+                q.end = past + q.hashes
+                return q
+            }
+            at += 1
+        } else if b == '\n' && !q.multi {
+            break
+        } else {
+            at += 1
+        }
+    }
+    // It doesn't end: the parser says so.
+    q.to = at
+    q.end = 0
+    return q
+}
+
+fn (p: Parser).line_ends(i: usize) bool {
+    var at: usize = i
+    for p.byte(at) == ' ' || p.byte(at) == '\t' || p.byte(at) == '\r' {
+        at += 1
+    }
+    return p.byte(at) == '\n'
+}
+
+fn (p: Parser).marks(i: usize, count: usize) bool {
+    for k in 0..<count {
+        if p.byte(i + k) != '#' {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a string begins at `i`, at a quote or at marks before one.
+fn (p: Parser).opens_string(i: usize) bool {
+    var at: usize = i
+    for p.byte(at) == '#' {
+        at += 1
+    }
+    return p.byte(at) == '"'
+}
+
+// Past the bracket that closes the one at `i`; strings and comments inside count for nothing.
+pub fn (p: Parser).past_group(i: usize) usize {
+    var at: usize = i
+    var depth: usize = 0
+    for at < p.src.len() {
+        match p.src[at] {
+            '(', '{', '[' => depth += 1
+            ')', '}', ']' => {
+                depth -= 1
+                if depth == 0 {
+                    return at + 1
+                }
+            }
+            '"' => {
+                let q: Quote = p.quote_at(at)
+                if q.end == 0 {
+                    return p.src.len()
+                }
+                at = q.end
+                continue
+            }
+            '#' => {
+                if p.opens_string(at) {
+                    let q: Quote = p.quote_at(at)
+                    if q.end == 0 {
+                        return p.src.len()
+                    }
+                    at = q.end
+                    continue
+                }
+                if p.byte(at + 1) == '/' {
+                    let past: usize = p.past_regex(at)
+                    if past != 0 {
+                        at = past
+                        continue
+                    }
+                }
+            }
+            '/' => {
+                var past: usize = p.past_comment(at)
+                if past == at {
+                    past = p.past_bare_regex(at)
+                }
+                if past > at {
+                    at = past
+                    continue
+                }
+            }
+            _ => {}
+        }
+        at += 1
+    }
+    return at
+}
+
+// Past `#/…/#`, or 0 if it doesn't end.
+fn (p: Parser).past_regex(i: usize) usize {
+    var at: usize = i
+    var hashes: usize = 0
+    for p.byte(at) == '#' {
+        at += 1
+        hashes += 1
+    }
+    at += 1
+    for at < p.src.len() {
+        if p.src[at] == '\\' {
+            at += 2
+        } else if p.src[at] == '/' && p.marks(at + 1, hashes) {
+            return at + 1 + hashes
+        } else {
+            at += 1
+        }
+    }
+    return 0
+}
+
+// Past `/…/` where an operand may begin, or 0: it is on one line, and has no space at its ends.
+fn (p: Parser).past_bare_regex(i: usize) usize {
+    let first: u8 = p.byte(i + 1)
+    if first == ' ' || first == '\t' || first == '/' || first == '*' || p.left_bound(i) {
+        return 0
+    }
+    var at: usize = i + 1
+    var depth: usize = 0
+    // Inside of `[…]` a bracket is only itself
+    var sets: usize = 0
+    for at < p.src.len() {
+        match p.src[at] {
+            '\n' => return 0
+            '\\' => at += 1
+            '[' => sets += 1
+            ']' => sets -= usize(sets > 0)
+            '(' => depth += usize(sets == 0)
+            ')' => {
+                if sets == 0 {
+                    if depth == 0 {
+                        return 0
+                    }
+                    depth -= 1
+                }
+            }
+            '/' => {
+                if p.src[at - 1] == ' ' || p.src[at - 1] == '\t' {
+                    return 0
+                }
+                return at + 1
+            }
+            _ => {}
+        }
+        at += 1
+    }
+    return 0
+}
+
+// ---- `#if` ----
+
+fn (p: Parser).word_end(i: usize) usize {
+    var at: usize = i
+    for at < p.src.len() && is_name_byte(p.src[at]) {
+        at += 1
+    }
+    return at
+}
+
+fn (p: Parser).past_blanks(i: usize) usize {
+    var at: usize = i
+    for {
+        let b: u8 = p.byte(at)
+        if b == ' ' || b == '\t' || b == '\r' {
+            at += 1
+        } else if b == '/' && p.byte(at + 1) == '*' {
+            at = p.past_comment(at)
+        } else {
+            return at
+        }
+    }
+}
+
+struct Answer {
+    at: usize,
+    yes: bool,
+}
+
+fn (p: mut Parser)->condition_or(i: usize) Answer {
+    var left: Answer = p->condition_and(i)
+    for {
+        let at: usize = p.past_blanks(left.at)
+        if p.byte(at) != '|' || p.byte(at + 1) != '|' {
+            return left
+        }
+        let right: Answer = p->condition_and(at + 2)
+        left = Answer{ at: right.at, yes: left.yes || right.yes }
+    }
+}
+
+fn (p: mut Parser)->condition_and(i: usize) Answer {
+    var left: Answer = p->condition_one(i)
+    for {
+        let at: usize = p.past_blanks(left.at)
+        if p.byte(at) != '&' || p.byte(at + 1) != '&' {
+            return left
+        }
+        let right: Answer = p->condition_one(at + 2)
+        left = Answer{ at: right.at, yes: left.yes && right.yes }
+    }
+}
+
+fn (p: mut Parser)->condition_one(i: usize) Answer {
+    let at: usize = p.past_blanks(i)
+    let b: u8 = p.byte(at)
+    if b == '!' {
+        let inner: Answer = p->condition_one(at + 1)
+        return Answer{ at: inner.at, yes: !inner.yes }
+    }
+    if b == '(' {
+        let inner: Answer = p->condition_or(at + 1)
+        return Answer{ at: p.past_blanks(inner.at) + 1, yes: inner.yes }
+    }
+    var end: usize = p.word_end(at)
+    if b == '$' {
+        // `$Embedded`: a feature
+        end = p.word_end(at + 1)
+        let feature: u32 = p->intern_range(at + 1, end)
+        return Answer{ at: end, yes: p.config.features.contains(feature) }
+    }
+    if end == at {
+        p->fail(u32(at), "a condition of #if")
+        return Answer{ at: p.src.len(), yes: false }
+    }
+    let word: u32 = p->intern_range(at, end)
+    let open: usize = p.past_blanks(end)
+    if p.byte(open) != '(' {
+        if word == W_TRUE {
+            return Answer{ at: end, yes: true }
+        }
+        return Answer{ at: end, yes: p.config.flags.contains(word) }
+    }
+    let from: usize = p.past_blanks(open + 1)
+    let past: usize = p.past_group(open)
+    if word == W_SWIFT || word == W_COMPILER || word == W_X_COMPILER_VERSION {
+        return Answer{ at: past, yes: p.version_holds(from) }
+    }
+    let name: u32 = p->intern_range(from, p.word_end(from))
+    var yes = false
+    match word {
+        W_OS,
+        W_ARCH,
+        W_TARGET_ENVIRONMENT,
+        W_X_RUNTIME,
+        W_X_ENDIAN,
+        W_X_POINTER_BIT_WIDTH,
+        W_OBJECT_FORMAT => yes = p.config.target.contains(name)
+        W_CAN_IMPORT => yes = p.config.modules.contains(name)
+        W_HAS_FEATURE, W_HAS_ATTRIBUTE => yes = p.config.features.contains(name)
+        _ => p->fail(u32(at), "a condition of #if that is known")
+    }
+    return Answer{ at: past, yes: yes }
+}
+
+// `>=6.0` or `<6.0`, as Swift 6.4 answers.
+fn (p: Parser).version_holds(i: usize) bool {
+    let less: bool = p.byte(i) == '<'
+    var at: usize = i + 1
+    if p.byte(at) == '=' {
+        at += 1
+    }
+    at = p.past_blanks(at)
+    var parts: [2]u32 = [0, 0]
+    var n: usize = 0
+    for {
+        let b: u8 = p.byte(at)
+        if b >= '0' && b <= '9' {
+            if n < 2 {
+                parts[n] = parts[n] * 10 + u32(b - '0')
+            }
+        } else if b == '.' {
+            n += 1
+        } else {
+            break
+        }
+        at += 1
+    }
+    let reached: bool = parts[0] < 6 || (parts[0] == 6 && parts[1] <= 4)
+    return reached != less
+}
+
+// From `i`, inside a part that isn't for us: to the directive at the same depth that ends it.
+fn (p: Parser).past_inactive(i: usize) usize {
+    var at: usize = i
+    var depth: usize = 0
+    for at < p.src.len() {
+        let b: u8 = p.src[at]
+        if b == '"' {
+            let q: Quote = p.quote_at(at)
+            if q.end == 0 {
+                at += 1
+            } else {
+                at = q.end
+            }
+        } else if b == '/' {
+            var past: usize = p.past_comment(at)
+            if past == at {
+                past = p.past_bare_regex(at)
+            }
+            if past > at {
+                at = past
+            } else {
+                at += 1
+            }
+        } else if b == '#' {
+            if p.opens_string(at) {
+                let q: Quote = p.quote_at(at)
+                if q.end != 0 {
+                    at = q.end
+                    continue
+                }
+            }
+            let word: String = p.src[(at + 1)..<p.word_end(at + 1)]
+            if word == "if" {
+                depth += 1
+            } else if word == "endif" {
+                if depth == 0 {
+                    return at
+                }
+                depth -= 1
+            } else if depth == 0 && (word == "else" || word == "elseif") {
+                return at
+            }
+            at += 1
+        } else {
+            at += 1
+        }
+    }
+    return at
+}
+
+// At a directive, `#if` or the end of a part that was read: where the text goes on.
+fn (p: mut Parser)->past_directive(i: usize) usize {
+    var at: usize = i
+    var taken = false
+    for {
+        let end: usize = p.word_end(at + 1)
+        let word: String = p.src[(at + 1)..<end]
+        if word == "endif" {
+            return end
+        }
+        if word == "if" || word == "elseif" {
+            // The end of a part that was read is an `#elseif` too: nothing after it counts.
+            if word == "elseif" && at == i {
+                taken = true
+            }
+            let answer: Answer = p->condition_or(end)
+            if answer.yes && !taken {
+                return answer.at
+            }
+            at = p.past_inactive(answer.at)
+        } else {
+            if !taken && at != i {
+                return end
+            }
+            at = p.past_inactive(end)
+        }
+        if at >= p.src.len() {
+            return at
+        }
+    }
+}
+
+// ---- tokens ----
+
+fn (p: mut Parser)->intern_range(at: usize, end: usize) u32 {
+    return p.atoms->intern(p.src.bytes()[at..<end])
+}
+
+// Reads the next token into `p.tok`.
+pub fn (p: mut Parser)->next() {
+    let after_dot: bool = p.tok.kind == Tk.Dot
+    p.last_end = p.tok.end
+    var i: usize = p.at
+    var fresh = false
+    for i < p.src.len() {
+        let b: u8 = p.src[i]
+        let kind: u8 = class_of(b)
+        if kind == C_SPACE {
+            i += 1
+        } else if kind == C_LINE {
+            fresh = true
+            i += 1
+        } else if b == '/' {
+            let past: usize = p.past_comment(i)
+            if past == i {
+                break
+            }
+            // A comment of many lines ends one, too.
+            if p.byte(i + 1) == '*' && !fresh {
+                fresh = p.src.bytes()[i..<past].contains('\n')
+            }
+            i = past
+        } else if b == '#' && p.is_directive(i) {
+            i = p->past_directive(i)
+            fresh = true
+        } else {
+            break
+        }
+    }
+    p.tok = Token{
+        kind: Tk.End,
+        at: u32(i),
+        end: u32(i),
+        atom: 0,
+        fresh: fresh || i == 0,
+        quoted: false,
+    }
+    if i >= p.limit {
+        p.at = i
+        return
+    }
+    p->read(i, after_dot)
+    p.at = usize(p.tok.end)
+}
+
+// Whether a colon follows the token, and not the two of `Module::name`.
+fn (p: Parser).labels_next() bool {
+    let i: usize = p.past_blanks(usize(p.tok.end))
+    return p.byte(i) == ':' && p.byte(i + 1) != ':'
+}
+
+fn (p: Parser).is_directive(i: usize) bool {
+    if p.byte(i + 1) != 'i' && p.byte(i + 1) != 'e' {
+        return false
+    }
+    let word: String = p.src[(i + 1)..<p.word_end(i + 1)]
+    return word == "if" || word == "else" || word == "elseif" || word == "endif"
+}
+
+fn (p: mut Parser)->one(kind: Tk, i: usize) {
+    p.tok.kind = kind
+    p.tok.end = u32(i + 1)
+}
+
+fn (p: mut Parser)->read(i: usize, after_dot: bool) {
+    let b: u8 = p.src[i]
+    match class_of(b) {
+        C_NAME => {
+            p->read_name(i)
+            return
+        }
+        C_DIGIT => {
+            p->read_number(i, after_dot)
+            return
+        }
+        C_OPERATOR => {
+            p->read_operator(i)
+            return
+        }
+        C_WIDE => {
+            if wide_operator(p.src, i) > 0 {
+                p->read_operator(i)
+            } else {
+                p->read_name(i)
+            }
+            return
+        }
+        _ => {}
+    }
+    match b {
+        '(' => p->one(Tk.LeftParen, i)
+        ')' => p->one(Tk.RightParen, i)
+        '{' => p->one(Tk.LeftBrace, i)
+        '}' => p->one(Tk.RightBrace, i)
+        '[' => p->one(Tk.LeftBracket, i)
+        ']' => p->one(Tk.RightBracket, i)
+        ',' => p->one(Tk.Comma, i)
+        ':' => p->one(Tk.Colon, i)
+        ';' => p->one(Tk.Semi, i)
+        '@' => p->one(Tk.At, i)
+        '\\' => p->one(Tk.Backslash, i)
+        '.' => {
+            if p.byte(i + 1) == '.' {
+                p->read_operator(i)
+            } else {
+                p->one(Tk.Dot, i)
+            }
+        }
+        '"' => p->read_string(i)
+        '$' => {
+            let end: usize = p.word_end(i + 1)
+            p.tok.kind = Tk.Dollar
+            p.tok.end = u32(end)
+            p.tok.atom = p->intern_range(i, end)
+        }
+        '`' => {
+            var end: usize = i + 1
+            for end < p.src.len() && p.src[end] != '`' && p.src[end] != '\n' {
+                end += 1
+            }
+            p.tok.kind = Tk.Name
+            p.tok.quoted = true
+            p.tok.end = u32(end + 1)
+            p.tok.atom = p->intern_range(i + 1, end)
+        }
+        '#' => {
+            if p.opens_string(i) {
+                p->read_string(i)
+                return
+            }
+            if p.byte(i + 1) == '/' || p.byte(i + 1) == '#' {
+                let past: usize = p.past_regex(i)
+                if past != 0 {
+                    p.tok.kind = Tk.Regex
+                    p.tok.end = u32(past)
+                    return
+                }
+            }
+            let end: usize = p.word_end(i + 1)
+            p.tok.kind = Tk.Pound
+            p.tok.end = u32(end)
+            p.tok.atom = p->intern_range(i + 1, end)
+        }
+        _ => p->fail(u32(i), "something that Swift knows")
+    }
+}
+
+fn (p: mut Parser)->read_name(i: usize) {
+    var end: usize = i
+    for end < p.src.len() && is_name_byte(p.src[end]) {
+        if p.src[end] >= 128 && wide_operator(p.src, end) > 0 {
+            break
+        }
+        end += 1
+    }
+    p.tok.kind = Tk.Name
+    p.tok.end = u32(end)
+    p.tok.atom = p->intern_range(i, end)
+}
+
+fn (p: mut Parser)->read_string(i: usize) {
+    let q: Quote = p.quote_at(i)
+    if q.end == 0 {
+        p->fail(u32(i), "the end of a string")
+        return
+    }
+    p.tok.kind = Tk.Str
+    p.tok.end = u32(q.end)
+}
+
+fn is_hex(b: u8) bool {
+    return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') || b == '_'
+}
+
+fn (p: Parser).digits(i: usize) usize {
+    var at: usize = i
+    for {
+        let b: u8 = p.byte(at)
+        if (b < '0' || b > '9') && b != '_' {
+            return at
+        }
+        at += 1
+    }
+}
+
+fn (p: mut Parser)->read_number(i: usize, after_dot: bool) {
+    p.tok.kind = Tk.Int
+    if after_dot {
+        // The place of a tuple: `.0.1` is two of them.
+        let end: usize = p.digits(i)
+        p.tok.end = u32(end)
+        p.tok.atom = p->intern_range(i, end)
+        return
+    }
+    let second: u8 = p.byte(i + 1)
+    if p.src[i] == '0' && (second == 'x' || second == 'b' || second == 'o') {
+        var end: usize = i + 2
+        for is_hex(p.byte(end)) {
+            end += 1
+        }
+        if second == 'x' {
+            var power: usize = end
+            if p.byte(end) == '.' && is_hex(p.byte(end + 1)) {
+                power += 1
+                for is_hex(p.byte(power)) {
+                    power += 1
+                }
+            }
+            if p.byte(power) == 'p' || p.byte(power) == 'P' {
+                power += 1
+                if p.byte(power) == '-' || p.byte(power) == '+' {
+                    power += 1
+                }
+                end = p.digits(power)
+                p.tok.kind = Tk.Float
+            }
+        }
+        p.tok.end = u32(end)
+        return
+    }
+    var end: usize = p.digits(i)
+    let next: u8 = p.byte(end + 1)
+    if p.byte(end) == '.' && next >= '0' && next <= '9' {
+        p.tok.kind = Tk.Float
+        end = p.digits(end + 1)
+    }
+    if p.byte(end) == 'e' || p.byte(end) == 'E' {
+        var power: usize = end + 1
+        if p.byte(power) == '-' || p.byte(power) == '+' {
+            power += 1
+        }
+        if p.byte(power) >= '0' && p.byte(power) <= '9' {
+            p.tok.kind = Tk.Float
+            end = p.digits(power)
+        }
+    }
+    p.tok.end = u32(end)
+}
+
+// Whether an operand ends right before `i`.
+fn (p: Parser).left_bound(i: usize) bool {
+    if i == 0 {
+        return false
+    }
+    match p.src[i - 1] {
+        ' ', '\t', '\r', '\n', '(', '[', '{', ',', ';', ':', 0 => return false
+        '/' => return !(i >= 2 && p.src[i - 2] == '*')
+        _ => return true
+    }
+}
+
+fn (p: Parser).right_bound(i: usize, left: bool) bool {
+    match p.byte(i) {
+        ' ', '\t', '\r', '\n', ')', ']', '}', ',', ';', ':', 0 => return false
+        '.' => return !left
+        '/' => return p.byte(i + 1) != '/' && p.byte(i + 1) != '*'
+        _ => return true
+    }
+}
+
+fn (p: mut Parser)->read_operator(i: usize) {
+    if p.src[i] == '/' {
+        let past: usize = p.past_bare_regex(i)
+        if past != 0 {
+            p.tok.kind = Tk.Regex
+            p.tok.end = u32(past)
+            return
+        }
+    }
+    var end: usize = i
+    let dots: bool = p.src[i] == '.'
+    for {
+        if dots && p.byte(end) == '.' {
+            end += 1
+            continue
+        }
+        let size: usize = p.is_operator_at(end)
+        if size == 0 {
+            break
+        }
+        // A comment ends an operator.
+        if end > i && p.src[end] == '/' && (p.byte(end + 1) == '/' || p.byte(end + 1) == '*') {
+            break
+        }
+        end += size
+    }
+    let left: bool = p.left_bound(i)
+    // Right after an operand each of these is one mark: `x?.y`, `x!.y`, `T??`, `Set<T?>`.
+    if left && (p.src[i] == '?' || p.src[i] == '!') {
+        if p.src[i] == '?' {
+            p->one(Tk.Question, i)
+        } else {
+            p->one(Tk.Bang, i)
+        }
+        return
+    }
+    let right: bool = p.right_bound(end, left)
+    p.tok.end = u32(end)
+    p.tok.atom = p->intern_range(i, end)
+    if end == i + 1 {
+        if p.src[i] == '=' {
+            p.tok.kind = Tk.Assign
+            return
+        }
+        if p.src[i] == '&' && !left && right {
+            p.tok.kind = Tk.Amp
+            return
+        }
+    }
+    if p.tok.atom == W_OP_ARROW {
+        p.tok.kind = Tk.Arrow
+        return
+    }
+    if left == right {
+        p.tok.kind = Tk.Infix
+    } else if left {
+        p.tok.kind = Tk.Postfix
+    } else {
+        p.tok.kind = Tk.Prefix
+    }
+}
+
+// Keeps only the first `size` bytes of an operator, `>` of `>>` where a list of types ends.
+pub fn (p: mut Parser)->split(size: u32) {
+    p.tok.end = p.tok.at + size
+    p.at = usize(p.tok.end)
+}

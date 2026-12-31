@@ -1,0 +1,482 @@
+// Statements and patterns.
+
+// All up to the end or to a closing brace, which stays. Gives a `Block`.
+fn (p: mut Parser)->block_items(at: u32) u32 {
+    var out = List<u32>.new()
+    for {
+        for p->take(Tk.Semi) {}
+        if p.is(Tk.End) || p.is(Tk.RightBrace) {
+            break
+        }
+        out->push(p->statement())
+    }
+    let list: u32 = p.tree->list(out)
+    return p->node(Nk.Block, at, list, 0, 0)
+}
+
+fn (p: mut Parser)->block() u32 {
+    let at: u32 = p.tok.at
+    let plain: bool = p.plain
+    let matching: bool = p.matching
+    p.plain = false
+    p.matching = false
+    p->want(Tk.LeftBrace, "`{`")
+    let id: u32 = p->block_items(at + 1)
+    p.plain = plain
+    p.matching = matching
+    p->want(Tk.RightBrace, "`}`")
+    return id
+}
+
+// The body of a function: skipped, and read by `body` when it is asked for.
+fn (p: mut Parser)->later_body() u32 {
+    let at: u32 = p.tok.at
+    if !p.is(Tk.LeftBrace) {
+        p->fail(at, "`{`")
+        return 0
+    }
+    let past: usize = p.past_group(usize(at))
+    if p.byte(past - 1) != '}' {
+        p->fail(at, "the end of what this opens")
+        return 0
+    }
+    p.at = past
+    p.tok.end = u32(past)
+    p->next()
+    return p->node(Nk.Body, at, at + 1, u32(past - 1), 0)
+}
+
+pub fn (p: mut Parser)->statement() u32 {
+    let at: u32 = p.tok.at
+    if p.is(Tk.At) {
+        return p->declaration(false)
+    }
+    if p.is(Tk.Name) && !p.tok.quoted {
+        match p.tok.atom {
+            W_RETURN => {
+                p->next()
+                var value: u32 = 0
+                if (
+                    (!p.tok.fresh && !p.is(Tk.RightBrace) && !p.is(Tk.Semi) && !p.is(Tk.End))
+                    || p.value_on_next_line()
+                ) {
+                    value = p->expression()
+                }
+                return p->node(Nk.Return, at, value, 0, 0)
+            }
+            W_THROW => {
+                p->next()
+                let value: u32 = p->expression()
+                return p->node(Nk.Throw, at, value, 0, 0)
+            }
+            W_BREAK, W_CONTINUE => {
+                var kind = Nk.Break
+                if p.tok.atom == W_CONTINUE {
+                    kind = Nk.Continue
+                }
+                p->next()
+                var label: u32 = 0
+                if p.names() && !p.tok.fresh {
+                    label = p.tok.atom
+                    p->next()
+                }
+                return p->node(kind, at, label, 0, 0)
+            }
+            W_FALLTHROUGH => {
+                p->next()
+                return p->node(Nk.Fallthrough, at, 0, 0, 0)
+            }
+            W_IF => return p->if_statement()
+            W_GUARD => {
+                p->next()
+                let conditions: u32 = p->conditions()
+                p->want_word(W_ELSE)
+                let block: u32 = p->block()
+                return p->node(Nk.Guard, at, conditions, block, 0)
+            }
+            W_WHILE => {
+                p->next()
+                let conditions: u32 = p->conditions()
+                let block: u32 = p->block()
+                return p->node(Nk.While, at, conditions, block, 0)
+            }
+            W_REPEAT => {
+                let ahead: Token = p->peek()
+                if ahead.kind == Tk.LeftBrace {
+                    p->next()
+                    let block: u32 = p->block()
+                    p->want_word(W_WHILE)
+                    let when: u32 = p->expression()
+                    return p->node(Nk.Repeat, at, block, when, 0)
+                }
+            }
+            W_FOR => return p->for_statement()
+            W_SWITCH => return p->switch_statement()
+            W_DO => return p->do_statement()
+            W_DEFER => {
+                p->next()
+                let block: u32 = p->block()
+                return p->node(Nk.Defer, at, block, 0, 0)
+            }
+            W_YIELD => {
+                if p->yields() {
+                    p->next()
+                    let value: u32 = p->expression()
+                    return p->node(Nk.Yield, at, value, 0, 0)
+                }
+            }
+            _ => {
+                if p.may_declare() && p->declares(false) {
+                    return p->declaration(false)
+                }
+                if p.names() && p.labels_next() {
+                    let label: u32 = p.tok.atom
+                    p->next()
+                    p->next()
+                    let inner: u32 = p->statement()
+                    return p->node(Nk.Labeled, at, label, inner, 0)
+                }
+            }
+        }
+    }
+    return p->expression()
+}
+
+// `yield &x` of an accessor, where a function of that name would have its arguments in `(…)`
+fn (p: mut Parser)->yields() bool {
+    let ahead: Token = p->peek()
+    if ahead.fresh {
+        return false
+    }
+    match ahead.kind {
+        Tk.Name, Tk.Amp, Tk.Prefix => return true
+        _ => return false
+    }
+}
+
+// `return` with its value below it: taken unless a statement or a declaration begins there.
+fn (p: Parser).value_on_next_line() bool {
+    if !p.tok.fresh {
+        return false
+    }
+    match p.tok.kind {
+        Tk.End, Tk.RightBrace, Tk.Semi, Tk.At => return false
+        Tk.Name => {
+            if p.tok.quoted {
+                return true
+            }
+            match p.tok.atom {
+                W_CASE,
+                W_DEFAULT,
+                W_RETURN,
+                W_THROW,
+                W_BREAK,
+                W_CONTINUE,
+                W_GUARD,
+                W_WHILE,
+                W_FOR,
+                W_DEFER,
+                W_FALLTHROUGH => return false
+                W_LET, W_VAR, W_FUNC, W_STRUCT, W_CLASS, W_ENUM, W_TYPEALIAS => return false
+                _ => return true
+            }
+        }
+        _ => return true
+    }
+}
+
+fn (p: mut Parser)->if_statement() u32 {
+    let at: u32 = p.tok.at
+    p->next()
+    let conditions: u32 = p->conditions()
+    let block: u32 = p->block()
+    var other: u32 = 0
+    if p->take_word(W_ELSE) {
+        if p.word(W_IF) {
+            other = p->if_statement()
+        } else {
+            other = p->block()
+        }
+    }
+    return p->node(Nk.If, at, conditions, block, other)
+}
+
+fn (p: mut Parser)->conditions() u32 {
+    let plain: bool = p.plain
+    p.plain = true
+    var out = List<u32>.new()
+    for {
+        out->push(p->condition())
+        if !p->take(Tk.Comma) {
+            break
+        }
+        if p.is(Tk.LeftBrace) {
+            break
+        }
+    }
+    p.plain = plain
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->condition() u32 {
+    let at: u32 = p.tok.at
+    if p.word(W_LET) || p.word(W_VAR) {
+        let changes: u32 = u32(p.tok.atom == W_VAR)
+        p->next()
+        let pattern: u32 = p->pattern_typed()
+        var value: u32 = 0
+        if p->take(Tk.Assign) {
+            value = p->expression()
+        }
+        return p->node(Nk.ConditionLet, at, pattern, value, changes)
+    }
+    if p.word(W_CASE) {
+        p->next()
+        let pattern: u32 = p->matching_pattern()
+        p->want(Tk.Assign, "`=`")
+        let value: u32 = p->expression()
+        return p->node(Nk.ConditionCase, at, pattern, value, 0)
+    }
+    return p->expression()
+}
+
+// `(iOS 17, macOS 14.2, *)`
+fn (p: mut Parser)->available(at: u32, not: u32) u32 {
+    p->want(Tk.LeftParen, "`(`")
+    var out = List<u32>.new()
+    for !p.is(Tk.RightParen) && !p.is(Tk.End) {
+        if p.is(Tk.Name) {
+            out->push(p.tok.atom)
+            p->next()
+            var version: u32 = 0
+            if p.is(Tk.Int) || p.is(Tk.Float) {
+                version = p.version(usize(p.tok.at))
+                // `17.0.1` is a number and more
+                for !p.is(Tk.Comma) && !p.is(Tk.RightParen) && !p.is(Tk.End) {
+                    p->next()
+                }
+            }
+            out->push(version)
+        } else {
+            p->next()
+        }
+    }
+    p->want(Tk.RightParen, "`)`")
+    let list: u32 = p.tree->list(out)
+    return p->node(Nk.Available, at, list, not, 0)
+}
+
+fn (p: Parser).version(i: usize) u32 {
+    var major: u32 = 0
+    var minor: u32 = 0
+    var at: usize = i
+    for p.byte(at) >= '0' && p.byte(at) <= '9' {
+        major = major * 10 + u32(p.byte(at) - '0')
+        at += 1
+    }
+    if p.byte(at) == '.' {
+        at += 1
+        for p.byte(at) >= '0' && p.byte(at) <= '9' {
+            minor = minor * 10 + u32(p.byte(at) - '0')
+            at += 1
+        }
+    }
+    return major * 256 + minor
+}
+
+fn (p: mut Parser)->for_statement() u32 {
+    let at: u32 = p.tok.at
+    p->next()
+    var flags: u32 = 0
+    if p->take_word(W_TRY) {
+        flags |= 4
+    }
+    if p->take_word(W_AWAIT) {
+        flags |= 2
+    }
+    var pattern: u32 = 0
+    if p->take_word(W_CASE) {
+        flags |= 1
+        pattern = p->matching_pattern()
+    } else {
+        if p.word(W_LET) || p.word(W_VAR) {
+            flags |= 8 * u32(p.tok.atom == W_VAR)
+            p->next()
+        }
+        if p.word(W_UNSAFE) {
+            let ahead: Token = p->peek()
+            if ahead.kind == Tk.Name && ahead.atom != W_IN {
+                p->next()
+            }
+        }
+        pattern = p->pattern_typed()
+    }
+    p->want_word(W_IN)
+    let plain: bool = p.plain
+    p.plain = true
+    let over: u32 = p->expression()
+    var when: u32 = 0
+    if p->take_word(W_WHERE) {
+        when = p->expression()
+    }
+    p.plain = plain
+    let block: u32 = p->block()
+    let record: u32 = p.tree->list([pattern, over, when, block, flags])
+    return p->node(Nk.For, at, record, 0, 0)
+}
+
+fn (p: mut Parser)->switch_statement() u32 {
+    let at: u32 = p.tok.at
+    p->next()
+    let plain: bool = p.plain
+    p.plain = true
+    let subject: u32 = p->expression()
+    p.plain = false
+    p->want(Tk.LeftBrace, "`{`")
+    var cases = List<u32>.new()
+    for !p.is(Tk.RightBrace) && !p.is(Tk.End) {
+        let here: u32 = p.tok.at
+        var unknown: u32 = 0
+        if p->take(Tk.At) {
+            unknown = 1
+            p->next()
+        }
+        var items: u32 = 0
+        if !p->take_word(W_DEFAULT) {
+            p->want_word(W_CASE)
+            items = p->case_items()
+        }
+        p->want(Tk.Colon, "`:`")
+        let block: u32 = p->case_block()
+        cases->push(p->node(Nk.Case, here, items, block, unknown))
+    }
+    p.plain = plain
+    p->want(Tk.RightBrace, "`}`")
+    let list: u32 = p.tree->list(cases)
+    return p->node(Nk.Switch, at, subject, list, 0)
+}
+
+fn (p: mut Parser)->case_items() u32 {
+    var out = List<u32>.new()
+    for {
+        let at: u32 = p.tok.at
+        var pattern: u32 = 0
+        // `catch where …`
+        if !p.word(W_WHERE) {
+            pattern = p->matching_pattern()
+        }
+        var when: u32 = 0
+        if p->take_word(W_WHERE) {
+            when = p->expression()
+        }
+        out->push(p->node(Nk.CaseItem, at, pattern, when, 0))
+        if !p->take(Tk.Comma) {
+            break
+        }
+    }
+    return p.tree->list(out)
+}
+
+fn (p: mut Parser)->case_block() u32 {
+    let at: u32 = p.tok.at
+    let matching: bool = p.matching
+    p.matching = false
+    var out = List<u32>.new()
+    for {
+        for p->take(Tk.Semi) {}
+        if p.is(Tk.End) || p.is(Tk.RightBrace) || p.word(W_CASE) || p.word(W_DEFAULT) {
+            break
+        }
+        if p.is(Tk.At) {
+            let ahead: Token = p->peek()
+            if ahead.atom == W_UNKNOWN {
+                break
+            }
+        }
+        out->push(p->statement())
+    }
+    p.matching = matching
+    let list: u32 = p.tree->list(out)
+    return p->node(Nk.Block, at, list, 0, 0)
+}
+
+fn (p: mut Parser)->do_statement() u32 {
+    let at: u32 = p.tok.at
+    p->next()
+    let e: Effects = p->effects()
+    let block: u32 = p->block()
+    var catches = List<u32>.new()
+    for p.word(W_CATCH) {
+        let here: u32 = p.tok.at
+        p->next()
+        var items: u32 = 0
+        if !p.is(Tk.LeftBrace) {
+            let plain: bool = p.plain
+            p.plain = true
+            items = p->case_items()
+            p.plain = plain
+        }
+        let inner: u32 = p->block()
+        catches->push(p->node(Nk.Catch, here, items, inner, 0))
+    }
+    let list: u32 = p.tree->list(catches)
+    return p->node(Nk.Do, at, block, list, e.throws)
+}
+
+// ---- patterns ----
+
+fn (p: mut Parser)->matching_pattern() u32 {
+    let matching: bool = p.matching
+    p.matching = true
+    let id: u32 = p->expression()
+    p.matching = matching
+    return id
+}
+
+fn (p: mut Parser)->pattern_typed() u32 {
+    let at: u32 = p.tok.at
+    let inner: u32 = p->pattern()
+    if !p->take(Tk.Colon) {
+        return inner
+    }
+    let type: u32 = p->type_whole()
+    return p->node(Nk.PatternTyped, at, inner, type, 0)
+}
+
+fn (p: mut Parser)->pattern() u32 {
+    let at: u32 = p.tok.at
+    if p->take_word(W_WILD) {
+        return p->node(Nk.PatternHole, at, 0, 0, 0)
+    }
+    if p->take(Tk.LeftParen) {
+        var out = List<u32>.new()
+        for !p.is(Tk.RightParen) && !p.is(Tk.End) {
+            let here: u32 = p.tok.at
+            var label: u32 = 0
+            if p.is(Tk.Name) && p.labels_next() {
+                label = p.tok.atom
+                p->next()
+                p->next()
+            }
+            var changes: u32 = 0
+            if p.word(W_VAR) || p.word(W_LET) {
+                changes = u32(p.tok.atom == W_VAR)
+                p->next()
+            }
+            let inner: u32 = p->pattern()
+            out->push(p->node(Nk.PatternItem, here, label, inner, changes))
+            if !p->take(Tk.Comma) {
+                break
+            }
+        }
+        p->want(Tk.RightParen, "`)`")
+        let list: u32 = p.tree->list(out)
+        return p->node(Nk.PatternTuple, at, list, 0, 0)
+    }
+    // `if let self`
+    if p->take_word(W_SELF) {
+        return p->node(Nk.PatternName, at, W_SELF, 0, 0)
+    }
+    let name: u32 = p->name("a name")
+    return p->node(Nk.PatternName, at, name, 0, 0)
+}

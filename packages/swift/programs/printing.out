@@ -1,0 +1,38 @@
+A(x: 1, s: "q", o: nil, n: []) A(x: 1, s: "w", o: Optional(3), n: [main.A(x: 1, s: "q", o: nil, n: [])])
+a b(3) c(x: 1, y: "z") d(nil) d(Optional(main.A(x: 1, s: "q", o: nil, n: [])))
+"hi\n"|1.0|[1: "a"]|main.A(x: 1, s: "q", o: nil, n: [])|Optional("x")$
+[Optional(1), nil] ["a": 1.5] (1, b: "x") 1...3 1..<4 [5] z é
+Int Dictionary<Int, String> A K (Int) -> String (Int, String) Optional<Int> E
+A main.A b(1) "q\"uote"
+x 1
+s m
+o nil
+n []
+Optional(Swift.Mirror.DisplayStyle.struct) [".0", ".1"]
+▿ 2 elements
+  - 1
+  - 2
+▿ main.A
+  - x: 1
+  - s: "d"
+  - o: nil
+  - n: 0 elements
+Optional(42) nil -7 255 1000.0 nil nil true
+3 -3 nil 44 127 0 -1
+3 -3 1 -1 3.5 1.5 (quotient: -3, remainder: -1) 64 -4 15 4 -6
+9223372036854775807 -9223372036854775808 18446744073709551615 -9223372036854775808 (partialValue: -128, overflow: true) (partialValue: 600, overflow: false) true
+0.30000000000000004 1e+100 1e-07 123456789.125 0.3333333333333333 0.33333334 1e+17 1e+16 5e-324 inf -inf nan -0.0
+3.0 4.0 -3.0 2.0 3.0 2.0 -2.0
+3.141592653589793 2.0 3 3 1.0 7.0 0.1 0.10000000149011612 false false 1.0000000000000002
+60 2 8 3752061439553044480 1 4 4
+11111111 FF 1000000 5 15 1500.0
+true false true true true true true
+18446744073709551615 15 -1 (high: 2, low: 18446744073709551613)
+6.0
+120 [0.0, 0.25, 0.5, 0.75] [10, 5, 0] true 3..<10
+true true
+[3, 1, 2] "a\tb" [128512] "\u{07}"
+3 1 true [0, 1, 2, 3, 4]
+8 48 2 16 8 49
+A Optional<Int> Dictionary<String, Array<Int>> (Int, String) (Int) -> () Any Error
+exit 0

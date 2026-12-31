@@ -1,0 +1,220 @@
+// What the compiler and the programs it makes need of memory: words at an address, pages, and a
+// way into code. An address is a number here, as all that generated code holds lies outside of what
+// Kova knows.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <stdbool.h>
+#include <stdint.h>
+#include <math.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/random.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <errno.h>
+#include <time.h>
+#include <ucontext.h>
+
+static inline uint64_t sw_get64(uint64_t at) {
+    uint64_t x;
+    memcpy(&x, (const void *)at, 8);
+    return x;
+}
+
+static inline uint32_t sw_get32(uint64_t at) {
+    uint32_t x;
+    memcpy(&x, (const void *)at, 4);
+    return x;
+}
+
+static inline uint16_t sw_get16(uint64_t at) {
+    uint16_t x;
+    memcpy(&x, (const void *)at, 2);
+    return x;
+}
+
+static inline uint8_t sw_get8(uint64_t at) { return *(const uint8_t *)at; }
+
+static inline void sw_set64(uint64_t at, uint64_t x) { memcpy((void *)at, &x, 8); }
+
+static inline void sw_set32(uint64_t at, uint32_t x) { memcpy((void *)at, &x, 4); }
+
+static inline void sw_set16(uint64_t at, uint16_t x) { memcpy((void *)at, &x, 2); }
+
+static inline void sw_set8(uint64_t at, uint8_t x) { *(uint8_t *)at = x; }
+
+static inline void sw_move(uint64_t to, uint64_t from, uint64_t bytes) {
+    memmove((void *)to, (const void *)from, bytes);
+}
+
+static inline void sw_fill(uint64_t at, uint8_t byte, uint64_t bytes) {
+    memset((void *)at, byte, bytes);
+}
+
+static inline int32_t sw_compare(uint64_t a, uint64_t b, uint64_t bytes) {
+    return memcmp((const void *)a, (const void *)b, bytes);
+}
+
+// From Kova's memory to an address, and back
+static inline void sw_put(uint64_t to, const uint8_t *from, uint64_t bytes) {
+    memcpy((void *)to, from, bytes);
+}
+
+static inline void sw_take(uint8_t *to, uint64_t from, uint64_t bytes) {
+    memcpy(to, (const void *)from, bytes);
+}
+
+// Pages that take no memory until they are written; 0 if there are none.
+static inline uint64_t sw_pages(uint64_t bytes, bool code) {
+    int kind = PROT_READ | PROT_WRITE | (code ? PROT_EXEC : 0);
+    void *at = mmap(NULL, bytes, kind, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return at == MAP_FAILED ? 0 : (uint64_t)at;
+}
+
+static inline void sw_give_pages(uint64_t at, uint64_t bytes) { munmap((void *)at, bytes); }
+
+// Pages that nobody may touch, as those below a stack
+static inline void sw_guard(uint64_t at, uint64_t bytes) {
+    mprotect((void *)at, bytes, PROT_NONE);
+}
+
+static inline uint64_t sw_enter(uint64_t code, uint64_t a, uint64_t b) {
+    return ((uint64_t(*)(uint64_t, uint64_t))code)(a, b);
+}
+
+static inline uint32_t sw_f32_bits(double x) {
+    float y = (float)x;
+    uint32_t bits;
+    memcpy(&bits, &y, 4);
+    return bits;
+}
+
+static inline double sw_f64(uint64_t bits) {
+    double x;
+    memcpy(&x, &bits, 8);
+    return x;
+}
+
+static inline uint64_t sw_bits(double x) {
+    uint64_t bits;
+    memcpy(&bits, &x, 8);
+    return bits;
+}
+
+// Where the state of the program that this thread runs is, for what the program calls.
+static _Thread_local uint64_t sw_state;
+
+static inline uint64_t sw_here(void) { return sw_state; }
+
+static inline void sw_be_here(uint64_t at) { sw_state = at; }
+
+// Pages whose bytes nobody needs any more; they are zeros when they are read again.
+static inline void sw_forget(uint64_t at, uint64_t bytes) {
+    madvise((void *)at, bytes, MADV_DONTNEED);
+}
+
+// The addresses of functions that generated code calls
+typedef uint64_t (*sw_go1)(uint64_t);
+typedef uint64_t (*sw_go2)(uint64_t, uint64_t);
+typedef uint64_t (*sw_go3)(uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go4)(uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go5)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go6)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint64_t (*sw_go8)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                           uint64_t);
+
+static inline uint64_t sw_at1(sw_go1 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at2(sw_go2 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at3(sw_go3 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at4(sw_go4 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at5(sw_go5 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at6(sw_go6 f) { return (uint64_t)f; }
+
+static inline uint64_t sw_at8(sw_go8 f) { return (uint64_t)f; }
+
+// ---- numbers and clocks ----
+
+static inline double sw_f64_of(uint32_t bits) {
+    float x;
+    memcpy(&x, &bits, 4);
+    return x;
+}
+
+static inline double sw_scale(double x, int64_t by) {
+    int n = by > 5000 ? 5000 : by < -5000 ? -5000 : (int)by;
+    return scalbn(x, n);
+}
+
+static inline double sw_fmod(double x, double y) { return fmod(x, y); }
+
+static inline double sw_remainder(double x, double y) { return remainder(x, y); }
+
+static inline double sw_fma(double x, double y, double z) { return fma(x, y, z); }
+
+// Nanoseconds since the machine began, or since 1970
+static inline uint64_t sw_clock(bool real) {
+    struct timespec t;
+    clock_gettime(real ? CLOCK_REALTIME : CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec;
+}
+
+static inline uint64_t sw_chance(void) {
+    uint64_t x = 0;
+    if (getrandom(&x, 8, 0) != 8) x = sw_clock(true);
+    return x;
+}
+
+// One of the kernel's own calls: what it gives, or the number of what went wrong below zero.
+static inline uint64_t sw_system(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d,
+                                 uint64_t e, uint64_t f) {
+    long out = syscall((long)n, a, b, c, d, e, f);
+    return out == -1 ? (uint64_t)(-(int64_t)errno) : (uint64_t)out;
+}
+
+// ---- a program that goes wrong ----
+
+// Eight words: where the stack that runs begins and ends, where to go on, with which stack; then
+// what was found: the instruction, the stack, the address that isn't there, the signal.
+static uint64_t *sw_watched;
+
+static void sw_crash(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
+    if (sw_watched && sp >= sw_watched[0] && sp < sw_watched[1]) {
+        sw_watched[4] = (uint64_t)u->uc_mcontext.gregs[REG_RIP];
+        sw_watched[5] = sp;
+        sw_watched[6] = (uint64_t)info->si_addr;
+        sw_watched[7] = (uint64_t)signal;
+        u->uc_mcontext.gregs[REG_RIP] = (int64_t)sw_watched[2];
+        u->uc_mcontext.gregs[REG_RSP] = (int64_t)sw_watched[3];
+        return;
+    }
+    // Not the program's: it happens again, and ends the process.
+    struct sigaction plain;
+    memset(&plain, 0, sizeof plain);
+    plain.sa_handler = SIG_DFL;
+    sigaction(signal, &plain, NULL);
+}
+
+static inline void sw_watch(uint64_t words) {
+    static char room[65536];
+    static const int all[5] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP};
+    stack_t stack;
+    memset(&stack, 0, sizeof stack);
+    stack.ss_sp = room;
+    stack.ss_size = sizeof room;
+    sigaltstack(&stack, NULL);
+    sw_watched = (uint64_t *)words;
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_sigaction = sw_crash;
+    act.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (int i = 0; i < 5; i++) sigaction(all[i], &act, NULL);
+}

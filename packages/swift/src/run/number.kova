@@ -1,0 +1,392 @@
+import std::math
+import swiftc::raw
+import text::number
+
+// Numbers of a running program as text, and back. A real number comes and goes as its bits.
+
+c fn text_of_int(out: u64, x: u64) u64 {
+    put_kova_text(out, "${i64.wrap(x)}")
+    return 0
+}
+
+c fn text_of_uint(out: u64, x: u64) u64 {
+    put_kova_text(out, "${x}")
+    return 0
+}
+
+const DIGITS: String = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+const CAPITALS: String = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+c fn text_radix(out: u64, x: u64, negative: u64, radix: u64, capitals: u64) u64 {
+    var digits: String = DIGITS
+    if capitals != 0 {
+        digits = CAPITALS
+    }
+    var back = List<u8>.new()
+    var left: u64 = x
+    for left > 0 || back.len() == 0 {
+        back->push(digits[usize(left % radix)])
+        left /= radix
+    }
+    if negative != 0 {
+        back->push('-')
+    }
+    back->reverse()
+    put_kova_text(out, String.from(own back))
+    return 0
+}
+
+// The digits of a number and how many of them stand before the point
+struct Shown {
+    digits: String,
+    point: i32,
+}
+
+// From `1.25e+20`
+fn Shown.of(text: String) Shown {
+    var digits = ""
+    var power: i32 = 0
+    var down = false
+    var after = false
+    for c in text.bytes() {
+        if c == 'e' {
+            after = true
+        } else if c == '-' {
+            down = true
+        } else if c >= '0' && c <= '9' {
+            if after {
+                power = power * 10 + i32(c - '0')
+            } else {
+                digits->push(c)
+            }
+        }
+    }
+    if down {
+        power = -power
+    }
+    return Shown{ digits: own digits, point: power + 1 }
+}
+
+// As Swift says a number: the fewest digits that are read as the same one.
+fn show_real(x: f64, single: bool) String {
+    if math::is_nan(x) {
+        return "nan"
+    }
+    var out = ""
+    if (f64.to_bits(x) >> 63) != 0 {
+        out->push('-')
+    }
+    let size: f64 = math::abs(x)
+    if math::is_inf(size) {
+        out->append("inf")
+        return out
+    }
+    if size == 0.0 {
+        out->append("0.0")
+        return out
+    }
+    var most: f64 = 9007199254740992.0
+    var shown = Shown{ digits: "", point: 0 }
+    if single {
+        most = 16777216.0
+        for places in 0..<9 {
+            let text: String = number::to_exponential(size, u32(places))
+            let back: f64 = f64.parse(text) ?? 0.0
+            if places == 8 || raw::f32_bits(back) == raw::f32_bits(size) {
+                shown = Shown.of(text)
+                break
+            }
+        }
+    } else {
+        shown = Shown.of(number::to_exponential(size, null))
+    }
+    for shown.digits.len() > 1 && shown.digits.ends_with("0") {
+        shown.digits->pop()
+    }
+    let count: i32 = i32(shown.digits.len())
+    let point: i32 = shown.point
+    if point < -3 || size > most {
+        out->push(shown.digits[0])
+        if count > 1 {
+            out->push('.')
+            out->append(shown.digits[1..])
+        }
+        out->push('e')
+        var power: i32 = point - 1
+        if power < 0 {
+            out->push('-')
+            power = -power
+        } else {
+            out->push('+')
+        }
+        if power < 10 {
+            out->push('0')
+        }
+        out->append("${power}")
+        return out
+    }
+    if point <= 0 {
+        out->append("0.")
+        for _ in 0..<-point {
+            out->push('0')
+        }
+        out->append(shown.digits)
+        return out
+    }
+    for i in 0..<math::max(point, count) {
+        if i == point {
+            out->push('.')
+        }
+        if i < count {
+            out->push(shown.digits[usize(i)])
+        } else {
+            out->push('0')
+        }
+    }
+    if count <= point {
+        out->append(".0")
+    }
+    return out
+}
+
+c fn text_of_double(out: u64, x: u64) u64 {
+    put_kova_text(out, show_real(f64.from_bits(x), false))
+    return 0
+}
+
+c fn text_of_float(out: u64, x: u64) u64 {
+    put_kova_text(out, show_real(raw::f64_of(u32(x)), true))
+    return 0
+}
+
+// Whether a text is a number, which goes to `out`
+c fn parse_double(low: u64, high: u64, out: u64) u64 {
+    let text: String = text_of(low, high)
+    let x: ?f64 = read_real(text)
+    if x == null {
+        return 0
+    }
+    raw::set64(out, f64.to_bits(x))
+    return 1
+}
+
+fn read_real(text: String) ?f64 {
+    var from: usize = 0
+    if text.starts_with("-") || text.starts_with("+") {
+        from = 1
+    }
+    let size: ?f64 = read_size(text[from..])
+    if size == null {
+        return null
+    }
+    if from == 1 && text[0] == '-' {
+        return -size
+    }
+    return size
+}
+
+fn read_size(text: String) ?f64 {
+    if text.starts_with("0x") || text.starts_with("0X") {
+        return read_hex(text[2..])
+    }
+    let name: String = small(text)
+    if name == "inf" || name == "infinity" {
+        return f64.from_bits(0x7FF0000000000000)
+    }
+    if name == "nan" {
+        return f64.from_bits(0x7FF8000000000000)
+    }
+    return read_decimal(text)
+}
+
+fn small(text: String) String {
+    var out = ""
+    for c in text.bytes() {
+        if c >= 'A' && c <= 'Z' {
+            out->push(c + 32)
+        } else {
+            out->push(c)
+        }
+    }
+    return out
+}
+
+// Digits with a point before, among or after them, and a power.
+fn read_decimal(text: String) ?f64 {
+    var i: usize = 0
+    var digits: usize = 0
+    var whole = ""
+    for i < text.len() && (text[i] | 32) != 'e' {
+        let c: u8 = text[i]
+        if c == '.' {
+            if whole.contains(".") {
+                return null
+            }
+            if digits == 0 {
+                whole->append("0")
+            }
+            whole->append(".")
+        } else if c >= '0' && c <= '9' {
+            digits += 1
+            whole->append(text[i..<(i + 1)])
+        } else {
+            return null
+        }
+        i += 1
+    }
+    if digits == 0 {
+        return null
+    }
+    if whole.ends_with(".") {
+        whole->append("0")
+    }
+    if i < text.len() {
+        let power: String = text[(i + 1)..]
+        var from: usize = 0
+        if power.starts_with("-") || power.starts_with("+") {
+            from = 1
+        }
+        if from == power.len() {
+            return null
+        }
+        for c in power[from..].bytes() {
+            if c < '0' || c > '9' {
+                return null
+            }
+        }
+        whole->append("e")
+        whole->append(power)
+    }
+    // It has the form of a number: one that isn't read is too large.
+    return f64.parse(whole) ?? f64.from_bits(0x7FF0000000000000)
+}
+
+fn read_hex(text: String) ?f64 {
+    var x: f64 = 0.0
+    var power: i64 = 0
+    var after = false
+    var digits = false
+    var i: usize = 0
+    for i < text.len() && (text[i] | 32) != 'p' {
+        let c: u8 = text[i] | 32
+        i += 1
+        if text[i - 1] == '.' {
+            if after {
+                return null
+            }
+            after = true
+            continue
+        }
+        var digit: u8 = 0
+        if c >= '0' && c <= '9' {
+            digit = c - '0'
+        } else if c >= 'a' && c <= 'f' {
+            digit = c - 'a' + 10
+        } else {
+            return null
+        }
+        digits = true
+        x = x * 16.0 + f64(digit)
+        if after {
+            power -= 4
+        }
+    }
+    if !digits {
+        return null
+    }
+    if i < text.len() {
+        let said: ?i64 = i64.parse(text[(i + 1)..])
+        if said == null {
+            return null
+        }
+        power += said
+    }
+    return raw::scale(x, power)
+}
+
+c fn round_real(x: u64, how: u64) u64 {
+    let v: f64 = f64.from_bits(x)
+    var out: f64 = v
+    match how {
+        1 => out = math::floor(v)
+        2 => out = math::ceil(v)
+        3 => out = math::trunc(v)
+        _ => {
+            let low: f64 = math::floor(v)
+            let part: f64 = v - low
+            if part > 0.5 || (part == 0.5 && math::floor(low / 2.0) * 2.0 != low) {
+                out = low + 1.0
+            } else if part < 0.5 || part == 0.5 {
+                out = low
+            }
+        }
+    }
+    if out == 0.0 && (x >> 63) != 0 {
+        return x & 0x8000000000000000
+    }
+    return f64.to_bits(out)
+}
+
+c fn scale(x: u64, by: u64) u64 {
+    return f64.to_bits(raw::scale(f64.from_bits(x), i64.wrap(by)))
+}
+
+// Two words by one, of which the first is less: the quotient and the rest. By halves of a word, as
+// Knuth divides.
+c fn div_wide(out: u64, high: u64, low: u64, by: u64) u64 {
+    let shift: u64 = u64(math::leading_zeros(by))
+    let d: u64 = by << shift
+    let d1: u64 = d >> 32
+    let d0: u64 = d & 0xFFFFFFFF
+    var top: u64 = high << shift
+    if shift > 0 {
+        top |= low >> (64 - shift)
+    }
+    let rest: u64 = low << shift
+    let q1: u64 = half_quotient(top, rest >> 32, d1, d0)
+    let next: u64 = ((top << 32) | (rest >> 32)) -% q1 *% d
+    let q0: u64 = half_quotient(next, rest & 0xFFFFFFFF, d1, d0)
+    let left: u64 = ((next << 32) | (rest & 0xFFFFFFFF)) -% q0 *% d
+    raw::set64(out, (q1 << 32) +% q0)
+    raw::set64(out + 8, left >> shift)
+    return 0
+}
+
+fn half_quotient(high: u64, next: u64, d1: u64, d0: u64) u64 {
+    var q: u64 = high / d1
+    var r: u64 = high % d1
+    for q >= 0x100000000 || q * d0 > ((r << 32) | next) {
+        q -= 1
+        r += d1
+        if r >= 0x100000000 {
+            break
+        }
+    }
+    return q
+}
+
+c fn fmod(x: u64, y: u64) u64 {
+    return f64.to_bits(raw::fmod(f64.from_bits(x), f64.from_bits(y)))
+}
+
+c fn remainder(x: u64, y: u64) u64 {
+    return f64.to_bits(raw::remainder(f64.from_bits(x), f64.from_bits(y)))
+}
+
+c fn fma(x: u64, y: u64, z: u64) u64 {
+    return f64.to_bits(raw::fma(f64.from_bits(x), f64.from_bits(y), f64.from_bits(z)))
+}
+
+c fn random(_: u64) u64 {
+    var x: u64 = kept(SEED) +% 0x9E3779B97F4A7C15
+    set_kept(SEED, x)
+    x = (x ^ (x >> 30)) *% 0xBF58476D1CE4E5B9
+    x = (x ^ (x >> 27)) *% 0x94D049BB133111EB
+    return x ^ (x >> 31)
+}
+
+// 0: since the machine began; 1: since 1970
+c fn clock_now(which: u64) u64 {
+    return raw::clock(which != 0)
+}

@@ -1,0 +1,808 @@
+import std
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// Values while a function is made: held in variables, or lying in memory; owed to somebody or only
+// looked at.
+
+pub enum Vf implements std::Equality {
+    // It takes no room, or what makes it never comes back.
+    Nothing,
+    Words,
+    Memory,
+    // A closure of which nobody knows yet that it has to be a value
+    Closure,
+}
+
+pub struct Val {
+    pub type: u32,
+    pub form: Vf,
+    pub v: [4]u32,
+    pub n: u8,
+    // `Memory`: a variable with an address, or a slot
+    pub base: u32,
+    pub at: i64,
+    // The end that lets go of it, or 0: it is somebody else's.
+    pub end: u32,
+    // Whose it is may change it before it is used.
+    pub shaky: bool,
+    // Its address is what is asked for: `&x`
+    pub place: bool,
+    // `Closure`: the closure, or the expression that is one by itself, and the frame it is in
+    pub node: u32,
+    pub frame: usize,
+    pub bare: bool,
+    // Of a type that has a name only where it is written, a `T`: an optional isn't known to be one.
+    pub sealed: bool,
+}
+
+pub fn Val.nothing(type: u32) Val {
+    return Val{
+        type: type,
+        form: Vf.Nothing,
+        v: [0, 0, 0, 0],
+        n: 0,
+        base: 0,
+        at: 0,
+        end: 0,
+        shaky: false,
+        place: false,
+        node: 0,
+        frame: 0,
+        bare: false,
+        sealed: false,
+    }
+}
+
+pub fn Val.words(type: u32, v: []u32) Val {
+    var out: Val = Val.nothing(type)
+    if v.len() == 0 {
+        return out
+    }
+    out.form = Vf.Words
+    out.n = u8(v.len())
+    for i, x in v {
+        out.v[i] = x
+    }
+    return out
+}
+
+pub fn Val.memory(type: u32, base: u32, at: i64) Val {
+    var out: Val = Val.nothing(type)
+    out.form = Vf.Memory
+    out.base = base
+    out.at = at
+    return out
+}
+
+pub fn (v: Val).as_type(type: u32) Val {
+    var out: Val = v
+    out.type = type
+    return out
+}
+
+// ---- places for values ----
+
+// Variables or a slot for a value that is made later.
+pub fn (m: mut Maker)->home(type: u32) Val {
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        return Val.nothing(type)
+    }
+    if l.words {
+        var list = List<u32>.new()
+        for k in 0..<usize(l.count) {
+            list->push(m.c->variable(register_kind(l.leaves[k].w)))
+        }
+        return Val.words(type, list)
+    }
+    return Val.memory(type, m.c->slot(l.size, l.align), 0)
+}
+
+fn register_kind(w: u8) u8 {
+    if w >= code::AS_F64 {
+        return w
+    }
+    return code::AS_64
+}
+
+// A slot, whatever the type
+pub fn (m: mut Maker)->room(type: u32) Val {
+    let l: Layout = m->layout(type)
+    return Val.memory(type, m.c->slot(l.size, l.align), 0)
+}
+
+// The value in variables, if it is of a type that is held in them.
+pub fn (m: mut Maker)->loaded(v: Val) Val {
+    if v.form == Vf.Closure {
+        return m->solid(v)
+    }
+    if v.form != Vf.Memory {
+        return v
+    }
+    let l: Layout = m->layout(v.type)
+    if !l.words {
+        return v
+    }
+    var list = List<u32>.new()
+    for k in 0..<usize(l.count) {
+        list->push(m.c->load(l.leaves[k].w, v.base, v.at + i64(l.leaves[k].at)))
+    }
+    var out: Val = Val.words(v.type, list)
+    out.end = v.end
+    out.shaky = v.shaky && !l.plain
+    return out
+}
+
+// The bytes of a value to an address. Nobody is told that there is one more.
+pub fn (m: mut Maker)->store_bits(v: Val, base: u32, at: i64) {
+    match v.form {
+        Vf.Nothing => {}
+        Vf.Words => {
+            let l: Layout = m->layout(v.type)
+            for k in 0..<usize(v.n) {
+                m.c->store(l.leaves[k].w, base, at + i64(l.leaves[k].at), v.v[k])
+            }
+        }
+        Vf.Memory => {
+            let l: Layout = m->layout(v.type)
+            if l.words {
+                m->store_bits(m->loaded(v), base, at)
+                return
+            }
+            let from: u32 = m->address_of(v)
+            let to: u32 = m->address_of(Val.memory(v.type, base, at))
+            m.c->copy_bytes(to, from, i64(l.size))
+        }
+        Vf.Closure => m->store_bits(m->solid(v), base, at)
+    }
+}
+
+// A variable with the address of a value in memory
+pub fn (m: mut Maker)->address_of(v: Val) u32 {
+    if (v.base & code::SLOT) != 0 {
+        return m.c->address(v.base, v.at)
+    }
+    if v.base == 0 {
+        return m.c->number(v.at)
+    }
+    return m.c->add_number(v.base, v.at)
+}
+
+// The value somewhere in memory, for who asks for its address.
+pub fn (m: mut Maker)->in_memory(v: Val) Val {
+    if v.form == Vf.Memory {
+        return v
+    }
+    let to: Val = m->room(v.type)
+    m->store_bits(v, to.base, 0)
+    var out: Val = to
+    out.end = v.end
+    out.shaky = v.shaky
+    return out
+}
+
+// ---- parts of values ----
+
+// The part of a value that is a field of it.
+pub fn (m: mut Maker)->part(v: Val, f: FieldAt) Val {
+    let l: Layout = m->layout(f.type)
+    var out: Val = Val.nothing(f.type)
+    out.shaky = v.shaky
+    if l.size == 0 {
+        return out
+    }
+    if v.form == Vf.Memory {
+        out.form = Vf.Memory
+        out.base = v.base
+        out.at = v.at + i64(f.at)
+        return out
+    }
+    if v.form == Vf.Nothing {
+        return out
+    }
+    out.form = Vf.Words
+    out.n = l.count
+    for k in 0..<usize(l.count) {
+        out.v[k] = v.v[usize(f.leaf) + k]
+    }
+    return out
+}
+
+pub fn (m: mut Maker)->part_number(v: Val, i: usize) Val {
+    let l: Layout = m->layout(v.type)
+    let f: FieldAt = m.field_at(l, i)
+    return m->part(v, f)
+}
+
+// The value from its parts, each given up for it.
+pub fn (m: mut Maker)->join(type: u32, parts: []Val) Val {
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        for p in parts {
+            m->forget(p)
+        }
+        return Val.nothing(type)
+    }
+    if l.words {
+        var list = List<u32>.new()
+        for p in parts {
+            let one: Val = m->loaded(m->take(p))
+            for k in 0..<usize(one.n) {
+                list->push(one.v[k])
+            }
+        }
+        return m->owed(Val.words(type, list))
+    }
+    let to: Val = m->room(type)
+    for i, p in parts {
+        let f: FieldAt = m.field_at(l, i)
+        m->put(p, to.base, to.at + i64(f.at))
+    }
+    return m->owed(to)
+}
+
+// ---- keeping and letting go ----
+
+// How objects are counted that may not be there
+fn counted(safe: bool, text: bool) u8 {
+    var how: u8 = 0
+    if safe {
+        how |= 1
+    }
+    if text {
+        how |= 2
+    }
+    return how
+}
+
+pub enum Walk implements std::Equality {
+    Keep,
+    Drop,
+    // The same where all may be zeros
+    DropSafe,
+}
+
+fn (m: mut Maker)->count_one(what: Walk, safe: bool, text: bool, object: u32) {
+    var op: code::Op = code::Op.Release
+    if what == Walk.Keep {
+        op = code::Op.Retain
+    }
+    var i: code::Ins = op.blank()
+    i.a = object
+    i.cc = counted(safe || what == Walk.DropSafe, text)
+    m.c->push(i)
+}
+
+// Goes through all that a value keeps.
+pub fn (m: mut Maker)->walk(v: Val, what: Walk, safe: bool) {
+    if v.form == Vf.Nothing || v.form == Vf.Closure {
+        return
+    }
+    let l: Layout = m->layout(v.type)
+    if l.plain {
+        return
+    }
+    match l.kind {
+        Lk.Empty, Lk.Number, Lk.Type => {}
+        Lk.Object => {
+            let one: Val = m->loaded(v)
+            m->count_one(what, safe, false, one.v[0])
+        }
+        Lk.Text => {
+            let one: Val = m->loaded_word(v, 1)
+            m->count_one(what, safe, true, one.v[1])
+        }
+        Lk.Function => {
+            let one: Val = m->loaded_word(v, 1)
+            m->count_one(what, true, false, one.v[1])
+        }
+        Lk.Any => {
+            let one: Val = m->loaded(v)
+            var op: code::Op = code::Op.ReleaseAny
+            if what == Walk.Keep {
+                op = code::Op.RetainAny
+            }
+            var i: code::Ins = op.blank()
+            i.a = one.v[1]
+            i.b = one.v[0]
+            m.c->push(i)
+        }
+        Lk.Weak, Lk.Unowned => {
+            let one: Val = m->loaded_word(v, 0)
+            if what == Walk.Keep {
+                m->call_runtime("weak_keep", [one.v[0]], 0)
+            } else {
+                m->call_runtime("weak_drop", [one.v[0]], 0)
+            }
+        }
+        Lk.Struct => {
+            if m.is_outlined(l, v) {
+                m->walk_outside(v, what)
+                return
+            }
+            for i in 0..<usize(l.fields) {
+                let f: FieldAt = m.field_at(l, i)
+                m->walk(m->part(v, f), what, safe)
+            }
+        }
+        Lk.Enum => m->walk_enum(v, l, what, safe)
+    }
+}
+
+// Only one word of the value is read, where it is in memory; its place is the same.
+fn (m: mut Maker)->loaded_word(v: Val, word: usize) Val {
+    if v.form != Vf.Memory {
+        return v
+    }
+    let l: Layout = m->layout(v.type)
+    var out: Val = Val.nothing(v.type)
+    out.form = Vf.Words
+    out.n = l.count
+    out.v[word] = m.c->load(l.leaves[word].w, v.base, v.at + i64(l.leaves[word].at))
+    return out
+}
+
+// Large values are gone through by a function of their type.
+fn (m: Maker).is_outlined(l: Layout, v: Val) bool {
+    return v.form == Vf.Memory && l.fields > 5 && !m.is_ending(v.type)
+}
+
+fn (m: Maker).is_ending(type: u32) bool {
+    if m.frames.len() == 0 {
+        return false
+    }
+    let k: Key = m.insts[usize(m.frames[0].inst)].key
+    return (k.kind == Ik.EndAt || k.kind == Ik.CopyAt) && k.type == type
+}
+
+fn (m: mut Maker)->walk_outside(v: Val, what: Walk) {
+    var kind: Ik = Ik.EndAt
+    if what == Walk.Keep {
+        kind = Ik.CopyAt
+    }
+    let id: u32 = m->instance(Key.for_type(kind, v.type, 0))
+    let at: u32 = m->address_of(v)
+    m->call_plain(id, [at])
+}
+
+fn (m: mut Maker)->walk_enum(v: Val, l: Layout, what: Walk, safe: bool) {
+    match l.how {
+        Ek.None, Ek.Tag => {}
+        Ek.Niche, Ek.Single => {
+            // The others are all zeros but for the number that says so.
+            let held: Val = m->held(v, l, usize(l.full))
+            m->walk(held, what, true)
+        }
+        Ek.Many => {
+            if v.form == Vf.Memory && !l.words && !m.is_ending(v.type) {
+                m->walk_outside(v, what)
+                return
+            }
+            let done: u32 = m.c->label()
+            let tag: u32 = m->tag_of(v, l)
+            var ways = List<u32>.new()
+            for i in 0..<usize(l.fields) {
+                let one: CaseAt = m.case_at(l, i)
+                var empty: bool = one.type == 0
+                if !empty {
+                    let of: Layout = m->layout(one.type)
+                    empty = of.plain
+                }
+                if empty {
+                    ways->push(done)
+                } else {
+                    ways->push(m.c->label())
+                }
+            }
+            m->switch_on(tag, ways, done)
+            for i in 0..<ways.len() {
+                if ways[i] != done {
+                    m.c->put(ways[i])
+                    m->walk(m->held(v, l, i), what, safe)
+                    m.c->jump(done)
+                }
+            }
+            m.c->put(done)
+        }
+    }
+}
+
+pub fn (m: mut Maker)->switch_on(tag: u32, ways: []u32, other: u32) {
+    var i: code::Ins = code::Op.Switch.blank()
+    i.a = tag
+    i.b = m.c->list(ways)
+    i.c = other
+    m.c->push(i)
+}
+
+// One more keeps the value.
+pub fn (m: mut Maker)->keep(v: Val) {
+    m->walk(v, Walk.Keep, false)
+}
+
+pub fn (m: mut Maker)->let_go(v: Val, safe: bool) {
+    if safe {
+        m->walk(v, Walk.DropSafe, true)
+    } else {
+        m->walk(v, Walk.Drop, false)
+    }
+}
+
+// A value that is ours to give up; what is somebody else's is copied for it.
+pub fn (m: mut Maker)->take(v: Val) Val {
+    var out: Val = v
+    if v.form == Vf.Closure {
+        return m->take(m->solid(v))
+    }
+    let l: Layout = m->layout(v.type)
+    if l.plain {
+        if v.form == Vf.Memory && !l.words && v.shaky {
+            let to: Val = m->room(v.type)
+            m->store_bits(v, to.base, 0)
+            return to
+        }
+        out = m->loaded(v)
+        out.end = 0
+        out.shaky = false
+        return out
+    }
+    if v.end != 0 {
+        m->cancel(v.end)
+        out.end = 0
+        return out
+    }
+    if l.words {
+        out = m->loaded(v)
+        m->keep(out)
+        out.shaky = false
+        return out
+    }
+    if v.form == Vf.Nothing {
+        return v
+    }
+    let to: Val = m->room(v.type)
+    m->store_bits(v, to.base, 0)
+    m->keep(to)
+    return to
+}
+
+// A value that stays as it is until the end of what is made now, whoever changes what.
+pub fn (m: mut Maker)->steady(v: Val) Val {
+    if v.form == Vf.Closure || v.end != 0 || !v.shaky {
+        return v
+    }
+    return m->owed(m->take(v))
+}
+
+// Lets go of a value once the names and values around it end.
+pub fn (m: mut Maker)->owed(v: Val) Val {
+    if v.form == Vf.Nothing || v.form == Vf.Closure {
+        return v
+    }
+    let l: Layout = m->layout(v.type)
+    var out: Val = v
+    out.shaky = false
+    if l.plain {
+        return out
+    }
+    out.end = m->push_end(Ew.Drop, v)
+    return out
+}
+
+// The value isn't used: what is owed for it is done now.
+pub fn (m: mut Maker)->forget(v: Val) {
+    if v.end != 0 {
+        m->cancel(v.end)
+        var out: Val = v
+        out.end = 0
+        m->let_go(out, false)
+    }
+}
+
+// Puts a value where there is none.
+pub fn (m: mut Maker)->put(v: Val, base: u32, at: i64) {
+    if v.form == Vf.Closure {
+        m->put(m->solid(v), base, at)
+        return
+    }
+    let l: Layout = m->layout(v.type)
+    if v.end != 0 {
+        m->cancel(v.end)
+        m->store_bits(v, base, at)
+        return
+    }
+    if l.words {
+        let one: Val = m->loaded(v)
+        m->keep(one)
+        m->store_bits(one, base, at)
+        return
+    }
+    m->store_bits(v, base, at)
+    if !l.plain && v.form != Vf.Nothing {
+        m->keep(Val.memory(v.type, base, at))
+    }
+}
+
+// Puts a value in place of another.
+pub fn (m: mut Maker)->replace(v: Val, base: u32, at: i64, safe: bool) {
+    let l: Layout = m->layout(v.type)
+    if l.plain {
+        m->put(v, base, at)
+        return
+    }
+    let place: Val = Val.memory(v.type, base, at)
+    if l.words {
+        let new: Val = m->loaded(m->take(v))
+        let old: Val = m->loaded(place)
+        m->store_bits(new, base, at)
+        m->let_go(old, safe)
+        return
+    }
+    let new: Val = m->take(v)
+    let old: Val = m->room(v.type)
+    m->store_bits(place, old.base, 0)
+    m->store_bits(new, base, at)
+    m->let_go(old, safe)
+}
+
+// Gives a value up to variables, or a slot, that wait for it.
+pub fn (m: mut Maker)->settle(v: Val, home: Val) {
+    if m.c.ended() {
+        return
+    }
+    match home.form {
+        Vf.Words => {
+            let one: Val = m->loaded(m->take(v))
+            if one.form == Vf.Nothing {
+                return
+            }
+            for k in 0..<usize(home.n) {
+                m.c->copy_to(home.v[k], one.v[k])
+            }
+        }
+        Vf.Memory => m->put(v, home.base, home.at)
+        _ => m->forget(v)
+    }
+}
+
+// ---- cases ----
+
+// The number of the case that a value is of. Where a niche says it: what is there.
+pub fn (m: mut Maker)->tag_of(v: Val, l: Layout) u32 {
+    if v.form == Vf.Words {
+        return v.v[usize(l.tag_leaf)]
+    }
+    return m.c->load(l.tag.w, v.base, v.at + i64(l.tag.at))
+}
+
+// What case `i` holds, seen where the value is.
+pub fn (m: mut Maker)->held(v: Val, l: Layout, i: usize) Val {
+    let one: CaseAt = m.case_at(l, i)
+    if one.type == 0 {
+        return Val.nothing(lang::T_VOID)
+    }
+    let of: Layout = m->layout(one.type)
+    var out: Val = Val.nothing(one.type)
+    out.shaky = v.shaky
+    if of.size == 0 || v.form == Vf.Nothing {
+        return out
+    }
+    if v.form == Vf.Memory {
+        out.form = Vf.Memory
+        out.base = v.base
+        out.at = v.at
+        return out
+    }
+    out.form = Vf.Words
+    out.n = of.count
+    for k in 0..<usize(of.count) {
+        if l.how == Ek.Many {
+            let word: u32 = v.v[usize(of.leaves[k].at / 8)]
+            let w: u8 = of.leaves[k].w
+            if w >= code::AS_F64 {
+                out.v[k] = m.c->unary(code::Op.BitsToFloat, w, 0, word, w)
+            } else {
+                out.v[k] = m.c->extend(word, w)
+            }
+        } else {
+            out.v[k] = v.v[k]
+        }
+    }
+    return out
+}
+
+// Goes to `yes` if the value is of case `i`.
+pub fn (m: mut Maker)->when_case(v: Val, i: usize, yes: u32, no: u32) {
+    let l: Layout = m->layout(v.type)
+    if l.how == Ek.None {
+        m.c->jump(yes)
+        return
+    }
+    m->nest()
+    let tag: u32 = m->tag_of(v, l)
+    if l.how != Ek.Niche {
+        m.c->branch_number(code::EQUAL, tag, i64(i), yes, no)
+        return
+    }
+    let one: CaseAt = m.case_at(l, i)
+    if i != usize(l.full) {
+        m.c->branch_number(code::EQUAL, tag, i64(one.order), yes, no)
+        return
+    }
+    // None of the others
+    if l.fields == 2 {
+        let other: CaseAt = m.case_at(l, 1 - i)
+        m.c->branch_number(code::EQUAL, tag, i64(other.order), no, yes)
+        return
+    }
+    let lowest: u32 = l.niche.first - (l.fields - 1)
+    let from: u32 = m.c->add_number(tag, -i64(lowest))
+    m.c->branch_number(code::BELOW, from, i64(l.fields) - 1, no, yes)
+}
+
+// A value of case `i` that holds `held`, which is given up for it.
+pub fn (m: mut Maker)->make_case(type: u32, i: usize, held: Val) Val {
+    let l: Layout = m->layout(type)
+    if l.size == 0 {
+        m->forget(held)
+        return Val.nothing(type)
+    }
+    let one: CaseAt = m.case_at(l, i)
+    var inner: Val = held
+    if one.type != 0 && m.kind_of(one.type) == lang::Kd.Stored {
+        inner = m->box_up(held, one.type)
+    }
+    if l.words {
+        return m->case_in_words(type, l, i, inner)
+    }
+    let to: Val = m->room(type)
+    m->put_case(to, l, i, inner)
+    return m->owed(to)
+}
+
+// The same, made where it is to be.
+pub fn (m: mut Maker)->put_case(to: Val, l: Layout, i: usize, held: Val) {
+    let one: CaseAt = m.case_at(l, i)
+    let empty: bool = held.form == Vf.Nothing
+    if empty && !l.plain {
+        // Whoever goes through it finds nothing.
+        m.c->clear(m->address_of(to), i64(l.size))
+    }
+    if !empty {
+        m->put(held, to.base, to.at)
+    }
+    if l.how == Ek.Niche {
+        if i != usize(l.full) && (one.order != 0 || l.plain) {
+            m.c->store(l.tag.w, to.base, to.at + i64(l.tag.at), m.c->number(i64(one.order)))
+        }
+    } else if l.how != Ek.None {
+        m.c->store(l.tag.w, to.base, to.at + i64(l.tag.at), m.c->number(i64(i)))
+    }
+}
+
+fn (m: mut Maker)->case_in_words(type: u32, l: Layout, i: usize, held: Val) Val {
+    var list = List<u32>.new()
+    let one: CaseAt = m.case_at(l, i)
+    if l.how == Ek.Tag {
+        list->push(m.c->number(i64(i)))
+        return Val.words(type, list)
+    }
+    let inner: Val = m->loaded(m->take(held))
+    if inner.form == Vf.Nothing {
+        for k in 0..<usize(l.count) {
+            if l.leaves[k].w >= code::AS_F64 {
+                list->push(m.c->real(0, l.leaves[k].w))
+            } else {
+                list->push(m.c->number(0))
+            }
+        }
+    } else if l.how == Ek.Many {
+        let of: Layout = m->layout(inner.type)
+        for k in 0..<usize(l.count) {
+            var word: u32 = 0
+            for j in 0..<usize(of.count) {
+                if usize(of.leaves[j].at / 8) == k {
+                    word = inner.v[j]
+                    if of.leaves[j].w >= code::AS_F64 {
+                        let bits: code::Op = code::Op.FloatToBits
+                        word = m.c->unary(bits, of.leaves[j].w, 0, word, code::AS_64)
+                    }
+                }
+            }
+            if word == 0 {
+                word = m.c->number(0)
+            }
+            list->push(word)
+        }
+    } else {
+        for k in 0..<usize(inner.n) {
+            list->push(inner.v[k])
+        }
+        if l.how == Ek.Single {
+            list->push(0)
+        }
+    }
+    if l.how == Ek.Niche {
+        if i != usize(l.full) {
+            list[usize(l.tag_leaf)] = m.c->number(i64(one.order))
+        }
+    } else if l.how != Ek.None {
+        list[usize(l.tag_leaf)] = m.c->number(i64(i))
+    }
+    return m->owed(Val.words(type, list))
+}
+
+// ---- optionals ----
+
+pub const CASE_NONE: usize = 0
+
+pub const CASE_SOME: usize = 1
+
+pub fn (m: mut Maker)->some(v: Val) Val {
+    let type: u32 = m.w->optional(v.type)
+    return m->make_case(type, CASE_SOME, v)
+}
+
+pub fn (m: mut Maker)->nil(type: u32) Val {
+    return m->make_case(type, CASE_NONE, Val.nothing(lang::T_VOID))
+}
+
+// What is in an optional that is known to have something.
+pub fn (m: mut Maker)->inside(v: Val) Val {
+    let l: Layout = m->layout(v.type)
+    var out: Val = m->held(v, l, CASE_SOME)
+    out.type = m.w.unwrapped(v.type)
+    return out
+}
+
+// ---- objects ----
+
+// An object that holds one value: room for it is made, and the value is put in.
+pub fn (m: mut Maker)->box_up(v: Val, type: u32) Val {
+    let inner: u32 = m.w.types.at(type).a
+    let l: Layout = m->layout(inner)
+    let at: u32 = m->box_at(inner)
+    let object: u32 = m->new_object(type, i64(at + l.size))
+    m->put(v, object, i64(at))
+    return m->owed(Val.words(type, [object]))
+}
+
+// What is in such a box
+pub fn (m: mut Maker)->unboxed(v: Val) Val {
+    let inner: u32 = m.w.types.at(v.type).a
+    let box: Val = m->loaded(v)
+    var out: Val = Val.memory(inner, box.v[0], i64(m->box_at(inner)))
+    out.shaky = v.shaky
+    return out
+}
+
+// An object of a type with this many bytes, its own included; what is in it isn't set.
+pub fn (m: mut Maker)->new_object(type: u32, bytes: i64) u32 {
+    let info: u32 = m.c->number(i64(m->info(type)))
+    return m->call_runtime("object", [info, m.c->number(bytes)], 1).v[0]
+}
+
+pub fn (m: Maker).yes_or_no(v: u32) Val {
+    return Val.words(m.ids.truth, [v])
+}
+
+pub fn (m: mut Maker)->int(value: i64) Val {
+    return Val.words(m.ids.int, [m.c->number(value)])
+}
+
+// A list of the values of an array
+pub fn vals(values: []Val) List<Val> {
+    var out = List<Val>.new()
+    out->append(values)
+    return out
+}
+
+// The bits of a real number as an `AS_F64` or an `AS_F32`
+pub fn real_bits(x: f64, w: u8) i64 {
+    if w == code::AS_F32 {
+        return i64(raw::f32_bits(x))
+    }
+    return i64.wrap(f64.to_bits(x))
+}
