@@ -1,0 +1,44 @@
+1 true 0 1
+:: 1 ::
+::1 1 ::1
+2001:db8:0:0:1:0:0:1 1 2001:db8::1:0:0:1
+1:0:0:2:3:0:0:4 1 1::2:3:0:0:4
+::ffff:1.2.3.4 1 ::ffff:1.2.3.4
+0:0:1:: 1 0:0:1::
+true true No space left on device
+true true true 10.0.0.7
+16 28 16 128 106 48 8 16
+42
+HTTP/1.1 200 OK
+Content-Length: 20
+
+1: GET /one HTTP/1.1HTTP/1.1 200 OK
+Content-Length: 20
+
+1: GET /two HTTP/1.1
+0 16 2 true 16
+0 0 4
+-1 true true
+0
+-1 true true
+1 true
+0 0
+0 0 0 1 0 0
+0 0 0 -1 true Bad file descriptor
+connect Connection refused
+-1
+0 0
+3
+3 [1, 2, 3] true
+0 3 3 0 0
+0
+4 late 0
+127.0.0.1 80 ["127.0.0.1 80 2 1 6 16"]
+::1 https ["::1 443 30 1 6 28"]
+localhost 8080 ["127.0.0.1 8080 2 1 6 16", "::1 8080 30 1 6 28"]
+localhost http ["127.0.0.1 80 2 1 6 16"]
+ 9000 ["0.0.0.0 9000 2 1 6 16"]
+name 1 8 nodename nor servname provided, or not known
+127.0.0.1 80 ["::ffff:127.0.0.1 80 30 1 6 28"]
+nothing.invalid 80 8 nodename nor servname provided, or not known
+exit 0

@@ -1,0 +1,145 @@
+// The numbers of what goes wrong, with Apple's values, and what they are called.
+
+import Native
+
+/// What went wrong with the last call. Between a call and who asks about it no other stack runs.
+public var errno: Int32 = 0
+
+public let EPERM: Int32 = 1, ENOENT: Int32 = 2, ESRCH: Int32 = 3, EINTR: Int32 = 4, EIO: Int32 = 5, ENXIO: Int32 = 6, E2BIG: Int32 = 7, ENOEXEC: Int32 = 8, EBADF: Int32 = 9, ECHILD: Int32 = 10, EDEADLK: Int32 = 11, ENOMEM: Int32 = 12
+public let EACCES: Int32 = 13, EFAULT: Int32 = 14, ENOTBLK: Int32 = 15, EBUSY: Int32 = 16, EEXIST: Int32 = 17, EXDEV: Int32 = 18, ENODEV: Int32 = 19, ENOTDIR: Int32 = 20, EISDIR: Int32 = 21, EINVAL: Int32 = 22, ENFILE: Int32 = 23, EMFILE: Int32 = 24
+public let ENOTTY: Int32 = 25, ETXTBSY: Int32 = 26, EFBIG: Int32 = 27, ENOSPC: Int32 = 28, ESPIPE: Int32 = 29, EROFS: Int32 = 30, EMLINK: Int32 = 31, EPIPE: Int32 = 32, EDOM: Int32 = 33, ERANGE: Int32 = 34, EAGAIN: Int32 = 35, EINPROGRESS: Int32 = 36
+public let EALREADY: Int32 = 37, ENOTSOCK: Int32 = 38, EDESTADDRREQ: Int32 = 39, EMSGSIZE: Int32 = 40, EPROTOTYPE: Int32 = 41, ENOPROTOOPT: Int32 = 42, EPROTONOSUPPORT: Int32 = 43, ESOCKTNOSUPPORT: Int32 = 44, ENOTSUP: Int32 = 45, EPFNOSUPPORT: Int32 = 46, EAFNOSUPPORT: Int32 = 47, EADDRINUSE: Int32 = 48
+public let EADDRNOTAVAIL: Int32 = 49, ENETDOWN: Int32 = 50, ENETUNREACH: Int32 = 51, ENETRESET: Int32 = 52, ECONNABORTED: Int32 = 53, ECONNRESET: Int32 = 54, ENOBUFS: Int32 = 55, EISCONN: Int32 = 56, ENOTCONN: Int32 = 57, ESHUTDOWN: Int32 = 58, ETOOMANYREFS: Int32 = 59, ETIMEDOUT: Int32 = 60
+public let ECONNREFUSED: Int32 = 61, ELOOP: Int32 = 62, ENAMETOOLONG: Int32 = 63, EHOSTDOWN: Int32 = 64, EHOSTUNREACH: Int32 = 65, ENOTEMPTY: Int32 = 66, EPROCLIM: Int32 = 67, EUSERS: Int32 = 68, EDQUOT: Int32 = 69, ESTALE: Int32 = 70, EREMOTE: Int32 = 71, EBADRPC: Int32 = 72
+public let ERPCMISMATCH: Int32 = 73, EPROGUNAVAIL: Int32 = 74, EPROGMISMATCH: Int32 = 75, EPROCUNAVAIL: Int32 = 76, ENOLCK: Int32 = 77, ENOSYS: Int32 = 78, EFTYPE: Int32 = 79, EAUTH: Int32 = 80, ENEEDAUTH: Int32 = 81, EPWROFF: Int32 = 82, EDEVERR: Int32 = 83, EOVERFLOW: Int32 = 84
+public let EBADEXEC: Int32 = 85, EBADARCH: Int32 = 86, ESHLIBVERS: Int32 = 87, EBADMACHO: Int32 = 88, ECANCELED: Int32 = 89, EIDRM: Int32 = 90, ENOMSG: Int32 = 91, EILSEQ: Int32 = 92, ENOATTR: Int32 = 93, EBADMSG: Int32 = 94, EMULTIHOP: Int32 = 95, ENODATA: Int32 = 96
+public let ENOLINK: Int32 = 97, ENOSR: Int32 = 98, ENOSTR: Int32 = 99, EPROTO: Int32 = 100, ETIME: Int32 = 101, EOPNOTSUPP: Int32 = 102, ENOPOLICY: Int32 = 103, ENOTRECOVERABLE: Int32 = 104, EOWNERDEAD: Int32 = 105, EQFULL: Int32 = 106, ENOTCAPABLE: Int32 = 107
+public let EWOULDBLOCK: Int32 = 35, ELAST: Int32 = 107
+
+/// One line for each number from 0.
+private let texts = """
+    Undefined error: 0
+    Operation not permitted
+    No such file or directory
+    No such process
+    Interrupted system call
+    Input/output error
+    Device not configured
+    Argument list too long
+    Exec format error
+    Bad file descriptor
+    No child processes
+    Resource deadlock avoided
+    Cannot allocate memory
+    Permission denied
+    Bad address
+    Block device required
+    Resource busy
+    File exists
+    Cross-device link
+    Operation not supported by device
+    Not a directory
+    Is a directory
+    Invalid argument
+    Too many open files in system
+    Too many open files
+    Inappropriate ioctl for device
+    Text file busy
+    File too large
+    No space left on device
+    Illegal seek
+    Read-only file system
+    Too many links
+    Broken pipe
+    Numerical argument out of domain
+    Result too large
+    Resource temporarily unavailable
+    Operation now in progress
+    Operation already in progress
+    Socket operation on non-socket
+    Destination address required
+    Message too long
+    Protocol wrong type for socket
+    Protocol not available
+    Protocol not supported
+    Socket type not supported
+    Operation not supported
+    Protocol family not supported
+    Address family not supported by protocol family
+    Address already in use
+    Can't assign requested address
+    Network is down
+    Network is unreachable
+    Network dropped connection on reset
+    Software caused connection abort
+    Connection reset by peer
+    No buffer space available
+    Socket is already connected
+    Socket is not connected
+    Can't send after socket shutdown
+    Too many references: can't splice
+    Operation timed out
+    Connection refused
+    Too many levels of symbolic links
+    File name too long
+    Host is down
+    No route to host
+    Directory not empty
+    Too many processes
+    Too many users
+    Disc quota exceeded
+    Stale NFS file handle
+    Too many levels of remote in path
+    RPC struct is bad
+    RPC version wrong
+    RPC prog. not avail
+    Program version wrong
+    Bad procedure for program
+    No locks available
+    Function not implemented
+    Inappropriate file type or format
+    Authentication error
+    Need authenticator
+    Device power is off
+    Device error
+    Value too large to be stored in data type
+    Bad executable (or shared library)
+    Bad CPU type in executable
+    Shared library version mismatch
+    Malformed Mach-o file
+    Operation canceled
+    Identifier removed
+    No message of desired type
+    Illegal byte sequence
+    Attribute not found
+    Bad message
+    EMULTIHOP (Reserved)
+    No message available on STREAM
+    ENOLINK (Reserved)
+    No STREAM resources
+    Not a STREAM
+    Protocol error
+    STREAM ioctl timeout
+    Operation not supported on socket
+    Policy not found
+    State not recoverable
+    Previous owner died
+    Interface output queue is full
+    Capabilities insufficient
+    """
+public func _errorText(_ code: Int) -> String? {
+    let all = texts.split(separator: "\n")
+    return code >= 0 && code < all.count ? String(all[code]) : nil
+}
+private var kept: [String: UnsafeMutablePointer<CChar>] = [:]
+/// Text as C has it, that stays: each is made once.
+func lasting(_ text: String) -> UnsafeMutablePointer<CChar> {
+    if let one = kept[text] { return one }
+    let bytes = Array(text.utf8), p = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count + 1)
+    for (i, b) in bytes.enumerated() { p[i] = CChar(bitPattern: b) }
+    p[bytes.count] = 0
+    kept[text] = p
+    return p
+}
+public func strerror(_ code: Int32) -> UnsafeMutablePointer<CChar>! { return lasting(_errorText(Int(code)) ?? "Unknown error: \(code)") }
+public func perror(_ text: String) { _write("\(text.isEmpty ? "" : text + ": ")\(_errorText(Int(errno)) ?? "Unknown error: \(errno)")\n", 2) }

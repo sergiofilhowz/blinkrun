@@ -14,27 +14,16 @@
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.math") func _math(_ what: Int, _ x: Double, _ y: Double) -> Double
 
-private func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
+func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
     return apple(_ask(call, a, b, c, d, e, 0, 0))
 }
-/// Linux's number for an error, as Apple's systems have it.
-private func apple(_ r: Int) -> Int {
-    if r >= 0 || r < -4095 { return r }
-    switch -r {
-    case 11: return -35
-    case 35: return -11
-    case 36: return -63
-    case 39: return -66
-    case 40: return -62
-    case 38: return -78
-    case 75: return -84
-    case 84: return -92
-    case 95: return -102
-    case 122: return -69
-    case 116: return -70
-    default: return r
-    }
-}
+/// Linux's number for an error, as Apple's systems have it: the numbers up to 34 are the same but for 11.
+private let _codes: [Int: Int] = [
+    11: 35, 35: 11, 36: 63, 38: 78, 39: 66, 40: 62, 42: 91, 43: 90, 61: 96, 62: 101, 63: 98, 67: 97, 71: 100, 74: 94, 75: 84, 84: 92, 87: 68, 88: 38, 89: 39, 90: 40, 91: 41, 92: 42,
+    93: 43, 94: 44, 95: 102, 96: 46, 97: 47, 98: 48, 99: 49, 100: 50, 101: 51, 102: 52, 103: 53, 104: 54, 105: 55, 106: 56, 107: 57, 108: 58, 110: 60, 111: 61, 112: 64, 113: 65,
+    114: 37, 115: 36, 116: 70, 122: 69, 125: 89, 130: 105, 131: 104,
+]
+func apple(_ r: Int) -> Int { return r >= 0 || r < -4095 ? r : -(_codes[-r] ?? -r) }
 private var failed: Int32 = 0
 private func with(_ path: String, _ call: (Int) -> Int) -> Int { return path.withCString { call(Int(bitPattern: $0)) } }
 private func with(_ a: String, _ b: String, _ call: (Int, Int) -> Int) -> Int { return with(a) { x in with(b) { y in call(x, y) } } }

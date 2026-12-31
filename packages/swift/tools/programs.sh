@@ -3,6 +3,8 @@
 # Swift 6.4 wrote on a Mac, which is kept beside it (`.out`, with the exit code at the end).
 #
 #   tools/programs.sh [name...]      SWIFT=<binary>, by default the development one; OUT=<folder>
+#
+# A program whose first line is `// with X` has `programs/with/X.swift` before it.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
@@ -14,7 +16,14 @@ if [ $# -eq 0 ]; then
 fi
 bad=0
 for name in "${names[@]}"; do
-    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib "programs/$name.swift" >"$out/$name.out" 2>"$out/$name.err" </dev/null
+    file=programs/$name.swift
+    with=$(sed -n '1s|^// with ||p' "$file")
+    if [ -n "$with" ]; then
+        mkdir -p "$out/made"
+        cat "programs/with/$with.swift" "$file" >"$out/made/$name.swift"
+        file=$out/made/$name.swift
+    fi
+    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib "$file" >"$out/$name.out" 2>"$out/$name.err" </dev/null
     echo "exit $?" >>"$out/$name.out"
     if ! cmp -s "programs/$name.out" "$out/$name.out"; then
         bad=$((bad + 1))

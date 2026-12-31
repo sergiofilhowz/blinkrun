@@ -161,8 +161,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     }
     private var ownReason: String? {
         if domain == NSPOSIXErrorDomain {
-            let all = posixTexts.split(separator: "\n")
-            return code >= 0 && code < all.count ? String(all[code]) : nil
+            return _errorText(code)
         }
         guard domain == NSCocoaErrorDomain else { return nil }
         switch code {
