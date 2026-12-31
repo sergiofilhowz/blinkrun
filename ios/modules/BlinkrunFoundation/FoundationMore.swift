@@ -291,6 +291,8 @@ private final class BytesReader: NSObject, URLSessionDataDelegate, @unchecked Se
 }
 
 extension Bundle {
+    /// Linux's own asks only the words of the language where there are some.
+    public func object(forInfoDictionaryKey k: String) -> Any? { localizedInfoDictionary?[k] ?? infoDictionary?[k] }
     /// Linux's own gives NSURLs.
     public func urls(forResourcesWithExtension ext: String?, subdirectory: String?) -> [URL]? { self.Foundation::urls(forResourcesWithExtension: ext, subdirectory: subdirectory)?.map { $0 as URL } }
 }

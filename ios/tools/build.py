@@ -36,13 +36,29 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IOS = os.path.dirname(HERE)
-JOBS = str(os.cpu_count())
 # Left to itself, lld drops the lists of types and conformances that Swift looks through as it runs.
 LINK = ['-use-ld=lld', '-Xlinker', '-z', '-Xlinker', 'nostart-stop-gc', '-lz', '-lstdc++']
 
 
+def jobs():
+    """As many compilers as there are cores, of the container's own where it has fewer, and 2.5 GB of memory for each."""
+    def said(name):
+        try:
+            with open(f'/sys/fs/cgroup/{name}') as f:
+                return f.read().split()
+        except OSError:
+            return ['max']
+    cores, share, memory = len(os.sched_getaffinity(0)), said('cpu.max'), said('memory.max')
+    if share[0] != 'max':
+        cores = min(cores, int(share[0]) // int(share[1]))
+    most = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+    if memory[0] != 'max':
+        most = min(most, int(memory[0]))
+    return max(1, min(cores, int(most / 2.5e9)))
+
+
 def swift(folder, scratch, kind='debug', **more):
-    subprocess.run(['swift', 'build', '-c', kind, '-j', JOBS, '--disable-sandbox', '-debug-info-format', 'none', '--scratch-path', scratch, '-Xcc', f'-I{IOS}/include'], cwd=folder, env={**os.environ, **more}, check=True)
+    subprocess.run(['swift', 'build', '-c', kind, '-j', str(jobs()), '--disable-sandbox', '-debug-info-format', 'none', '--scratch-path', scratch, '-Xcc', f'-I{IOS}/include'], cwd=folder, env={**os.environ, **more}, check=True)
 
 
 def products(scratch, kind='Debug'):

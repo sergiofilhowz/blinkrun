@@ -135,3 +135,62 @@ extension StringProtocol {
 }
 extension URLResourceKey { public static let contentTypeKey = Self(rawValue: "NSURLContentTypeKey"), volumeAvailableCapacityForImportantUsageKey = Self(rawValue: "NSURLVolumeAvailableCapacityForImportantUsageKey") }
 extension URLResourceValues { public var volumeAvailableCapacityForImportantUsage: Int64? { volumeAvailableCapacity.map(Int64.init) } }
+
+extension NSRegularExpression {
+    /// Linux's own copies all that is left of the text at every call: a file of 2 MB read line by line takes half a minute. Asked again
+    /// about the same long text, it finds all there is once, and answers from that.
+    public func firstMatch(in s: String, options o: MatchingOptions = [], range r: NSRange) -> NSTextCheckingResult? {
+        guard r.length > 16_384, o == [.withTransparentBounds, .withoutAnchoringBounds] else { return self.Foundation::firstMatch(in: s, options: o, range: r) }
+        let end = NSMaxRange(r)
+        Searched.lock.lock()
+        defer { Searched.lock.unlock() }
+        guard let last = Searched.last, last.by === self, last.end == end, last.from <= r.location, last.text == s else {
+            Searched.last = Searched(by: self, text: s, from: r.location, end: end)
+            return self.Foundation::firstMatch(in: s, options: o, range: r)
+        }
+        if last.found == nil { Searched.last!.found = self.Foundation::matches(in: s, options: o, range: r); Searched.last!.from = r.location }
+        let all = Searched.last!.found!
+        var (low, high) = (0, all.count)
+        while low < high { let m = (low + high) / 2; if all[m].range.location < r.location { low = m + 1 } else { high = m } }
+        // From within a match another may begin, which wasn't looked for.
+        if low > 0, NSMaxRange(all[low - 1].range) > r.location { return self.Foundation::firstMatch(in: s, options: o, range: r) }
+        return low < all.count ? all[low] : nil
+    }
+}
+/// The long text that was looked through last, and once it is asked about again, what is in it.
+private struct Searched {
+    let by: NSRegularExpression, text: String
+    var from: Int
+    let end: Int
+    var found: [NSTextCheckingResult]?
+    static let lock = NSLock()
+    nonisolated(unsafe) static var last: Searched?
+}
+
+extension JSONSerialization {
+    /// A number under all of Double's is minus infinity to an iPhone, and one over them an error; to Linux both are errors.
+    public class func jsonObject(with d: Data, options: ReadingOptions = []) throws -> Any {
+        do { return try self.Foundation::jsonObject(with: d, options: options) } catch {
+            let lowest = -Double.greatestFiniteMagnitude
+            var out = Data(), b = [UInt8](d)[...], inString = false, found = false
+            while let c = b.first {
+                if inString { let n = c == 92 ? min(2, b.count) : 1; if c == 34 { inString = false }; out += b.prefix(n); b = b.dropFirst(n); continue }
+                if c == 34 { inString = true }
+                let word = c == 45 ? b.prefix { [43, 45, 46, 69, 101].contains($0) || (48...57).contains($0) } : b.prefix(1)
+                b = b.dropFirst(word.count)
+                let said = String(decoding: word, as: UTF8.self)
+                if word.count > 1, Double(said) == -.infinity, said.wholeMatch(of: /-(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/) != nil { found = true; out += Data("\(lowest)".utf8) } else { out += word }
+            }
+            guard found else { throw error }
+            func mended(_ v: Any) -> Any {
+                switch v {
+                case let a as [Any]: a.map(mended)
+                case let o as [String: Any]: o.mapValues(mended)
+                case let n as NSNumber where n.doubleValue == lowest: NSNumber(value: -Double.infinity)
+                default: v
+                }
+            }
+            return mended(try self.Foundation::jsonObject(with: out, options: options))
+        }
+    }
+}

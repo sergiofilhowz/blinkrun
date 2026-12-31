@@ -56,6 +56,8 @@ worker process
 | `android` | `blinkrun android`: the system out of the SDK's image, the device's sandbox, a round of an app's instrumented tests ([android/](../android/README.md)) | |
 | root `src/` | The `blinkrun` command | `play`, `android` |
 
+[ios/](../ios/README.md) stands apart: modules in Swift with the names of an iPhone's, and the tools that build an app with them. The program doesn't use it yet.
+
 Packages can't depend on each other in a circle. A package must check, test and build **on its own**.
 
 ## Contracts
