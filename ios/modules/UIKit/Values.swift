@@ -3,7 +3,8 @@
 @_exported import QuartzCore
 @_exported import CoreText
 @_exported import UniformTypeIdentifiers
-import ImageIO
+@_exported import ImageIO
+@_exported import Security
 
 // Colours, fonts, pictures and measures. The module is on the main actor by default; these aren't.
 

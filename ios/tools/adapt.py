@@ -13,7 +13,11 @@ What it changes, and nothing else:
   which takes seconds for a large one, every time a file that uses it is compiled.
 - `delegate.method?(label: x)`, a call to what a delegate may not have, loses its `?`: here each such method does nothing by itself.
 - `override init()` of a layer becomes `required init()`: a view makes its layer from the class alone.
+- A class that overrides what one of Foundation's does (UserDefaults, URLProtocol) is said to be of no actor, as an Objective-C
+  one is taken to be.
+- `#Preview` goes, with all that is in it: it is for Xcode's canvas.
 - `@Entry var x = v` of the environment is written out as the key that the macro would make.
+- A folder of tests gets a Main__.swift that names them all, for XCTMain: there is no Objective-C runtime to ask.
 - Each file starts with that import and #sourceLocation, on the line of its first line, so that errors, `#filePath` and
   failures name the original.
 
@@ -24,7 +28,8 @@ import re
 import sys
 
 CONDITION = re.compile(r'^[ \t]*#(?:if|elseif)\b[^\n]*', re.M)
-WANTED = re.compile(r'\w\?\(|@objc\b|#selector\b|@IBAction\b|@IBOutlet\b|@NSManaged\b|@Observable\b')
+FREE = ('UserDefaults', 'URLProtocol', 'NotificationCenter', 'FileManager', 'Bundle', 'Thread', 'Operation', 'OperationQueue', 'Formatter', 'DateFormatter', 'NumberFormatter', 'InputStream', 'OutputStream', 'HTTPCookieStorage', 'URLCache')
+WANTED = re.compile(r'\w\?\(|@objc\b|#selector\b|@IBAction\b|@IBOutlet\b|@NSManaged\b|@Observable\b|#Preview\b|:\s*(?:' + '|'.join(FREE) + r')\b')
 ENTRY = re.compile(r'@Entry[ \t]+((?:\w+[ \t]+)*)var[ \t]+(\w+)[ \t]*(?::[ \t]*([^=\n{]+?))?[ \t]*(?:=[ \t]*([^\n]+?))?[ \t]*(//[^\n]*)?$', re.M)
 FOUNDATION = re.compile(r'^((?:@\w+(?:\(\w+\))?[ \t]+)*)import Foundation\b(?=[ \t]*(?:;|//|$))', re.M)
 SUBMODULE = re.compile(r'^((?:@\w+(?:\(\w+\))?[ \t]+)*import \w+)\.[\w.]+', re.M)
@@ -152,7 +157,7 @@ class Kind:
     def __init__(self, word, name, head, observed):
         self.word, self.name, self.head, self.observed = word, name, head, observed
         self.open = self.close = self.depth = -1
-        self.overrides, self.above = False, None
+        self.overrides, self.above, self.free = False, None, False
 
 
 MODIFIERS = {'private', 'fileprivate', 'internal', 'public', 'package', 'open', 'final', 'static', 'class', 'lazy', 'weak', 'unowned', 'nonisolated', 'override', 'required', 'convenience', 'dynamic', 'mutating'}
@@ -217,7 +222,7 @@ def kinds(text, known=None, edits=None):
                         end = pending.head + (where.start() if where else len(head.rstrip()))
                         base = re.sub(r'<[^{]*?>(?=\s*(?::|$|where))', '', head[:where.start() if where else None], count=1)
                         above = re.findall(r'\w+', base.partition(':')[2])
-                        if not known.observed & set(above) and 'Observable' not in above:
+                        if known and not known.observed & set(above) and 'Observable' not in above:
                             change(end, end, (', ' if ':' in base else ': ') + 'nonisolated Observation.Observable')
                         change(i + 1, i + 1, ' ' + OBSERVED.format(pending.name))
                 around.append(pending)
@@ -227,6 +232,12 @@ def kinds(text, known=None, edits=None):
                     last = around.pop()
                     if last:
                         last.close = i
+                        if last.overrides and last.word == 'class' and last.free and re.match(rf'class\s+{last.name}\s*:\s*(?:{"|".join(FREE)})\b', text[last.head:]):
+                            change(last.head, last.head, 'nonisolated ')
+                        if last.word == '#Preview' and edits is not None:
+                            edits[:] = [one for one in edits if one[0] < last.head]
+                            change(last.head, i + 1, '\n' * text.count('\n', last.head, i))
+                            found.remove(last)
                 before, i = [], i + 1
             elif c in '@#':
                 name = MARKED.match(text, i)
@@ -249,7 +260,10 @@ def kinds(text, known=None, edits=None):
                     change(i, name.end(), ' ' * len(word))
                     observed, i = i, name.end()
                 elif c == '#':
-                    before, i = [], i + len(word)
+                    before = []
+                    if word == '#Preview':
+                        pending = Kind(word, '', i, None)
+                    i += len(word)
                 else:
                     began = began if before else i
                     before.append(word)
@@ -263,11 +277,12 @@ def kinds(text, known=None, edits=None):
                     named = TYPE.match(text, i)
                     if named and named[2] not in ('func', 'var', 'let', 'subscript', 'override', 'init'):
                         pending = Kind(word[0], named[2], i, observed)
+                        pending.free = not {'nonisolated', '@MainActor'} & set(before)
                         observed, before, i = None, [], named.end()
                         continue
                 if inside and word[0] == 'override':
                     inside.overrides = True
-                if inside and word[0] == 'init' and 'override' in before and inside.name in known.layers and re.compile(r'init\(\s*\)').match(text, i):
+                if inside and word[0] == 'init' and 'override' in before and known and inside.name in known.layers and re.compile(r'init\(\s*\)').match(text, i):
                     at = text.rindex('override', 0, i)
                     change(at, at + 8, 'required')
                 if inside and inside.observed is not None and word[0] == 'var' and not {'static', 'class', '@ObservationIgnored', '@ObservationTracked'} & set(before):
@@ -276,7 +291,7 @@ def kinds(text, known=None, edits=None):
                         at = began if before else i
                         change(at, at, '@ObservationTracked ')
                 i = word.end()
-                if text.startswith('?(', i) and word[0] != 'init' and labelled(text[i + 2:bracket(text, i + 1) - 1]):
+                if text.startswith('?(', i) and word[0] != 'init' and (known and word[0] in known.optional and text[i + 2] != ')' or labelled(text[i + 2:bracket(text, i + 1) - 1])):
                     change(i, i + 1, '')
                 if word[0] in MODIFIERS:
                     began = began if before else word.start()
@@ -312,7 +327,7 @@ def gather(text, path):
     """Moves what an extension overrides into its class, when both are in the file: only Objective-C overrides from an extension."""
     if not re.search(r'^(?:\w+ )*extension ', text, re.M) or 'override' not in text:
         return text
-    found = kinds(text, Known(()))
+    found = kinds(text)
     line = lambda at: text.count('\n', 0, at) + 1
     mark = lambda at: f'\n#sourceLocation(file: "{path}", line: {line(at)})\n'
     edits, added = [], {}
@@ -328,6 +343,57 @@ def gather(text, path):
                 edits.append((one.open + 1, one.close, '\n' * text.count('\n', one.open, one.close)))
     edits += [(at, at, ''.join(bodies) + mark(at)) for at, bodies in added.items()]
     return change(text, edits)
+
+
+def tests(text, path, known):
+    """What a file of tests adds at its end: the tests of its classes, written down for XCTMain, and the name of what says them."""
+    if not any(name in text for name in known.tests):
+        return '', None
+    found, code = [one for one in kinds(text) if one.above is None and one.name in known.tests], list(spans(text))
+    if not found:
+        return '', None
+    name = '__tests_' + re.sub(r'\W', '_', path)
+    lines = [f'@MainActor func {name}(_ all: inout [XCTSuite]) {{']
+    for one in found:
+        # An extension of a class of another file says its own.
+        if one is not next(k for k in found if k.name == one.name and (k.word == 'class' or not any(o.word == 'class' and o.name == k.name for o in found))):
+            continue
+        asked = conditions(text, one.open)
+        lines += [f'#if {" && ".join(f"({c})" for c in asked)}'] if asked else []
+        lines.append(f'do {{ var s = XCTSuite("{one.name}", {one.name}.self)')
+        for body in found:
+            if body.name == one.name:
+                lines += own_tests(text, body, code, one.name, len(asked))
+        for more in known.inherited(one.name) if one.word == 'class' else ():
+            lines += [f's.add({"later: " if later else ""}"{t}") {{ try {"await " if later else ""}($0 as! {one.name}).{t}() }}' for t, later in more]
+        lines.append('if !s.isEmpty { all.append(s) } }')
+        lines += ['#endif'] if asked else []
+    return '\n#sourceLocation()\n' + '\n'.join(lines + ['}']) + '\n', name
+
+
+TEST = re.compile(r'(?:^|\n|;)([ \t]*(?:@\w+(?:\([^)\n]*\))?\s+|override\s+|final\s+|public\s+|internal\s+|nonisolated\s+)*)func (test\w*)\s*\(\s*\)\s*(async\b)?')
+
+
+def own_tests(text, body, code, name, outer):
+    out = []
+    for m in TEST.finditer(text, body.open + 1, body.close):
+        at = m.start(2)
+        if not any(a <= at < b for a, b in code) or level(text, body.open + 1, at, code):
+            continue
+        asked = conditions(text, at)[outer:]
+        line = f's.add({"later: " if m[3] else ""}"{m[2]}") {{ try {"await " if m[3] else ""}($0 as! {name}).{m[2]}() }}'
+        out += [f'#if {" && ".join(f"({c})" for c in asked)}', line, '#endif'] if asked else [line]
+    return out
+
+
+def level(text, a, b, code):
+    """How many braces are open at b that opened after a."""
+    n = 0
+    for x, y in code:
+        if y > a and x < b:
+            part = text[max(a, x):min(b, y)]
+            n += part.count('{') - part.count('}')
+    return n
 
 
 def change(text, edits):
@@ -351,11 +417,29 @@ def adapt(text, path, known):
     return gather(text, path)
 
 
+def optional():
+    """The methods that a delegate may not have, by name, where the first argument has no label: those of the modules' own
+    protocols of delegates."""
+    names, modules = set(), os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules')
+    for folder, _, files in os.walk(modules):
+        for file in files:
+            if file.endswith('.swift'):
+                with open(os.path.join(folder, file), encoding='utf-8') as f:
+                    text = f.read()
+                for m in re.finditer(r'\bprotocol \w+(?:Delegate|DataSource)\b[^{]*\{', text):
+                    level, i = 1, m.end()
+                    while level:
+                        level += {'{': 1, '}': -1}.get(text[i], 0)
+                        i += 1
+                    names.update(re.findall(r'\bfunc (\w+)\(_ ', text[m.end():i]))
+    return names
+
+
 class Known:
     """What one file has to know of the others: which classes are layers, however far from a CALayer, and which are observed."""
     def __init__(self, texts):
         above = {}
-        self.observed = set()
+        self.observed, self.optional = set(), optional()
         for text in texts:
             above.update(re.findall(r'^[ \t]*(?:[\w@]+ )*class (\w+)\s*:\s*(\w+)', text, re.M))
             self.observed.update(re.findall(r'@Observable\b[^{]*?\bclass (\w+)', text))
@@ -363,10 +447,41 @@ class Known:
         def layer(name, seen=()):
             return name in LAYERS or name not in seen and name in above and layer(above[name], (*seen, name))
         self.layers = {name for name in above if layer(name)}
+        self.above = above
+
+        def test(name, seen=()):
+            return name == 'XCTestCase' or name not in seen and name in above and test(above[name], (*seen, name))
+        self.tests = {name for name in above if test(name)}
+        # What a class of tests gives to those that come from it.
+        self.bases = {}
+        for text in texts:
+            for base in self.tests & set(above.values()):
+                if re.search(rf'\bclass {base}\b', text):
+                    code = list(spans(text))
+                    for one in kinds(text):
+                        if one.name == base:
+                            self.bases.setdefault(base, []).extend((m[2], bool(m[3])) for m in TEST.finditer(text, one.open, one.close) if not level(text, one.open + 1, m.start(2), code))
+
+    def inherited(self, name):
+        while (name := self.above.get(name)) and name != 'XCTestCase':
+            yield self.bases.get(name, [])
 
 
 def main():
     out, written, kept, seen = sys.argv[1], 0, 0, set()
+
+    def write(to, new):
+        nonlocal written, kept
+        seen.add(to)
+        if os.path.exists(to):
+            with open(to, encoding='utf-8') as f:
+                if f.read() == new:
+                    kept += 1
+                    return
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        with open(to, 'w', encoding='utf-8') as f:
+            f.write(new)
+        written += 1
     for one in sys.argv[2:]:
         name, _, root = one.partition('=')
         texts = {}
@@ -378,20 +493,27 @@ def main():
                     with open(path, encoding='utf-8') as f:
                         texts[path] = f.read()
         known = Known(texts.values())
+        said = []
         for path, text in texts.items():
-            to = os.path.join(out, name, os.path.relpath(path, root))
-            seen.add(to)
-            path = os.path.abspath(path)
-            new = f'import BlinkrunFoundation\n#sourceLocation(file: "{path}", line: 1)\n' + adapt(text, path, known)
-            if os.path.exists(to):
-                with open(to, encoding='utf-8') as f:
-                    if f.read() == new:
-                        kept += 1
-                        continue
-            os.makedirs(os.path.dirname(to), exist_ok=True)
-            with open(to, 'w', encoding='utf-8') as f:
-                f.write(new)
-            written += 1
+            within, path = os.path.relpath(path, root), os.path.abspath(path)
+            text = adapt(text, path, known)
+            more, who = tests(text, within, known) if known.tests else ('', None)
+            said += [who] if who else []
+            head = 'import BlinkrunFoundation; import XCTest' if who else 'import BlinkrunFoundation'
+            write(os.path.join(out, name, within), f'{head}\n#sourceLocation(file: "{path}", line: 1)\n{text}{more}')
+        if said:
+            write(os.path.join(out, name, 'Main__.swift'), '''import Testing
+import XCTest
+
+// Written by adapt.py: every test of XCTest there is. With `--testing-library swift-testing`, Swift Testing finds its own.
+@main enum Main__ {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("swift-testing") {
+            Task { await Testing.__swiftPMEntryPoint() as Never }
+            while true { RunLoop.main.run(until: .distantFuture) }
+        }
+        var all: [XCTSuite] = []
+''' + ''.join(f'        {who}(&all)\n' for who in said) + '        XCTMain(all)\n    }\n}\n')
         for folder, _, files in os.walk(os.path.join(out, name)):
             for file in files:
                 if file.endswith('.swift') and os.path.join(folder, file) not in seen:

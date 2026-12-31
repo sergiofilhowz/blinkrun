@@ -185,6 +185,7 @@ public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public
     open var extraLineFragmentUsedRect: CGRect { lines() }
     open var extraLineFragmentTextContainer: NSTextContainer? { lines() }
     open func setExtraLineFragmentRect(_ r: CGRect, usedRect: CGRect, textContainer: NSTextContainer) { lines() as Void }
+    open func propertyForGlyph(at i: Int) -> GlyphProperty { unready("the glyphs of a text") }
     open func setGlyphs(_ g: UnsafePointer<CGGlyph>, properties: UnsafePointer<GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) { lines() as Void }
     open func usedRect(for: NSTextContainer) -> CGRect { lines() }
     open func glyphRange(for: NSTextContainer) -> NSRange { lines() }

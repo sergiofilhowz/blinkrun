@@ -72,3 +72,7 @@ extension View {
 }
 public struct EquatableView<Content: Equatable & View>: Basic { public var content: Content; public nonisolated init(content: Content) { self.content = content } }
 extension View where Self: Equatable { public nonisolated func equatable() -> EquatableView<Self> { EquatableView(content: self) } }
+
+/// For Xcode's canvas: here nothing asks for it.
+@MainActor @preconcurrency public protocol PreviewProvider { associatedtype Previews: View; @ViewBuilder static var previews: Previews { get } }
+extension View { public nonisolated func previewDisplayName(_ s: String?) -> some View { kept("previewDisplayName", s as Any) } }

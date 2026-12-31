@@ -460,3 +460,7 @@ extension UITextFieldDelegate {
     open var pasteConfiguration: UIPasteConfiguration?
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
 }
+
+/// The caret, as whoever draws it.
+@MainActor @preconcurrency public protocol UITextCursorView: UIView { var isBlinking: Bool { get set }; func resetBlinkAnimation() }
+extension UITextView { public func paste(itemProviders all: [NSItemProvider]) { unready("a paste of files") as Void } }

@@ -39,14 +39,14 @@ private final class Wire: @unchecked Sendable {
         }
         while let first = out.first, writes != nil {
             if first.data.isEmpty { out.removeFirst(); first.done(nil); continue }
-            let n = first.data.withUnsafeBytes { Glibc.send(fd, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL)) }
+            let n = first.data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL)) }
             if n < 0 { if errno == EAGAIN || errno == EINTR { return }; let e = NWError.posix(POSIXErrorCode(rawValue: errno) ?? .EIO), all = out; out = []; all.forEach { $0.done(e) }; break }
             if n == first.data.count { out.removeFirst(); first.done(nil) } else { out[0].data = Data(first.data.dropFirst(n)) }
         }
         if writing, writes != nil { writing = false; writes?.suspend() }
     }
     func send(_ d: Data, _ done: @escaping (NWError?) -> Void) { guard writes != nil else { return done(.posix(.ECANCELED)) }; out.append((d, done)); if !writing { writing = true; writes?.resume() } }
-    func finish() { shutdown(fd, Int32(SHUT_WR)) }
+    func finish() { shutdown(fd, SHUT_WR) }
     func end() {
         guard let r = reads, let w = writes else { return }
         (reads, writes) = (nil, nil)
@@ -112,7 +112,7 @@ public final class NWConnection: @unchecked Sendable {
     private func dial(_ all: ArraySlice<(Int32, Data)>, _ e: NWError?) {
         guard !over else { return }
         guard let (family, address) = all.first else { return become(.waiting(e ?? .dns(-2))) }
-        let fd = Glibc.socket(family, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0), w = Wire(fd, work)
+        let fd = Darwin.socket(family, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0), w = Wire(fd, work)
         let r = address.withUnsafeBytes { connect(fd, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t($0.count)) }
         if r != 0, errno != EINPROGRESS { let e = NWError.posix(POSIXErrorCode(rawValue: errno) ?? .EIO); close(fd); return dial(all.dropFirst(), e) }
         wire = w
@@ -121,7 +121,7 @@ public final class NWConnection: @unchecked Sendable {
     }
     private func begin(_ w: Wire, _ dialled: Bool) {
         var one: Int32 = 1
-        setsockopt(w.fd, Int32(IPPROTO_TCP), Int32(TCP_NODELAY), &one, 4)
+        setsockopt(w.fd, IPPROTO_TCP, Int32(TCP_NODELAY), &one, 4)
         w.heard = { [weak self] in self?.heard($0) }
         client = dialled
         shaking = parameters.webSocket != nil
@@ -275,7 +275,7 @@ public final class NWListener: @unchecked Sendable {
         var a = sockaddr_storage(), n = socklen_t(v6 == AF_INET6 ? MemoryLayout<sockaddr_in6>.size : MemoryLayout<sockaddr_in>.size)
         withUnsafeMutableBytes(of: &a) { b in
             let local = if case .hostPort(let h, _)? = p.requiredLocalEndpoint { "\(h)" } else { "" }
-            if v6 == AF_INET6 { setsockopt(s, Int32(IPPROTO_IPV6), Int32(IPV6_V6ONLY), &off, 4); let i = b.baseAddress!.assumingMemoryBound(to: sockaddr_in6.self); i.pointee.sin6_family = sa_family_t(AF_INET6); i.pointee.sin6_port = port.rawValue.bigEndian; if !local.isEmpty { inet_pton(AF_INET6, local.contains(":") ? local : "::ffff:" + local, &i.pointee.sin6_addr) } }
+            if v6 == AF_INET6 { setsockopt(s, IPPROTO_IPV6, Int32(IPV6_V6ONLY), &off, 4); let i = b.baseAddress!.assumingMemoryBound(to: sockaddr_in6.self); i.pointee.sin6_family = sa_family_t(AF_INET6); i.pointee.sin6_port = port.rawValue.bigEndian; if !local.isEmpty { inet_pton(AF_INET6, local.contains(":") ? local : "::ffff:" + local, &i.pointee.sin6_addr) } }
             else { let i = b.baseAddress!.assumingMemoryBound(to: sockaddr_in.self); i.pointee.sin_family = sa_family_t(AF_INET); i.pointee.sin_port = port.rawValue.bigEndian; if !local.isEmpty { inet_pton(AF_INET, local, &i.pointee.sin_addr) } }
         }
         let r = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in bind(s, p, n) == 0 && listen(s, 128) == 0 && getsockname(s, p, &n) == 0 } }

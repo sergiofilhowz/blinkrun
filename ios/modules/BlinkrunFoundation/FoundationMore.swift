@@ -83,6 +83,7 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         default: break
         }
     }
+    public func registerObject(_ o: Any, visibility: NSItemProviderRepresentationVisibility = .all) { let more = NSItemProvider(object: o); objects += more.objects; types += more.types }
     public convenience init(item: Any?, typeIdentifier: String?) {
         self.init()
         let bytes = item as? Data ?? (item as? String).map { Data($0.utf8) } ?? (item as? URL).map { Data($0.absoluteString.utf8) }
@@ -282,4 +283,19 @@ private final class BytesReader: NSObject, URLSessionDataDelegate, @unchecked Se
         if let answered { answered.resume(throwing: error ?? URLError(.badServerResponse)); self.answered = nil }
         feed?.finish(throwing: error)
     }
+}
+
+extension Bundle {
+    /// Linux's own gives NSURLs.
+    public func urls(forResourcesWithExtension ext: String?, subdirectory: String?) -> [URL]? { self.Foundation::urls(forResourcesWithExtension: ext, subdirectory: subdirectory)?.map { $0 as URL } }
+}
+extension URL {
+    private static func place(_ d: FileManager.SearchPathDirectory) -> URL { FileManager.default.urls(for: d, in: .userDomainMask)[0] }
+    public static var applicationSupportDirectory: URL { place(.applicationSupportDirectory) }
+    public static var cachesDirectory: URL { place(.cachesDirectory) }
+    public static var documentsDirectory: URL { place(.documentDirectory) }
+    public static var libraryDirectory: URL { place(.libraryDirectory) }
+    public static var downloadsDirectory: URL { place(.downloadsDirectory) }
+    public static var temporaryDirectory: URL { FileManager.default.temporaryDirectory }
+    public static var homeDirectory: URL { URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true) }
 }

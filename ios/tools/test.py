@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Runs an app's own tests, built with Blinkrun's modules, a class at a time and several at once.
+
+    test.py RUNNER [--jobs N] [--only WORDS] [--time SECONDS] [--json FILE]
+
+RUNNER is the program that was built from the tests adapt.py wrote. Those of XCTest and those of Swift Testing are both run:
+the first with a process that goes on after each test, the second with Swift Testing's own way in. A test that asks for something not ready yet ends its process
+(`unready`, exit 86): it is counted by what it asked for, and the tests after it go on in a new one. The same for a test that
+crashes or that takes longer than --time. Each process has its own home, so no two write the same settings.
+"""
+import argparse
+import collections
+import json
+import os
+import queue
+import re
+import resource
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+STARTED = re.compile(r"Test Case '([\w.]+)' started")
+ENDED = re.compile(r"Test Case '([\w.]+)' (passed|failed|skipped) \(([\d.]+) seconds\)")
+WRONG = re.compile(r'(\S+?:\d+): error: ([\w.]+) : (.*)')
+UNREADY = re.compile(r'blinkrun: not ready yet: (.*)')
+FATAL = re.compile(r'(?:Fatal error|fatal error|Precondition failed)[^\n]*|[^\n]*: Fatal error[^\n]*')
+
+
+class Runner:
+    def __init__(self, own, most):
+        self.own, self.most = own, most
+        self.done, self.why, self.took = {}, {}, {}
+        self.lock = threading.Lock()
+
+    def listed(self):
+        """Those of XCTest, `Class/test`; and those of Swift Testing, `Module.Suite/test()/File.swift:12:3`."""
+        def ask(*words):
+            return subprocess.run([*self.own, *words], capture_output=True, text=True, check=True).stdout.splitlines()
+        return [one for one in ask('--list') if re.fullmatch(r'\w+/\w+', one)], [one.strip() for one in ask('--testing-library', 'swift-testing', '--list-tests') if one.strip()]
+
+    def begin(self, home, words):
+        where = {**os.environ, 'HOME': home, 'CFFIXED_USER_HOME': home, 'TMPDIR': home, 'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache', 'XDG_DATA_HOME': home + '/data', 'TZ': os.environ.get('TZ', 'UTC')}
+        return subprocess.Popen([*self.own, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=where, cwd=home, bufsize=1)
+
+    def says(self, one, how, why=None, took=None):
+        with self.lock:
+            self.done[one] = how
+            if took is not None:
+                self.took[one] = took
+            if why:
+                self.why[one] = why
+
+    def fell(self, one, code, late, tail):
+        """The process ended with this test on."""
+        said = '\n'.join(tail)
+        asked, fatal = UNREADY.findall(said), FATAL.search(said)
+        how = 'late' if late else 'unready' if code == 86 else 'crashed'
+        self.says(one, how, [asked[-1] if asked else f'over {self.most:.0f} s' if late else fatal[0].strip() if fatal else f'exit {code}: ' + ' | '.join(list(tail)[-2:])])
+
+    def run(self, tests):
+        """Runs these, and gives back those that a test which ended the process left without a turn."""
+        return self.new(tests) if '()' in tests[0] or '.swift:' in tests[0] else self.old(tests)
+
+    def watched(self, process, on):
+        """Ends a process whose test takes too long. `on`: the test that is on, and since when."""
+        late = []
+
+        def watch():
+            while process.poll() is None:
+                time.sleep(0.5)
+                one, since = on[0]
+                if one and time.time() - since > self.most:
+                    late.append(one)
+                    process.kill()
+                    return
+        threading.Thread(target=watch, daemon=True).start()
+        return late
+
+    def old(self, tests):
+        """Tests of XCTest."""
+        home = tempfile.mkdtemp(prefix='blinkrun-test-')
+        place = {one.replace('/', '.'): one for one in tests}
+        with open(home + '/tests', 'w', encoding='utf-8') as f:
+            f.write('\n'.join(tests))
+        process = self.begin(home, ['@' + home + '/tests'])
+        on, tail, wrong = [(None, 0)], collections.deque(maxlen=60), []
+        late = self.watched(process, on)
+        for line in process.stdout:
+            if m := STARTED.search(line):
+                on[0], wrong = (place[m[1]], time.time()), []
+                tail.clear()
+            elif m := ENDED.search(line):
+                self.says(place[m[1]], m[2], wrong or None, float(m[3]))
+                on[0] = (None, 0)
+            else:
+                tail.append(line.rstrip('\n'))
+                if m := WRONG.search(line):
+                    wrong.append(f'{m[1]}: {m[3]}')
+        return self.over(tests, process, on, late, tail, home)
+
+    def new(self, tests):
+        """Tests of Swift Testing, one at a time, as it writes down what happens."""
+        home = tempfile.mkdtemp(prefix='blinkrun-test-')
+        events = home + '/events'
+        os.mkfifo(events)
+        process = self.begin(home, ['--testing-library', 'swift-testing', '--no-parallel', '--event-stream-version', '0', '--event-stream-output-path', events, '--filter', '^(?:' + '|'.join(re.escape(one).replace('/', '\\/') for one in tests) + ')$'])
+        on, tail, wrong, own = [(None, 0)], collections.deque(maxlen=60), collections.defaultdict(list), set(tests)
+        late = self.watched(process, on)
+
+        def heard():
+            with open(events, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    try:
+                        what = json.loads(line).get('payload', {})
+                    except ValueError:
+                        continue
+                    one, kind = what.get('testID'), what.get('kind')
+                    if one not in own:
+                        continue
+                    if kind == 'testStarted':
+                        on[0] = (one, time.time())
+                    elif kind == 'issueRecorded' and not what.get('issue', {}).get('isKnown'):
+                        at = what.get('issue', {}).get('sourceLocation') or {}
+                        wrong[one].append(f"{at.get('_filePath') or at.get('filePath') or at.get('fileID')}:{at.get('line')}: " + ' '.join(m['text'] for m in what.get('messages', [])))
+                    elif kind == 'testSkipped':
+                        self.says(one, 'skipped')
+                    elif kind == 'testEnded':
+                        self.says(one, 'failed' if wrong[one] else 'passed', wrong[one] or None, time.time() - on[0][1])
+                        on[0] = (None, 0)
+        hear = threading.Thread(target=heard, daemon=True)
+        hear.start()
+        for line in process.stdout:
+            tail.append(line.rstrip('\n'))
+        process.wait()
+        # A process that ended before it opened the events leaves the other side waiting for them.
+        try:
+            os.close(os.open(events, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        hear.join(5)
+        return self.over(tests, process, on, late, tail, home)
+
+    def over(self, tests, process, on, late, tail, home):
+        code, one = process.wait(), on[0][0]
+        shutil.rmtree(home, ignore_errors=True)
+        left = [t for t in tests if t not in self.done and t != one]
+        # It ended between two tests, or never began one: the first is the one to answer for it.
+        if one or left:
+            self.fell(one or left.pop(0), code, late, tail)
+        return left
+
+
+def main():
+    ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument('runner', nargs='+')
+    ask.add_argument('--jobs', type=int, default=os.cpu_count())
+    ask.add_argument('--only', default='')
+    ask.add_argument('--time', type=float, default=60)
+    ask.add_argument('--json')
+    ask = ask.parse_args()
+    runner, began = Runner(ask.runner, ask.time), time.time()
+    classes = collections.defaultdict(list)
+    old, new = runner.listed()
+    for one in old:
+        if re.search(ask.only, one):
+            classes[one.split('/')[0]].append(one)
+    new = [one for one in new if re.search(ask.only, one)]
+    work = queue.Queue()
+    for i in range(0, len(new), 60):
+        work.put(new[i:i + 60])
+    # Small classes go together, so that what a process costs to begin is shared.
+    batch = []
+    for tests in sorted(classes.values(), key=len, reverse=True):
+        if len(tests) >= 40:
+            work.put(tests)
+        else:
+            batch += tests
+            if len(batch) >= 40:
+                work.put(batch)
+                batch = []
+    if batch:
+        work.put(batch)
+
+    def turn():
+        while True:
+            try:
+                tests = work.get_nowait()
+            except queue.Empty:
+                return
+            while tests:
+                tests = runner.run(tests)
+    turns = [threading.Thread(target=turn) for _ in range(ask.jobs)]
+    for one in turns:
+        one.start()
+    for one in turns:
+        one.join()
+    count = collections.Counter(runner.done.values())
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f'{len(runner.done)} tests in {time.time() - began:.0f} s: ' + ', '.join(f'{n} {k}' for k, n in count.most_common()))
+    print(f'{used.ru_utime + used.ru_stime:.0f} s of processor, {used.ru_maxrss / 1024:.0f} MB at most in one process')
+    asked = collections.Counter(runner.why[one][0] for one, how in runner.done.items() if how == 'unready')
+    if asked:
+        print('\nAsked for, and not ready:')
+        for what, n in asked.most_common(40):
+            print(f'{n:6} {what}')
+    if ask.json:
+        with open(ask.json, 'w', encoding='utf-8') as f:
+            json.dump({one: {'result': how, 'seconds': runner.took.get(one), 'why': runner.why.get(one)} for one, how in sorted(runner.done.items())}, f, indent=1)
+    raise SystemExit(1 if any(how not in ('passed', 'skipped') for how in runner.done.values()) else 0)
+
+
+if __name__ == '__main__':
+    main()

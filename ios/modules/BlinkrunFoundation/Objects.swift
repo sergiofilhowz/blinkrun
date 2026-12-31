@@ -48,7 +48,7 @@ public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
 extension NSObject {
-    @MainActor @discardableResult public func perform(_ selector: Selector, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
+    @MainActor @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
         selector.send(to: self, a, b).map { Unmanaged.passUnretained($0 as AnyObject) }
     }
 

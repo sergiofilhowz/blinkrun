@@ -135,6 +135,7 @@ extension WKUIDelegate {
 @MainActor @preconcurrency public final class WKPDFConfiguration: NSObject { public var rect: CGRect?; public override init() { super.init() } }
 
 @MainActor @preconcurrency open class WKWebView: UIView {
+    open var interactionState: Any? { get { unready("what a page was at") } set { unready("what a page was at") as Void } }
     public let configuration: WKWebViewConfiguration, scrollView = UIScrollView(), backForwardList = WKBackForwardList()
     open weak var navigationDelegate: (any WKNavigationDelegate)?
     open weak var uiDelegate: (any WKUIDelegate)?

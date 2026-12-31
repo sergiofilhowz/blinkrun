@@ -223,7 +223,7 @@ public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case 
     }
 }
 @MainActor @preconcurrency open class UICommand: UIMenuElement {
-    public let action: Selector, propertyList: Any?
+    public let action: Selector?, propertyList: Any?
     open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }

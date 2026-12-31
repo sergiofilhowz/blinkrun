@@ -3,12 +3,18 @@
 // The C library of an iPhone where Linux's differs: numbers that it keeps in enums, and calls that it doesn't have.
 
 public let SOCK_STREAM: Int32 = 1, SOCK_DGRAM: Int32 = 2, SOCK_RAW: Int32 = 3
+public let IPPROTO_IP: Int32 = 0, IPPROTO_ICMP: Int32 = 1, IPPROTO_TCP: Int32 = 6, IPPROTO_UDP: Int32 = 17, IPPROTO_IPV6: Int32 = 41
+public let MSG_PEEK: Int32 = 2, MSG_WAITALL: Int32 = 0x100, MSG_DONTWAIT: Int32 = 0x40, SHUT_RD: Int32 = 0, SHUT_WR: Int32 = 1, SHUT_RDWR: Int32 = 2
+/// Linux has no such option: asking for it says no, and does nothing. SIGPIPE is off in Blinkrun's processes.
+public let SO_NOSIGPIPE: Int32 = 0x1022
 public let RUSAGE_SELF: Int32 = 0, RUSAGE_CHILDREN: Int32 = -1
 public let IFF_UP: Int32 = 1, IFF_BROADCAST: Int32 = 2, IFF_LOOPBACK: Int32 = 8, IFF_POINTOPOINT: Int32 = 16, IFF_RUNNING: Int32 = 64, IFF_MULTICAST: Int32 = 0x1000
 public let CLOCK_UPTIME_RAW: Int32 = 1, CLOCK_MONOTONIC_RAW_APPROX: Int32 = 4
 
 public func clock_gettime_nsec_np(_ c: Int32) -> UInt64 { var t = timespec(); clock_gettime(c, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
 @_silgen_name("malloc_trim") private func trim(_ keep: Int) -> Int32
+@_silgen_name("malloc_usable_size") private func usable(_ p: UnsafeRawPointer?) -> Int
+public func malloc_size(_ p: UnsafeRawPointer?) -> Int { usable(p) }
 /// Gives back to the system what the heap no longer uses.
 @discardableResult public func malloc_zone_pressure_relief(_ zone: OpaquePointer?, _ goal: Int) -> Int { Int(trim(0)) }
 
