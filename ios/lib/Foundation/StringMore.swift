@@ -9,25 +9,36 @@ extension StringProtocol {
         while out.count < n { out.append(with[k % with.count]); k += 1 }
         return String(decoding: out, as: UTF16.self)
     }
-    public var capitalized: String {
+    public var capitalized: String { titled(false) }
+    /// In a language's own way what starts with a digit is a word too: `3rd`, where Swift alone says `3Rd`.
+    private func titled(_ digits: Bool) -> String {
         var out = "", inWord = false
         for c in self {
-            if c.isLetter { out += inWord ? c.lowercased() : c == "ß" ? "Ss" : c.unicodeScalars.count == 1 ? c.unicodeScalars.first!.properties.titlecaseMapping : c.uppercased(); inWord = true } else {
+            // An ideograph or a kana is a word by itself.
+            if c.isLetter, !(c.unicodeScalars.first!.value >= 0x2E80 && c.unicodeScalars.first!.value < 0xAC00) { out += inWord ? c.lowercased() : c == "ß" ? "Ss" : c.unicodeScalars.count == 1 ? c.unicodeScalars.first!.properties.titlecaseMapping : c.uppercased(); inWord = true } else {
                 out.append(c)
-                // Inside a word an apostrophe or a dot between letters doesn't end it.
-                if inWord, !(c == "'" || c == "’" || c == "." || c == "·" || c == ":" || c == "\u{AD}") { inWord = false }
+                // Inside a word an apostrophe between letters doesn't end it.
+                if digits, c.isNumber { inWord = true } else if inWord, !(c == "'" || c == "’" || c == "\u{AD}" || digits && c == "·") { inWord = false }
             }
         }
         return out
     }
-    public var localizedCapitalized: String { capitalized }
+    public var localizedCapitalized: String { capitalized(with: .current) }
     public var localizedLowercase: String { lowercased(with: .current) }
     public var localizedUppercase: String { uppercased(with: .current) }
-    public func capitalized(with locale: Locale?) -> String { capitalized }
+    public func capitalized(with locale: Locale?) -> String { finalSigmas(titled(true)) }
     /// Turkish and Azeri have their own two i's.
     public func lowercased(with locale: Locale?) -> String {
-        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return lowercased() }
-        return String(self).replacingOccurrences(of: "İ", with: "i").replacingOccurrences(of: "I", with: "ı").lowercased()
+        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return finalSigmas(lowercased()) }
+        return finalSigmas(String(self).replacingOccurrences(of: "İ", with: "i").replacingOccurrences(of: "I", with: "ı").lowercased())
+    }
+    /// A sigma that ends a word has a form of its own, which Swift alone doesn't give.
+    private func finalSigmas(_ out: String) -> String {
+        guard utf8.contains(0xCE), out.contains("σ") else { return out }
+        let was = Array(unicodeScalars), now = Array(out.unicodeScalars)
+        guard was.count == now.count else { return out }
+        func letter(_ i: Int) -> Bool { was.indices.contains(i) && was[i].properties.isCased }
+        return String(String.UnicodeScalarView(now.indices.map { was[$0] == "Σ" && now[$0] == "σ" && letter($0 - 1) && !letter($0 + 1) ? "ς" : now[$0] }))
     }
     public func uppercased(with locale: Locale?) -> String {
         guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return uppercased() }
@@ -50,7 +61,8 @@ extension StringProtocol {
     // MARK: %41
 
     public func addingPercentEncoding(withAllowedCharacters set: CharacterSet) -> String? {
-        withBytes(self) { b in
+        let set = set.kept.isEmpty ? set : set.subtracting(CharacterSet(charactersIn: set.kept))
+        return withBytes(self) { b in
             let more = b.reduce(0) { $1 < 128 && set.has(ascii: $1) ? $0 : $0 + 2 }
             guard more > 0 else { return String(self) }
             return String(unsafeUninitializedCapacity: b.count + more) { out in
@@ -126,7 +138,7 @@ extension StringProtocol {
         switch o.rawValue & 0xFF {
         case 0, 1:
             while i < r.upperBound { let a = around(i..<i, o.rawValue & 0xFF == 1); pieces.append((Swift.max(a.start, r.lowerBound)..<Swift.min(a.contentsEnd, r.upperBound), Swift.max(a.start, r.lowerBound)..<Swift.min(a.end, r.upperBound))); i = a.end }
-        case 2: while i < r.upperBound { let one = rangeOfComposedCharacterSequence(at: i); pieces.append((one, one)); i = one.upperBound }
+        case 2: while i < r.upperBound { let one = unicodeScalars[i] == "\r" ? i..<unicodeScalars.index(after: i) : unicodeScalars[i] == "\n" ? i..<unicodeScalars.index(after: i) : rangeOfComposedCharacterSequence(at: i); pieces.append((one, one)); i = one.upperBound }
         case 3, 4:
             let words = o.rawValue & 0xFF == 3
             var gap = i
@@ -147,7 +159,16 @@ extension StringProtocol {
     public func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? {
         switch (t, reverse) {
         case (.stripCombiningMarks, false), (.stripDiacritics, false): return _native_fold(String(self), 2)
-        case (.fullwidthToHalfwidth, false): return _native_fold(String(self), 4)
+        case (.fullwidthToHalfwidth, false):
+            var half: [Unicode.Scalar: Unicode.Scalar] = ["\u{3000}": " "]
+            for v in 0xFF61...0xFF9F as ClosedRange<UInt32> { let c = Unicode.Scalar(v)!; half[_native_normalize(String(c), 3).unicodeScalars.first!] = c }
+            for v in 0xFF01...0xFF5E as ClosedRange<UInt32> { half[Unicode.Scalar(v)!] = Unicode.Scalar(v - 0xFEE0) }
+            var out = String.UnicodeScalarView()
+            for c in unicodeScalars {
+                // A kana with its mark is two when it is narrow.
+                for part in (0x30A0...0x30FF).contains(c.value) ? Array(_native_normalize(String(c), 0).unicodeScalars) : [c] { out.append(half[part] ?? part) }
+            }
+            return String(out)
         case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
         case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
         case (.toLatin, false) where withBytes(self, isASCII): return String(self)

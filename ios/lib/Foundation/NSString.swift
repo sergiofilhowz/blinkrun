@@ -221,7 +221,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open var fastestEncoding: UInt { held.fastestEncoding.rawValue }
     open var smallestEncoding: UInt { held.smallestEncoding.rawValue }
     private var bytes: UnsafeMutablePointer<Int8>?
-    /// Good for as long as the object is.
+    /// Good for as long as the object is, and a while longer: `("a" as NSString).utf8String` is often the last that is seen of one.
     open var utf8String: UnsafePointer<Int8>? {
         let all = Array(held.utf8)
         bytes?.deallocate()
@@ -232,7 +232,12 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         return UnsafePointer(p)
     }
     open var fileSystemRepresentation: UnsafePointer<Int8> { utf8String! }
-    deinit { bytes?.deallocate() }
+    private static var gone: [UnsafeMutablePointer<Int8>] = []
+    deinit {
+        guard let bytes else { return }
+        NSString.gone.append(bytes)
+        if NSString.gone.count > 16 { NSString.gone.removeFirst().deallocate() }
+    }
     open func write(to url: URL, atomically: Bool, encoding e: UInt) throws { try held.write(to: url, atomically: atomically, encoding: .init(rawValue: e)) }
     open func write(toFile path: String, atomically: Bool, encoding e: UInt) throws { try held.write(toFile: path, atomically: atomically, encoding: .init(rawValue: e)) }
 
@@ -243,7 +248,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open var deletingLastPathComponent: String { Paths.parent(held) }
     open var deletingPathExtension: String { Paths.withoutExt(held) }
     open func appendingPathComponent(_ s: String) -> String { Paths.join(held, s) }
-    open func appendingPathExtension(_ s: String) -> String? { Paths.last(held).isEmpty || held == "/" ? nil : Paths.trimmed(held) + "." + s }
+    open func appendingPathExtension(_ s: String) -> String? { Paths.last(held).isEmpty || held == "/" ? nil : Paths.trimmed(Paths.squeezed(held)) + "." + s }
     open func strings(byAppendingPaths all: [String]) -> [String] { all.map(appendingPathComponent) }
     open func stringsByAppendingPaths(_ all: [String]) -> [String] { all.map(appendingPathComponent) }
     open var pathComponents: [String] { Paths.parts(held) }

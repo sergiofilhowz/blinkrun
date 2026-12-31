@@ -199,7 +199,17 @@ extension StringProtocol {
     func regexRange(_ pattern: String, _ o: String.CompareOptions, _ r: Range<Index>?) -> Range<Index>? {
         guard let e = RegexCache.get(pattern, o.contains(.caseInsensitive) ? .caseInsensitive : []) else { return nil }
         let (a, z) = offsets(r)
-        let found = withBytes(self) { b -> Range<Int>? in var m = RegexMatcher(e.program, b, a, z); return m.find(a, anchored: o.contains(.anchored)) ? m.group(0) : nil }
+        // One that starts or ends inside of a character isn't taken.
+        func whole(_ i: Int) -> Bool { let at = utf8.index(startIndex, offsetBy: i); return at == endIndex || index(before: index(after: at)) == at }
+        let found = withBytes(self) { b -> Range<Int>? in
+            var m = RegexMatcher(e.program, b, a, z), from = a
+            while from <= z, m.find(from, anchored: o.contains(.anchored)), let r = m.group(0) {
+                if isASCII(b) || whole(r.lowerBound) && whole(r.upperBound) { return r }
+                if o.contains(.anchored) { return nil }
+                from = Swift.max(r.upperBound, from + 1)
+            }
+            return nil
+        }
         return found.map { let i = utf8.index(startIndex, offsetBy: $0.lowerBound); return i..<utf8.index(i, offsetBy: $0.count) }
     }
     func regexReplacing(_ pattern: String, _ template: String, _ o: String.CompareOptions, _ r: Range<Index>?) -> String {

@@ -26,7 +26,7 @@ for area in ${@:-$(cd "$here/Tests/Cases" && ls *.swift | grep -v Say.swift | se
     (cd "$d" && TZ=UTC LANG=en_US.UTF-8 timeout 100 ./own > own.txt 2> own.err) || echo "$area: ended before its time, after $(tail -n 1 "$d/own.txt" | cut -c1-90) $(grep -aE "Fatal|not ready| in .* at .*Foundation/[A-Z]" "$d/own.err" | head -5)"
     like=$here/Tests/Apple/$area.txt
     if [ ! -e "$like" ]; then
-        swiftc -swift-version 5 -Onone -suppress-warnings -module-name $area "$d/main.swift" -o "$d/linux" && (cd "$d" && TZ=UTC LANG=en_US.UTF-8 timeout 100 ./linux > linux.txt 2> /dev/null) || true
+        swiftc -D JUDGE -swift-version 5 -Onone -suppress-warnings -module-name $area "$d/main.swift" -o "$d/linux" && (cd "$d" && TZ=UTC LANG=en_US.UTF-8 timeout 100 ./linux > linux.txt 2> /dev/null) || true
         like=$d/linux.txt
     fi
     diff -a <(plain "$like") <(plain "$d/own.txt") > "$d/diff.txt" || true

@@ -28,7 +28,7 @@ enum Paths {
     static func withoutExt(_ path: String) -> String {
         let ext = ext(path)
         let path = trimmed(path)
-        return ext.isEmpty ? path : String(decoding: path.utf8.dropLast(ext.utf8.count + 1), as: UTF8.self)
+        return ext.isEmpty ? squeezed(path) : String(decoding: path.utf8.dropLast(ext.utf8.count + 1), as: UTF8.self)
     }
     static func join(_ path: String, _ more: String) -> String {
         if path.isEmpty { return trimmed(squeezed(more)) }

@@ -7,6 +7,9 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
 
     var low: UInt64 = 0, high: UInt64 = 0
     var rest = Rest.runs([])
+    /// What the set has and percent encoding writes out all the same, when it is Apple's own for a path or a host and nobody changed it:
+    /// a path that starts with `a:` would be taken for a scheme.
+    private(set) var kept = ""
 
     indirect enum Rest: Hashable, Sendable {
         /// Where the set starts and stops, in turns: `[a, b, c, d]` is a..<b and c..<d.
@@ -122,7 +125,7 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
         rest = .kinds(kinds)
         for v in UInt8(0)..<128 where kinds >> CharacterSet.kind(Unicode.Scalar(v)) & 1 != 0 { set(v) }
     }
-    private init(ascii: String) { for c in ascii.utf8 { set(c) } }
+    private init(ascii: String, but kept: String = "") { for c in ascii.utf8 { set(c) }; self.kept = kept }
     private mutating func set(_ c: UInt8) { if c < 64 { low |= 1 << UInt64(c) } else { high |= 1 << UInt64(c - 64) } }
 
     public init(charactersIn text: String) { self.init(text.unicodeScalars) }
@@ -170,7 +173,7 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
     var isEmptyBeyondASCII: Bool { rest == .runs([]) }
     public func hasMember(inPlane plane: UInt8) -> Bool {
         if plane == 0, low | high != 0 { return true }
-        return (UInt32(plane) << 16..<UInt32(plane) + 1 << 16).contains { Unicode.Scalar($0).map(contains) ?? false }
+        return ((UInt32(plane) << 16)..<((UInt32(plane) + 1) << 16)).contains { Unicode.Scalar($0).map(contains) ?? false }
     }
     public var isEmpty: Bool { low | high == 0 && rest.flat.isEmpty }
     public var inverted: CharacterSet { CharacterSet(~low, ~high, rest.inverted) }
@@ -178,6 +181,7 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
 
     @discardableResult public mutating func insert(_ c: Unicode.Scalar) -> (inserted: Bool, memberAfterInsert: Unicode.Scalar) {
         let there = contains(c)
+        kept = ""
         if !there { formUnion(CharacterSet(charactersIn: c...c)) }
         return (!there, c)
     }
@@ -233,8 +237,8 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
     private static let unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     public static let urlUserAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=")
     public static let urlPasswordAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=")
-    public static let urlHostAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:[]")
-    public static let urlPathAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,=:@/")
+    public static let urlHostAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:[]", but: ":[]")
+    public static let urlPathAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:@/", but: ":")
     public static let urlQueryAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:@/?")
     public static let urlFragmentAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:@/?")
 }

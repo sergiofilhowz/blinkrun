@@ -96,8 +96,7 @@ private func textOf(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding
         for c in b { if c < 0x80 { out.append(Unicode.Scalar(c)) } else if let s = high[Int(c) - 0x80] { out.append(s) } else { return nil } }
         return String(out)
     case .utf16:
-        // Without a mark, the machine's own order.
-        guard let (e, n) = markOf(b), e == .utf16BigEndian || e == .utf16LittleEndian else { return units(b, big: false) }
+        guard let (e, n) = markOf(b), e == .utf16BigEndian || e == .utf16LittleEndian else { return units(b, big: true) }
         return units(UnsafeBufferPointer(rebasing: b[n...]), big: e == .utf16BigEndian)
     case .utf16BigEndian: return units(b, big: true)
     case .utf16LittleEndian: return units(b, big: false)
@@ -143,7 +142,7 @@ private func highHalf(_ e: String.Encoding) -> [Unicode.Scalar?] {
 extension StringProtocol {
     public func data(using encoding: String.Encoding, allowLossyConversion lossy: Bool = false) -> Data? { bytesOf(self, encoding, lossy).map { Data(whole: $0) } }
     public func canBeConverted(to encoding: String.Encoding) -> Bool { bytesOf(self, encoding, false) != nil }
-    public func lengthOfBytes(using encoding: String.Encoding) -> Int { encoding == .utf8 ? utf8.count : encoding == .utf16 ? utf16.count * 2 : bytesOf(self, encoding, false)?.count ?? 0 }
+    public func lengthOfBytes(using encoding: String.Encoding) -> Int { encoding == .utf8 ? utf8.count : encoding == .utf16 ? utf16.count * 2 : bytesOf(self, encoding, false).map { $0.count - (encoding == .utf32 ? 4 : 0) } ?? 0 }
     public func maximumLengthOfBytes(using encoding: String.Encoding) -> Int {
         switch encoding {
         case .utf8: return utf16.count * 3
@@ -153,7 +152,7 @@ extension StringProtocol {
         }
     }
     public var fastestEncoding: String.Encoding { withBytes(self, isASCII) ? .ascii : .utf16 }
-    public var smallestEncoding: String.Encoding { withBytes(self, isASCII) ? .ascii : .utf8 }
+    public var smallestEncoding: String.Encoding { withBytes(self, isASCII) ? .ascii : canBeConverted(to: .macOSRoman) ? .macOSRoman : .utf8 }
     public func cString(using encoding: String.Encoding) -> [CChar]? { bytesOf(self, encoding, false).map { $0.map { CChar(bitPattern: $0) } + [0] } }
     public func getCString(_ buffer: inout [CChar], maxLength: Int, encoding: String.Encoding) -> Bool {
         guard let all = cString(using: encoding), all.count <= Swift.min(maxLength, buffer.count) else { return false }
@@ -170,12 +169,17 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
     func each(_ of: (Unicode.Scalar) -> UInt8?) -> [UInt8]? {
         var out: [UInt8] = []
         out.reserveCapacity(s.utf8.count)
-        for c in s.unicodeScalars {
+        let all = s.unicodeScalars
+        var i = all.startIndex
+        while i < all.endIndex {
+            var c = all[i]
+            i = all.index(after: i)
+            // A letter and its mark are one where there is one for both.
+            if i < all.endIndex, isMark(all[i]) { let both = _native_normalize(String(String.UnicodeScalarView([c, all[i]])), 1).unicodeScalars; if both.count == 1, of(both.first!) != nil { c = both.first!; i = all.index(after: i) } }
             if let b = of(c) { out.append(b); continue }
             guard lossy else { return nil }
-            // A letter without its marks where there is one, or a question mark.
-            let bare = _native_normalize(String(c), 2).unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }.compactMap(of)
-            out += bare.isEmpty ? [63] : bare
+            // One mark for each, or for each half of it.
+            if encoding == .ascii { out.append(255) } else { out += c.value > 0xFFFF ? [63, 63] : [63] }
         }
         return out
     }
@@ -199,13 +203,8 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
         var back: [Unicode.Scalar: UInt8] = [:]
         for (i, c) in highHalf(encoding).enumerated() { if let c { back[c] = UInt8(0x80 + i) } }
         return each { $0.isASCII ? UInt8($0.value) : back[$0] }
-    case .nonLossyASCII:
-        return s.utf16.flatMap { u -> [UInt8] in
-            if u == 92 { return [92, 92] }
-            if u < 128 { return [UInt8(u)] }
-            let digits = String(u, radix: u < 256 ? 8 : 16)
-            return Array((u < 256 ? "\\" : "\\u" + String(repeating: "0", count: 4 - digits.count)).utf8) + Array(digits.utf8)
-        }
+    // What isn't ASCII would be written with escapes, and Apple's gives nothing.
+    case .nonLossyASCII: return withBytes(s, isASCII) ? Array(s.utf8) : nil
     case .utf16: return units([0xFF, 0xFE], big: false)
     case .utf16LittleEndian: return units([], big: false)
     case .utf16BigEndian: return units([], big: true)

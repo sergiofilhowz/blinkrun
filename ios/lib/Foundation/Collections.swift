@@ -379,15 +379,17 @@ enum OldStyle {
         switch v {
         case let v as NSArray: return list(v.held, pad, indent, "(", ")")
         case let v as NSSet: return set(v.allObjects, indent)
-        case let v as NSDictionary: return text(v.held, indent)
+        case let v as NSDictionary: return pairs(v.held, pad, indent)
         case let v as String: return quoted(v)
         case let v as [Any]: return list(v, pad, indent, "(", ")")
-        case let v as [AnyHashable: Any]:
-            // Apple sorts the keys when all of them are text.
-            let keys = v.keys.allSatisfy { $0.base is String } ? v.keys.sorted { ($0.base as! String) < ($1.base as! String) } : Array(v.keys)
-            return "{\n" + keys.map { "\(pad)    \(text($0.base, indent + 1)) = \(whole(v[$0]!, indent + 1));\n" }.joined() + pad + "}"
+        case let v as [AnyHashable: Any]: return pairs(v, pad, indent)
         default: return quoted(Formatted.shown(v, nil))
         }
+    }
+    private static func pairs(_ v: [AnyHashable: Any], _ pad: String, _ indent: Int) -> String {
+        // Apple sorts the keys when all of them are text.
+        let keys = v.keys.allSatisfy { $0.base is String } ? v.keys.sorted { ($0.base as! String) < ($1.base as! String) } : Array(v.keys)
+        return "{\n" + keys.map { "\(pad)    \(text($0.base, indent + 1)) = \(whole(v[$0]!, indent + 1));\n" }.joined() + pad + "}"
     }
     private static func list(_ all: [Any], _ pad: String, _ indent: Int, _ open: String, _ close: String) -> String {
         "\(open)\n" + all.map { "\(pad)    \(whole($0, indent + 1))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + close

@@ -21,7 +21,7 @@ extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] 
 
 enum Formatted {
     struct Spec {
-        var left = false, plus = false, space = false, alternate = false, zeros = false, grouped = false
+        var left = false, plus = false, space = false, alternate = false, zeros = false
         var width = 0, precision: Int?, size = 8
     }
 
@@ -53,7 +53,6 @@ enum Formatted {
                     case 32: s.space = true
                     case 35: s.alternate = true
                     case 48: s.zeros = true
-                    case 39: s.grouped = true
                     default: break flags
                     }
                     i += 1
@@ -76,18 +75,20 @@ enum Formatted {
                 guard i < n else { break }
                 let c = f[i]
                 i += 1
-                if c == 37 { out.append(37); continue }
+                // What asks for nothing takes nothing.
+                guard c >= 64, "@dDiuUxXoOpcCsSfFeEgGaA".utf8.contains(c) else { out.append(c); continue }
                 let arg = which.map { $0 < args.count ? args[$0] : nil } ?? take()
                 guard let arg else { continue }
                 switch c {
-                case 64: pad(Array(shown(arg, locale).utf8), s, &out)
+                // An object takes no width.
+                case 64: out += shown(arg, locale).utf8
                 case 100, 105, 68: let v = whole(arg, s.size); integer(v.signed.magnitude, v.signed < 0, 10, false, s, locale, &out)
                 case 117, 85: integer(whole(arg, s.size).unsigned, nil, 10, false, s, locale, &out)
                 case 120: integer(whole(arg, s.size).unsigned, nil, 16, false, s, nil, &out)
                 case 88: integer(whole(arg, s.size).unsigned, nil, 16, true, s, nil, &out)
                 case 111, 79: integer(whole(arg, s.size).unsigned, nil, 8, false, s, nil, &out)
                 case 112: s.alternate = true; integer(pointer(arg), nil, 16, false, s, nil, &out)
-                case 99: out.isEmpty && false ? () : pad([UInt8(truncatingIfNeeded: whole(arg, 4).unsigned)], s, &out)
+                case 99: let v = UInt8(truncatingIfNeeded: whole(arg, 4).unsigned); pad(v == 0 ? [] : Array(String(Character(Unicode.Scalar(v))).utf8), s, &out)
                 case 67: pad(Array(String(Character(Unicode.Scalar(UInt32(truncatingIfNeeded: whole(arg, 4).unsigned)) ?? "\u{FFFD}")).utf8), s, &out)
                 case 102, 70, 101, 69, 103, 71, 97, 65: real(double(arg), c, s, locale, &out)
                 case 115, 83:
@@ -192,7 +193,7 @@ enum Formatted {
     private static func signed(_ sign: [UInt8], _ l: LocaleData) -> [UInt8] { sign == [45] ? Array(l.symbols[4].utf8) : sign == [43] ? Array(l.symbols[3].utf8) : [] }
     private static func real(_ v: Double, _ c: UInt8, _ s: Spec, _ locale: Locale?, _ out: inout [UInt8]) {
         let l = c | 32 == 97 ? nil : locale?.held
-        var sign: [UInt8] = v.sign == .minus && !v.isNaN ? [45] : s.plus ? [43] : s.space ? [32] : []
+        var sign: [UInt8] = v.isNaN ? [] : v.sign == .minus ? [45] : s.plus ? [43] : s.space ? [32] : []
         let upper = c < 97 || l != nil
         if let l { sign = signed(sign, l) }
         guard v.isFinite else { if let l { return pad(sign + Array(l.symbols[v.isNaN ? 7 : 6].utf8), s, &out) }; return pad(sign + Array((v.isNaN ? upper ? "NAN" : "nan" : upper ? "INF" : "inf").utf8), s, &out) }
@@ -242,8 +243,8 @@ enum Formatted {
         return [digits[0]] + (p > 0 || dot ? point(locale) + digits[1...] : []) + power(e, upper)
     }
     private static func hexadecimal(_ v: Double, _ precision: Int?, _ upper: Bool) -> [UInt8] {
-        var bits = v.significandBitPattern, lead: UInt64 = v == 0 || v.isSubnormal ? 0 : 1
-        let e = v == 0 ? 0 : v.isSubnormal ? -1022 : v.exponent
+        var bits = v == 0 ? 0 : v.significand.significandBitPattern, lead: UInt64 = v == 0 ? 0 : 1
+        let e = v == 0 ? 0 : Int(v.exponent)
         var digits = 13
         if let precision {
             if precision < 13 {
