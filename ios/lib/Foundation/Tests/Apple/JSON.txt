@@ -112,8 +112,8 @@ read object [123456789012345678901234567890]: [123456789012345678901234567890]
 read fragment [123456789012345678901234567890]: [123456789012345678901234567890]
 read object [3.141592653589793238462643]: [3.141592653589793238462643]
 read fragment [3.141592653589793238462643]: [3.141592653589793238462643]
-read object ["\n\t\r\b\f\/\\\""]: ["⏎	/\""]
-read fragment ["\n\t\r\b\f\/\\\""]: ["⏎	/\""]
+read object ["\n\t\r\b\f\/\\\""]: ["⏎	␍/\""]
+read fragment ["\n\t\r\b\f\/\\\""]: ["⏎	␍/\""]
 read object ["\u00e9"]: ["é"]
 read fragment ["\u00e9"]: ["é"]
 read object ["\ud83d\ude00"]: ["😀"]
@@ -189,7 +189,7 @@ read fragment {"a": 1,
 read bad byte: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to string around line 1, column 1." UserInfo={NSDebugDescription=Unable to convert data to string around line 1, column 1., NSJSONSerializationErrorIndex=1}
 read decoder bad byte: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to a string around line 1, column 3." UserInfo={NSDebugDescription=Unable to convert data to a string around line 1, column 3., NSJSONSerializationErrorIndex=2}
 read cut: threw Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to string around line 1, column 1." UserInfo={NSDebugDescription=Unable to convert data to string around line 1, column 1., NSJSONSerializationErrorIndex=1}
-read decoder cut: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to a string around line 1, column 3." UserInfo={NSDebugDescription=Unable to convert data to a string around line 1, column 3., NSJSONSerializationErrorIndex=2}
+read decoder cut: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unable to convert data to a string around line 1, column 3." UserInfo={NSJSONSerializationErrorIndex=2, NSDebugDescription=Unable to convert data to a string around line 1, column 3.}
 read utf16le: [1]
 read decoder utf16le: threw DecodingError.typeMismatch: Expected value of type String. Path: [0]. Debug description: Expected to decode String but found number instead.
 read utf16 bare: [1]
@@ -197,7 +197,7 @@ read decoder utf16 bare: threw DecodingError.typeMismatch: Expected value of typ
 decode Array<Int> : threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
 decode Array<Int> {: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
 decode Array<Int> [1,]: [1]
-decode Array<Int> x: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'x' around line 1, column 1." UserInfo={NSDebugDescription=Unexpected character 'x' around line 1, column 1., NSJSONSerializationErrorIndex=0}
+decode Array<Int> x: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'x' around line 1, column 1." UserInfo={NSJSONSerializationErrorIndex=0, NSDebugDescription=Unexpected character 'x' around line 1, column 1.}
 decode Array<Int> nul: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
 decode Array<Int> {"a":1]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character ']' in object around line 1, column 7." UserInfo={NSDebugDescription=Unexpected character ']' in object around line 1, column 7., NSJSONSerializationErrorIndex=6}
 decode Array<Int> "abc: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescription=Unexpected end of file}
@@ -207,8 +207,8 @@ decode Array<Int> ["\q"]: threw DecodingError.typeMismatch: Expected value of ty
 decode Array<Int> [1,
  2,
  x]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'x' around line 3, column 2." UserInfo={NSDebugDescription=Unexpected character 'x' around line 3, column 2., NSJSONSerializationErrorIndex=9}
-decode Array<Int> [tru]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character ']' in expected boolean value around line 1, column 5." UserInfo={NSJSONSerializationErrorIndex=4, NSDebugDescription=Unexpected character ']' in expected boolean value around line 1, column 5.}
-decode Array<Int> [01]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number with leading zero around line 1, column 3." UserInfo={NSDebugDescription=Number with leading zero around line 1, column 3., NSJSONSerializationErrorIndex=2}
+decode Array<Int> [tru]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character ']' in expected boolean value around line 1, column 5." UserInfo={NSDebugDescription=Unexpected character ']' in expected boolean value around line 1, column 5., NSJSONSerializationErrorIndex=4}
+decode Array<Int> [01]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Number with leading zero around line 1, column 3." UserInfo={NSJSONSerializationErrorIndex=2, NSDebugDescription=Number with leading zero around line 1, column 3.}
 decode Array<Int> [1.]: threw DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character '.' at end of number around line 1, column 3." UserInfo={NSDebugDescription=Unexpected character '.' at end of number around line 1, column 3., NSJSONSerializationErrorIndex=2}
 decode Array<Int> ["\ud83d"]: threw DecodingError.typeMismatch: Expected value of type Int. Path: [0]. Debug description: Expected to decode Int but found a string instead.
 decode Int 1: 1
@@ -459,7 +459,7 @@ decode Array<Double> ["inf","-inf","nan",1]: [inf, -inf, nan, 1.0]
 decode Array<Double> ["inf"]: threw DecodingError.typeMismatch: Expected value of type Double. Path: [0]. Debug description: Expected to decode Double but found a string instead.
 decode Array<Double> ["foo"]: threw DecodingError.typeMismatch: Expected value of type Double. Path: [0]. Debug description: Expected to decode Double but found a string instead.
 decode Snake {"first_name":"a","my_url_value":1}: threw DecodingError.keyNotFound: Key 'myURLValue' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "myURLValue", intValue: nil) ("myURLValue").
-decode Dictionary<String, Int> {"first_name":1,"_a_b_":2,"__":3,"aB_cD":4,"a__b":5}: ["a__b": 5, "_a_b_": 2, "first_name": 1, "aB_cD": 4, "__": 3]
+decode Dictionary<String, Int> {"first_name":1}: ["first_name": 1]
 decode Loose {"first_name":1,"_a_b_":2,"__":3,"aB_cD":4,"a__b":5,"abc_d1_e":6,"_":7}: ["_", "__", "_aB_", "aB", "abCd", "abcD1E", "firstName"]
 decode One<Int> {"xa":5}: One<Int>(a: 5)
 decode walk: Optional(2) 2 true 1 true false

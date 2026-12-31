@@ -253,7 +253,9 @@ extension StringProtocol {
         if a.utf8.elementsEqual(b.utf8) { return .orderedSame }
         let r = _native_collate(a, b, locale.identifier, o.native | (o.contains(.numeric) ? 8 : 0))
         if r != 0 { return r < 0 ? .orderedAscending : .orderedDescending }
-        return o.contains(.forcedOrdering) ? a.plainly(b, []) : .orderedSame
+        guard o.contains(.forcedOrdering) else { return .orderedSame }
+        let finer = _native_collate(a, b, locale.identifier, 8)
+        return finer < 0 ? .orderedAscending : finer > 0 ? .orderedDescending : a.plainly(b, [])
     }
     public func caseInsensitiveCompare<T: StringProtocol>(_ other: T) -> ComparisonResult { plainly(String(other), .caseInsensitive) }
     public func localizedCompare<T: StringProtocol>(_ other: T) -> ComparisonResult { collate(other, [], .current) }

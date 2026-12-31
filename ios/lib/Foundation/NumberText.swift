@@ -25,6 +25,8 @@ struct NumberDigits {
         trim()
     }
     init(_ v: Double) { self.init(text: v.description, v.sign == .minus, v.isNaN, v.isInfinite) }
+    /// Rounded to so many places by all of its digits and not by the few that tell it apart.
+    init(fixed v: Double, _ places: Int) { self.init(text: String(format: "%.\(places)f", v), v < 0, v.isNaN, v.isInfinite) }
     init(_ v: Float) { self.init(text: v.description, v.sign == .minus, v.isNaN, v.isInfinite) }
     init(_ v: Decimal) {
         minus = v.minus

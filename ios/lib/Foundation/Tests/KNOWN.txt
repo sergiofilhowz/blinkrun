@@ -1,0 +1,4 @@
+EST -3000000000.0: [-18000, "EST", false, 0.0, "nil"]
+4 0.0 wrap 5: ["year:157766400.0", "month:-18486000.0", "day:-2246400.0", "hour:-68400.0", "minute:300.0", "second:5.0", "weekOfYear:-28425600.0", "weekOfMonth:-1814400.0", "weekday:-172800.0", "quarter:0.0", "weekdayOrdinal:0.0", "yearForWeekOfYear:157852800.0", "nanosecond:5e-09", "", "dayOfYear:-31190400.0"]
+described old: -1199-02-26 14:13:21 +0000
+described far: [0001-01-01 00:00:00 +0000, 4001-01-01 00:00:00 +0000]

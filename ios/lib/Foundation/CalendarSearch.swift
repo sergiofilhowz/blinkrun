@@ -8,7 +8,18 @@ extension Calendar {
         /// A day that isn't there, and the one after it.
         var missing = false
 
-        init(_ c: Calendar, _ want: DateComponents, from day: Int, _ forward: Bool) { (self.c, self.want, self.day, self.forward) = (c, want, day, forward) }
+        /// The first such weekday of each such month alone, as Apple's has it, and not of the month it starts in.
+        let once: Bool
+
+        init(_ c: Calendar, _ want: DateComponents, from start: Int, _ forward: Bool) {
+            (self.c, self.want, self.forward) = (c, want, forward)
+            once = forward && want.month != nil && want.day == nil && want.weekday != nil && want.weekdayOrdinal == nil && want.dayOfYear == nil && want.weekOfMonth == nil && want.weekOfYear == nil
+            let p = c.parts(start), timed = want.hour != nil || want.minute != nil || want.second != nil || want.nanosecond != nil
+            if once, p.month == want.month { day = start - p.day + 1 + c.length(p.year, p.month) } else if forward { day = start - 1 } else {
+                // Backwards, the day that it is already doesn't count.
+                day = want.day == p.day && want.month == nil || !timed && want.day == nil && want.weekday == p.weekday ? start - 1 : start + 1
+            }
+        }
 
         private func fits(_ d: Int, _ p: Calendar.Parts) -> Bool {
             if let w = want.weekday, w != p.weekday { return false }
@@ -65,7 +76,11 @@ extension Calendar {
                 }
                 let one = day, ok = fits(one, p)
                 day += forward ? 1 : -1
-                if ok { left = 800; return one }
+                if ok {
+                    left = 800
+                    if once { day = one - p.day + 1 + last }
+                    return one
+                }
                 if !((day - one) % 31 == 0) { tick += 1; if tick > 31 { tick = 0; left -= 1 } }
             }
             return nil
@@ -96,6 +111,7 @@ extension Calendar {
                     let wall = day * 86400 + h * 3600 + m * 60 + s, t = zone.gmt(wall, last: last)
                     if t + zone.at(t).offset == wall { out.append((Date(timeIntervalSinceReferenceDate: Double(t) + part), true)); continue }
                     // The clock jumped over it.
+                    if want.hour == nil { continue }
                     let jump = zone.next(t - 86400) ?? t
                     switch policy {
                     case .strict: break
@@ -114,7 +130,7 @@ extension Calendar {
         if let t = want.timeZone { own.timeZone = t }
         let forward = direction == .forward
         guard Component.counted.contains(where: { want.value(for: $0) != nil }) else { return }
-        var days = Days(own, want, from: own.wall(start).day + (forward ? -1 : 1), forward), stop = false, before = start
+        var days = Days(own, want, from: own.wall(start).day, forward), stop = false, before = start
         while let day = days.next() {
             let all = own.times(day, want, matchingPolicy, repeatedTimePolicy == .last, missing: days.missing)
             for (d, exact) in forward ? all : all.reversed() where forward ? d > before : d < before {
@@ -123,7 +139,6 @@ extension Calendar {
                 if stop { return }
             }
         }
-        f(nil, false, &stop)
     }
     public func nextDate(after d: Date, matching want: DateComponents, matchingPolicy: MatchingPolicy, repeatedTimePolicy: RepeatedTimePolicy = .first, direction: SearchDirection = .forward) -> Date? {
         var out: Date?
@@ -154,7 +169,7 @@ extension Calendar {
     }
 
     private func dates(_ start: Date, _ range: Range<Date>?, _ next: @escaping @Sendable (Int) -> Date?) -> DateSequence {
-        DateSequence { var n = 0; return { while let d = next(n) { n += 1; if let range { if d >= range.upperBound { return nil }; if d < range.lowerBound { continue } }; return d }; return nil } }
+        DateSequence { var n = 1; return { while let d = next(n) { n += 1; if let range { if d >= range.upperBound { return nil }; if d < range.lowerBound { continue } }; return d }; return nil } }
     }
     public func dates(byAdding c: Component, value: Int = 1, startingAt start: Date, in range: Range<Date>? = nil, wrappingComponents w: Bool = false) -> DateSequence { dates(start, range) { date(byAdding: c, value: value * $0, to: start, wrappingComponents: w) } }
     public func dates(byAdding c: DateComponents, startingAt start: Date, in range: Range<Date>? = nil, wrappingComponents w: Bool = false) -> DateSequence {

@@ -74,7 +74,9 @@ final class JSONReading: Decoder {
     }
     func mismatch<T>(_ type: T.Type, _ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?) -> DecodingError {
         let path = CodingTrail.path(trail, key)
-        if text.kind(i) == JSONText.null { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of type \(type) -- found null value instead")) }
+        // Apple's says nothing more of a decimal, and calls null another type for a Bool alone.
+        if text.kind(i) != JSONText.null, type == Decimal.self { return .typeMismatch(type, .init(codingPath: path, debugDescription: "")) }
+        if text.kind(i) == JSONText.null, type != Bool.self { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of type \(type) -- found null value instead")) }
         return .typeMismatch(type, .init(codingPath: path, debugDescription: "Expected to decode \(type) but found \(found(i)) instead."))
     }
     private func bad(_ i: Int) -> any Error { JSONFault(text: "Number \(text.digits(i)) is not representable in Swift.", at: nil).error(UnsafeBufferPointer(start: nil, count: 0)) }
@@ -86,7 +88,7 @@ final class JSONReading: Decoder {
         let said = text.digits(i)
         if let v = T(said) { return v }
         // `1.0` and `1e2` are whole numbers too.
-        if kind == JSONText.real, let v = text.double(i), abs(v) < 9007199254740992, let r = T(exactly: v) { return r }
+        if kind == JSONText.real, let v = text.double(i) ?? Double(said), abs(v) < 9007199254740992, let r = T(exactly: v) { return r }
         if kind == JSONText.real, let d = Decimal(string: said, locale: nil), let r = T(d.description) { return r }
         throw bad(i)
     }

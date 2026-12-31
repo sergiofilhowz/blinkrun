@@ -22,8 +22,8 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     private var zone: TimeZone?
     private var first: Int?, days: Int?
     private var auto = false
-    /// Whether what is before 15 October 1582 is of the Julian calendar.
-    var julian: Bool { identifier != .iso8601 }
+    /// What is before 15 October 1582 is of the Julian calendar, and so has Apple's ISO 8601.
+    var julian: Bool { true }
 
     public init(identifier: Identifier) {
         switch identifier {
@@ -31,7 +31,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         default: unready("the calendar \(identifier.rawValue)")
         }
         self.identifier = identifier
-        locale = Locale(identifier: "")
+        locale = Locale(identifier: identifier == .iso8601 ? "en_001" : "")
     }
     public static var current: Calendar { let l = Locale.current; var c = Calendar(identifier: l.held.calendar); c.locale = l; return c }
     public static var autoupdatingCurrent: Calendar { var c = current; c.auto = true; return c }
@@ -172,7 +172,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         let day: Int
         if let d = c.day { day = d >= 1 && d <= 31 ? Civil.day(y, m, min(d, length(y, m)), julian: julian) + max(0, d - length(y, m)) : one + d - 1 }
         else if let w = c.weekOfYear, c.weekday != nil || c.yearForWeekOfYear != nil || c.year == nil && c.month == nil { day = inWeek(start(ofWeek: w, c.yearForWeekOfYear.map { year(nil, $0) } ?? y), c.weekday) }
-        else if let w = c.weekOfMonth, c.weekday != nil || c.weekdayOrdinal == nil {
+        else if let w = c.weekOfMonth, c.weekday != nil {
             let into = (Civil.weekday(one) - firstWeekday + 7) % 7
             day = inWeek(one - into + (7 - into >= minimumDaysInFirstWeek ? 0 : 7) + (w - 1) * 7, c.weekday)
         } else if let d = c.dayOfYear { day = Civil.day(y, 1, 1, julian: julian) + d - 1 }
@@ -212,13 +212,14 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .nanosecond: return d + Double(n) / 1e9
         case .day, .weekday, .dayOfYear: let w = wall(d); return moved(d, w, to: w.day + n)
         case .weekOfYear, .weekOfMonth, .weekdayOrdinal: let w = wall(d); return moved(d, w, to: w.day + 7 * n)
-        case .year, .quarter, .month:
-            let w = wall(d), p = parts(w.day), months = p.year * 12 + p.month - 1 + n * (c == .year ? said(p.year).era == 0 && identifier == .gregorian ? -12 : 12 : c == .quarter ? 3 : 1)
+        case .year, .month:
+            let w = wall(d), p = parts(w.day), months = p.year * 12 + p.month - 1 + n * (c == .year ? 12 : 1)
             let y = Civil.floor(months, 12), m = months - y * 12 + 1
             return moved(d, w, to: Civil.day(y, m, min(p.day, Civil.length(y, m, julian: julian)), julian: julian))
         case .yearForWeekOfYear:
-            let w = wall(d), p = parts(w.day), at = weekOfYear(p), y = at.year + n, weeks = (start(ofWeek: 1, y + 1) - start(ofWeek: 1, y)) / 7
-            return moved(d, w, to: start(ofWeek: min(at.week, weeks), y) + (p.weekday - firstWeekday + 7) % 7)
+            let w = wall(d), p = parts(w.day), at = weekOfYear(p), y = at.year + n
+            return moved(d, w, to: start(ofWeek: at.week, y) + (p.weekday - firstWeekday + 7) % 7)
+        // Neither eras nor quarters are added by Apple's, which gives the date back.
         default: return d
         }
     }
@@ -231,18 +232,31 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .hour: let h = w.second / 3600; return d + Double(round(h + n, 24) - h) * 3600
         case .minute: let m = w.second / 60 % 60; return d + Double(round(m + n, 60) - m) * 60
         case .second: let s = w.second % 60; return d + Double(round(s + n, 60) - s)
-        case .nanosecond: let v = Calendar.part(d); return d + Double(round(v + n, 1_000_000_000) - v) / 1e9
+        case .nanosecond: return d + Double(n) * 1e-9
         case .day: return moved(d, w, to: w.day - p.day + 1 + round(p.day - 1 + n, length(p.year, p.month)))
         case .dayOfYear: return moved(d, w, to: w.day - p.ofYear + 1 + round(p.ofYear - 1 + n, length(ofYear: p.year)))
         case .weekday: let into = (p.weekday - firstWeekday + 7) % 7; return moved(d, w, to: w.day - into + round(into + n, 7))
         case .month: let m = round(p.month - 1 + n, 12) + 1; return moved(d, w, to: Civil.day(p.year, m, min(p.day, length(p.year, m)), julian: julian))
         case .weekdayOrdinal:
             let first = (p.day - 1) % 7, count = (length(p.year, p.month) - 1 - first) / 7 + 1
-            return moved(d, w, to: w.day + 7 * (round((p.day - 1) / 7 + n, count) - (p.day - 1) / 7))
+            return d + Double(round((p.day - 1) / 7 + n, count) - (p.day - 1) / 7) * 604800
         case .weekOfYear:
-            let at = weekOfYear(p), weeks = (start(ofWeek: 1, at.year + 1) - start(ofWeek: 1, at.year)) / 7
-            return moved(d, w, to: w.day + 7 * (round(at.week - 1 + n, weeks) - at.week + 1))
-        case .weekOfMonth: unready("adding a weekOfMonth that wraps")
+            // The year's last week is found as ICU does, which gives one more or one less than there are in some calendars.
+            let at = weekOfYear(p), day = p.ofYear + (at.year < p.year ? length(ofYear: at.year) : at.year > p.year ? -length(ofYear: p.year) : 0)
+            var to = at.week + n
+            if to < 1 || to > 52 {
+                var last = length(ofYear: at.year)
+                let into = round(last - day + p.weekday - firstWeekday, 7)
+                if 6 - into >= minimumDaysInFirstWeek { last -= 7 }
+                let weeks = week(last, into + 1)
+                to = (to + weeks - 1) % weeks + 1
+            }
+            return moved(d, w, to: w.day + 7 * (to - at.week))
+        case .weekOfMonth:
+            // Whole weeks of the month, whose first and last may be short: a day that isn't in them is its first or last.
+            let into = (p.weekday - firstWeekday + 7) % 7, head = ((into - p.day + 1) % 7 + 7) % 7, last = length(p.year, p.month)
+            let from = 7 - head < minimumDaysInFirstWeek ? 8 - head : 1 - head, to = last + 7 - (last - p.day + into) % 7
+            return moved(d, w, to: w.day - p.day + min(max(round(p.day + n * 7 - from, to - from) + from, 1), last))
         default: return add(c, n, to: d)
         }
     }
@@ -269,7 +283,6 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .day, .weekday, .dayOfYear: unit = 86400
         case .weekOfYear, .weekOfMonth, .weekdayOrdinal: unit = 604800
         case .month: unit = 2_629_746
-        case .quarter: unit = 7_889_238
         case .year, .yearForWeekOfYear: unit = 31_556_952
         default: return (0, a)
         }
@@ -288,7 +301,6 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         for c in Component.counted where all.contains(c) { let (n, next) = count(c, at, b); at = next; out.setValue(n, for: c) }
         if all.contains(.calendar) { out.calendar = self }
         if all.contains(.timeZone) { out.timeZone = timeZone }
-        if all.contains(.month) { out.isLeapMonth = false }
         return out
     }
     public func dateComponents(_ all: Set<Component>, from a: DateComponents, to b: DateComponents) -> DateComponents {
@@ -317,7 +329,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         switch c {
         case .era:
             guard p.year > 0 else { return nil }
-            return DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(start(ofDay: Civil.day(1, 1, 1, julian: julian)))), duration: 4_398_046_511_104)
+            return DateInterval(start: Date(timeIntervalSinceReferenceDate: -63_113_904_000), duration: 4_398_046_511_104)
         case .year: return days(civil(p.year, 1), civil(p.year, 13))
         case .quarter: let m = (p.month - 1) / 3 * 3 + 1; return days(civil(p.year, m), civil(p.year, m + 3))
         case .month: return days(civil(p.year, p.month), civil(p.year, p.month + 1))
@@ -326,7 +338,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .day, .weekday, .weekdayOrdinal, .dayOfYear: return days(w.day, w.day + 1)
         // An hour is one of the wall's, whose offset may not be of whole hours.
         case .hour: return DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(d.seconds - w.second % 3600)), duration: 3600)
-        case .minute: return DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(d.seconds - w.second % 60)), duration: 60)
+        case .minute: return DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(Civil.floor(d.seconds, 60) * 60)), duration: 60)
         case .second: return DateInterval(start: Date(timeIntervalSinceReferenceDate: Double(d.seconds)), duration: 1)
         case .nanosecond: return DateInterval(start: d, duration: 1e-9)
         default: return nil
@@ -360,7 +372,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case .weekday: return 1..<8
         case .weekdayOrdinal: return 1..<6
         case .quarter: return 1..<5
-        case .weekOfMonth: return 1..<7
+        case .weekOfMonth: return minimumDaysInFirstWeek == 1 ? 1..<7 : 0..<6
         case .weekOfYear: return 1..<54
         case .yearForWeekOfYear: return 140742..<144684
         case .nanosecond: return 0..<1_000_000_000
@@ -396,46 +408,69 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         case (.day, .year), (.dayOfYear, .year): return 1..<length(ofYear: p.year) + 1
         case (.day, .quarter): return 1..<days(.quarter) + 1
         case (.day, .weekOfMonth):
-            guard let w = dateInterval(of: .weekOfMonth, for: d) else { return nil }
-            let from = component(.day, from: w.start)
-            return from..<from + 7
+            // The part of the week that is in the month.
+            let from = p.day - (p.weekday - firstWeekday + 7) % 7
+            return max(1, from)..<min(from + 7, length(p.year, p.month) + 1)
         case (.weekday, .day), (.weekday, .weekdayOrdinal), (.weekday, .dayOfYear): return nil
         case (.weekday, _): return 1..<8
         case (.weekdayOrdinal, .month): return 1..<(length(p.year, p.month) + 6) / 7 + 1
         case (.weekOfMonth, .month): let one = parts(Civil.day(p.year, p.month, 1, julian: julian)), n = length(p.year, p.month); return week(1, one.weekday)..<week(n, (one.weekday + n - 2) % 7 + 1) + 1
-        case (.weekOfYear, .year), (.weekOfYear, .yearForWeekOfYear):
-            let y = b == .year ? p.year : weekOfYear(p).year, n = (start(ofWeek: 1, y + 1) - start(ofWeek: 1, y)) / 7
-            return 1..<(b == .year ? 54 : n + 1)
-        case (.weekOfYear, .month):
-            let one = Civil.day(p.year, p.month, 1, julian: julian), from = weekOfYear(parts(one)), to = weekOfYear(parts(one + length(p.year, p.month) - 1))
-            return from.week > to.week ? 1..<to.week + 1 : from.week..<to.week + 1
+        case (.weekdayOrdinal, .year), (.weekdayOrdinal, .quarter), (.weekOfMonth, .year), (.weekOfMonth, .quarter):
+            // Those of each month, one after the other.
+            var n = 0, from = 1
+            for m in b == .year ? 1..<13 : quarter..<quarter + 3 {
+                let last = length(p.year, m), one = Civil.weekday(Civil.day(p.year, m, 1, julian: julian))
+                if a == .weekdayOrdinal { n += (last + 6) / 7 } else { n += week(last, (one + last - 2) % 7 + 1); let low = week(1, one); if m == (b == .year ? 1 : quarter) { n += 1 - low }; from = min(from, low) }
+            }
+            return from..<n + from
+        case (.weekOfYear, .yearForWeekOfYear): let y = weekOfYear(p).year; return 1..<(start(ofWeek: 1, y + 1) - start(ofWeek: 1, y)) / 7 + 1
+        case (.weekOfYear, .year), (.weekOfYear, .quarter), (.weekOfYear, .month):
+            // Counted from the first of January, also the days that are of a week of another year.
+            let m = b == .month ? p.month : b == .quarter ? quarter : 1, end = b == .month ? m : b == .quarter ? m + 2 : 12
+            let one = parts(Civil.day(p.year, m, 1, julian: julian)), last = parts(Civil.day(p.year, end, length(p.year, end), julian: julian))
+            return week(one.ofYear, one.weekday)..<week(last.ofYear, last.weekday) + 1
         default: return nil
         }
     }
     public func ordinality(of a: Component, in b: Component, for d: Date) -> Int? {
         guard Calendar.size(a) < Calendar.size(b), b != .weekdayOrdinal else { return nil }
         let w = wall(d), p = parts(w.day)
-        if b == .era {
-            switch a {
-            case .year: return said(p.year).year
-            case .yearForWeekOfYear: return weekOfYear(p).year
-            case .month: return (p.year - 1) * 12 + p.month
-            case .quarter: return (p.year - 1) * 4 + (p.month - 1) / 3 + 1
-            default: break
+        /// Whole days gone by since the start of what is `b`, counted with the clock and not on the wall when that is what Apple's does.
+        func day() -> Int? {
+            switch b {
+            case .era: return Civil.floor(Int((d.timeIntervalSinceReferenceDate + 63_113_904_000).rounded(.down)), 86400)
+            case .quarter: return dateInterval(of: b, for: d).map { Civil.floor(Int(d.timeIntervalSince($0.start).rounded(.down)), 86400) }
+            case .year: return p.ofYear - 1
+            case .month: return p.day - 1
+            case .weekOfYear, .weekOfMonth: return (p.weekday - firstWeekday + 7) % 7
+            case .yearForWeekOfYear: return w.day - start(ofWeek: 1, weekOfYear(p).year)
+            default: return 0
             }
         }
-        guard let from = b == .era ? Date(timeIntervalSinceReferenceDate: Double(start(ofDay: Civil.day(1, 1, 1, julian: false)))) : dateInterval(of: b, for: d)?.start else { return nil }
-        let first = wall(from).day, day = w.day - first
         switch a {
-        case .month: return b == .quarter ? (p.month - 1) % 3 + 1 : p.month
-        case .quarter: return (p.month - 1) / 3 + 1
-        case .day, .dayOfYear: return a == .dayOfYear && (b == .month || b == .weekOfYear || b == .weekOfMonth) ? nil : day + 1
-        case .weekday, .weekdayOrdinal: return day / 7 + 1
-        case .weekOfYear, .weekOfMonth: return a == .weekOfYear && b == .month || a == .weekOfMonth && b == .year ? nil : b == .month || b == .year ? week(b == .month ? p.day : p.ofYear, p.weekday) : (day + (Civil.weekday(first) - firstWeekday + 7) % 7) / 7 + 1
-        case .hour: return b == .day || b == .weekday || b == .dayOfYear ? w.second / 3600 + 1 : day * 24 + w.second / 3600 + 1
-        case .minute: return Int(d.timeIntervalSince(from)) / 60 + 1
-        case .second: return Int(d.timeIntervalSince(from)) + 1
-        case .nanosecond: return b == .era ? nil : Int(d.timeIntervalSince(from) * 1e9) + 1
+        case .year: return b == .era ? said(p.year).year : nil
+        case .yearForWeekOfYear: return b == .era ? weekOfYear(p).year : nil
+        case .month:
+            guard b == .era else { return b == .quarter ? (p.month - 1) % 3 + 1 : b == .year ? p.month : nil }
+            // The era starts at 0 h of Greenwich, on what was 3 January.
+            let from = wall(Date(timeIntervalSinceReferenceDate: -63_113_904_000)), of = parts(from.day)
+            return (p.year - 1) * 12 + p.month - ((p.day, w.second) < (of.day, from.second) ? 1 : 0)
+        case .quarter: return b == .era ? (p.year - 1) * 4 + (p.month - 1) / 3 + 1 : (p.month - 1) / 3 + 1
+        case .dayOfYear: return b == .year || b == .quarter || b == .yearForWeekOfYear ? day()! + 1 : nil
+        case .day: return day().map { $0 + 1 }
+        case .weekday, .weekdayOrdinal:
+            if b == .era { unready("ordinality(of: .\(a), in: .era)") }
+            if b == .weekOfYear || b == .weekOfMonth { return a == .weekday ? day()! + 1 : nil }
+            return day().map { $0 / 7 + 1 }
+        case .weekOfYear, .weekOfMonth:
+            if b == .era { unready("ordinality(of: .\(a), in: .era)") }
+            if a == .weekOfYear && b == .month || a == .weekOfMonth && b == .year { return nil }
+            if b == .yearForWeekOfYear { return day()! / 7 + 1 }
+            return week(b == .month ? p.day : b == .year ? p.ofYear : w.day - Civil.day(p.year, (p.month - 1) / 3 * 3 + 1, 1, julian: julian) + 1, p.weekday)
+        case .hour: return day().map { $0 * 24 + w.second / 3600 + 1 }
+        case .minute: return (b == .hour ? 1 : ordinality(of: .hour, in: b, for: d)).map { ($0 - 1) * 60 + w.second / 60 % 60 + 1 }
+        case .second: return (b == .minute ? 1 : ordinality(of: .minute, in: b, for: d)).map { ($0 - 1) * 60 + w.second % 60 + 1 }
+        case .nanosecond: return b == .era ? nil : (b == .second ? 1 : ordinality(of: .second, in: b, for: d)).map { ($0 - 1) * 1_000_000_000 + Calendar.part(d) + 1 }
         default: return nil
         }
     }
@@ -464,7 +499,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
 
     // MARK: Names
 
-    private func names(_ key: String, _ other: String) -> [String] { let l = (locale.map { $0.identifier.isEmpty ? Locale(identifier: "en") : $0 } ?? Locale(identifier: "en")).held; return l.find(key) ?? l.list(other) }
+    private func names(_ key: String, _ other: String) -> [String] { let l = (locale ?? Locale(identifier: "")).held; return l.find(key) ?? l.list(other) }
     public var monthSymbols: [String] { names("Mw", "Mw") }
     public var shortMonthSymbols: [String] { names("Ma", "Ma") }
     public var veryShortMonthSymbols: [String] { names("Mn", "Mn") }
@@ -503,7 +538,7 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
         try all.encode(timeZone, forKey: .timeZone)
         try all.encode(firstWeekday, forKey: .firstWeekday)
         try all.encode(minimumDaysInFirstWeek, forKey: .minimumDaysInFirstWeek)
-        if auto { try all.encode(2, forKey: .current) }
+        try all.encode(auto ? 2 : 0, forKey: .current)
     }
 }
 
@@ -573,8 +608,6 @@ public struct DateComponents: Hashable, Codable, CustomStringConvertible, Custom
         var own = self
         own.nanosecond = nil
         guard let d = c.date(from: own) else { return false }
-        var c = c
-        if let t = timeZone { c.timeZone = t }
         return Calendar.Component.counted.allSatisfy { one in own.value(for: one).map { $0 == c.component(one, from: d) } ?? true }
     }
     public var description: String {

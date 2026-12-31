@@ -37,8 +37,7 @@ public struct Date: Hashable, Comparable, Strideable, Codable, CustomStringConve
     public var description: String {
         let t = timeIntervalSinceReferenceDate
         guard t.isFinite, abs(t) < 1e13 else { return "<description unavailable>" }
-        let s = Int(t.rounded(.down)), days = Civil.floor(s, 86400), left = s - days * 86400, (y, m, d) = Civil.date(days, julian: false)
-        guard y > 0, y < 10000 else { return "<description unavailable>" }
+        let s = Int(t.rounded(.down)), days = Civil.floor(s, 86400), left = s - days * 86400, (y, m, d) = Civil.date(days, julian: true)
         var out: [UInt8] = []
         Civil.put(y, 4, &out); out.append(45); Civil.put(m, 2, &out); out.append(45); Civil.put(d, 2, &out); out.append(32)
         Civil.put(left / 3600, 2, &out); out.append(58); Civil.put(left / 60 % 60, 2, &out); out.append(58); Civil.put(left % 60, 2, &out)
@@ -111,12 +110,12 @@ open class NSDateInterval: NSObject, NSCopying, @unchecked Sendable {
 enum Civil {
     static func floor(_ a: Int, _ b: Int) -> Int { let q = a / b; return a % b < 0 ? q - 1 : q }
     /// The first day of the calendar that is in use now, 15 October 1582. Before it is the Julian one.
-    static let change = -152_744
+    static let change = -152_750
 
     static func date(_ day: Int, julian: Bool) -> (Int, Int, Int) {
         if julian, day < change {
             // 1 March of the year 0, as the Julian calendar has it.
-            let z = day + 730_792, era = floor(z, 1461), doe = z - era * 1461, yoe = min(doe / 365, 3), doy = doe - 365 * yoe, mp = (5 * doy + 2) / 153, m = mp < 10 ? mp + 3 : mp - 9
+            let z = day + 730_793, era = floor(z, 1461), doe = z - era * 1461, yoe = min(doe / 365, 3), doy = doe - 365 * yoe, mp = (5 * doy + 2) / 153, m = mp < 10 ? mp + 3 : mp - 9
             return (era * 4 + yoe + (m <= 2 ? 1 : 0), m, doy - (153 * mp + 2) / 5 + 1)
         }
         let z = day + 730_791, era = floor(z, 146_097), doe = z - era * 146_097
@@ -127,7 +126,7 @@ enum Civil {
         let y = month <= 2 ? year - 1 : year, doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
         if julian, year < 1582 || year == 1582 && (month < 10 || month == 10 && day < 15) {
             let era = floor(y, 4), yoe = y - era * 4
-            return era * 1461 + yoe * 365 + doy - 730_792
+            return era * 1461 + yoe * 365 + doy - 730_793
         }
         let era = floor(y, 400), yoe = y - era * 400
         return era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 730_791

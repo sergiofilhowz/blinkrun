@@ -390,30 +390,29 @@ open class ListFormatter: Formatter, @unchecked Sendable {
 
 /// `kB` in a style and `KB` in a formatter is how Apple has it.
 private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: Bool, actual: Bool, old: Bool, adaptive: Bool = true, pad: Bool = false, count: Bool = true, unit: Bool = true) -> String {
-    let keys = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte"], base = binary ? 1024.0 : 1000, allowed = (0..<6).filter { units == 0 || units & 1 << UInt($0) != 0 }, ks = allowed.isEmpty ? Array(0..<6) : allowed
+    let names = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte"], base = binary ? 1024.0 : 1000, allowed = (0..<6).filter { units == 0 || units & 1 << UInt($0) != 0 }, ks = allowed.isEmpty ? Array(0..<6) : allowed
     func named(_ s: String, _ u: Int, _ v: Double, _ digits: Int) -> String {
-        if !count || !unit { return unit ? (u == 0 ? "bytes" : ["", "KB", "MB", "GB", "TB", "PB"][u]) : s }
-        var form = l.form(l.list(u == 0 ? "uwbyte" : "us" + keys[u]), v, digits: digits) ?? "{0} \(keys[u])"
+        let short = ["bytes", old ? "KB" : "kB", "MB", "GB", "TB", "PB"][u]
+        if !count || !unit { return unit ? short : s }
+        var form = l.form(l.list(u == 0 ? "uwbyte" : "us" + names[u]), v, digits: digits) ?? "{0} \(short)"
         if old, u == 1 { form = form.replacingOccurrences(of: "kB", with: "KB") }
         return form.replacingOccurrences(of: "{0}", with: s)
     }
     if n == 0, zero, count, unit { return named("Zero", old || ks.contains(1) ? 1 : ks[0], 2, 0) }
-    // The largest unit of which there is one, once it is rounded.
-    var u = ks[0], v = 0.0, digits = 0
+    // The first unit in which, once rounded, it is less than one of the next.
+    var u = ks[0], d = NumberDigits(0), digits = 0
     let m = Double(n.magnitude)
-    for k in ks {
-        var by = 1.0
+    for (i, k) in ks.enumerated() {
+        var by = 1.0, next = 1.0
         for _ in 0..<k { by *= base }
-        (u, v) = (k, m / by)
-        digits = k == 0 ? 0 : adaptive ? (k == 1 ? 0 : k == 2 ? 1 : 2) : 2
-        var r = NumberDigits(v)
-        r.round(fraction: digits, .halfEven)
-        if r.decimal.doubleValue < (old && k == 0 || k > 0 ? base : base) - (k == 0 && !binary && !old ? 1 : 0), true { break }
+        if i + 1 < ks.count { for _ in k..<ks[i + 1] { next *= base } } else { next = .infinity }
+        (u, digits) = (k, k == 0 ? 0 : adaptive ? max(0, min(2, k - 1)) : max(0, 3 - max(1, String(Int(m / by)).utf8.count)))
+        d = NumberDigits(fixed: m / by, digits)
+        if d.decimal.doubleValue < next - (k == 0 && !old ? 1 : 0) { break }
     }
-    var d = NumberDigits(v), layout = NumberLayout(), out: [UInt8] = []
-    if adaptive { d.round(fraction: digits, .halfEven) } else { d.round(keep: max(3, d.point), .halfEven) }
     d.minus = false
     let s = l.symbols
+    var layout = NumberLayout(), out: [UInt8] = []
     (layout.point, layout.group, layout.first, layout.second, layout.leastGrouped) = (s[0], s[1], 3, 3, Int(s[8]) ?? 1)
     if pad { layout.fraction = digits }
     if n < 0 { out += s[4].utf8 }
@@ -503,13 +502,13 @@ extension Duration {
             let p = pattern, all = v.atoms, minus = all < 0, l = locale.held
             var parts: Int128 = 1
             for _ in 0..<p.digits { parts *= 10 }
-            var out = minus ? l.symbols[4] : ""
+            func sign(_ rest: Int128) -> String { minus && rest != 0 ? l.symbols[4] : "" }
             guard p.seconds else {
                 let m = Duration.rounded(minus ? -all : all, to: Duration.second * 60, p.rounding, minus: minus)
-                return out + Duration.number(m / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on) + ":" + Duration.number(m % 60, of: 0, l, least: 2, fraction: 0)
+                return sign(m) + Duration.number(m / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on) + ":" + Duration.number(m % 60, of: 0, l, least: 2, fraction: 0)
             }
             let t = Duration.rounded(minus ? -all : all, to: Duration.second / parts, p.rounding, minus: minus), s = t / parts
-            out += Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on)
+            var out = sign(t) + Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on)
             if p.hours { out += ":" + Duration.number(s / 60 % 60, of: 0, l, least: 2, fraction: 0) }
             return out + ":" + Duration.number(t % (60 * parts), of: p.digits, l, least: 2, fraction: p.digits)
         }
@@ -573,27 +572,22 @@ extension Duration {
                 return out + [left * parts / last.size]
             }
             values = split(units)
-            if let most = maximumUnitCount, most > 0 {
-                while true {
-                    let from = show ? 0 : values.firstIndex { $0 != 0 } ?? units.count - 1
-                    let kept = Array(units[from..<min(units.count, from + most)])
-                    let again = split(kept)
-                    // Rounding may have filled a larger unit, which then is the first.
-                    if from > 0, let f = again.first, f * kept[0].size >= units[from - 1].size * (kept.count == 1 ? parts : 1) { values = split(Array(units[(from - 1)..<min(units.count, from - 1 + most)])); units = Array(units[(from - 1)..<min(units.count, from - 1 + most)]); break }
-                    (units, values) = (kept, again)
-                    break
-                }
+            // Counted from the first that has something; when none has, all of them are shown.
+            if let most = maximumUnitCount, most > 0, !show || units.count > most, let from = values.firstIndex(where: { $0 != 0 }) ?? (show ? nil : units.count - 1) {
+                units = Array(units[from..<min(units.count, from + most)])
+                values = split(units)
             }
             let key = ["uw", "us", "us", "un"][unitWidth.how]
             var out: [String] = []
-            let last = units.count - 1
+            // The last one that is shown has the fraction, though it isn't the last that was asked for.
+            let end = units.count - 1, last = show ? end : values.lastIndex { $0 != 0 } ?? end
             for (i, u) in units.enumerated() {
                 let n = values[i], isLast = i == last
                 if n == 0, !show, !(isLast && out.isEmpty) { continue }
-                let fraction = isLast ? fractionalPartDisplay.minimumLength : 0, of = isLast ? digits : 0
+                let fraction = isLast ? fractionalPartDisplay.minimumLength : 0, of = i == end ? digits : 0
                 let text = Duration.number(n, of: of, l, least: max(1, n == 0 && show ? zeroValueUnitsDisplay.length : valueLengthLimits?.lowerBound ?? (show ? zeroValueUnitsDisplay.length : 1)), fraction: fraction)
-                let value = Double(n) / (isLast ? Double(parts) : 1), form = l.form(l.list(key + Unit.names[u.at]), value, digits: fraction) ?? "{0}"
-                out.append(form.replacingOccurrences(of: "{0}", with: (minus && out.isEmpty ? l.symbols[4] : "") + text))
+                let value = Double(n) / (i == end ? Double(parts) : 1), form = l.form(l.list(key + Unit.names[u.at]), value, digits: fraction) ?? "{0}"
+                out.append(form.replacingOccurrences(of: "{0}", with: (minus && out.isEmpty && values.contains { $0 != 0 } ? l.symbols[4] : "") + text))
             }
             return unitWidth.how == 2 ? out.joined(separator: " ") : l.joined(out, ["luw", "lus", "lus", "lun"][unitWidth.how])
         }

@@ -18,16 +18,20 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     }
     public static var preferredLocales: [Locale] { preferredLanguages.map { Locale(identifier: $0) } }
 
-    public var identifier: String { held.identifier }
+    public var identifier: String { held.said }
     public func identifier(_ type: IdentifierType) -> String { Locale.identifier(type, from: identifier) }
     public static func identifier(_ type: IdentifierType, from s: String) -> String { type == .bcp47 ? LocaleData.of(s).bcp47 : type == .cldr ? LocaleData.of(s).cldr : LocaleData.of(s).identifier }
-    public static func canonicalIdentifier(from s: String) -> String { s.replacingOccurrences(of: "-", with: "_") }
-    public static func canonicalLanguageIdentifier(from s: String) -> String { s.replacingOccurrences(of: "_", with: "-") }
+    public static func canonicalIdentifier(from s: String) -> String { LocaleData.of(s).said }
+    public static func canonicalLanguageIdentifier(from s: String) -> String {
+        let l = LocaleData.of(s), said = l.said
+        if l.script == nil, let script = l.scriptSaid { return "\(l.language!)-\(script)-\(l.region!)" }
+        return ["zh_TW": "zh-Hant-TW", "zh_HK": "zh-Hant-HK", "zh_MO": "zh-Hant-MO", "zh_CN": "zh-Hans"][said] ?? said.replacingOccurrences(of: "_", with: "-")
+    }
     public static func components(fromIdentifier s: String) -> [String: String] {
         let l = LocaleData.of(s)
         var out: [String: String] = [:]
         out["kCFLocaleLanguageCodeKey"] = l.language
-        out["kCFLocaleScriptCodeKey"] = l.script
+        out["kCFLocaleScriptCodeKey"] = l.scriptSaid
         out["kCFLocaleCountryCodeKey"] = l.region
         out["kCFLocaleVariantCodeKey"] = l.variant
         for (k, v) in l.keywords { out[k] = v }
@@ -63,7 +67,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public var groupingSeparator: String? { held.symbols[1] }
     public var currency: Currency? { currencyCode.map { Currency($0) } }
     public var currencyCode: String? { held.keywords["currency"]?.uppercased() ?? held.money }
-    public var currencySymbol: String? { currencyCode.map { held.currency($0).symbol } }
+    public var currencySymbol: String? { currencyCode.map { held.currency($0).symbol } ?? "¤" }
     public var measurementSystem: MeasurementSystem {
         if let said = held.keywords["measure"] { return MeasurementSystem(said) }
         let r = held.place
@@ -78,25 +82,27 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
 
     // MARK: What things are called in it
 
-    public func localizedString(forLanguageCode c: String) -> String? { held.name("Nl", LocaleData.of(c).language ?? c) }
+    public func localizedString(forLanguageCode c: String) -> String? { let l = LocaleData.of(c); return held.known("Nl", l.language ?? c) }
     public func localizedString(forRegionCode c: String) -> String? { held.name("Nr", c.uppercased()) }
     public func localizedString(forScriptCode c: String) -> String? { held.name("Ns", c) }
-    public func localizedString(forVariantCode c: String) -> String? { c == "POSIX" ? "Computer" : c }
-    public func localizedString(forCurrencyCode c: String) -> String? { held.currency(c.uppercased()).name }
+    public func localizedString(forVariantCode c: String) -> String? { c == "POSIX" ? held.list("Nv").first : c }
+    public func localizedString(forCurrencyCode c: String) -> String? { held.find("c" + c.uppercased())?[2] ?? held.known("Nc", c.uppercased()) }
     public func localizedString(for c: Calendar.Identifier) -> String? { c == .gregorian ? "Gregorian Calendar" : c == .iso8601 ? "ISO-8601 Calendar" : "\(c)" }
     public func localizedString(forCollationIdentifier c: String) -> String? { c == "standard" ? "Standard Sort Order" : nil }
     public func localizedString(forIdentifier s: String) -> String? {
         let l = LocaleData.of(s)
-        guard let code = l.language else { return nil }
-        var name: String?, rest: [String] = []
-        // American English and the like have a name of their own.
-        if let r = l.region, l.script == nil { name = held.name("Nl", code + "_" + r) }
-        if name == nil {
-            if let script = l.script, let one = held.name("Nl", code + "_" + script) { name = one } else { name = held.name("Nl", code); if let script = l.script { rest.append(held.name("Ns", script) ?? script) } }
-            if let r = l.region { rest.append(held.name("Nr", r) ?? r) }
+        guard let code = l.language, var name = held.known("Nl", code) else { return nil }
+        var rest: [String] = []
+        if let script = l.scriptSaid {
+            // `traditional Chinese` is a name of its own, that may have its brackets already.
+            if let one = held.name("Nl", code + "_" + script) {
+                name = one
+                let marks = held.list("Np")[0].components(separatedBy: "{1}")
+                if name.hasSuffix(marks[1]), let at = name.range(of: marks[0].replacingOccurrences(of: "{0}", with: "")) { rest = [String(name[at.upperBound...].dropLast(marks[1].count))]; name = String(name[..<at.lowerBound]) }
+            } else { rest.append(held.name("Ns", script) ?? script) }
         }
+        if let r = l.region { rest.append(held.name("Nr", r) ?? r) }
         if let v = l.variant { rest.append(localizedString(forVariantCode: v)!) }
-        guard let name else { return nil }
         let p = held.list("Np")
         return rest.isEmpty ? name : p[0].replacingOccurrences(of: "{0}", with: name).replacingOccurrences(of: "{1}", with: rest.dropFirst().reduce(rest[0]) { p[1].replacingOccurrences(of: "{0}", with: $0).replacingOccurrences(of: "{1}", with: $1) })
     }
@@ -121,7 +127,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
         self.init(identifier: try all.decode(String.self, forKey: .identifier))
         if let kind = try all.decodeIfPresent(Int.self, forKey: .current), kind > 0 { self = kind == 2 ? .autoupdatingCurrent : .current }
     }
-    public func encode(to encoder: any Encoder) throws { var all = encoder.container(keyedBy: Keys.self); try all.encode(identifier, forKey: .identifier); if auto { try all.encode(2, forKey: .current) } }
+    public func encode(to encoder: any Encoder) throws { var all = encoder.container(keyedBy: Keys.self); try all.encode(identifier, forKey: .identifier); try all.encode(auto ? 2 : 0, forKey: .current) }
 
     // MARK: Its parts as values
 
@@ -247,7 +253,8 @@ extension LocaleCode {
 
 /// What there is to know about a locale, once for each that is in use.
 final class LocaleData: @unchecked Sendable {
-    let identifier: String, language: String?, script: String?, region: String?, variant: String?, keywords: [String: String]
+    /// `said` is how Apple writes what was asked for: `en-GB` and `en_GB` stay two names of one place.
+    let identifier: String, said: String, scriptSaid: String?, language: String?, script: String?, region: String?, variant: String?, keywords: [String: String]
     private var read: [String: [String]] = [:]
     var formats: [String: String] = [:]
 
@@ -256,23 +263,23 @@ final class LocaleData: @unchecked Sendable {
         if let l = known[s] { return l }
         let l = LocaleData(s)
         // A canonical name and another way to write it are one.
-        let one = known[l.identifier] ?? l
-        known[l.identifier] = one
+        let key = l.scriptSaid.map { l.said + "#" + $0 } ?? l.said, one = known[key] ?? l
+        known[key] = one
         known[s] = one
         return one
     }
-    nonisolated(unsafe) private static var said: String?
+    nonisolated(unsafe) private static var chosen: String?
     static var system: String {
-        if let said { return said }
+        if let chosen { return chosen }
         let s = (UserDefaults.standard.object(forKey: "AppleLocale") as? String) ?? { () -> String? in
             for k in ["LC_ALL", "LANG"] { if let v = ProcessInfo.processInfo.environment[k]?.split(separator: ".").first.map(String.init), v != "C", v != "POSIX", v.utf8.count > 1 { return v } }
             return nil
         }() ?? "en_US"
-        said = of(s).identifier
-        return said!
+        chosen = of(s).said
+        return chosen!
     }
     /// Forgets what the device is set to, so that it is read again.
-    static func reset() { said = nil }
+    static func reset() { chosen = nil }
 
     private init(_ s: String) {
         let halves = s.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
@@ -286,27 +293,39 @@ final class LocaleData: @unchecked Sendable {
             for p in parts[(u + 1)...] { if p.utf8.count == 2 { key = names[p.lowercased()] } else if let k = key { words[k] = words[k].map { $0 + "-" + p } ?? p } }
             parts = parts[..<u]
         }
-        let language = parts.first.map { $0.lowercased() }
+        let language = parts.first.map { l in let l = l.lowercased(); return ["iw": "he", "in": "id", "no": "nb", "tl": "fil"][l] ?? l }
         parts = parts.dropFirst()
         var script: String?, region: String?, variant: String?
         if let p = parts.first, p.utf8.count == 4, p.utf8.first! > 57 { script = p.prefix(1).uppercased() + p.dropFirst().lowercased(); parts = parts.dropFirst() }
         if let p = parts.first, p.utf8.count == 2 || p.utf8.count == 3 && p.utf8.allSatisfy({ $0 < 58 }) { region = p.uppercased(); parts = parts.dropFirst() }
         if !parts.isEmpty { variant = parts.joined(separator: "_").uppercased() }
+        let tag = (halves.first ?? "").contains("-"), sep = tag ? "-" : "_"
+        // `zh_Hant_TW` is what `zh_TW` says already.
+        scriptSaid = script
+        if !tag, script != nil, region != nil, LocaleData.likely(language ?? "", nil, region)[1] == script { script = nil }
         var name = language ?? ""
         if let script { name += "_" + script }
         if let region { name += "_" + region }
         if let variant { name += (region == nil ? "__" : "_") + variant }
         if !words.isEmpty { name += "@" + words.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";") }
         (self.language, self.script, self.region, self.variant, keywords, identifier) = (language, script, region, variant, words, name)
+        var own = language ?? ""
+        if let script { own += "-" + script }
+        if let region { own += sep + region }
+        if let variant { own += (region == nil ? sep : "") + sep + (tag ? variant.lowercased() : variant) }
+        // What came after the place is as it was.
+        if halves.count > 1 { own += "@" + halves[1] } else if tag, let u = s.range(of: "-u-") { own += s[u.lowerBound...] }
+        said = own
     }
     private func written(_ sep: String, _ long: Bool) -> String {
         var out = language ?? "und"
         if let script { out += sep + script }
         if let region { out += sep + region }
-        if let variant { out += sep + (variant == "POSIX" ? "u-va-posix" : variant.lowercased()) }
+        if let variant { out += sep + (variant == "POSIX" ? "u\(sep)va\(sep)posix" : variant.lowercased()) }
         let short = ["calendar": "ca", "collation": "co", "currency": "cu", "hours": "hc", "numbers": "nu", "measure": "ms", "timezone": "tz"]
         let words = keywords.map { ((short[$0.key] ?? $0.key), $0.value.lowercased()) }.sorted { $0.0 < $1.0 }
-        return words.isEmpty ? out : out + "-u-" + words.map { "\($0)-\($1 == "gregorian" ? "gregory" : $1)" }.joined(separator: "-")
+        let values = ["gregorian": "gregory", "phonebook": "phonebk"]
+        return words.isEmpty ? out : out + "\(sep)u\(sep)" + words.map { $0 + sep + (values[$1] ?? $1) }.joined(separator: sep)
     }
     var bcp47: String { written("-", true) }
     var cldr: String { written("_", true) }
@@ -317,7 +336,7 @@ final class LocaleData: @unchecked Sendable {
             guard let at = LocaleTables.likely.range(of: "|" + k + "~", options: .literal) else { return nil }
             return LocaleTables.likely[at.upperBound...].prefix { $0 != "|" }.split(separator: "_").map(String.init)
         }
-        let whole = (region.flatMap { find(language + "_" + $0) } ?? script.flatMap { find(language + "_" + $0) }) ?? find(language) ?? [language, "Latn", ""]
+        let whole = (region.flatMap { find(language + "_" + $0) } ?? script.flatMap { find(language + "_" + $0) }) ?? find(language) ?? [language, "", ""]
         return [language, script ?? whole[1], region ?? (whole.count > 2 ? whole[2] : "")]
     }
     /// Its region, or where its language is mostly spoken.
@@ -327,7 +346,7 @@ final class LocaleData: @unchecked Sendable {
 
     /// The names of the tables to look in, the closest first.
     private lazy var tables: [String] = {
-        guard let language, language != "root" else { return ["en"] }
+        guard let language, language != "root", LocaleTables.languages.contains("|" + language + "|") else { return ["root", "en"] }
         if variant == "POSIX" { return ["en"] }
         let l = language == "no" || language == "nn" ? "nb" : language
         var names: [String] = []
@@ -376,6 +395,12 @@ final class LocaleData: @unchecked Sendable {
     func pairs(_ key: String) -> [(String, String)] { list(key).map { let kv = $0.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : ("", $0) } }
     func name(_ key: String, _ of: String) -> String? { list(key).first { $0.hasPrefix(of) && $0.utf8.dropFirst(of.utf8.count).first == 126 }.map { String($0.dropFirst(of.count + 1)) } }
 
+    /// What English has a name for and this language has none here isn't ready.
+    func known(_ key: String, _ of: String) -> String? {
+        if let own = name(key, of) { return own }
+        if tables.last == "en" || LocaleData.of("en").name(key, of) == nil { return tables.last == "en" ? LocaleData.of("en").name(key, of) : nil }
+        unready("what \(identifier) calls \(of)")
+    }
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤ 0.00", "¤ 0.00"] }
@@ -394,14 +419,15 @@ final class LocaleData: @unchecked Sendable {
     lazy var week: (first: Int, days: Int, start: Int, end: Int) = {
         let r = place, all = LocaleTables.weeks.split(separator: "|")
         let v = (all.first { $0.hasPrefix(r + "~") } ?? all[0]).drop { $0 != "~" }.dropFirst().split(separator: ",").map { Int($0)! }
-        let first = keywords["fw"].flatMap { Locale.Weekday(rawValue: $0)?.number } ?? (variant == "POSIX" ? 1 : v[0])
+        let first = keywords["fw"].flatMap { Locale.Weekday(rawValue: $0)?.number } ?? (calendar == .iso8601 ? 2 : variant == "POSIX" ? 1 : v[0])
         return (first, v[1], v[2], v[3])
     }()
     lazy var cycle: Locale.HourCycle = {
         if let said = keywords["hours"].flatMap(Locale.HourCycle.init) { return said }
         let r = place
         if r == "JP", keywords["hours"] == nil { return .zeroToTwentyThree }
-        return LocaleTables.twelve.split(separator: "|").contains { $0 == r } ? .oneToTwelve : .zeroToTwentyThree
+        if let own = LocaleTables.cycles.range(of: "|\(language ?? "")_\(r)~", options: .literal) { return LocaleTables.cycles[own.upperBound] == "1" ? .oneToTwelve : .zeroToTwentyThree }
+        return LocaleTables.twelve.range(of: "|\(r)|", options: .literal) != nil ? .oneToTwelve : .zeroToTwentyThree
     }()
     var calendar: Calendar.Identifier { keywords["calendar"].flatMap(Calendar.Identifier.init(cldr:)) ?? .gregorian }
 

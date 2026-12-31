@@ -145,7 +145,7 @@ struct JSONScan {
     }
     private mutating func word(_ w: StaticString, _ kind: Int, _ t: inout [Int]) throws {
         for k in 0..<w.utf8CodeUnitCount {
-            guard i + k < n else { throw fault("Something looked like a '\(w)' but wasn't", i, "Unexpected end of file", nil) }
+            guard i + k < n else { throw fault("Unexpected end of file during JSON parse.", i, "Unexpected end of file", nil) }
             if b[i + k] != w.utf8Start[k] { throw fault("Something looked like a '\(w)' but wasn't", i, odd(i + k, " in expected \(kind == JSONText.null ? "null" : "boolean") value"), i + k) }
         }
         i += w.utf8CodeUnitCount
@@ -401,7 +401,7 @@ open class JSONSerialization: NSObject {
         }
     }
     private static func number(_ t: JSONText, _ i: Int) throws -> NSNumber {
-        if let v = t.int(i) { if v == 0, t.bytes[t.range(i).lowerBound] == 45 { return NSNumber(value: -0.0) }; return NSNumber(value: v) }
+        if let v = t.int(i) { return NSNumber(value: v) }
         let said = t.digits(i)
         if t.kind(i) == JSONText.whole, let v = UInt64(said) { return NSNumber(value: v) }
         // More digits than a Double keeps stay, as a decimal.

@@ -358,8 +358,9 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         if v.isNaN { return "nan" }
         if v.isInfinite { return v < 0 ? "-inf" : "+infinity" }
         if v == 0 { return v.sign == .minus ? "-0" : "0" }
-        // The shortest that reads back the same, laid out as %g does it.
-        return digits == 7 ? shortestText(Float(v).description, digits: 7) : shortestText(v.description, digits: 17)
+        // Apple's is `%.16g`, that the shortest text is too when it has no 17th digit.
+        let short = shortestText(digits == 7 ? Float(v).description : v.description, digits: digits == 7 ? 7 : 16)
+        return digits == 17 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) > 16 ? String(format: "%.16g", v) : short
     }
 }
 

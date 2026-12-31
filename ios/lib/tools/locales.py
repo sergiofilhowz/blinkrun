@@ -4,13 +4,13 @@
     locales.py <lib_FoundationICU.so> <out.swift>
 
 The library is only read here, for the data that is in it (swift:6.4.2 has it in /usr/lib/swift/linux). Nothing of it is used at run time."""
-import ctypes as C, sys
+import ctypes as C, functools, sys
 
-LOCALES = 'en en_001 en_GB en_AU en_CA en_IN pt pt_PT es es_419 es_MX es_US fr fr_CA de de_CH it nl sv da nb fi pl cs tr uk ru el hu ro ca id vi ja ko zh zh_Hant zh_HK'.split()
+LOCALES = 'root en en_001 en_GB en_AU en_CA en_IN pt pt_PT es es_419 es_MX es_US fr fr_CA de de_CH it nl sv da nb fi pl cs tr uk ru el hu ro ca id vi ja ko zh zh_Hant zh_HK'.split()
 # Where the names of all the countries are kept too, which is half of a table.
 COUNTRIES = 'en pt pt_PT es fr de it ja zh zh_Hant'.split()
 CURRENCIES = 'USD EUR GBP JPY BRL CNY INR CAD AUD MXN KRW CHF SEK NOK DKK PLN CZK HUF TRY RUB UAH ILS ZAR ARS CLP COP PEN NZD HKD SGD TWD THB IDR MYR PHP VND SAR AED EGP NGN BTC'.split()
-LANGS = 'aa af am ar as az be bg bn bo bs ca cs cy da de el en eo es et eu fa fi fil fr ga gl gu he hi hr hu hy id is it ja jv ka kk km kn ko ku ky la lb lo lt lv mg mi mk ml mn mr ms mt my nb ne nl nn no or pa pl ps pt pt_BR pt_PT qu ro ru rw sa sd si sk sl so sq sr su sv sw ta te tg th tk tl tr tt ug uk ur uz vi wo xh yi yo yue zh zh_Hans zh_Hant zu en_US en_GB en_AU en_CA es_419 es_ES es_MX fr_CA fr_CH'.split()
+LANGS = 'aa af am ar as az be bg bn bo bs ca cs cy da de el en eo es et eu fa fi fil fr ga gl gu he hi hr hu hy id is it ja jv ka kk km kn ko ku ky la lb lo lt lv mg mi mk ml mn mr ms mt my nb ne nl nn no or pa pl ps pt qu ro ru rw sa sd si sk sl so sq sr su sv sw ta te tg th tk tl tr tt ug uk ur uz vi wo xh yi yo yue zh zh_Hans zh_Hant zu'.split()
 METAS = 'America_Eastern America_Central America_Mountain America_Pacific Alaska Hawaii_Aleutian Atlantic Brasilia Argentina Chile Colombia GMT Europe_Western Europe_Central Europe_Eastern Moscow Turkey Israel Gulf India Pakistan Indochina China Hong_Kong Singapore Japan Korea Australia_Western Australia_Central Australia_Eastern Lord_Howe New_Zealand Africa_Southern Africa_Western Africa_Eastern'.split()
 DURATIONS = 'year month week day hour minute second millisecond microsecond nanosecond'.split()
 SIZES = 'byte kilobyte megabyte gigabyte terabyte petabyte'.split()
@@ -34,10 +34,12 @@ def tree(r):
     if t == 14:
         n = I(0); p = vector(r, C.byref(n), C.byref(e)); return list((I * n.value).from_address(p)) if n.value else []
 
+@functools.cache
 def own(name, pkg=''):
     e = I(0); r = direct(pkg and ('icudt76l' + pkg).encode() or None, name.encode(), C.byref(e))
     return tree(r) if e.value <= 0 else None
 
+@functools.cache
 def chain(name):
     out = [name]
     while name != 'root':
@@ -46,6 +48,18 @@ def chain(name):
 
 cache = {}
 def get(name, path, pkg=''):
+    """What is at a path, and in it what only a parent has."""
+    t = found(name, path, pkg)
+    if isinstance(t, dict):
+        for n in chain(name)[1:]: fill(t, found(n, path, pkg))
+    return None if t == '∅∅∅' else t
+
+def fill(t, up):
+    for k, v in (up if isinstance(up, dict) else {}).items():
+        if k not in t: t[k] = v
+        elif isinstance(t[k], dict): fill(t[k], v)
+
+def found(name, path, pkg):
     e = I(0)
     if (name, pkg) not in cache: cache[name, pkg] = opened(pkg and ('icudt76l' + pkg).encode() or None, name.encode(), C.byref(e))
     r = cache[name, pkg]
@@ -111,26 +125,46 @@ def table(n):
     put('z', [z('gmtFormat'), z('gmtZeroFormat') or 'GMT', z('hourFormat'), z('regionFormat'), z('regionFormatStandard'), z('regionFormatDaylight')])
     for m in METAS:
         names = get(n, ['zoneStrings', 'meta:' + m], '-zone') or {}
-        put('z' + m, [names.get(k) for k in ('lg', 'ls', 'ld', 'sg', 'ss', 'sd')])
-    put('Nl', [l + '~' + v for l in LANGS for v in [get(n, ['Languages', l], '-lang')] if v])
-    if n in COUNTRIES or chain(n)[1] in ('en', 'en_001', 'pt', 'es', 'es_419', 'fr', 'de', 'zh_Hant'): put('Nr', [r + '~' + v for r in keys('en', ['Countries'], '-region') if len(r) == 2 or r in ('001', '150', '419') for v in [get(n, ['Countries', r], '-region')] if v])
-    put('Ns', [r + '~' + v for r in ('Latn', 'Cyrl', 'Arab', 'Hans', 'Hant', 'Jpan', 'Kore', 'Grek', 'Hebr', 'Deva', 'Thai') for v in [get(n, ['Scripts', r], '-lang')] if v])
+        put('z' + m, [names.get(k, '').replace('∅∅∅', '') for k in ('lg', 'ls', 'ld', 'sg', 'ss', 'sd')])
+    put('zOwn', [(z(k) or {}).get(w) for k, w in (('Etc:UTC', 'ls'), ('Europe:London', 'ld'), ('Europe:Dublin', 'ld'), ('Europe:London', 'sd'))])
+    # All the names are in English alone. Elsewhere those that aren't here aren't ready.
+    put('Nl', [l + '~' + v for l in (sorted(own('en', '-lang')['Languages']) if n == 'en' else LANGS) if len(l) < 4 or l in LANGS for v in [get(n, ['Languages', l], '-lang')] if v])
+    if n in COUNTRIES or chain(n)[1:2] and chain(n)[1] in ('en', 'en_001', 'pt', 'es', 'es_419', 'fr', 'de', 'zh_Hant'): put('Nr', [r + '~' + v for r in keys('en', ['Countries'], '-region') if len(r) == 2 or r in ('001', '150', '419') for v in [get(n, ['Countries', r], '-region')] if v])
+    if n == 'en': put('Nc', [c + '~' + v[1] for c, v in sorted(own('en', '-curr')['Currencies'].items())])
+    put('cXXX', ['¤', '¤', get(n, ['Currencies', 'XXX', ], '-curr')[1]] if get(n, ['Currencies', 'XXX'], '-curr') else [])
+    put('Nv', [get(n, ['Variants', 'POSIX'], '-lang')])
+    put('Ns', [r + '~' + v for r in ('Latn', 'Cyrl', 'Arab', 'Hans', 'Hant', 'Jpan', 'Kore', 'Grek', 'Hebr', 'Deva', 'Thai') for v in [get(n, ['Scripts%stand-alone', r], '-lang') or get(n, ['Scripts', r], '-lang')] if v])
     put('Np', [get(n, ['localeDisplayPattern', k], '-lang') for k in ('pattern', 'separator', 'keyTypePattern')])
     put('q', [get(n, ['delimiters', k]) for k in ('quotationStart', 'quotationEnd', 'alternateQuotationStart', 'alternateQuotationEnd')])
     return out
 
+# The places where a language that is here is written another way, by what is other there alone.
+LANGUAGES = {n for n in LOCALES if '_' not in n and n != 'zh'}
+PLACES = [n for n in own('res_index')['InstalledLocales'] if n not in LOCALES and n.count('_') == 1 and n.split('_')[0] in LANGUAGES and n != 'en_150']
+LOCALES += ['en_150'] + PLACES
 tables = {n: table(n) for n in LOCALES}
+# CLDR has changed these since, and Apple's is the newer.
+tables['en']['Nl'] = tables['en']['Nl'].replace('Simplified Chinese', 'Chinese, Simplified').replace('Traditional Chinese', 'Chinese, Traditional')
+tables['de_AT']['n'] = tables['de_AT']['n'].replace('|.|', '|\u00a0|', 1)
+for n in 'ja', 'ja_JP':
+    for k in tables.get(n, []):
+        if k.startswith('zAmerica'):
+            for a, b in ('アメリカ山地', '米国山岳'), ('アメリカ', '米国'): tables[n][k] = tables[n][k].replace(a, b)
 out = ['// Made by tools/locales.py from CLDR (Unicode License v3). Not to be edited.', '',
        '/// One text for each language, `key=value|value`, read only when it is asked for. `<en` is what the rest of it is the same as.', 'enum LocaleTables {', '    static func text(_ name: String) -> String? {', '        switch name {']
-out += [f'        case "{n}": return {n}' for n in LOCALES] + ['        default: return nil', '        }', '    }']
 total = 0
+shown, body = [], []
 for n in LOCALES:
-    up = next((p for p in chain(n)[1:] if p in tables), None)
+    # What has no language at all is as English where CLDR has nothing.
+    up = 'en' if n == 'root' else next((p for p in chain(n)[1:] if p in tables and p != 'root'), None)
     lines = [f'<{up}'] if up else []
-    lines += [k + '=' + v for k, v in tables[n].items() if not up or tables[up].get(k) != v]
+    lines += [k + '=' + v for k, v in tables[n].items() if (not up or tables[up].get(k) != v) and (n not in PLACES or k not in ('Nl', 'Nr', 'Ns'))]
+    if n in PLACES and len(lines) == 1 and up != 'en_150': continue
+    shown.append(n)
     assert not any('\n' in l or '"#' in l for l in lines)
     total += sum(len(l.encode()) + 1 for l in lines)
-    out += [f'    private static let {n} = #"""'] + ['        ' + l for l in lines] + ['        """#']
+    body += [f'    private static let {n} = #"""'] + ['        ' + l for l in lines] + ['        """#']
+out += [f'        case "{n}": return {n}' for n in shown] + ['        default: return nil', '        }', '    }'] + body
 
 sup, tags = own('supplementalData'), own('likelySubtags')
 week = {r: v for r, v in sup['weekData'].items()}
@@ -138,16 +172,25 @@ base = week['001']
 out += ['', '    /// By region: the first day of the week, how many days its first one has, and when the weekend starts and ends. The world\'s goes first.',
         '    static let weeks = "' + '|'.join([f'001~{base[0]},{base[1]},{base[2]},{base[4]}'] + [f'{r}~{v[0]},{v[1]},{v[2]},{v[4]}' for r, v in sorted(week.items()) if r != '001' and (v[:3] + v[4:5]) != (base[:3] + base[4:5])]) + '"',
         '    /// The regions where a day has twice twelve hours.',
-        '    static let twelve = "' + '|'.join(sorted(r for r, v in sup['timeData'].items() if isinstance(v, dict) and v.get('preferred') in ('h', 'hb', 'hB'))) + '"',
+        '    static let twelve = "|' + '|'.join(sorted(r for r, v in sup['timeData'].items() if isinstance(v, dict) and v.get('preferred') in ('h', 'hb', 'hB'))) + '|"',
+        '    /// The languages that do otherwise there.',
+        '    static let cycles = "|' + '|'.join(sorted(r + '~' + ('12' if 'h' in v['preferred'] else '24') for r, v in sup['timeData'].items() if '_' in r and isinstance(v, dict))) + '|"',
+        '    /// Those that there are. One that has no table is not ready, and one that isn\'t here has no words of its own.',
+        '    static let languages = "|' + '|'.join(sorted({x.split('_')[0] for x in own('res_index')['InstalledLocales'] if x != 'root'})) + '|"',
         '    /// What a language is most often written in, and where.',
         '    static let likely = "' + '|'.join(f'{l}~{v}' for l, v in sorted((tags or {}).items()) if isinstance(v, str) and l.split('_')[0] in {x.split('_')[0] for x in LANGS} and len(l) < 8 and '_' in v) + '"']
 zones = own('metaZones')['metazoneInfo']
-found = {}
+by = {}
 for z, all in zones.items():
     last = all[-1]
     if len(last) == 1 or last[-1].startswith('9999'):
-        if last[0] in METAS: found.setdefault(last[0], []).append(z.replace(':', '/'))
-out += ['    /// The zones that go by each name.', '    static let metas = """'] + ['        ' + m + '=' + '|'.join(sorted(z)) for m, z in found.items()] + ['        """']
+        if last[0] in METAS: by.setdefault(last[0], []).append(z.replace(':', '/'))
+out += ['    /// The zones that go by each name.', '    static let metas = """'] + ['        ' + m + '=' + '|'.join(sorted(z)) for m, z in by.items()] + ['        """']
+info, only = own('zoneinfo64'), {}
+for n, r, z in zip(info['Names'], info['Regions'], info['Zones']):
+    if r != '001' and isinstance(z, dict): only.setdefault(r, []).append(n)
+only = {r: v[0] for r, v in only.items() if len(v) == 1} | own('metaZones')['primaryZones']
+out += ['    /// The countries that go by one zone, which has their name.', '    static let sole = "|' + '|'.join(f'{z}~{r}' for r, z in sorted(only.items())) + '|"']
 money = own('supplementalData', '-curr')
 regions = {}
 for r, all in money['CurrencyMap'].items():
@@ -157,4 +200,4 @@ out += ['    /// Where each money is used.', '    static let money = "' + '|'.jo
         '    /// The digits after the point of those that don\'t have two.',
         '    static let places = "' + '|'.join(f'{c}~{v[0]}' for c, v in sorted(money['CurrencyMeta'].items()) if c != 'DEFAULT' and v[0] != 2) + '"', '}', '']
 open(sys.argv[2], 'w').write('\n'.join(out))
-print(len(LOCALES), 'locales', total, 'bytes')
+print(len(shown), 'locales', total, 'bytes')

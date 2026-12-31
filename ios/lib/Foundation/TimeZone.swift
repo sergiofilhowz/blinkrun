@@ -1,6 +1,6 @@
 public struct TimeZone: Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
     public typealias ReferenceType = NSTimeZone
-    public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
+    public typealias NameStyle = NSTimeZone.NameStyle
     let zone: Zone
     var auto = false
 
@@ -20,7 +20,8 @@ public struct TimeZone: Hashable, Codable, CustomStringConvertible, CustomDebugS
     public func daylightSavingTimeOffset(for d: Date = Date()) -> TimeInterval { isDaylightSavingTime(for: d) ? Double(zone.saving(d.seconds)) : 0 }
     public func nextDaylightSavingTimeTransition(after d: Date) -> Date? { zone.next(d.seconds).map { Date(timeIntervalSinceReferenceDate: Double($0)) } }
     public var nextDaylightSavingTimeTransition: Date? { nextDaylightSavingTimeTransition(after: Date()) }
-    public func abbreviation(for d: Date = Date()) -> String? { zone.name(d.seconds, short: true, generic: false, .current) }
+    /// By what the zone does today, though it did otherwise then.
+    public func abbreviation(for d: Date = Date()) -> String? { zone.name(Date().seconds, short: true, generic: false, .current, summer: isDaylightSavingTime(for: d)) }
     public func localizedName(for style: NameStyle, locale: Locale?) -> String? {
         let l = locale ?? .current, now = Date().seconds
         switch style {
@@ -37,7 +38,7 @@ public struct TimeZone: Hashable, Codable, CustomStringConvertible, CustomDebugS
     nonisolated(unsafe) public static var abbreviationDictionary: [String: String] = Dictionary(uniqueKeysWithValues: """
         ADT America/Halifax,AKDT America/Juneau,AKST America/Juneau,ART America/Argentina/Buenos_Aires,AST America/Halifax,BDT Asia/Dhaka,BRST America/Sao_Paulo,BRT America/Sao_Paulo,BST Europe/London,CAT Africa/Harare,CDT America/Chicago,\
         CEST Europe/Paris,CET Europe/Paris,CLST America/Santiago,CLT America/Santiago,COT America/Bogota,CST America/Chicago,EAT Africa/Addis_Ababa,EDT America/New_York,EEST Europe/Athens,EET Europe/Athens,EST America/New_York,\
-        GMT GMT,GST Asia/Dubai,HKT Asia/Hong_Kong,HST Pacific/Honolulu,ICT Asia/Bangkok,IRST Asia/Tehran,IST Asia/Calcutta,JST Asia/Tokyo,KST Asia/Seoul,MDT America/Denver,MSD Europe/Moscow,MSK Europe/Moscow,MST America/Phoenix,\
+        GMT GMT,GST Asia/Dubai,HKT Asia/Hong_Kong,HST Pacific/Honolulu,ICT Asia/Bangkok,IRST Asia/Tehran,IST Asia/Kolkata,JST Asia/Tokyo,KST Asia/Seoul,MDT America/Denver,MSD Europe/Moscow,MSK Europe/Moscow,MST America/Phoenix,\
         NDT America/St_Johns,NST America/St_Johns,NZDT Pacific/Auckland,NZST Pacific/Auckland,PDT America/Los_Angeles,PET America/Lima,PHT Asia/Manila,PKT Asia/Karachi,PST America/Los_Angeles,SGT Asia/Singapore,TRT Europe/Istanbul,\
         UTC UTC,WAT Africa/Lagos,WEST Europe/Lisbon,WET Europe/Lisbon,WIT Asia/Jakarta
         """.split(separator: ",").map { let p = $0.split(separator: " "); return (String(p[0]), String(p[1])) })
@@ -194,21 +195,21 @@ final class Zone: @unchecked Sendable {
     static func of(_ id: String) -> Zone? {
         if let z = known[id] { return z }
         var made: Zone?
-        if id == "GMT" { made = fixed(0) } else if id == "UTC" { made = Zone(id: "UTC", kind: Kind(offset: 0, summer: false, short: "UTC")) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
-            for f in folders { if let bytes = Files.read(f + id), let z = Zone(id: id, file: bytes) { made = z; break } }
-            if made == nil, let said = builtin(id), let rule = Rule(said) { made = Zone(id: id, kind: rule.winter); made!.rule = rule }
+        if id == "GMT" || id == "UTC" { made = fixed(0) } else if !id.isEmpty, id.utf8.allSatisfy({ URLParts.allowed($0, 16) || $0 == 95 || $0 == 47 }), !id.contains("..") {
+            read: for name in [id, links[id]] { for f in folders { if let name, let bytes = Files.read(f + name), let z = Zone(id: id, file: bytes) { made = z; break read } } }
+            if made == nil, let said = builtin(links[id] ?? id), let rule = Rule(said) { made = Zone(id: id, kind: rule.winter); made!.rule = rule }
         }
         guard let z = made ?? (id.hasPrefix("GMT") ? offset(id) : nil) else { return nil }
         known[id] = z
         return z
     }
     static func fixed(_ s: Int) -> Zone {
-        let m = abs(s) / 60, sign = s < 0 ? "-" : "+"
+        let m = (abs(s) + 30) / 60, sign = s < 0 ? "-" : "+"
         func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
         let id = m == 0 ? "GMT" : "GMT\(sign)\(two(m / 60))\(two(m % 60))"
-        if let z = known[id] { return z }
-        let z = Zone(id: id, kind: Kind(offset: s < 0 ? -m * 60 : m * 60, summer: false, short: id))
-        known[id] = z
+        if let z = known[id], z.kinds[0].offset == s { return z }
+        let z = Zone(id: id, kind: Kind(offset: s, summer: false, short: id))
+        if s % 60 == 0 { known[id] = z }
         return z
     }
     /// `GMT-3`, `GMT+0530`, `GMT+5:30`
@@ -261,13 +262,13 @@ final class Zone: @unchecked Sendable {
     private static func builtin(_ id: String) -> Substring? { rules.split(separator: "\n").first { $0.split(separator: " ").dropFirst().contains { $0 == id } }?.prefix { $0 != " " } }
     /// The rule of now for the places that most people are in.
     private static let rules = """
-        EST5EDT,M3.2.0,M11.1.0 America/New_York America/Detroit America/Toronto US/Eastern
+        EST5EDT,M3.2.0,M11.1.0 America/New_York America/Detroit America/Toronto
         EST5 America/Panama America/Jamaica America/Cancun
-        CST6CDT,M3.2.0,M11.1.0 America/Chicago America/Winnipeg US/Central
+        CST6CDT,M3.2.0,M11.1.0 America/Chicago America/Winnipeg
         CST6 America/Mexico_City America/Costa_Rica America/Guatemala America/El_Salvador America/Managua America/Regina
-        MST7MDT,M3.2.0,M11.1.0 America/Denver America/Edmonton US/Mountain
+        MST7MDT,M3.2.0,M11.1.0 America/Denver America/Edmonton
         MST7 America/Phoenix America/Hermosillo
-        PST8PDT,M3.2.0,M11.1.0 America/Los_Angeles America/Vancouver America/Tijuana US/Pacific
+        PST8PDT,M3.2.0,M11.1.0 America/Los_Angeles America/Vancouver America/Tijuana
         AKST9AKDT,M3.2.0,M11.1.0 America/Anchorage America/Juneau
         HST10 Pacific/Honolulu
         AST4ADT,M3.2.0,M11.1.0 America/Halifax Atlantic/Bermuda
@@ -331,26 +332,52 @@ final class Zone: @unchecked Sendable {
 
     // MARK: What they are called
 
-    private lazy var meta: String? = LocaleTables.metas.split(separator: "\n").first { $0.drop { $0 != "=" }.dropFirst().split(separator: "|").contains { $0 == id || $0 == Zone.old[id] ?? "" } }.map { String($0.prefix { $0 != "=" }) }
+    private lazy var meta: String? = id == "GMT" ? "GMT" : LocaleTables.metas.split(separator: "\n").first { $0.drop { $0 != "=" }.dropFirst().split(separator: "|").contains { $0 == id || $0 == Zone.old[id] ?? "" || $0 == Zone.links[id] ?? "" } }.map { String($0.prefix { $0 != "=" }) }
     /// CLDR has some places by the name that they had first.
     private static let old: [String: String] = ["Asia/Kolkata": "Asia/Calcutta", "Asia/Ho_Chi_Minh": "Asia/Saigon", "Asia/Kathmandu": "Asia/Katmandu", "Europe/Kyiv": "Europe/Kiev", "Asia/Yangon": "Asia/Rangoon", "America/Argentina/Buenos_Aires": "America/Buenos_Aires"]
+    /// Other names of a place, that not every machine has a file for.
+    private static let links: [String: String] = Dictionary(uniqueKeysWithValues: """
+        US/Eastern America/New_York,US/Central America/Chicago,US/Mountain America/Denver,US/Pacific America/Los_Angeles,US/Alaska America/Anchorage,US/Hawaii Pacific/Honolulu,US/Arizona America/Phoenix,US/Michigan America/Detroit,\
+        EST America/Panama,MST America/Phoenix,HST Pacific/Honolulu,Canada/Eastern America/Toronto,Canada/Pacific America/Vancouver,Canada/Atlantic America/Halifax,Brazil/East America/Sao_Paulo,Brazil/West America/Manaus,\
+        GB Europe/London,Eire Europe/Dublin,Portugal Europe/Lisbon,Poland Europe/Warsaw,Turkey Europe/Istanbul,Israel Asia/Jerusalem,Iran Asia/Tehran,Egypt Africa/Cairo,Japan Asia/Tokyo,ROK Asia/Seoul,PRC Asia/Shanghai,\
+        ROC Asia/Taipei,Hongkong Asia/Hong_Kong,Singapore Asia/Singapore,NZ Pacific/Auckland,Cuba America/Havana,Jamaica America/Jamaica,Iceland Atlantic/Reykjavik,Zulu Etc/UTC,Universal Etc/UTC,Greenwich Etc/GMT,\
+        Asia/Calcutta Asia/Kolkata,Asia/Saigon Asia/Ho_Chi_Minh,Asia/Katmandu Asia/Kathmandu,Asia/Rangoon Asia/Yangon,Europe/Kiev Europe/Kyiv,America/Buenos_Aires America/Argentina/Buenos_Aires,America/Godthab America/Nuuk
+        """.split(separator: ",").map { let p = $0.split(separator: " "); return (String(p[0]), String(p[1])) })
 
     func name(_ t: Int, short: Bool, generic: Bool, _ locale: Locale, summer wanted: Bool? = nil) -> String {
         let now = at(t), summer = wanted ?? now.summer
-        if id == "UTC" || id == "Etc/UTC", !short { if locale.languageCode == "en" { return "Coordinated Universal Time" } }
-        if id == "UTC" || id == "Etc/UTC", short, locale.languageCode == "en" { return "UTC" }
-        if let meta, let all = locale.held.find("z" + meta) {
-            let one = all[(short ? 3 : 0) + (generic ? 0 : summer ? 2 : 1)]
+        let own = ["Etc/UTC": 0, "Europe/London": 1, "Europe/Dublin": 2][id]
+        if own == 0, !summer, !generic { return short ? "UTC" : locale.held.list("zOwn")[0] }
+        // Where the clock doesn't change within half a year, what it always shows is its name.
+        let still = (next(t - 15_897_600) ?? .max) > t + 15_897_600
+        if own ?? 0 > 0 {
+            // `BST` is the only short one of the two.
+            if summer, !(short && own == 2), let name = locale.held.find("zOwn")?[short ? 3 : own!], !name.isEmpty { return name }
+        } else if id == "Pacific/Honolulu", short || summer {
+            if short, !summer, ["en_US", "en"].contains(locale.held.identifier.prefix { $0 != "@" }) { return "HST" }
+        } else if let meta, let all = locale.held.find("z" + meta) {
+            let from = short ? 3 : 0
+            if generic, still, !all[from + 1].isEmpty { return all[from + 1] }
+            let one = all[from + (generic ? 0 : summer ? 2 : 1)]
             if !one.isEmpty { return one }
-            if generic, !all[(short ? 3 : 0) + 1].isEmpty, rule?.summer == nil { return all[(short ? 3 : 0) + 1] }
-        }
+        } else if !short, id.contains("/"), !id.hasPrefix("Etc/") { unready("what \(id)'s time is called: it isn't among those in LocaleTables.swift") }
+        if generic, let id = Zone.links[id] ?? (id.contains("/") ? id : nil), !id.hasPrefix("Etc/") { return Zone.place(id, locale) }
         var offset = now.offset
         if summer != now.summer, let n = next(t) { offset = at(n).offset }
         return Zone.gmtName(offset, short: short, locale)
     }
+    /// By its country when that has no other, or else by its city.
+    private static func place(_ id: String, _ locale: Locale) -> String {
+        var name: String?
+        if let at = LocaleTables.sole.range(of: "|" + (Zone.old[id] ?? id) + "~", options: .literal) ?? LocaleTables.sole.range(of: "|" + id + "~", options: .literal) { name = locale.held.name("Nr", String(LocaleTables.sole[at.upperBound...].prefix(2))) }
+        if name == nil {
+            guard locale.languageCode ?? "en" == "en" else { unready("what \(locale.identifier) calls \(id)") }
+            name = ["America/Sao_Paulo": "São Paulo", "Australia/Lord_Howe": "Lord Howe Island", "Antarctica/Troll": "Troll Station"][id] ?? id.split(separator: "/").last!.replacingOccurrences(of: "_", with: " ")
+        }
+        return locale.held.list("z")[3].replacingOccurrences(of: "{0}", with: name!)
+    }
     static func gmtName(_ s: Int, short: Bool, _ locale: Locale) -> String {
-        let z = locale.held.list("z"), m = abs(s) / 60
-        guard s != 0 else { return z[1] }
+        let z = locale.held.list("z"), m = (abs(s) + 30) / 60
         let forms = z[2].split(separator: ";").map(String.init), form = s < 0 ? forms[1] : forms[0]
         func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
         var text = form.replacingOccurrences(of: "HH", with: short ? "\(m / 60)" : two(m / 60)).replacingOccurrences(of: "H", with: "\(m / 60)").replacingOccurrences(of: "mm", with: two(m % 60))
@@ -360,6 +387,7 @@ final class Zone: @unchecked Sendable {
 }
 
 open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
+    public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
     let held: TimeZone
     init(_ t: TimeZone) { held = t }
     public convenience init?(name: String) { guard let t = TimeZone(identifier: name) else { return nil }; self.init(t) }
