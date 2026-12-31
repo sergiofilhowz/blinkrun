@@ -77,18 +77,11 @@ extension Range where Bound == Int {
 extension Range where Bound == String.Index {
     public init?(_ r: NSRange, in text: String) { self.init(r, within: text) }
     public init?<S: StringProtocol>(_ r: NSRange, in text: S) { self.init(r, within: text) }
-    /// None when an end is in the middle of a character.
+    /// An end in the middle of a character of two units is as good as any: who cuts the text there gets it from where the character starts.
     private init?<S: StringProtocol>(_ r: NSRange, within text: S) {
         let units = text.utf16
         guard r.location != NSNotFound, r.location >= 0, r.length >= 0,
               let a = units.index(units.startIndex, offsetBy: r.location, limitedBy: units.endIndex), let b = units.index(a, offsetBy: r.length, limitedBy: units.endIndex) else { return nil }
-        // What isn't between two plain letters is looked at in full.
-        func fits(_ i: String.Index) -> Bool {
-            if i == units.startIndex || i == units.endIndex { return true }
-            let x = units[i], y = units[units.index(before: i)]
-            return x < 128 && y < 128 && x != 10 || String.Index(i, within: text) != nil
-        }
-        guard fits(a), fits(b) else { return nil }
         self = a..<b
     }
 }

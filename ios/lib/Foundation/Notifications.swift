@@ -22,7 +22,7 @@ public struct Notification: Equatable, Hashable, CustomStringConvertible, Custom
         if let x = a.userInfo, let y = b.userInfo, !same(x, y) { return false }
         return true
     }
-    public var description: String { "name = \(name.rawValue), object = \(object.map { "\($0)" } ?? "nil"), userInfo = \(userInfo.map { "\($0)" } ?? "nil")" }
+    public var description: String { "name = \(name.rawValue), object = \(object.map { "\(Optional($0) as Any)" } ?? "nil"), userInfo = \(userInfo.map { "\(Optional($0) as Any)" } ?? "nil")" }
     public var debugDescription: String { description }
 }
 extension Notification: ObjectBridged {
@@ -81,7 +81,8 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
     open func removeObserver(_ who: Any, name: NSNotification.Name?, object: Any?) {
         let who = who as AnyObject, from = object.map { $0 as AnyObject }
         func goes(_ o: Observer) -> Bool {
-            guard o === who || o.owned && o.owner === who, name == nil || o.name == name, from == nil || o.object === from else { return false }
+            // What `observe` gave goes whatever else is said.
+            guard o === who || o.owned && o.owner === who, o === who || name == nil || o.name == name, o === who || from == nil || o.object === from else { return false }
             o.gone = true
             return true
         }

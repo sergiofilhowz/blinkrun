@@ -89,7 +89,9 @@ open class NSKeyedArchiver: NSCoder {
         while let k = c { all.append(className(for: k)); c = _native_superclass(k) }
         if let at = classes[all[0]] { return ArchiveID(index: at) }
         classes[all[0]] = objects.count
-        objects.append(["$classname": all[0], "$classes": all] as [String: Any])
+        // One that was given another name says nothing of those that it comes from.
+        let named = names[ObjectIdentifier(type(of: o))] ?? NSKeyedArchiver.names[ObjectIdentifier(type(of: o))]
+        objects.append((named == nil ? ["$classname": all[0], "$classes": all] : ["$classname": all[0]]) as [String: Any])
         return ArchiveID(index: objects.count - 1)
     }
     private func add(_ v: Any?) -> ArchiveID {
@@ -99,6 +101,7 @@ open class NSKeyedArchiver: NSCoder {
         guard let o = boxed(v) else { fail(v); return ArchiveID(index: 0) }
         if let at = known[ObjectIdentifier(o)] { return ArchiveID(index: at) }
         if let n = o as? NSNumber, !(n is NSDecimalNumber) { objects.append(n); return ArchiveID(index: objects.count - 1) }
+        if let d = o as? NSData, !(d is NSMutableData) { known[ObjectIdentifier(o)] = objects.count; kept.append(o); objects.append(Data(referencing: d)); return ArchiveID(index: objects.count - 1) }
         guard let c = o as? any NSCoding, !secure || o is any NSSecureCoding else { fail(o); return ArchiveID(index: 0) }
         let at = objects.count
         known[ObjectIdentifier(o)] = at; kept.append(o)

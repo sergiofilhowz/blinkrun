@@ -11,3 +11,6 @@ NSNumber -2.75 ints: ["-2", "254", "-2", "65534", "-2", "4294967294", "-2", "184
 {65e5}{672c}{8a9e} {30c6}{30b9}{30c8} {ff83}{ff7d}{ff84} by words: ["日本語 0..<3 0..<4", "テスト 4..<7 4..<8", "ﾃｽﾄ 8..<11 8..<11"]
 error as: [true, true, false, true, true, true, false]
 error text: ["Error Domain=NSURLErrorDomain Code=-1001 \"(null)\"", "Error Domain=NSCocoaErrorDomain Code=4 \"The file doesn’t exist.\"", "Code(rawValue: -1001)", "Code(rawValue: 4)", "Error Domain=NSPOSIXErrorDomain Code=1 \"Operation not permitted\""]
+4 -1124043651.75 next: ["-1123957800.0", "-1123102800.0", "-1099429200.0", "-1124226000.0", "-1124041500.0", "-1123961400.0", "-1123959600.0"]
+answer name of 'attachment; filename="é.txt"': é.txt
+answer http star: ["200", "nil", "-1", "nil", "naïve.txt", "[Content-Disposition=attachment; filename*=UTF-8\'\'na%C3%AFve.txt]", "nil", "nil", "nil", "nil"]

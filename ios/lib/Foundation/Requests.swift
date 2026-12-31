@@ -29,42 +29,66 @@ open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
     open func setValue(_ v: String?, forHTTPHeaderField f: String) { held.setValue(v, forHTTPHeaderField: f) }
     open func addValue(_ v: String, forHTTPHeaderField f: String) { held.addValue(v, forHTTPHeaderField: f) }
 }
+/// The names that are always written in one way, `Content-Type`, whoever wrote them; any other stays as it came.
+enum HeaderName {
+    private static let known = Set("accept accept-encoding accept-language accept-ranges access-control-allow-origin age alt-svc authorization cache-control connection content-disposition content-encoding content-language content-length content-location content-type cookie date etag expect expires host if-modified-since if-none-match if-range keep-alive last-modified link location origin pragma priority proxy-authenticate proxy-authorization proxy-connection range referer server set-cookie set-cookie2 strict-transport-security transfer-encoding upgrade user-agent vary via www-authenticate".split(separator: " ").map(String.init))
+    static func plain(_ s: String) -> String { let l = s.lowercased(); return known.contains(l) ? l.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: "-") : s }
+}
+extension URLRequest: ObjectBridged {
+    public func _bridgeToObjectiveC() -> NSURLRequest { NSURLRequest(self) }
+    public static func from(_ o: NSURLRequest) -> URLRequest? { o.held }
+}
 public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public typealias CachePolicy = NSURLRequest.CachePolicy
     public typealias NetworkServiceType = NSURLRequest.NetworkServiceType
     public typealias Attribution = NSURLRequest.Attribution
     public var url: URL?, cachePolicy: CachePolicy, timeoutInterval: TimeInterval
-    public var mainDocumentURL: URL?, httpBody: Data?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
+    public var mainDocumentURL: URL?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
     public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
     private var method = "GET", fields: [String: String]?
+    public var httpBody: Data? { didSet { if fields == nil { fields = [:] } } }
 
     public init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { (self.url, self.cachePolicy, self.timeoutInterval) = (url, cachePolicy, timeoutInterval) }
     /// The known ones are said in capitals, however they are written.
-    public var httpMethod: String? { get { method } set { let m = newValue ?? "GET", u = m.uppercased(); method = ["GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"].contains(u) ? u : m } }
-    public var allHTTPHeaderFields: [String: String]? { get { fields } set { fields = nil; for (k, v) in (newValue ?? [:]).sorted(by: { $0.key < $1.key }) { setValue(v, forHTTPHeaderField: k) } } }
+    public var httpMethod: String? { get { method } set { let m = newValue ?? "GET", u = m.uppercased(); method = ["GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS"].contains(u) ? u : m } }
+    /// What is set is added to what there is, as Apple's does.
+    public var allHTTPHeaderFields: [String: String]? { get { fields } set { if newValue == nil { return }; if fields == nil { fields = [:] }; for (k, v) in newValue!.sorted(by: { $0.key < $1.key }) { setValue(v, forHTTPHeaderField: k) } } }
     private func key(_ f: String) -> String { let l = f.lowercased(); return fields?.keys.first { $0.lowercased() == l } ?? f }
     public func value(forHTTPHeaderField f: String) -> String? { fields?[key(f)] }
-    public mutating func setValue(_ v: String?, forHTTPHeaderField f: String) { if v == nil, fields == nil { return }; if fields == nil { fields = [:] }; fields![key(f)] = nil; if let v { fields![f] = v } }
+    public mutating func setValue(_ v: String?, forHTTPHeaderField f: String) { if v == nil, fields == nil { return }; if fields == nil { fields = [:] }; fields![key(f)] = nil; if let v { fields![HeaderName.plain(f)] = v } }
     public mutating func addValue(_ v: String, forHTTPHeaderField f: String) { setValue(value(forHTTPHeaderField: f).map { $0 + "," + v } ?? v, forHTTPHeaderField: f) }
-    public static func == (a: Self, b: Self) -> Bool { a.url == b.url && a.method == b.method && a.fields == b.fields && a.httpBody == b.httpBody && a.cachePolicy == b.cachePolicy && a.timeoutInterval == b.timeoutInterval && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.networkServiceType == b.networkServiceType }
+    /// Neither the body nor the time that it may take is looked at.
+    public static func == (a: Self, b: Self) -> Bool {
+        func names(_ r: Self) -> [String: String] { Dictionary((r.fields ?? [:]).map { ($0.key.lowercased(), $0.value) }) { $1 } }
+        return a.url == b.url && a.method == b.method && a.cachePolicy == b.cachePolicy && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.allowsCellularAccess == b.allowsCellularAccess && (a.fields == b.fields || names(a) == names(b))
+    }
     public func hash(into h: inout Hasher) { h.combine(url); h.combine(method) }
     public var description: String { url?.description ?? "url: nil" }
     public var debugDescription: String { description }
 }
 
 open class URLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    open private(set) var url: URL?, mimeType: String?, expectedContentLength: Int64, textEncodingName: String?
-    public init(url: URL, mimeType: String?, expectedContentLength n: Int, textEncodingName e: String?) { (self.url, self.mimeType, expectedContentLength, textEncodingName) = (url, mimeType, Int64(n), e) }
+    open fileprivate(set) var url: URL?, mimeType: String?, expectedContentLength: Int64, textEncodingName: String?
+    public init(url: URL, mimeType: String?, expectedContentLength n: Int, textEncodingName e: String?) { (self.url, self.mimeType, expectedContentLength, textEncodingName) = (url, mimeType ?? "application/octet-stream", Int64(n), e) }
     public required init?(coder c: NSCoder) { (url, mimeType, expectedContentLength, textEncodingName) = ((c.decodeObject(forKey: "NS.url") as? URL), c.decodeObject(forKey: "NS.mimeType") as? String, c.decodeInt64(forKey: "NS.expectedContentLength"), c.decodeObject(forKey: "NS.textEncodingName") as? String) }
     open func encode(with c: NSCoder) { c.encode(url, forKey: "NS.url"); c.encode(mimeType, forKey: "NS.mimeType"); c.encode(expectedContentLength, forKey: "NS.expectedContentLength"); c.encode(textEncodingName, forKey: "NS.textEncodingName") }
     open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? URLResponse).map { $0 === self || $0.url == url && $0.mimeType == mimeType && $0.expectedContentLength == expectedContentLength && $0.textEncodingName == textEncodingName } ?? false }
     open override var hash: Int { url.hashValue }
+    /// What the files of each kind end with; the first one is added to a name with none of them.
+    private static let endings = "text/plain txt text text/html html htm text/css css text/csv csv text/javascript js mjs application/json json application/pdf pdf application/zip zip application/gzip gz application/x-gzip gz application/xml xml text/xml xml image/png png image/jpeg jpeg jpg image/gif gif image/webp webp image/svg+xml svg image/heic heic image/tiff tiff tif audio/mpeg mp3 audio/mp4 mp4 m4a audio/wav wav audio/x-wav wav audio/aac aac video/mp4 mp4 m4v video/quicktime mov qt video/webm webm application/x-tar tar text/markdown md markdown application/msword doc application/vnd.openxmlformats-officedocument.wordprocessingml.document docx font/ttf ttf text/calendar ics text/vcard vcf application/x-yaml yml yaml"
+    private static func ends(_ type: String) -> [String] {
+        let all = endings.split(separator: " ")
+        guard let i = all.firstIndex(where: { $0 == type }) else { return [] }
+        return all[(i + 1)...].prefix { !$0.contains("/") }.map(String.init)
+    }
+    /// A name that a file can have.
+    fileprivate static func safe(_ s: String, _ slash: String) -> String { String(s.replacingOccurrences(of: "/", with: slash).replacingOccurrences(of: ":", with: slash).replacingOccurrences(of: "\0", with: "").replacingOccurrences(of: "\\", with: "").drop { $0 == "." }) }
     fileprivate static func name(_ url: URL?, _ type: String?) -> String {
-        let last = url?.lastPathComponent ?? "", ext = ["text/html": "html", "text/plain": "txt", "application/json": "json", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "application/pdf": "pdf", "application/zip": "zip", "text/css": "css", "text/xml": "xml"][type ?? ""]
-        let n = last.isEmpty || last == "/" ? url?.host() ?? "unknown" : last
-        return n.contains(".") && !last.isEmpty && last != "/" || ext == nil ? n : n + "." + ext!
+        let last = url?.lastPathComponent ?? "", n = safe(last == "/" ? (url?.absoluteString.hasSuffix("//") ?? true ? "" : url?.host() ?? "") : last, "-")
+        let known = ends((type ?? "").lowercased()), name = n.isEmpty ? "Unknown" : n
+        return n.isEmpty && url?.host() == nil || known.isEmpty || known.contains(Paths.ext(name).lowercased()) ? name : name + "." + known[0]
     }
     open var suggestedFilename: String? { URLResponse.name(url, mimeType) }
     open override var description: String { "\(super.description) { URL: \(url?.absoluteString ?? "(null)") }" }
@@ -74,28 +98,35 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
     private let fields: [(String, String)], version: String?
     /// A header's parts, as `attachment; filename="x"` has them.
     private static func part(_ s: String, _ name: String) -> String? {
-        for p in s.split(separator: ";").dropFirst() { let kv = p.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; if kv.count == 2, kv[0].lowercased() == name { return kv[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"")) } }
+        for p in s.split(separator: ";").dropFirst() { let kv = p.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }; if kv.count == 2, kv[0] == name { return kv[1] } }
         return nil
     }
     public init?(url: URL, statusCode: Int, httpVersion: String?, headerFields: [String: String]?) {
         self.statusCode = statusCode; version = httpVersion
-        fields = (headerFields ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        var fields: [(String, String)] = []
+        for (k, v) in (headerFields ?? [:]).sorted(by: { $0.key < $1.key }) { let k = HeaderName.plain(k); fields.removeAll { $0.0.lowercased() == k.lowercased() }; fields.append((k, v)) }
+        self.fields = fields
         func has(_ n: String) -> String? { headerFields?.first { $0.key.lowercased() == n }?.value }
-        let type = has("content-type"), encoded = has("content-encoding").map { $0 != "identity" } ?? false
-        super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: encoded ? -1 : has("content-length").flatMap { Int($0) } ?? -1, textEncodingName: type.flatMap { HTTPURLResponse.part($0, "charset") })
+        let type = has("content-type")
+        super.init(url: url, mimeType: type.map { $0.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased() }, expectedContentLength: has("content-length").map { NSString(holding: $0).integerValue }.map { $0 < 0 ? -1 : $0 } ?? -1, textEncodingName: type.flatMap { t in t.range(of: "charset=", options: .caseInsensitive).map { t[$0.upperBound...].prefix { $0 != ";" }.lowercased() } })
+        if type == nil { mimeType = nil }
     }
     public required init?(coder c: NSCoder) { statusCode = c.decodeInteger(forKey: "NS.statusCode"); version = nil; fields = ((c.decodeObject(forKey: "NS.allHeaderFields") as? [String: String]) ?? [:]).map { ($0.key, $0.value) }; super.init(coder: c) }
     open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(statusCode, forKey: "NS.statusCode"); c.encode(Dictionary(fields, uniquingKeysWith: { $1 }), forKey: "NS.allHeaderFields") }
-    /// Names as they are most often written: `content-type` is `Content-Type`.
-    open var allHeaderFields: [AnyHashable: Any] {
-        let known: Set = ["content-type", "content-length", "content-encoding", "content-disposition", "content-language", "content-location", "content-range", "cache-control", "etag", "last-modified", "location", "set-cookie", "server", "date", "expires", "age", "accept-ranges", "transfer-encoding", "connection", "vary", "www-authenticate", "retry-after", "keep-alive", "pragma", "via"]
-        return Dictionary(fields.map { k, v in (AnyHashable(known.contains(k.lowercased()) ? k.lowercased() == "etag" ? "Etag" : k.lowercased() == "www-authenticate" ? "Www-Authenticate" : k.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }.joined(separator: "-") : k), v as Any) }, uniquingKeysWith: { $1 })
-    }
+    open var allHeaderFields: [AnyHashable: Any] { Dictionary(fields.map { (AnyHashable($0.0), $0.1 as Any) }) { $1 } }
     open func value(forHTTPHeaderField f: String) -> String? { let l = f.lowercased(); return fields.first { $0.0.lowercased() == l }?.1 }
-    open override var suggestedFilename: String? { value(forHTTPHeaderField: "Content-Disposition").flatMap { HTTPURLResponse.part($0, "filename") }.map { Paths.last($0) } ?? super.suggestedFilename }
+    open override func isEqual(_ o: Any?) -> Bool { (o as AnyObject?) === self }
+    open override var suggestedFilename: String? {
+        if let all = value(forHTTPHeaderField: "Content-Disposition") {
+            // `filename*=UTF-8''name` says how it is written.
+            if let s = HTTPURLResponse.part(all, "filename*") { let p = s.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false); if p.count == 3, let n = String(p[2]).removingPercentEncoding, !n.isEmpty { return URLResponse.safe(n, "_") } }
+            if let s = HTTPURLResponse.part(all, "filename").map({ URLResponse.safe($0.trimmingCharacters(in: CharacterSet(charactersIn: "\"")), "_") }), !s.isEmpty { return s }
+        }
+        return super.suggestedFilename
+    }
     open override var description: String { "<NSHTTPURLResponse: \(ObjectBox.at(self))> { URL: \(url?.absoluteString ?? "(null)") } { Status Code: \(statusCode), Headers {\n\(fields.map { "    \"\($0.0)\" =     (\n        \"\($0.1)\"\n    );\n" }.joined())} }" }
     open class func localizedString(forStatusCode n: Int) -> String {
-        [100: "continue", 101: "switching protocols", 200: "no error", 201: "created", 202: "accepted", 203: "non-authoritative information", 204: "no content", 205: "reset content", 206: "partial content", 300: "multiple choices", 301: "moved permanently", 302: "found", 303: "see other", 304: "not modified", 305: "needs proxy", 307: "temporarily redirected", 308: "redirected", 400: "bad request", 401: "unauthorized", 402: "payment required", 403: "forbidden", 404: "not found", 405: "method not allowed", 406: "unacceptable", 407: "proxy authentication required", 408: "request timed out", 409: "conflict", 410: "no longer exists", 411: "length required", 412: "precondition failed", 413: "request too large", 414: "requested URL too long", 415: "unsupported media type", 416: "requested range not satisfiable", 417: "expectation failed", 500: "internal server error", 501: "unimplemented", 502: "bad gateway", 503: "service unavailable", 504: "gateway timed out", 505: "unsupported version"][n] ?? (n < 200 ? "informational" : n < 300 ? "success" : n < 400 ? "redirected" : n < 500 ? "client error" : "server error")
+        [100: "continue", 101: "switching protocols", 200: "no error", 201: "created", 202: "accepted", 203: "non-authoritative information", 204: "no content", 205: "reset content", 206: "partial content", 300: "multiple choices", 301: "moved permanently", 302: "found", 303: "see other", 304: "not modified", 305: "needs proxy", 307: "temporarily redirected", 308: "redirected", 400: "bad request", 401: "unauthorized", 402: "payment required", 403: "forbidden", 404: "not found", 405: "method not allowed", 406: "unacceptable", 407: "proxy authentication required", 408: "request timed out", 409: "conflict", 410: "no longer exists", 411: "length required", 412: "precondition failed", 413: "request too large", 414: "requested URL too long", 415: "unsupported media type", 416: "requested range not satisfiable", 417: "expectation failed", 500: "internal server error", 501: "unimplemented", 502: "bad gateway", 503: "service unavailable", 504: "gateway timed out", 505: "unsupported version", 600: ""][n] ?? (n < 100 ? "server error" : n < 200 ? "informational" : n < 300 ? "success" : n < 400 ? "redirected" : n < 500 ? "client error" : "server error")
     }
 }
 
@@ -119,12 +150,13 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
         (self.name, self.value, self.path, domain) = (name, value, path, host.lowercased())
         version = text(.version).flatMap { Int($0) } ?? (p[.version] as? Int) ?? 0
         let age = text(.maximumAge).flatMap { Double($0) }
-        let until = age.map { Date() + $0 } ?? (p[.expires] as? Date) ?? text(.expires).flatMap(HTTPCookie.date)
-        expiresDate = until; isSessionOnly = until == nil || yes(.discard)
+        let until = yes(.discard) ? nil : age.map { Date() + $0 } ?? (p[.expires] as? Date) ?? text(.expires).flatMap(HTTPCookie.date)
+        // None is kept for more than 400 days.
+        expiresDate = until.map { Swift.min($0, Date() + 400 * 86400) }; isSessionOnly = until == nil
         isSecure = yes(.secure); isHTTPOnly = p[HTTPCookiePropertyKey("HttpOnly")].map { !("\($0)".uppercased() == "FALSE") } ?? false
         comment = text(.comment); commentURL = (p[.commentURL] as? URL) ?? text(.commentURL).flatMap { URL(string: $0) }
-        portList = text(.port).map { $0.split(separator: ",").compactMap { Int($0) }.map { NSNumber(value: $0) } }
-        sameSitePolicy = text(.sameSitePolicy).map { HTTPCookieStringPolicy(rawValue: $0.lowercased()) }
+        portList = (text(.port) ?? "").split(separator: ",").compactMap { Int($0) }.map { NSNumber(value: $0) }
+        sameSitePolicy = text(.sameSitePolicy).map { $0.lowercased() }.flatMap { $0 == "lax" || $0 == "strict" || $0 == "none" ? HTTPCookieStringPolicy(rawValue: $0) : nil }
         all = p
     }
     open var properties: [HTTPCookiePropertyKey: Any]? { all }
@@ -135,7 +167,7 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
         return nil
     }
     open class func cookies(withResponseHeaderFields h: [String: String], for url: URL) -> [HTTPCookie] {
-        guard let all = h.first(where: { $0.key.lowercased() == "set-cookie" })?.value else { return [] }
+        guard let all = h["Set-Cookie"] else { return [] }
         // Several come with commas between them, which a date has too: one starts only before a name and its `=`.
         var parts: [String] = []
         for p in all.split(separator: ",", omittingEmptySubsequences: false) {
@@ -143,16 +175,19 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
             if !parts.isEmpty, name.count == p.count || !p.dropFirst(name.count).hasPrefix("=") || name.trimmingCharacters(in: .whitespaces).contains(" ") { parts[parts.count - 1] += "," + p } else { parts.append(String(p)) }
         }
         return parts.compactMap { one in
-            var d: [HTTPCookiePropertyKey: Any] = [.originURL: url, .path: "/"]
+            // Without a path, it is for the folder that it came from.
+            let from = url.path.lastIndex(of: "/").map { String(url.path[..<$0]) } ?? ""
+            var d: [HTTPCookiePropertyKey: Any] = [.originURL: url, .path: from.isEmpty ? "/" : from]
             for (i, s) in one.split(separator: ";").enumerated() {
                 let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }, v = kv.count > 1 ? kv[1] : "TRUE"
                 if i == 0 { guard kv.count > 1, !kv[0].isEmpty else { return nil }; d[.name] = kv[0]; d[.value] = v; continue }
                 switch kv[0].lowercased() {
                 case "domain": d[.domain] = v.hasPrefix(".") ? v : "." + v
-                case "path": d[.path] = v.hasPrefix("/") ? v : "/"
+                case "path": d[.path] = v
                 case "expires": d[.expires] = HTTPCookie.date(v)
                 case "max-age": d[.maximumAge] = v
-                case "secure": d[.secure] = "TRUE"
+                case "secure": if url.scheme?.lowercased() == "http" { return nil }; d[.secure] = "TRUE"
+                case "comment": d[.comment] = v
                 case "httponly": d[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
                 case "samesite": d[.sameSitePolicy] = v
                 case "version": d[.version] = v

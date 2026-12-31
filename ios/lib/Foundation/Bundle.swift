@@ -6,7 +6,8 @@ open class Bundle: NSObject, @unchecked Sendable {
     }()
     /// For the simulator, which runs many apps from one program.
     public static func setMain(path: String) { main = Bundle(folder: path); LocaleData.reset() }
-    nonisolated(unsafe) private static var known: [String: Bundle] = [:]
+    /// Those that were asked for by their path, for who asks by name.
+    nonisolated(unsafe) private static var known: [String] = []
     /// Which bundle a class came with, when it isn't the program's: by the name of its module.
     nonisolated(unsafe) public static var ofModule: [String: String] = [:]
 
@@ -17,6 +18,7 @@ open class Bundle: NSObject, @unchecked Sendable {
         guard Files.isFolder(p) else { return nil }
         bundlePath = p
         super.init()
+        if !Bundle.known.contains(p) { Bundle.known.append(p) }
     }
     public convenience init?(url: URL) { guard url.isFileURL else { return nil }; self.init(path: url.path) }
     public convenience init(for c: AnyClass) {
@@ -24,7 +26,7 @@ open class Bundle: NSObject, @unchecked Sendable {
         self.init(folder: Bundle.ofModule[module] ?? Bundle.main.bundlePath)
     }
     public convenience init?(identifier: String) { guard let b = Bundle.all.first(where: { $0.bundleIdentifier == identifier }) else { return nil }; self.init(folder: b.bundlePath) }
-    private static var all: [Bundle] { [main] + ofModule.values.sorted().map { Bundle(folder: $0) } }
+    private static var all: [Bundle] { [main] + (ofModule.values.sorted() + known).map { Bundle(folder: $0) } }
     open class var allBundles: [Bundle] { [main] }
     open class var allFrameworks: [Bundle] { ofModule.values.sorted().map { Bundle(folder: $0) } }
 
@@ -78,9 +80,13 @@ open class Bundle: NSObject, @unchecked Sendable {
         func parts(_ s: String) -> [String] { let l = LocaleData.of(s); return LocaleData.likely(l.language ?? "en", l.script, l.region) }
         for w in wanted ?? Locale.preferredLanguages {
             let p = parts(w)
-            if let one = all.first(where: { $0.replacingOccurrences(of: "_", with: "-") == w.replacingOccurrences(of: "_", with: "-") }) ?? all.first(where: { let q = parts($0); return q == p }) ?? all.first(where: { let q = parts($0); return q[0] == p[0] && q[1] == p[1] }) { return [one] }
+            if let one = all.first(where: { $0.replacingOccurrences(of: "_", with: "-") == w.replacingOccurrences(of: "_", with: "-") }) ?? all.first(where: { let q = parts($0); return q == p }) ?? all.first(where: { let q = parts($0); return q[0] == p[0] && q[1] == p[1] }) {
+                // The language with no place is there for what this one lacks.
+                let base = LocaleData.of(one).language ?? one
+                return parts(one) != p && base != one && all.contains(base) ? [one, base] : [one]
+            }
         }
-        return all.first.map { [$0] } ?? []
+        return [all.first ?? "en"]
     }
 
     // MARK: Files

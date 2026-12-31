@@ -435,14 +435,6 @@ extension ContiguousArray: MutableDataProtocol where Element == UInt8 {}
 
 // MARK: Bytes in an object
 
-/// Bytes of Swift's taken for an object, which print in the way that all once did.
-final class SwiftData: NSData, @unchecked Sendable {
-    override var description: String {
-        var out = "<"
-        for (i, b) in held.enumerated() { if i > 0, i % 4 == 0 { out += " " }; out += (b < 16 ? "0" : "") + String(b, radix: 16) }
-        return out + ">"
-    }
-}
 open class NSData: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
     public typealias ReadingOptions = Data.ReadingOptions
     public typealias WritingOptions = Data.WritingOptions

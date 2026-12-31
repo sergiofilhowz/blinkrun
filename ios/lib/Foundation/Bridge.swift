@@ -19,7 +19,7 @@ extension NamedText {
 
 extension String: ObjectBridged { public func _bridgeToObjectiveC() -> NSString { NSString(holding: self) }; public static func from(_ o: NSString) -> String? { o.held } }
 extension Substring: ObjectBridged { public func _bridgeToObjectiveC() -> NSString { NSString(holding: String(self)) }; public static func from(_ o: NSString) -> Substring? { o.held[...] } }
-extension Data: ObjectBridged { public func _bridgeToObjectiveC() -> NSData { SwiftData(data: self) }; public static func from(_ o: NSData) -> Data? { Data(referencing: o) } }
+extension Data: ObjectBridged { public func _bridgeToObjectiveC() -> NSData { NSData(data: self) }; public static func from(_ o: NSData) -> Data? { Data(referencing: o) } }
 extension Date: ObjectBridged { public func _bridgeToObjectiveC() -> NSDate { NSDate(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate) }; public static func from(_ o: NSDate) -> Date? { o.held } }
 extension URL: ObjectBridged { public func _bridgeToObjectiveC() -> NSURL { NSURL(self) }; public static func from(_ o: NSURL) -> URL? { o.held } }
 extension UUID: ObjectBridged { public func _bridgeToObjectiveC() -> NSUUID { NSUUID(self) }; public static func from(_ o: NSUUID) -> UUID? { o.held } }

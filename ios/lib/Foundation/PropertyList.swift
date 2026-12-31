@@ -1,7 +1,7 @@
 // Property lists: XML, binary, and the old one of NeXT's, which is only read.
 
 /// Strings are String, numbers NSNumber, and the rest Date, Data, [Any], [String: Any] and, in an archive, ArchiveID.
-struct ArchiveID: Hashable { var index: Int }
+struct ArchiveID: Hashable, CustomStringConvertible { var index: Int; var description: String { "<CFKeyedArchiverUID>{value = \(index)}" } }
 
 enum PlistText {
     static func failed(_ s: String) -> NSError { NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: s]) }

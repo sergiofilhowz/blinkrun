@@ -40,12 +40,22 @@ open class Scanner: NSObject, @unchecked Sendable {
     open func scanCharacters(from s: CharacterSet) -> String? { run { s.contains($0) } }
     open func scanUpToCharacters(from s: CharacterSet) -> String? { run { !s.contains($0) } }
 
+    /// The digits of any script are digits, as the ones of the keyboard are.
+    private static func plain(_ c: Unicode.Scalar) -> UInt8 {
+        if c.value < 128 { return UInt8(c.value) }
+        guard c.properties.generalCategory == .decimalNumber, let v = c.properties.numericValue else { return 0 }
+        return 48 + UInt8(v)
+    }
     private func whole(_ hex: Bool) -> (Bool, UInt64)? {
-        let u = string.utf8
+        let u = string.unicodeScalars
         var i = skipped(), minus = false, v: UInt64 = 0, any = false, over = false
-        if !hex, i < u.endIndex, u[i] == 45 || u[i] == 43 { minus = u[i] == 45; i = u.index(after: i) }
-        if hex, i < u.endIndex, u[i] == 48, case let k = u.index(after: i), k < u.endIndex, u[k] | 32 == 120, case let n = u.index(after: k), n < u.endIndex, Scanner.digit(u[n]) != nil { i = n }
-        while i < u.endIndex, let d = Scanner.digit(u[i]), hex || d < 10 {
+        if !hex, i < u.endIndex, u[i] == "-" || u[i] == "+" {
+            minus = u[i] == "-"; i = u.index(after: i)
+            // There may be spaces after the sign.
+            if let s = charactersToBeSkipped { while i < u.endIndex, s.contains(u[i]) { i = u.index(after: i) } }
+        }
+        if hex, i < u.endIndex, u[i] == "0", case let k = u.index(after: i), k < u.endIndex, u[k] == "x" || u[k] == "X", case let n = u.index(after: k), n < u.endIndex, u[n].value < 128, Scanner.digit(UInt8(u[n].value)) != nil { i = n }
+        while i < u.endIndex, let d = Scanner.digit(hex && u[i].value > 127 ? 0 : Scanner.plain(u[i])), hex || d < 10 {
             let (a, o) = v.multipliedReportingOverflow(by: hex ? 16 : 10), (b, p) = a.addingReportingOverflow(UInt64(d))
             over = over || o || p; v = b; any = true; i = u.index(after: i)
         }
@@ -58,29 +68,38 @@ open class Scanner: NSObject, @unchecked Sendable {
     open func scanInt64(representation r: NumberRepresentation = .decimal) -> Int64? { whole(r == .hexadecimal).map { m, v in m ? v > UInt64(Int64.max) ? .min : -Int64(v) : v > UInt64(Int64.max) ? .max : Int64(v) } }
     open func scanInt(representation r: NumberRepresentation = .decimal) -> Int? { scanInt64(representation: r).map { Int($0) } }
     open func scanInt32(representation r: NumberRepresentation = .decimal) -> Int32? { scanInt64(representation: r).map { Int32(clamping: $0) } }
-    open func scanUInt64(representation r: NumberRepresentation = .decimal) -> UInt64? { whole(r == .hexadecimal).map { m, v in m ? 0 &- v : v } }
+    open func scanUInt64(representation r: NumberRepresentation = .decimal) -> UInt64? { { let was = currentIndex; guard let (m, v) = whole(r == .hexadecimal) else { return nil }; if m { currentIndex = was; return nil }; return v }() }
     open func scanDecimal() -> Decimal? {
-        let i = skipped(), b = Array(string[i...].utf8)
-        guard let (d, n) = Decimal.read(b) else { return nil }
-        currentIndex = string.utf8.index(i, offsetBy: n)
-        return d
+        let from = skipped(), b = Array(string[from...].utf8)
+        var i = 0
+        func digits() { while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 } }
+        if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }
+        digits()
+        if i < b.count, b[i] == 46 { i += 1; digits() }
+        guard i > 0 else { return nil }
+        let end = i
+        // A sign or a point alone is a zero, and so is an exponent with nothing after it.
+        if i < b.count, b[i] | 32 == 101 { i += 1; if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }; let n = i; digits(); if i > n { guard let (d, _) = Decimal.read(Array(b[..<i])), !d.isNaN else { return nil }; currentIndex = string.utf8.index(from, offsetBy: i); return d } }
+        currentIndex = string.utf8.index(from, offsetBy: i)
+        return Decimal.read(Array(b[..<end]))?.0 ?? 0
     }
     open func scanDouble(representation r: NumberRepresentation = .decimal) -> Double? {
-        let start = skipped(), b = Array(string[start...].utf8)
+        let start = skipped(), b = string.unicodeScalars[start...].prefix { !$0.properties.isWhitespace }.map(Scanner.plain)
         var i = 0, any = false
         let hex = r == .hexadecimal
         if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }
         if hex { guard i + 1 < b.count, b[i] == 48, b[i + 1] | 32 == 120 else { return nil }; i += 2 }
         func digits() { while i < b.count, let d = Scanner.digit(b[i]), hex || d < 10 { i += 1; any = true } }
         digits()
+        if hex, !any { return nil }
         if i < b.count, b[i] == 46 { let k = i; i += 1; let had = any; any = false; digits(); if !any, !had { i = k; return nil }; any = true }
         guard any else { return nil }
         if i < b.count, b[i] | 32 == (hex ? 112 : 101) { let k = i; i += 1; if i < b.count, b[i] == 45 || b[i] == 43 { i += 1 }; let n = i; while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }; if i == n { i = k } }
-        var s = String(decoding: b[..<i], as: UTF8.self)
+        var s = String(decoding: b[..<i], as: UTF8.self).lowercased()
         if s.hasSuffix(".") { s += "0" }
         if s.hasPrefix("+") { s.removeFirst() }
         guard let v = Double(s.hasPrefix(".") ? "0" + s : s.replacingOccurrences(of: "-.", with: "-0.")) else { return nil }
-        currentIndex = string.utf8.index(start, offsetBy: i)
+        currentIndex = string.unicodeScalars.index(start, offsetBy: i)
         return v
     }
     open func scanFloat(representation r: NumberRepresentation = .decimal) -> Float? { scanDouble(representation: r).map { Float($0) } }

@@ -59,7 +59,6 @@ open class UserDefaults: NSObject, @unchecked Sendable {
         if let v = UserDefaults.said[k] { return v }
         if let v = UserDefaults.domain(name).values[k] { return v }
         for m in more { if let v = UserDefaults.domain(m).values[k] { return v } }
-        for (n, d) in volatile where n != UserDefaults.registrationDomain { if let v = d[k] { return v } }
         return UserDefaults.domain(UserDefaults.globalDomain).values[k] ?? UserDefaults.domain(UserDefaults.registrationDomain).values[k]
     }
     open func string(forKey k: String) -> String? { let v = object(forKey: k); return v as? String ?? (v as? NSNumber)?.stringValue }
@@ -67,13 +66,22 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     open func dictionary(forKey k: String) -> [String: Any]? { object(forKey: k) as? [String: Any] }
     open func data(forKey k: String) -> Data? { object(forKey: k) as? Data }
     open func stringArray(forKey k: String) -> [String]? { object(forKey: k) as? [String] }
-    open func integer(forKey k: String) -> Int { let v = object(forKey: k); return (v as? NSNumber)?.intValue ?? (v as? String).map { NSString(holding: $0).integerValue } ?? 0 }
+    open func integer(forKey k: String) -> Int { let v = object(forKey: k); return (v as? NSNumber)?.intValue ?? (v as? String).map(UserDefaults.whole) ?? 0 }
+    /// Only when all of the text is a number, and never past 32 bits.
+    private static func whole(_ s: String) -> Int {
+        var u = s.utf8.drop { $0 == 32 || $0 >= 9 && $0 <= 13 }, v = 0
+        let minus = u.first == 45
+        if minus || u.first == 43 { u = u.dropFirst() }
+        guard u.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return 0 }
+        for c in u { v = Swift.min(v * 10 + Int(c - 48), 1 << 31) }
+        return minus ? -v : Swift.min(v, 1 << 31 - 1)
+    }
     open func float(forKey k: String) -> Float { Float(double(forKey: k)) }
     open func double(forKey k: String) -> Double { let v = object(forKey: k); return (v as? NSNumber)?.doubleValue ?? (v as? String).map { NSString(holding: $0).doubleValue } ?? 0 }
-    open func bool(forKey k: String) -> Bool { let v = object(forKey: k); return (v as? NSNumber)?.boolValue ?? (v as? String).map { NSString(holding: $0).boolValue } ?? false }
+    open func bool(forKey k: String) -> Bool { let v = object(forKey: k); return (v as? NSNumber)?.boolValue ?? (v as? String).map { ["1", "true", "yes"].contains($0.lowercased()) } ?? false }
     open func url(forKey k: String) -> URL? {
         let v = object(forKey: k)
-        if let s = v as? String { return URL(fileURLWithPath: Paths.expanded(s)) }
+        if let s = v as? String { return s.isEmpty ? nil : URL(fileURLWithPath: Paths.trimmed(Paths.squeezed(Paths.expanded(s))), isDirectory: false) }
         return (v as? Data).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSURL.self, from: $0) }?.held
     }
 
@@ -84,10 +92,11 @@ open class UserDefaults: NSObject, @unchecked Sendable {
         case let s as String: return s
         case let a as [Any]: return a.map(plain)
         case let d as [String: Any]: return d.mapValues(plain)
-        case is Data, is Date, is NSNumber: return v
+        case let n as NSNumber: return n
+        case is Data, is Date: return v
         default:
             guard let o = boxed(v), PropertyListSerialization.propertyList(o, isValidFor: .binary) else { fatalError("Attempt to insert non-property list object \(v) for key") }
-            return unboxed(o)
+            return o is NSNumber ? o : unboxed(o)
         }
     }
     private func change(_ k: String, _ v: Any?) {

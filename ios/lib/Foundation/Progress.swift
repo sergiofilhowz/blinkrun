@@ -40,8 +40,8 @@ open class Progress: NSObject, @unchecked Sendable {
     open func resume() { guard isPaused else { return }; isPaused = false; resumingHandler?(); for p in inner { p.0.resume() } }
     open var userInfo: [ProgressUserInfoKey: Any] { info }
     open func setUserInfoObject(_ v: Any?, forKey k: ProgressUserInfoKey) { info[k] = v }
-    open var localizedDescription: String! { get { said ?? (isIndeterminate ? "" : fractionCompleted.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) + " completed") } set { said = newValue } }
-    open var localizedAdditionalDescription: String! { get { more ?? (isIndeterminate ? "" : "\(completedUnitCount.formatted()) of \(totalUnitCount.formatted())") } set { more = newValue } }
+    open var localizedDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return said ?? (isIndeterminate ? "" : fractionCompleted.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) + " completed") } set { said = newValue } }
+    open var localizedAdditionalDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return more ?? (isIndeterminate ? "" : "\(completedUnitCount.formatted()) of \(totalUnitCount.formatted())") } set { more = newValue } }
     open override var description: String { "\(super.description) : Parent: \(parent.map { ObjectBox.at($0) } ?? "0x0") (portion: \(share)) / Fraction completed: \(String(format: "%.4f", fractionCompleted)) / Completed: \(completedUnitCount) of \(totalUnitCount)  " }
 }
 public protocol ProgressReporting: NSObjectProtocol { var progress: Progress { get } }
@@ -70,7 +70,7 @@ open class UndoManager: NSObject, @unchecked Sendable {
         say(.NSUndoManagerCheckpoint); say(.NSUndoManagerWillCloseUndoGroup)
         let g = open_.removeLast()
         if let up = open_.last { up.acts += g.acts; if up.name.isEmpty { up.name = g.name } }
-        else if !g.acts.isEmpty { if isUndoing { redos.append(g) } else { undos.append(g); trim() } }
+        else if !g.acts.isEmpty { undos.append(g); trim() }
         say(.NSUndoManagerDidCloseUndoGroup)
     }
     private func add(_ target: AnyObject, _ f: @escaping () -> Void) {
@@ -106,14 +106,21 @@ open class UndoManager: NSObject, @unchecked Sendable {
         isRedoing = false
         say(.NSUndoManagerDidRedoChange)
     }
-    private func run(_ g: Group) { beginUndoGrouping(); open_.last!.name = g.name; for a in g.acts.reversed() { a.1() }; endUndoGrouping() }
+    /// What is registered meanwhile makes a group of its own, of which nobody is told.
+    private func run(_ g: Group) {
+        let new = Group()
+        new.name = g.name; open_.append(new)
+        for a in g.acts.reversed() { a.1() }
+        open_.removeAll()
+        if !new.acts.isEmpty { if isUndoing { redos.append(new) } else { undos.append(new); trim() } }
+    }
     open func removeAllActions() { (undos, redos, open_, late) = ([], [], [], false) }
     open func removeAllActions(withTarget t: Any) { let o = t as AnyObject; for list in [undos, redos, open_] { for g in list { g.acts.removeAll { $0.0 === o } } }; undos.removeAll { $0.acts.isEmpty }; redos.removeAll { $0.acts.isEmpty } }
     open func setActionName(_ s: String) { if let g = open_.last ?? undos.last { g.name = s } }
-    open var undoActionName: String { (undos.last ?? open_.first)?.name ?? "" }
+    open var undoActionName: String { (open_.first { !$0.name.isEmpty } ?? undos.last)?.name ?? "" }
     open var redoActionName: String { redos.last?.name ?? "" }
-    open func undoMenuTitle(forUndoActionName s: String) -> String { s.isEmpty ? "Undo" : "Undo " + s }
-    open func redoMenuTitle(forUndoActionName s: String) -> String { s.isEmpty ? "Redo" : "Redo " + s }
-    open var undoMenuItemTitle: String { undoMenuTitle(forUndoActionName: undoActionName) }
-    open var redoMenuItemTitle: String { redoMenuTitle(forUndoActionName: redoActionName) }
+    open func undoMenuTitle(forUndoActionName s: String) -> String { "Undo " + s }
+    open func redoMenuTitle(forUndoActionName s: String) -> String { "Redo " + s }
+    open var undoMenuItemTitle: String { undoActionName.isEmpty ? "Undo" : undoMenuTitle(forUndoActionName: undoActionName) }
+    open var redoMenuItemTitle: String { redoActionName.isEmpty ? "Redo" : redoMenuTitle(forUndoActionName: redoActionName) }
 }

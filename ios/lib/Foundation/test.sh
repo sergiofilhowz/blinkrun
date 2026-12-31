@@ -22,7 +22,7 @@ plain() { sed -E 's/NSDecimal\b/Decimal/g; s/\{NSJSONSerializationErrorIndex=([0
 bad=0; all=0
 for area in ${@:-$(cd "$here/Tests/Cases" && ls *.swift | grep -v Say.swift | sed 's/\.swift//')}; do
     d=$out/$area; mkdir -p "$d"; cat "$here/Tests/Cases/Say.swift" "$here/Tests/Cases/$area.swift" > "$d/main.swift"
-    swiftc -swift-version 5 -Onone -suppress-warnings -module-name $area "$d/main.swift" -I "$out" "$out/libFoundation.a" -Xlinker --no-as-needed -ldl -o "$d/own" 2>&1 | grep -E 'error' | sort -u | head -20 || true
+    swiftc -D OWN -swift-version 5 -Onone -suppress-warnings -module-name $area "$d/main.swift" -I "$out" "$out/libFoundation.a" -Xlinker --no-as-needed -ldl -o "$d/own" 2>&1 | grep -E 'error' | sort -u | head -20 || true
     (cd "$d" && TZ=UTC LANG=en_US.UTF-8 timeout 100 ./own > own.txt 2> own.err) || echo "$area: ended before its time, after $(tail -n 1 "$d/own.txt" | cut -c1-90) $(grep -aE "Fatal|not ready| in .* at .*Foundation/[A-Z]" "$d/own.err" | head -5)"
     like=$here/Tests/Apple/$area.txt
     if [ ! -e "$like" ]; then
