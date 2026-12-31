@@ -259,10 +259,10 @@ struct RegexParser {
                 let was = i
                 i += 1
                 blank()
-                guard let a = number() else { if o.contains(.swift) { i = was; return n }; throw fault("a number between braces") }
+                guard let a = try number() else { if o.contains(.swift) { i = was; return n }; throw fault("a number between braces") }
                 low = a; high = a
                 blank()
-                if peek() == 44 { i += 1; blank(); high = number() ?? -1; blank() }
+                if peek() == 44 { i += 1; blank(); high = try number() ?? -1; blank() }
                 guard peek() == 125 else { throw fault("a brace that is not closed") }
                 i += 1
                 if high >= 0, high < low { throw fault("more than there may be") }
@@ -270,13 +270,19 @@ struct RegexParser {
             }
             var greed = RegexNode.Greed.greedy
             if peek() == 63, i < b.count { greed = .lazy; i += 1 } else if peek() == 43 { greed = .possessive; i += 1 }
-            if case .at = n { if low == 0 { n = .choice([n, .empty]) }; continue }
-            n = .times(n, low, high, greed)
+            switch n {
+            case .at(.word), .at(.notWord), .look: throw fault("a count of a place")
+            case .at: n = low == 0 ? .choice([n, .empty]) : n
+            default: n = .times(n, low, high, greed)
+            }
+            blank()
+            if i < b.count, [42, 43, 63].contains(b[i]) || b[i] == 123 && !o.contains(.swift) { throw fault("a count of a count") }
+            return n
         }
     }
-    private mutating func number() -> Int? {
+    private mutating func number() throws -> Int? {
         var v = 0, any = false
-        while peek() >= 48, peek() <= 57 { v = min(v * 10 + Int(peek() - 48), 1 << 30); i += 1; any = true }
+        while peek() >= 48, peek() <= 57 { v = v * 10 + Int(peek() - 48); i += 1; any = true; if v > 0x7fffffff { throw fault("a number too big") } }
         return any ? v : nil
     }
     private func char(_ c: UInt32) -> RegexNode {
@@ -290,19 +296,23 @@ struct RegexParser {
         let c = b[i]
         switch c {
         case 40: return try group()
-        case 91: i += 1; return set(try set())
+        case 91:
+            // `[:alpha:]` alone is a set too.
+            if peek(1) == 58, !o.contains(.swift), let r = try named() { return set(r) }
+            i += 1
+            return set(try set())
         case 46: i += 1; return .any(lines: o.contains(.dotAll))
         case 94: i += 1; return .at(o.contains(.lines) ? .lineStart : .start)
         case 36: i += 1; return .at(o.contains(.lines) ? .lineEnd : o.contains(.swift) ? .end : o.contains(.unixLines) ? .last10 : .last)
         case 42, 43, 63: throw fault("a count of nothing")
-        case 123 where !o.contains(.swift): throw fault("a count of nothing")
+        case 123, 125: if o.contains(.swift) { i += 1; return char(c) }; throw fault("a count of nothing")
         case 92: i += 1; return try escape()
         default: i += 1; return char(c)
         }
     }
     private mutating func name(_ end: UInt32) throws -> String {
         let from = i
-        while i < b.count, b[i] != end { guard RegexSet.has(b[i], .word) else { throw fault("a name with \(b[i])") }; i += 1 }
+        while i < b.count, b[i] != end { guard o.contains(.swift) ? RegexSet.has(b[i], .word) : b[i] < 128 && b[i] != 95 && RegexSet.has(b[i], .word) && (i > from || b[i] > 57) else { throw fault("a name with \(b[i])") }; i += 1 }
         guard i < b.count, i > from else { throw fault("a name") }
         i += 1
         return String(String.UnicodeScalarView(b[from..<(i - 1)].compactMap(Unicode.Scalar.init)))
@@ -314,7 +324,7 @@ struct RegexParser {
         if eat("?:") {} else if eat("?>") { wrap = { .atomic($0) } }
         else if eat("?=") { wrap = { .look($0, ahead: true, not: false) } } else if eat("?!") { wrap = { .look($0, ahead: true, not: true) } }
         else if eat("?<=") { wrap = { .look($0, ahead: false, not: false) } } else if eat("?<!") { wrap = { .look($0, ahead: false, not: true) } }
-        else if has("?<") || has("?P<") {
+        else if has("?<") || o.contains(.swift) && has("?P<") {
             i += has("?<") ? 2 : 3
             let n = try name(62)
             guard !names.contains(where: { $0.0 == n }) else { throw fault("two groups of one name") }
@@ -354,7 +364,9 @@ struct RegexParser {
         let n = try choice()
         guard i < b.count, b[i] == 41 else { throw fault("a parenthesis that is not closed") }
         i += 1
-        return wrap(n)
+        let whole = wrap(n)
+        if case .look(_, false, _) = whole, !o.contains(.swift), RegexProgram.width(n).1 < 0 { throw fault("a look behind with no end") }
+        return whole
     }
 
     /// A single character that a backslash stands for, or nil when it is something else.
@@ -372,16 +384,24 @@ struct RegexParser {
         case 110: return 10
         case 114: return 13
         case 116: return 9
-        case 99: guard i < b.count else { throw fault("a control letter") }; i += 1; return b[i - 1] & 31
-        case 48: var v: UInt32 = 0, n = 0; while n < 3, peek() >= 48, peek() <= 55 { v = v * 8 + peek() - 48; i += 1; n += 1 }; return v
-        case 120: if peek() == 123 { i += 1; let v = try hex(8, 1); guard peek() == 125 else { throw fault("a brace that is not closed") }; i += 1; return v }; return try hex(2, 2)
+        case 99: guard i < b.count else { return c }; i += 1; return b[i - 1] & 31
+        case 48: guard peek() >= 48, peek() <= 55 || o.contains(.swift) else { throw fault("digits after a backslash") }; var v: UInt32 = 0, n = 0; while n < 3, peek() >= 48, peek() <= 55 { v = v * 8 + peek() - 48; i += 1; n += 1 }; return v
+        case 120: if peek() == 123 { i += 1; let v = try hex(8, 1); guard peek() == 125, v <= 0x10ffff else { throw fault("a brace that is not closed") }; i += 1; return v }; return try hex(2, 2)
         case 117: if peek() == 123, o.contains(.swift) { i += 1; let v = try hex(8, 1); guard peek() == 125 else { throw fault("a brace that is not closed") }; i += 1; return v }
             let v = try hex(4, 4)
             // Two halves of a character beyond the first 65,536.
             if v >= 0xd800, v < 0xdc00, has("\\u") { let was = i; i += 2; let w = try hex(4, 4); if w >= 0xdc00, w < 0xe000 { return 0x10000 + (v - 0xd800) << 10 + (w - 0xdc00) }; i = was }
             return v
-        case 85: return try hex(8, 8)
-        default: return RegexSet.has(c, .word) && c < 128 ? nil : c
+        case 85: let v = try hex(8, 8); guard v <= 0x10ffff else { throw fault("a character past the last") }; return v
+        case 78 where peek() == 123:
+            let from = i + 1
+            while i < b.count, b[i] != 125 { i += 1 }
+            let n = String(String.UnicodeScalarView(b[min(from, i)..<i].compactMap(Unicode.Scalar.init))).uppercased()
+            guard i < b.count, let v = (0...0x10ffff as ClosedRange<UInt32>).first(where: { Unicode.Scalar($0)?.properties.name == n }) else { throw fault("a character of that name") }
+            i += 1
+            return v
+        // Any other letter is itself for ICU.
+        default: return RegexSet.has(c, .word) && c < 128 && (o.contains(.swift) || c == 78) ? nil : c
         }
     }
     private static func hex(_ c: UInt32) -> UInt32? { c >= 48 && c <= 57 ? c - 48 : c | 32 >= 97 && c | 32 <= 102 ? (c | 32) - 87 : nil }
@@ -397,13 +417,13 @@ struct RegexParser {
         case 118, 86: return not(c == 86, .property(.vertical))
         case 112, 80:
             guard peek() == 123, i < b.count else {
-                guard i < b.count, let s = Unicode.Scalar(b[i]), let r = RegexSet.named(String(s)) else { throw fault("a property") }
+                guard o.contains(.swift), i < b.count, let s = Unicode.Scalar(b[i]), let r = RegexSet.named(String(s)) else { throw fault("a property") }
                 i += 1
                 return not(c == 80, r)
             }
             i += 1
             var no = c == 80
-            if peek() == 94 { no.toggle(); i += 1 }
+            if peek() == 94, o.contains(.swift) { no.toggle(); i += 1 }
             let from = i
             while i < b.count, b[i] != 125 { i += 1 }
             guard i < b.count else { throw fault("a brace that is not closed") }
@@ -433,7 +453,7 @@ struct RegexParser {
             while i < b.count, !has("\\E") { all.append(char(b[i])); i += 1 }
             _ = eat("\\E")
             return .sequence(all)
-        case 69: return nil
+        case 69 where o.contains(.swift): return nil
         case 107:
             guard peek() == 60 else { throw fault("a name") }
             i += 1
@@ -464,6 +484,18 @@ struct RegexParser {
         return n
     }()
 
+    /// `[:alpha:]`, or nil when what is here only starts like one.
+    private mutating func named() throws -> RegexSet.Rule? {
+        var k = i + 2
+        while k + 1 < b.count, !(b[k] == 58 && b[k + 1] == 93) { k += 1 }
+        guard k + 1 < b.count else { return nil }
+        var n = String(String.UnicodeScalarView(b[(i + 2)..<k].compactMap(Unicode.Scalar.init)))
+        let not = n.first == "^"
+        if not { n.removeFirst() }
+        guard let r = RegexSet.named(n) else { throw fault("a class that there is not") }
+        i = k + 2
+        return not ? .not(r) : r
+    }
     // After its `[`.
     private mutating func set() throws -> RegexSet.Rule {
         var no = false, all: [RegexSet.Rule] = [], ranges: [UInt32] = [], first = true, left: (RegexSet.Rule, Int)?
@@ -475,16 +507,11 @@ struct RegexParser {
             if c == 93, !first { i += 1; break }
             first = false
             if o.contains(.comments), c == 32 || c == 10 || c == 9 { i += 1; continue }
-            if has("&&") || has("--") && peek(2) == 91 || o.contains(.swift) && has("--") { let kind = c == 38 ? 0 : 1; left = (whole(), kind); (all, ranges) = ([], []); i += 2; first = false; continue }
+            if has("&&") || has("--") { let kind = c == 38 ? 0 : 1; left = (whole(), kind); (all, ranges) = ([], []); i += 2; first = false; continue }
             if c == 91 {
                 if peek(1) == 58 {
-                    var k = i + 2
-                    while k + 1 < b.count, !(b[k] == 58 && b[k + 1] == 93) { k += 1 }
-                    var n = String(String.UnicodeScalarView(b[min(i + 2, b.count)..<min(k, b.count)].compactMap(Unicode.Scalar.init)))
-                    let not = n.first == "^"
-                    if not { n.removeFirst() }
-                    guard k + 1 < b.count, let r = RegexSet.named(n) else { throw fault("a class that there is not") }
-                    all.append(not ? .not(r) : r); i = k + 2
+                    guard let r = try named() else { throw fault("a class that there is not") }
+                    all.append(r)
                     continue
                 }
                 i += 1; all.append(try set()); continue
@@ -509,7 +536,7 @@ struct RegexParser {
                     guard i < b.count else { throw fault("a backslash at the end") }
                     let e = b[i]
                     i += 1
-                    if let r = try many(e) { ranges += [low, low, 45, 45]; all.append(r); continue }
+                    if let r = try many(e) { guard o.contains(.swift) else { throw fault("a range up to a kind") }; ranges += [low, low, 45, 45]; all.append(r); continue }
                     guard let v = e == 98 ? 8 : try letter(e) else { throw fault("a letter that means nothing after a backslash") }
                     high = v
                 }

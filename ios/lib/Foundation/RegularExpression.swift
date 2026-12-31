@@ -47,7 +47,7 @@ open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked 
     let program: RegexProgram
     public init(pattern: String, options: Options = []) throws {
         (self.pattern, self.options) = (pattern, options)
-        do { program = try RegexProgram(pattern, RegexOptions(rawValue: Int(options.rawValue & 127))) } catch { throw CocoaError(CocoaError.Code(rawValue: 2048), userInfo: ["NSInvalidValue": pattern]) }
+        do { if pattern.isEmpty { throw RegexFault(text: "nothing", at: 0) }; program = try RegexProgram(pattern, RegexOptions(rawValue: Int(options.rawValue & 127))) } catch { throw CocoaError(CocoaError.Code(rawValue: 2048), userInfo: ["NSInvalidValue": pattern]) }
     }
     public required convenience init?(coder: NSCoder) {
         guard let p = coder.decodeObject(forKey: "NSPattern") as? String else { return nil }
@@ -63,7 +63,7 @@ open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked 
 
     open class func escapedPattern(for s: String) -> String {
         var out = ""
-        for c in s.unicodeScalars { if "*?+[(){}^$|\\./".unicodeScalars.contains(c), c != "/" { out += "\\" }; out.unicodeScalars.append(c) }
+        for c in s.unicodeScalars { if "*?+[(){}^$|\\./".unicodeScalars.contains(c) { out += "\\" }; out.unicodeScalars.append(c) }
         return out
     }
     open class func escapedTemplate(for s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "$", with: "\\$") }
@@ -111,8 +111,9 @@ open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked 
             guard b[i] == 36, i + 1 < b.count, b[i + 1] >= 48, b[i + 1] <= 57 else { out.append(b[i]); i += 1; continue }
             var n = Int(b[i + 1] - 48)
             i += 2
-            // As many digits as still name a group.
-            while i < b.count, b[i] >= 48, b[i] <= 57, n * 10 + Int(b[i] - 48) <= program.groups { n = n * 10 + Int(b[i] - 48); i += 1 }
+            // As many digits as the last group has.
+            var most = program.groups / 10
+            while most > 0, i < b.count, b[i] >= 48, b[i] <= 57 { n = n * 10 + Int(b[i] - 48); i += 1; most /= 10 }
             if n <= program.groups, let g = group(n) { out += g }
         }
     }

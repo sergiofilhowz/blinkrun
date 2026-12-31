@@ -236,6 +236,8 @@ struct RegexMatcher {
     }
     private func isWord(_ i: Int) -> Bool { RegexSet.has(scalar(i), .word) }
 
+    private func isKept(_ i: Int) -> Bool { let c = scalar(i); return Unicode.Scalar(c)?.properties.isGraphemeExtend ?? false || RegexSet.category(c) == 26 }
+
     private func holds(_ place: RegexNode.Place, _ at: Int) -> Bool {
         let start = edges ? from : 0, end = edges ? to : b.count
         switch place {
@@ -253,17 +255,23 @@ struct RegexMatcher {
             if at >= end { return false }
             let k = before(at)
             return isNewline(scalar(k)) && !(b[k] == 13 && b[at] == 10)
-        case .lineEnd: return at == end || isNewline(scalar(at)) && !(b[at] == 10 && at > start && b[at - 1] == 13)
+        case .lineEnd: return at == end || isNewline(scalar(at)) && (unix || !(b[at] == 10 && at > start && b[at - 1] == 13))
         case .from: return at == searchedFrom
         case .word, .notWord:
+            // What only goes with the character before it, a mark or a sign that isn't seen, divides nothing.
             let low = seen ? 0 : from, high = seen ? b.count : to
-            return ((at > low && isWord(before(at))) != (at < high && isWord(at))) == (place == .word)
+            if at < high, b[at] >= 0xC2, isKept(at) { return place == .notWord }
+            var k = at, was = false
+            while k > low { k = before(k); if b[k] < 0xC2 || !isKept(k) { was = isWord(k); break } }
+            return (was != (at < high && isWord(at))) == (place == .word)
         case .wideWord, .notWideWord: return wide(at) == (place == .wideWord)
         }
     }
     /// Whether words, as Unicode divides a text into them, meet here: letters and digits stay together over an apostrophe or a point.
     private func wide(_ at: Int) -> Bool {
         if at == from || at == to { return true }
+        if b[at] >= 0xC2, isKept(at), b[before(at)] != 10, b[before(at)] != 13 { return false }
+        if scalar(before(at)) == 0x200d, Unicode.Scalar(scalar(at))?.properties.isEmoji ?? false { return false }
         let a = scalar(before(at)), c = scalar(at), aw = RegexSet.has(a, .word), cw = RegexSet.has(c, .word)
         if aw && cw { return false }
         func joins(_ x: UInt32, digits: Bool) -> Bool { x == 46 || x == 39 || x == 0x2019 || (digits ? x == 44 || x == 59 : x == 58 || x == 0xb7) }
@@ -391,7 +399,8 @@ struct RegexMatcher {
                 else if let e { keep(mark); if s.kind == .atomic { at = e }; i = s.a } else { ok = false }
             case .behind, .behindNot:
                 var k = at, n = 0, found = false
-                let mark = frames.count, low = seen ? 0 : from
+                // It sees what is before where the search began, whatever the edges are.
+                let mark = frames.count, low = 0
                 while !found, s.c < 0 || n <= s.c {
                     if n >= s.b {
                         var there = k
