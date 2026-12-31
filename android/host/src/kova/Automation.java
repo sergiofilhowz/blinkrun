@@ -42,7 +42,7 @@ final class Automation {
         boolean[] got = {false};
         onMain(() -> {
             if (e instanceof KeyEvent && Edges.typing && ((KeyEvent) e).getKeyCode() == KeyEvent.KEYCODE_BACK) { if (((KeyEvent) e).getAction() == KeyEvent.ACTION_UP && Edges.target != null) Edges.hide(Edges.target.client.asBinder()); got[0] = true; return; }     // the keyboard takes it
-            if (e instanceof KeyEvent) { ViewRootImpl r = Screen.focused; if (r == null) return; ENQUEUE.invoke(r, new KeyEvent((KeyEvent) e), null, 0, true); got[0] = true; return; }
+            if (e instanceof KeyEvent) { ViewRootImpl r = Screen.focused; if (r == null) return; ENQUEUE.invoke(r, PHYSICAL ? virtual((KeyEvent) e) : new KeyEvent((KeyEvent) e), null, 0, true); got[0] = true; return; }
             MotionEvent m = MotionEvent.obtain((MotionEvent) e);
             if (m.getActionMasked() == MotionEvent.ACTION_DOWN || m.getActionMasked() == MotionEvent.ACTION_SCROLL || touched == null) { typed = Edges.typing && Edges.keys().contains((int) m.getX(), (int) m.getY()); touched = typed ? null : Screen.under(m.getX(), m.getY()); }
             if (typed) { got[0] = true; return; }      // a finger on the keyboard
@@ -52,11 +52,23 @@ final class Automation {
         return got[0];
     }
 
-    private static InputDevice keyboard;
-    static synchronized InputDevice keyboard() {
-        if (keyboard == null) keyboard = new InputDevice.Builder().setId(-1).setName("Virtual").setSources(InputDevice.SOURCE_KEYBOARD | InputDevice.SOURCE_DPAD).setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC)
-            .setKeyCharacterMap((KeyCharacterMap) Natives.keys("/system/usr/keychars/Virtual.kcm", -1)).build();
-        return keyboard;
+    // Keyboards: the virtual one that every Android has and, with KOVA_KEYBOARD, a physical one, the same that an emulator reports.
+    private static final boolean PHYSICAL = System.getenv("KOVA_KEYBOARD") != null; private static final int ITS_ID = 2;
+    private static final Map<Integer, InputDevice> keyboards = new HashMap<>();
+    static int[] keyboards() { return PHYSICAL ? new int[] {KeyCharacterMap.VIRTUAL_KEYBOARD, ITS_ID} : new int[] {KeyCharacterMap.VIRTUAL_KEYBOARD}; }
+    static synchronized InputDevice keyboard(int id) {
+        if (id != KeyCharacterMap.VIRTUAL_KEYBOARD && !(PHYSICAL && id == ITS_ID)) return null;
+        return keyboards.computeIfAbsent(id, i -> {
+            InputDevice.Builder b = new InputDevice.Builder().setId(id).setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC);
+            if (id == ITS_ID) b.setName("AT Translated Set 2 keyboard").setVendorId(1).setProductId(1).setDescriptor("485d69228e24f5e46da1598745890b214130dbc4").setSources(InputDevice.SOURCE_KEYBOARD);
+            else b.setName("Virtual").setSources(InputDevice.SOURCE_KEYBOARD | InputDevice.SOURCE_DPAD);
+            return b.setKeyCharacterMap((KeyCharacterMap) Natives.keys("/system/usr/keychars/" + (id == ITS_ID ? "Generic" : "Virtual") + ".kcm", id)).build();
+        });
+    }
+
+    /** A key that a test injects comes from the virtual keyboard, whatever it says itself: InputDispatcher.injectInputEvent. */
+    private static KeyEvent virtual(KeyEvent e) {
+        return KeyEvent.obtain(e.getDownTime(), e.getEventTime(), e.getAction(), e.getKeyCode(), e.getRepeatCount(), e.getMetaState(), KeyCharacterMap.VIRTUAL_KEYBOARD, e.getScanCode(), e.getFlags(), e.getSource(), e.getDisplayId(), e.getCharacters());
     }
 
     static void key(int code) {

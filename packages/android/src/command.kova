@@ -29,6 +29,7 @@ const HELP: String = """
       --screen <size>                width x height @ dpi (default: 1080x2400@420)
       --locale <languages>           pt-BR, or several in order: pt-BR,en-US (default: en-US)
       --font <scale>                 the font size (default: 1)
+      --keyboard                     a physical keyboard, as an emulator has
       --network                      the machine's network; without it a device has only itself
       --real-time                    waiting takes as long as it says
       --set <name=value>             a switch of the device: android/docs/REFERENCE.md
@@ -123,6 +124,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--screen" => w.order.screen = try value_of(mut parser)
                     "--locale" => w.order.locale = try value_of(mut parser)
                     "--font" => w.order.font = try value_of(mut parser)
+                    "--keyboard" => w.order.keyboard = true
                     "--traces" => w.order.traces = try value_of(mut parser)
                     "--network" => w.order.network = true
                     "--real-time" => w.order.real_time = true
@@ -172,6 +174,8 @@ fn try_machine(io: std::Io) u8!Failure {
     var order: Order = w.order.clone()
     order.app = "${parts}/hello-app.apk"
     order.tests = "${parts}/hello-tests.apk"
+    // The other class wants `--keyboard`.
+    order.wanted->push("HelloTest")
     return try order.run_tests(io)
 }
 

@@ -32,5 +32,6 @@ To see more of one class: `blinkrun android test APP TESTS com.example.SomeTest 
 | Passes alone, fails in the suite | with `--network`, devices share a server. Else it hangs on order or load | a server for each device, or `-j 1`; then `android/tools/same.py` over several rounds |
 | Fails here, passes on the emulator | a bug or a limit of the device | [INTERNALS.md](INTERNALS.md#when-the-emulator-says-something-else) |
 | A test wants words of another language | the device speaks English | `--locale pt-BR` |
+| `InputDevice.getDeviceIds()` has no physical keyboard: `NoSuchElementException`, a `null` | the device has the virtual one only | `--keyboard` |
 | Times that make no sense | the clock is virtual | `--real-time` for a measurement |
 | Slow with many devices at once | more devices than processors | `-j` at half the processors |
