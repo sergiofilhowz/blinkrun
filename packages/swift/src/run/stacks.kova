@@ -1,6 +1,4 @@
 import std
-import std::fs
-import std::time
 import swiftc::raw
 
 // The one thread of the program goes from stack to stack: a task, a thread and a block on a queue

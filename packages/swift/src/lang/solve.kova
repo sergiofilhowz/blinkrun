@@ -1186,6 +1186,10 @@ fn (w: mut Program)->relate_any(a: u32, b: u32, node: u32) bool {
             return false
         }
     }
+    if w.types.kind(a) == Kd.Meta {
+        // A class as an object: rather as the type that it is.
+        w->cost(SC_USER)
+    }
     for i in 0..<(usize(y.count) / 2) {
         let protocol: u32 = w.types.part(b, 2 * i)
         if w.types.kind(a) == Kd.Any {

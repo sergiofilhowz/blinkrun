@@ -1248,67 +1248,73 @@ pub const W_X_READ_PART: u32 = 415
 // `append`
 pub const W_APPEND: u32 = 416
 
+// `Selector`
+pub const W_BIG_SELECTOR: u32 = 417
+
+// `_dynamicSet`
+pub const W_X_DYNAMIC_SET: u32 = 418
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 417
+pub const W_OP_ASSIGN: u32 = 419
 
 // `->`
-pub const W_OP_ARROW: u32 = 418
+pub const W_OP_ARROW: u32 = 420
 
 // `<`
-pub const W_OP_LESS: u32 = 419
+pub const W_OP_LESS: u32 = 421
 
 // `>`
-pub const W_OP_GREATER: u32 = 420
+pub const W_OP_GREATER: u32 = 422
 
 // `&`
-pub const W_OP_AMP: u32 = 421
+pub const W_OP_AMP: u32 = 423
 
 // `?`
-pub const W_OP_QUESTION: u32 = 422
+pub const W_OP_QUESTION: u32 = 424
 
 // `!`
-pub const W_OP_BANG: u32 = 423
+pub const W_OP_BANG: u32 = 425
 
 // `.`
-pub const W_OP_DOT: u32 = 424
+pub const W_OP_DOT: u32 = 426
 
 // `*`
-pub const W_OP_STAR: u32 = 425
+pub const W_OP_STAR: u32 = 427
 
 // `-`
-pub const W_OP_MINUS: u32 = 426
+pub const W_OP_MINUS: u32 = 428
 
 // `+`
-pub const W_OP_PLUS: u32 = 427
+pub const W_OP_PLUS: u32 = 429
 
 // `~`
-pub const W_OP_TILDE: u32 = 428
+pub const W_OP_TILDE: u32 = 430
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 429
+pub const W_OP_ELLIPSIS: u32 = 431
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 430
+pub const W_OP_HALF_OPEN: u32 = 432
 
 // `&&`
-pub const W_OP_AND: u32 = 431
+pub const W_OP_AND: u32 = 433
 
 // `||`
-pub const W_OP_OR: u32 = 432
+pub const W_OP_OR: u32 = 434
 
 // `??`
-pub const W_OP_COALESCE: u32 = 433
+pub const W_OP_COALESCE: u32 = 435
 
 // `==`
-pub const W_OP_EQUAL: u32 = 434
+pub const W_OP_EQUAL: u32 = 436
 
 // `~=`
-pub const W_OP_MATCH: u32 = 435
+pub const W_OP_MATCH: u32 = 437
 
 // `/`
-pub const W_OP_SLASH: u32 = 436
+pub const W_OP_SLASH: u32 = 438
 
-pub const WORD_COUNT: usize = 436
+pub const WORD_COUNT: usize = 438
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1730,6 +1736,8 @@ const WORDS: [WORD_COUNT]String = [
     "_readAny",
     "_readPart",
     "append",
+    "Selector",
+    "_dynamicSet",
     "=",
     "->",
     "<",

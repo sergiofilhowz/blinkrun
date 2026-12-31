@@ -2207,7 +2207,9 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
         }
         let info: CallInfo = w.s.calls[usize(call) - 1]
         for k in 0..<usize(info.count) {
-            if w->head(w.s.args[usize(info.first) + k].type) == v {
+            // `append((x, [y]))` too
+            let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
+            if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
             }
         }

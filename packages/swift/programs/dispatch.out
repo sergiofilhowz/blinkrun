@@ -1,0 +1,29 @@
+["s0", "s1", "s2", "s3", "s4", "sync"]
+42
+caught Bad(n: 7)
+caught Bad(n: 8)
+["0", "1", "2", "3", "4", "5", "6", "7"]
+["r", "r", "r", "W", "r", "r", "r", "E"]
+success
+timedOut
+timedOut
+success success timedOut
+["1", "2", "0"]
+["s0", "s1", "s2", "s3", "s4", "sync", "bg", "item", "notified"] false
+true
+nil S
+S
+["first", "later"]
+["first", "later", "active"] idle
+true false milliseconds(3)
+1500000000 1000005000 999000000 true true
+3 true
+55
+["p0", "p1", "p2", "p3"]
+before main
+main 1
+main 2
+main 3
+from global
+bye
+exit 0

@@ -197,10 +197,7 @@ fn read_size(text: String) ?f64 {
     if name == "nan" {
         return f64.from_bits(0x7FF8000000000000)
     }
-    if text.len() == 0 || !are_decimal(text) {
-        return null
-    }
-    return f64.parse(text)
+    return read_decimal(text)
 }
 
 fn small(text: String) String {
@@ -215,17 +212,54 @@ fn small(text: String) String {
     return out
 }
 
-fn are_decimal(text: String) bool {
-    var digits = false
-    for i, c in text.bytes() {
-        let sign: bool = (c == '-' || c == '+') && i > 0 && (text[i - 1] | 32) == 'e'
-        if c >= '0' && c <= '9' {
-            digits = true
-        } else if c != '.' && (c | 32) != 'e' && !sign {
-            return false
+// Digits with a point before, among or after them, and a power.
+fn read_decimal(text: String) ?f64 {
+    var i: usize = 0
+    var digits: usize = 0
+    var whole = ""
+    for i < text.len() && (text[i] | 32) != 'e' {
+        let c: u8 = text[i]
+        if c == '.' {
+            if whole.contains(".") {
+                return null
+            }
+            if digits == 0 {
+                whole->append("0")
+            }
+            whole->append(".")
+        } else if c >= '0' && c <= '9' {
+            digits += 1
+            whole->append(text[i..<(i + 1)])
+        } else {
+            return null
         }
+        i += 1
     }
-    return digits
+    if digits == 0 {
+        return null
+    }
+    if whole.ends_with(".") {
+        whole->append("0")
+    }
+    if i < text.len() {
+        let power: String = text[(i + 1)..]
+        var from: usize = 0
+        if power.starts_with("-") || power.starts_with("+") {
+            from = 1
+        }
+        if from == power.len() {
+            return null
+        }
+        for c in power[from..].bytes() {
+            if c < '0' || c > '9' {
+                return null
+            }
+        }
+        whole->append("e")
+        whole->append(power)
+    }
+    // It has the form of a number: one that isn't read is too large.
+    return f64.parse(whole) ?? f64.from_bits(0x7FF0000000000000)
 }
 
 fn read_hex(text: String) ?f64 {

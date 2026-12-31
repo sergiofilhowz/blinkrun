@@ -1,0 +1,22 @@
+DecodingError.typeMismatch: Expected value of type Int. Path: a[3].`b.c`. Debug description: what
+DecodingError.typeMismatch: Expected value of type Int. Path: a[3].`b.c`. Debug description: what
+[DecodingError.typeMismatch: Expected value of type Int. Path: a[3].`b.c`. Debug description: what]
+DecodingError.valueNotFound: Expected value of type Array<String>
+DecodingError.valueNotFound: Expected value of type Array<String>
+[DecodingError.valueNotFound: Expected value of type Array<String>]
+DecodingError.keyNotFound: Key 'z' not found in keyed decoding container. Path: [0]. Debug description: x.. Underlying error: Under(n: 3)
+DecodingError.keyNotFound: Key 'z' not found in keyed decoding container. Path: [0]. Debug description: x.. Underlying error: Under(n: 3)
+[DecodingError.keyNotFound: Key 'z' not found in keyed decoding container. Path: [0]. Debug description: x.. Underlying error: Under(n: 3)]
+DecodingError.dataCorrupted: Data was corrupted. Path: a.b. Debug description: bad
+DecodingError.dataCorrupted: Data was corrupted. Path: a.b. Debug description: bad
+[DecodingError.dataCorrupted: Data was corrupted. Path: a.b. Debug description: bad]
+EncodingError.invalidValue: "v" (String). Path: a[3].`b.c`. Debug description: no
+EncodingError.invalidValue: "v" (String). Path: a[3].`b.c`. Debug description: no
+[EncodingError.invalidValue: "v" (String). Path: a[3].`b.c`. Debug description: no]
+EncodingError.invalidValue: 1.5 (Double). Path: [1][2]. Underlying error: Under(n: 3)
+EncodingError.invalidValue: 1.5 (Double). Path: [1][2]. Underlying error: Under(n: 3)
+[EncodingError.invalidValue: 1.5 (Double). Path: [1][2]. Underlying error: Under(n: 3)]
+K(stringValue: "a", intValue: nil) K(stringValue: "Index 3", intValue: 3)
+K(stringValue: "a", intValue: nil)
+Context(codingPath: [], debugDescription: "d", underlyingError: nil)
+exit 0

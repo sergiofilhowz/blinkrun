@@ -1,0 +1,3 @@
+print(Double("1E400") as Any, Float("1e60") as Any, Double("1e-400") as Any, Double("-1E400") as Any, Double("1e309") as Any, Double("1.7976931348623157e308") as Any, Double("1.7976931348623159e308") as Any)
+print(Float("3.4028235e38") as Any, Float("3.4028236e38") as Any, Float("1e-50") as Any, Double("0x1p2000") as Any, Double("0x1p-2000") as Any, Double("5e-324") as Any, Double("2e-324") as Any)
+print(Double("inf") as Any, Double("-infinity") as Any, Double("nan") as Any, Double("NAN") as Any, Double("") as Any, Double(" 1") as Any, Double("1 ") as Any, Double("+1") as Any, Double(".5") as Any, Double("5.") as Any, Double("1e") as Any, Double("0x") as Any, Double("0x1.8") as Any, Double("0x1.8p1") as Any)

@@ -56,6 +56,21 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     open class func description() -> String { className(self) }
     open class func initialize() {}
 
+    // By name: `Runtime.swift` has how.
+    open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
+    open func value(forKey key: String) -> Any? { _message(self, key, 1).map { $0(self, nil, nil) } ?? value(forUndefinedKey: key) }
+    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    open func value(forKeyPath path: String) -> Any? { path.split(separator: ".").reduce(self as Any?) { ($0 as? NSObject)?.value(forKey: String($1)) } }
+    open func setValue(_ value: Any?, forKeyPath path: String) {
+        guard let dot = path.lastIndex(of: ".") else { return setValue(value, forKey: path) }
+        (self.value(forKeyPath: String(path[..<dot])) as? NSObject)?.setValue(value, forKey: String(path[path.index(after: dot)...]))
+    }
+    open func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(className(type(of: self)))> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(className(type(of: self)))> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func willChangeValue(forKey key: String) { KeyWatchers.willChange(self, key) }
+    open func didChangeValue(forKey key: String) { KeyWatchers.didChange(self, key) }
+    open func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
+
     open var classForCoder: AnyClass { type(of: self) }
     open var classForKeyedArchiver: AnyClass? { classForCoder }
     open func replacementObject(for coder: NSCoder) -> Any? { self }

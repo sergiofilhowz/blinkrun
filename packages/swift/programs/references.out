@@ -1,0 +1,44 @@
+init 1
+init 2
+1
+deinit 1
+deinit 2
+init 3
+true
+deinit 3
+true
+init 4
+init 5
+init 6
+4 5 1 0
+deinit 4
+deinit 5
+deinit 6
+after
+init 7
+7
+deinit 7
+init 8
+deinit 8
+init 9
+deinit 9
+9
+init 10
+init 11
+has 11
+init 12
+[12, 12, 13]
+deinit 12
+0
+init 13
+base
+derived
+~Derived
+~Base
+deinit 13
+init 14
+got 14
+still 14
+deinit 14
+end
+exit 0

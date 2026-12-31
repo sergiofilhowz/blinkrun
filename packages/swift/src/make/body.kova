@@ -34,6 +34,7 @@ fn (m: mut Maker)->begin() {
     m.opened->clear()
     m.node = 0
     m.serial = 0
+    m.whole_of = 0
     m.error_type = m.c->variable(code::AS_64)
     m.error_word = m.c->variable(code::AS_64)
 }
@@ -55,6 +56,7 @@ pub fn (m: mut Maker)->make(id: u32) {
         Ik.End => m->make_end(id, key)
         Ik.EndAt, Ik.CopyAt => m->make_walk(id, key)
         Ik.PathRead, Ik.PathWrite, Ik.PathPut => m->make_path(id, key)
+        Ik.Message => m->make_message(id, key)
         Ik.Main => m->make_main(id, key)
     }
     m->write_pads()
@@ -94,6 +96,7 @@ pub fn (m: mut Maker)->name_of(id: u32) String {
         Ik.CopyAt => what = "copy"
         Ik.Initial => what = "first value"
         Ik.Cast => what = "cast"
+        Ik.Message => what = "by name"
         Ik.Convert, Ik.ConvertValue => what = "convert"
         Ik.Main => what = "main"
         Ik.Bound, Ik.Plain, Ik.Curried => what = "value"
@@ -428,7 +431,8 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     let after: u32 = m.accessor(decl, lang::W_DID_SET)
     let above: u32 = m->overridden(decl)
     var old: Val = none
-    if after != 0 {
+    let watched: bool = m.w.is_watched(d.mods) && m.is_class(f.self_type)
+    if after != 0 || watched {
         if above != 0 {
             let of: u32 = m->plain_type(m->self_of(above, f.pack))
             old = m->read_member(above, f.pack, self, of, true)
@@ -457,6 +461,16 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     m->write_back(writes)
     if after != 0 {
         m->observe(after, old)
+    }
+    if watched {
+        let of: u32 = m.w.global_named(m.w.core_module(), lang::W_X_DYNAMIC_SET)
+        let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [old.type])
+        let now: Val = m->read_member(decl, f.pack, self, f.self_type, true)
+        let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+        let object: Val = m->convert(self, any_object)
+        let name: Val = m->text_value(m.w.name_of(d.name).clone())
+        let args: List<Val> = List<Val>.from([object, name, old, now])
+        m->call(Request.of(of, pack, 0, m.mark()), own args, none)
     }
     m->close(f.base)
     return none
@@ -697,11 +711,16 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
         return
     }
     let info: usize = usize(m.w.decl(decl).info)
+    let whole: Val = m.whole
+    let whole_of: u32 = m.whole_of
+    let before: u32 = m.mark()
+    m.whole_of = 0
     for i in 0..<m.w.nominals[info].fields.len() {
         let field: u32 = m.w.nominals[info].fields[i]
         if !m.has_first(field) {
             continue
         }
+        m->make_whole(field, type)
         let mark: u32 = m.mark()
         let place: Val = m->field_of(self, field, type)
         let v: Val = m->first_value(field, place.type, type)
@@ -719,6 +738,9 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
         }
         m->close(mark)
     }
+    m->close(before)
+    m.whole = whole
+    m.whole_of = whole_of
 }
 
 // Whether a variable has a value before its `init` says one.
@@ -731,6 +753,34 @@ fn (m: Maker).has_first(field: u32) bool {
         return (m.w.wrappers.get(d.info) ?? 0) != 0 || m.w.has_value(field)
     }
     return m.w.has_value(field)
+}
+
+// The value of `let (a, b) = …`, made once for all of its names, if `decl` is one of them.
+fn (m: mut Maker)->make_whole(decl: u32, self_type: u32) {
+    let d: lang::Decl = m.w.decl(decl)
+    let pattern: u32 = m.name_pattern(d.node)
+    if m.whole_of == d.node || m.w.node(pattern).kind != lang::Nk.PatternTuple {
+        return
+    }
+    let at: usize = m.at
+    let node: u32 = m.node
+    m->first_frame(decl, self_type)
+    m.whole = m->owed(m->take(m->solid(m->expr(m.w.node(d.node).b))))
+    m.whole_of = d.node
+    m.at = at
+    m.node = node
+}
+
+// A frame for the first value of a variable.
+fn (m: mut Maker)->first_frame(decl: u32, self_type: u32) {
+    m->check(decl)
+    m->prepare(decl)
+    var pack: u32 = m->empty_pack()
+    if self_type != 0 {
+        pack = m->pack_of(self_type)
+    }
+    let frame: usize = m->push_frame(decl, m.w->generics_of(decl), pack, self_type)
+    m.frames[frame].inst = m.frames[0].inst
 }
 
 // The first value of a variable, as it is kept.
@@ -762,22 +812,15 @@ pub fn (m: mut Maker)->first_value(decl: u32, type: u32, self_type: u32) Val {
         m->say("`${m.w.name_of(d.name)}` has no first value")
         return Val.nothing(type)
     }
-    m->check(of)
-    m->prepare(of)
-    var pack: u32 = m->empty_pack()
-    if self_type != 0 {
-        pack = m->pack_of(self_type)
-    }
-    let frame: usize = m->push_frame(of, m.w->generics_of(of), pack, self_type)
-    m.frames[frame].inst = m.frames[0].inst
+    m->first_frame(of, self_type)
     if (d.flags & lang::D_WRAPPED) != 0 {
         m->prepare_node(value)
     }
     var v: Val = Val.nothing(type)
     let pattern: u32 = m.name_pattern(d.node)
     if (d.flags & lang::D_WRAPPED) == 0 && m.w.node(pattern).kind == lang::Nk.PatternTuple {
-        // `let (a, b) = …`: made for each of them.
-        let whole: Val = m->owed(m->take(m->solid(m->expr(value))))
+        m->make_whole(decl, self_type)
+        let whole: Val = m.whole
         v = m->to_kept(m->tuple_part(whole, pattern, d.name), type)
     } else {
         v = m->to_kept(m->solid(m->expr(value)), type)
@@ -1256,7 +1299,6 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     list->push(context)
     m->entry(list)
     m->open_context(key.node, context)
-    m.frames[frame].context = context
     m.frames[frame].result = result
     m.frames[frame].out = out
     m.frames[frame].exit = m.c->label()
@@ -1362,6 +1404,53 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
     let v: Val = m->take(m->convert(m->call_value(f, args, m.mark()), result))
     m->close(0)
     m->give(v, out)
+}
+
+// `(object, first, second)`, each an `Any?`, for a method that was asked for by its name.
+fn (m: mut Maker)->make_message(id: u32, key: Key) {
+    let d: lang::Decl = m.w.decl(key.decl)
+    m->push_frame(key.decl, m.w->generics_of(key.decl), key.pack, key.type)
+    m.frames[0].inst = id
+    m.node = d.node
+    let result: u32 = m.w.types.result(key.b)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    let given: List<Val> = m->take_params(mut list, key.b)
+    list->push(m.c->variable(code::AS_64))
+    m->entry(list)
+    let self: Val = m->from_any(given[0], key.type)
+    var v: Val = Val.nothing(lang::T_VOID)
+    let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
+    let r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
+    if key.node == 2 {
+        m->set_member(r, [], self, m->given_as(given[1], type))
+    } else if d.kind == lang::Dk.Var {
+        v = m->read_member(key.decl, key.pack, self, key.type, false)
+    } else {
+        var args = List<Val>.new()
+        for i in 0..<m.w.types.arity(type) {
+            if i + 1 < given.len() {
+                args->push(m->given_as(given[i + 1], m.w.types.param(type, i)))
+            } else {
+                args->push(m->given_as(m->nil(given[1].type), m.w.types.param(type, i)))
+            }
+        }
+        v = m->call(r, own args, self)
+    }
+    if m.c.ended() {
+        return
+    }
+    if m.kind_of(v.type) == lang::Kd.Tuple {
+        v = m->nil(result)
+    }
+    let made: Val = m->take(m->convert(v, result))
+    m->close(0)
+    m->give(made, out)
+}
+
+// What is in an `Any?` as a value of this type: who calls says that it is one.
+fn (m: mut Maker)->given_as(v: Val, to: u32) Val {
+    return m->unwrap(m->cast(v, to), code::TRAP_CAST)
 }
 
 fn (m: mut Maker)->make_convert_value(id: u32, key: Key) {
@@ -1585,16 +1674,26 @@ fn (m: mut Maker)->make_initial(id: u32, key: Key) {
     m->push_frame(key.decl, m.w->generics_of(key.decl), key.pack, self_type)
     m.frames[0].inst = id
     m->entry([])
-    let at: u64 = m->global_at(key.decl)
-    let type: u32 = m->kept_type(key.decl, lang::NO_GENERICS, key.pack)
-    let v: Val = m->first_value(key.decl, type, self_type)
-    if !m.c.ended() {
+    var all: List<u32> = List<u32>.from([key.decl])
+    if m.w.node(m.name_pattern(d.node)).kind == lang::Nk.PatternTuple {
+        // `let (a, b) = …`: all of them now.
+        all = m.w.declared_by(d.node)
+    }
+    for decl in all {
+        let at: u64 = m->global_at(decl)
+        let type: u32 = m->kept_type(decl, lang::NO_GENERICS, key.pack)
+        let v: Val = m->first_value(decl, type, self_type)
+        if m.c.ended() {
+            break
+        }
         let l: Layout = m->layout(type)
         if l.size > 0 {
             m->put(v, m.c->number(i64(at)), 16)
         }
-        m->close(0)
         m.c->store(code::AS_64, m.c->number(i64(at)), 0, m.c->number(1))
+    }
+    if !m.c.ended() {
+        m->close(0)
         m.c->give([])
     }
     if (d.flags & lang::D_LAZY) != 0 {
@@ -1621,6 +1720,7 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     for decl in all {
         m->check(decl)
     }
+    m->check(key.decl)
     m->look(block)
     for i in 0..<m.w.p.tree.count(list) {
         if m.c.ended() {
@@ -1634,11 +1734,14 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
         }
         for k in 0..<m.w.p.tree.count(n.a) {
             let bind: u32 = m.w.p.tree.item(n.a, k)
+            let before: u32 = m.mark()
+            m.whole_of = 0
             for decl in m.w.declared_by(bind) {
                 let d: lang::Decl = m.w.decl(decl)
                 if (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) != 0 || !m.has_first(decl) {
                     continue
                 }
+                m->make_whole(decl, 0)
                 let mark: u32 = m.mark()
                 let place: Val = m->global_place(decl)
                 let v: Val = m->first_value(decl, place.type, 0)
@@ -1647,6 +1750,8 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
                 }
                 m->close(mark)
             }
+            m->close(before)
+            m.whole_of = 0
         }
     }
     m->close(0)

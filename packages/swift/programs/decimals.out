@@ -1,0 +1,4 @@
+Optional(inf) Optional(inf) Optional(0.0) Optional(-inf) Optional(inf) Optional(1.7976931348623157e+308) Optional(inf)
+Optional(3.4028235e+38) Optional(inf) Optional(0.0) Optional(inf) Optional(0.0) Optional(5e-324) Optional(0.0)
+Optional(inf) Optional(-inf) Optional(nan) Optional(nan) nil nil nil Optional(1.0) Optional(0.5) Optional(5.0) nil nil Optional(1.5) Optional(3.0)
+exit 0

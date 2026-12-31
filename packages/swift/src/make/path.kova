@@ -232,7 +232,6 @@ fn (m: mut Maker)->make_path(id: u32, key: Key) {
     m->entry(list)
     if m.w.node(key.node).kind == lang::Nk.KeyPath {
         m->open_context(key.node, context)
-        m.frames[frame].context = context
     }
     let root: u32 = m.w.types.param(key.b, 0)
     let parts: List<Part> = m->path_parts(key.node, root)
@@ -498,6 +497,20 @@ fn (m: mut Maker)->macro_use(_: u32, n: lang::Node, _: Names, type: u32) Val {
         lang::W_COLUMN,
         lang::W_DSOHANDLE,
         lang::W_ISOLATION => return m->place_value(n.a, type)
+        lang::W_SELECTOR => {
+            var at: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
+            for m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.Paren {
+                at = m.w.node(at).a
+            }
+            let decl: u32 = m.names_of(at).main.decl
+            if decl != 0 {
+                var name: String = m.w.objc_name(decl)
+                if m.w.node(m.w.p.tree.item(n.b, 0)).a == lang::W_SETTER {
+                    name = lang::objc_setter(name)
+                }
+                return m->text_literal(name, type)
+            }
+        }
         _ => {}
     }
     m->unready("`#${m.w.name_of(n.a)}`")
