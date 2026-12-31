@@ -191,8 +191,8 @@ pub fn end_text(code: i64) String {
 }
 
 // The first line of a stack; for Compose, whose first line is always the same, with the one that
-// says which node. Numbers that differ from run to run are left out.
-pub fn reason_of(stack: String) String {
+// says which node.
+fn whole_message(stack: String) String {
     var lines = List<String>.new()
     for line in stack.lines() {
         if line.trim() != "" {
@@ -212,8 +212,17 @@ pub fn reason_of(stack: String) String {
         more = lines[1].clone()
     }
     let text: String = "${lines[0]} ${more}"
+    return text.trim().clone()
+}
+
+pub fn message_of(stack: String) String {
+    return "${whole_message(stack):.300}"
+}
+
+// The same without the numbers that differ from run to run.
+pub fn reason_of(stack: String) String {
     let varying = regex::Regex.new("[0-9]{3,}|0x\\w+|@\\w+")
-    let plain: String = varying.replace_all(text.trim(), "#")
+    let plain: String = varying.replace_all(whole_message(stack), "#")
     return "${plain:.300}"
 }
 

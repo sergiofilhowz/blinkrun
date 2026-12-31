@@ -23,6 +23,7 @@ pub struct Order {
     pub screen: String = "",
     pub locale: String = "",
     pub font: String = "",
+    pub keyboard: bool = false,
     pub real_time: bool = false,
     pub network: bool = false,
     pub keeps_log: bool = false,
@@ -48,6 +49,7 @@ fn (o: Order).device(app: String, io: std::Io) Device!Failure {
     d.screen = o.screen.clone()
     d.locale = o.locale.clone()
     d.font = o.font.clone()
+    d.has_keyboard = o.keyboard
     d.jumps = !o.real_time
     d.shares_net = o.network
     if o.traces != "" {

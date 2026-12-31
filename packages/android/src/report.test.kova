@@ -56,6 +56,14 @@ test "a reason has nothing that changes from run to run" {
     )
 }
 
+test "a reason of a single test keeps its numbers, one of several leaves them out" {
+    let known: Set<String> = Set<String>.new()
+    let one: String = summary_of([cart(3)], known).text("out", 1s)
+    testing::expect(one.contains("1 × java.lang.AssertionError: expected:<0> but was:<12345>"))
+    let two: String = summary_of([cart(3), cart(3)], known).text("out", 1s)
+    testing::expect(two.contains("2 × java.lang.AssertionError: expected:<0> but was:<#>"))
+}
+
 test "tests that never ran count as failures, unless the list names the class" {
     let known: Set<String> = Set<String>.new()
     let open: Summary = summary_of([cart(5)], known)

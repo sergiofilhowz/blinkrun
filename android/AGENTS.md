@@ -12,7 +12,7 @@ Each step says how to know that it worked. Don't go on before it did.
 2. **Set up**, once per machine: `blinkrun android setup`. It makes `~/.local/share/blinkrun/android` anew (1.4 GB; `BLINKRUN_ANDROID_HOME` is another place) and runs a small app's four tests. If other people or agents
    run devices from that folder now, use another. → ends with `4 passed`. If not, your app is not the reason: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 3. **Build the two APKs** in the app's repository: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`. They must be signed (debug builds are) and hold x86_64 libraries if they hold any native code.
-4. **Run everything once**: `blinkrun android test APP TESTS`, as the device the tests were written for (`--screen`, `--locale`, `--font`: look at the app's CI and notes). It installs by itself what is new, and ends with the failures by reason.
+4. **Run everything once**: `blinkrun android test APP TESTS`, as the device the tests were written for (`--screen`, `--locale`, `--font`, `--keyboard`: look at the app's CI and notes). It installs by itself what is new, and ends with the failures by reason.
 5. **Sort the failures** as [docs/INTEGRATION.md](docs/INTEGRATION.md#4-sort-what-fails) says: a limit of the device, a test that needs something (a server, an argument, a screen size), or a real bug. Write
    what stays into a list, `Class.test  why`. Run again with `--known LIST`. → exit code 0.
 6. **Leave it in the app's repository**: the command with its options in a script, and the list. Add a line about it to the instructions that agents and people read there (`AGENTS.md`, `CLAUDE.md`, README), or nobody finds it. → from any folder, exit code 0.
@@ -30,4 +30,4 @@ Each step says how to know that it worked. Don't go on before it did.
 `../packages/android/` the command, in Kova, and in `device/` the built parts that the program carries · `host/src/kova/` the system's services in Java · `shim/` the C beneath (Binder, clock, native stand-ins) ·
 `examples/hello/` the app that `setup` tries · `tools/` for work on the device itself
 
-After a change in `host/` or `shim/`: `tools/build.sh`, `kova build --release` above, `blinkrun android setup`, then the suite of an app twice and `tools/same.py OUT1 OUT2`. Commit `packages/android/device` with it: a test compares it with the sources.
+After a change in `host/` or `shim/`: `tools/build.sh`, `kova build --release` above, `blinkrun android setup`, the small app's keyboard (`blinkrun android test hello-app.apk hello-tests.apk KeyboardTest --keyboard`, the APKs in `packages/android/device`), then the suite of an app twice and `tools/same.py OUT1 OUT2`. Commit `packages/android/device` with it: a test compares it with the sources.

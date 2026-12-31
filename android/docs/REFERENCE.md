@@ -23,6 +23,7 @@ library's tests have one APK: name it alone.
 | `--screen` | width x height @ dpi (`1080x2400@420`) |
 | `--locale` | the language, or several in order (`en-US`; `pt-BR,en-US`) |
 | `--font` | the font size (`1`) |
+| `--keyboard` | a physical keyboard (US English) beside the virtual one, as every emulator has. What a test injects (`sendKeySync`, `UiAutomation`, `input keyevent`) comes from the virtual one all the same, as on Android |
 | `--network` | the machine's network |
 | `--real-time` | the clock doesn't jump: for a measurement |
 | `--set NAME=VALUE` | a switch of the device, below; more than once |

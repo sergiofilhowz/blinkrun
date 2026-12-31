@@ -43,6 +43,7 @@ the same result in all 33 tests and the same message in all 7 failures, in 221 s
 - **MediaStore and the system's other providers** (contacts, calendar): `Unknown URL content://media/…`.
 - **Turning the screen** (`setRotation`, `UiAutomation.setRotation`). Choose the size at the start with `--screen`.
 - **A language or font size by itself.** It is a phone in English (en-US) at font size 1 and time zone UTC, unless `--locale` and `--font` say otherwise.
+- **A physical keyboard by itself.** `InputDevice` lists the virtual one only, unless `--keyboard` says otherwise. An emulator always has one, also with `hw.keyboard=no`.
 - **GPU.** Pictures are drawn by the CPU (Skia) when somebody asks for one: no shadows of elevation, no blur, no contents of a SurfaceView.
 - **The rest of the system.** No other apps, notification shade, permission dialogs, launcher or Play services. Permissions that the manifest asks for are granted.
 - **Speed of a phone.** It says nothing of frame times.

@@ -18,6 +18,8 @@ pub struct Device {
     pub screen: String = "",
     pub locale: String = "",
     pub font: String = "",
+    // A physical keyboard beside the virtual one.
+    pub has_keyboard: bool = false,
     // Waiting takes no time.
     pub jumps: bool = true,
     // The machine's network instead of its own.
@@ -139,6 +141,9 @@ fn (d: Device).command(before: own List<String>, inside: []String, log: ?String)
     add_variable(mut out, "KOVA_SCREEN", d.screen)
     add_variable(mut out, "KOVA_LOCALE", d.locale)
     add_variable(mut out, "KOVA_FONT", d.font)
+    if d.has_keyboard {
+        add_variable(mut out, "KOVA_KEYBOARD", "1")
+    }
     for text in d.switches {
         let parts: ?std::Cut = text.cut("=")
         if parts != null {
