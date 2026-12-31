@@ -37,7 +37,7 @@ extension PrimitiveButtonStyle where Self == GlassButtonStyle { public nonisolat
 extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { public nonisolated static var glassProminent: Self { Self() } }
 extension Plate {
     static func glassy(_ e: EnvironmentValues, _ role: ButtonRole?, _ g: Glass, prominent: Bool, down: Bool) -> Plate {
-        var p = bordered(e, role, prominent: prominent, down: down), g = g
+        var p = bordered(e, role, prominent: prominent, down: false), g = g
         let ink = e.isEnabled ? prominent ? AnyShapeStyle(Color.white) : role == .destructive ? EnvironmentValues.system(.systemRed) : e.ownTint ?? EnvironmentValues.system(.label) : EnvironmentValues.system(.tertiaryLabel)
         if prominent, e.isEnabled { g.color = Color(cgColor: e.tintInk) }
         (p.glass, p.ground, p.ink) = (g, nil, ink)

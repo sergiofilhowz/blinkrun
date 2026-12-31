@@ -20,6 +20,11 @@ extension EnvironmentValues {
     var ownTint: AnyShapeStyle? { (told["tint"]?.first as? any ShapeStyle).map { AnyShapeStyle($0) } }
     var tinted: AnyShapeStyle { AnyShapeStyle(tint_) }
     var tintInk: CGColor { dye(tint_).color ?? dye(Color.accentColor).color! }
+    /// A colour with so much white in it.
+    func lit(_ s: AnyShapeStyle, _ k: CGFloat) -> AnyShapeStyle {
+        guard let c = dye(s).color?.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil), let v = c.components, v.count == 4 else { return s }
+        return AnyShapeStyle(Color(red: v[0] + (1 - v[0]) * k, green: v[1] + (1 - v[1]) * k, blue: v[2] + (1 - v[2]) * k, opacity: v[3]))
+    }
     static func system(_ c: UIColor, _ share: Double = 1) -> AnyShapeStyle { share == 1 ? AnyShapeStyle(Color(uiColor: c)) : AnyShapeStyle(Color(uiColor: c).opacity(share)) }
     /// The ink of what is inside, unless somebody around it chose one.
     mutating func write(in ink: AnyShapeStyle?, _ note: String? = nil) { if let ink, foregrounds.isEmpty { self[told: "foregroundStyle"] = note.map { [ink, $0] } ?? [ink] } }
@@ -39,7 +44,7 @@ struct Plate {
 
     /// Words alone, in the tint.
     static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
-        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : e.tinted), dim: down ? 0.2 : 1, plain: e.isEnabled && role != .destructive)
+        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : e.tinted), dim: !down ? 1 : e.colorScheme == .dark ? 0.4 : 0.2, plain: e.isEnabled && role != .destructive)
     }
     static func bordered(_ e: EnvironmentValues, _ role: ButtonRole?, prominent: Bool, down: Bool) -> Plate {
         var p = Plate()
@@ -52,7 +57,12 @@ struct Plate {
         if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
         else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
         else { (p.ground, p.ink) = (e.ownTint.map { AnyShapeStyle($0.opacity(e.colorScheme == .dark ? 0.25 : 0.18)) } ?? (e.told["onGlass"] != nil ? AnyShapeStyle(e.colorScheme == .dark ? Color.black.opacity(0.5) : Color.white.opacity(0.6)) : EnvironmentValues.system(.secondarySystemFill)), red ?? e.tinted) }
-        p.dim = down ? 0.5 : 1
+        guard down else { return p }
+        // Under a finger it lets more of what is below through; in the dark it gets lighter instead.
+        let dark = e.colorScheme == .dark
+        if prominent { p.ground = dark ? p.ground.map { e.lit($0, 0.2) } : p.ground.map { AnyShapeStyle($0.opacity(0.75)) } }
+        else if e.told["onGlass"] == nil { p.ground = e.ownTint.map { AnyShapeStyle($0.opacity(dark ? 0.35 : 0.12)) } ?? AnyShapeStyle(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255, opacity: dark ? 0.408 : 0.12)) }
+        p.ink = p.ink.map { dark && !prominent ? e.lit($0, 0.1) : AnyShapeStyle($0.opacity(0.75)) }
         return p
     }
     /// A switch that is a button: with a ground while it is on.
@@ -76,8 +86,8 @@ struct Plate {
         return own.background(ground, in: shape).opacity(dim)
     }
 }
-/// The words beside a picture in a list: a button's aren't in the tint, only its picture is.
-struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
+/// The words beside a picture in the list of a sidebar: a button's aren't in the tint, only its picture is.
+struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton && n.env.told("inList") == true; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
@@ -188,14 +198,6 @@ struct Segments<S: Hashable, C: View>: View {
 }
 /// A button that shows nothing of its own.
 struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
-
-// MARK: Days and colours
-
-/// A date or a time on its small plate.
-struct DayPlate: View {
-    let words: String, high: CGFloat
-    var body: some View { Text(verbatim: words).font(.system(size: 17)).foregroundStyle(Color.primary).padding(.horizontal, 12).frame(height: high).background(Color(uiColor: .tertiarySystemFill), in: Capsule(style: .continuous)) }
-}
 
 // MARK: Rows
 

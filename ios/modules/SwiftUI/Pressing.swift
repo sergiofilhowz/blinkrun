@@ -3,13 +3,25 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var role: ButtonRole? { get }; func press(_ down: Bool); func fire() }
-final class PressBox: Around { var pressed: (any Pressed)? { node as? any Pressed } }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var role: ButtonRole? { get }; var isDown: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+final class PressBox: Around, Drawn {
+    var pressed: (any Pressed)? { node as? any Pressed }
+    /// It is the row of the list that it is in: that shows the finger.
+    var isRow: Bool { env.told["inList"] != nil && (env.told["buttonStyle"].map { $0.first is RowButtonStyle || $0.first is DefaultButtonStyle } ?? true) }
+    func look(_ pen: Pen) {
+        guard let s = env.told["buttonStyle"]?.first, s is GlassButtonStyle || s is GlassProminentButtonStyle, let n = pressed else { return own.write(pen) }
+        n.lift.paint(frame, dark: env.colorScheme == .dark, tinted: s is GlassProminentButtonStyle, into: pen.list) { own.write(pen) }
+    }
+}
+/// Of the links in a list.
+struct RowButtonStyle: PrimitiveButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label } }
 
 extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ButtonNode<Label>(Self.self, up, host, env) } }
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
+    var isDown: Bool { down }
+    let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var role: ButtonRole? { view?.role }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! Button<L>); self.env = env; waiting = false; again() }
@@ -27,7 +39,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         case is BorderedProminentButtonStyle: plate(.bordered(env, view.role, prominent: true, down: down))
         case let s as GlassButtonStyle: plate(.glassy(env, view.role, s.glass, prominent: false, down: down))
         case is GlassProminentButtonStyle: plate(.glassy(env, view.role, .regular, prominent: true, down: down))
-        case is PlainButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
+        case is PlainButtonStyle, is RowButtonStyle: kid = growAny(kid, label.opacity(env.isEnabled ? 1 : 0.5), inner)
         case let s as any PrimitiveButtonStyle where !(s is DefaultButtonStyle || s is BorderlessButtonStyle):
             byStyle = true
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
@@ -38,7 +50,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
     private func styled<S: ButtonStyle>(_ s: S, _ c: ButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     private func styled<S: PrimitiveButtonStyle>(_ s: S, _ c: PrimitiveButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return byStyle ? all : all.map { PressBox($0, self) } }
-    func press(_ d: Bool) { if d != down { down = d; if !(env[told: "buttonStyle"]?.first is PlainButtonStyle) { changed() } } }
+    func press(_ d: Bool) { if d != down { down = d; lift.press(d); if !(env[told: "buttonStyle"]?.first is PlainButtonStyle) { changed() } } }
     func fire() { view?.action() }
     override func ended() { view = nil; slots = [] }
 }
@@ -91,7 +103,7 @@ extension NavigationLink: Made {
             guard let stack = n?.ups().lazy.compactMap({ $0 as? any Navigates }).first else { return }
             if let to { stack.go(nil) { to } } else { stack.go(value, nil) }
         }
-        if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(.plain).disabled(still) } else { Button(action: go) { label }.disabled(still) }
+        if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); Chevron() }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).disabled(still) } else { Button(action: go) { label }.disabled(still) }
     }
 }
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given; return Button(action: { f([]) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
@@ -215,13 +227,13 @@ extension ColorPicker: Made {
 }
 extension DatePicker: Made {
     func made(_ n: Node) -> some View {
-        let hidden = n.hidesLabels, style = n.env.told["datePickerStyle"]?.first, e = n.env, both = shown == [.hourAndMinute, .date]
-        func say(_ day: Bool) -> String { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (e.calendar, e.locale, e.timeZone); (f.dateStyle, f.timeStyle) = day ? (.medium, .none) : (.none, .short); return f.string(from: selection.wrappedValue) }
+        let hidden = n.hidesLabels, style = n.env.told["datePickerStyle"]?.first, both = shown == [.hourAndMinute, .date], month = style is GraphicalDatePickerStyle && shown != .hourAndMinute
         return HStack {
-            if !hidden { label; Spacer() }
+            // A month says nothing of what it is for.
+            if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown) }
-            else if style is GraphicalDatePickerStyle { Sketch(height: shown == .hourAndMinute ? 34 : 390) { _, _, _ in unready("a calendar to pick a day from") as Void } }
-            else { HStack(spacing: 4) { if shown.contains(.date) { DayPlate(words: say(true), high: both ? 36 : 34.333) }; if shown.contains(.hourAndMinute) { DayPlate(words: say(false), high: both ? 36 : 34.333) } }.padding(.vertical, n.inList ? -7 : 0) }
+            else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).padding(.leading, hidden ? 0 : 8) }
+            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? -7 : 0) }
         }
     }
 }

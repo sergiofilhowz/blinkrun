@@ -2,13 +2,15 @@
 
 // Pickers with wheels: UIKit's own, as Apple's SwiftUI has them.
 
+/// UIKit's date picker, in whatever style.
 struct DateWheels: UIViewRepresentable {
     let selection: Binding<Date>, from: Date?, to: Date?, shown: DatePickerComponents
+    var style = UIDatePickerStyle.wheels, high: CGFloat?
     final class Link { var picked: ((Date) -> Void)? }
     func makeCoordinator() -> Link { Link() }
     func makeUIView(context: Context) -> UIDatePicker {
         let p = UIDatePicker(), link = context.coordinator
-        p.preferredDatePickerStyle = .wheels
+        p.preferredDatePickerStyle = style
         p.addAction(UIAction { [weak p] _ in if let p { link.picked?(p.date) } }, for: .valueChanged)
         return p
     }
@@ -19,10 +21,15 @@ struct DateWheels: UIViewRepresentable {
         if p.locale != e.locale { p.locale = e.locale }
         if p.timeZone != e.timeZone { p.timeZone = e.timeZone }
         p.datePickerMode = mode
+        p.tintColor = UIColor(cgColor: e.tintInk)
         (p.minimumDate, p.maximumDate, p.isEnabled) = (from, to, e.isEnabled)
         if p.date != selection.wrappedValue { p.setDate(selection.wrappedValue, animated: p.window != nil) }
     }
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIDatePicker, context: Context) -> CGSize? { uiView.intrinsicContentSize }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIDatePicker, context: Context) -> CGSize? {
+        if style == .inline { return uiView.sizeThatFits(CGSize(width: proposal.width ?? 320, height: 0)) }
+        let s = uiView.intrinsicContentSize
+        return CGSize(width: s.width, height: high ?? s.height)
+    }
 }
 
 /// One wheel, with a row for each thing to pick.

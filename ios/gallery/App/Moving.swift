@@ -107,7 +107,9 @@ final class FrozenView: UIView {
 
 struct CalendarScreen: View {
     let both: Bool
-    @State private var day = Date(timeIntervalSince1970: 1_800_000_000)
+    @State private var day: Date
+    /// `from`: so many days from now, or a day that is always the same.
+    init(both: Bool, from: Int? = nil) { self.both = both; _day = State(initialValue: from.map { Date().addingTimeInterval(Double($0) * 86_400) } ?? Date(timeIntervalSince1970: 1_800_000_000)) }
     var body: some View {
         VStack(spacing: 10) {
             DatePicker("Day", selection: $day, displayedComponents: both ? [.date, .hourAndMinute] : .date).datePickerStyle(.graphical)

@@ -30,7 +30,7 @@ struct GalleryApp: App {
         ("frozen", { AnyView(Hosted { FrozenView() }) }),
         ("halves", { AnyView(HalvesScreen()) }), ("comes", { AnyView(ComesScreen()) }), ("fades", { AnyView(FadesScreen()) }), ("leaves", { AnyView(LeavesScreen()) }), ("goes", { AnyView(GoesScreen()) }), ("opens", { AnyView(OpensScreen()) }),
         ("calendar", { AnyView(CalendarScreen(both: false)) }),
-        ("calendarboth", { AnyView(CalendarScreen(both: true)) }),
+        ("calendarboth", { AnyView(CalendarScreen(both: true)) }), ("calendartoday", { AnyView(CalendarScreen(both: false, from: 0)) }), ("calendarnow", { AnyView(CalendarScreen(both: false, from: -9)) }),
         ("contexts", { AnyView(Hosted { ContextsView() }) }),
         ("marks", { AnyView(MarksScreen()) }),
         ("labels", { AnyView(Hosted { LabelsView() }) }),

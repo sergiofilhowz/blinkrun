@@ -53,6 +53,63 @@ import CoreGraphics
         list.glass(g, in: s)
     }
 
+    /// A piece of glass that a finger may be on: it is larger then, always by as much, and bright around the finger.
+    @MainActor public final class Lift {
+        public init() {}
+        /// Where the finger is, as the piece is drawn.
+        public var at = CGPoint.zero
+        private var down = false, was: CGFloat = 0, swing: Swing?
+        private var part: CGFloat { let to: CGFloat = down ? 1 : 0; return swing.map { was + (to - was) * $0.part } ?? to }
+        public var isUp: Bool { down || swing?.isMoving == true }
+        public func press(_ d: Bool) { if d != down { (was, down, swing) = (part, d, .toggle) } }
+        /// Draws what lies on the piece `r`, and the light over it. `held`: this is what the finger is on.
+        public func paint(_ r: CGRect, dark: Bool, tinted: Bool, bar: Bool = false, held: Bool = true, into list: DisplayList, _ own: () -> Void) {
+            let part = part
+            guard abs(part) > 0.001, r.width > 0 else { return own() }
+            let k = 1 + 16 * part / r.width
+            list.save()
+            list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k), ty: r.midY * (1 - k)))
+            own()
+            if held {
+                list.save()
+                list.clip(Looks.capsule(r))
+                let far: CGFloat = 110, on = max(0, min(1, part))
+                func light(_ most: CGFloat, _ all: CGFloat) -> Ink { .radial((0...10).map { i in let d = far * CGFloat(i) / 10; return (CGColor(gray: 1, alpha: on * (all + most * exp(-d * d / 3300))), CGFloat(i) / 10) }, at, 0, at, far / k) }
+                list.fill(.rect(r), light(tinted || bar ? 0.3 : 0.33, 0))
+                if tinted || bar {
+                    list.layer(blend: .plusLighter)
+                    list.fill(.rect(r), light(0.07, tinted ? 0 : 0.07))
+                    list.restore()
+                }
+                list.restore()
+            }
+            list.restore()
+        }
+    }
+
+    /// The light around a finger on a menu or a question, over all that is on that.
+    final class Glow: UIView {
+        private let alpha_: CGFloat, spread: CGFloat
+        private var at: CGPoint?
+        init(_ a: CGFloat, spread: CGFloat) { (alpha_, self.spread) = (a, spread); super.init(frame: .zero) }
+        required init?(coder: NSCoder) { unready() }
+        /// `p`: in the window; none takes it away.
+        func show(_ p: CGPoint?, on v: UIView, _ corners: CGFloat) {
+            guard let p else { at = nil; return removeFromSuperview() }
+            v.addSubview(self)
+            frame = v.bounds
+            (layer.cornerRadius, layer.cornerCurve) = (corners, .continuous)
+            at = convert(p, from: nil)
+            setNeedsDisplay()
+        }
+        override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { nil }
+        override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+            guard let at else { return }
+            let far = 2.4 * spread, stops: [Ink.Stop] = (0...10).map { i in let d = far * CGFloat(i) / 10; return (CGColor(gray: 1, alpha: alpha_ * exp(-d * d / (2 * spread * spread))), CGFloat(i) / 10) }
+            list.fill(.rounded(bounds, layer.cornerRadius, smooth: true), .radial(stops, at, 0, at, far))
+        }
+    }
+
     public static let switchSize = CGSize(width: 63, height: 28)
     public static func toggle(into list: DisplayList, at p: CGPoint, on: Bool, _ swing: Swing? = nil, enabled: Bool, tint: CGColor?, thumb: CGColor? = nil, _ t: UITraitCollection) {
         dimmed(list, enabled) {

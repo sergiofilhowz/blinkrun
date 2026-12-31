@@ -152,6 +152,13 @@ final class Stage: UIView {
         if way == .sheet, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let i = s.detents.firstIndex(where: { $0.identifier == free }), let at = s.detents.firstIndex(where: { $0 === s.now }), at <= i { return 0 }
         return traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2
     }
+    /// A question is a little larger while a finger is on one of its answers.
+    func touched(_ p: CGPoint?) {
+        glow.show(p, on: plate, plate.corners[0])
+        plate.transform = p == nil ? .identity : CGAffineTransform(scaleX: 1 + 4 / plate.bounds.width, y: 1 + 4 / plate.bounds.width)
+        setNeedsDisplay()
+    }
+    private let glow = Looks.Glow(0.11, spread: 55)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
@@ -320,7 +327,7 @@ final class QuestionView: UIView {
         for r in plates {
             list.backdrop(Looks.sunk(dark: dark), in: .rounded(r, 24))
             // A line between one field and the next.
-            for y in stride(from: r.minY + 47, to: r.maxY - 2, by: 48) { list.backdrop(Looks.sunk(dark: dark, twice: true), in: .rect(CGRect(x: 30, y: y, width: wide - 60, height: 1))) }
+            for y in stride(from: r.minY + 47, to: r.maxY - 2, by: 48) { list.backdrop(Looks.sunk(dark: dark, share: 2), in: .rect(CGRect(x: 30, y: y, width: wide - 60, height: 1))) }
         }
     }
 }
@@ -332,13 +339,22 @@ private final class Answer: UIControl {
     let own: UIAlertAction
     init(_ a: UIAlertAction, first: Bool, _ f: @escaping () -> Void) { (own, self.first) = (a, first); super.init(frame: .zero); addAction(UIAction { _ in f() }, for: .touchUpInside) }
     required init?(coder: NSCoder) { unready() }
-    override var isHighlighted: Bool { didSet { setNeedsDisplay() } }
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            setNeedsDisplay()
+            sequence(first: superview) { $0?.superview }.lazy.compactMap { $0 as? Stage }.first?.touched(isHighlighted ? self.at : nil)
+        }
+    }
+    /// Where the finger came down, in the window.
+    private var at = CGPoint.zero
+    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { at = one.location(in: nil) }; super.touchesBegan(t, with: event) }
     override var isEnabled: Bool { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let first = first && isEnabled
         if first { list.fill(Looks.capsule(bounds), .color(Looks.ink(tintColor, traitCollection))) }
-        else { list.backdrop(Looks.sunk(dark: traitCollection.userInterfaceStyle == .dark, twice: isHighlighted), in: Looks.capsule(bounds)) }
+        else { list.backdrop(Looks.sunk(dark: traitCollection.userInterfaceStyle == .dark, share: isHighlighted ? traitCollection.userInterfaceStyle == .dark ? 0.7 : 0.4 : 1), in: Looks.capsule(bounds)) }
         let dark = traitCollection.userInterfaceStyle == .dark, red = CGColor(red: dark ? 1 : 235.0 / 255, green: dark ? 103.0 / 255 : 42.0 / 255, blue: dark ? 106.0 / 255 : 45.0 / 255, alpha: 1)
         let font = first ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
         let s = NSAttributedString(string: own.title ?? "", attributes: [.font: font]), l = s.lines(width: bounds.width - 24, atMost: 1, font: font)
@@ -347,8 +363,8 @@ private final class Answer: UIControl {
 }
 extension Looks {
     /// A button or a field in a piece of glass: a little darker than it, or lighter in the dark.
-    static func sunk(dark: Bool, twice: Bool = false) -> [ListFilter] {
-        let k: CGFloat = dark ? 0.989 : 0.981, b: CGFloat = (dark ? 0.114 : -0.1035) * (twice ? 2 : 1)
+    static func sunk(dark: Bool, share: CGFloat = 1) -> [ListFilter] {
+        let k: CGFloat = 1 - (dark ? 0.011 : 0.019) * share, b: CGFloat = (dark ? 0.114 : -0.1035) * share
         return [.colors([k, 0, 0, 0, b, 0, k, 0, 0, b, 0, 0, k, 0, b, 0, 0, 0, 1, 0])]
     }
 }

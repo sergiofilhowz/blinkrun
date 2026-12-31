@@ -258,7 +258,7 @@ extension EnvironmentValues {
 extension Plate {
     /// Black on the bar's glass, and white on the tint of the one that confirms.
     static func inBar(_ e: EnvironmentValues, _ role: ButtonRole?, words: Bool, down: Bool) -> Plate {
-        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && e.told("inBar") == ToolbarItemPlacement.Own.confirm ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down ? 0.2 : 1)
+        Plate(ink: !e.isEnabled ? EnvironmentValues.system(.tertiaryLabel) : e.ownTint ?? (role == .destructive ? EnvironmentValues.system(.systemRed) : !words && e.told("inBar") == ToolbarItemPlacement.Own.confirm ? AnyShapeStyle(Color.white) : EnvironmentValues.system(.label)), dim: down && e.told("inBar") != ToolbarItemPlacement.Own.confirm ? e.colorScheme == .dark ? 0.4 : 0.2 : 1)
     }
 }
 
@@ -447,11 +447,16 @@ final class ScreenBox: Box, Drawn {
     }
     private func buttons(_ pieces: [Piece], _ pen: Pen) {
         let e = env, dark = e.colorScheme == .dark, list = pen.list
-        for p in pieces where p.glass && !(p.cells.count == 1 && Self.button(p.cells[0])?.node?.isAway == true) {
-            let tint = p.prominent ? e.tintInk : nil
-            Looks.glass(into: list, Looks.capsule(pen.snap(p.frame)), tint: tint, dark: dark)
+        for p in pieces {
+            guard p.glass else { p.cells.forEach { $0.write(pen) }; continue }
+            let r = pen.snap(p.frame), all = p.cells.compactMap { (Self.button($0) as? PressBox)?.pressed }
+            func own() {
+                if !(p.cells.count == 1 && all.first?.isAway == true) { Looks.glass(into: list, Looks.capsule(r), tint: p.prominent ? e.tintInk : nil, dark: dark) }
+                for c in p.cells { c.write(pen) }
+            }
+            // The one that the finger is on, or was until now.
+            if let n = all.first(where: { $0.lift.isUp }) { n.lift.paint(r, dark: dark, tinted: p.prominent, bar: true, into: list, own) } else { own() }
         }
-        for p in pieces { for c in p.cells { c.write(pen) } }
     }
 }
 /// The buttons over the keys: they are of the app's own tree, and lie in the keyboard's window.

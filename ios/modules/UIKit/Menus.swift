@@ -286,6 +286,8 @@ final class MenuPanel: UIView {
         setNeedsDisplay()
     }
     private var lines: [CGFloat] = []
+    private let glow = Looks.Glow(0.155, spread: 92)
+    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(34, bounds.height / 2)) }
     /// Where a row is on the stage, when nothing covers it.
     func place(of row: MenuRow) -> CGRect { stage.convert(row.bounds, from: row) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -351,7 +353,16 @@ final class MenuRow: UIControl {
         if !isEnabled { t.insert(.notEnabled) }
         return (title, own?.subtitle, t)
     }
-    override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            setNeedsDisplay()
+            sequence(first: superview) { $0?.superview }.lazy.compactMap { $0 as? MenuPanel }.first?.touched(isHighlighted ? at : nil)
+        }
+    }
+    /// Where the finger came down, in the window.
+    private var at = CGPoint.zero
+    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { at = one.location(in: nil) }; super.touchesBegan(t, with: event) }
     private var left: CGFloat { marked ? 43 : 28 }
     private var texts: [(NSAttributedString, TextLines, UIFont)] {
         let f = own == nil ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, room = MenuPanel.wide - 28 - left - (own?.image == nil ? 0 : 36) - (own is UIMenu || own == nil ? 26 : 0)
@@ -365,7 +376,7 @@ final class MenuRow: UIControl {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let ink = Looks.menuInk(own, traitCollection), texts = texts, mid = bounds.midY
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(CGColor(gray: traitCollection.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.08))) }
+        if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
         var x = left
         if let own, own.isOn { Looks.symbol(own.mark == .mixed ? "minus" : "checkmark", 13.4, .semibold, at: CGPoint(x: 27.667, y: mid + 1 / 6), ink, into: list, scale: scale) }
         if let i = own?.image {

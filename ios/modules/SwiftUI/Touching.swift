@@ -223,7 +223,8 @@ extension Box {
             // Where the button is now: it may have moved from under the finger, or be gone.
             let near = p.host?.shows(p) != false && (p.boxes.first ?? b).frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
-            case .down, .moved: p.press(near); return .waiting
+            case .down: p.lift.at = at.at; p.press(near); return .waiting
+            case .moved: p.press(near); return .waiting
             case .up: p.press(false); if near { p.fire(); return .done }; return .failed
             case .cancelled: p.press(false); return .failed
             case .waited: return .waiting

@@ -85,15 +85,21 @@ final class RowBox: Around {
         func look(_ b: Box) -> CGFloat? { if b is TextBox || b is HostedBox { return b.frame.minX }; for one in b.inside { if let x = look(one) { return x } }; return nil }
         return look(own) ?? frame.minX + insets.leading
     }
+    /// The finger is on it.
+    private var isDown: Bool {
+        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.isRow && p.pressed?.isDown == true }; return b.inside.contains(where: look) }
+        return look(own)
+    }
     func look(_ pen: Pen) {
-        let e = env, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
+        let e = env, isDown = isDown, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: false)) }
         if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
+        if isDown { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
         own.write(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), ink) } }
         if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
-        if !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        if !isDown, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }

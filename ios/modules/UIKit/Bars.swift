@@ -29,6 +29,8 @@ import CoreGraphics
 final class BarButton: UIControl {
     let item: UIBarButtonItem
     private let deep: Bool
+    /// The piece of glass that it is on, and where that is.
+    fileprivate var lift = Looks.Lift(), piece = CGRect.zero
     init(_ i: UIBarButtonItem, deep: Bool, back: (() -> Void)? = nil) {
         (item, self.deep) = (i, deep)
         super.init(frame: .zero)
@@ -43,7 +45,8 @@ final class BarButton: UIControl {
     }
     required init?(coder: NSCoder) { unready() }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (words ?? item.image?.accessibilityLabel ?? symbol, nil, isEnabled ? .button : [.button, .notEnabled]) : nil }
-    override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { setNeedsDisplay() } } }
+    override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
+    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
     /// What the system shows for its own.
     private var symbol: String? {
         switch item.kind {
@@ -83,18 +86,27 @@ final class BarButton: UIControl {
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
-        let ink = !isEnabled ? Looks.ink(.tertiaryLabel, traitCollection) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = own, faint: CGFloat = isHighlighted ? 0.2 : 1
+        let ink = !isEnabled ? Looks.ink(.tertiaryLabel, traitCollection) : isLoud ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
         let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
-        if faint < 1 { list.layer(opacity: faint) }
-        if let (a, l) = text { a.write(l, at: r.origin, font: font, color: ink, into: list) }
-        else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(ink)) }
-        else if let i = item.image { i.write(into: list, in: r, tint: ink) }
-        if faint < 1 { list.restore() }
+        list.save()
+        list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
+        lift.paint(piece, dark: traitCollection.userInterfaceStyle == .dark, tinted: isLoud, bar: true, held: isHighlighted, into: list) {
+            list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
+            if faint < 1 { list.layer(opacity: faint) }
+            if let (a, l) = text { a.write(l, at: r.origin, font: font, color: ink, into: list) }
+            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(ink)) }
+            else if let i = item.image { i.write(into: list, in: r, tint: ink) }
+            if faint < 1 { list.restore() }
+            list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
+        }
+        list.restore()
     }
 }
 /// Those that lie on one piece of glass, or on none.
 @MainActor struct BarPiece {
     var cells: [BarButton], frame = CGRect.zero
+    private let lift = Looks.Lift()
+    init(cells: [BarButton]) { self.cells = cells }
     var isLoud: Bool { cells.count == 1 && cells[0].isLoud }
     static func of(_ items: [UIBarButtonItem], deep: Bool) -> [BarPiece] {
         var out: [BarPiece] = [], open = false
@@ -113,8 +125,12 @@ final class BarButton: UIControl {
         var at = x + (deep ? 4 : 5)
         for c in cells { let w = wide(c, deep); c.frame = CGRect(x: at, y: y, width: w, height: deep ? 44 : 48); at += w + (deep ? 16 : 14) }
         frame = CGRect(x: x, y: y, width: width(deep), height: deep ? 44 : 48)
+        for c in cells { (c.lift, c.piece) = (lift, frame) }
     }
-    func paint(_ v: UIView, into list: DisplayList) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, dark: v.traitCollection.userInterfaceStyle == .dark) }
+    func paint(_ v: UIView, into list: DisplayList) {
+        let dark = v.traitCollection.userInterfaceStyle == .dark
+        lift.paint(frame, dark: dark, tinted: isLoud, bar: true, held: false, into: list) { Looks.glass(into: list, Looks.capsule(frame), tint: isLoud && cells[0].isEnabled ? Looks.ink(cells[0].item.tintColor ?? v.tintColor, v.traitCollection) : nil, dark: dark) }
+    }
 }
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
