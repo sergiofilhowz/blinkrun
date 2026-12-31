@@ -195,8 +195,21 @@ fn (w: mut Program)->declare_somes(parameters: u32, at: Where) {
 
 // `where …`
 fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
+    // `C: Collection` before all that names a `C.Index`, wherever it is written
     for i in 0..<w.p.tree.count(list) {
         let r: Node = w.node(w.p.tree.item(list, i))
+        if w.is_plain_bound(r) {
+            let bare: u32 = w->read_type(r.a, at)
+            if bare != T_ERROR {
+                w->constrain(g, bare, r.b, at)
+            }
+        }
+    }
+    for i in 0..<w.p.tree.count(list) {
+        let r: Node = w.node(w.p.tree.item(list, i))
+        if w.is_plain_bound(r) {
+            continue
+        }
         let left: u32 = w->read_type(r.a, at)
         if left == T_ERROR {
             continue
@@ -209,6 +222,12 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
             w->constrain(g, left, r.b, at)
         }
     }
+}
+
+// `T: P`
+fn (w: Program).is_plain_bound(requirement: Node) bool {
+    let subject: Node = w.node(requirement.a)
+    return requirement.c == 0 && subject.kind == Nk.TypeName && subject.c == 0
 }
 
 // `subject: node`, a protocol, a class or several of them.

@@ -461,7 +461,7 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return w->read_member(node, n, at)
     }
     if n.a == W_BIG_SELF {
-        let self: u32 = w->self_type(at.ctx)
+        let self: u32 = w->reduce(w->self_type(at.ctx), w->generics_of(at.ctx))
         if w.decl(w.type_around(at.ctx)).kind == Dk.Class {
             return w.types->make(Kd.Dynamic, self, [])
         }
@@ -606,6 +606,13 @@ fn (w: mut Program)->outer_args(
     }
     let around: u32 = w.type_around(w.decl(decl).parent)
     var from: u32 = w.type_around(at.ctx)
+    if around != 0 && w.decl(around).kind == Dk.Protocol {
+        // `Context` of a protocol that this type conforms to
+        if from != 0 && from != around && count == 1 {
+            list[list.len() - 1] = w->self_type(from)
+        }
+        return
+    }
     if from != 0 && from != around && w.decl(from).kind.is_class() {
         for from != 0 {
             w->trace(from)

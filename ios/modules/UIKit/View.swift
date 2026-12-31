@@ -15,7 +15,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect
 }
 
-@MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, KeyValueObserving, NamedValues, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+@MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
     public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     public nonisolated struct AutoresizingMask: OptionSet, Sendable {
@@ -30,7 +30,6 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     }
     public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
 
-    public let watchers = KeyWatchers()
     public let layer: CALayer
     open class var layerClass: AnyClass { CALayer.self }
 
@@ -249,8 +248,6 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
 
     open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?
-    public nonisolated func namedValue(_ key: String) -> Any? { MainActor.assumeIsolated { named(key) } }
-    open func named(_ key: String) -> Any? { key == "accessibilityIdentifier" ? accessibilityIdentifier : key == "accessibilityLabel" ? accessibilityLabel : unready("\(type(of: self)) value(forKey: \"\(key)\")") }
 }
 public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 @MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }

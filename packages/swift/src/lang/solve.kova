@@ -677,7 +677,7 @@ fn (w: mut Program)->run(con: u32) bool {
             if w->relate(a, b, c.kind, c.node) {
                 return true
             }
-            if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for(a, b) {
+            if c.kind == Ck.Convert && c.c == OF_A_CAST && w->stands_for_held(a, b) {
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1510,7 +1510,10 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
         w->cost(SC_FUNCTION)
     }
     for i in 0..<w.types.arity(a) {
-        if ((w.types.param_flags(a, i) ^ w.types.param_flags(b, i)) & ARG_INOUT) != 0 {
+        if (
+            ((w.types.param_flags(a, i) ^ w.types.param_flags(b, i)) & (ARG_INOUT | ARG_VARIADIC))
+            != 0
+        ) {
             return false
         }
         if !w->relate_heads(w.types.param(b, i), w.types.param(a, i), Ck.Convert, node) {

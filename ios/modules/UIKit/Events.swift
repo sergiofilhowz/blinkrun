@@ -93,7 +93,7 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open var allPresses: Set<UIPress> { presses }
 }
 
-@MainActor @preconcurrency open class UIResponder: NSObject, NamedMethods {
+@MainActor @preconcurrency open class UIResponder: NSObject {
     @MainActor public override init() { super.init() }
     open var next: UIResponder? { nil }
     open var canBecomeFirstResponder: Bool { false }
@@ -137,8 +137,11 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
     static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:"]
-    /// Whether this one takes the action itself: any that its class declares, and of the standard ones those it answers by name.
-    open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { UIResponder.edits.contains(action.name) ? method(named: action.name) != nil : action.fits(self) || method(named: action.name) != nil }
+    /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
+    open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard let has = action._holder(in: self) else { return false }
+        return has != UIResponder.self || !UIResponder.edits.contains(action.name)
+    }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : next?.target(forAction: action, withSender: sender) }
     open func cut(_ sender: Any?) {}
     open func copy(_ sender: Any?) {}
@@ -150,7 +153,6 @@ public nonisolated struct UIKeyboardHIDUsage: RawRepresentable, Hashable, Sendab
     open func toggleBoldface(_ sender: Any?) {}
     open func toggleItalics(_ sender: Any?) {}
     open func toggleUnderline(_ sender: Any?) {}
-    open func method(named: String) -> ((Any?) -> Any?)? { nil }
     open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}

@@ -298,14 +298,14 @@ public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let 
         guard picked.location > 0 else { return }
         put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
     }
-    open override func method(named n: String) -> ((Any?) -> Any?)? {
-        switch n {
-        case "copy:" where picked.length > 0: { [unowned self] in copy($0) }
-        case "cut:" where picked.length > 0 && isEditable: { [unowned self] in cut($0) }
-        case "paste:" where isEditable && UIPasteboard.general.numberOfItems > 0: { [unowned self] in paste($0) }
-        case "selectAll:" where hasText && picked.length < textStorage.length: { [unowned self] in selectAll($0) }
-        case "select:" where hasText && picked.length == 0: { [unowned self] in select($0) }
-        default: super.method(named: n)
+    open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action.name {
+        case "copy:": picked.length > 0
+        case "cut:": picked.length > 0 && isEditable
+        case "paste:": isEditable && UIPasteboard.general.numberOfItems > 0
+        case "selectAll:": hasText && picked.length < textStorage.length
+        case "select:": hasText && picked.length == 0
+        default: super.canPerformAction(action, withSender: sender)
         }
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
@@ -448,13 +448,12 @@ extension UITextFieldDelegate {
         guard picked.location > 0 else { return }
         put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
     }
-    open override func method(named n: String) -> ((Any?) -> Any?)? {
-        switch n {
-        case "copy:" where picked.length > 0 && !isSecureTextEntry: { [unowned self] in copy($0) }
-        case "cut:" where picked.length > 0 && !isSecureTextEntry: { [unowned self] in cut($0) }
-        case "paste:" where UIPasteboard.general.hasStrings: { [unowned self] in paste($0) }
-        case "selectAll:" where hasText && picked.length < words.utf16.count: { [unowned self] in selectAll($0) }
-        default: super.method(named: n)
+    open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action.name {
+        case "copy:", "cut:": picked.length > 0 && !isSecureTextEntry
+        case "paste:": UIPasteboard.general.hasStrings
+        case "selectAll:": hasText && picked.length < words.utf16.count
+        default: super.canPerformAction(action, withSender: sender)
         }
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (words as NSString).substring(with: picked) } }

@@ -1436,15 +1436,7 @@ fn (w: mut Program)->check_defaults(decl: u32) {
     for i in 0..<usize(d.count) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         if p.value != 0 && p.value < VALUE_OWN {
-            var to: u32 = p.type
-            if w.types.kind(to) == Kd.Param && w.decl(w.types.at(to).a).parent == decl {
-                // `clock: C = ContinuousClock()`: it says what `C` is.
-                to = 0
-            }
-            if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
-                to = w.types.result(to)
-            }
-            w->solve(p.value, to, 0)
+            w->solve_default(decl, p)
         }
     }
 }
@@ -1681,9 +1673,128 @@ fn (w: Program).is_first(decl: u32) bool {
     )
 }
 
-// The type of a default value that says what a generic parameter of its function is.
-pub fn (w: mut Program)->default_value_type(decl: u32, node: u32) u32 {
-    let known: ?u32 = w.default_types.get(node)
+// Whether a parameter's type is said by the default value where nothing is given: it is of type
+// parameters that the function itself has.
+pub fn (w: Program).default_says(decl: u32, type: u32) bool {
+    if !w.types.has(type, HAS_PARAM) {
+        return false
+    }
+    let g: usize = usize(w.decl(decl).generics)
+    if g >= w.generics.len() {
+        return false
+    }
+    for one in w.generics[g].all[w.first_own(decl)..] {
+        if w.decides(type, one) && !w.always_said(decl, one) {
+            return true
+        }
+    }
+    return false
+}
+
+// The first of the type parameters around a function that a call of it decides: of an `init` those
+// of the type too.
+fn (w: Program).first_own(decl: u32) usize {
+    let g: usize = usize(w.decl(decl).generics)
+    if w.decl(decl).kind == Dk.Init {
+        return 0
+    }
+    if w.generics[g].owner != decl {
+        return w.generics[g].all.len()
+    }
+    return usize(w.generics[g].count_around)
+}
+
+// Whether something that is always given says what a type parameter is.
+fn (w: Program).always_said(decl: u32, param: u32) bool {
+    let d: Decl = w.decl(decl)
+    for i in 0..<usize(d.count) {
+        let p: ParamInfo = w.params[usize(d.info) + i]
+        if p.value == 0 && w.decides(p.type, param) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a value of a type says what a type parameter is: a `[T]` does, a `T.Element` doesn't.
+fn (w: Program).decides(type: u32, param: u32) bool {
+    let t: Ty = w.types.at(type)
+    if (t.has & HAS_PARAM) == 0 {
+        return false
+    }
+    match t.kind {
+        Kd.Param => return t.a == param
+        Kd.Meta, Kd.Inout, Kd.Each => return w.decides(t.a, param)
+        Kd.Nominal, Kd.Pack => {
+            for x in w.types.list_of(type) {
+                if w.decides(x, param) {
+                    return true
+                }
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                if w.decides(w.types.part(type, 2 * i + 1), param) {
+                    return true
+                }
+            }
+        }
+        Kd.Function => {
+            for i in 0..<w.types.arity(type) {
+                if w.decides(w.types.param(type, i), param) {
+                    return true
+                }
+            }
+            return w.decides(w.types.result(type), param)
+        }
+        _ => {}
+    }
+    return false
+}
+
+// Solves the default value of a parameter; the type of the parameter with that value.
+fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
+    var to: u32 = p.type
+    if !w.default_says(decl, to) {
+        if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
+            to = w.types.result(to)
+        }
+        w->solve(p.value, to, 0)
+        return p.type
+    }
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.ctx = decl
+    let type: u32 = w->visit(p.value)
+    let g: u32 = w->generics_of(decl)
+    let all: List<u32> = w.generics[usize(g)].all.clone()
+    var args = List<u32>.new()
+    for i, one in all {
+        if i >= w.first_own(decl) && w.mentions_param(p.type, one) {
+            args->push(w->new_var(p.value))
+        } else {
+            args->push(w.types->make(Kd.Param, one, []))
+        }
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    w->ask_requirements(g, pack, p.value)
+    to = w->clear(w->substitute(p.type, g, pack, w.env))
+    var goal: u32 = to
+    if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
+        goal = w.types.result(to)
+    }
+    if p.builder != 0 {
+        w->note(Nt.Builder, p.value, w->substitute(p.builder, g, pack, w.env), 0, 0, 0)
+    }
+    w->convert(type, w->head(goal), p.value)
+    let out: u32 = w->finish(p.value, to)
+    w->leave(own saved)
+    return out
+}
+
+// The type of a parameter whose default value says what the function's own type parameters are.
+pub fn (w: mut Program)->default_value_type(decl: u32, p: ParamInfo) u32 {
+    let known: ?u32 = w.default_types.get(p.value)
     if known != null {
         return known
     }
@@ -1695,12 +1806,12 @@ pub fn (w: mut Program)->default_value_type(decl: u32, node: u32) u32 {
     w.catching = false
     w.s.ctx = decl
     w.env = w->generics_of(decl)
-    let type: u32 = w->solve(node, 0, 0)
+    let type: u32 = w->solve_default(decl, p)
     w.catching = catching
     w.log = own log
     w.env = env
     w->leave(own saved)
-    w.default_types->put(node, type)
+    w.default_types->put(p.value, type)
     return type
 }
 

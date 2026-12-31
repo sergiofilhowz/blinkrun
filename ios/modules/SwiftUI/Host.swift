@@ -134,10 +134,7 @@ final class HostView: UIView {
     override func pressesChanged(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .repeat); if !rest.isEmpty { super.pressesChanged(rest, with: e) } }
     override func pressesEnded(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .up); if !rest.isEmpty { super.pressesEnded(rest, with: e) } }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
-    override func method(named n: String) -> ((Any?) -> Any?)? {
-        guard n == Host.pressing.name else { return super.method(named: n) }
-        return { [weak self] c in if let c = c as? UIKeyCommand { self?.host.press(c) }; return nil }
-    }
+    @objc(_performShortcutKeyCommand:) private func pressed(_ c: Any?) { if let c = c as? UIKeyCommand { host.press(c) } }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
         return host.shown.under(p, self, event)
