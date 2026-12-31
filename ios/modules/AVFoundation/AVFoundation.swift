@@ -123,6 +123,4 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
 public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
 
-/// A stretch of a film, in the box that Objective-C carries it in.
-public final class TimeRangeValue: NSValue, @unchecked Sendable { let range: CMTimeRange; init(_ r: CMTimeRange) { range = r; super.init(bytes: [r], objCType: "{CMTimeRange}") }; public required init(bytes: UnsafeRawPointer, objCType: UnsafePointer<Int8>) { unready("a value out of bytes") }; public required init?(coder: NSCoder) { unready("a value out of an archive") } }
-extension NSValue { public var timeRangeValue: CMTimeRange { (self as? TimeRangeValue)?.range ?? CMTimeRange() }; public static func timeRange(_ r: CMTimeRange) -> NSValue { TimeRangeValue(r) } }
+extension NSValue { public var timeRangeValue: CMTimeRange { unready("a stretch of a film") }; public static func timeRange(_ r: CMTimeRange) -> NSValue { unready("a stretch of a film") } }

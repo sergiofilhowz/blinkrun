@@ -52,7 +52,8 @@ def spans(text):
         hashes = 0
         while text[i] == '#':
             hashes, i = hashes + 1, i + 1
-        quote = '"""' if text.startswith('"""', i) else '"'
+        # Three quotes open a text of many lines only at the end of theirs: #""""# is two quotes.
+        quote = '"""' if re.compile(r'"""[ \t]*\n').match(text, i) else '"'
         return body(i + len(quote), quote + '#' * hashes, hashes)
 
     def body(i, end, hashes):
