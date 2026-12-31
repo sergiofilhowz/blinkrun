@@ -236,6 +236,8 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     public func contains(pasteboardTypes types: [String]) -> Bool { items_.contains { item in types.contains { item[$0] != nil } } }
     public func data(forPasteboardType t: String) -> Data? { items_.first.flatMap { Self.data($0[t]) } }
     public func value(forPasteboardType t: String) -> Any? { items_.first?[t] }
+    public func values(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { (s ?? IndexSet(items_.indices)).filter(items_.indices.contains).map { items_[$0][t] ?? NSNull() } }
+    public func data(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { (s ?? IndexSet(items_.indices)).filter(items_.indices.contains).map { Self.data(items_[$0][t]) ?? NSNull() as Any } }
     public func setData(_ d: Data, forPasteboardType t: String) { items = [[t: d]] }
     public func setValue(_ v: Any, forPasteboardType t: String) { items = [[t: v]] }
     private static func data(_ v: Any?) -> Data? { v as? Data ?? (v as? String).map { Data($0.utf8) } ?? (v as? URL).map { Data($0.absoluteString.utf8) } }

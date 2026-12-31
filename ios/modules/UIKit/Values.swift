@@ -1,4 +1,5 @@
 @_exported import CoreGraphics
+@_exported import CoreVideo
 @_exported import QuartzCore
 @_exported import CoreText
 @_exported import UniformTypeIdentifiers
@@ -229,6 +230,7 @@ public nonisolated struct UIEdgeInsets: Hashable, Sendable {
     public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { (self.top, self.left, self.bottom, self.right) = (top, left, bottom, right) }
     public static let zero = Self()
 }
+public nonisolated struct NSDirectionalRectEdge: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), leading = Self(rawValue: 2), bottom = Self(rawValue: 4), trailing = Self(rawValue: 8), all = Self(rawValue: 15) }
 public nonisolated struct NSDirectionalEdgeInsets: Hashable, Sendable {
     public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
     public init(top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }

@@ -66,7 +66,7 @@ public enum AVAudioConverterOutputStatus: Int, Sendable { case haveData, inputRa
 public final class AVAudioConverter: NSObject, @unchecked Sendable {
     public typealias InputBlock = (AVAudioPacketCount, UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer?
     public let inputFormat: AVAudioFormat, outputFormat: AVAudioFormat
-    public var sampleRateConverterQuality = 0, downmix = false
+    public var sampleRateConverterQuality = 0, downmix = false, channelMap: [NSNumber] = []
     public init?(from: AVAudioFormat, to: AVAudioFormat) { (inputFormat, outputFormat) = (from, to) }
     @discardableResult public func convert(to: AVAudioBuffer, error: NSErrorPointer, withInputFrom: InputBlock) -> AVAudioConverterOutputStatus { unready("changing the format of a sound") }
     public func convert(to: AVAudioPCMBuffer, from: AVAudioPCMBuffer) throws { unready("changing the format of a sound") as Void }
@@ -199,6 +199,9 @@ extension AVAudioPlayerDelegate { public func audioPlayerDidFinishPlaying(_ p: A
 open class AVAudioPlayer: NSObject, @unchecked Sendable {
     public weak var delegate: (any AVAudioPlayerDelegate)?
     open var volume: Float = 1, rate: Float = 1, enableRate = false, numberOfLoops = 0, currentTime: TimeInterval = 0, isMeteringEnabled = false
+    open func updateMeters() {}
+    open func averagePower(forChannel: Int) -> Float { -160 }
+    open func peakPower(forChannel: Int) -> Float { -160 }
     public init(data: Data) throws { super.init(); unready("reading a file of sound") as Void }
     public init(contentsOf: URL) throws { super.init(); unready("reading a file of sound") as Void }
     open var duration: TimeInterval { 0 }

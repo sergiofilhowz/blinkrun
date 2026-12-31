@@ -88,8 +88,11 @@ public struct GlobalCoordinateSpace: CoordinateSpaceProtocol { public init() {};
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace { public static func named(_ n: some Hashable) -> Self { Self(own: .named(AnyHashable(n))) }; public static var scrollView: Self { named("scrollView") }; public static func scrollView(axis: Axis) -> Self { named("scrollView") } }
 extension CoordinateSpaceProtocol where Self == LocalCoordinateSpace { public static var local: Self { Self() } }
 extension CoordinateSpaceProtocol where Self == GlobalCoordinateSpace { public static var global: Self { Self() } }
+public struct RectangleCornerInsets: Equatable, Sendable { public var topLeading: CGSize, topTrailing: CGSize, bottomLeading: CGSize, bottomTrailing: CGSize; public init(topLeading: CGSize = .zero, topTrailing: CGSize = .zero, bottomLeading: CGSize = .zero, bottomTrailing: CGSize = .zero) { (self.topLeading, self.topTrailing, self.bottomLeading, self.bottomTrailing) = (topLeading, topTrailing, bottomLeading, bottomTrailing) } }
 public struct GeometryProxy: Sendable {
     public let size: CGSize, safeAreaInsets: EdgeInsets
+    /// What a window's own buttons take of each corner. A phone has none.
+    public var containerCornerInsets: RectangleCornerInsets { RectangleCornerInsets() }
     public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { unready("where a view is") }
     @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { unready("where a view is") }
     public func bounds(of s: NamedCoordinateSpace) -> CGRect? { unready("where a view is") }

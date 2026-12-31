@@ -39,6 +39,7 @@ public struct MappedGesture<G: Gesture, Value>: BasicGesture { let own: G, map: 
 public struct GestureStateGesture<G: Gesture, State>: BasicGesture { public typealias Value = G.Value; let own: G, state: GestureState<State>, change: (G.Value, inout State, inout Transaction) -> Void }
 public struct SimultaneousGesture<A: Gesture, B: Gesture>: BasicGesture { public struct Value { public var first: A.Value?, second: B.Value? }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
 public struct SequenceGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(A.Value, B.Value?) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
+extension SequenceGesture.Value: Equatable where A.Value: Equatable, B.Value: Equatable {}
 public struct ExclusiveGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(B.Value) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
 extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }

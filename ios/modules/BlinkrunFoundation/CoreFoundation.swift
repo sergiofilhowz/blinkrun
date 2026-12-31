@@ -88,3 +88,4 @@ public func CFRunLoopWakeUp(_ loop: CFRunLoop!) { loop.own.perform {} }
 @discardableResult public func autoreleasepool<Result>(invoking body: () throws -> Result) rethrows -> Result { try body() }
 
 public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
+nonisolated(unsafe) public let kCFErrorDomainCFNetwork = "kCFErrorDomainCFNetwork" as CFString

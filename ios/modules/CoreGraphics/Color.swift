@@ -4,6 +4,7 @@ public typealias CGGlyph = UInt16
 
 public enum CGColorRenderingIntent: Int32, Sendable { case defaultIntent, absoluteColorimetric, relativeColorimetric, perceptual, saturation }
 
+public enum CGColorSpaceModel: Int32, Sendable { case unknown = -1, monochrome, rgb, cmyk, lab, deviceN, indexed, pattern, XYZ }
 public final class CGColorSpace: Hashable, @unchecked Sendable {
     public let name: CFString?
     /// How many numbers a colour has, without its opacity.
@@ -14,6 +15,7 @@ public final class CGColorSpace: Hashable, @unchecked Sendable {
         guard name.hasPrefix("kCGColorSpace") else { return nil }
         self.init(name, name.contains("Gray") ? 1 : name.contains("CMYK") ? 4 : 3)
     }
+    public var model: CGColorSpaceModel { numberOfComponents == 1 ? .monochrome : numberOfComponents == 4 ? .cmyk : .rgb }
     public static func == (a: CGColorSpace, b: CGColorSpace) -> Bool { a.name == b.name }
     public func hash(into h: inout Hasher) { h.combine(name) }
 

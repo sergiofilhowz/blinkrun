@@ -96,6 +96,7 @@ extension Slider where Marks == EmptyView, Label == EmptyView {
 public struct Stepper<Label: View>: Basic { let up: (() -> Void)?, down: (() -> Void)?, label: Label; public nonisolated init(@ViewBuilder label: () -> Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?) { (up, down, self.label) = (onIncrement, onDecrement, label()) } }
 
 public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
+extension TextField { public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil, @ViewBuilder label: () -> Label) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis ?? .horizontal, label()) } }
 extension TextField where Label == Text {
     private nonisolated init(_ label: Text, _ text: Binding<String>, _ selection: Binding<TextSelection?>?, _ prompt: Text?, _ axis: Axis) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis, label) }
     public nonisolated init(_ k: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal) { self.init(Text(k), text, nil, prompt, axis) }
@@ -163,3 +164,11 @@ public protocol TabViewStyle {}
 public struct PageTabViewStyle: TabViewStyle { public struct IndexDisplayMode: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), never = Self(own: 2) }; public init(indexDisplayMode: IndexDisplayMode = .automatic) {} }
 extension TabViewStyle where Self == PageTabViewStyle { public static var page: Self { Self() }; public static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 public struct ContentUnavailableView<L: View, D: View, A: View>: Basic { let label: L, about: D, actions: A; public nonisolated init(@ViewBuilder label: () -> L, @ViewBuilder description: () -> D = { EmptyView() }, @ViewBuilder actions: () -> A = { EmptyView() }) { (self.label, about, self.actions) = (label(), description(), actions()) } }
+
+/// The system's button that reads the clipboard without asking.
+public struct PasteButton: Basic { let types: [UTType], given: ([NSItemProvider]) -> Void
+    public nonisolated init(supportedContentTypes: [UTType], payloadAction: @escaping ([NSItemProvider]) -> Void) { (types, given) = (supportedContentTypes, payloadAction) }
+    public nonisolated init<T: Transferable>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) { types = []; given = { _ in guard T.self == String.self else { unready("pasting \(T.self)") }; onPaste((UIPasteboard.general.strings ?? []) as! [T]) } }
+}
+public struct ColorPicker<Label: View>: Basic { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; public nonisolated init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { (self.selection, self.supportsOpacity, self.label) = (selection, supportsOpacity, label()) } }
+extension ColorPicker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } } }

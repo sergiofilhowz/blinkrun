@@ -1,6 +1,8 @@
 @_exported import Foundation
 @_exported import FoundationNetworking
 @_exported import Dispatch
+@_exported import Observation
+@_exported import Darwin
 
 // What an app takes from the Objective-C runtime. There is none here: a selector carries its method, and a key that can
 // be observed says itself when it changed.

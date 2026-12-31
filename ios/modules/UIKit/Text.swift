@@ -54,6 +54,7 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
     open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
     public init(data: Data?, ofType type: String?) { (contents, fileType) = (data, type) }
+    public required init?(coder: NSCoder) { unready("an attachment out of an archive") }
     public convenience init(image: UIImage) { self.init(data: nil, ofType: nil); self.image = image }
     open func image(forBounds: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { image }
     open func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { bounds != .zero ? bounds : CGRect(origin: .zero, size: image?.size ?? .zero) }
@@ -97,7 +98,8 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     private var open = 0, processing = false
     public private(set) var editedMask: EditActions = [], editedRange = NSRange(location: NSNotFound, length: 0), changeInLength = 0
     @MainActor open func addLayoutManager(_ m: NSLayoutManager) { layouts.append(m); m.textStorage = self }
-    @MainActor open func removeLayoutManager(_ m: NSLayoutManager) { layouts.removeAll { $0 === m }; if m.textStorage === self { m.textStorage = nil } }
+    /// From where the last of a view is let go too, which says no actor.
+    open func removeLayoutManager(_ m: NSLayoutManager) { nonisolated(unsafe) let (own, m) = (self, m); MainActor.assumeIsolated { own.layouts.removeAll { $0 === m }; if m.textStorage === own { m.textStorage = nil } } }
 
     open override func beginEditing() { open += 1 }
     open override func endEditing() { open -= 1; if open == 0, !editedMask.isEmpty { processEditing() } }

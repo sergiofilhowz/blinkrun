@@ -121,3 +121,7 @@ extension UIView {
         return true
     }
 }
+
+/// The parts of a window that something of the phone's is over: its safe area, with room for the corners in one direction or the other.
+public nonisolated struct UIViewLayoutRegion: Sendable { public enum AdaptivityAxis: Sendable { case horizontal, vertical }; let corners: AdaptivityAxis?, margins: Bool; public static func safeArea(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(corners: c, margins: false) }; public static func margins(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(corners: c, margins: true) } }
+extension UIView { public func edgeInsets(for r: UIViewLayoutRegion) -> UIEdgeInsets { r.margins ? layoutMargins : safeAreaInsets } }

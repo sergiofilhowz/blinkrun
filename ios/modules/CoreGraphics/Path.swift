@@ -182,3 +182,11 @@ public final class CGMutablePath: CGPath, @unchecked Sendable {
         addArc(center: c, radius: radius, startAngle: atan2(from.y - c.y, from.x - c.x), endAngle: atan2(to.y - c.y, to.x - c.x), clockwise: cross > 0, transform: t)
     }
 }
+
+extension CGPath {
+    public func normalized(using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
+    public func union(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
+    public func subtracting(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
+    public func intersection(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
+    public func symmetricDifference(_ o: CGPath, using: CGPathFillRule = .winding) -> CGPath { unready("the sum of two paths") }
+}

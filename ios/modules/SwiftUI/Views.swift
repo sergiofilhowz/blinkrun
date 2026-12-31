@@ -1,6 +1,7 @@
 @_exported import UIKit
 @_exported import Combine
 @_exported import Observation
+@_exported import Accessibility
 
 // The tree an app describes. Each view keeps what it was given, by name; nothing asks for a body yet.
 
@@ -66,7 +67,7 @@ public struct EmptyModifier: ViewModifier { public typealias Body = Never; publi
 /// A view with one more thing said of it: the modifier's name and what it was given.
 public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
 extension View {
-    nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }
+    @_spi(Modules) public nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }
     public nonisolated func modifier<M>(_ m: M) -> ModifiedContent<Self, M> { ModifiedContent(content: self, modifier: m) }
 }
 public struct EquatableView<Content: Equatable & View>: Basic { public var content: Content; public nonisolated init(content: Content) { self.content = content } }

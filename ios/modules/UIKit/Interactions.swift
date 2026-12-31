@@ -72,7 +72,7 @@ extension UIDropInteractionDelegate {
 @MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
 @MainActor @preconcurrency public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
 @MainActor @preconcurrency public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
-@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; public var dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; public enum Performer: Int, Sendable { case view, delegate }; public var dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
 @MainActor @preconcurrency public protocol UITextDragDelegate: NSObjectProtocol {
     func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
     func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?

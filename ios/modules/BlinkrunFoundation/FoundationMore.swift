@@ -24,13 +24,23 @@ public final class NSFileCoordinator: NSObject {
 public final class RelativeDateTimeFormatter: Formatter, @unchecked Sendable {
     public enum DateTimeStyle: Int, Sendable { case numeric, named }
     public enum UnitsStyle: Int, Sendable { case full, spellOut, short, abbreviated }
-    public var dateTimeStyle = DateTimeStyle.numeric, unitsStyle = UnitsStyle.full
+    public enum Context: Int, Sendable { case unknown, dynamic, standalone, listItem, beginningOfSentence, middleOfSentence }
+    public var dateTimeStyle = DateTimeStyle.numeric, unitsStyle = UnitsStyle.full, formattingContext = Context.unknown
     public var calendar: Calendar! = .current, locale: Locale! = .current
 
     public func localizedString(for date: Date, relativeTo reference: Date) -> String { localizedString(fromTimeInterval: date.timeIntervalSince(reference)) }
 
+    public func localizedString(from c: DateComponents) -> String {
+        let all: [(Int?, TimeInterval)] = [(c.year, 31_536_000), (c.month, 2_592_000), (c.weekOfMonth, 604_800), (c.day, 86_400), (c.hour, 3_600), (c.minute, 60), (c.second, 1)]
+        let one = all.first { $0.0 ?? 0 != 0 }
+        return localizedString(fromTimeInterval: Double(one?.0 ?? 0) * (one?.1 ?? 1))
+    }
     /// In English, as the iPhone of a test speaks it.
     public func localizedString(fromTimeInterval seconds: TimeInterval) -> String {
+        let said = words(seconds)
+        return formattingContext == .beginningOfSentence ? said.prefix(1).uppercased() + said.dropFirst() : said
+    }
+    private func words(_ seconds: TimeInterval) -> String {
         guard locale.language.languageCode?.identifier ?? "en" == "en" else { unready("RelativeDateTimeFormatter in \(locale.identifier)") }
         let units: [(size: Double, full: String, short: String, letter: String)] = [
             (31_536_000, "year", "yr.", "y"), (2_592_000, "month", "mo.", "mo"), (604_800, "week", "wk.", "w"), (86_400, "day", "day", "d"),

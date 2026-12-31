@@ -175,3 +175,15 @@ extension AttributeScopes {
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
+
+extension AttributedString {
+    /// How far a line is from the next.
+    public struct LineHeight: Hashable, Sendable {
+        enum Own: Hashable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }
+        let own: Own
+        public static let normal = Self(own: .normal), variable = Self(own: .normal), tight = Self(own: .times(1.1)), loose = Self(own: .times(1.6))
+        public static func exact(points: CGFloat) -> Self { Self(own: .exact(points)) }
+        public static func multiple(factor: CGFloat) -> Self { Self(own: .times(factor)) }
+        public static func leading(increase: CGFloat) -> Self { Self(own: .lead(increase)) }
+    }
+}

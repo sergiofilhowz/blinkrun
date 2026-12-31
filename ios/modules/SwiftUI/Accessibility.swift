@@ -47,6 +47,7 @@ extension View {
     public nonisolated func accessibilityFocused(_ b: AccessibilityFocusState<Bool>.Binding) -> some View { kept("accessibilityFocused", b) }
     public nonisolated func accessibilityFocused<V: Hashable>(_ b: AccessibilityFocusState<V>.Binding, equals: V) -> some View { kept("accessibilityFocused", b, equals) }
     public nonisolated func accessibilityRespondsToUserInteraction(_ on: Bool = true) -> some View { kept("accessibilityRespondsToUserInteraction", on) }
+    public nonisolated func accessibilityShowsLargeContentViewer<V: View>(@ViewBuilder _ content: () -> V) -> some View { kept("accessibilityShowsLargeContentViewer", content()) }
     public nonisolated func accessibilityShowsLargeContentViewer() -> some View { kept("accessibilityShowsLargeContentViewer") }
     public nonisolated func accessibilityIgnoresInvertColors(_ on: Bool = true) -> some View { kept("accessibilityIgnoresInvertColors", on) }
     public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> some View { kept("accessibilityTextContentType", t) }

@@ -111,7 +111,7 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
     public func invalidate() { timer?.invalidate(); (timer, target) = (nil, nil) }
 }
 
-open class CAShapeLayer: CALayer, @unchecked Sendable {
+@MainActor @preconcurrency open class CAShapeLayer: CALayer, @unchecked Sendable {
     open var path: CGPath?, fillColor: CGColor? = .black, fillRule = CAShapeLayerFillRule.nonZero, strokeColor: CGColor?, strokeStart: CGFloat = 0, strokeEnd: CGFloat = 1
     open var lineWidth: CGFloat = 1, miterLimit: CGFloat = 10, lineCap = CAShapeLayerLineCap.butt, lineJoin = CAShapeLayerLineJoin.miter, lineDashPhase: CGFloat = 0, lineDashPattern: [NSNumber]?
 }
@@ -119,7 +119,7 @@ public struct CAShapeLayerFillRule: Hashable, Sendable { public let rawValue: St
 public struct CAShapeLayerLineCap: Hashable, Sendable { public let rawValue: String; public static let butt = Self(rawValue: "butt"), round = Self(rawValue: "round"), square = Self(rawValue: "square") }
 public struct CAShapeLayerLineJoin: Hashable, Sendable { public let rawValue: String; public static let miter = Self(rawValue: "miter"), round = Self(rawValue: "round"), bevel = Self(rawValue: "bevel") }
 public struct CAGradientLayerType: Hashable, Sendable { public let rawValue: String; public static let axial = Self(rawValue: "axial"), radial = Self(rawValue: "radial"), conic = Self(rawValue: "conic") }
-open class CAGradientLayer: CALayer, @unchecked Sendable {
+@MainActor @preconcurrency open class CAGradientLayer: CALayer, @unchecked Sendable {
     open var colors: [Any]?, locations: [NSNumber]?, startPoint = CGPoint(x: 0.5, y: 0), endPoint = CGPoint(x: 0.5, y: 1), type = CAGradientLayerType.axial
 }
-open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false }
+@MainActor @preconcurrency open class CATextLayer: CALayer, @unchecked Sendable { open var string: Any?, font: CFTypeRef?, fontSize: CGFloat = 36, foregroundColor: CGColor? = .white, isWrapped = false }

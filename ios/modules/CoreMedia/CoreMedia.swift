@@ -1,3 +1,4 @@
+@_exported import AudioToolbox
 @_exported import CoreVideo
 
 public struct CMTimeFlags: OptionSet, Sendable, Hashable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let valid = Self(rawValue: 1), hasBeenRounded = Self(rawValue: 2), positiveInfinity = Self(rawValue: 4), negativeInfinity = Self(rawValue: 8), indefinite = Self(rawValue: 16) }
@@ -34,6 +35,8 @@ public typealias CMVideoCodecType = FourCharCode
 public let kCMMediaType_Video: CMMediaType = 0x76696465, kCMMediaType_Audio: CMMediaType = 0x736F756E, kCMVideoCodecType_H264: CMVideoCodecType = 0x61766331, kCMVideoCodecType_HEVC: CMVideoCodecType = 0x68766331, kCMVideoCodecType_VP9: CMVideoCodecType = 0x76703039, kCMVideoCodecType_AV1: CMVideoCodecType = 0x61763031, kCMVideoCodecType_AppleProRes422: CMVideoCodecType = 0x6170636E
 public struct CMVideoDimensions: Hashable, Sendable { public var width: Int32, height: Int32; public init(width: Int32 = 0, height: Int32 = 0) { (self.width, self.height) = (width, height) } }
 public class CMFormatDescription: NSObject, @unchecked Sendable {
+    fileprivate var sound: UnsafePointer<AudioStreamBasicDescription>?
+    deinit { sound?.deallocate() }
     public let mediaType: UInt32, subtype: UInt32, dimensions: CMVideoDimensions
     public init(mediaType: UInt32, subtype: UInt32, dimensions: CMVideoDimensions = CMVideoDimensions()) { (self.mediaType, self.subtype, self.dimensions) = (mediaType, subtype, dimensions) }
 }
@@ -51,3 +54,12 @@ public func CMSampleBufferGetImageBuffer(_ s: CMSampleBuffer) -> CVImageBuffer? 
 public func CMSampleBufferGetPresentationTimeStamp(_ s: CMSampleBuffer) -> CMTime { s.presentationTimeStamp }
 public func CMSampleBufferGetSampleAttachmentsArray(_ s: CMSampleBuffer, createIfNecessary: Bool) -> CFArray? { s.said }
 public let kCMSampleAttachmentKey_DisplayImmediately: CFString = "DisplayImmediately"
+
+public func CMAudioFormatDescriptionGetStreamBasicDescription(_ d: CMAudioFormatDescription) -> UnsafePointer<AudioStreamBasicDescription>? { d.sound }
+public func CMAudioFormatDescriptionCreate(allocator: CFAllocator?, asbd: UnsafePointer<AudioStreamBasicDescription>, layoutSize: Int, layout: UnsafeRawPointer?, magicCookieSize: Int, magicCookie: UnsafeRawPointer?, extensions: CFDictionary?, formatDescriptionOut out: UnsafeMutablePointer<CMAudioFormatDescription?>) -> OSStatus {
+    let made = CMFormatDescription(mediaType: kCMMediaType_Audio, subtype: asbd.pointee.mFormatID), kept = UnsafeMutablePointer<AudioStreamBasicDescription>.allocate(capacity: 1)
+    kept.initialize(to: asbd.pointee)
+    made.sound = UnsafePointer(kept)
+    out.pointee = made
+    return 0
+}

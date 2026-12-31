@@ -228,6 +228,8 @@ public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case 
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
+    public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
+    open var repeatBehavior = RepeatBehavior.automatic
     public let input: String?, modifierFlags: UIKeyModifierFlags
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
     public init(title: String = "", image: UIImage? = nil, action: Selector, input: String, modifierFlags: UIKeyModifierFlags = [], propertyList: Any? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off) {

@@ -135,6 +135,7 @@ extension View {
     public nonisolated func lineLimit(_ r: PartialRangeThrough<Int>) -> some View { kept("lineLimit", r) }
     public nonisolated func lineLimit(_ r: PartialRangeFrom<Int>) -> some View { kept("lineLimit", r) }
     public nonisolated func lineLimit(_ n: Int, reservesSpace: Bool) -> some View { kept("lineLimit", n, reservesSpace) }
+    public nonisolated func lineHeight(_ h: AttributedString.LineHeight?) -> some View { kept("lineHeight", h as Any) }
     public nonisolated func lineSpacing(_ n: CGFloat) -> some View { kept("lineSpacing", n) }
     public nonisolated func multilineTextAlignment(_ a: TextAlignment) -> some View { kept("multilineTextAlignment", a) }
     public nonisolated func minimumScaleFactor(_ k: CGFloat) -> some View { kept("minimumScaleFactor", k) }

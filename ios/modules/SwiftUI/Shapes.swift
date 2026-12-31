@@ -68,10 +68,10 @@ public struct RectangleCornerRadii: Hashable, Sendable, Animatable {
 }
 
 public enum ShapeRole: Sendable { case fill, stroke, separator }
-public protocol Shape: Sendable, Animatable, View { nonisolated func path(in rect: CGRect) -> Path; nonisolated static var role: ShapeRole { get }; nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize }
+public nonisolated protocol Shape: Sendable, Animatable, View { nonisolated func path(in rect: CGRect) -> Path; nonisolated static var role: ShapeRole { get }; nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize }
 extension Shape { public nonisolated static var role: ShapeRole { .fill }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() } }
 extension Shape { public var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle(), fill: FillStyle()) } }
-public protocol InsettableShape: Shape { associatedtype InsetShape: InsettableShape; nonisolated func inset(by: CGFloat) -> InsetShape }
+public nonisolated protocol InsettableShape: Shape { associatedtype InsetShape: InsettableShape; nonisolated func inset(by: CGFloat) -> InsetShape }
 public struct _ShapeView<S: Shape, I: ShapeStyle>: ShapeView { public let shape: S; let style: I, fill: FillStyle, under: AnyView?, line: StrokeStyle?; nonisolated init(shape: S, style: I, fill: FillStyle, under: AnyView? = nil, line: StrokeStyle? = nil) { (self.shape, self.style, self.fill, self.under, self.line) = (shape, style, fill, under, line) } }
 public protocol ShapeView<Content>: Basic { associatedtype Content: Shape; nonisolated var shape: Content { get } }
 

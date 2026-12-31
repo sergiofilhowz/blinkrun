@@ -66,6 +66,7 @@ public let WKErrorDomain = "WKErrorDomain"
     public let httpCookieStore = WKHTTPCookieStore()
     public class func allWebsiteDataTypes() -> Set<String> { ["WKWebsiteDataTypeCookies", "WKWebsiteDataTypeDiskCache", "WKWebsiteDataTypeMemoryCache", "WKWebsiteDataTypeLocalStorage"] }
     public func removeData(ofTypes: Set<String>, modifiedSince: Date) async {}
+    public func removeData(ofTypes: Set<String>, modifiedSince: Date, completionHandler done: @escaping @MainActor () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { done() } } }
 }
 @MainActor @preconcurrency public final class WKHTTPCookieStore: NSObject { private var kept: [HTTPCookie] = []; public func allCookies() async -> [HTTPCookie] { kept }; public func setCookie(_ c: HTTPCookie) async { kept.removeAll { $0.name == c.name && $0.domain == c.domain && $0.path == c.path }; kept.append(c) }; public func deleteCookie(_ c: HTTPCookie) async { kept.removeAll { $0 == c } } }
 

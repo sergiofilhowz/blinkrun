@@ -7,7 +7,12 @@ What it changes, and nothing else:
 - `os(iOS)` and `targetEnvironment(simulator)` in #if become a flag that is always set, `os(Linux)` one that never is.
 - `@objc` goes, as there is no Objective-C runtime; `#selector(x)` becomes a `Selector` that knows the method itself.
 - `import Foundation` becomes `import BlinkrunFoundation`, which gives Linux's Foundation and what that lacks.
-- An extension that overrides, right after its class, joins the class: only Objective-C overrides from an extension.
+- `import UIKit.Part` imports the whole: these modules have no parts.
+- What an extension overrides moves into its class: only Objective-C overrides from an extension.
+- `@Observable` is written out, all but each property's part: the macro reads the whole class again for each of its members,
+  which takes seconds for a large one, every time a file that uses it is compiled.
+- `delegate.method?(label: x)`, a call to what a delegate may not have, loses its `?`: here each such method does nothing by itself.
+- `override init()` of a layer becomes `required init()`: a view makes its layer from the class alone.
 - `@Entry var x = v` of the environment is written out as the key that the macro would make.
 - Each file starts with that import and #sourceLocation, on the line of its first line, so that errors, `#filePath` and
   failures name the original.
@@ -19,10 +24,11 @@ import re
 import sys
 
 CONDITION = re.compile(r'^[ \t]*#(?:if|elseif)\b[^\n]*', re.M)
-WANTED = re.compile(r'@objc\b|#selector\b|@IBAction\b|@IBOutlet\b|@NSManaged\b')
+WANTED = re.compile(r'\w\?\(|@objc\b|#selector\b|@IBAction\b|@IBOutlet\b|@NSManaged\b|@Observable\b')
 ENTRY = re.compile(r'@Entry[ \t]+((?:\w+[ \t]+)*)var[ \t]+(\w+)[ \t]*(?::[ \t]*([^=\n{]+?))?[ \t]*(?:=[ \t]*([^\n]+?))?[ \t]*(//[^\n]*)?$', re.M)
 FOUNDATION = re.compile(r'^((?:@\w+(?:\(\w+\))?[ \t]+)*)import Foundation\b(?=[ \t]*(?:;|//|$))', re.M)
-JOINS = re.compile(r'^\}(\s*)extension (\w+) \{(?=\s*(?:(?:public|open|internal) )?override )', re.M)
+SUBMODULE = re.compile(r'^((?:@\w+(?:\(\w+\))?[ \t]+)*import \w+)\.[\w.]+', re.M)
+LAYERS = {'CALayer', 'CAShapeLayer', 'CAGradientLayer', 'CATextLayer', 'CAMetalLayer', 'AVPlayerLayer', 'AVSampleBufferDisplayLayer', 'AVCaptureVideoPreviewLayer'}
 LITERAL = ((re.compile(r'true|false'), 'Bool'), (re.compile(r'-?[\d_]+'), 'Int'), (re.compile(r'-?[\d_]+\.\d+'), 'Double'), (re.compile(r'"[^"]*"'), 'String'))
 TYPE = re.compile(r'\b(class|struct|enum|actor|extension|protocol)\s+([A-Za-z_][\w.]*)')
 
@@ -141,39 +147,89 @@ def entry(found):
             f'private enum __Key_{name}: EnvironmentKey {{ static var defaultValue: {kind} {{ {value or "nil"} }} }}{" " + note if note else ""}')
 
 
-def join(found):
-    before = found.string[:found.start()]
-    last = [m for m in re.finditer(r'^(?:[\w@() ]+ )?(?:class|extension) (\w+)[^\n]*\{[ \t]*$', before, re.M)]
-    same = last and last[-1][1] == found[2] and not re.search(r'^\}', before[last[-1].end():], re.M)
-    return found[1] if same else found[0]
+class Kind:
+    """A type or an extension as it is written: `head` is the place of its first word, `open` and `close` of its braces."""
+    def __init__(self, word, name, head, observed):
+        self.word, self.name, self.head, self.observed = word, name, head, observed
+        self.open = self.close = self.depth = -1
+        self.overrides, self.above = False, None
 
 
-def adapt(text):
-    def condition(found):
-        line = found[0]
-        line = re.sub(r'\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)', 'BLINKRUN_IOS', line)
-        return re.sub(r'\bos\(\s*Linux\s*\)', 'BLINKRUN_LINUX', line)
+MODIFIERS = {'private', 'fileprivate', 'internal', 'public', 'package', 'open', 'final', 'static', 'class', 'lazy', 'weak', 'unowned', 'nonisolated', 'override', 'required', 'convenience', 'dynamic', 'mutating'}
+KINDS = {'class', 'struct', 'enum', 'actor', 'extension', 'protocol'}
+WORD = re.compile(r'\w+')
+MARKED = re.compile(r'[@#]\w+')
+OBSERVED = ('@ObservationIgnored private let _$observationRegistrar = Observation.ObservationRegistrar(); '
+            'internal nonisolated func access<_M>(keyPath: KeyPath<{0}, _M>) {{ _$observationRegistrar.access(self, keyPath: keyPath) }}; '
+            'internal nonisolated func withMutation<_M, _R>(keyPath: KeyPath<{0}, _M>, _ mutation: () throws -> _R) rethrows -> _R {{ try _$observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation) }}; '
+            'private nonisolated func shouldNotifyObservers<_M>(_ a: _M, _ b: _M) -> Bool {{ true }}; '
+            'private nonisolated func shouldNotifyObservers<_M: Equatable>(_ a: _M, _ b: _M) -> Bool {{ a != b }}; '
+            'private nonisolated func shouldNotifyObservers<_M: AnyObject>(_ a: _M, _ b: _M) -> Bool {{ a !== b }}; '
+            'private nonisolated func shouldNotifyObservers<_M: Equatable & AnyObject>(_ a: _M, _ b: _M) -> Bool {{ a != b }}; ')
 
-    text = JOINS.sub(join, FOUNDATION.sub(r'\1import BlinkrunFoundation', text))
-    text = ENTRY.sub(entry, CONDITION.sub(condition, text))
-    if not WANTED.search(text):
-        return text
-    # the types around each place: where a brace opens after `class X`, until it closes
-    edits, around, pending = [], [], None
+
+def stored(text, i):
+    """Whether the variable whose name ends at i keeps a value: it has one, or no block, or one of willSet and didSet."""
+    level = 0
+    while i < len(text):
+        c = text[i]
+        if c in '([':
+            level += 1
+        elif c in ')]':
+            level -= 1
+        elif not level and c == '{':
+            return bool(re.compile(r'\{\s*(?:willSet|didSet)\b').match(text, i))
+        elif not level and (c in '=;\n' or text.startswith('//', i)):
+            return True
+        i += 1
+    return True
+
+
+def labelled(inside):
+    """Whether what is in brackets has a labelled argument: then what is called is a method, never a closure."""
+    level, flat = 0, []
+    for c in inside:
+        level += c in '([{'
+        flat.append(c if not level else ' ')
+        level -= c in ')]}'
+    return bool(re.search(r'(?:^|,)\s*\w+\s*:', ''.join(flat)))
+
+
+def kinds(text, known=None, edits=None):
+    """The types of a file, in order. With `edits`, also what to change in it: (from, to, new text)."""
+    found, around, pending, before, observed, began = [], [], None, [], None, 0
+
+    def change(a, b, new):
+        if edits is not None:
+            edits.append((a, b, new))
+
     for a, b in spans(text):
         i = a
         while i < b:
             c = text[i]
             if c == '{':
+                if pending:
+                    pending.open, pending.depth, pending.above = i, len(around), next((one for one in reversed(around) if one), None)
+                    found.append(pending)
+                    if pending.observed is not None:
+                        head = text[pending.head:i]
+                        where = re.search(r'\s+where\b', head)
+                        end = pending.head + (where.start() if where else len(head.rstrip()))
+                        base = re.sub(r'<[^{]*?>(?=\s*(?::|$|where))', '', head[:where.start() if where else None], count=1)
+                        above = re.findall(r'\w+', base.partition(':')[2])
+                        if not known.observed & set(above) and 'Observable' not in above:
+                            change(end, end, (', ' if ':' in base else ': ') + 'nonisolated Observation.Observable')
+                        change(i + 1, i + 1, ' ' + OBSERVED.format(pending.name))
                 around.append(pending)
-                pending = None
-                i += 1
+                pending, before, i = None, [], i + 1
             elif c == '}':
                 if around:
-                    around.pop()
-                i += 1
+                    last = around.pop()
+                    if last:
+                        last.close = i
+                before, i = [], i + 1
             elif c in '@#':
-                name = re.compile(r'[@#]\w+').match(text, i)
+                name = MARKED.match(text, i)
                 word = name[0] if name else c
                 if word in ('@objc', '@IBAction', '@IBOutlet', '@NSManaged'):
                     end = name.end()
@@ -181,59 +237,161 @@ def adapt(text):
                         end = bracket(text, end)
                     more = re.compile(r'[ \t]+dynamic\b').match(text, end)
                     end = more.end() if more else end
-                    edits.append((i, end, ' ' * (end - i)))
+                    change(i, end, ' ' * (end - i))
                     i = end
                 elif word == '#selector':
                     start = text.index('(', name.end())
                     end = bracket(text, start)
-                    inside = next((one for one in reversed(around) if one), None)
-                    edits.append((i, end, selector(text[start + 1:end - 1], inside) + '\n' * text.count('\n', i, end)))
+                    inside = next((one.name for one in reversed(around) if one), None)
+                    change(i, end, selector(text[start + 1:end - 1], inside) + '\n' * text.count('\n', i, end))
                     i = end
+                elif word == '@Observable':
+                    change(i, name.end(), ' ' * len(word))
+                    observed, i = i, name.end()
+                elif c == '#':
+                    before, i = [], i + len(word)
                 else:
+                    began = began if before else i
+                    before.append(word)
                     i += len(word)
+                    if c == '@' and text[i:i + 1] == '(':
+                        i = bracket(text, i)
             elif c.isalpha() or c == '_':
-                word = re.compile(r'\w+').match(text, i)
-                if word[0] in ('class', 'struct', 'enum', 'actor', 'extension', 'protocol'):
-                    found = TYPE.match(text, i)
-                    if found and found[2] not in ('func', 'var', 'let', 'subscript', 'override'):
-                        pending = found[2]
-                        i = found.end()
+                word = WORD.match(text, i)
+                inside = around[-1] if around else None
+                if word[0] in KINDS:
+                    named = TYPE.match(text, i)
+                    if named and named[2] not in ('func', 'var', 'let', 'subscript', 'override', 'init'):
+                        pending = Kind(word[0], named[2], i, observed)
+                        observed, before, i = None, [], named.end()
                         continue
+                if inside and word[0] == 'override':
+                    inside.overrides = True
+                if inside and word[0] == 'init' and 'override' in before and inside.name in known.layers and re.compile(r'init\(\s*\)').match(text, i):
+                    at = text.rindex('override', 0, i)
+                    change(at, at + 8, 'required')
+                if inside and inside.observed is not None and word[0] == 'var' and not {'static', 'class', '@ObservationIgnored', '@ObservationTracked'} & set(before):
+                    name = re.compile(r'var\s+(\w+|`\w+`)').match(text, i)
+                    if name and stored(text, name.end()):
+                        at = began if before else i
+                        change(at, at, '@ObservationTracked ')
                 i = word.end()
-            elif c == ';':
-                pending = None
-                i += 1
+                if text.startswith('?(', i) and word[0] != 'init' and labelled(text[i + 2:bracket(text, i + 1) - 1]):
+                    change(i, i + 1, '')
+                if word[0] in MODIFIERS:
+                    began = began if before else word.start()
+                    before.append(word[0])
+                    if text[i:i + 1] == '(':
+                        i = bracket(text, i)
+                else:
+                    before = []
             else:
+                if c == ';':
+                    pending = None
+                if not c.isspace():
+                    before = []
                 i += 1
-    for a, b, new in reversed(edits):
+    return found
+
+
+def conditions(text, at):
+    """What the #if around a place ask for, from the outside in."""
+    held = []
+    for line in re.compile(r'^[ \t]*#(if|elseif|else|endif)\b([^\n]*)', re.M).finditer(text, 0, at):
+        word, asked = line[1], line[2].split('//')[0].strip()
+        if word == 'if':
+            held.append([asked])
+        elif word == 'endif':
+            held.pop()
+        else:
+            held[-1] = [f'!({one})' if k == len(held[-1]) - 1 else one for k, one in enumerate(held[-1])] + ([asked] if word == 'elseif' else [])
+    return [one for some in held for one in some]
+
+
+def gather(text, path):
+    """Moves what an extension overrides into its class, when both are in the file: only Objective-C overrides from an extension."""
+    if not re.search(r'^(?:\w+ )*extension ', text, re.M) or 'override' not in text:
+        return text
+    found = kinds(text, Known(()))
+    line = lambda at: text.count('\n', 0, at) + 1
+    mark = lambda at: f'\n#sourceLocation(file: "{path}", line: {line(at)})\n'
+    edits, added = [], {}
+    for one in found:
+        if one.word == 'extension' and one.overrides:
+            own = next((k for k in found if k.word == 'class' and k.name == one.name), None)
+            if own:
+                asked, known = conditions(text, one.open), conditions(text, own.close)
+                while asked and known and asked[0] == known[0]:
+                    asked, known = asked[1:], known[1:]
+                body = mark(one.open) + text[one.open + 1:one.close]
+                added.setdefault(own.close, []).append(f'\n#if {" && ".join(f"({c})" for c in asked)}' + body + '\n#endif' if asked else body)
+                edits.append((one.open + 1, one.close, '\n' * text.count('\n', one.open, one.close)))
+    edits += [(at, at, ''.join(bodies) + mark(at)) for at, bodies in added.items()]
+    return change(text, edits)
+
+
+def change(text, edits):
+    for a, b, new in sorted(edits, reverse=True):
         text = text[:a] + new + text[b:]
     return text
+
+
+def adapt(text, path, known):
+    def condition(found):
+        line = found[0]
+        line = re.sub(r'\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)', 'BLINKRUN_IOS', line)
+        return re.sub(r'\bos\(\s*Linux\s*\)', 'BLINKRUN_LINUX', line)
+
+    text = SUBMODULE.sub(r'\1', FOUNDATION.sub(r'\1import BlinkrunFoundation', text))
+    text = ENTRY.sub(entry, CONDITION.sub(condition, text))
+    if WANTED.search(text) or known.layers and 'Layer' in text:
+        edits = []
+        kinds(text, known, edits)
+        text = change(text, edits)
+    return gather(text, path)
+
+
+class Known:
+    """What one file has to know of the others: which classes are layers, however far from a CALayer, and which are observed."""
+    def __init__(self, texts):
+        above = {}
+        self.observed = set()
+        for text in texts:
+            above.update(re.findall(r'^[ \t]*(?:[\w@]+ )*class (\w+)\s*:\s*(\w+)', text, re.M))
+            self.observed.update(re.findall(r'@Observable\b[^{]*?\bclass (\w+)', text))
+
+        def layer(name, seen=()):
+            return name in LAYERS or name not in seen and name in above and layer(above[name], (*seen, name))
+        self.layers = {name for name in above if layer(name)}
 
 
 def main():
     out, written, kept, seen = sys.argv[1], 0, 0, set()
     for one in sys.argv[2:]:
         name, _, root = one.partition('=')
+        texts = {}
         for folder, folders, files in os.walk(root):
             folders.sort()
             for file in sorted(files):
-                if not file.endswith('.swift'):
-                    continue
-                path = os.path.join(folder, file)
-                to = os.path.join(out, name, os.path.relpath(path, root))
-                seen.add(to)
-                with open(path, encoding='utf-8') as f:
-                    text = f.read()
-                new = f'import BlinkrunFoundation\n#sourceLocation(file: "{os.path.abspath(path)}", line: 1)\n' + adapt(text)
-                if os.path.exists(to):
-                    with open(to, encoding='utf-8') as f:
-                        if f.read() == new:
-                            kept += 1
-                            continue
-                os.makedirs(os.path.dirname(to), exist_ok=True)
-                with open(to, 'w', encoding='utf-8') as f:
-                    f.write(new)
-                written += 1
+                if file.endswith('.swift'):
+                    path = os.path.join(folder, file)
+                    with open(path, encoding='utf-8') as f:
+                        texts[path] = f.read()
+        known = Known(texts.values())
+        for path, text in texts.items():
+            to = os.path.join(out, name, os.path.relpath(path, root))
+            seen.add(to)
+            path = os.path.abspath(path)
+            new = f'import BlinkrunFoundation\n#sourceLocation(file: "{path}", line: 1)\n' + adapt(text, path, known)
+            if os.path.exists(to):
+                with open(to, encoding='utf-8') as f:
+                    if f.read() == new:
+                        kept += 1
+                        continue
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            with open(to, 'w', encoding='utf-8') as f:
+                f.write(new)
+            written += 1
         for folder, _, files in os.walk(os.path.join(out, name)):
             for file in files:
                 if file.endswith('.swift') and os.path.join(folder, file) not in seen:

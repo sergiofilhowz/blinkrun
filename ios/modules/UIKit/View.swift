@@ -261,8 +261,34 @@ final class TraitChanges: UITraitOverrides {
 nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
 @MainActor @preconcurrency open class UIFocusEffect: NSObject {}
-@MainActor @preconcurrency public protocol UIFocusItem: AnyObject { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
-extension UIView: UIFocusItem {}
+@MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol { var parentFocusEnvironment: (any UIFocusEnvironment)? { get }; var focusItemContainer: (any UIFocusItemContainer)? { get } }
+@MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
+@MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+extension UIFocusEnvironment {
+    /// Whether one is this one, or within it.
+    public func contains(_ one: any UIFocusEnvironment) -> Bool { var at: (any UIFocusEnvironment)? = one; while let now = at { if now === self { return true }; at = now.parentFocusEnvironment }; return false }
+}
+extension UIView: UIFocusItem, UIFocusItemContainer {
+    public var parentFocusEnvironment: (any UIFocusEnvironment)? { superview }
+    public var focusItemContainer: (any UIFocusItemContainer)? { self }
+    public var coordinateSpace: any UICoordinateSpace { self }
+    /// Whoever types in here stops. Whether nobody does any more.
+    @discardableResult public func endEditing(_ force: Bool) -> Bool {
+        guard let one = window?.first, let v = one as? UIView, v === self || v.isDescendant(of: self) else { return true }
+        return one.resignFirstResponder()
+    }
+    /// What a finger of who hears the screen finds at a place: the one on top that says something.
+    public func accessibilityHitTest(_ p: CGPoint, event: UIEvent?) -> Any? {
+        guard !isHidden, alpha > 0, !accessibilityElementsHidden, bounds.contains(p) || !clipsToBounds else { return nil }
+        if isAccessibilityElement { return bounds.contains(p) ? self : nil }
+        if let all = accessibilityElements {
+            let at = window.map { convert(p, to: $0) } ?? p
+            return all.first { ($0 as? NSObject)?.accessibilityFrame.contains(at) == true }
+        }
+        for v in subviews.reversed() { if let one = v.accessibilityHitTest(convert(p, to: v), event: event) { return one } }
+        return nil
+    }
+}
 @MainActor @preconcurrency public final class UIFocusSystem: NSObject {
     public weak var focusedItem: (any UIFocusItem)?
     static let one = UIFocusSystem()

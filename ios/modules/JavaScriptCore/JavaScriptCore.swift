@@ -3,7 +3,8 @@ public final class JSVirtualMachine: NSObject { public override init() { super.i
 public final class JSContext: NSObject {
     public var exceptionHandler: ((JSContext?, JSValue?) -> Void)?, exception: JSValue?, name: String?, isInspectable = false
     public let virtualMachine: JSVirtualMachine!
-    public convenience override init() { self.init(virtualMachine: JSVirtualMachine()) }
+    // Not NSObject's `init()`, which can't fail as this one says it may.
+    public convenience init!(nothing: Void = ()) { self.init(virtualMachine: JSVirtualMachine()) }
     public init(virtualMachine v: JSVirtualMachine!) { virtualMachine = v }
     @discardableResult public func evaluateScript(_ s: String!) -> JSValue! { unready("running JavaScript") }
     @discardableResult public func evaluateScript(_ s: String!, withSourceURL: URL!) -> JSValue! { unready("running JavaScript") }

@@ -1,12 +1,13 @@
+@_exported import CoreMedia
 @_exported import AVFAudio
 @_exported import QuartzCore
-import UniformTypeIdentifiers
+@_exported import UniformTypeIdentifiers
 
 // Films. An item knows where it comes from and a player what it was asked; nothing is read or shown yet.
 
 public let AVFoundationErrorDomain = "AVFoundationErrorDomain"
 public struct AVError: Error, CustomNSError, Sendable {
-    public enum Code: Int, Sendable { case unknown = -11800, outOfMemory = -11801, sessionNotRunning = -11803, noImageAtTime = -11832, decodeFailed = -11821, mediaServicesWereReset = -11819, exportFailed = -11820, contentIsProtected = -11831, fileFormatNotRecognized = -11828, fileFailedToParse = -11829, decoderNotFound = -11833, invalidSourceMedia = -11822, compositionTrackSegmentsNotContiguous = -11824, decoderTemporarilyUnavailable = -11839, contentIsNotAuthorized = -11835, contentIsUnavailable = -11863, failedToParse = -11853, undecodableMediaData = -11855, incompatibleAsset = -11848, noLongerPlayable = -11867, serverIncorrectlyConfigured = -11850, operationNotSupportedForAsset = -11838, failedToLoadMediaData = -11849, operationInterrupted = -11847, applicationIsNotAuthorized = -11836, mediaDiscontinuity = -11812, sessionWasInterrupted = -11846, unsupportedOutputSettings = -11861, operationNotAllowed = -11862, fileTypeDoesNotSupportSampleReferences = -11854 }
+    public enum Code: Int, Sendable { case unknown = -11800, outOfMemory = -11801, sessionNotRunning = -11803, noImageAtTime = -11832, decodeFailed = -11821, mediaServicesWereReset = -11819, exportFailed = -11820, contentIsProtected = -11831, fileFormatNotRecognized = -11828, fileFailedToParse = -11829, decoderNotFound = -11833, formatUnsupported = -11864, invalidSourceMedia = -11822, compositionTrackSegmentsNotContiguous = -11824, decoderTemporarilyUnavailable = -11839, contentIsNotAuthorized = -11835, contentIsUnavailable = -11863, failedToParse = -11853, undecodableMediaData = -11855, incompatibleAsset = -11848, noLongerPlayable = -11867, serverIncorrectlyConfigured = -11850, operationNotSupportedForAsset = -11838, failedToLoadMediaData = -11849, operationInterrupted = -11847, applicationIsNotAuthorized = -11836, mediaDiscontinuity = -11812, sessionWasInterrupted = -11846, unsupportedOutputSettings = -11861, operationNotAllowed = -11862, fileTypeDoesNotSupportSampleReferences = -11854 }
     public let code: Code, errorUserInfo: [String: Any]
     public init(_ c: Code, userInfo: [String: Any] = [:]) { (code, errorUserInfo) = (c, userInfo) }
     public static var errorDomain: String { AVFoundationErrorDomain }
@@ -103,7 +104,7 @@ public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValu
     open func addPeriodicTimeObserver(forInterval: CMTime, queue: DispatchQueue?, using: @escaping @Sendable (CMTime) -> Void) -> Any { NSObject() }
     open func removeTimeObserver(_ o: Any) {}
 }
-open class AVPlayerLayer: CALayer, @unchecked Sendable { open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect; open var isReadyForDisplay: Bool { false }; open var videoRect: CGRect { .zero } }
+@MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable { open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect; open var isReadyForDisplay: Bool { false }; open var videoRect: CGRect { .zero } }
 public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     /// The last picture it was given.
@@ -118,6 +119,10 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     open func displayedPixelBuffer() -> CVPixelBuffer? { last?.imageBuffer }
     open func copyDisplayedPixelBuffer() -> CVPixelBuffer? { last?.imageBuffer }
 }
-open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
+@MainActor @preconcurrency open class AVSampleBufferDisplayLayer: CALayer, @unchecked Sendable { public let sampleBufferRenderer = AVSampleBufferVideoRenderer(); open var videoGravity = AVLayerVideoGravity.resizeAspect, preventsDisplaySleepDuringVideoPlayback = true, preventsCapture = false; open var isReadyForDisplay: Bool { sampleBufferRenderer.last != nil } }
 public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
+
+/// A stretch of a film, in the box that Objective-C carries it in.
+public final class TimeRangeValue: NSValue, @unchecked Sendable { let range: CMTimeRange; init(_ r: CMTimeRange) { range = r; super.init(bytes: [r], objCType: "{CMTimeRange}") }; public required init(bytes: UnsafeRawPointer, objCType: UnsafePointer<Int8>) { unready("a value out of bytes") }; public required init?(coder: NSCoder) { unready("a value out of an archive") } }
+extension NSValue { public var timeRangeValue: CMTimeRange { (self as? TimeRangeValue)?.range ?? CMTimeRange() }; public static func timeRange(_ r: CMTimeRange) -> NSValue { TimeRangeValue(r) } }

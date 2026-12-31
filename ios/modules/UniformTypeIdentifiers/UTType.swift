@@ -166,7 +166,7 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
 
     public static let item = Self(id: "public.item"), content = Self(id: "public.content"), data = Self(id: "public.data"), directory = Self(id: "public.directory"), folder = Self(id: "public.folder")
     public static let text = Self(id: "public.text"), plainText = Self(id: "public.plain-text"), utf8PlainText = Self(id: "public.utf8-plain-text"), utf16PlainText = Self(id: "public.utf16-plain-text")
-    public static let rtf = Self(id: "public.rtf"), flatRTFD = Self(id: "com.apple.flat-rtfd"), html = Self(id: "public.html"), xml = Self(id: "public.xml"), json = Self(id: "public.json"), yaml = Self(id: "public.yaml")
+    public static let rtf = Self(id: "public.rtf"), flatRTFD = Self(id: "com.apple.flat-rtfd"), rtfd = Self(id: "com.apple.rtfd"), webArchive = Self(id: "com.apple.webarchive"), html = Self(id: "public.html"), xml = Self(id: "public.xml"), json = Self(id: "public.json"), yaml = Self(id: "public.yaml")
     public static let sourceCode = Self(id: "public.source-code"), swiftSource = Self(id: "public.swift-source"), javaScript = Self(id: "com.netscape.javascript-source"), shellScript = Self(id: "public.shell-script"), pythonScript = Self(id: "public.python-script")
     public static let delimitedText = Self(id: "public.delimited-values-text"), commaSeparatedText = Self(id: "public.comma-separated-values-text"), tabSeparatedText = Self(id: "public.tab-separated-values-text"), log = Self(id: "public.log")
     public static let url = Self(id: "public.url"), fileURL = Self(id: "public.file-url")
@@ -179,10 +179,10 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
 
 extension NSItemProvider {
     public func hasItemConforming(to type: UTType) -> Bool { _ = UTType.hooked; return hasItemConformingToTypeIdentifier(type.identifier) }
-    public var registeredContentTypes: [UTType] { registeredTypeIdentifiers.compactMap { UTType($0) } }
+    public var registeredContentTypes: [UTType] { registeredContentTypes(conformingTo: nil) }
 }
 extension URLResourceValues {
-    public var contentType: UTType? { unready("URLResourceValues.contentType") }
+    public var contentType: UTType? { isDirectory == true ? .folder : name.map { UTType(filenameExtension: ($0 as NSString).pathExtension) ?? .data } }
 }
 extension URL {
     public func appendingPathExtension(for type: UTType) -> URL { type.preferredFilenameExtension.map { appendingPathExtension($0) } ?? self }
@@ -190,3 +190,13 @@ extension URL {
 }
 /// To be called once by whoever starts an app: the item providers learn the types.
 public func startTypes() { _ = UTType.hooked }
+
+extension NSItemProvider {
+    public func registeredContentTypes(conformingTo t: UTType?) -> [UTType] { registeredTypeIdentifiers.compactMap { UTType($0) }.filter { t == nil || $0.conforms(to: t!) } }
+    public func registerDataRepresentation(for t: UTType, visibility: NSItemProviderRepresentationVisibility = .all, loadHandler: @escaping (@escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress?) { registerDataRepresentation(forTypeIdentifier: t.identifier, visibility: visibility, loadHandler: loadHandler) }
+    @discardableResult public func loadDataRepresentation(for t: UTType, completionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress { loadDataRepresentation(forTypeIdentifier: t.identifier, completionHandler: done) }
+    /// The third word is whether the file is the original, opened in its place.
+    @discardableResult public func loadFileRepresentation(for t: UTType, openInPlace: Bool = false, completionHandler done: @escaping @Sendable (URL?, Bool, (any Error)?) -> Void) -> Progress {
+        openInPlace ? loadInPlaceFileRepresentation(forTypeIdentifier: t.identifier, completionHandler: done) : loadFileRepresentation(forTypeIdentifier: t.identifier) { done($0, false, $1) }
+    }
+}

@@ -1,6 +1,6 @@
 // How things move. The curves are real; nothing plays them yet, so a change is there at once.
 
-public protocol Animatable { associatedtype AnimatableData: VectorArithmetic = EmptyAnimatableData; var animatableData: AnimatableData { get set } }
+public nonisolated protocol Animatable { associatedtype AnimatableData: VectorArithmetic = EmptyAnimatableData; var animatableData: AnimatableData { get set } }
 extension Animatable where AnimatableData == EmptyAnimatableData { public var animatableData: EmptyAnimatableData { get { EmptyAnimatableData() } set {} } }
 extension Animatable where Self: VectorArithmetic { public var animatableData: Self { get { self } set { self = newValue } } }
 public protocol VectorArithmetic: AdditiveArithmetic { mutating func scale(by: Double); var magnitudeSquared: Double { get } }
@@ -148,6 +148,7 @@ public struct AllKeyframes<Value>: Keyframes { let tracks: [Any] }
 @resultBuilder public struct KeyframesBuilder<Value> {
     public static func buildExpression<V: Animatable>(_ t: KeyframeTrack<Value, V>) -> AllKeyframes<Value> { AllKeyframes(tracks: [t]) }
     public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: [k]) }
+    public static func buildExpression<K: Keyframes>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { k as? AllKeyframes<Value> ?? AllKeyframes(tracks: [k]) }
     public static func buildBlock(_ all: AllKeyframes<Value>...) -> AllKeyframes<Value> { AllKeyframes(tracks: all.flatMap(\.tracks)) }
 }
 
