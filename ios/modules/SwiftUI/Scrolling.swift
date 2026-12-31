@@ -175,7 +175,7 @@ final class ScrollTo<V: Hashable>: Doing {
     nonisolated init(_ b: Binding<V?>, _ a: UnitPoint?) { (place, anchor) = (b, a) }
     override func began(after old: Doing?) { was = (old as? ScrollTo<V>)?.was ?? nil }
     override func settle(_ h: Host) {
-        let now = place.wrappedValue
+        let now = reading { place.wrappedValue }
         guard was != .some(now), let node, let s = node.firstScroll, s.scroll?.bounds.width ?? 0 > 0 else { return }
         was = .some(now)
         if let now { node.scrollTo(AnyHashable(now), anchor) }
@@ -187,7 +187,7 @@ final class ScrollAt: Doing {
     nonisolated init(_ b: Binding<ScrollPosition>, _ a: UnitPoint?) { (place, anchor) = (b, a) }
     override func began(after old: Doing?) { was = (old as? ScrollAt)?.was }
     override func settle(_ h: Host) {
-        let now = place.wrappedValue
+        let now = reading { place.wrappedValue }
         guard was != now, let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         was = now
         if let id = now.name { node.scrollTo(id, anchor) }

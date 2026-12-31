@@ -7,6 +7,8 @@
     private(set) var root: RootNode!
     /// The fingers that are down, and those that lifted and may tap again.
     var fingers: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
+    /// The view with the focus, when it isn't a field's.
+    weak var focused: Node?
     /// How many bodies were asked for and boxes put, for whoever measures.
     var bodies = 0, puts = 0
     private var late: [Node] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
@@ -110,6 +112,11 @@ extension EnvironmentValues {
 
 final class HostView: UIView {
     private(set) lazy var host = Host(self)
+    override var canBecomeFirstResponder: Bool { host.focused != nil }
+    @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
+    override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
+    override func pressesChanged(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .repeat); if !rest.isEmpty { super.pressesChanged(rest, with: e) } }
+    override func pressesEnded(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .up); if !rest.isEmpty { super.pressesEnded(rest, with: e) } }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }

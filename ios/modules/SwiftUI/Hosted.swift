@@ -237,12 +237,16 @@ final class Focuses<V: Hashable>: Doing {
     nonisolated init(_ b: FocusState<V>.Binding, _ v: V, none: V?) { (to, name, self.none) = (b, v, none) }
     override func began(after old: Doing?) { was = (old as? Focuses<V>)?.was }
     override func settle(_ h: Host) {
-        guard let node, let field = node.firstField, h.view.window != nil else { return }
-        let said = to.wrappedValue == name, has = field.isFirstResponder
-        defer { was = (to.wrappedValue == name, field.isFirstResponder) }
-        if said != (was?.said ?? false) { if said, !has { _ = field.becomeFirstResponder() } else if !said, has { _ = field.resignFirstResponder() } }
-        else if has != (was?.has ?? false) {
-            if has { to.wrappedValue = name } else if said { if let none { to.wrappedValue = none } }
+        guard let node, h.view.window != nil else { return }
+        let field = node.firstField, seat = field == nil ? node.focusSeat : nil
+        func has() -> Bool { field?.isFirstResponder ?? (seat.map { h.focused === $0 } ?? false) }
+        let said = reading { to.wrappedValue == name }, had = has()
+        defer { was = (to.wrappedValue == name, has()) }
+        if said != (was?.said ?? false) {
+            if let field { if said, !had { _ = field.becomeFirstResponder() } else if !said, had { _ = field.resignFirstResponder() } }
+            else if seat != nil { if said, !had { h.focus(seat) } else if !said, had { h.focus(nil) } }
+        } else if had != (was?.has ?? false) {
+            if had { to.wrappedValue = name } else if said { if let none { to.wrappedValue = none } }
         }
     }
 }

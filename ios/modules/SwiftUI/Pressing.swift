@@ -3,7 +3,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var role: ButtonRole? { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around { var pressed: (any Pressed)? { node as? any Pressed } }
 
 extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ButtonNode<Label>(Self.self, up, host, env) } }
@@ -11,6 +11,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
     var isOff: Bool { !env.isEnabled || byStyle }
+    var role: ButtonRole? { view?.role }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! Button<L>); self.env = env; waiting = false; again() }
     override func again() {
         guard let view else { return }

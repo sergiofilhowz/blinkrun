@@ -376,7 +376,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m) }
     public func withConfiguration(_ c: Configuration) -> UIImage { self }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { self }
-    public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { unready() }
+    /// The colour it is drawn in, which `withTintColor` gave it.
+    @_spi(Modules) public private(set) var tint: UIColor?
+    public func withTintColor(_ c: UIColor, renderingMode m: RenderingMode = .automatic) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m); i.tint = c; return i }
     public func preparingThumbnail(of size: CGSize) -> UIImage? { unready() }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { unready() }
     public func preparingForDisplay() -> UIImage? { self }

@@ -177,6 +177,7 @@ extension UIApplicationDelegate {
         public static func - (a: Self, b: CGFloat) -> Self { Self(a.rawValue - b) }
     }
     weak var first: UIResponder?
+    @_spi(Modules) public var holder: UIResponder? { first }
     open weak var windowScene: UIWindowScene? { didSet { oldValue?.windows.removeAll { $0 === self }; if let windowScene, !windowScene.windows.contains(self) { windowScene.windows.append(self) } } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }

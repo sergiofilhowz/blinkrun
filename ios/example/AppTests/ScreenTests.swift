@@ -221,6 +221,76 @@ import XCTest
         hand.set?(nil); settle()
         XCTAssertFalse(fields[0].isFirstResponder)
     }
+    // MARK: Keys, and what comes over
+
+    func testKeysGoToWhoHasTheFocus() throws {
+        var log: [String] = []
+        struct Screen: View {
+            let log: (String) -> Void
+            @State private var text = ""
+            @FocusState private var at: Int?
+            var body: some View {
+                VStack {
+                    TextField("Name", text: $text).focused($at, equals: 0).onKeyPress(.downArrow) { log("down"); return .handled }.onKeyPress(keys: ["q"]) { _ in log("q"); return .handled }
+                    Color.red.frame(width: 40, height: 40).focusable().focused($at, equals: 1).onKeyPress(phases: .all) { log("red \($0.phase == .down ? "down" : "up")"); return .handled }
+                    Button("Save") { log("saved") }.keyboardShortcut("s")
+                    Button("Red") { at = 1 }.frame(height: 30)
+                }
+                .onAppear { at = 0 }
+                .onChange(of: text) { log(text) }
+            }
+        }
+        let view = show(Screen { log.append($0) })
+        window!.type(.keyboardA, "a"); settle()
+        window!.type(.keyboardQ, "q"); settle()
+        window!.type(.keyboardDownArrow); settle()
+        window!.type(.keyboardDeleteOrBackspace); settle()
+        window!.type(.keyboardS, "s", holding: .command); settle()
+        XCTAssertEqual(log, ["a", "q", "down", "", "saved"])
+        log = []
+        let red = (view.accessibilityElements as? [NSObject])?.first { $0.accessibilityLabel == "Red" }
+        XCTAssertEqual(red?.accessibilityActivate(), true); settle()
+        window!.type(.keyboardX, "x"); settle()
+        XCTAssertEqual(log, ["red down", "red up"])
+    }
+    func testASheetComesAndGoes() throws {
+        final class Hand { var set: ((Bool) -> Void)?, gone = 0, seen: [String] = [] }
+        struct Inside: View { @Environment(\.dismiss) private var dismiss; let hand: Hand; var body: some View { Button("Done") { dismiss() }.onAppear { hand.seen.append("in") }.onDisappear { hand.seen.append("out") } } }
+        struct Screen: View { let hand: Hand; @State private var on = false; var body: some View { hand.set = { on = $0 }; return Text("Under").sheet(isPresented: $on, onDismiss: { hand.gone += 1 }) { Inside(hand: hand) } } }
+        let hand = Hand()
+        show(Screen(hand: hand))
+        let root = try XCTUnwrap(window?.rootViewController)
+        XCTAssertNil(root.presentedViewController)
+        hand.set?(true); settle()
+        let sheet = try XCTUnwrap(root.presentedViewController)
+        sheet.view.layoutIfNeeded()
+        XCTAssertEqual(hand.seen, ["in"])
+        let done = (sheet.view.accessibilityElements as? [NSObject])?.first
+        XCTAssertEqual(done?.accessibilityLabel, "Done")
+        XCTAssertEqual(done?.accessibilityActivate(), true); settle()
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertEqual(hand.gone, 1)
+        XCTAssertEqual(hand.seen, ["in", "out"])
+    }
+    func testAnAlertHasItsButtons() throws {
+        final class Hand { var set: ((Bool) -> Void)?, now = false, did: [String] = [] }
+        struct Screen: View {
+            let hand: Hand
+            @State private var on = false
+            var body: some View {
+                hand.set = { on = $0 }; hand.now = on
+                return Text("Under").alert("Delete it?", isPresented: $on) { Button("Delete", role: .destructive) { hand.did.append("delete") }; Button("Keep", role: .cancel) {} } message: { Text("It can't come back.") }
+            }
+        }
+        let hand = Hand()
+        show(Screen(hand: hand))
+        hand.set?(true); settle()
+        let alert = try XCTUnwrap(window?.rootViewController?.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, "Delete it?")
+        XCTAssertEqual(alert.message, "It can't come back.")
+        XCTAssertEqual(alert.actions.map(\.title), ["Delete", "Keep"])
+        XCTAssertEqual(alert.actions.map(\.style), [.destructive, .cancel])
+    }
     private func first<V: UIView>(_ kind: V.Type) -> V? { func find(_ v: UIView) -> V? { if let f = v as? V { return f }; for s in v.subviews { if let f = find(s) { return f } }; return nil }; return window.flatMap(find) }
 }
 private protocol Animal { var name: String { get } }

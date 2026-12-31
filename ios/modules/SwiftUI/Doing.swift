@@ -11,6 +11,15 @@
     /// Every place is known, and the frame isn't over.
     func settle(_ host: Host) {}
     func ended() {}
+    /// Reads something that it is told of again when that changes.
+    final func reading<T>(_ f: () -> T) -> T {
+        guard let node else { return f() }
+        var out: T?
+        Reading.by(node) { withObservationTracking { out = f() } onChange: { [weak node] in node?.changedFromAnywhere() } }
+        return out!
+    }
+    /// Something that it read has changed.
+    func again() { if let h = node?.host { settle(h) } }
     func wrap(_ b: Box, _ n: Node) -> Box { b }
     /// Another node that it needs, besides what it modifies.
     var others: [Node] { [] }
@@ -53,7 +62,7 @@ final class KeptNode<Content: View>: Node {
         }
         return kid.boxes.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
     }
-    override func again() { doing?.settle(host!) }
+    override func again() { doing?.again() }
     func settle(_ h: Host) { doing?.settle(h) }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
@@ -67,6 +76,11 @@ final class KeptNode<Content: View>: Node {
 extension KeptNode: Settling {}
 extension KeptNode: Sided { var beside: [Box] { side.flatMap(\.boxes) } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
+extension Told {
+    var keyed: [Any]? { toldName == "onKeyPress" ? toldValues : nil }
+    var shortcut: KeyboardShortcut? { toldName == "keyboardShortcut" ? toldValues[0] as? KeyboardShortcut : nil }
+    var seats: Bool { toldName == "focusable" && toldValues[0] as? Bool == true }
+}
 @MainActor protocol Preferring: Doing { func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? }
 /// Those read after each frame by what they were given.
 private let afterwards: Set<String> = ["accessibilityFocused"]

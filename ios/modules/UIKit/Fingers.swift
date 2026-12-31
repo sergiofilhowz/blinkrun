@@ -22,13 +22,63 @@ extension UIWindow {
         }
     }
     private var holds: [Hold] { get { ownHolds as! [Hold] } set { ownHolds = newValue } }
+    /// A key goes to a command that has it, then to who has the keyboard and to those around; what nobody takes is written.
     private func press(_ event: UIPressesEvent) {
-        let to = first ?? rootViewController ?? self
-        let all = Dictionary(grouping: event.allPresses) { $0.phase }
-        if let p = all[.began] { to.pressesBegan(Set(p), with: event) }
-        if let p = all[.changed] { to.pressesChanged(Set(p), with: event) }
+        let to = first ?? rootViewController ?? self, all = Dictionary(grouping: event.allPresses) { $0.phase }
+        if let p = all[.began]?.filter({ !command($0, to) }), !p.isEmpty {
+            to.pressesBegan(Set(p), with: event)
+            for one in event.left { type(one) }
+        }
+        if let p = all[.changed] { to.pressesChanged(Set(p), with: event); for one in p { type(one) } }
         if let p = all[.ended] { to.pressesEnded(Set(p), with: event) }
         if let p = all[.cancelled] { to.pressesCancelled(Set(p), with: event) }
+    }
+    private func command(_ p: UIPress, _ to: UIResponder) -> Bool {
+        guard let k = p.key else { return false }
+        let named: [UIKeyboardHIDUsage: String] = [.keyboardUpArrow: UIKeyCommand.inputUpArrow, .keyboardDownArrow: UIKeyCommand.inputDownArrow, .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow, .keyboardEscape: UIKeyCommand.inputEscape, .keyboardDeleteOrBackspace: "\u{8}", .keyboardReturnOrEnter: "\r", .keyboardTab: "\t"]
+        let input = named[k.keyCode] ?? k.charactersIgnoringModifiers.lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
+        for one in sequence(first: to, next: \.next) {
+            for c in one.keyCommands ?? [] where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+                // A field keeps its arrows and letters, unless the command asks to come first.
+                if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape { continue }
+                guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }
+                return UIApplication.shared.sendAction(action, to: on, from: c, for: nil)
+            }
+        }
+        return false
+    }
+    private func type(_ p: UIPress) {
+        guard let k = p.key, let input = first as? any UITextInput else { return }
+        let held = k.modifierFlags
+        if held.contains(.command) {
+            switch k.charactersIgnoringModifiers.lowercased() {
+            case "c": first?.copy(nil)
+            case "x": first?.cut(nil)
+            case "v": first?.paste(nil)
+            case "a": first?.selectAll(nil)
+            case "z": held.contains(.shift) ? first?.undoManager?.redo() : first?.undoManager?.undo()
+            default: break
+            }
+            return
+        }
+        func go(_ d: UITextLayoutDirection) {
+            guard let r = input.selectedTextRange else { return }
+            let back = d == .left || d == .up
+            if !r.isEmpty, !held.contains(.shift) { let p = back ? r.start : r.end; input.selectedTextRange = input.textRange(from: p, to: p); return }
+            guard let p = input.position(from: back ? r.start : r.end, in: d, offset: 1) else { return }
+            input.selectedTextRange = held.contains(.shift) ? input.textRange(from: back ? p : r.start, to: back ? r.end : p) : input.textRange(from: p, to: p)
+        }
+        switch k.keyCode {
+        case .keyboardLeftArrow: go(.left)
+        case .keyboardRightArrow: go(.right)
+        case .keyboardUpArrow: go(.up)
+        case .keyboardDownArrow: go(.down)
+        case .keyboardDeleteOrBackspace: input.deleteBackward()
+        case .keyboardReturnOrEnter, .keypadEnter: input.insertText("\n")
+        case .keyboardEscape: break
+        case .keyboardTab: if !(first is UITextField) { input.insertText("\t") }
+        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(k.characters) }
+        }
     }
     private func land(_ touch: UITouch, _ event: UIEvent) {
         let p = touch.location(in: self)
@@ -159,4 +209,12 @@ extension UIScrollView {
     public func move(to p: CGPoint) { before = now; now = p; send(.moved) }
     public func up() { send(.ended) }
     public func cancel() { send(.cancelled) }
+}
+/// A key of a keyboard, for a test: down, and up again.
+@_spi(Fingers) extension UIWindow {
+    public func type(_ code: UIKeyboardHIDUsage, _ letters: String = "", holding: UIKeyModifierFlags = []) {
+        let p = UIPress()
+        p.own = UIKey(keyCode: code, characters: letters, charactersIgnoringModifiers: letters.lowercased(), modifierFlags: holding)
+        for step in [UIPress.Phase.began, .ended] { p.step = step; let e = UIPressesEvent(); e.presses = [p]; sendEvent(e) }
+    }
 }
