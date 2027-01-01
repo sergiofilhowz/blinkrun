@@ -346,7 +346,12 @@ final class ScrollWatch<T: Equatable>: Doing {
     /// What it said before the scroll view had its insets, and where that was then.
     private struct First { let screen: Early?, at: CGPoint; var silent: ScrollGeometry? }
     nonisolated init(_ of: @escaping (ScrollGeometry) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first) } }
+    /// What wasn't said is once what is around it is made again, but for a screen of a tab.
+    override func began(after old: Doing?) {
+        guard let old = old as? ScrollWatch<T> else { return }
+        (was, first) = (old.was, old.first)
+        if first?.silent != nil, node?.ups().contains(where: { $0 is any Tabbed }) != true { first = nil }
+    }
     override func settle(_ h: Host) {
         guard let node, let v = node.firstScroll?.scroll else { return }
         if was == nil {
