@@ -28,7 +28,7 @@ open class DateFormatter: Formatter, @unchecked Sendable {
 
     open var locale: Locale! { get { ownLocale ?? .current } set { ownLocale = newValue; ready = nil } }
     open var timeZone: TimeZone! { get { ownZone ?? ownCalendar?.timeZone ?? .current } set { ownZone = newValue } }
-    open var calendar: Calendar! { get { used } set { ownCalendar = newValue } }
+    open var calendar: Calendar! { get { used } set { ownCalendar = newValue; ready = nil } }
     private var used: Calendar {
         var c = ownCalendar ?? Calendar(identifier: locale.held.calendar)
         if ownCalendar == nil { c.locale = locale }
@@ -46,9 +46,10 @@ open class DateFormatter: Formatter, @unchecked Sendable {
     open var defaultDate: Date?
     open var gregorianStartDate: Date?
 
-    open var dateFormat: String! { get { said ?? locale.held.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue)) } set { said = newValue ?? ""; ready = nil } }
-    open func setLocalizedDateFormatFromTemplate(_ t: String) { said = DateFormatter.dateFormat(fromTemplate: t, options: 0, locale: locale) }
-    open class func dateFormat(fromTemplate t: String, options: Int, locale: Locale?) -> String? { (locale ?? .current).held.pattern(t) }
+    open var dateFormat: String! { get { said ?? spoken.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue)) } set { said = newValue ?? ""; ready = nil } }
+    private var spoken: LocaleData { locale.held.dated(ownCalendar?.identifier ?? locale.held.calendar) }
+    open func setLocalizedDateFormatFromTemplate(_ t: String) { said = spoken.pattern(t) }
+    open class func dateFormat(fromTemplate t: String, options: Int, locale: Locale?) -> String? { let l = (locale ?? .current).held; return l.dated(l.calendar).pattern(t) }
     private var pattern: DatePattern {
         let now = dateFormat!
         if let ready, ready.0 == now { return ready.1 }
@@ -61,8 +62,8 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
         if doesRelativeDateFormatting, said == nil, dateStyle != .none, let day = relative(d) {
             guard timeStyle != .none else { return day }
-            let l = locale.held
-let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
+            let l = spoken
+            let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
             return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames)
         }
         return pattern.text(d, used, locale, ownNames)
@@ -89,7 +90,7 @@ let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: 
         return f
     }
 
-    private func names(_ k: String, _ other: String) -> [String] { ownNames[k] ?? locale.held.find(k) ?? ownNames[other] ?? locale.held.list(other) }
+    private func names(_ k: String, _ other: String) -> [String] { let l = spoken; return ownNames[k] ?? l.find(k) ?? ownNames[other] ?? l.list(other) }
     open var monthSymbols: [String]! { get { names("Mw", "Mw") } set { ownNames["Mw"] = newValue } }
     open var shortMonthSymbols: [String]! { get { names("Ma", "Ma") } set { ownNames["Ma"] = newValue } }
     open var veryShortMonthSymbols: [String]! { get { names("Mn", "Mn") } set { ownNames["Mn"] = newValue } }

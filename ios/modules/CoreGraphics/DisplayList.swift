@@ -122,6 +122,8 @@ public final class DisplayList: @unchecked Sendable {
     /// The fonts and pictures it names, for whoever paints it to bring along.
     fileprivate(set) var fonts: [UInt32: any ListFont] = [:], images: [UInt32: CGImage] = [:]
     private var open = 0, groups: [Int] = []
+    /// Whether something in it goes beyond the colours of sRGB, which are the ones that it is painted with.
+    @_spi(Modules) public private(set) var isBeyond = false
     /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
     public var isApart: Bool { !groups.isEmpty }
     public init() {}
@@ -139,7 +141,7 @@ public final class DisplayList: @unchecked Sendable {
     private func put(_ all: CGFloat...) { for x in all { one(x) } }
     private func put(_ r: CGRect) { put(r.origin.x, r.origin.y, r.size.width, r.size.height) }
     private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
-    private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; put(r, g, b, a) }
+    private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; if !isBeyond, min(r, g, b) < -0.001 || max(r, g, b) > 1.001 { isBeyond = true }; put(r, g, b, a) }
     private func put(_ rule: CGPathFillRule) { words.append(rule == .evenOdd ? 1 : 0) }
     private func put(_ blend: CGBlendMode) { words.append(UInt32(blend.rawValue)) }
     private func put(_ bytes: [UInt8]) {
@@ -194,7 +196,11 @@ public final class DisplayList: @unchecked Sendable {
         for one in all {
             switch one {
             case .blur(let s): words.append(0); put(s)
-            case .colors(let m): words.append(1); for x in m { put(x) }
+            case .colors(let m):
+                words.append(1)
+                for x in m { put(x) }
+                // The most and the least that a row makes of colours from 0 to 1.
+                for r in 0..<3 where m.count >= 15 { let row = m[5 * r..<5 * r + 3], more = m[5 * r + 4]; if row.reduce(more, { $0 + max(0, $1) }) > 1.001 || row.reduce(more, { $0 + min(0, $1) }) < -0.001 { isBeyond = true } }
             case .shadow(let by, let s, let c): words.append(2); put(by.width, by.height, s); put(c)
             case .luminance: words.append(3)
             case .tone(let t): words.append(4); put(t)
@@ -212,7 +218,7 @@ public final class DisplayList: @unchecked Sendable {
         body()
         words[from - 1] = UInt32(words.count - from)
     }
-    private func name(_ image: CGImage) -> UInt32 { let id = image.listNumber; images[id] = image; return id }
+    private func name(_ image: CGImage) -> UInt32 { let id = image.listNumber; images[id] = image; if image.kind.isBeyond { isBeyond = true }; return id }
 
     /// Somebody who wants to know where things are as they are drawn.
     public private(set) var follower: AnyObject?
@@ -302,6 +308,7 @@ public final class DisplayList: @unchecked Sendable {
         words += other.words
         fonts.merge(other.fonts) { a, _ in a }
         images.merge(other.images) { a, _ in a }
+        if other.isBeyond { isBeyond = true }
         restore()
     }
 
@@ -313,6 +320,7 @@ public final class DisplayList: @unchecked Sendable {
             if !other.images.isEmpty { images.merge(other.images) { a, _ in a } }
         }
         if from < to { words += other.words[from..<to] }
+        if other.isBeyond { isBeyond = true }
     }
 
     /// One of two lists, by how bright it is there before either is painted: the painter alone knows.
@@ -421,9 +429,9 @@ public final class DisplayList: @unchecked Sendable {
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
         CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
     }
-    /// One that says it has room for colours beyond those of the screen, as it has at Apple's.
-    @_spi(Modules) public func image(width: Int, height: Int, opaque: Bool, wide space: CFString) -> CGImage {
-        var k = PixelKind.drawn(opaque: opaque, wide: true)
+    /// One that lies in a space of its own, with twice as much room for each colour if it is `wide`.
+    @_spi(Modules) public func image(width: Int, height: Int, opaque: Bool, wide: Bool, _ space: CFString) -> CGImage {
+        var k = wide ? PixelKind.drawn(opaque: opaque, wide: true) : PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue), space: nil)
         k.space = CGColorSpace(name: space)
         return CGImage(painted: Painter.paint(self, width, height, 1, opaque), width: width, height: height, k)
     }

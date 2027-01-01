@@ -176,8 +176,8 @@ fn (w: mut Program)->expand_file(block: u32, module: u32, path: String, from: u3
     // Extensions go to the file, wherever the type stands that they are of.
     all->append(own late)
     if !w.is_list(w.node(block).a, all) {
-        let list: u32 = w.p.tree->list(all)
-        w.p.tree->set_a(block, list)
+        let listed: u32 = w.p.tree->list(all)
+        w.p.tree->set_a(block, listed)
     }
 }
 
@@ -658,8 +658,8 @@ fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
         computed = computed || (w.node(x).a != W_WILL_SET && w.node(x).a != W_DID_SET)
         all->push(x)
     }
-    let whole: u32 = w.p.tree->list(all)
-    w.p.tree->set_c(bind, whole)
+    let listed: u32 = w.p.tree->list(all)
+    w.p.tree->set_c(bind, listed)
     if computed {
         w.p.tree->set_b(bind, 0)
     }
@@ -713,8 +713,8 @@ fn (w: mut Program)->add_attributes(wish: Wish, use: u32, item: u32) {
         }
         var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(mods).b))
         all->append(List<u32>.from(w.p.tree.items(w.node(old).b)))
-        let joined: u32 = w.p.tree->list(all)
-        w.p.tree->set_b(old, joined)
+        let listed: u32 = w.p.tree->list(all)
+        w.p.tree->set_b(old, listed)
     }
 }
 

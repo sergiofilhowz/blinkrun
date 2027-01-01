@@ -164,9 +164,17 @@ fn (u: Unpacker).is_over() bool {
     }
 }
 
+fn (u: Unpacker).has_more() bool {
+    match u.packing {
+        Packing.Lz4 => return u.packing.decoder.has_more()
+        Packing.Xz => return u.packing.decoder.has_more()
+        _ => return false
+    }
+}
+
 // `what`: 0 makes one and gives its number, 1 takes `count` bytes and says how many there are to be
-// taken, or -1, 2 puts them at `at`, 3 says whether it has come to its end, 4 lets it go, 5 says
-// that nothing more comes and is answered as 1.
+// taken, or -1, 2 puts them at `at`, 3 says whether it has come to its end, and 2 for LZ4 and xz if
+// something came after that, 4 lets it go, 5 says that nothing more comes and is answered as 1.
 fn (r: mut Runner)->unpack(what: u64, one: u64, at: u64, count: u64) u64 {
     let i: usize = usize(one)
     match what {
@@ -198,7 +206,7 @@ fn (r: mut Runner)->unpack(what: u64, one: u64, at: u64, count: u64) u64 {
         }
         3 => {
             if r.unpackers[i].is_over() {
-                return 1
+                return 1 + u64(r.unpackers[i].has_more())
             }
         }
         5 => {

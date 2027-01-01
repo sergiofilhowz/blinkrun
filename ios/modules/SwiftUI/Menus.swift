@@ -136,7 +136,7 @@ extension Marked {
             case .pick(let now, let apart, let set, let of):
                 var rows: [UIMenuElement] = []
                 for (v, nodes) in under("menuInside").map(of) ?? [] { let w = says(nodes); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: off, state: v == now ? .on : .off, handler: act(off, n) { set(v) })) }
-                all.append(.one(apart ? UIMenu(title: words.title, subtitle: words.under, image: words.image, options: .singleSelection, children: rows) : UIMenu(options: [.displayInline, .singleSelection], children: rows)))
+                all.append(.one(apart ? named(UIMenu(title: words.title, subtitle: words.under, image: words.image, options: .singleSelection, children: rows)) : UIMenu(options: [.displayInline, .singleSelection], children: rows)))
             case .step(let less, let more):
                 func one(_ name: String, _ says: String, _ f: (() -> Void)?) -> UIAction { let a = UIAction(title: "", image: UIImage(systemName: name), attributes: f == nil ? off.union([.keepsMenuPresented, .disabled]) : off.union(.keepsMenuPresented), handler: act(.keepsMenuPresented, n) { f?() }); a.accessibilityLabel = says; return a }
                 all.append(.one(UIMenu(title: words.title, options: .displayInline, preferredElementSize: .small, children: [one("minus", "Decrement", less), one("plus", "Increment", more)])))

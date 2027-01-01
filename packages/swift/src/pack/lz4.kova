@@ -83,6 +83,11 @@ pub fn Lz4Reader.new() Lz4Reader {
     return Lz4Reader{ input: List<u8>.new(), window: Window.new(), done: false }
 }
 
+// Whether something came after its end
+pub fn (r: Lz4Reader).has_more() bool {
+    return r.input.len() > 0
+}
+
 pub fn (r: Lz4Reader).is_done() bool {
     return r.done
 }
@@ -182,10 +187,11 @@ pub fn pack_lz4(data: []u8) List<u8> {
 
 pub struct Lz4Writer {
     input: List<u8>,
+    begun: bool,
 }
 
 pub fn Lz4Writer.new() Lz4Writer {
-    return Lz4Writer{ input: List<u8>.new() }
+    return Lz4Writer{ input: List<u8>.new(), begun: false }
 }
 
 fn push_lz4_block(data: []u8, out: mut List<u8>) {
@@ -207,13 +213,15 @@ pub fn (w: mut Lz4Writer)->push(piece: []u8, out: mut List<u8>) {
     var at: usize = 0
     for w.input.len() - at >= LZ4_BLOCK {
         push_lz4_block(w.input[at..<(at + LZ4_BLOCK)], mut out)
+        w.begun = true
         at += LZ4_BLOCK
     }
     w.input->drop_first(at)
 }
 
 pub fn (w: mut Lz4Writer)->finish(out: mut List<u8>) {
-    if w.input.len() > 0 {
+    // Nothing at all is a block of nothing.
+    if w.input.len() > 0 || !w.begun {
         push_lz4_block(w.input, mut out)
         w.input->clear()
     }

@@ -527,6 +527,8 @@ open class NSLayoutManager: NSObject {
             out.tops.append(line.top + down)
             down += rect.height - was
             out.rects.append(rect); out.used.append(used); out.bases.append(base)
+            // What a container uses has room for the line as it was before it got its dots.
+            if line.gone != nil { used.size.width = max(used.width, line.uncut + 2 * pad) }
             out.whole[line.page] = out.whole[line.page].union(used)
         }
         for one in text.boxes { if let all = one.whole { out.whole[0] = out.whole[0].union(all.offsetBy(dx: pad, dy: 0)) } }
