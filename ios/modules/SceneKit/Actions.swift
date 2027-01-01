@@ -65,7 +65,7 @@ public class SCNAction: NSObject, NSCopying, NSSecureCoding {
     /// How long it is under way, which goes by its speed.
     var takes: Double { speed > 0 ? duration / Double(speed) : duration }
     func eased(_ x: Double) -> Double {
-        let y = switch timingMode { case .linear: x; case .easeIn: x * x; case .easeOut: x * (2 - x); case .easeInEaseOut: x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x) }
+        let y = switch timingMode { case .linear: x; case .easeIn: x * x * (2 - x); case .easeOut: 1 - (1 - x) * (1 - x) * (1 + x); case .easeInEaseOut: x * x * (3 - 2 * x) }
         return timingFunction.map { Double($0(Float(y))) } ?? y
     }
 }

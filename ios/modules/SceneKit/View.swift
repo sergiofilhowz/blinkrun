@@ -89,18 +89,26 @@ public final class Stage {
     func eye() -> SCNNode? {
         if let given { return given }
         if let free { return free }
-        guard let scene else { return nil }
-        var found: SCNNode?
-        scene.rootNode.enumerateHierarchy { n, stop in if n.camera != nil { found = n; stop.pointee = true } }
-        free = found ?? Stage.standing(scene)
+        free = first() ?? scene.flatMap { Stage.standing($0) }
         return free
     }
-    static func standing(_ s: SCNScene) -> SCNNode {
-        let n = SCNNode(), c = SCNCamera(), b = s.rootNode.boundingBox, (low, high) = (V3(b.min), V3(b.max)), r = simd_length(high - low) / 2, at = (low + high) / 2
-        n.name = "kSCNFreeViewCameraName"
+    /// The one that is told: the standing one is there from the first picture on.
+    var told: SCNNode? { given ?? free ?? first() }
+    private func first() -> SCNNode? {
+        var found: SCNNode?
+        scene?.rootNode.enumerateHierarchy { n, stop in if n.camera != nil { found = n; stop.pointee = true } }
+        return found
+    }
+    /// The front of all that is there just fits into its picture.
+    static func standing(_ s: SCNScene) -> SCNNode? {
+        let b = s.rootNode.boundingBox, (low, high) = (V3(b.min), V3(b.max)), half = (high - low) / 2
+        guard half != V3() else { return nil }
+        let n = SCNNode(), c = SCNCamera()
+        n.name = "default camera"
         n.camera = c
+        c.fieldOfView = 45
         c.automaticallyAdjustsZRange = true
-        n.simdPosition = at + V3(0, 0, r > 0 ? r / sin(Float(c.fieldOfView) * .pi / 360) : 1)
+        n.simdPosition = (low + high) / 2 + V3(0, 0, half.z + max(half.x, half.y) * (1 + Float(2).squareRoot()))
         return n
     }
     func sight(from p: SCNNode? = nil) -> Sight {
@@ -113,11 +121,14 @@ public final class Stage {
         let b = Mat.box(scene.rootNode.shownBox(), Mat.back(eye)), far = max(-b.0.z, 0.01), near = max(-b.1.z, far / 10_000)
         return Sight(eye, c.projection(wide, near * 0.99, far * 1.01), c)
     }
+    /// Nobody looks at a scene with nothing in it: then only what is up and what is down change places.
     func project(_ p: V3) -> V3 {
+        guard eye() != nil else { return V3(p.x, Float(size.height) - p.y, p.z) }
         let c = Mat.of(sight().both, V4(p, 1)), v = c.w == 0 ? c.xyz : c.xyz / c.w
         return V3((v.x + 1) / 2 * Float(size.width), (1 - v.y) / 2 * Float(size.height), (v.z + 1) / 2)
     }
     func unproject(_ p: V3) -> V3 {
+        guard eye() != nil else { return V3(p.x, Float(size.height) - p.y, p.z) }
         let v = V3(p.x / Float(size.width) * 2 - 1, 1 - p.y / Float(size.height) * 2, p.z * 2 - 1)
         return Mat.point(sight().both.inverse, v)
     }
@@ -127,6 +138,7 @@ public final class Stage {
         return aim.hits(root, unproject(V3(x, y, 0)), unproject(V3(x, y, 1)))
     }
     func sees(_ n: SCNNode, from p: SCNNode) -> Bool {
+        if n.isHidden { return false }
         let b = n.boundingBox, m = Mat.then(n.shownWorld, sight(from: p).both), (l, h) = (V3(b.min), V3(b.max))
         let all = (0..<8).map { Mat.of(m, V4($0 & 1 == 0 ? l.x : h.x, $0 & 2 == 0 ? l.y : h.y, $0 & 4 == 0 ? l.z : h.z, 1)) }
         for k in 0..<3 { if all.allSatisfy({ $0[k] > $0.w }) || all.allSatisfy({ $0[k] < -$0.w }) { return false } }
@@ -213,13 +225,13 @@ extension SCNNode {
     private func start() {
         stage.owner = self
         backgroundColor = .white
-        Clock.views.append { [weak self] in MainActor.assumeIsolated { self?.wake() } }
+        Clock.views.append { [weak self] in MainActor.assumeIsolated { self?.wake() } != nil }
     }
     deinit { MainActor.assumeIsolated { link?.invalidate() } }
 
     open var scene: SCNScene? { get { stage.scene } set { stage.scene = newValue; wake() } }
     open var delegate: (any SCNSceneRendererDelegate)? { get { stage.delegate } set { stage.delegate = newValue } }
-    open var pointOfView: SCNNode? { get { stage.size = bounds.size; return stage.eye() } set { stage.given = newValue } }
+    open var pointOfView: SCNNode? { get { stage.size = bounds.size; return stage.told } set { stage.given = newValue } }
     open var autoenablesDefaultLighting: Bool { get { stage.lightsUp } set { stage.lightsUp = newValue; wake() } }
     open var isPlaying: Bool { get { stage.isPlaying } set { stage.isPlaying = newValue; wake() } }
     open var sceneTime: TimeInterval { get { stage.clock } set { stage.clock = newValue; wake() } }
@@ -256,14 +268,22 @@ extension SCNNode {
         guard window != nil, scene != nil else { link?.invalidate(); link = nil; return }
         let all = isPlaying || rendersContinuously
         guard isDue || all || stage.moves else { link?.invalidate(); link = nil; stage.last = nil; return }
+        guard !isBusy else { return }
         isDue = false
         stage.size = bounds.size
-        let t = CACurrentMediaTime()
+        let t = link!.timestamp
         if isPlaying { stage.clock += stage.last.map { t - $0 } ?? 0 }
-        stage.step(t)
-        isStale = true
-        layer.setNeedsDisplay()
+        guard stage.delegate != nil else { stage.step(t); show(); return }
+        // Who listens hears of it on a thread of its own, as on an iPhone.
+        isBusy = true
+        let stage = stage
+        // The view is let go of on the main thread, where it may end.
+        var me: SCNView? = self
+        SCNView.painter.async { stage.step(t); DispatchQueue.main.async { me?.isBusy = false; me?.show(); me = nil } }
     }
+    private var isBusy = false
+    private static let painter = DispatchQueue(label: "com.apple.scenekit.renderingQueue")
+    private func show() { isStale = true; layer.setNeedsDisplay() }
     private var isStale = true, made: (CGImage, CGFloat)?
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         super.paint(layer, into: list, scale: scale)

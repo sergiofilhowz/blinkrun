@@ -357,6 +357,8 @@ pub struct Solver {
     chained: bool,
     // A name is looked for that something is taken of: `stat.self`
     as_base: bool,
+    // What is asked of that name: `clear` of `Color.clear`; or 0
+    asked_of_base: u32,
     // Variables for the `some` types of the body itself, and which of them each is
     hidden: List<[2]u32>,
     // The variables that stand for a parameter pack, by number: they come to be a `Pack`.
@@ -426,6 +428,7 @@ pub fn Solver.new(base: u32) Solver {
         implicit: 0,
         chained: false,
         as_base: false,
+        asked_of_base: 0,
         hidden: List<[2]u32>.new(),
         many: List<u32>.new(),
         member_vars: Map<u32, u32>.new(),
@@ -1035,6 +1038,7 @@ fn (w: mut Program)->run(con: u32) bool {
             let inner: u32 = w.unwrapped(a)
             if inner == 0 && a != T_ERROR {
                 into = w->optional(a)
+                w->cost(SC_OPTIONAL)
             }
             if (
                 inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)

@@ -28,8 +28,8 @@ cup-metric deciliter fluid-ounce fluid-ounce-imperial gallon gallon-imperial lit
 
 data = icu.Data(sys.argv[1]); target = os.path.abspath(sys.argv[3])
 # Places that Apple has and CLDR hasn't, by whom they take from; what is otherwise there was measured.
-ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_BD en_BG en_BN en_BR en_CL en_CN en_CO en_CV en_GR en_MM en_MX en_RU en_SA en_TH en_TW
-en: en_KR en_TR
+ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_BD en_BG en_BN en_BR en_CV en_GR en_MM en_RU en_TH
+en: en_CL en_CN en_CO en_KR en_MX en_SA en_TR en_TW
 es_419: es_AG es_BB es_BM es_BQ es_BS es_CW es_DM es_GD es_GY es_HT es_KN es_KY es_LC es_TC es_TT es_VC es_VG es_VI
 es: es_003 es_CA'''.split('\n')) for n in all.split()}
 def chain(n): return [n, *chain(ADDED[n])] if n in ADDED else data.chain(n)
@@ -104,7 +104,8 @@ def get_own(n, path):
 def core(n, out):
     own = get(n, ['NumberElements', 'default']) or 'latn'
     out.put('X', [get(n, ['ExemplarCharacters']) or ''])
-    out.put('nu', [own, get(n, ['NumberElements', 'native']) or own])
+    more = [x for x in (get(n, ['NumberElements', k]) for k in ('traditional', 'finance')) if x]
+    out.put('nu', [own, get(n, ['NumberElements', 'native']) or own, *more])
     for s in dict.fromkeys(('latn', own)):
         # Another way to write digits has what it lacks from ours.
         e = lambda *k: get(n, ['NumberElements', s, *k]) or get(n, ['NumberElements', 'latn', *k])
@@ -202,7 +203,6 @@ def times(n, out):
 def languages(n, out):
     for key, name in ('Nl', 'Languages'), ('Ns', 'Scripts'), ('Nsa', 'Scripts%stand-alone'), ('Nv', 'Variants'), ('Nk', 'Keys'):
         t = clean(get(n, [name], 'lang'))
-        if key == 'Nv': t = {k: v for k, v in t.items() if k == 'POSIX'}
         if key == 'Nk': t = {k: v for k, v in t.items() if k in ('calendar', 'collation', 'currency')}
         # No function calls English as it is in Australia `Australian English`.
         if key == 'Nl': t = {k: v for k, v in t.items() if not re.search('_([A-Z]{2}|[0-9]{3})$', k)}
@@ -335,7 +335,7 @@ def world():
     # The first day, how many days the first week has, when the weekend starts and ends. The world's goes first.
     week = sup['weekData']; base = week['001']; of = lambda v: f'{v[0]},{v[1]},{v[2]},{v[4]}'
     # As Apple's has it.
-    week = week | {'CN': [1] + week.get('CN', base)[1:]}
+    week = week | {r: [*v, *week.get(r, base)[2:]] for r, v in dict(CN=[1, 5], DZ=[2, 1], JO=[1, 1], SI=[2, 4]).items()}
     out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
     out.put('within', [k + '~' + ','.join(v) for k, v in sorted(sup['territoryContainment'].items()) if isinstance(v, list)])
     # Where a day has twice twelve hours, and the languages that do otherwise there.
@@ -343,7 +343,10 @@ def world():
     out.put('twelve', sorted(r for r, v in hours.items() if v['preferred'] in ('h', 'hb', 'hB') and '_' not in r))
     out.put('cycles', sorted(r + '~' + ('12' if 'h' in v['preferred'] else '24') for r, v in hours.items() if '_' in r))
     out.put('hours', sorted(r + '~' + v['preferred'] + ',' + (v['allowed'] if isinstance(v['allowed'], str) else ' '.join(v['allowed'])) for r, v in hours.items()))
-    out.put('likely', sorted('~'.join(x) for x in re.findall(r'<likelySubtag from="(\w+)" to="(\w+)"/>', open(sys.argv[2], encoding='utf-8').read())))
+    # Where a few are spoken that CLDR leaves out; Kashmiri and Urdu are written in Nastaliq.
+    more = {x.split('_')[0]: x for x in '''acf_Latn_MQ ain_Kana_JP apw_Latn_US ber_Tfng_MA com_Latn_US crj_Cans_CA crm_Cans_CA cst_Latn_US cwd_Cans_CA fla_Latn_US gcf_Latn_GP hch_Latn_MX hmn_Hmng_CN isc_Latn_PE kio_Latn_US
+ks_Aran_IN lut_Latn_US mid_Mand_IQ nez_Latn_US shp_Latn_PE sjd_Cyrl_RU sje_Latn_SE sju_Latn_SE srs_Latn_CA ur_Aran_PK'''.split()}
+    out.put('likely', sorted('~'.join(x) for x in (dict(re.findall(r'<likelySubtag from="(\w+)" to="(\w+)"/>', open(sys.argv[2], encoding='utf-8').read())) | more).items()))
     meta = misc('metaZones'); by, then = {}, {}
     # As an iPhone has it: the part of Chile that stays in summer is still Chile's, and Morocco goes back to Western Europe's time.
     meta['metazoneInfo'] |= {'America:Punta_Arenas': [['Chile']], 'America:Coyhaique': [['Chile']]}
@@ -377,6 +380,7 @@ def world():
     for r, all in coins['CurrencyMap'].items():
         now = [c for c in all if isinstance(c, dict) and 'to' not in c and c.get('tender', 'true') != 'false']
         if now: regions.setdefault(now[0]['id'], []).append(r)
+    regions['VED'] = regions.pop('VES')
     out.put('money', [c + '~' + ','.join(sorted(r)) for c, r in sorted(regions.items())])
     out.put('places', [c + '~' + ','.join(map(str, v)) for c, v in sorted((coins['CurrencyMeta'] | {'RSD': [0, 0, 0, 0]}).items()) if c != 'DEFAULT']) # Serbia's as Apple has them
     counts = misc('plurals')
@@ -457,10 +461,10 @@ def patch(n, part, out):
     if part == 'units' and l == 'ar': swap('uwgeneric usgeneric ungeneric', ('°', '°\u200f'))
     if part == 'coins' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
     if part == 'languages':
-        if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional')
+        if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional'); named('Ntcalendar', dangi='Korean Calendar')
         if l == 'ja': swap('Np', ('{0} ({1})', '{0}（{1}）')); swap('Nsa', ('(', '（'), (')', '）'))
     if part == 'regions':
-        if l == 'en': named('Nr', CN='China mainland')
+        if l == 'en': named('Nr', CN='China mainland', GS='So. Georgia & So. Sandwich Isl.', IO='Chagos Archipelago')
         if l == 'pt': named('Nr', CI='Côte d’Ivoire')
     if part == 'zones':
         if l == 'ru': item('zIndia', 1, 'Индия, стандартное время')

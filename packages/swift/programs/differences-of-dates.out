@@ -1,0 +1,41 @@
+era 0, year 1, yearForWeek 0, quarter 0, month 1, week 0, weekOfMonth 0, weekday 0, ordinal 0, day 1, dayOfYear 0, hour 10, minute 50, calendar
+era 0, year -1, yearForWeek 0, quarter 0, month -1, week 0, weekOfMonth 0, weekday 0, ordinal 0, day -1, dayOfYear 0, hour -10, minute -50
+era 0, year 1, yearForWeek 0, quarter 0, month 1, week 0, weekOfMonth 0, weekday 0, ordinal 0, day 1, hour 10, minute 50
+era | era 0 | era 0, year 1 | era 0, month 13, hour 34 | era 0, day 397
+year | year 1 | year 1 | year 1, month 1, hour 34 | year 1, day 32
+yearForWeek | yearForWeek 1 | year 1, yearForWeek 0 | yearForWeek 1, month 1, hour 58 | yearForWeek 1, day 33
+quarter | quarter 0 | year 1, quarter 0 | quarter 0, month 13, hour 34 | quarter 0, day 397
+month | month 13 | year 1, month 1 | month 13, hour 34 | month 13, day 1
+week | week 56 | year 1, week 4 | month 13, week 0, hour 34 | week 56, day 5
+weekOfMonth | weekOfMonth 56 | year 1, weekOfMonth 4 | month 13, weekOfMonth 0, hour 34 | weekOfMonth 56, day 5
+weekday | weekday 397 | year 1, weekday 32 | month 13, weekday 1, hour 10 | weekday 0, day 397
+ordinal | ordinal 56 | year 1, ordinal 4 | month 13, ordinal 0, hour 34 | ordinal 0, day 397
+day | day 397 | year 1, day 32 | month 13, day 1, hour 10 | day 397
+dayOfYear | dayOfYear 397 | year 1, dayOfYear 32 | month 13, dayOfYear 1, hour 10 | day 397, dayOfYear 0
+hour | hour 9538 | year 1, hour 778 | month 13, hour 34 | day 397, hour 10
+minute | minute 572330 | year 1, minute 46730 | month 13, hour 34, minute 50 | day 397, minute 650
+weekday 397, ordinal 0 | week 56, weekOfMonth 0, day 5 | quarter 0, month 13 | year 1, yearForWeek 0, week 4
+era in era -, year -, yearForWeek -, quarter -, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+year in era 2018, year -, yearForWeek -, quarter -, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+yearForWeek in era 2018, year -, yearForWeek -, quarter -, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+quarter in era 8071, year 3, yearForWeek -, quarter -, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+month in era 24212, year 8, yearForWeek -, quarter 2, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+week in era 105276, year 34, yearForWeek 34, quarter 8, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+weekOfMonth in era 105276, year -, yearForWeek -, quarter 8, month 4, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+weekday in era 105276, year 34, yearForWeek 34, quarter 8, month 4, week 4, weekOfMonth 4, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+ordinal in era 105276, year 34, yearForWeek 34, quarter 8, month 4, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+day in era 736929, year 235, yearForWeek 235, quarter 54, month 23, week 4, weekOfMonth 4, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+dayOfYear in era -, year 235, yearForWeek 235, quarter 54, month -, week -, weekOfMonth -, weekday -, ordinal -, day -, dayOfYear -, hour -, minute -
+hour in era 17686283, year 5627, yearForWeek 5617, quarter 1283, month 539, week 83, weekOfMonth 83, weekday 11, ordinal -, day 11, dayOfYear 11, hour -, minute -
+minute in era 1061176971, year 337611, yearForWeek 336961, quarter 76971, month 32331, week 4971, weekOfMonth 4971, weekday 651, ordinal -, day 651, dayOfYear 651, hour 51, minute -
+h:mm A 1:20 48055000 946729255.0
+h:mm:ss A 1:20:55 48055000 946729255.0
+HH:mm A 13:20 48055000 946729255.0
+HH:mm A 10:20 48055000 946729255.0
+A 48055000 946729255.0
+AAAAAAAA 48055123 946729255.123
+A 99999999 nil
+yyyy-MM-dd A 2020-02-03 48055000 1580732455.0
+A HH 48055000 11 946720800.0
+h:mm a 1:20 PM 946729200.0
+exit 0

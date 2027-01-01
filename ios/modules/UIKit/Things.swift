@@ -192,7 +192,11 @@ final class AskedPiece: UIAccessibilityElement {
     private static func sort(_ all: inout [Thing], line: CGFloat) {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
-        all.sort { a, b in abs(top(a) - top(b)) < line ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : top(a) < top(b) }
+        all.sort { a, b in
+            let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
+            // Of two that begin at one place, the lower one in height comes first.
+            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : a.frame.height < b.frame.height - 0.01
+        }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {
@@ -242,7 +246,7 @@ final class AskedPiece: UIAccessibilityElement {
             kids.append(t)
         }
         // A sheet may be a little smaller than it is laid out.
-        let (beside, under) = s.barRoom, k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
+        let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
         for _ in 0..<(rows ? 1 : 2) {
             if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
                 let x = r.maxX - beside.right * k, y = r.minY + beside.top * k
