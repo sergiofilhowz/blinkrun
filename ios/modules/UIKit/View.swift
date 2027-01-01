@@ -249,9 +249,19 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var traitCollection: UITraitCollection {
         let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
         let own = traitOverrides as! TraitChanges
-        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty else { return from }
-        return from.modifyingTraits { t in for one in own.all.values { one(&t) }; if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle } }
+        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil else { return from }
+        return from.modifyingTraits { t in
+            if let s = surroundings { t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way }
+            for one in own.all.values { one(&t) }
+            if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle }
+        }
     }
+    /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
+    @_spi(Modules) public struct Surroundings: Equatable {
+        let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
+        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
+    }
+    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
@@ -349,7 +359,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         guard let i = shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
         let r = place(i.size)
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && i.symbolName.map { Symbol($0).turns } == true
+        if turned { list.save(); list.mirror(in: r) }
         seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+        if turned { list.restore() }
     }
 }
 @MainActor @preconcurrency open class UILabel: UIView {

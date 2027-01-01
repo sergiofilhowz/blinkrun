@@ -123,7 +123,7 @@ struct Ground {
         return ViewDimensions(width: s.width, height: s.height, own: { [weak self] in self?.line($0, p) })
     }
     /// Whether it is laid out from the right.
-    final var turned: Bool { EnvironmentValues.everTurned && env.layoutDirection == .rightToLeft }
+    final var turned: Bool { env.isTurned }
     final var env: EnvironmentValues { node?.env ?? EnvironmentValues() }
 }
 

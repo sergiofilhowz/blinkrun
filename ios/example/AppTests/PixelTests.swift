@@ -118,6 +118,45 @@ import XCTest
         XCTAssertTrue(one.bytes == two.bytes)
     }
 
+    /// A shape is asked for its path in a room that begins at zero, wherever it is, and an app may take it at its word.
+    func testAShapeThatOnlyLooksAtTheSizeIsInItsPlace() throws {
+        struct Block: Shape { func path(in r: CGRect) -> Path { Path(CGRect(x: 0, y: 0, width: r.width / 2, height: r.height)) } }
+        let red: [UInt8] = [255, 0, 0, 255], block = Block().fill(Color(red: 1, green: 0, blue: 0)).frame(width: 20, height: 20)
+        let p = try picture(block.padding(.leading, 30).padding(.top, 10))
+        XCTAssertEqual(p.at(35, 20), red)
+        XCTAssertEqual(p.at(45, 20)[3], 0)
+        XCTAssertEqual(p.at(5, 5)[3], 0)
+        let over = try picture(Color(red: 1, green: 0, blue: 0).frame(width: 20, height: 20).clipShape(Block()).padding(.leading, 30))
+        XCTAssertEqual(over.at(35, 10), red)
+        XCTAssertEqual(over.at(45, 10)[3], 0)
+    }
+    /// Changes of the look are seen in a mirror too, where words go to the left; so are a switch and some symbols.
+    func testEffectsAreTurnedOver() throws {
+        func half(_ v: some View, _ way: LayoutDirection) throws -> (left: Int, right: Int) {
+            let p = try picture(v.frame(width: 60, height: 30).background(.white).environment(\.layoutDirection, way))
+            return (p.ink(in: CGRect(x: 0, y: 0, width: 30, height: 30)), p.ink(in: CGRect(x: 30, y: 0, width: 30, height: 30)))
+        }
+        for way in [LayoutDirection.leftToRight, .rightToLeft] {
+            let turned = way == .rightToLeft
+            for (n, v) in [AnyView(Color.red.frame(width: 40, height: 10).scaleEffect(x: 0.25, anchor: .leading)), AnyView(Color.red.frame(width: 10, height: 10).transformEffect(CGAffineTransform(translationX: -12, y: 0))),
+                           AnyView(Color.red.frame(width: 10, height: 10).visualEffect { e, _ in e.offset(x: -12) })].enumerated() {
+                let h = try half(v, way)
+                XCTAssertEqual(turned ? h.right > 2 * h.left : h.left > 2 * h.right, true, "\(n) \(way) \(h)")
+            }
+        }
+        let on = Toggle("", isOn: .constant(true)).labelsHidden()
+        XCTAssertEqual(try picture(on).at(44, 14), [255, 255, 255, 255])
+        XCTAssertEqual(try picture(on.environment(\.layoutDirection, .rightToLeft)).at(17, 14), [255, 255, 255, 255])
+        let plain = try half(Image(systemName: "chevron.forward").offset(x: 2), .leftToRight), turned = try half(Image(systemName: "chevron.forward").offset(x: 2), .rightToLeft)
+        XCTAssertLessThanOrEqual(abs(plain.left - turned.right), 8)
+    }
+    /// A view of UIKit has the colours of the part of the tree that it is in.
+    func testAViewOfUIKitKnowsItsSurroundings() throws {
+        struct Ground: UIViewRepresentable { func makeUIView(context: Context) -> UIView { let v = UIView(); v.backgroundColor = .systemBackground; return v }; func updateUIView(_ v: UIView, context: Context) {} }
+        let p = try picture(HStack(spacing: 0) { Ground().frame(width: 10, height: 10); Ground().frame(width: 10, height: 10).environment(\.colorScheme, .dark) })
+        XCTAssertEqual(p.at(5, 5), [255, 255, 255, 255])
+        XCTAssertEqual(p.at(15, 5), [0, 0, 0, 255])
+    }
     private func picture(_ v: some View, scale: CGFloat = 2) throws -> Pixels {
         let r = ImageRenderer(content: v)
         r.scale = scale

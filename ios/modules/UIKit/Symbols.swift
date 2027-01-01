@@ -20,6 +20,17 @@ public nonisolated struct Symbol: Sendable {
     private var row: [CGFloat] { Self.table[Substring(name)] ?? [117, 117, 23, 9, 8, 109, 108, 103, 103, 98, 98] }
     /// By weight: 0 in the first is width, in the second height.
     private func grown(_ look: Look, _ i: Int) -> CGFloat { let r = row; return look.weight > 0 ? 1 + (r[7 + i] / 100 - 1) * min(1.4, look.weight / 0.4) : 1 + (r[9 + i] / 100 - 1) * min(2, -look.weight / 0.4) }
+    /// Whether it is another picture where words go from right to left. Apple's are the same seen in a mirror, but for a digit, a tick
+    /// or a stroke in a few of them; here all of it is turned over.
+    public var turns: Bool { Self.turning.contains(Substring(name)) }
+    private static let turning = Set("""
+        airplane arrow.up.forward arrow.up.forward.square arrow.uturn.backward arrow.uturn.forward battery.100 battery.25 battery.50 bell.badge bicycle bird
+        calendar calendar.badge.plus calendar.circle cart cart.fill cat chart.bar chart.bar.fill chart.line.uptrend.xyaxis chart.xyaxis.line checklist
+        chevron.backward chevron.forward decrease.indent dog exclamationmark.bubble figure.walk fish hare heart.text.square increase.indent list.bullet
+        list.bullet.indent list.clipboard list.dash list.number macwindow megaphone newspaper note.text powerplug quote.bubble
+        rectangle.and.pencil.and.ellipsis return scissors shuffle sidebar.leading speaker speaker.fill speaker.slash speaker.wave.2 speaker.wave.2.fill
+        star.leadinghalf.filled text.append text.bubble text.magnifyingglass text.quote tortoise wallet.pass
+        """.split { $0 == " " || $0 == "\n" })
     private func round(_ x: CGFloat) -> CGFloat { (x * 3).rounded() / 3 }
     public func size(_ look: Look) -> CGSize { let r = row, k = look.size * look.zoom / 100; return CGSize(width: round(r[0] * k * grown(look, 0)), height: round(r[1] * k * grown(look, 1))) }
     /// How far the line that letters stand on is from the bottom: larger or bolder, its middle stays where it is.
@@ -28,7 +39,13 @@ public nonisolated struct Symbol: Sendable {
     public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let b = baseline(look); return (round(size(look).height - b - look.size * 1950 / 2048), round(b - look.size * 494 / 2048)) }
 
     /// Draws it into a room that has its size, or stretched into another.
-    @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal) {
+    @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
+        if turned, turns {
+            list.save()
+            list.mirror(in: r)
+            write(into: list, in: r, look: look, ink, opacity: opacity, blend: blend)
+            return list.restore()
+        }
         let row = row, box = CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height)
         let k = r.width / max(1, row[0]) / grown(look, 0), line = 8.5 * k
         if writeDrawing(into: list, ink: box, per: k, look: look, ink, opacity: opacity, blend: blend) { return }

@@ -162,6 +162,7 @@ class ScrollNode: OneNode, Scrolls {
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
         let room = bled(frame, g, axes.contains(.vertical) ? [.top, .bottom] : [.leading, .trailing])
+        box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer

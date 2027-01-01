@@ -143,6 +143,8 @@ extension EnvironmentValues {
     public var colorSchemeContrast: ColorSchemeContrast { get { self[own: keys.contrast] } set { self[own: keys.contrast] = newValue } }
     public var _colorSchemeContrast: ColorSchemeContrast { get { colorSchemeContrast } set { colorSchemeContrast = newValue } }
     public var layoutDirection: LayoutDirection { get { self[own: keys.way] } set { if newValue == .rightToLeft { Self.everTurned = true }; self[own: keys.way] = newValue } }
+    /// Whether words go from right to left here.
+    var isTurned: Bool { Self.everTurned && layoutDirection == .rightToLeft }
     /// Whether anything was ever laid out from the right: most apps never are, and don't pay for it.
     nonisolated(unsafe) static var everTurned = false
     public var horizontalSizeClass: UserInterfaceSizeClass? { get { self[own: keys.across] } set { self[own: keys.across] = newValue } }

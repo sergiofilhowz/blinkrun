@@ -7,10 +7,17 @@ final class HostedBox: Box {
     let view: UIView, of: (ProposedViewSize) -> CGSize
     init(_ v: UIView, _ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize) { (view, self.of) = (v, of); super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
-    override func place(_ g: Ground) { g.canvas.add(view, frame, g) }
+    override func place(_ g: Ground) { surround(view, g); g.canvas.add(view, frame, g) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         guard let f = (view as? UITextField)?.font, id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
         return size(p).height / 2 + (f.ascender + f.descender) / 2
+    }
+}
+extension Box {
+    /// Tells a view of what the environment here has other than the view that it goes in.
+    func surround(_ v: UIView, _ g: Ground) {
+        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UIUserInterfaceLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
+        v.surroundings = around.userInterfaceStyle == .unspecified || around.userInterfaceStyle == style && around.layoutDirection == way ? nil : UIView.Surroundings(style, way)
     }
 }
 extension UIView {

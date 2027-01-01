@@ -4,10 +4,17 @@
 
 /// Room for a drawing.
 struct Sketch: Leaf, Painted {
-    let width: CGFloat?, height: CGFloat?, draw: @MainActor (CGRect, EnvironmentValues, Pen) -> Void
-    init(width: CGFloat? = nil, height: CGFloat? = nil, _ draw: @escaping @MainActor (CGRect, EnvironmentValues, Pen) -> Void) { (self.width, self.height, self.draw) = (width, height, draw) }
+    let width: CGFloat?, height: CGFloat?, mirrors: Bool, draw: @MainActor (CGRect, EnvironmentValues, Pen) -> Void
+    /// One that mirrors has its first end where words begin.
+    init(width: CGFloat? = nil, height: CGFloat? = nil, mirrors: Bool = false, _ draw: @escaping @MainActor (CGRect, EnvironmentValues, Pen) -> Void) { (self.width, self.height, self.mirrors, self.draw) = (width, height, mirrors, draw) }
     func box(_ n: Node) -> Box { let (w, h) = (width, height); return Filling(n) { CGSize(width: w ?? $0.width ?? 10, height: h ?? $0.height ?? 10) } }
-    func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { draw(r, e, pen) }
+    func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
+        guard mirrors, e.isTurned else { return draw(r, e, pen) }
+        pen.list.save()
+        pen.list.mirror(in: pen.snap(r))
+        draw(r, e, pen)
+        pen.list.restore()
+    }
 }
 
 extension Node {
@@ -187,7 +194,7 @@ struct Segments<S: Hashable, C: View>: View {
             }
         }
         .background {
-            Sketch { r, e, pen in
+            Sketch(mirrors: true) { r, e, pen in
                 let dark = e.colorScheme == .dark, r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32))
                 pen.list.fill(Looks.capsule(r), .color(Looks.ink(.tertiarySystemFill, e.traits)))
                 if let now { pen.list.fill(Looks.capsule(EvenRow.part(r, now, tags.count).insetBy(dx: 2, dy: 2)), .color(dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))) }

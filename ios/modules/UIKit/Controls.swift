@@ -136,7 +136,12 @@ import CoreGraphics
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.switchSize }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.toggle(into: list, at: bounds.origin, on: isOn, swing, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection) }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        if turned { list.save(); list.mirror(in: CGRect(origin: bounds.origin, size: Looks.switchSize)) }
+        Looks.toggle(into: list, at: bounds.origin, on: isOn, swing, enabled: isEnabled, tint: onTintColor?.resolvedColor(with: traitCollection).cgColor, thumb: thumbTintColor?.resolvedColor(with: traitCollection).cgColor, traitCollection)
+        if turned { list.restore() }
+    }
 }
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     public nonisolated enum Style: Int, Sendable { case medium = 100, large }
