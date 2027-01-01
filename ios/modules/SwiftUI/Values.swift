@@ -75,11 +75,6 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
-    /// The next ones of the same kind: what lies on a background, a fill that shows less, a colour that is weaker.
-    public var secondary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [1]) }
-    public var tertiary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [2]) }
-    public var quaternary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [3]) }
-    public var quinary: some ShapeStyle { ChangedStyle(own: self, name: "level", values: [4]) }
 }
 /// The ink that is there, changed.
 extension ShapeStyle where Self == AnyShapeStyle {
@@ -99,7 +94,7 @@ public struct LinkShapeStyle: ShapeStyle { public init() {} }
 public struct PlaceholderTextShapeStyle: ShapeStyle { public init() {} }
 public struct WindowBackgroundShapeStyle: ShapeStyle { public init() {} }
 extension ShapeStyle {
-    /// Some levels below this one: `.background.secondary`, `.tint.tertiary`
+    /// Some levels below this one: `.background.secondary`, `.tint.tertiary`. What lies on a background, a fill that shows less, a colour that is weaker.
     public var secondary: some ShapeStyle { Deeper(level: 1, of: [self]) }
     public var tertiary: some ShapeStyle { Deeper(level: 2, of: [self]) }
     public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
