@@ -105,9 +105,9 @@ final class Stage: UIView {
 
     /// How much of it is up, of the height that it is laid out with, while a finger has it or it finds its place again.
     private var reach: CGFloat?, moving: Timer?, goal: CGFloat?
-    /// As high as it gets.
     /// A sheet begins below what the screen keeps clear. In a window without a scene it begins at the top, and keeps clear of the hour itself.
     private var edges: UIEdgeInsets { window.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
+    /// As high as it gets.
     private var full: CGFloat { bounds.height - edges.top - (below == nil ? 0 : 10) }
     /// Where it may stand, the lowest first.
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
@@ -127,7 +127,9 @@ final class Stage: UIView {
     /// Past where it may stand it gives way less and less; above all of the screen there is nothing.
     fileprivate func pulled(to up: CGFloat) {
         func band(_ x: CGFloat, _ room: CGFloat) -> CGFloat { room * (1 - 1 / (0.55 * x / room + 1)) }
-        let all = heights, low = all[0].high, top = all[all.count - 1].high
+        // On its way out there may be nobody in it any more, while the finger is still there.
+        let all = heights
+        guard let low = all.first?.high, let top = all.last?.high else { return }
         reach = up > top ? (top < full ? top + band(up - top, top / 2) : top) : up < low && shown?.isModalInPresentation == true ? low - band(low - up, 200) : up
         place()
     }
@@ -314,7 +316,10 @@ final class Stage: UIView {
 }
 /// A finger on a sheet, or next to it: the sheet goes with it.
 private final class Pulls: UIGestureRecognizer {
-    private unowned let stage: Stage
+    /// The finger keeps this for as long as it's down, and the sheet may be gone before.
+    private weak var held: Stage?
+    private var stage: Stage { held! }
+    private var isGone: Bool { if held != nil { return false }; state = [.began, .changed].contains(state) ? .cancelled : .failed; return true }
     /// Knows how fast the finger is, for what scrolls.
     private let pan = UIPanGestureRecognizer()
     /// As fast as its last step, by a quarter, and for the rest as the one before: also when it has rested since.
@@ -323,7 +328,7 @@ private final class Pulls: UIGestureRecognizer {
     /// What scrolls under the finger, and how far it went on with it when there was no more sheet.
     private var under: UIScrollView?, over: CGFloat = 0, sooner: CGFloat = 0
     private var start = CGPoint.zero, before = CGPoint.zero, began = 0.0, from: (finger: CGFloat, up: CGFloat) = (0, 0), isOut = false
-    init(_ s: Stage) { stage = s; super.init(target: nil, action: nil) }
+    init(_ s: Stage) { held = s; super.init(target: nil, action: nil) }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
         guard fingers.count == 1, let f = fingers.first else { return }
         let p = f.location(in: nil)
@@ -360,6 +365,7 @@ private final class Pulls: UIGestureRecognizer {
         over = more
     }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) {
+        if isGone { return }
         guard let f = fingers.first, t.contains(f) else { return }
         let p = f.location(in: nil)
         pan.sees(p, f.timestamp)
@@ -374,6 +380,7 @@ private final class Pulls: UIGestureRecognizer {
         } else if [.began, .changed].contains(state) { goes(p); state = .changed }
     }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) {
+        if isGone { return }
         guard let f = fingers.first, t.contains(f) else { return }
         // One that was too quick for that is known by where it left.
         if state == .possible, knows(f.location(in: nil), f) { state = .began }
@@ -382,7 +389,7 @@ private final class Pulls: UIGestureRecognizer {
         if over > 0 { under?.released(CGPoint(x: 0, y: pan.left().y)) }
         stage.left(speed)
     }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { if [.began, .changed].contains(state) { state = .cancelled; stage.left(0) } else { state = .failed } }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { if isGone { return }; if [.began, .changed].contains(state) { state = .cancelled; stage.left(0) } else { state = .failed } }
 }
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {

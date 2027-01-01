@@ -35,7 +35,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - PDF and web pages, a second scene, a phone on its side, a `CGImage` with 16 bits a part.
 
-Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; the loupe has no coloured rim; the forms of emoji are the machine's.
+Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 
 ## The gallery
 

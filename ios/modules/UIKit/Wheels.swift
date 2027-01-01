@@ -68,7 +68,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 let all = (0..<3).map { _ in Wheel(frame: .zero) }
                 all.forEach(addSubview)
                 all[1].isUserInteractionEnabled = false; all[2].isUserInteractionEnabled = false
-                all[0].scrolled = { [unowned a = all[1], unowned b = all[2]] in a.contentOffset = $0; b.contentOffset = $0 }
+                all[0].scrolled = { [weak a = all[1], weak b = all[2]] in a?.contentOffset = $0; b?.contentOffset = $0 }
                 all[0].turned = { [weak self] r in guard let self else { return }; delegate?.pickerView(self, didSelectRow: r, inComponent: c) }
                 return all
             }
