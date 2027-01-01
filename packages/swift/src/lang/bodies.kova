@@ -906,6 +906,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
+            w.switches->push(node)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->case_items(c.a, subject, scope)
@@ -1170,6 +1171,7 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
+            w.switches->push(node)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->case_items(c.a, subject, scope)
@@ -1427,6 +1429,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
+    w->check_vars(node, false)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
@@ -2025,6 +2028,7 @@ fn (w: mut Program)->end_body() {
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
     w->check_places()
+    w->check_covers()
     w->check_ways()
 }
 
@@ -2269,7 +2273,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         } else {
             scope = w.outside.get(decl) ?? 0
         }
-        let elsewhere: bool = (d.flags & (D_LOCAL | D_SYNTHETIC | D_WRAPPED)) != 0
+        // What an `@Entry` has at first is looked at in its key.
+        let away: u32 = D_LOCAL | D_SYNTHETIC | D_WRAPPED | D_COMPUTED
+        let elsewhere: bool = (d.flags & away) != 0
         if n.b != 0 && !elsewhere && w.is_first(decl) {
             // Its value sees `self` only if it is made later.
             var inside: u32 = 0

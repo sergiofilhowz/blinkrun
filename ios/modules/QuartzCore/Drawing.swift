@@ -112,7 +112,8 @@ extension CALayer {
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
         if compositingFilter != nil { unready("the compositing filter of a layer") as Void }
         if isGeometryFlipped { unready("a layer whose y goes up") as Void }
-        let opacity = isWrittenAbove ? 1 : opacity
+        // The end of a spring is less than what can be seen, and needs no group of its own.
+        let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
         if opacity < 1 || mask != nil { list.layer(opacity: CGFloat(opacity)); ends += 1 }
         if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
             let c = c.copy(alpha: c.alpha * CGFloat(shadowOpacity))!

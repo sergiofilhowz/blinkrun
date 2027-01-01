@@ -722,7 +722,8 @@ extension UITableView: Menued {
     public override init(nibName n: String?, bundle b: Bundle?) { look = .plain; super.init(nibName: n, bundle: b) }
     public required init?(coder: NSCoder) { unready("a table controller out of a storyboard") }
     open var tableView: UITableView! { get { view as? UITableView } set { view = newValue } }
-    open var clearsSelectionOnViewWillAppear = true, refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
+    open var clearsSelectionOnViewWillAppear = true
+    open var refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
     open override func loadView() {
         let t = UITableView(frame: UIScreen.main.bounds, style: look)
         (t.dataSource, t.delegate) = (self, self)

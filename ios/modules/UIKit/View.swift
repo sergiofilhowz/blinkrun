@@ -161,7 +161,8 @@ import CoreGraphics
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0
+    open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
     open var mask: UIView? { didSet { layer.mask = mask?.layer } }
     open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
@@ -547,8 +548,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
-        if let vibrance { list.layer(blend: traitCollection.userInterfaceStyle == .dark ? .plusLighter : .difference); m.addAttribute(.foregroundColor, value: UIColor(white: vibrance, alpha: 1), range: all) }
-        defer { if vibrance != nil { list.restore() } }
+        if let vibrance {
+            return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
+                m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
+                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, mode: lineBreakMode, room: r.width, into: list)
+            }
+        }
         seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.

@@ -906,7 +906,8 @@ extension UICollectionView: Menued {
     private var own: UICollectionView?
     open var collectionView: UICollectionView! { get { _ = view; return own } set { own = newValue; if let newValue, newValue.superview == nil { view = newValue } } }
     open var collectionViewLayout: UICollectionViewLayout { own?.collectionViewLayout ?? first! }
-    open var clearsSelectionOnViewWillAppear = true, installsStandardGestureForInteractiveMovement = true { didSet { hold?.isEnabled = installsStandardGestureForInteractiveMovement } }
+    open var clearsSelectionOnViewWillAppear = true
+    open var installsStandardGestureForInteractiveMovement = true { didSet { hold?.isEnabled = installsStandardGestureForInteractiveMovement } }
     open var useLayoutToLayoutNavigationTransitions = false { didSet { if useLayoutToLayoutNavigationTransitions { unready("a push from one layout to another") as Void } } }
     private var hold: UILongPressGestureRecognizer?
     open override func loadView() {

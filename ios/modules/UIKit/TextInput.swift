@@ -216,15 +216,17 @@ extension UITextViewDelegate {
     private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
     open var text: String! {
         get { textStorage.string }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; typingAttributes = look; move(to: NSRange(location: textStorage.length, length: 0)) }
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
-    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
+    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; if hasFont { a[.font] = font }; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { relook(.font, font) } }
+    open var font: UIFont? = .systemFont(ofSize: 12) { didSet { hasFont = font != nil; relook(.font, font) } }
+    /// The font is one that somebody chose.
+    private var hasFont = false
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var textAlignment = NSTextAlignment.natural {
         didSet {
@@ -237,14 +239,21 @@ extension UITextViewDelegate {
             typingAttributes[.paragraphStyle] = turned(typingAttributes[.paragraphStyle])
         }
     }
-    open var typingAttributes: [NSAttributedString.Key: Any] = [:]
+    open var typingAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.label]
+    /// What is written looks as what it comes after, or as what it takes the place of.
+    private func learn() {
+        guard textStorage.length > 0 else { return }
+        var a = textStorage.attributes(at: picked.length > 0 ? picked.location : max(0, picked.location - 1), effectiveRange: nil)
+        (a[.attachment], a[.link]) = (nil, nil)
+        typingAttributes = a
+    }
     open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, borderStyle = 0, usesStandardTextScaling = false, adjustsFontForContentSizeCategory = false
     open var isEditable = true, isSelectable = true
     private var ownInput: UIView?, ownBar: UIView?
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var selectedRange: NSRange { get { picked } set { let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
-    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; inputDelegate?.selectionDidChange(self); choosing.shows(); told?.textViewDidChangeSelection(self) }
+    private func move(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); told?.textViewDidChangeSelection(self) }
     /// The lines go by the view's width, and its content is as tall as they are.
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -285,6 +294,16 @@ extension UITextViewDelegate {
         }
         if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
+    /// Some of its letters alone, where they are.
+    func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat) {
+        let ctx = CGContext(marksIn: bounds.size)
+        seen {
+            UIGraphicsPushContext(ctx)
+            layoutManager.drawGlyphs(forGlyphRange: layoutManager.glyphRange(forCharacterRange: r, actualCharacterRange: nil), at: corner)
+            UIGraphicsPopContext()
+        }
+        ctx.write(into: list)
+    }
     open func scrollRangeToVisible(_ r: NSRange) {
         layoutIfNeeded()
         let one = layoutManager.boundingRect(forGlyphRange: r, in: textContainer), line = (r.length == 0 ? layoutManager.caret(r.location) : one).offsetBy(dx: corner.x, dy: corner.y), i = adjustedContentInset
@@ -315,11 +334,9 @@ extension UITextViewDelegate {
     // MARK: Typing
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
         if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
-        var look = typingAttributes
-        if look.isEmpty { look = r.location > 0 && textStorage.length > 0 ? textStorage.attributes(at: min(r.location, textStorage.length) - 1, effectiveRange: nil) : self.look; look[.attachment] = nil; look[.link] = nil }
         let old = textStorage.attributedSubstring(from: r)
         inputDelegate?.textWillChange(self)
-        textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: look))
+        textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
         inputDelegate?.textDidChange(self)
         let new = NSRange(location: r.location, length: s.utf16.count)
         changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
@@ -657,11 +674,28 @@ extension UITextFieldDelegate {
             list.stroke(.path(p), .color(CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 1.0 / 3)), ListLine(1))
             list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(CGColor(gray: 0.5, alpha: 1)), ListLine(1))
         }
+        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
         defer { list.restore() }
         if isEditing, picked.length > 0 { for r in parts(picked) { list.fill(.rect(r), .color(Looks.choice(self))) } }
+        letters(into: list, scale: scale)
+        if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
+    }
+    /// Some of its letters alone, where they are.
+    func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat) {
+        list.save()
+        let p = CGMutablePath()
+        for one in parts(r) { p.addRect(one.insetBy(dx: -1, dy: -4)) }
+        list.clip(.path(p))
+        list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
+        letters(into: list, scale: scale)
+        list.restore()
+    }
+    private func letters(into list: DisplayList, scale: CGFloat) {
+        let t = traitCollection, font = font ?? .systemFont(ofSize: 17), empty = words.isEmpty, box = empty ? placeholderRect(forBounds: bounds) : self.box
+        func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         let shown: NSAttributedString = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : NSAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: words.count) : words, attributes: [.font: font])
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
@@ -671,10 +705,9 @@ extension UITextFieldDelegate {
             // The letters are in the middle; what a line has besides them is under it.
             let y = ((box.midY - high / 2) * scale).rounded() / scale - (one.map { $0.baseline - $0.ascent } ?? 0)
             // As with a label on glass.
-            if empty, let vibrance { list.layer(blend: t.userInterfaceStyle == .dark ? .plusLighter : .difference); defer { list.restore() }; shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: CGColor(gray: vibrance, alpha: 1), mode: .byTruncatingTail, room: box.width, into: list) }
+            if empty, let vibrance { Looks.lit(vibrance, dark: t.userInterfaceStyle == .dark, into: list) { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: $0, mode: .byTruncatingTail, room: box.width, into: list) } }
             else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), mode: .byTruncatingTail, room: box.width, into: list) } }
         }
-        if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
 
     open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default

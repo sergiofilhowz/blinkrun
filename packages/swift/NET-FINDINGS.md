@@ -142,6 +142,24 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 54. ~~Nothing says that what is assigned to, given with `&` or changed by a `mutating` function can't change: a `let`, a parameter, what can only be read, a `private(set)` of another type, `self` where it stays, what a function gives.~~ Done on ios-net (`src/lang/changes.kova`; `programs/refused/changes`, `changes-in-detail`, `programs/values-of-its-own`).
 
 55. ~~Nothing looks at the ways through a body: a `return` that is missing, a `guard` that falls through, a variable read before it has a value, a `let` given twice, `self` used or `super.init` called before all is there, an `init` that leaves without a field or without the other `init`.~~ Done on ios-net (`src/lang/flow.kova`; `programs/refused/ends`, `values-waited-for`, `values-from-inside`, `ways-through`, `always-so`, `inits-of-values`, `inits-of-classes`, `inits-in-detail`, `inits-of-views`: 232 lines, those that the Mac refuses and no others).
-    What is accepted though Apple's refuses it: an end that is reached only if `#available` of something newer than the app asks for doesn't hold; `let b = true && !false; if b { return 1 }`; a switch that leaves something out (nothing looks at that yet, see 56); what is used after `consume`.
+    What is accepted though Apple's refuses it: an end that is reached only if `#available` of something newer than the app asks for doesn't hold; what is used after `consume`, and a value that can't be copied that is used after it was given away, given away twice, in a loop, or in a closure (that is a check of its own; 24 of 41 lines of a file with all kinds of them).
 
-56. Nothing says that a `switch` leaves something out ("switch must be exhaustive").
+56. ~~Nothing says that a `switch` leaves something out ("switch must be exhaustive").~~ Done on ios-net (`src/lang/covers.kova`; `programs/refused/switches`, `switches-in-detail`), and it says which: `.y(.b, false)`.
+    What is accepted though Apple's refuses it: enums of Apple's that may get more cases, without `@unknown default` (an error in Swift 6); casts of which it isn't known here whether they always hold (`as NSString`, `[Dog]` as `[Animal]`).
+
+57. ~~`@Entry` in extensions of `EnvironmentValues`, `Transaction`, `ContainerValues` and `FocusedValues`: "there is no type `Entry` here".~~ Done on ios-net (`programs/entries`, `entries-in-detail`, `entries-of-views`, `refused/entries`). As on the Mac, the value is worked out anew each time that it is asked for, and a `didSet` beside it is never called.
+    Left: nobody reads `ContainerValues`, since there is no `Subview`.
+
+58. ~~A variable of a global actor of one's own (`@Mine var x`) was taken for one with a wrapper; a wrapper on a variable of a file wasn't refused.~~ Done on ios-net (`programs/actors-of-ones-own`, `refused/wrappers-of-files`).
+
+59. ~~A short method of a class called through an `any P` whose `P` asks for that class had the whole `any` as its `self`, two words: `v ?? tag` in it read address 0.~~ Done on ios-net (`programs/classes-asked-for`).
+
+60. Nobody looks at `try` and `await`: `func f() { try g() }`, a call that throws without `try`, `throw` in a function that doesn't throw, what is thrown where a `catch` doesn't take all, a call of something `async` without `await` or in a function that isn't `async`.
+
+61. ~~A key path that goes through an optional (`\.a?.count`) was taken by the checker, and ended the run with "a key path of which nothing is known".~~ Done on ios-net (`programs/paths-through-optionals`).
+    Still accepted: an index in a key path that isn't `Hashable` (`\.[String.self]`).
+
+62. ~~`@Observable class A { var a = 1, b = 2 }`, `var a: Int { 1 }, b: Int { 2 }`, `lazy var a = 1, b = 2`, a `lazy` variable that is observed and an `@Observable struct` were accepted.~~ Done on ios-net (`programs/refused/several-variables`, `observable-classes`).
+
+63. ~~`@FocusedValue` was always `nil`; a `FocusState` said at once what was asked of it.~~ Done on ios-net (`ios/modules/SwiftUI/Focusing.swift`, `ios/example/AppTests/FocusTests.swift`), with `@FocusedBinding`, `@FocusedObject` and what an `@Observable` object says.
+    Left: who pushes a page and asks for the focus of a field on it in the same breath gets it here and not on Apple's; a tab that isn't shown has its views made already; `focusable()` gets the focus without a keyboard of plastic.

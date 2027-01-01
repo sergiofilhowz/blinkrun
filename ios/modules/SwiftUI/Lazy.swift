@@ -37,7 +37,7 @@ extension Node {
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
     func hides(_ n: Node) -> Bool {
-        guard n.boxes.count < 2, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = n.lone(under: self), mine.canvas === canvas else { return false }
+        guard n.boxes.count < 2, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = (self as? ListNode)?.row(of: n) ?? n.lone(under: self), mine.canvas === canvas else { return false }
         return scroll.bounds.width > 0 && !mine.frame.insetBy(dx: -0.01, dy: -0.01).intersects(scroll.bounds)
     }
     /// Gives a view to those that came into sight. What is over the top of the screen moves nothing under it.
@@ -53,7 +53,8 @@ extension Lazy {
         }
         var shift: CGFloat = 0
         for s in sleepers!.all where !s.sleeping.isEmpty && s.lazyAbove === self {
-            let late = s.sleeping.filter { b in b.canvas === canvas && (seen.map { b.frame.intersects($0.insetBy(dx: -0.01, dy: -0.01)) } ?? true) }
+            // A row of a list comes as a whole, also if only its edge shows.
+            let list = self as? ListNode, late = s.sleeping.filter { b in b.canvas === canvas && (seen.map { (list?.row(late: b) ?? b).frame.intersects($0.insetBy(dx: -0.01, dy: -0.01)) } ?? true) }
             guard !late.isEmpty else { continue }
             s.wake(late.map(\.index))
             guard let seen else { continue }

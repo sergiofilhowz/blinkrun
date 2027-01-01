@@ -130,7 +130,7 @@ final class SidePan: UIPanGestureRecognizer {
         switch g.state {
         case .began, .changed:
             s.attached = false
-            s.aside.put(d)
+            s.follow(d, r)
         default:
             let speed = g.velocity(in: v).x * way, all = s.total(r), goes = s.presses(r)
             s.held = false

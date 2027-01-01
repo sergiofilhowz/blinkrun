@@ -1,0 +1,10 @@
+3 a nil [] 7 nil
+5 Optional(1) ab ["x"] 8
+0 1 2 3 4 4
+false 7 7
+5 6 3
+true false nil
+Optional("z")
+9 ab
+FocusedValues
+exit 0

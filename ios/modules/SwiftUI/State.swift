@@ -243,11 +243,25 @@ extension View {
 
 // MARK: Others a view may keep
 
+/// What one says is asked for: it is said once a view has the focus by it. As on Apple's, asking for what is there already is nothing,
+/// and doesn't take back what was asked before.
+final class FocusCell<V: Hashable> {
+    let now: Cell<V>, asked = Cell<V?>(nil)
+    /// The view that has the focus by it.
+    weak var owner: Node?
+    init(_ v: V) { now = Cell(v) }
+    /// What it says while nobody has the focus, where there is such a value.
+    static var none: V? { (V.self as? any Emptiable.Type)?.empty as? V }
+    var value: V {
+        get { now.value }
+        set { if newValue != now.quiet { asked.value = newValue } }
+    }
+}
 @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {
-    @propertyWrapper public struct Binding { let own: Cell<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
-    var own: Cell<Value>
-    public init() where Value == Bool { own = Cell(false) }
-    public init<T: Hashable>() where Value == T? { own = Cell(nil) }
+    @propertyWrapper public struct Binding { let own: FocusCell<Value>; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding { self } }
+    var own: FocusCell<Value>
+    public init() where Value == Bool { own = FocusCell(false) }
+    public init<T: Hashable>() where Value == T? { own = FocusCell(nil) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding { Binding(own: own) }
 }
@@ -284,9 +298,9 @@ extension View {
     public init(_ key: String, store: UserDefaults? = nil) where Value == String? { let s = store ?? .standard; self.init({ s.string(forKey: key) }, { s.set($0, forKey: key) }) }
 }
 @propertyWrapper public struct SceneStorage<Value>: DynamicProperty { var own: Cell<Value>; public init(wrappedValue: Value, _ key: String) { own = Cell(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
-public protocol FocusedValueKey { associatedtype Value }
-public struct FocusedValues { public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { nil } set {} } }
-@propertyWrapper public struct FocusedValue<Value>: DynamicProperty { public init(_ path: KeyPath<FocusedValues, Value?>) {}; public var wrappedValue: Value? { nil } }
+public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
+/// What a view says to the container that it is in. Who reads them has a `Subview`, which isn't here yet.
+public struct ContainerValues { private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
 @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: D; /// adapt.py says how one is made: a class of Swift doesn't, without its name.
     public init(_ type: D.Type = D.self, make: () -> D) { wrappedValue = make(); UIApplication.shared.own = wrappedValue } }
 

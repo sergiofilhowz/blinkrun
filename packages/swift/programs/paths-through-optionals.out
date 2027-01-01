@@ -1,0 +1,14 @@
+Int String Int String Int String
+Optional<Int> Optional<String> Optional<Int> Optional<String>
+Optional(3) nil
+Optional(1)
+Optional(4) Optional(1) Optional(3) Optional(2) Optional(8)
+Optional("x") Optional("y") nil Optional(5)
+nil nil nil nil nil
+nil nil nil Optional(5)
+[Optional(4), nil] [4] [Optional("y"), nil]
+KeyPath<V, Optional<Int>> KeyPath<V, Optional<Array<Int>>> true false true
+KeyPath<V, Optional<Int>> Optional(1) nil
+Optional(4) nil
+Optional(9) z WritableKeyPath<V, Optional<Int>> ReferenceWritableKeyPath<V, String>
+exit 0

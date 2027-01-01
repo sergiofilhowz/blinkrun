@@ -140,10 +140,12 @@ extension UIImage {
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default) {
         guard !r.isEmpty else { return }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
         case .symbol(let name): Symbol(name).write(into: list, in: r, look: symbolLook, .color((ink ?? .black).copy(alpha: (ink ?? .black).alpha * opacity)!), blend: blend)
+        case .lines(let v): v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks:
             guard let image = cgImage else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal

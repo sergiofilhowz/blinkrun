@@ -14,7 +14,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-log](https://github.com/apple/swift-log) | 1.18.0 | 187 | 187 | 0 | |
 | [swift-markdown](https://github.com/apple/swift-markdown) | 0.9.0 | 300 | 300 | 0 | |
-| [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | |
+| [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | `testPolar` takes numbers at random and fails in one run of 150: the smallest lengths leave too few digits for the angle it asks back, whoever computes it |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.1 | 98 | 98 | 0 | |
 | [SwiftyJSON](https://github.com/SwiftyJSON/SwiftyJSON) | 5.0.2 | 146 | 146 | 0 | |
 | [Yams](https://github.com/jpsim/Yams) | 6.4.1 | 218 | 218 | 0 | |

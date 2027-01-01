@@ -1783,6 +1783,15 @@ pub fn (w: Program).mentions(type: u32, part: u32) bool {
                 }
             }
         }
+        Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                let given: u32 = w.types.part(type, 2 * i + 1)
+                if given != 0 && w.mentions(given, part) {
+                    return true
+                }
+            }
+            return t.a != 0 && w.mentions(t.a, part)
+        }
         _ => {}
     }
     return false

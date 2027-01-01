@@ -408,9 +408,18 @@ fn (m: mut Maker)->pass_self(
         list->push(m->address_of(m->in_memory(self)))
         return
     }
-    var one: Val = self
+    var one: Val = m->self_as(self, type)
     one.place = false
     m->pass(mut list, one)
+}
+
+// `self` for a member that a class has: an `any P` whose protocol asks for that class is the object
+// that is in it.
+fn (m: mut Maker)->self_as(self: Val, type: u32) Val {
+    if self.form == Vf.Nothing || !m.is_class(type) || m.kind_of(self.type) != lang::Kd.Any {
+        return self
+    }
+    return m->seen_as(self, type)
 }
 
 // What was made for the call ends, and the result is the caller's.
@@ -969,7 +978,7 @@ fn (m: mut Maker)->expand(r: Request, args: []Val, self: Val, result: u32, kind:
     m.frames[frame].result = result
     m.frames[frame].exit = m.c->label()
     m->bind_params(r.decl, args)
-    m->bind_self(r.decl, self)
+    m->bind_self(r.decl, m->self_as(self, r.self_type))
     let v: Val = m->body_of(r.decl, kind)
     m.active->pop()
     m.at = at

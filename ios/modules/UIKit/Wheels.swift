@@ -15,10 +15,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     required init?(coder: NSCoder) { nil }
     /// The wheel goes on over and under what is seen of it, with some room at its sides.
     override var part: AskedPart? {
-        AskedPart(.pickerWheel, [], frame: superview.map { p in
-            let n = (p.bounds.width / max(1, frame.width)).rounded(), i = (frame.minX / max(1, frame.width)).rounded(), wide = (p.bounds.width - 18 - 5 * (n - 1)) / max(1, n)
-            return p.convert(CGRect(x: 9 + i * (wide + 5), y: -37.5, width: wide, height: p.bounds.height + 75), to: nil)
-        })
+        AskedPart(.pickerWheel, [], frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
@@ -116,7 +113,21 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         override var state: State { didSet { if state == .ended { told?(self) } } }
     }
     private var tap: RowTap?
-    private func column(at x: CGFloat) -> Int { max(0, min(columns.count - 1, Int(x / max(1, bounds.width) * CGFloat(columns.count)))) }
+    /// How wide its wheels are, if each asks for a width of its own, and whether the one that it has is no larger than itself.
+    var widths: [CGFloat] = [] { didSet { setNeedsLayout() } }
+    @_spi(Modules) public var isOne = false
+    /// Where a wheel is: what goes round reaches over what is seen of it.
+    private func span(_ c: Int) -> (x: CGFloat, wide: CGFloat) {
+        let n = CGFloat(max(1, columns.count))
+        guard widths.count == columns.count, !widths.isEmpty else { let wide = ((bounds.width - 18 - 5 * (n - 1)) / n).rounded(.down); return (9 + CGFloat(c) * (wide + 5), wide) }
+        return (((bounds.width - widths.reduce(0, +) - 5 * (n - 1)) / 2).rounded() + widths[..<c].reduce(0) { $0 + $1 + 5 }, widths[c])
+    }
+    fileprivate func reach(of w: Wheel) -> CGRect {
+        guard !isOne, let c = columns.firstIndex(where: { $0[0] === w }) else { return bounds }
+        let s = span(c)
+        return CGRect(x: s.x, y: -37.5, width: s.wide, height: bounds.height + 75)
+    }
+    private func column(at x: CGFloat) -> Int { columns.indices.min { a, b in func far(_ c: Int) -> CGFloat { let s = span(c); return max(s.x - x, x - s.x - s.wide) }; return far(a) < far(b) } ?? 0 }
     private func tapped(_ p: CGPoint) {
         let y = p.y - bounds.midY
         guard !columns.isEmpty, abs(y) > band / 2 else { return }
@@ -144,7 +155,6 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         seen {
             list.save()
             list.clip(.rect(bounds))
-            list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
             for part in [CGRect(x: 0, y: wide.minY, width: wide.width, height: 108 - half), CGRect(x: 0, y: mid + half, width: wide.width, height: 108 - half)] {
                 list.save()
                 list.clip(.rect(part))
@@ -175,6 +185,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 for r in max(0, Int(at) - 1)..<max(0, min(count, Int(at) + 3)) where abs(CGFloat(r) - at) < 1.05 { row(list, r, c, CGRect(x: room.minX, y: mid - 16 + (CGFloat(r) - at) * high, width: room.width, height: 32), true, scale) }
             }
             list.restore()
+            // The band lies over them.
+            list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
             list.restore()
         }
     }
@@ -210,7 +222,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open func setDate(_ d: Date, animated: Bool) { still = true; date = d; still = false; show(animated: animated) }
     /// Wheels are as large as they always were.
     open override var intrinsicContentSize: CGSize {
-        if hasWheels { return CGSize(width: 320, height: 216) }
+        if hasWheels { return CGSize(width: 320, height: Phone.current.isLying ? 162 : 216) }
         if isInline { return CGSize(width: 320, height: inlineHeight(room)) }
         let all = [day, time].compactMap { $0?.fit }
         return CGSize(width: all.reduce(-4) { $0 + $1 + 4 }, height: 34.333)
@@ -259,9 +271,25 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         wheels.picker = self
         let v = view ?? { let v = UIPickerView(); view = v; addSubview(v); v.delegate = wheels; v.draws = { [weak self] list, r, c, room, mid, _ in self?.write(r, c, room, mid, into: list) }; return v }()
         v.dataSource = wheels
+        v.widths = wheels.parts.map(wide)
         show(animated: false)
         setNeedsLayout()
     }
+    /// What a wheel needs for the widest of its words
+    private func wide(_ p: Part) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: 23.5), alone = datePickerMode == .time
+        func most(_ rows: Range<Int>) -> CGFloat { rows.reduce(0) { max($0, NSAttributedString(string: words(p, $1), attributes: [.font: font]).size().width) } }
+        return switch p {
+        case .month: (most(0..<12) + 22).rounded()
+        case .dayOfMonth: 49
+        case .year: 75
+        case .day: 135
+        case .hour: alone ? 55 : 45
+        case .half: alone ? 65 : 51
+        default: 50
+        }
+    }
+
     // MARK: What it looks like
 
     private var formats: [String: DateFormatter] = [:]
