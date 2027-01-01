@@ -1,6 +1,7 @@
 // Core Foundation's types are Foundation's own, as on an iPhone, where one is the other for free.
 
 public typealias CFString = NSString
+public typealias CFMutableString = NSMutableString
 public typealias CFData = NSData
 public typealias CFMutableData = NSMutableData
 public typealias CFDictionary = NSDictionary
@@ -52,6 +53,18 @@ public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutable
 public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
 
 public func CFStringGetTypeID() -> CFTypeID { 7 }
+private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }
+public let kCFStringTransformStripCombiningMarks = named(.stripCombiningMarks), kCFStringTransformStripDiacritics = named(.stripDiacritics), kCFStringTransformToLatin = named(.toLatin), kCFStringTransformMandarinLatin = named(.mandarinToLatin)
+public let kCFStringTransformFullwidthHalfwidth = named(.fullwidthToHalfwidth), kCFStringTransformToXMLHex = named(.toXMLHex), kCFStringTransformToUnicodeName = named(.toUnicodeName)
+public let kCFStringTransformLatinKatakana = named(.latinToKatakana), kCFStringTransformLatinHiragana = named(.latinToHiragana), kCFStringTransformHiraganaKatakana = named(.hiraganaToKatakana), kCFStringTransformLatinHangul = named(.latinToHangul)
+public let kCFStringTransformLatinArabic = named(.latinToArabic), kCFStringTransformLatinHebrew = named(.latinToHebrew), kCFStringTransformLatinThai = named(.latinToThai), kCFStringTransformLatinCyrillic = named(.latinToCyrillic), kCFStringTransformLatinGreek = named(.latinToGreek)
+/// The range becomes that of the new text; without one it is the whole.
+@discardableResult public func CFStringTransform(_ s: CFMutableString!, _ range: UnsafeMutablePointer<CFRange>!, _ t: CFString!, _ reverse: Bool) -> Bool {
+    var now = NSRange(location: 0, length: 0)
+    guard s.applyTransform(StringTransform(t as String), reverse: reverse, range: range.map { NSRange(location: $0.pointee.location, length: $0.pointee.length) } ?? NSRange(location: 0, length: s.length), updatedRange: &now) else { return false }
+    range?.pointee = CFRange(location: now.location, length: now.length)
+    return true
+}
 public func CFNullGetTypeID() -> CFTypeID { 16 }
 public func CFSetGetTypeID() -> CFTypeID { 17 }
 public func CFDictionaryGetTypeID() -> CFTypeID { 18 }

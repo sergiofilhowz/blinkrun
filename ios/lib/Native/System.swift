@@ -31,6 +31,12 @@ public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {
     let count = _language(name, part, 0, 0)
     return count == 0 ? [] : [UInt8](unsafeUninitializedCapacity: count) { b, n in n = _language(name, part, Int(bitPattern: b.baseAddress!), count) }
 }
+@_native("rt.packed_part") func _packedPart(_ which: Int, _ part: Int, _ to: Int, _ room: Int) -> Int
+/// A part of what `packages/text/tools` packed, as lines: `which` 0 is the kinds of characters, 1 the rules of transforms. Nothing when there is no such part.
+public func _nativePart(_ which: Int, _ part: Int) -> String {
+    let count = _packedPart(which, part, 0, 0)
+    return count == 0 ? "" : String(unsafeUninitializedCapacity: count) { _packedPart(which, part, Int(bitPattern: $0.baseAddress!), count) }
+}
 /// The words of English, a line each and sorted by their bytes; `!` ends one that isn't to be offered.
 @_native("rt.words") func _words(_ to: Int, _ room: Int) -> Int
 public func _wordsBytes() -> [UInt8] {
