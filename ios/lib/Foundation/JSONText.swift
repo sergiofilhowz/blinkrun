@@ -3,12 +3,14 @@
 /// What is wrong with a text. Apple has two readers, each with its own words: `old` is JSONSerialization's.
 struct JSONFault: Error {
     var text: String, at: Int?, old = false
+    /// Who wants another number than a whole one hears only that it is none.
+    var forWhole = false
     func error(_ bytes: UnsafeBufferPointer<UInt8>) -> NSError {
         guard let at else { return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: text]) }
         var line = 1, start = 0
         for i in 0..<min(at, bytes.count) where bytes[i] == 10 || bytes[i] == 13 && !(i + 1 < bytes.count && bytes[i + 1] == 10) { line += 1; start = i + 1 }
         // JSONDecoder counts a line that ends right there.
-        if !old, at < bytes.count, bytes[at] == 10 { line += 1; start = at + 1 }
+        if !old, at < bytes.count, bytes[at] == 10 || bytes[at] == 13 { line += 1; start = at + 1 }
         return NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSDebugDescriptionErrorKey: "\(text) around line \(line), column \(at - start + (old ? 0 : 1)).", "NSJSONSerializationErrorIndex": at])
     }
 }
@@ -73,8 +75,10 @@ final class JSONText {
         }
     }
     func digits(_ i: Int) -> String { String(decoding: bytes[range(i)], as: UTF8.self) }
-    /// One in hexadecimal that no `Int64` holds: Apple's makes no `Double` of it either.
-    func isHuge(_ i: Int) -> Bool { guard let r = written[i], bytes[r].contains(where: { $0 | 32 == 120 }) else { return false }; return int(i) == nil }
+    /// Whether it is written in hexadecimal
+    func isHex(_ i: Int) -> Bool { written[i].map { bytes[$0].contains { $0 | 32 == 120 } } ?? false }
+    /// One in hexadecimal that no `Double` is exactly: Apple's makes none of it.
+    func isBetween(_ i: Int) -> Bool { guard isHex(i), wrong[i] == nil, let v = UInt64(digits(i).drop { $0 == "-" }) else { return false }; return Double(exactly: v) == nil }
     /// Infinity or NaN, which only JSON5 has
     func odd(_ i: Int) -> Double? {
         guard kind(i) == JSONText.real else { return nil }
@@ -257,7 +261,11 @@ extension JSONWords {
             let c = b[i]
             if c == 34 { break }
             if c == 92 { plain = false; i += 2; continue }
-            if c < 32 { throw fault("Unescaped control character", i, "Unescaped control character '0x\(String(c, radix: 16))'", i) }
+            if c < 32 {
+                if old { throw fault("Unescaped control character", i) }
+                // JSONDecoder says so only to who asks for that string.
+                plain = false
+            }
             if c >= 128 { ascii = false }
             i += 1
         }
@@ -326,7 +334,10 @@ extension JSONWords {
         }
         while i < to {
             let run = i
-            while i < to, b[i] != 92 { i += 1 }
+            while i < to, b[i] != 92 {
+                if b[i] < 32 { throw fault("Unescaped control character '0x\(String(b[i], radix: 16))'", i) }
+                i += 1
+            }
             if i > run { out += b[run..<i] }
             guard i < to else { break }
             let slash = i, c = b[i + 1]

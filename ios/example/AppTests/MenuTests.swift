@@ -48,6 +48,17 @@ import XCTest
         XCTAssertEqual(find(.button, "Deep")?.minY ?? 0, 490.3, accuracy: 0.05)
         XCTAssertNil(find(.button, "Star"))
     }
+    /// An item that shows a picture is called by its title, if it has one.
+    func testAnItemWithAPictureIsCalledByItsTitle() {
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 100, width: 402, height: 54)), one = UINavigationItem(title: "Bar"), dots = UIImage(systemName: "ellipsis")
+        one.rightBarButtonItems = [UIBarButtonItem(title: "Words", image: dots), UIBarButtonItem(image: dots, style: .plain, target: nil, action: nil)]
+        bar.items = [one]
+        window.rootViewController!.view.addSubview(bar)
+        defer { bar.removeFromSuperview() }
+        window.layoutIfNeeded()
+        XCTAssertNotNil(find(.button, "Words"))
+        XCTAssertNotNil(find(.button, "More"))
+    }
     func testAnAppNamesItsParts() async throws {
         let a = act("One"), b = act("Two"), under = UIAction(title: "Three", subtitle: "lines") { _ in }, item = UIBarButtonItem(title: "Words", menu: nil), says = UIAlertAction(title: "OK", style: .default)
         (a.accessibilityIdentifier, b.accessibilityLabel, b.accessibilityValue) = ("first", "Second", "2")

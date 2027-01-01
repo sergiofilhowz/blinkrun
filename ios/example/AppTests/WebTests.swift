@@ -1,3 +1,6 @@
+import AuthenticationServices
+import PDFKit
+import SafariServices
 import Testing
 import SwiftUI
 import UIKit
@@ -38,10 +41,12 @@ import WebKit
         func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
             let url = t.request.url!
             guard let page = pages[url.path] else { return t.didFailWithError(NSError(domain: "Mine", code: 7)) }
-            t.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
+            t.didReceive(URLResponse(url: url, mimeType: kind, expectedContentLength: kind == "text/html" ? -1 : page.utf8.count, textEncodingName: "utf-8"))
             t.didReceive(Data(page.utf8))
             t.didFinish()
         }
+        /// What its pages are
+        var kind = "text/html"
         func webView(_ w: WKWebView, stop t: any WKURLSchemeTask) {}
         var opens = false, windows: [WKWebView] = []
         func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -375,5 +380,180 @@ import WebKit
         let none = try await e.web.callAsyncJavaScript("await new Promise(r => setTimeout(r, 100)); return many.files.length + ' ' + said.join()", contentWorld: .page)
         #expect(none as? String == "0 many cancel")
         #expect(d.asked == ["false false true", "true false true"])
+    }
+
+    /// Keeps what a page gives away
+    final class Saver: NSObject, WKNavigationDelegate, WKDownloadDelegate {
+        var heard: [String] = [], rests: CheckedContinuation<Void, Never>?, files: [URL] = [], keeps = true
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) { decisionHandler(a.shouldPerformDownload ? .download : .allow) }
+        func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) { decisionHandler(r.canShowMIMEType ? .allow : .download) }
+        func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { heard.append("action \(d.originalRequest?.url?.scheme ?? "")"); d.delegate = self }
+        func webView(_ w: WKWebView, navigationResponse r: WKNavigationResponse, didBecome d: WKDownload) { heard.append("response \(r.response.mimeType ?? "")"); d.delegate = self }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { rests?.resume(); rests = nil }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).code)") }
+        func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename n: String, completionHandler done: @escaping @MainActor (URL?) -> Void) {
+            heard.append("to \(n) \(r.expectedContentLength)")
+            let to = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + n)
+            files.append(to)
+            done(keeps ? to : nil)
+            if !keeps { rests?.resume(); rests = nil }
+        }
+        func downloadDidFinish(_ d: WKDownload) {
+            heard.append("finishes \((try? String(contentsOf: files.last!, encoding: .utf8)) ?? "nothing") \(d.progress.completedUnitCount) \(d.progress.isFinished)")
+            rests?.resume(); rests = nil
+        }
+        func download(_ d: WKDownload, didFailWithError e: any Error, resumeData: Data?) { heard.append("fails \((e as NSError).domain) \((e as NSError).code)"); rests?.resume(); rests = nil }
+    }
+    @Test func filesOutOfPages() async throws {
+        let e = Ears(), d = Saver()
+        e.web.navigationDelegate = d
+        e.pages["/letter.bin"] = "Dear all"
+        func waits(_ go: () -> Void) async { await withCheckedContinuation { d.rests = $0; go() } }
+        await waits { e.web.loadHTMLString("<a id=a download='my words.txt' href='data:text/plain,words'>a</a><a id=b>b</a><a id=c href='app://x/letter.bin'>c</a><script>b.href = URL.createObjectURL(new Blob(['of a blob'], { type: 'text/plain' })); b.download = 'blob.txt'</script>", baseURL: URL(string: "app://x/")) }
+        await waits { e.web.evaluateJavaScript("a.click()") }
+        #expect(d.heard == ["action data", "to my words.txt 5", "finishes words 5 true"])
+        d.heard = []
+        await waits { e.web.evaluateJavaScript("b.click()") }
+        #expect(d.heard == ["action blob", "to blob.txt 9", "finishes of a blob 9 true"])
+        // An answer that is no page
+        d.heard = []
+        e.kind = "application/octet-stream"
+        await waits { e.web.evaluateJavaScript("c.click()") }
+        #expect(Set(d.heard) == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
+        // The app's own wish, and what goes wrong
+        d.heard = []
+        let own = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/letter.bin")!))
+        await waits { own.delegate = d }
+        #expect(d.heard == ["to letter.bin 8", "finishes Dear all 8 true"])
+        d.heard = []
+        let none = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/none")!))
+        await waits { none.delegate = d }
+        #expect(d.heard == ["fails Mine 7"])
+        // The page stays as it was.
+        #expect(try await e.web.evaluateJavaScript("a.textContent") as? String == "a")
+    }
+
+    @Test func aPageThatIsLaidOutLarger() async throws {
+        let e = Ears(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        w.addSubview(e.web)
+        w.isHidden = false
+        e.web.pageZoom = 2
+        await e.show("<meta name=viewport content='width=device-width'><style>body { margin: 0 }</style><div style='height: 300px; width: 100px; background: red' id=box></div><div style='height: 500px'></div><script>onscroll = () => document.title = scrollY</script>")
+        let now = try await e.web.evaluateJavaScript("[innerWidth, innerHeight, devicePixelRatio == screenScale, box.getBoundingClientRect().height].join()".replacingOccurrences(of: "screenScale", with: "\(e.web.traitCollection.displayScale)")) as? String
+        #expect(now == "160,240,true,300")
+        #expect(e.web.scrollView.contentSize == CGSize(width: 320, height: 1600))
+        #expect(e.web.scrollView.zoomScale == 1)
+        let p = try await e.web.takeSnapshot(configuration: nil).cgImage!, k = p.width / 320
+        func red(_ x: Int, _ y: Int) -> Bool {
+            var b: [UInt8] = [0, 0, 0, 0]
+            let c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(p.cropping(to: CGRect(x: x * k, y: y * k, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return b[0] > 200 && b[1] < 50
+        }
+        #expect(red(190, 470) && !red(210, 470))
+        // It is as far down for the page as it is for the finger, in its own px.
+        e.web.scrollView.contentOffset.y = 100
+        #expect(try await e.web.callAsyncJavaScript("while (scrollY != 50) await new Promise(r => setTimeout(r, 5)); return scrollY", contentWorld: .page) as? Int == 50)
+        e.web.pageZoom = 1
+        #expect(try await e.web.callAsyncJavaScript("while (innerWidth != 320) await new Promise(r => setTimeout(r, 5)); return innerHeight", contentWorld: .page) as? Int == 480)
+    }
+
+    @Test func whatThePageWantsTheBarsToLookLike() async throws {
+        let e = Ears()
+        var seen: [UIColor?] = []
+        let watch = e.web.observe(\.themeColor) { w, _ in MainActor.assumeIsolated { seen.append(w.themeColor) } }
+        await e.show("<meta name=theme-color content=red media='(min-width: 5000px)'><meta name=theme-color content='rgb(0 128 0)' id=m><meta name=theme-color content=blue>")
+        func has(_ c: UIColor?) async -> Bool { for _ in 0 ..< 400 { if e.web.themeColor == c { return true }; try? await Task.sleep(for: .milliseconds(5)) }; return false }
+        #expect(await has(UIColor(red: 0, green: 128 / 255, blue: 0, alpha: 1)))
+        _ = try await e.web.evaluateJavaScript("m.content = 'no colour'")
+        #expect(await has(UIColor(red: 0, green: 0, blue: 1, alpha: 1)))
+        _ = try await e.web.evaluateJavaScript("document.head.textContent = ''")
+        #expect(await has(nil))
+        #expect(seen.count == 3)
+        _ = watch
+    }
+
+    /// A delegate that says of each page whether its scripts run
+    final class Silent: NSObject, WKNavigationDelegate {
+        var quiet = ""
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, preferences p: WKWebpagePreferences, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+            p.allowsContentJavaScript = a.request.url?.path != quiet
+            decisionHandler(.allow, p)
+        }
+        var ends: CheckedContinuation<Void, Never>?
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { ends?.resume(); ends = nil }
+    }
+    @Test func aPageWhoseScriptsAreOff() async throws {
+        let e = Ears(), d = Silent()
+        for p in ["/a", "/b"] { e.pages[p] = "<title>as it came</title><noscript>none</noscript><script>document.title = 'changed'</script>" }
+        e.web.navigationDelegate = d
+        func open(_ u: String) async { await withCheckedContinuation { d.ends = $0; e.web.load(URLRequest(url: URL(string: u)!)) } }
+        d.quiet = "/a"
+        await open("app://here/a")
+        #expect(e.web.title == "as it came")
+        // The app's own scripts run there all the same.
+        #expect(try await e.web.evaluateJavaScript("document.querySelector('noscript').children.length + document.title") as? String == "0as it came")
+        await open("app://here/b")
+        #expect(e.web.title == "changed")
+        #expect(e.web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+    }
+
+    @Test func placesThatTheAppKeeps() async throws {
+        let e = Ears(), pages = ["/a": "<title>A</title><div style='height: 3000px'>a", "/b": "<title>B</title>b", "/c": "<title>C</title>c"]
+        e.pages = pages
+        await e.open("app://here/a")
+        _ = try await e.web.evaluateJavaScript("history.replaceState({deep: [1, 'é']}, ''); scrollTo(0, 700)")
+        await e.open("app://here/b")
+        await e.open("app://here/c")
+        await e.goes { $0.goBack() }
+        let kept = try #require(e.web.interactionState as? Data), f = Ears()
+        f.pages = pages
+        await f.goes { w in
+            w.interactionState = kept
+            #expect(w.url?.absoluteString == "app://here/b" && w.canGoBack && w.canGoForward)
+            #expect(w.backForwardList.backItem?.title == "A" && w.backForwardList.forwardItem?.url.path == "/c")
+        }
+        #expect(f.heard == ["may app://here/b 2", "starts app://here/b true", "commits", "finishes B false"])
+        let first = f.web.backForwardList.backItem
+        await f.goes { $0.goBack() }
+        #expect(f.web.title == "A" && f.web.backForwardList.currentItem === first && !f.web.canGoBack)
+        #expect(f.web.backForwardList.forwardList.map(\.title) == ["B", "C"])
+        #expect(try await f.web.callAsyncJavaScript("for (let i = 0; i < 200 && scrollY != 700; i++) await new Promise(r => setTimeout(r, 5)); return scrollY + JSON.stringify(history.state)", contentWorld: .page) as? String == "700{\"deep\":[1,\"é\"]}")
+        // A view that has shown nothing has been nowhere.
+        let none = Ears()
+        none.web.interactionState = Ears().web.interactionState
+        #expect(none.web.url == nil && none.web.backForwardList.currentItem == nil)
+    }
+
+    @Test func aPageThatGoesOnAfterItHasCome() async throws {
+        let page = WebPage()
+        for try await e in page.load(html: "<title>First</title><meta name=theme-color content=black>", baseURL: URL(string: "about:blank")!) where e == .finished { break }
+        _ = try await page.callJavaScript("setTimeout(() => document.title = 'Later', 20)")
+        for _ in 0 ..< 400 where page.title != "Later" { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(page.title == "Later")
+        #expect(page.themeColor != nil)
+    }
+
+    @Test func aPageOnPaper() async throws {
+        let e = Ears()
+        await e.show("<meta name=viewport content='width=device-width'><style>body { margin: 0 }</style><div style='height: 20000px; background: linear-gradient(red 0 50%, blue 50%)'>At the top</div><p>At the end of it</p>")
+        let all = try #require(PDFDocument(data: try await e.web.pdf()))
+        #expect(all.pageCount == 2)
+        let first = try #require(all.page(at: 0)), second = try #require(all.page(at: 1))
+        #expect(first.bounds(for: .mediaBox).size == CGSize(width: 320, height: 14400))
+        #expect(first.string?.contains("At the top") == true && second.string?.contains("At the end of it") == true)
+        let c = WKPDFConfiguration()
+        c.rect = CGRect(x: 10, y: 9900, width: 100, height: 200)
+        let data = try await withCheckedThrowingContinuation { k in e.web.createPDF(configuration: c) { k.resume(with: $0) } }
+        let part = try #require(PDFDocument(data: data)?.page(at: 0))
+        #expect(part.bounds(for: .mediaBox) == CGRect(x: 0, y: 0, width: 100, height: 200))
+        let p = part.thumbnail(of: CGSize(width: 100, height: 200), for: .mediaBox).cgImage!, k = p.width / 100
+        func color(_ y: Int) -> [UInt8] {
+            var b: [UInt8] = [0, 0, 0, 0]
+            let c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(p.cropping(to: CGRect(x: 50 * k, y: y * k, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return b
+        }
+        #expect(color(20)[0] > 200 && color(20)[2] < 50 && color(180)[2] > 200 && color(180)[0] < 50)
     }
 }

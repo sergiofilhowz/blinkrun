@@ -1,0 +1,78 @@
+import std::testing
+
+fn ours() Settings {
+    var low = Map<String, String>.new()
+    low->put("PRODUCT_NAME", "Shelf")
+    return Settings{ layers: List<Map<String, String>>.from([own low]) }
+}
+
+const SCHEME: String = """
+    <Scheme>
+       <TestAction
+          buildConfiguration = "Debug"
+          shouldUseLaunchSchemeArgsEnv = "NO">
+          <CommandLineArguments>
+             <CommandLineArgument
+                argument = "--mock &quot;two words&quot; a\\ b"
+                isEnabled = "YES">
+             </CommandLineArgument>
+             <CommandLineArgument
+                argument = "--not"
+                isEnabled = "NO">
+             </CommandLineArgument>
+          </CommandLineArguments>
+          <EnvironmentVariables>
+             <EnvironmentVariable
+                key = "NAME"
+                value = "$(PRODUCT_NAME) &amp; more"
+                isEnabled = "YES">
+             </EnvironmentVariable>
+             <EnvironmentVariable
+                key = "OFF"
+                value = "1"
+                isEnabled = "NO">
+             </EnvironmentVariable>
+          </EnvironmentVariables>
+       </TestAction>
+       <LaunchAction
+          language = "de"
+          region = "AT">
+          <BuildableProductRunnable>
+             <BuildableReference
+                BlueprintIdentifier = "A1"
+                BuildableName = "Shelf.app">
+             </BuildableReference>
+          </BuildableProductRunnable>
+       </LaunchAction>
+    </Scheme>
+    """
+
+test "what a scheme gives" {
+    testing::expect(runs(SCHEME, "A1"))
+    testing::expect(!runs(SCHEME, "A2"))
+    let given: Given = given_in(part_of(SCHEME, "TestAction"), ours())
+    testing::expect(given.variables.join("|") == "NAME=Shelf & more")
+    testing::expect(given.arguments.join("|") == "--mock|two words|a b")
+    let launched: Given = given_in(part_of(SCHEME, "LaunchAction"), ours())
+    testing::expect(launched.variables.len() == 0)
+    testing::expect(launched.arguments.join("|") == "-AppleLanguages|(de)|-AppleLocale|de_AT")
+}
+
+test "what a test plan gives" {
+    let plan = """
+        {
+            "configurations": [
+                {"name": "One", "options": {"environmentVariableEntries": [{"key": "A", "value": "2"}]}},
+                {"name": "Two", "options": {"environmentVariableEntries": [{"key": "A", "value": "3"}]}}
+            ],
+            "defaultOptions": {
+                "commandLineArgumentEntries": [{"argument": "-a 1"}, {"argument": "-b", "enabled": false}],
+                "environmentVariableEntries": [{"key": "A", "value": "1"}, {"key": "B", "value": ""}],
+                "language": "pt-BR"
+            }
+        }
+        """
+    let given: Given = given_by_plan(plan, ours())
+    testing::expect(given.variables.join("|") == "A=2|B=")
+    testing::expect(given.arguments.join("|") == "-a|1|-AppleLanguages|(pt-BR)")
+}

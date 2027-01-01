@@ -25,8 +25,8 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); if mover == nil { place() } }
-    /// A test finds what is under a question, but not what is under a sheet.
-    var hidesBelow: Bool { !goes && way != .question }
+    /// A snapshot has what is under a question, and under a sheet only what can be used there.
+    var hidesBelow: Bool { !goes && way != .question && !isOpen }
     override var part: AskedPart? {
         guard let c = shown, let view = c.viewIfLoaded else { return nil }
         // A tap beside what is shown sends it away.
@@ -44,7 +44,7 @@ final class Stage: UIView {
             return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: [view])])
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
-            var all: [NSObject] = isGlass ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
+            var all: [NSObject] = isGlass && !isOpen ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
             if let r = grab { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", r)) }
             return AskedPart(.other, all + [view])
         }
@@ -278,10 +278,15 @@ final class Stage: UIView {
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { let part = by?.share ?? 0; if part > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: part * (traitCollection.userInterfaceStyle == .dark ? 0.29 : 0.12)))) } }
         override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { nil }
     }
+    /// The app says that what is below can be used while it is as high as it is.
+    private var isOpen: Bool {
+        guard way == .sheet, let c = shown, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
+        return now.height(1000) <= most.height(1000)
+    }
     /// How dark it makes what is below.
     private var shade: CGFloat {
         guard let c = shown, way != .popover, (c.viewIfLoaded as? QuestionView)?.isBalloon != true, below == nil else { return 0 }
-        if way == .sheet, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let i = s.detents.firstIndex(where: { $0.identifier == free }), let at = s.detents.firstIndex(where: { $0 === s.now }), at <= i { return 0 }
+        if isOpen { return 0 }
         return traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2
     }
     /// A question is a little larger while a finger is on one of its answers.

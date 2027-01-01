@@ -42,15 +42,15 @@ open class CBUUID: NSObject, NSCopying, @unchecked Sendable {
     private static let base: [UInt8] = [0, 0, 0x10, 0, 0x80, 0, 0, 0x80, 0x5F, 0x9B, 0x34, 0xFB]
     private var long: [UInt8] { data.count == 16 ? Array(data) : [UInt8](repeating: 0, count: 4 - data.count) + data + Self.base }
     open var uuidString: String {
-        let b = long, h = b.map { $0 < 16 ? "0" + String($0, radix: 16, uppercase: true) : String($0, radix: 16, uppercase: true) }
-        if Array(b[4...]) == Self.base { return h[(b[0] == 0 && b[1] == 0 ? 2 : 0)..<4].joined() }
+        let h = data.map { $0 < 16 ? "0" + String($0, radix: 16, uppercase: true) : String($0, radix: 16, uppercase: true) }
+        if h.count < 16 { return h.joined() }
         return [h[0..<4], h[4..<6], h[6..<8], h[8..<10], h[10..<16]].map { $0.joined() }.joined(separator: "-")
     }
     public func copy(with: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? CBUUID)?.long == long }
     open override var hash: Int { long.hashValue }
-    /// Some have a name.
-    open override var description: String { ["1800": "Generic Access Profile", "1801": "Generic Attribute Profile", "180A": "Device Information", "180D": "Heart Rate", "180F": "Battery", "2A19": "Battery Level", "2A29": "Manufacturer Name String", "2A24": "Model Number String", "2A37": "Heart Rate Measurement"][uuidString] ?? uuidString }
+    /// Some of two bytes have a name, and by far not all of Bluetooth's own.
+    open override var description: String { ["1800": "Generic Access Profile", "1801": "Generic Attribute Profile", "180A": "Device Information", "180D": "Heart Rate", "180F": "Battery", "2A19": "Battery Level", "2A29": "Manufacturer Name String", "2A00": "Device Name", "2A24": "Model Number String", "2900": "Characteristic Extended Properties", "2901": "Characteristic User Description", "2902": "Client Characteristic Configuration", "2903": "Server Characteristic Configuration"][uuidString] ?? uuidString }
 }
 open class CBAttribute: NSObject, @unchecked Sendable { public let uuid: CBUUID; init(_ u: CBUUID) { uuid = u } }
 open class CBDescriptor: CBAttribute, @unchecked Sendable { open internal(set) weak var characteristic: CBCharacteristic?; open var value: Any? { nil } }

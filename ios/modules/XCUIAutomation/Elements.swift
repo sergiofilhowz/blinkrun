@@ -51,10 +51,6 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// Which look at the app it is of, and its place there: what the app knows it by.
     let look: Int, at: Int
     var identifier = "", label = "", title = "", value: Any?, placeholderValue: String?, frame = CGRect.zero, elementType = XCUIElement.ElementType.other, isEnabled = true, isSelected = false, hasFocus = false, kids: [Seen] = []
-    /// A menu is open over it.
-    var isBehind = false
-    /// As it is seen in one look, without what a menu is over
-    func inFront() -> Seen { kids.removeAll(where: \.isBehind); for k in kids where k.elementType == .window { _ = k.inFront() }; return self }
     /// Nothing was written in it: its value is what stands there instead, and a line about it doesn't tell of that.
     var isHollow = false
     /// Which process, of an app; the window that is the app's own.
@@ -443,7 +439,8 @@ struct Trouble: Error {
     public var horizontalSizeClass: SizeClass { asked({ $0.horizontalSizeClass }, .unspecified) }
     public var verticalSizeClass: SizeClass { asked({ $0.verticalSizeClass }, .unspecified) }
     public func snapshot() throws -> any XCUIElementSnapshot {
-        do { return try find().inFront() } catch { throw XCUIError(why: (error as? Trouble)?.words ?? "\(error)") }
+        // It has nothing that lies under a menu or a sheet, unless it is asked of that itself.
+        do { let s = try find(); return app.look(front: true).map(way.found).flatMap { $0.count == 1 ? $0[0] : nil } ?? s } catch { throw XCUIError(why: (error as? Trouble)?.words ?? "\(error)") }
     }
     public var exists: Bool {
         guard let root = app.look() else { return false }

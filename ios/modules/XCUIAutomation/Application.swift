@@ -115,8 +115,9 @@ import XCTest
     /// The room that it has, as it was last seen
     private(set) var room = UIScreen.main.bounds
     /// All that it says of itself now.
-    func look() -> Seen? {
-        guard let told = line?.ask(isBoard ? "see board" : "see") else {
+    /// `front`: without what lies under a menu or a sheet
+    func look(front: Bool = false) -> Seen? {
+        guard let told = line?.ask(isBoard ? "see board" : front ? "see front" : "see") else {
             guard isBoard else { return nil }
             let alone = Seen(0, 0)
             (alone.elementType, alone.label, alone.frame) = (.application, " ", UIScreen.main.bounds)
@@ -144,7 +145,7 @@ import XCTest
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
-            (s.isEnabled, s.isSelected, s.hasFocus, s.isBehind) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0)
+            (s.isEnabled, s.isSelected, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0)
             if s.elementType == .window { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))

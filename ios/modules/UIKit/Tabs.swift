@@ -4,7 +4,7 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
 /// What a button of a bar and a tab have in common.
-@MainActor @preconcurrency open class UIBarItem: NSObject {
+@MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public override init() { super.init() }
     open var title: String? { didSet { changed() } }
     open var image: UIImage? { didSet { changed() } }

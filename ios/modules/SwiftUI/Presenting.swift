@@ -37,7 +37,8 @@ final class Presents: Doing {
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
-            let scrolls = (all["presentationContentInteraction"]?[0] as? PresentationContentInteraction) == .scrolls, free = (all["presentationBackgroundInteraction"]?[0] as? PresentationBackgroundInteraction)?.most
+            let scrolls = (all["presentationContentInteraction"]?[0] as? PresentationContentInteraction) == .scrolls, beside = all["presentationBackgroundInteraction"]?[0] as? PresentationBackgroundInteraction
+            let free = beside?.always == true ? heights.filter { $0 != .large }.max { $0.uiKit.height(1000) < $1.uiKit.height(1000) } : beside?.most
             let now: [AnyHashable] = [Set(heights), chosen, line, r, scrolls, free]
             // What a finger chose is told to who keeps the choice.
             sheet.chose = choice.map { c in { id in if let to = heights.first(where: { $0.uiKit.identifier == id }), to != c.wrappedValue { c.wrappedValue = to } } }
