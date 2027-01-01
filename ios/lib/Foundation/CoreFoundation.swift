@@ -31,6 +31,7 @@ nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
 public let kCFBooleanFalse: CFBoolean! = NSNumber(value: false)
 public let kCFErrorDomainCFNetwork = "kCFErrorDomainCFNetwork" as CFString
+public let kCFHTTPVersion1_0 = "HTTP/1.0" as CFString, kCFHTTPVersion1_1 = "HTTP/1.1" as CFString, kCFHTTPVersion2_0 = "HTTP/2.0" as CFString, kCFHTTPVersion3_0 = "HTTP/3.0" as CFString
 
 public struct CFRange: Equatable, Sendable {
     public var location: Int, length: Int
@@ -124,6 +125,10 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     default: 1
     }
 }
+/// How many hold an object, which is beside its class in what is kept of it.
+public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
+    CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
+}
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
@@ -204,6 +209,16 @@ public enum CFURLComponentType: CFIndex, Sendable {
     case scheme = 1, netLocation, path, resourceSpecifier, user, password, userInfo, host, port, parameterString, query, fragment
 }
 public func CFURLGetString(_ url: CFURL) -> CFString! { url.relativeString as CFString }
+@_foreign public enum CFURLPathStyle: CFIndex, Sendable { case cfurlposixPathStyle, cfurlhfsPathStyle, cfurlWindowsPathStyle }
+public func CFURLCreateWithString(_ allocator: CFAllocator!, _ text: CFString!, _ baseURL: CFURL!) -> CFURL! { URL(string: text as String, relativeTo: baseURL.map { $0 as URL }) as CFURL? }
+public func CFURLCreateWithFileSystemPath(_ allocator: CFAllocator!, _ path: CFString!, _ style: CFURLPathStyle, _ isDirectory: Bool) -> CFURL! {
+    if style != .cfurlposixPathStyle { unready("a path of another system than this") }
+    return URL(fileURLWithPath: path as String, isDirectory: isDirectory) as CFURL
+}
+public func CFURLCopyFileSystemPath(_ url: CFURL, _ style: CFURLPathStyle) -> CFString! {
+    if style != .cfurlposixPathStyle { unready("a path of another system than this") }
+    return (url as URL).path as CFString
+}
 public func CFURLGetBaseURL(_ url: CFURL) -> CFURL! { url.baseURL.map { $0 as CFURL } }
 public func CFURLCopyAbsoluteURL(_ url: CFURL) -> CFURL! { url.absoluteURL.map { $0 as CFURL } }
 public func CFURLGetBytes(_ url: CFURL, _ buffer: UnsafeMutablePointer<UInt8>!, _ bufferLength: CFIndex) -> CFIndex {

@@ -47,7 +47,7 @@ fn (s: mut InApp)->rest() {
 fn (s: mut InApp)->answer(it: FetchRequest) {
     if it.navigation {
         s.asked->push(it.ask.url.href().clone())
-        if !s.tab->go_on(it.frame, it.id) || it.ask.url.scheme() != "http" {
+        if !s.tab->go_on(it.frame, it.id, true) || it.ask.url.scheme() != "http" {
             return
         }
     }

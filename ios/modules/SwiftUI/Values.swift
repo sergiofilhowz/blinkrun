@@ -91,10 +91,10 @@ public struct TintShapeStyle: ShapeStyle { public init() {} }
 public struct SeparatorShapeStyle: ShapeStyle { public init() {} }
 extension ShapeStyle {
     /// Some levels below this one: `.background.secondary`, `.tint.tertiary`. What lies on a background, a fill that shows less, a colour that is weaker.
-    public var secondary: some ShapeStyle { Deeper(level: 1, of: [self]) }
-    public var tertiary: some ShapeStyle { Deeper(level: 2, of: [self]) }
-    public var quaternary: some ShapeStyle { Deeper(level: 3, of: [self]) }
-    public var quinary: some ShapeStyle { Deeper(level: 4, of: [self]) }
+    public var secondary: some ShapeStyle { Deeper.said(1, of: self) }
+    public var tertiary: some ShapeStyle { Deeper.said(2, of: self) }
+    public var quaternary: some ShapeStyle { Deeper.said(3, of: self) }
+    public var quinary: some ShapeStyle { Deeper.said(4, of: self) }
 }
 extension ShapeStyle where Self == ForegroundStyle { public static var foreground: Self { Self() } }
 extension ShapeStyle where Self == BackgroundStyle { public static var background: Self { Self() } }

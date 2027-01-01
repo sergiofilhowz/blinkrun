@@ -531,6 +531,8 @@ pub struct Program {
     told: usize,
     // Where the stack was running out, + 1, or 0
     sunk: u32,
+    // The `~=` that types of the program have, once somebody asks for them
+    matchers: ?List<u32>,
     // The `get` or the like whose body is looked at, or 0
     entry_accessor: u32,
     // What the calls throw that don't throw an `any Error`
@@ -707,6 +709,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         entry_self: 0,
         told: 0,
         sunk: 0,
+        matchers: null,
         entry_accessor: 0,
         errors: Map<u32, u32>.new(),
         whole: false,
@@ -870,6 +873,14 @@ pub fn (k: Dk).is_type() bool {
 
 pub fn (k: Dk).is_class() bool {
     return k == Dk.Class || k == Dk.Actor
+}
+
+// An actor is a class to whoever asks for one by its name.
+pub fn (k: Dk).as_type() Dk {
+    if k == Dk.Actor {
+        return Dk.Class
+    }
+    return k
 }
 
 // Field `i` of the record of a node.

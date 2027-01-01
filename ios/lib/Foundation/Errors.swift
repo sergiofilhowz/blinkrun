@@ -27,7 +27,7 @@ public protocol CustomNSError: Error {
 }
 extension CustomNSError {
     public static var errorDomain: String { String(reflecting: self) }
-    public var errorCode: Int { (self as any Error)._code }
+    public var errorCode: Int { _errorCode(self) }
     public var errorUserInfo: [String: Any] { [:] }
 }
 extension CustomNSError where Self: RawRepresentable, RawValue: FixedWidthInteger {

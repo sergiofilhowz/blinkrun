@@ -409,8 +409,13 @@ fn (x: mut Xml)->inside(tag: String) String!PlistError {
     }
     let raw: String = x.text[x.at..<(x.at + end)].clone()
     x.at += end + tag.len() + 3
+    return unescaped(raw)
+}
+
+// A text of an XML with the characters that `&…;` stands for
+pub fn unescaped(raw: String) String {
     if !raw.contains("&") {
-        return raw
+        return raw.clone()
     }
     var out = ""
     var i: usize = 0

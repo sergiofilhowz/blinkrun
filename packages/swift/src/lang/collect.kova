@@ -1061,6 +1061,10 @@ fn (w: Program).wraps(attribute: u32) bool {
 // Notes the names of the result builders and the global actors in a file, before any of the
 // module's is read: `@Make let x` says nothing of whether `Make` is one of these, or wraps `x`.
 pub fn (w: mut Program)->note_attributes(text: String) {
+    // `@Guide` tells a model about a variable, and holds nothing.
+    if text.contains("@Generable") {
+        w.no_wrappers->add(W_BIG_GUIDE)
+    }
     for mark in ["@resultBuilder", "@globalActor"] {
         if !text.contains(mark) {
             continue

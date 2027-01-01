@@ -50,4 +50,17 @@ final class GameTests: XCTestCase {
         XCTAssertTrue(m.enter(Off.self)); XCTAssertTrue(m.enter(On.self)); XCTAssertFalse(m.enter(Off.self))
         XCTAssertTrue(m.currentState is On)
     }
+    func testTheStreamOfAText() {
+        func source() -> GKARC4RandomSource { GKARC4RandomSource(seed: Data("a".utf8)) }
+        var s = source()
+        XCTAssertEqual((0..<3).map { _ in s.nextInt() }, [280795166, 1121551691, 778939687])
+        s = source()
+        XCTAssertEqual((0..<8).map { _ in s.nextBool() }, [false, false, false, false, false, true, true, true])
+        s = source()
+        XCTAssertEqual((0..<3).map { _ in s.nextUniform() }, [0.06537772, 0.11820753, 0.52067846])
+        s = source(); s.dropValues(3)
+        XCTAssertEqual(s.nextInt(), 507697541)
+        s = source()
+        XCTAssertEqual(s.arrayByShufflingObjects(in: Array(0..<10)) as? [Int], [4, 6, 2, 7, 9, 5, 8, 1, 0, 3])
+    }
 }

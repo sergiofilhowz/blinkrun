@@ -110,12 +110,27 @@ extension UITextDropDelegate {
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) {}
 }
-@MainActor @preconcurrency public final class UIPasteConfiguration: NSObject { public var acceptableTypeIdentifiers: [String]; public init(acceptableTypeIdentifiers: [String]) { self.acceptableTypeIdentifiers = acceptableTypeIdentifiers } }
+@MainActor @preconcurrency public final class UIPasteConfiguration: NSObject, NSCopying {
+    public var acceptableTypeIdentifiers: [String]
+    public override init() { acceptableTypeIdentifiers = []; super.init() }
+    public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
+    public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
+    public func addAcceptableTypeIdentifiers(_ a: [String]) { acceptableTypeIdentifiers += a }
+    public func copy(with zone: NSZone? = nil) -> Any { UIPasteConfiguration(acceptableTypeIdentifiers: acceptableTypeIdentifiers) }
+}
 @MainActor @preconcurrency public protocol UIPasteConfigurationSupporting: NSObjectProtocol { var pasteConfiguration: UIPasteConfiguration? { get set } }
 @MainActor @preconcurrency public protocol UITextPasteConfigurationSupporting: UIPasteConfigurationSupporting { var pasteDelegate: (any UITextPasteDelegate)? { get set } }
-@MainActor @preconcurrency public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setNoResult(); func setDefaultResult() }
-@MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol { func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem) }
-extension UITextPasteDelegate { public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) { i.setDefaultResult() } }
+@MainActor @preconcurrency public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setResult(attachment: NSTextAttachment); func setNoResult(); func setDefaultResult() }
+@MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol {
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem)
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, combineItemAttributedStrings: [NSAttributedString], for: UITextRange) -> NSAttributedString
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, shouldAnimatePasteOf: NSAttributedString, to: UITextRange) -> Bool
+}
+extension UITextPasteDelegate {
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) { i.setDefaultResult() }
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, combineItemAttributedStrings all: [NSAttributedString], for: UITextRange) -> NSAttributedString { all.reduce(into: NSMutableAttributedString()) { $0.append($1) } }
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, shouldAnimatePasteOf: NSAttributedString, to: UITextRange) -> Bool { true }
+}
 
 // MARK: Menus on a hold
 @MainActor @preconcurrency public final class UIEditMenuConfiguration: NSObject { public let identifier: AnyHashable, sourcePoint: CGPoint; public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) } }

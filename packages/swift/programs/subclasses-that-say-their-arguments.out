@@ -1,0 +1,5 @@
+Optional(3) Optional<Int>
+nil Optional<Int>
+FirstSink<Int, Prints<Optional<Int>>>
+locked
+exit 0

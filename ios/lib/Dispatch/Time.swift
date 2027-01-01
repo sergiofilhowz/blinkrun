@@ -146,7 +146,7 @@ public class DispatchSource: DispatchObject, DispatchSourceProtocol, @unchecked 
             begun = true
             if let onStart { queue.async(execute: onStart) }
             if !isCancelled { begin() }
-        }
+        } else if !isCancelled { again() }
         if kept != 0 { say() }
     }
     var isOn: Bool { return begun && held == 0 && !isCancelled }
@@ -160,14 +160,19 @@ public class DispatchSource: DispatchObject, DispatchSourceProtocol, @unchecked 
         queue.async { [self] in
             isComing = false
             guard isOn, kept != 0 else { return }
+            count()
             told = kept
             kept = 0
             onEvent?()
             heard()
         }
     }
-    /// The handler has run.
+    /// The handler is about to run.
+    func count() {}
+    /// It has run.
     func heard() {}
+    /// Goes on after `suspend`.
+    func again() {}
     public func cancel() {
         if isCancelled { return }
         isCancelled = true
@@ -208,26 +213,34 @@ final class TimerSource: DispatchSource, DispatchSourceTimer, @unchecked Sendabl
     private func set(_ at: UInt64, _ interval: Int64) {
         (next, every) = (at, max(1, interval))
         kept = 0
-        if isOn { begin() }
+        if isOn { begin() } else { isMoved = true }
     }
+    /// Whether it was set while nobody looked at it
+    private var isMoved = false
     override func begin() {
         due?.cancel()
+        isMoved = false
         if next == .max { return }
         due = _Clock.at(next) { [weak self] in self?.ring() }
     }
+    override func again() { if isMoved { begin() } }
     override func end() { due?.cancel(); due = nil }
+    /// It isn't looked at again until the handler has run: what comes meanwhile is counted then.
     private func ring() {
         if isCancelled { return }
-        kept += 1
-        if every == .max { next = .max } else {
-            let now = _now(0)
-            next = moved(next, every)
-            // Those that nobody could hear are counted and not told one by one.
-            if next <= now { let missed = (now - next) / UInt64(every) + 1; kept += UInt(missed); next += missed * UInt64(every) }
-            begin()
-        }
+        pass()
         say()
     }
+    private func pass() {
+        let now = _now(0)
+        if next > now { return }
+        if every == .max { kept += 1; next = .max; return }
+        let some = (now - next) / UInt64(every) + 1
+        kept += UInt(some)
+        next = moved(next, Int64(clamping: some).multipliedReportingOverflow(by: every).partialValue)
+    }
+    override func count() { pass() }
+    override func heard() { if isOn { begin() } else { isMoved = true } }
 }
 final class FileSource: DispatchSource, DispatchSourceRead, DispatchSourceWrite, @unchecked Sendable {
     private let events: UInt16
