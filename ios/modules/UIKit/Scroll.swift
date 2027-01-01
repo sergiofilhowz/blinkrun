@@ -50,7 +50,7 @@ extension UIScrollViewDelegate {
             let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
             bounds.origin = newValue
             changed(\UIScrollView.contentOffset, from: old, to: newValue)
-            if newValue != old { bar?.scrolled(self); bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
+            if newValue != old { bar?.scrolled(self); if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
     /// A bar over it that gets lower as it is scrolled, and higher again
@@ -388,7 +388,7 @@ extension UIScrollViewDelegate {
         if let f = self as? UITextField { _ = f.becomeFirstResponder(); return tell(.touchCancel, event) }
         if self is UISegmentedControl { return tell(.primaryActionTriggered, event) }
         if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
-        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
+        if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b, fixed: b.preferredMenuElementOrder == .fixed) }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
     }

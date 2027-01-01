@@ -66,6 +66,7 @@ final class Hairline: UIView {
     private func label(_ size: CGFloat, _ c: UIColor, _ a: NSTextAlignment = .natural) -> UILabel {
         let l = UILabel()
         (l.font, l.textColor, l.textAlignment) = (.preferredFont(forTextStyle: size == 17 ? .body : size == 15 ? .subheadline : .footnote), c, stacks ? .natural : a)
+        l.isOfCell = true
         if stacks { l.numberOfLines = 0 }
         contentView.addSubview(l)
         return l

@@ -67,7 +67,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open var showsSelectionIndicator = true
     /// The rows that an app makes views for, which are here while they can be seen. They are drawn on the drum, and have their window, their look and their size here.
     private struct Spot: Hashable { let c: Int, r: Int }
-    private var made: [Spot: UIView] = [:], spare: [Int: [UIView]] = [:]
+    private var made: [Spot: UIView] = [:]
     private lazy var shelf: UIView = { let v = UIView(); v.isHidden = true; v.isUserInteractionEnabled = false; addSubview(v); return v }()
     private var hasViews: Bool { draws == nil && says.has("pickerView:viewForRow:forComponent:reusing:") }
     private func stock() {
@@ -77,17 +77,18 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             let high = all[0].tall, at = all[0].contentOffset.y / high, far = .pi / 2 * around / high
             for r in max(0, Int((at - far).rounded(.up)))..<max(0, min(all[0].rows, Int(at + far) + 1)) { due.insert(Spot(c: c, r: r)) }
         }
-        for (s, v) in made where !due.contains(s) { made[s] = nil; spare[s.c, default: []].append(v) }
+        for (s, v) in made where !due.contains(s) { made[s] = nil; v.removeFromSuperview() }
+        // Apple's never gives one that was there before back to the app.
         for s in due.sorted(by: { ($0.c, $0.r) < ($1.c, $1.r) }) {
-            let old = made[s], v = old ?? delegate.pickerView(self, viewForRow: s.r, forComponent: s.c, reusing: spare[s.c]?.popLast())
-            if old == nil { made[s] = v; if v.superview !== shelf { shelf.addSubview(v) } }
-            let z = CGSize(width: room(s.c, columns.count).width, height: columns[s.c][0].tall)
-            if v.bounds.size != z { v.frame = CGRect(origin: .zero, size: z) }
+            let old = made[s], v = old ?? delegate.pickerView(self, viewForRow: s.r, forComponent: s.c, reusing: nil)
+            if old == nil { made[s] = v; shelf.addSubview(v) }
+            let w = columns[s.c][0], room = room(s.c, columns.count), f = CGRect(x: room.minX, y: bounds.midY - w.tall / 2 + CGFloat(s.r) * w.tall - w.contentOffset.y, width: room.width, height: w.tall)
+            if v.frame != f { v.frame = f }
         }
     }
     /// The view of a row, while there is one.
     open func view(forRow r: Int, forComponent c: Int) -> UIView? { _ = fill(); stock(); return made[Spot(c: c, r: r)] }
-    open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: room(c, all.count).width, height: all[c][0].tall) : .zero }
+    open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: span(c).wide, height: all[c][0].tall) : .zero }
     fileprivate func named(_ w: Wheel) -> String? {
         guard says.has("pickerView:accessibilityLabelForComponent:"), let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
         return (delegate as? any UIPickerViewAccessibilityDelegate)?.pickerView(self, accessibilityLabelForComponent: c)
@@ -120,7 +121,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             if says.has("pickerView:rowHeightForComponent:") { for (c, all) in columns.enumerated() { let high = max(1, delegate?.pickerView(self, rowHeightForComponent: c) ?? 32); all.forEach { $0.tall = high } }; band = 2 + (columns.map { $0[0].tall }.max() ?? 32) }
         }
         made.values.forEach { $0.removeFromSuperview() }
-        (made, spare) = ([:], [:])
+        made = [:]
         for (c, all) in columns.enumerated() { let rows = numberOfRows(inComponent: c); all.forEach { $0.rows = rows }; all[0].go(to: max(0, min(rows - 1, c < was.count ? was[c] : 0)), animated: false) }
         return columns
     }
@@ -187,7 +188,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
     /// The height of the band in the middle, and where columns are that aren't as wide as each other.
     @_spi(Modules) public var band: CGFloat = 34
-    private func room(_ c: Int, _ n: Int) -> CGRect { if draws == nil, given.count == n, n > 0 { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
+    private func room(_ c: Int, _ n: Int) -> CGRect { if draws == nil, given.count == n, n > 0 { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; if hasViews { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
     private func row(_ list: DisplayList, _ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, _ scale: CGFloat) {
         if let draws { return draws(list, r, c, room, mid, scale) }
         if hasViews {
@@ -346,7 +347,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .dayOfMonth: 49
         case .year: 75
         case .day: 135
-        case .hours: 60
+        case .hours: 80
+        case .minute where datePickerMode == .countDownTimer: 80
         case .hour: alone ? 55 : 45
         case .half: alone ? 65 : 51
         default: 50
@@ -363,7 +365,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         return f.string(from: d)
     }
     /// A time is read with what it counts.
-    private func said(_ s: String, _ p: Part) -> String { switch p { case .day: s.split(separator: " ").count == 3 ? s.replacing(" ", with: ", ", maxReplacements: 1) : s; case .hour: halves ? s + " o’clock" : s; case .minute: s + " minutes"; default: s } }
+    private func said(_ s: String, _ p: Part) -> String { switch p { case .day: s.split(separator: " ").count == 3 ? s.replacing(" ", with: ", ", maxReplacements: 1) : s; case .hour: halves ? s + " o’clock" : s; case .minute: datePickerMode == .countDownTimer ? s + " min" : s + " minutes"; case .hours: s + (s == "1" ? " hour" : " hours"); default: s } }
     override open var part: AskedPart? {
         let all = [time, day].compactMap { $0 }
         if let month = subviews.first(where: { $0 is MonthView }) as? MonthView {
@@ -385,7 +387,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             if own.isDateInToday(d) { let f = DateFormatter(); (f.locale, f.dateStyle, f.doesRelativeDateFormatting) = (own.locale ?? .current, .medium, true); return f.string(from: d) }
             return say(d, "EEE") + " " + say(d, "MMMd")
         case .hour: let h = r % 24; return halves ? "\((h + 11) % 12 + 1)" : String(format: "%02d", h)
-        case .minute: return String(format: "%02d", r % round(p) * max(1, min(30, minuteInterval)))
+        case .minute: let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? "\(m)" : String(format: "%02d", m)
         case .half: return r == 0 ? own.amSymbol : own.pmSymbol
         case .month: return own.standaloneMonthSymbols[r % 12]
         case .dayOfMonth: return "\(r % 31 + 1)"
@@ -405,12 +407,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case (.time, _): return (0.5, 57.5, 57.7)
         case (.yearAndMonth, .month): return (0, -106.3, -102)
         case (.yearAndMonth, .year): return (0.5, 69, 69)
+        case (.countDownTimer, .minute): return (1, 32, 28.5)
         case (_, .day): return (1, -27 + 26 * short, -26.3 + 26 * short)
         case (_, .hour): return (1, 21 + 26 * short, 17.3 + 26 * short)
         case (_, .minute): return (0.5, 67.5 + 30 * short, 66.7 + 30 * short)
         case (_, .half): return (0.5, 122.5, 122.7)
-        // Not measured.
-        case (_, .hours): return (1, -66, -65)
+        case (_, .hours): return (1, -56, -56.3)
         default: return (1, 46, 45)
         }
     }
@@ -419,7 +421,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // What a timer counts stands still beside its wheels.
         if mid, datePickerMode == .countDownTimer, let view, r == view.selectedRow(inComponent: c) {
             let f = UIFont.systemFont(ofSize: 17, weight: .semibold), hours = wheels.parts[c] == .hours, s = NSAttributedString(string: hours ? r == 1 ? "hour" : "hours" : "min", attributes: [.font: f]), l = s.lines(font: f)
-            s.write(l, at: CGPoint(x: bounds.midX + (hours ? -58 : 54), y: bounds.midY - l.size.height / 2), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+            s.write(l, at: CGPoint(x: bounds.midX + (hours ? -47 : 37.5), y: bounds.midY - l.size.height / 2), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
         }
         let p = wheels.parts[c], at = place(p), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
         s.write(l, at: CGPoint(x: bounds.midX + (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)

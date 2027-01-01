@@ -13,7 +13,9 @@ import os
     /// So long nothing moves yet.
     private let late: Double
     private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1, late: Double = 0) { (speed, self.push, self.lasts, self.damping, self.late, from) = (s, push, lasts, damping, late, Frame.time) }
-    /// A sheet, whatever covers the screen, and the keyboard.
+    /// The keyboard, and what goes along with it
+    static var keys: Swing { Swing(23.559, lasts: Keyboard.long) }
+    /// A sheet, and whatever covers the screen
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     /// One that is pushed off: by this part of its way in a second.
     static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
@@ -198,6 +200,7 @@ import os
         if let spring {
             let s = CASpringAnimation(keyPath: key)
             (s.stiffness, s.damping, s.initialVelocity) = (spring.stiffness, spring.damping, spring.push)
+            s.timingFunction = CAMediaTimingFunction(name: .linear)
             a = s
         } else {
             a = CABasicAnimation(keyPath: key)

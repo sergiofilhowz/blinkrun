@@ -227,7 +227,7 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
             .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")
@@ -264,7 +264,7 @@ private struct SliderTrack: View {
         thumb.told = { go(Double($0)) }
         thumb.begins = { editing(true) }
         thumb.rests = { editing(false) }
-        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits) }
             .contentShape(Rectangle())
             .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
     }

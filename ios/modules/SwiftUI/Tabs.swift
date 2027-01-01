@@ -185,7 +185,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             func open<V: View>(_ v: V) { accessory = grow(accessory, AccessoryPlate(content: v), a, self) }
             open(v)
         } else { accessory?.end(); accessory = nil }
-        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: "More", picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: "More", picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at || wasIn != inMore { reshaped() }
     }
     private func pick(_ i: Int) {
@@ -422,6 +422,6 @@ final class PagesBox: Around, Drawn {
         let dots = dots()
         if let s: PageIndexViewStyle = env.told("indexViewStyle"), s.ground == .always { unready("the ground behind a page's dots") }
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: Stamps.ink(\UIPageControl.currentPageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 1), off: Stamps.ink(\UIPageControl.pageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

@@ -796,7 +796,8 @@ extension UITextFieldDelegate {
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
-    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, borderStyle = BorderStyle.none, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
         var a = others
@@ -1040,7 +1041,8 @@ extension UITextFieldDelegate {
         } else if let b = wipe { b.removeFromSuperview(); wipe = nil }
     }
     private(set) var wipe: Wipe?
-    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14), .tertiaryLabel) }
+    /// It takes a fifth of the light, as the border does.
+    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.2) }) }
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
@@ -1053,6 +1055,8 @@ extension UITextFieldDelegate {
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
     open var background: UIImage? { didSet { setNeedsDisplay() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
+    /// The round border is filled with its colour, instead of all of its rectangle.
+    override func grounds() { if borderStyle == .roundedRect { layer.backgroundColor = nil; setNeedsDisplay() } else { super.grounds() } }
     /// What is under its words
     func bed(into list: DisplayList) {
         let t = traitCollection, r = borderRect(forBounds: bounds)
@@ -1061,7 +1065,7 @@ extension UITextFieldDelegate {
         if borderStyle != .roundedRect, let p = background { return (isEnabled ? p : disabledBackground ?? p).write(into: list, in: r, tint: ink(tintColor)) }
         switch borderStyle {
         case .none: break
-        case .roundedRect: Looks.field(into: list, in: r, enabled: isEnabled, t)
+        case .roundedRect: Looks.field(into: list, in: r, enabled: isEnabled, ground: backgroundColor.map { ink($0) }, t)
         case .line: list.stroke(.rect(r.insetBy(dx: 0.5, dy: 0.5)), .color(ink(.label)), ListLine(1))
         case .bezel:
             // As if it were cut into the ground: a second line at the top and on the left.
@@ -1075,7 +1079,6 @@ extension UITextFieldDelegate {
         let t = traitCollection
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         bed(into: list)
-        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))

@@ -218,7 +218,7 @@ struct Segments<S: Hashable, C: View>: View {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
                 if onGlass { return Looks.scopes(into: pen.list, in: r, on: now.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * CGFloat($0), y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
+                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
             }
         }
         .frame(height: onGlass ? 36 : nil, alignment: .top)
@@ -256,6 +256,7 @@ extension LabeledContent where Label == Text, Content == Text {
 }
 extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
+    var segmentInk: UIColor { Stamps.segment(on: told("inSegment") == true, traits).map { UIColor(cgColor: $0) } ?? UIColor.label.resolvedColor(with: traits) }
     var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { self[told: "scopes"] != nil ? .systemFont(ofSize: 15) : .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
 extension LabeledContent: Made {

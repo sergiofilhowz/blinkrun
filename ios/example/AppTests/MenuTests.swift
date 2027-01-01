@@ -74,7 +74,7 @@ import XCTest
         XCTAssertNil(find(.button, "Two"))
         XCTAssertNotNil(find(.button, "Three, lines"))
     }
-    /// Down or up, where there is more room, with its first row at the button; in its middle, or along the side that is farther from the middle of the screen
+    /// Down from the upper half of the screen and up from the lower one, with its first row at the button; in its middle, or along the side that is farther from the middle of the screen
     func testWhereItOpens() async {
         let few = UIMenu(children: (1...3).map { act("Row \($0)") })
         for (from, first) in [(CGPoint(x: 0, y: 100), CGPoint(x: 8, y: 110)), (CGPoint(x: 140, y: 400), CGPoint(x: 140, y: 410)), (CGPoint(x: 160, y: 460), CGPoint(x: 65, y: 448)), (CGPoint(x: 200, y: 640), CGPoint(x: 10, y: 628)), (CGPoint(x: 342, y: 100), CGPoint(x: 144, y: 110))] {
@@ -86,6 +86,24 @@ import XCTest
         // One that has no room on either side goes as far as the edge, and never gets longer than this.
         await open(UIMenu(children: (1...14).map { act("Row \($0)") }), at: CGRect(x: 100, y: 400, width: 120, height: 30))
         XCTAssertEqual(find(.button, "Row 1")?.minY, 330)
+    }
+    /// From the lower half its first row is at the button, and it begins at that end. Its title stays at the top, that of a part is over the rows of it.
+    func testTallOnesFromBelow() async {
+        func rows(_ r: ClosedRange<Int>) -> [UIMenuElement] { r.map { act("Row \($0)") } }
+        let from = CGRect(x: 160, y: 610, width: 80, height: 30)
+        await open(UIMenu(children: rows(1...14)), at: from)
+        XCTAssertEqual(find(.button, "Row 1")?.minY, 588)
+        XCTAssertEqual(find(.button, "Row 13")?.minY, 84)
+        XCTAssertNil(find(.button, "Row 14"))
+        tap(CGPoint(x: 5, y: 870))
+        try? await Task.sleep(for: .milliseconds(500))
+        await open(UIMenu(title: "Head", children: rows(1...4) + [UIMenu(title: "Part", options: .displayInline, children: rows(5...12))]), at: from)
+        XCTAssertEqual(find(.button, "Row 1")?.minY, 588)
+        XCTAssertEqual(find(.button, "Row 5")?.minY, 399)
+        XCTAssertEqual(find(.staticText, "Head")?.minY, 140)
+        XCTAssertNil(find(.staticText, "Part"))
+        tap(CGPoint(x: 5, y: 870))
+        try? await Task.sleep(for: .milliseconds(500))
     }
     /// A palette, small tiles and words, each right under the one before; what is chosen in them has something behind it.
     func testTilesAndPalettes() async {
