@@ -202,7 +202,7 @@ private let marks: Set<String> = [
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope"]
+private let quiet: Set<String> = ["animation", "transaction", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "scrollDisabled", "disabled", "onSubmit", "submitScope", "containerValue"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

@@ -97,6 +97,7 @@ extension View {
     public nonisolated func focusEffectDisabled(_ d: Bool = true) -> some View { kept("focusEffectDisabled", d) }
     public nonisolated func focused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("focused", Focuses(b, equals, none: (V.self as? any Emptiable.Type)?.empty as? V)) }
     public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", Focuses(b, true, none: false)) }
+    public nonisolated func containerValue<V>(_ path: WritableKeyPath<ContainerValues, V>, _ v: V) -> some View { kept("containerValue", path, v) }
     public nonisolated func focusedValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedValue", path, v) }
     public nonisolated func focusedSceneValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedSceneValue", path, v) }
     /// Where the focus goes when it is moved by a remote control or the like. On an iPhone nothing gets it by this, neither when a

@@ -396,6 +396,8 @@ pub struct Program {
     through: Map<u32, u32>,
     // And back: of which variable it is
     through_of: Map<u32, u32>,
+    // Each `@Entry var` whose key is still to be made
+    entries: List<u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -426,8 +428,8 @@ pub struct Program {
     // Of each closure where it begins and ends, and those that the main queue is given
     closures: List<[2]u32>,
     pub on_main: Set<u32>,
-    // The names of result builders
-    builders: Set<u32>,
+    // The names of result builders and global actors: as attributes they wrap nothing
+    no_wrappers: Set<u32>,
     // Closures after a call go to the first parameter that takes one: to the last, it was wrong.
     forward: bool,
     split: Split,
@@ -521,6 +523,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         wrappers: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
+        entries: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         applied: List<Written>.new(),
@@ -538,7 +541,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         actors: Set<u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),
-        builders: Set<u32>.new(),
+        no_wrappers: Set<u32>.new(),
         forward: false,
         split: NO_SPLIT,
         beside: Map<u32, u64>.new(),

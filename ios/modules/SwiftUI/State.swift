@@ -285,7 +285,12 @@ extension View {
 }
 @propertyWrapper public struct SceneStorage<Value>: DynamicProperty { var own: Cell<Value>; public init(wrappedValue: Value, _ key: String) { own = Cell(wrappedValue) }; public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }; public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) } }
 public protocol FocusedValueKey { associatedtype Value }
-public struct FocusedValues { public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { nil } set {} } }
+public struct FocusedValues { private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: FocusedValueKey>(key: K.Type) -> K.Value? { get { own[ObjectIdentifier(key)] as? K.Value } set { own[ObjectIdentifier(key)] = newValue } } }
+/// The key that `@Entry` makes for one of them: how it is at first says what its value is.
+public protocol FocusedEntryKey__: FocusedValueKey { associatedtype Value; static var defaultValue: Value? { get } }
+public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
+/// What a view says to the container that it is in. Who reads them has a `Subview`, which isn't here yet.
+public struct ContainerValues { private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
 @propertyWrapper public struct FocusedValue<Value>: DynamicProperty { public init(_ path: KeyPath<FocusedValues, Value?>) {}; public var wrappedValue: Value? { nil } }
 @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: D; /// adapt.py says how one is made: a class of Swift doesn't, without its name.
     public init(_ type: D.Type = D.self, make: () -> D) { wrappedValue = make(); UIApplication.shared.own = wrappedValue } }

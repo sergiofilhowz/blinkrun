@@ -145,3 +145,8 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
     What is accepted though Apple's refuses it: an end that is reached only if `#available` of something newer than the app asks for doesn't hold; `let b = true && !false; if b { return 1 }`; a switch that leaves something out (nothing looks at that yet, see 56); what is used after `consume`.
 
 56. Nothing says that a `switch` leaves something out ("switch must be exhaustive").
+
+57. ~~`@Entry` in extensions of `EnvironmentValues`, `Transaction`, `ContainerValues` and `FocusedValues`: "there is no type `Entry` here".~~ Done on ios-net (`programs/entries`, `entries-in-detail`, `entries-of-views`, `refused/entries`). As on the Mac, the value is worked out anew each time that it is asked for, and a `didSet` beside it is never called.
+    Left: `FocusedValue` still says `nil` whoever has the focus, and nobody reads `ContainerValues`, since there is no `Subview`.
+
+58. ~~A variable of a global actor of one's own (`@Mine var x`) was taken for one with a wrapper; a wrapper on a variable of a file wasn't refused.~~ Done on ios-net (`programs/actors-of-ones-own`, `refused/wrappers-of-files`).

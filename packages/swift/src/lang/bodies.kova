@@ -2188,7 +2188,9 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         } else {
             scope = w.outside.get(decl) ?? 0
         }
-        let elsewhere: bool = (d.flags & (D_LOCAL | D_SYNTHETIC | D_WRAPPED)) != 0
+        // What an `@Entry` has at first is looked at in its key.
+        let away: u32 = D_LOCAL | D_SYNTHETIC | D_WRAPPED | D_COMPUTED
+        let elsewhere: bool = (d.flags & away) != 0
         if n.b != 0 && !elsewhere && w.is_first(decl) {
             // Its value sees `self` only if it is made later.
             var inside: u32 = 0
