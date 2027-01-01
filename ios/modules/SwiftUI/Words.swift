@@ -106,12 +106,18 @@ extension EnvironmentValues {
     }
     /// The font that words have here, with what modifiers said of it.
     var words: UIFont { voice.all.uiKit(self) }
+    /// The language that words are cut in: that of the phone, if an app says no other.
+    var hyphens: String {
+        if let v = told["typesettingLanguage"], v.last as? Bool != false, let l = v.first as? Locale.Language { return l.maximalIdentifier }
+        return Self.language
+    }
+    private static let language = Locale.preferredLanguages.first ?? "en"
 }
 
 extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
-        var a: [NSAttributedString.Key: Any] = [.font: e.words]
+        var a: [NSAttributedString.Key: Any] = [.font: e.words, .hyphens: e.hyphens]
         if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -157,7 +163,7 @@ extension Text {
         }
         switch own {
         case .key(let k):
-            let parts = k.inlines
+            let parts = k.inlines(e.locale)
             if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
             for one in parts {
@@ -345,6 +351,7 @@ final class TextBox: Box {
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
         if id == VerticalAlignment.lastTextBaseline.id { return laid(p).lines.last?.baseline }
+        if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil
     }
 }

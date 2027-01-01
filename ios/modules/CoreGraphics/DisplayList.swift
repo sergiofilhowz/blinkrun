@@ -139,7 +139,7 @@ public final class DisplayList: @unchecked Sendable {
             for s in stops { put(s.at); put(s.color) }
         }
         switch ink {
-        case .color(let c): words.append(0); put(c)
+        case .color(let c): if let (i, t) = c.pattern?.picture { return put(.tiles(i, t), smooth) }; words.append(0); put(c)
         case .linear(let stops, let a, let b, let before, let after, let t): words.append(1); put(a.x, a.y, b.x, b.y); rest(stops, before, after, t)
         case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
         case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)

@@ -50,6 +50,8 @@ private enum EndX: AlignmentID { static func defaultValue(in d: ViewDimensions) 
 private enum MiddleY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum EndY: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 private enum FirstLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
+/// The middle of the first line of words; of what has none its own.
+enum FirstMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum LastLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
 public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(Start.self) }
 public struct VerticalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let top = Self(Start.self), center = Self(MiddleY.self), bottom = Self(EndY.self), firstTextBaseline = Self(FirstLine.self), lastTextBaseline = Self(LastLine.self) }

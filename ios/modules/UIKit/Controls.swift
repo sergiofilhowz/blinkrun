@@ -5,12 +5,12 @@ import CoreGraphics
 
 @MainActor @preconcurrency open class UIButton: UIControl {
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
-    private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:]
+    private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
     private let plainLabel = UILabel(), plainImage = UIImageView()
     open var titleLabel: UILabel? { look?.words ?? plainLabel }
     open var imageView: UIImageView? { look?.picture ?? plainImage }
     open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
-    open var showsMenuAsPrimaryAction = false { didSet { if look != nil { changed() } } }
+    open override var showsMenuAsPrimaryAction: Bool { didSet { if look != nil { changed() } } }
     open var buttonType = ButtonType.custom
     // Once a configuration says what it is like, that is all that counts.
     private var look: ButtonLook?, isStale = false, isUpdating = false
@@ -44,14 +44,26 @@ import CoreGraphics
     private func update() {
         guard isStale, !isUpdating else { return }
         (isStale, isUpdating) = (false, true)
-        updateConfiguration()
-        configurationUpdateHandler?(self)
+        hears(.configuration, { ($0 as! UIButton).setNeedsUpdateConfiguration() }) { updateConfiguration(); configurationUpdateHandler?(self) }
         isUpdating = false
     }
     /// What it has on is made out as soon as it is somewhere.
     open override func didMoveToSuperview() { super.didMoveToSuperview(); if superview != nil, look != nil { update() } }
     open var subtitleLabel: UILabel? { look?.more }
+    // How a button stands that no configuration was given
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
+    open var adjustsImageWhenHighlighted = true, adjustsImageWhenDisabled = true, showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var preferredMenuElementOrder = UIContextMenuConfiguration.ElementOrder.automatic
+    // A phone has no pointer, and its buttons look as on a tablet.
+    open var isPointerInteractionEnabled = false, pointerStyleProvider: PointerStyleProvider?
+    public typealias PointerStyleProvider = (_ button: UIButton, _ proposedEffect: UIPointerEffect, _ proposedShape: UIPointerShape) -> UIPointerStyle?
+    open var preferredBehavioralStyle = UIBehavioralStyle.automatic
+    open var behavioralStyle: UIBehavioralStyle { .pad }
+    open var isHovered: Bool { false }
+    open var isHeld: Bool { false }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     public convenience init(type: ButtonType) {
@@ -76,6 +88,16 @@ import CoreGraphics
     open func attributedTitle(for s: State) -> NSAttributedString? { words[s] ?? words[.normal] }
     open func image(for s: State) -> UIImage? { images[s] ?? images[.normal] }
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] }
+    open func backgroundImage(for s: State) -> UIImage? { grounds[s] ?? grounds[.normal] }
+    open func setTitleShadowColor(_ c: UIColor?, for s: State) { shades[s] = c; changed() }
+    open func titleShadowColor(for s: State) -> UIColor? { shades[s] ?? shades[.normal] }
+    open func setPreferredSymbolConfiguration(_ c: UIImage.SymbolConfiguration?, forImageIn s: State) { sizes[s] = c; changed() }
+    open func preferredSymbolConfigurationForImage(in s: State) -> UIImage.SymbolConfiguration? { sizes[s] ?? sizes[.normal] }
+    open var currentPreferredSymbolConfiguration: UIImage.SymbolConfiguration? { preferredSymbolConfigurationForImage(in: state) }
+    open var currentAttributedTitle: NSAttributedString? { attributedTitle(for: state) }
+    open var currentBackgroundImage: UIImage? { backgroundImage(for: state) }
+    open var currentTitleShadowColor: UIColor? { titleShadowColor(for: state) }
+    open var currentTitleColor: UIColor { colors[state] ?? (isEnabled || buttonType == .custom ? colors[.normal] : nil) ?? (buttonType == .custom ? .white : isEnabled ? tintColor : .tertiaryLabel) }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? currentImage.flatMap { $0.accessibilityLabel ?? $0.symbolName.map(SymbolWords.low) }, look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
@@ -86,17 +108,17 @@ import CoreGraphics
     /// Brings the label and the picture to what this state says.
     private func dress() {
         guard let titleLabel, let imageView else { return }
-        let system = buttonType != .custom, own = colors[state] ?? (isEnabled || !system ? colors[.normal] : nil)
+        let system = buttonType != .custom
         if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else { titleLabel.text = currentTitle }
-        let usual: UIColor = system ? (isEnabled ? tintColor : .tertiaryLabel) : .white
-        titleLabel.textColor = own ?? usual
+        titleLabel.textColor = currentTitleColor
+        titleLabel.shadowColor = currentTitleShadowColor
         titleLabel.alpha = isHighlighted && system ? 0.2 : 1
         // The system's button shows a symbol large, unless the app said how.
         func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
-        imageView.image = system ? currentImage.map(large) : currentImage
+        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }
+        imageView.image = system ? sized.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } ?? currentImage.map(large) : sized ?? currentImage
         imageView.tintColor = system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isHighlighted && system ? 0.2 : 1
-        imageView.contentMode = .center
         func put(_ v: UIView, _ shown: Bool) { if shown, v.superview == nil { v.isUserInteractionEnabled = false; addSubview(v) } else if !shown, v.superview != nil { v.removeFromSuperview() } }
         put(titleLabel, !(titleLabel.text ?? "").isEmpty)
         put(imageView, imageView.image != nil)
@@ -108,29 +130,42 @@ import CoreGraphics
     }
     private func px(_ v: CGFloat) -> CGFloat { let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3; return (v * px - 0.001).rounded(.up) / px }
     private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, title()) }
-    /// The picture before the title, both in the middle.
+    open func backgroundRect(forBounds b: CGRect) -> CGRect { b }
+    open func contentRect(forBounds b: CGRect) -> CGRect { b.inset(by: contentEdgeInsets) }
+    /// The picture comes before the title, each pushed by insets of its own.
+    open func imageRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(i, in: c.inset(by: imageEdgeInsets), before: 0, after: t.width, gives: false) }
+    open func titleRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(t, in: c.inset(by: titleEdgeInsets), before: i.width, after: 0, gives: true) }
+    /// Where one of the two stands, with the room of the other one beside it. A title gives way to the picture.
+    private func spot(_ size: CGSize, in r: CGRect, before: CGFloat, after: CGFloat, gives: Bool) -> CGRect {
+        let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func snap(_ v: CGFloat) -> CGFloat { (v * px).rounded() / px }
+        let high = contentVerticalAlignment == .fill ? max(0, r.height) : min(size.height, max(0, r.height)), (left, right) = turned ? (after, before) : (before, after)
+        let alone = left + right == 0, h = effectiveContentHorizontalAlignment, wide = h == .fill && alone ? max(0, r.width) : min(size.width, max(0, r.width - (gives ? before : 0)))
+        let y = switch contentVerticalAlignment { case .top, .fill: r.minY; case .bottom: r.maxY - high; default: r.midY - high / 2 }
+        let x = switch h { case .left, .fill: r.minX + left; case .right: r.maxX - right - wide; default: r.midX + (left - right - wide) / 2 }
+        return CGRect(x: snap(x), y: snap(y), width: wide, height: high)
+    }
     open override func layoutSubviews() {
         super.layoutSubviews()
         update()
         if let look { return look.lay() }
-        let (i, t) = parts(), room = bounds.inset(by: contentEdgeInsets), w = min(t.width, max(0, room.width - i.width)), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        func snap(_ v: CGFloat) -> CGFloat { (v * px).rounded() / px }
-        let left = room.midX - (i.width + w) / 2
-        imageView?.frame = CGRect(x: snap(left), y: snap(room.midY - i.height / 2), width: i.width, height: i.height)
-        titleLabel?.frame = CGRect(x: snap(left + i.width), y: snap(room.midY - t.height / 2), width: w, height: t.height)
+        let c = contentRect(forBounds: bounds)
+        dress()
+        if imageView?.superview != nil { imageView?.frame = imageRect(forContentRect: c) }
+        if titleLabel?.superview != nil { titleLabel?.frame = titleRect(forContentRect: c) }
     }
     open override var intrinsicContentSize: CGSize {
         update()
         if let look { return look.places(nil).size }
-        // Words alone have some room over them and under them; beside a picture they have none, and are as wide as whole points.
+        // Words alone have some room over them and under them, beside a picture they have none. In whole points, the more the better.
         let (i, t) = parts(), e = contentEdgeInsets, both = i.width > 0 && t.height > 0, high = max(i.height, t.height + (t.height > 0 && !both ? 12 : 0))
-        return CGSize(width: max(t.height > 0 ? 30 : 0, i.width + (both ? t.width.rounded(.up) : t.width)) + e.left + e.right, height: high + e.top + e.bottom)
+        return CGSize(width: (max(t.height > 0 ? 30 : 0, i.width + (both ? t.width.rounded(.up) : t.width)) + e.left + e.right - 0.001).rounded(.up), height: (high + e.top + e.bottom - 0.001).rounded(.up))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
     open override func tintColorDidChange() { super.tintColorDidChange(); changed() }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { titleLabel!.font.middle(traitCollection.displayScale) }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; if let i = grounds[state] ?? grounds[.normal] { seen { i.write(into: list, in: bounds) } } }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; if let i = currentBackgroundImage { seen { i.write(into: list, in: backgroundRect(forBounds: bounds)) } } }
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false

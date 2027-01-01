@@ -346,16 +346,16 @@ extension CGContext {
         let line = ListLine(pen.lineWidth, cap: pen.cap, join: pen.join, miter: pen.miterLimit, dash: pen.dash, phase: pen.dashPhase)
         switch mark {
         case .fill(let p, let rule):
-            guard let dye = Dye(pen.fill, pen, base, way) else { return list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            guard let dye = Dye(pen.fill, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.fill(Self.outline(p), .color(pen.fill), rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) }
             if let ink = dye.ink { list.fill(Self.outline(p), ink, rule: rule, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p), rule) } }
         case .stroke(let p):
-            guard let dye = Dye(pen.stroke, pen, base, way) else { return list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias) }
+            guard let dye = Dye(pen.stroke, pen, base, way, flipped ? CGFloat(height) : nil) else { return list.stroke(Self.outline(p), .color(pen.stroke), line, blend: blend, opacity: alpha, smooth: pen.antialias) }
             if let ink = dye.ink { list.stroke(Self.outline(p), ink, line, blend: blend, opacity: alpha, smooth: pen.antialias) } else { cover(dye, list, alpha, blend) { list.clip(Self.outline(p.drawn(pen))) } }
         case .shading(let s): s.write(into: list, seen: CGRect(x: -1, y: -1, width: width + 2, height: height + 2).applying(way.inverted()), scale: hypot(way.a, way.b), blend: blend, opacity: alpha)
         case .clear(let r): list.fill(.rect(r), .color(.black), blend: .clear)
         case .image(let i, let r):
             Self.upright(r, list)
-            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way)) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
+            guard i.isMask, let dye = Dye(pen.fill, pen, base, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY).concatenating(way), flipped ? CGFloat(height) : nil) else { return list.image(i, to: r, quality: pen.interpolation, blend: blend, opacity: alpha, tint: i.isMask ? pen.fill : nil) }
             list.layer(opacity: alpha, blend: blend)
             if let ink = dye.ink { list.fill(.rect(r), ink) } else { cover(dye, list, 1, .normal) { list.clip(.rect(r)) } }
             list.image(i, to: r, quality: pen.interpolation, blend: .destinationIn)
@@ -370,7 +370,7 @@ extension CGContext {
             // Glyphs stand up where y goes up.
             let text = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0).concatenating(pen.textMatrix)
             list.transform(text)
-            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }, dye = Dye(pen.fill, pen, base, text.concatenating(way)), ink = dye == nil ? .color(pen.fill) : dye!.ink
+            let down = at.map { CGPoint(x: $0.x, y: -$0.y) }, dye = Dye(pen.fill, pen, base, text.concatenating(way), flipped ? CGFloat(height) : nil), ink = dye == nil ? .color(pen.fill) : dye!.ink
             guard let ink else {
                 let whole = CGMutablePath()
                 for (p, at) in zip(DisplayList.outlines(font, size: size, all, wide: font.listKind == 0 ? nil : all.map { (font as! any SizedFont).listAdvance($0) }), down) { whole.addPath(p, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: at.x, ty: at.y)) }
@@ -382,7 +382,7 @@ extension CGContext {
         case .letters(let font, let size, let all, let line, let up):
             let over = up ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0) : .identity, color = line == nil ? pen.fill : pen.stroke
             list.transform(over)
-            guard let dye = Dye(color, pen, base, over.concatenating(way)) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
+            guard let dye = Dye(color, pen, base, over.concatenating(way), flipped ? CGFloat(height) : nil) else { return list.letters(font, size: size, all, .color(color), line: line, blend: blend, opacity: alpha) }
             if let ink = dye.ink { return list.letters(font, size: size, all, ink, line: line, blend: blend, opacity: alpha) }
             // The letters are cut out of what covers everything.
             list.layer(opacity: alpha, blend: blend)

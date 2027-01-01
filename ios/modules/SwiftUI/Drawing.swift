@@ -275,10 +275,11 @@ extension Box {
 
 extension Around {
     /// What is inside, seen through a turn in space.
-    final func turn3(_ own3: CATransform3D, _ pen: Pen) {
+    final func turn3(_ own3: CATransform3D, _ pen: Pen) { turn3(own3, pen) { own.write(pen) } }
+    final func turn3(_ own3: CATransform3D, _ pen: Pen, _ inner: () -> Void) {
         let t = mirrored(own3)
         if t.isFlat { pen.list.save(); pen.list.transform(t.flat) } else { pen.list.turned(own.reach, t.onPlane) }
-        own.write(pen)
+        inner()
         pen.list.restore()
     }
     /// Where the leading end is the right one all of a turn is seen in a mirror.
@@ -351,21 +352,30 @@ extension Marked {
         }
     }
     func beforeTurning(_ p: CGPoint) -> CGPoint? {
-        guard let t = turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning).map(CATransform3DMakeAffineTransform) else { return p }
+        guard let t = turning.map(CATransform3DMakeAffineTransform) ?? solid.map(mirrored) ?? effect.flatMap(seenTurning) else { return p }
         return p.before(t)
     }
-    private func seenTurning(_ e: any VisualEffect) -> CGAffineTransform? {
+    private func seenTurning(_ e: any VisualEffect) -> CATransform3D? {
         guard let c = e as? any Affecting else { return nil }
         let v = c.affects.values, own = seenTurning(c.inner)
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
-        let t: CGAffineTransform
+        func flat(_ t: CGAffineTransform, _ at: CGPoint) -> CATransform3D { CATransform3DMakeAffineTransform(around(t, at)) }
+        let t: CATransform3D
         switch c.affects.name {
-        case "offset": let s = v[0] as! CGSize; t = around(CGAffineTransform(translationX: s.width, y: s.height), .zero)
-        case "scaleEffect": let two = v.count == 3, x = number(0); t = around(CGAffineTransform(scaleX: x, y: two ? number(1) : x), frame.at(v[two ? 2 : 1] as! UnitPoint))
-        case "rotationEffect": t = around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "offset": let s = v[0] as! CGSize; t = flat(CGAffineTransform(translationX: s.width, y: s.height), .zero)
+        case "scaleEffect": let two = v.count == 3, x = number(0); t = flat(CGAffineTransform(scaleX: x, y: two ? number(1) : x), frame.at(v[two ? 2 : 1] as! UnitPoint))
+        case "rotationEffect": t = flat(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "rotation3DEffect": guard let s = space(v[0] as! Turn3) else { return own }; t = mirrored(s)
         default: return own
         }
-        return own.map { $0.concatenating(t) } ?? t
+        return own.map { $0.then(t) } ?? t
+    }
+    private func space(_ r: Turn3) -> CATransform3D? {
+        guard r.x != 0 || r.y != 0 || r.z != 0 else { return nil }
+        let at = frame.at(r.anchor)
+        var far = CATransform3DIdentity
+        far.m34 = -r.perspective / max(1, max(frame.width, frame.height))
+        return CATransform3DMakeTranslation(-at.x, -at.y, -r.deep).then(CATransform3DMakeRotation(r.angle.radians, r.x, r.y, r.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, r.deep))
     }
     /// How it is turned in space, if it says so.
     private var solid: CATransform3D? {
@@ -374,11 +384,8 @@ extension Marked {
         if name == "projectionEffect" { t = CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then((v[0] as! ProjectionTransform).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0)) }
         else {
             func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
-            let axis = v[1] as! (x: CGFloat, y: CGFloat, z: CGFloat), at = frame.at(v[2] as! UnitPoint), z = number(3)
-            guard axis.x != 0 || axis.y != 0 || axis.z != 0 else { return nil }
-            var far = CATransform3DIdentity
-            far.m34 = -number(4) / max(1, max(frame.width, frame.height))
-            t = CATransform3DMakeTranslation(-at.x, -at.y, -z).then(CATransform3DMakeRotation((v[0] as! Angle).radians, axis.x, axis.y, axis.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, z))
+            let axis = v[1] as! (x: CGFloat, y: CGFloat, z: CGFloat)
+            return space(Turn3(angle: v[0] as! Angle, x: axis.x, y: axis.y, z: axis.z, anchor: v[2] as! UnitPoint, deep: number(3), perspective: number(4)))
         }
         return t
     }
@@ -424,8 +431,12 @@ extension Marked {
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; seen(c.inner, p) }
         case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), frame.at(v[two ? 2 : 1] as! UnitPoint)) }
         case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "rotation3DEffect": if let t = space(v[0] as! Turn3) { turn3(t, pen) { seen(c.inner, pen) } } else { seen(c.inner, pen) }
         case "blur": pen.layer(filters: number(0) > 0 ? [.blur(number(0))] : []) { seen(c.inner, $0) }
         case "brightness": let b = number(0); pen.layer(filters: [.colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0])]) { seen(c.inner, $0) }
+        case "contrast": let k = number(0), t = (1 - k) / 2; pen.layer(filters: [.colors([k, 0, 0, 0, t, 0, k, 0, 0, t, 0, 0, k, 0, t, 0, 0, 0, 1, 0])]) { seen(c.inner, $0) }
+        case "saturation": pen.layer(filters: [.saturation(number(0))]) { seen(c.inner, $0) }
+        case "hueRotation": pen.layer(filters: [.hue((v[0] as! Angle).radians)]) { seen(c.inner, $0) }
         default: unready("the visual effect \(c.affects.name)") as Void
         }
     }

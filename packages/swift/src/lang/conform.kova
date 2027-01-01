@@ -148,7 +148,14 @@ pub fn (w: mut Program)->conformance(type: u32, protocol: u32, g: u32) u32 {
 fn (w: mut Program)->promises(any: u32, protocol: u32) bool {
     let t: Ty = w.types.at(any)
     for i in 0..<(usize(t.count) / 2) {
-        if w->implies(w.types.part(any, 2 * i), protocol) {
+        let one: u32 = w.types.part(any, 2 * i)
+        if w->implies(one, protocol) {
+            return true
+        }
+        // `protocol P: SomeClass`
+        w->refine(one)
+        let above: u32 = w.nominal(one).superclass
+        if above != 0 && w->conformance(above, protocol, NO_GENERICS) != 0 {
             return true
         }
     }

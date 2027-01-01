@@ -149,6 +149,7 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
     /// Red, green, blue and opacity in sRGB, between 0 and 1.
     public var rgba: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
         let c = components!
+        if pattern != nil { return (0, 0, 0, c.last ?? 1) }
         if let own = colorSpace!.own { let (r, g, b) = own.rgb(c); return (r, g, b, c.last ?? 1) }
         switch (colorSpace!.numberOfComponents, colorSpace!.name as String?) {
         case (1, let n?) where n.contains("Linear"): let g = Self.tone(c[0]); return (g, g, g, c[1])

@@ -176,7 +176,6 @@ public struct Issue: Sendable, CustomStringConvertible {
     @discardableResult public static func record(_ error: any Error, _ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = SourceLocation()) -> Issue { said(.errorCaught(error), "Caught error: \(error)", comment, l, severity) }
     @discardableResult static func said(_ kind: Kind, _ text: String, _ comment: Comment?, _ l: SourceLocation?, _ severity: Severity = .error) -> Issue {
         let one = Issue(kind: kind, severity: severity, comments: comment.map { [$0] } ?? [], sourceLocation: l, text: text)
-        if ExitTest.tells != nil { ExitTest.tell(one); return one }
         for known in Running.known.reversed() where known(one) { print("✘ Test recorded a known issue\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
         if severity == .warning { print("⚠ Test recorded a warning\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
         Running.failures += 1

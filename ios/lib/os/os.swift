@@ -71,6 +71,14 @@ public enum _Signposts {
         lock.withLock { all.append(one); if all.count > most { all.removeFirst(most / 2) } }
     }
     public static func of(_ subsystem: String, _ category: String, _ name: String) -> [One] { let k = key(subsystem, category, name); return lock.withLock { all.filter { $0.of == k } } }
+    /// When each that was begun and ended did so
+    public static func intervals(_ subsystem: String, _ category: String, _ name: String) -> [(UInt64, UInt64)] {
+        var open: [UInt64: UInt64] = [:], out: [(UInt64, UInt64)] = []
+        for one in of(subsystem, category, name) {
+            switch one.type { case .begin: open[one.id] = one.at; case .end: if let from = open.removeValue(forKey: one.id) { out.append((from, one.at)) }; case .event: break }
+        }
+        return out
+    }
     static func number() -> UInt64 { lock.withLock { last += 1; return last } }
 }
 public struct OSSignpostID: Hashable, Comparable, Sendable {

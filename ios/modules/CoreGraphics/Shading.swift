@@ -169,11 +169,14 @@ public struct CGPatternCallbacks {
     public init(version: UInt32, drawPattern: CGPatternDrawPatternCallback?, releaseInfo: CGPatternReleaseInfoCallback?) { (self.version, self.drawPattern, self.releaseInfo) = (version, drawPattern, releaseInfo) }
 }
 public final class CGPattern: @unchecked Sendable {
-    enum Kind { case cells(CGRect, CGFloat, CGFloat, colored: Bool, (CGContext) -> Void), shading(CGShading) }
+    enum Kind { case cells(CGRect, CGFloat, CGFloat, colored: Bool, (CGContext) -> Void), shading(CGShading), picture(CGImage) }
     let kind: Kind, matrix: CGAffineTransform
     /// Whether the matrix leads to the device and not to the space that the context began with.
     let isWhole: Bool
     private var release: (() -> Void)?
+    /// A picture over and over, and the way from its px to the space of what it fills, where y goes down.
+    @_spi(Modules) public convenience init(_ i: CGImage, _ t: CGAffineTransform) { self.init(.picture(i), t) }
+    var picture: (CGImage, CGAffineTransform)? { if case .picture(let i) = kind { (i, matrix) } else { nil } }
     var isColored: Bool { if case .cells(_, _, _, let c, _) = kind { c } else { true } }
     init(_ k: Kind, _ m: CGAffineTransform, whole: Bool = false) { (kind, matrix, isWhole) = (k, m, whole) }
     public convenience init?(info: UnsafeMutableRawPointer?, bounds: CGRect, matrix: CGAffineTransform, xStep: CGFloat, yStep: CGFloat, tiling: CGPatternTiling, isColored: Bool, callbacks: UnsafePointer<CGPatternCallbacks>) {
@@ -212,20 +215,21 @@ extension CGColor {
         guard s.model == .pattern else { return nil }
         self.init(s, Array(UnsafeBufferPointer(start: components, count: s.numberOfComponents + 1)), pattern)
     }
-    convenience init(_ p: CGPattern, tint: CGColor? = nil) { self.init(CGColorSpace(patternBaseSpace: tint?.colorSpace)!, tint?.components ?? [1], p) }
+    @_spi(Modules) public convenience init(_ p: CGPattern, tint: CGColor? = nil) { self.init(CGColorSpace(patternBaseSpace: tint?.colorSpace)!, tint?.components ?? [1], p) }
 }
 /// How it is drawn, when it isn't one colour: `way` is what a shape goes through on its way to the device.
 struct Dye {
     private let pattern: CGPattern, toDevice: CGAffineTransform, way: CGAffineTransform, tint: CGColor
-    init?(_ c: CGColor, _ pen: Pen, _ base: CGAffineTransform, _ way: CGAffineTransform) {
+    init?(_ c: CGColor, _ pen: Pen, _ base: CGAffineTransform, _ way: CGAffineTransform, _ flip: CGFloat?) {
         guard let p = c.pattern else { return nil }
-        (pattern, toDevice, self.way, tint) = (p, p.isWhole ? p.matrix : p.matrix.concatenating(CGAffineTransform(translationX: pen.phase.width, y: pen.phase.height)).concatenating(base), way, c.plain)
+        (pattern, toDevice, self.way, tint) = (p, p.isWhole ? p.matrix : p.matrix.concatenating(CGAffineTransform(translationX: pen.phase.width, y: pen.phase.height)).concatenating(base).concatenating(p.picture != nil && flip != nil ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: flip!) : .identity), way, c.plain)
     }
     var ink: Ink? {
         let back = toDevice.concatenating(way.inverted())
         switch pattern.kind {
         case .cells: return pattern.tile(toDevice, tint).map { .tiles($0.0, $0.1.concatenating(back)) }
         case .shading(let s): return s.ink(back)
+        case .picture(let i): return .tiles(i, back)
         }
     }
     /// Lays it over everything, in the space of the shape.

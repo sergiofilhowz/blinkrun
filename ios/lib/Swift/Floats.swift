@@ -78,7 +78,7 @@
     func truncatingRemainder(dividingBy other: Double) -> Double { return Double(_fmod(Double(self), Double(other))) }
     mutating func formRemainder(dividingBy other: Double) { self = remainder(dividingBy: other) }
     mutating func formTruncatingRemainder(dividingBy other: Double) { self = truncatingRemainder(dividingBy: other) }
-    func addingProduct(_ lhs: Double, _ rhs: Double) -> Double { return Double(_fma(Double(lhs), Double(rhs), Double(self))) }
+    @_native("fused") func addingProduct(_ lhs: Double, _ rhs: Double) -> Double
     mutating func addProduct(_ lhs: Double, _ rhs: Double) { self = addingProduct(lhs, rhs) }
     func rounded(_ rule: FloatingPointRoundingRule) -> Double { return Double(_rounded(Double(self), rule)) }
     mutating func round(_ rule: FloatingPointRoundingRule) { self = rounded(rule) }
@@ -226,7 +226,7 @@
     func truncatingRemainder(dividingBy other: Float) -> Float { return Float(_fmod(Double(self), Double(other))) }
     mutating func formRemainder(dividingBy other: Float) { self = remainder(dividingBy: other) }
     mutating func formTruncatingRemainder(dividingBy other: Float) { self = truncatingRemainder(dividingBy: other) }
-    func addingProduct(_ lhs: Float, _ rhs: Float) -> Float { return Float(_fma(Double(lhs), Double(rhs), Double(self))) }
+    @_native("fused") func addingProduct(_ lhs: Float, _ rhs: Float) -> Float
     mutating func addProduct(_ lhs: Float, _ rhs: Float) { self = addingProduct(lhs, rhs) }
     func rounded(_ rule: FloatingPointRoundingRule) -> Float { return Float(_rounded(Double(self), rule)) }
     mutating func round(_ rule: FloatingPointRoundingRule) { self = rounded(rule) }
@@ -374,7 +374,7 @@
     func truncatingRemainder(dividingBy other: Float16) -> Float16 { return Float16(_fmod(Double(self), Double(other))) }
     mutating func formRemainder(dividingBy other: Float16) { self = remainder(dividingBy: other) }
     mutating func formTruncatingRemainder(dividingBy other: Float16) { self = truncatingRemainder(dividingBy: other) }
-    func addingProduct(_ lhs: Float16, _ rhs: Float16) -> Float16 { return Float16(_fma(Double(lhs), Double(rhs), Double(self))) }
+    func addingProduct(_ lhs: Float16, _ rhs: Float16) -> Float16 { return Float16(Double(self).addingProduct(Double(lhs), Double(rhs))) }
     mutating func addProduct(_ lhs: Float16, _ rhs: Float16) { self = addingProduct(lhs, rhs) }
     func rounded(_ rule: FloatingPointRoundingRule) -> Float16 { return Float16(_rounded(Double(self), rule)) }
     mutating func round(_ rule: FloatingPointRoundingRule) { self = rounded(rule) }
@@ -522,7 +522,7 @@
     func truncatingRemainder(dividingBy other: CGFloat) -> CGFloat { return CGFloat(_fmod(Double(self), Double(other))) }
     mutating func formRemainder(dividingBy other: CGFloat) { self = remainder(dividingBy: other) }
     mutating func formTruncatingRemainder(dividingBy other: CGFloat) { self = truncatingRemainder(dividingBy: other) }
-    func addingProduct(_ lhs: CGFloat, _ rhs: CGFloat) -> CGFloat { return CGFloat(_fma(Double(lhs), Double(rhs), Double(self))) }
+    @_native("fused") func addingProduct(_ lhs: CGFloat, _ rhs: CGFloat) -> CGFloat
     mutating func addProduct(_ lhs: CGFloat, _ rhs: CGFloat) { self = addingProduct(lhs, rhs) }
     func rounded(_ rule: FloatingPointRoundingRule) -> CGFloat { return CGFloat(_rounded(Double(self), rule)) }
     mutating func round(_ rule: FloatingPointRoundingRule) { self = rounded(rule) }
