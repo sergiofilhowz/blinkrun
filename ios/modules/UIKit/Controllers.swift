@@ -169,7 +169,7 @@ import CoreGraphics
     open var isBeingPresented: Bool { passage == .comes }
     open var isBeingDismissed: Bool { passage == .goes }
     /// What goes along while this one comes or goes, or one that it is in
-    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? parent?.transitionCoordinator }
+    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? passing ?? parent?.transitionCoordinator }
     var going: Coordinator?
     open var isMovingToParent: Bool { moving == true }
     open var isMovingFromParent: Bool { moving == false }
@@ -309,8 +309,6 @@ import CoreGraphics
     private var ownHow: UIPresentationController?
     /// What goes on while one takes the place of another
     var passing: Passing?
-    /// What goes along while this one comes or goes, or one that it is in
-    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { passing ?? parent?.transitionCoordinator }
     func presented(as t: UITraitCollection?) { imposed = t }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
