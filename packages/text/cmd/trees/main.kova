@@ -11,7 +11,11 @@ import text::utf16
 // their licence; THIRD_PARTY_NOTICES.md has them. An iPhone cuts words of Czech, Hungarian and
 // Romanian too, whose patterns aren't taken: they are under the GPL, or say nothing.
 //
-//     kova run cmd/trees -- <folder of ICU's files> <folder of TeX's files> data/trees.bin
+//     kova run --release cmd/trees -- <folder of ICU's files> <folder of TeX's files> cmd/trees/measured.txt data/trees.bin
+//
+// An iPhone has TeX's patterns as they were in May 2010 (commit 639d66bd64 of
+// hyphenation/tex-hyphen), so those of German and Spanish are of then, and Portuguese's are 1.3 of
+// 2015 (6504a94aff), which are the same; the others have hardly changed since.
 
 const MOST: usize = 1 << 24
 
@@ -75,11 +79,13 @@ fn block(text: String, name: String) List<String> {
     return out
 }
 
+// A digit is 3 bits on a phone: an 8, which TeX's files have to forbid a cut by all means, is
+// nothing.
 fn row_of(pattern: String) Row {
     var row = Row{ letters: List<u16>.new(), digits: List<u8>.from([0]) }
     for c in utf16::from_text(pattern) {
         if c >= 0x30 && c <= 0x39 {
-            row.digits[row.digits.len() - 1] = u8(c - 0x30)
+            row.digits[row.digits.len() - 1] = u8(c - 0x30) & 7
         } else {
             row.letters->push(c)
             row.digits->push(0)
@@ -88,7 +94,27 @@ fn row_of(pattern: String) Row {
     return row
 }
 
-fn patterns(text: String) List<Row> {
+// The words after the name of a language in `measured.txt`, or after the `*` of all.
+fn measured(text: String, language: String) List<String> {
+    var out = List<String>.new()
+    for wanted in ["*", language] {
+        for line in text.lines() {
+            var is_first: bool = true
+            var is_wanted: bool = false
+            for word in line.words() {
+                if is_first {
+                    is_wanted = word == wanted
+                    is_first = false
+                } else if is_wanted {
+                    out->push(word.clone())
+                }
+            }
+        }
+    }
+    return out
+}
+
+fn patterns(text: String, also: []String) List<Row> {
     var all = Map<String, Row>.new()
     for one in block(text, "\\patterns") {
         let row: Row = row_of(one)
@@ -96,7 +122,15 @@ fn patterns(text: String) List<Row> {
         all->put(own key, own row)
     }
     // A word that is cut in its own way is a pattern of the whole word that nothing goes above.
-    for word in block(text, "\\hyphenation") {
+    var whole: List<String> = block(text, "\\hyphenation")
+    for word in also {
+        if word.starts_with("!") {
+            all->remove(utf16::to_text(row_of(word[1..]).letters))
+        } else {
+            whole->push(word.clone())
+        }
+    }
+    for word in whole {
         var row = Row{ letters: List<u16>.from([0x2E]), digits: List<u8>.from([0, 0]) }
         for c in utf16::from_text(word) {
             if c == 0x2D {
@@ -311,6 +345,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
         all->push(packed_tree(own rows, 16 + u8(count > 50_000)))
         try stdout::print("${name}: ${count} words, ${all[i].len()} bytes\n", io)
     }
+    let known: String = try read(args[3], io)
     for name in trees::CUT {
         var file: String = name.clone()
         match name {
@@ -321,7 +356,10 @@ fn main(args: []String, io: std::Io) !std::IoError {
             "nb" => file = "no"
             _ => {}
         }
-        let rows: List<Row> = patterns(try read("${args[2]}/hyph-${file}.tex", io))
+        let rows: List<Row> = patterns(
+            try read("${args[2]}/hyph-${file}.tex", io),
+            measured(known, name),
+        )
         let count: usize = rows.len()
         all->push(
             packed_tree(own rows, 13 + u8(count > 1000) + u8(count > 4000) + u8(count > 20_000)),
@@ -339,7 +377,7 @@ fn main(args: []String, io: std::Io) !std::IoError {
     for one in all {
         out->append(one)
     }
-    var file = try fs::FileWriter.open(args[3], fs::IfExists.Truncate, io)
+    var file = try fs::FileWriter.open(args[4], fs::IfExists.Truncate, io)
     try file->write(out, io)
     try stdout::print("${out.len()} bytes\n", io)
 }
