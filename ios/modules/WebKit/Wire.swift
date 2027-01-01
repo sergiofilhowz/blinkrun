@@ -77,6 +77,7 @@ import Native
         case .answer: later.removeValue(forKey: r.word())?(&r)
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
         case .saved: WKDownload.hears(&r)
+        case .challenge: Challenges.asks(&r, view)
         case .kept: stores[r.word()]?.keeps(&r)
         case let kind?: if let view { view.hears(kind, &r) } else if kind.stands { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
@@ -102,7 +103,7 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved, goesWithin }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved, goesWithin, challenge }
 extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }

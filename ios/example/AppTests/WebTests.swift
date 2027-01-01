@@ -5,6 +5,7 @@ import Testing
 import SwiftUI
 import UIKit
 import WebKit
+import Network
 
 /// Pages in a web view: what is loaded, whom it tells, and what its scripts and the app say to each other.
 @MainActor struct WebTests {
@@ -580,5 +581,62 @@ import WebKit
             return b
         }
         #expect(color(20)[0] > 200 && color(20)[2] < 50 && color(180)[2] > 200 && color(180)[0] < 50)
+    }
+
+    /// A server that lets nobody in who hasn't the word
+    final class Gate: @unchecked Sendable {
+        let l: NWListener
+        private(set) var heard: [String] = []
+        init() throws { let p = NWParameters.tcp; p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any); l = try NWListener(using: p) }
+        func opens() async -> String {
+            l.newConnectionHandler = { [weak self] c in c.start(queue: .main); self?.hears(c, Data()) }
+            return await withCheckedContinuation { done in
+                var once = false
+                l.stateUpdateHandler = { [l] s in if case .ready = s, !once { once = true; done.resume(returning: "http://127.0.0.1:\(l.port!.rawValue)") } }
+                l.start(queue: .main)
+            }
+        }
+        private func hears(_ c: NWConnection, _ had: Data) {
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] d, _, _, _ in
+                guard let self, let d else { return }
+                let all = had + d, text = String(decoding: all, as: UTF8.self)
+                guard text.contains("\r\n\r\n") else { return self.hears(c, all) }
+                let isIn = text.contains("Authorization: Basic dTpw"), path = text.split(separator: " ")[1]
+                self.heard.append("\(path) \(isIn)")
+                let body = isIn ? "<title>in</title>in" : "<title>out</title>out"
+                let head = isIn ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"here\""
+                c.send(content: Data("\(head)\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), completion: .contentProcessed { _ in c.cancel() })
+            }
+        }
+    }
+    final class Names: NSObject, WKNavigationDelegate {
+        var heard: [String] = [], gives: [(URLSession.AuthChallengeDisposition, URLCredential?)] = [], rests: CheckedContinuation<Void, Never>?
+        func webView(_ w: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            heard.append("asked \(c.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic) \(c.protectionSpace.realm ?? "nil") \(c.previousFailureCount)")
+            let (how, with) = gives.isEmpty ? (.performDefaultHandling, nil) : gives.removeFirst()
+            completionHandler(how, with)
+        }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes"); rests?.resume(); rests = nil }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).code)"); rests?.resume(); rests = nil }
+    }
+    @Test func serversThatAskForAName() async throws {
+        let gate = try Gate(), base = await gate.opens(), c = WKWebViewConfiguration(), names = Names()
+        defer { gate.l.cancel() }
+        c.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: c)
+        web.navigationDelegate = names
+        func open(_ path: String, _ gives: (URLSession.AuthChallengeDisposition, URLCredential?)...) async throws -> String? {
+            (names.heard, names.gives) = ([], gives)
+            await withCheckedContinuation { names.rests = $0; web.load(URLRequest(url: URL(string: base + path)!)) }
+            return try await web.evaluateJavaScript("document.body.innerText") as? String
+        }
+        func name(_ word: String) -> (URLSession.AuthChallengeDisposition, URLCredential?) { (.useCredential, URLCredential(user: "u", password: word, persistence: .forSession)) }
+        // Without a name there is what the server says to strangers.
+        #expect(try await open("/a") == "out" && names.heard == ["asked true here 0", "finishes"])
+        #expect(try await open("/b", (.cancelAuthenticationChallenge, nil)) == "out" && names.heard == ["asked true here 0", "fails -999"])
+        #expect(try await open("/c", name("wrong"), name("p")) == "in" && names.heard == ["asked true here 0", "asked true here 1", "finishes"])
+        // It is known from then on.
+        #expect(try await open("/c/d") == "in" && names.heard == ["finishes"])
+        #expect(gate.heard.contains("/c/d true"))
     }
 }
