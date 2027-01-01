@@ -1,48 +1,54 @@
 // What system symbols are called by who reads the screen, where SymbolWords.swift can't put it together from the parts of the name. First
 // those that say what a button with it usually does, which hold for it filled and in a circle too; then what others look like; then parts.
 
-a.circle|A Circle
-a.square|A Square
 airplane|airplane mode
+alarm|alarm
 ant|report issue
-antenna.radiowaves.left.and.right|cellular data
+app|App
 app.badge|notifications
 app.gift|gift
+appletv|Apple TV
 archivebox|archive
 arrow.clockwise|refresh
+arrow.down.circle|Arrow Down Circle
 arrow.down.right.and.arrow.up.left|exit full screen
 arrow.down.to.line|end
-arrow.left.circle|Arrow Left Circle
 arrow.right.circle|Arrow Right Circle
 arrow.right.to.line.compact|tab
+arrow.trianglehead.up.and.down.righttriangle.up.righttriangle.down|Up and down triangle-headed arrows with filled up and down right-triangle markers
 arrow.up.arrow.down|sort
+arrow.up.circle|Arrow Up Circle
 arrow.up.left.and.arrow.down.right|enter full screen
 arrow.up.to.line|home
 arrow.uturn.backward|undo
 arrow.uturn.forward|redo
 arrow.uturn.left|undo
-arrowshape.turn.up.forward|Forward
 arrowshape.turn.up.left|reply
+arrowshape.turn.up.right|Forward
+arrowtriangle.left|Triangle arrow left
 aspectratio|change aspect ratio
 at|connect
+backward|Back
 backward.end|go to start
-backward.end.fill|go to end
-backward.fill|Back
 bag|shopping bag
 bell|notifications
 bell.slash|notifications off
+bold|bold
 bolt|flash
+bolt.horizontal|Disconnect
 book|bookmark
+bookmark|bookmark
 bubble.left|comment left
 bubble.left.and.bubble.right|conversation
 bubble.right|comment right
 building.2|business
-c.circle|C Circle
+burn|burn
+bus|bus
 calendar|calendar
 calendar.badge.clock|date and time
 calendar.badge.plus|add to calendar
+camera|camera
 captions.bubble|captions
-car|car
 cart|shopping cart
 character.cursor.ibeam|insert text
 character.textbox|insert textbox
@@ -50,31 +56,30 @@ chart.bar|chart column
 chart.line.uptrend.xyaxis|chart line
 chart.pie|chart pie
 checkmark|selected
+checkmark.circle.badge.questionmark|Checkmark in a filled circle with a question mark badge
 checkmark.seal|verified
-chevron.backward|Back
 chevron.down|go down
-chevron.forward|Forward
-chevron.left|Back
 chevron.left.forwardslash.chevron.right|embed code
-chevron.right|Forward
 chevron.right.circle|go right
 chevron.up|go up
+circle|Circle
+circle.square|Circle inside a filled square
+clear|Clear
 clock|clock
 cloud|mostly cloudy
 cloud.sun|partly cloudy
-command|command
+cloud.sun.rain|Scattered showers
+control|control
 creditcard|card
-crown|Crown
+crop|crop
 delete.left|backspace
-doc.fill|Document
-doc.on.doc.fill|Copy
-doc.text.fill|Plain text document
 dot.radiowaves.left.and.right|radio
-ellipsis|More
+drop.triangle|Liquid detect
+ellipsis.circle|More
 envelope|get mail
 envelope.badge|mark unread
 envelope.open|mark read
-exclamationmark.bubble.fill|report
+escape|escape
 exclamationmark.icloud|iCloud upload error
 exclamationmark.triangle|warning
 eye|show
@@ -83,16 +88,20 @@ faceid|face id
 figure.walk|walk
 film|movie
 flag|flag
+flame|Flame
+fn|fn function key
 folder|move
 folder.badge.minus|new folder
 folder.badge.plus|new folder
 forward|go forward
-forward.end|go to end
-forward.end.fill|go to start
-forward.fill|Forward
-gamecontroller.fill|Game controller
+function|function
+gamecontroller|Game controller
 gear|settings
 gearshape.2|advanced
+gift|gift
+graduationcap|Itunes u
+grid|grid
+h.square.on.square|Letter h in a square on a filled square
 hammer|build
 hand.raised|block
 hand.raised.slash|unblock
@@ -105,79 +114,97 @@ heart.slash|unlove
 hourglass|duration
 hourglass.bottomhalf.filled|duration start
 hourglass.tophalf.filled|duration end
-house|home
 icloud|iCloud
 icloud.and.arrow.down|iCloud download
 icloud.and.arrow.up|iCloud upload
 icloud.slash|not uploaded to iCloud
-info.circle.fill|info
+info|info
 ipad|iPad
 ipad.gen1|iPad, first generation
+ipad.gen1.landscape.badge.play|iPad gen1 landscape with a play badge
+ipad.landscape|iPad in landscape orientation
 iphone|iPhone
-iphone.gen1|iPhone, first generation
+iphone.and.arrow.forward.inward|iPhone with a forward-inward arrow
+iphone.gen2|iPhone
 iphone.gen3|iPhone, third generation
+iphone.radiowaves.left.and.right|iPhone emitting radio waves to both sides
+italic|italic
+j.square.on.square|J square on in a filled square
 key|passwords
 keyboard.chevron.compact.down|hide keyboard
-ladybug|Ladybug
-leaf.fill|Leaf
-line.3.horizontal|drag
 line.3.horizontal.decrease|filter
 link|link
+link.icloud|iCloud attachement
 list.bullet.below.rectangle|split view vertically
 list.bullet.indent|bulletest list indent
 list.number|numbered list
 location|location services
 location.circle|orient to phone
-location.slash.fill|location services off
-lock|lock
+location.slash|location services off
+lock.circle|lock
 lock.open|unlock
 lock.rotation|lock rotation
 lock.slash|lock off
-magnifyingglass|Search
 magnifyingglass.circle|search
 map|show map
 mappin|map pin
 mappin.and.ellipse|remove map pin
-megaphone|Megaphone
-mic.fill|Microphone
+memories|memories
+message|message
 minus|remove
 moon|do not disturb
 moon.stars|clear night
 moon.zzz|snooze
+multiply.circle|X Circle
 music.note|song
 music.note.list|playlist
-music.note.tv.fill|music video
+music.note.tv|music video
+network|Network nodes connected by lines
 nosign|stop
+option|option
 paintbrush|format
+paperclip.circle|Attachments
 paperplane|send
 pause|pause
+pawprint|Pawprint
 pencil|edit
 pencil.and.outline|annotate
 person.crop.circle|account
-phone.fill|Call
-photo|photo
+phone|Call
+pin|pin
 pin.slash|remove pin
 pip.enter|minimize video
 pip.exit|maximize video
-play|play
+play.circle|play
 play.rectangle|slideshow
-playpause.fill|go backward
+playpause.circle|Play / pause
 plus|add
 plus.bubble|comment
 plus.magnifyingglass|zoom in
+plus.rectangle.fill.on.rectangle|Plus rectangle on in a filled rectangle
+plus.square.fill.on.square|Duplicate
 plus.square.on.square|duplicate
 plusminus.circle|exposure
+power|power
 printer|print
+purchased|purchased
 qrcode|qr code
 qrcode.viewfinder|scan qr code
 questionmark.diamond|question
+quote.bubble|Bubble
+r.square.on.square|R square on in a filled square
+rectangle|rectangle
 rectangle.compress.vertical|skip slide
+rectangle.fill.on.rectangle.angled|Study Cards
 rectangle.on.rectangle|screen sharing
-repeat|repeat 1
+rectangle.stack|Stack of rectangles
 repeat.1|go forward
-shield.fill|Shield
-shippingbox.fill|Box
+safari|safari
+shift|shift
+shippingbox|Box
+shuffle|shuffle
 sidebar.left|split view horizontally left
+signature|signature
 slider.horizontal.3|edit
 snowflake|snow flurry
 sparkles|sparkle
@@ -186,19 +213,24 @@ speaker.slash|mute
 speaker.wave.1|volume low
 speaker.wave.2|volume high
 speaker.wave.3|volume highest
+square|square
 square.and.arrow.down|download
 square.and.arrow.down.on.square|download multiple
-square.and.arrow.up|Share
-square.and.arrow.up.fill|share
 square.and.pencil|compose
 square.dashed|rectangular selection
-square.grid.2x2.fill|Grid 2x2
+square.fill.and.line.vertical.and.square|Filled square, vertical line, and another filled square
+square.fill.on.circle|Shape
 square.stack.3d.up|hdr
 star|favorite
 star.slash|remove favorite
+staroflife|Medical id
 strikethrough|strike through
+suit.heart|Remove from favorites
 sun.max|brightness higher
+sunrise|sunrise
+sunset|sunset
 tablecells|table
+tag|tag
 text.alignleft|align left
 text.append|move to bottom of list
 text.badge.plus|add list
@@ -215,411 +247,749 @@ tray|inbox
 tray.2|all mailboxes
 tray.and.arrow.up|outbox
 tv|tv
-video.fill|facetime video call
+underline|underline
+video|video
 video.slash|video camera off
-x.circle.fill|Close
-xmark|Close
 xmark.bin|junk
 xmark.circle|close
-xmark.circle.fill|Close
 xmark.icloud|removed from iCloud
 xmark.octagon|error
+xmark.seal|Not verified
 
-10.arrow.trianglehead.clockwise|Number ten with a clockwise triangle-headed arrow
+2h|2H
 9|9
+a.circle|A Circle
+a.circle.fill|A circle
+abs|Abs antilock braking system
+ac|A/C
 accessibility|Accessibility logo with outstretched arms and legs
-allergens|Allergens warning symbol
+airplay.audio|AirPlay audio triangle with radio waves
+airplay.video|AirPlay video triangle on a screen
 alt|Alt key cap
-app|App
+angle|Geometric angle
+antenna.radiowaves.left.and.right|cellular data
+app.connected.to.app.below|App rectangle connected to an app below
+apple.homekit|Apple homekit house outline
 apple.terminal|Terminal command-line prompt
+applescript|AppleScript scroll document
+appletvremote.gen4|Apple TV remote
 applewatch|Apple Watch
-arrow.branch|Arrow branching into two paths
+applewatch.radiowaves.left.and.right|Apple watch emitting radio waves to both sides
+apps.iphone|Apps
+arrow.2.squarepath|Two arrows following a square path
+arrow.3.trianglepath|Three arrows following a triangular path
+arrow.backward|Backward-pointing arrow
 arrow.counterclockwise|Counterclockwise curved arrow
+arrow.counterclockwise.circle|Refresh Circle
 arrow.down|Down
-arrow.down.circle|Arrow Down Circle
-arrow.down.circle.fill|Arrow Down Circle
-arrow.down.doc|Next page
-arrow.down.document|Downward arrow on a document
-arrow.down.left|Down-left diagonal arrow
-arrow.down.right|Down-right diagonal arrow
+arrow.down.and.line.horizontal.and.arrow.up|Downward arrow, horizontal line, and upward arrow
+arrow.down.forward|Downward-forward diagonal arrow
+arrow.down.forward.and.arrow.up.backward|Downward-forward arrow and upward-backward arrow
+arrow.down.to.line.compact|End
 arrow.forward|Forward-pointing arrow
 arrow.left|Left
-arrow.left.to.line|Left arrow pointing to a vertical line
+arrow.left.to.line.compact|Left arrow pointing to a line, compact
 arrow.right|Right
-arrow.right.to.line|Tab
-arrow.triangle.2.circlepath|Syncing
-arrow.triangle.branch|Divide
-arrow.triangle.merge|Merge
-arrow.triangle.pull|Triangular arrow with a pull gesture
-arrow.trianglehead.2.clockwise.rotate.90|Two clockwise triangle-headed arrows rotated 90 degrees
 arrow.trianglehead.branch|Triangle-headed arrow branching into two paths
-arrow.trianglehead.clockwise|Clockwise triangle-headed arrow
 arrow.trianglehead.counterclockwise|Counterclockwise triangle-headed arrow
-arrow.turn.down.left|Arrow turning down then left
+arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right|Left and right triangle-headed arrows with left and right right-triangle markers
+arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right.fill|Left and right triangle-headed arrows with filled left and right right-triangle markers
+arrow.trianglehead.merge|Two triangle-headed arrows merging into one
+arrow.trianglehead.swap|Two triangle-headed arrows swapping positions
 arrow.turn.down.right|Arrow turning down then right
+arrow.turn.up.left|Arrow turning up then left
 arrow.up|Up
-arrow.up.circle|Arrow Up Circle
-arrow.up.circle.fill|Arrow Up Circle
-arrow.up.doc|Previous page
-arrow.up.forward.app|Up-forward arrow on an app rectangle
-arrow.up.left|Up-left diagonal arrow
+arrow.up.and.down.and.arrow.left.and.right|Up, down, left, and right arrows
+arrow.up.and.down.and.sparkles|Up and down arrows with sparkles
+arrow.up.and.down.text.horizontal|Up and down arrows with horizontal text lines
+arrow.up.and.line.horizontal.and.arrow.down|Upward arrow, horizontal line, and downward arrow
+arrow.up.bin|Not junk
+arrow.up.left.and.down.right.and.arrow.up.right.and.down.left|Four diagonal arrows pointing up-left, down-right, up-right, and down-left
 arrow.up.right|Up-right diagonal arrow
+arrow.up.to.line.compact|Home
+arrow.uturn.right|Redo
+arrowshape.turn.up.backward|Reply
+arrowshape.turn.up.forward|Forward
+arrowshape.turn.up.forward.fill|Arrow shape curving up then forward, filled
+arrowtriangle.down|Downward-pointing triangle
+arrowtriangle.down.fill|Triangle Arrow Down
+arrowtriangle.left.and.line.vertical.and.arrowtriangle.right|Left-pointing triangle, vertical line, and right-pointing triangle
+arrowtriangle.left.and.line.vertical.and.arrowtriangle.right.fill|Left triangle, vertical line, and right triangle, filled
+arrowtriangle.right.and.line.vertical.and.arrowtriangle.left|Right-pointing triangle, vertical line, and left-pointing triangle
+arrowtriangle.right.and.line.vertical.and.arrowtriangle.left.fill|Right triangle, vertical line, and left triangle, filled
+arrowtriangle.right.fill|Triangle arrow right
+arrowtriangle.up|Upward-pointing triangle
+arrowtriangle.up.fill|Triangle Arrow Up
 atom|Atom with orbiting electrons
-backward|Go backward
-bandage|Adhesive bandage strip
-barcode|Vertical barcode lines
-battery.100|Full battery
-battery.25|Quarter-charged battery
-battery.50|Half-charged battery
-bed.double|Bedtime
+autostartstop|Auto start-stop engine indicator
+b.circle|B Circle
+backward.end.circle.fill|Backward end in a filled circle
+backward.end.fill|go to end
+backward.frame|Backward one frame with a vertical bar and triangle
+backward.frame.fill|Backward one frame, filled
+badge.plus.radiowaves.right|Add station
+banknote|Paper banknote
+barcode.viewfinder|Scan barcode
+baseball|Baseball with stitching
+basketball|Basketball with seam lines
+battery.100percent|Full battery
+bell.and.waves.left.and.right|Bell with sound waves on both sides
 bell.badge|Bell with a notification badge
-bird|Bird
+birthday.cake|Birthday cake with candles
+bolt.batteryblock|Lightning bolt on a battery block
+bolt.horizontal.icloud|Disconnected from iCloud
+bolt.slash|Flash off
+bolt.slash.circle|Flash off
+bonjour|Bonjour network of connected nodes
+book.closed|Closed book
+book.pages|Book with visible pages
 books.vertical|Books standing vertically on a shelf
 books.vertical.fill|Bookshelf
 brain|Human brain
-brain.head.profile|Head profile showing the brain
+brazilianrealsign|Brazilian real currency sign
+bubble.left.and.exclamationmark.bubble.right|Left speech bubble and right bubble with an exclamation mark
 bubble.left.and.text.bubble.right|Left speech bubble and right text bubble
 bubble.middle.bottom|Speech bubble with tail at the middle bottom
-building|Building
+bubbles.and.sparkles|Bubbles with sparkles
+building.2.crop.circle|Business
 building.columns|Building with columns
+building.columns.fill|Building
+burst|Sound effects
+c.circle|C Circle
+cabinet|Filing cabinet
 cable.connector|Cable connector plug
-camera.viewfinder|Screenshot
-capslock|Caps lock
-capsule|Capsule shape
+cable.connector.horizontal|Horizontal cable connector
+cablecar|Cable car
+calendar.badge.minus|Remove from calendar
+camera.macro|Camera macro close-up lens flower
+car|car
+car.fill|car
+cart.badge.plus|Add to shopping cart
 case|Carrying case
 cat|Cat face
 character|Text character glyph
+character.book.closed|Character on a closed book
+character.book.closed.fill|Character on a filled closed book
+character.magnify|Character under a magnifying glass
 characters.uppercase|Uppercase characters
 chart.bar.xaxis|Bar chart with an X axis
 chart.xyaxis.line|XY axis with a trend line
 checklist|Checklist with checkmarks
-checkmark.shield|Checkmark in a shield
+checklist.checked|Checklist with all items checked
+checklist.unchecked|Checklist with unchecked items
+chevron.backward|Back
 chevron.compact.down|Compact downward chevron
+chevron.compact.left|Compact left chevron
+chevron.compact.right|Compact right chevron
 chevron.compact.up|Compact upward chevron
-chevron.left.2|Two left chevrons
+chevron.forward|Forward
+chevron.left|Back
+chevron.left.square|Go left
+chevron.right|Forward
 chevron.right.2|Double right chevron
 chevron.up.chevron.down|Up and down Chevrons
-circle|Circle
-circle.circle|Circle inside a circle
-circle.dashed|Circular selection
-circle.dotted|Dotted circle
-circle.fill|Circle
-circle.grid.2x2|Four circles in a two-by-two grid
-circle.grid.3x3|Nine circles in a three-by-three grid
-circle.grid.cross|Circles arranged in a cross pattern
-circle.lefthalf.filled|Circle with the left half filled
-clear|Clear
-clipboard|Clipboard
-clock.arrow.circlepath|Clock with a circular arrow
+circle.dotted.and.circle|Dotted circle and a solid circle
+circle.grid.cross.down.filled|Circles in a cross with the bottom one filled
+circle.grid.cross.left.filled|Circles in a cross with the left one filled
+circle.grid.cross.right.filled|Circles in a cross with the right one filled
+circle.grid.cross.up.filled|Circles in a cross with the top one filled
+circle.hexagongrid|Circle with circles in a hexagonal grid
+circle.hexagongrid.fill|Circles in a hexagonal grid, filled
+circle.hexagonpath|Circle with a hexagonal path
+circlebadge|Small circle badge
 clock.arrow.trianglehead.2.counterclockwise.rotate.90|Clock with two counterclockwise triangle-headed arrows rotated 90 degrees
 clock.arrow.trianglehead.counterclockwise.rotate.90|Clock with a counterclockwise triangle-headed arrow rotated 90 degrees
-cloud.bolt|Severe thunderstorm
-cloud.rain|Rain
+clock.badge|Clock with a badge
+clock.badge.xmark|Clock with an X badge
+command|command
+compass.drawing|Drafting compass for drawing circles
+computermouse|Computer mouse
+cone|Cone shape
+contextualmenu.and.pointer.arrow|Contextual menu with a pointer arrow
 cpu|CPU chip
+crop.rotate|Crop and rotate
 cross|Medical cross
 cross.case|Medical cross on a case
+cross.vial|Medical cross on a vial
 cube|Depth Effect
-cube.fill|Cube
 cup.and.saucer|Cup on a saucer
 curlybraces|Curly braces pair
-cursorarrow|Cursor arrow pointer
-cursorarrow.click|Cursor arrow with a click indicator
-cylinder|Cylinder shape
+curtains.closed|Curtains, closed
+curtains.open|Curtains, open
 cylinder.split.1x2|Cylinder split into two halves
-decrease.indent|Decrease text indent lines
-delete.right|Backspace
+dehumidifier|Dehumidifier appliance
 desktopcomputer|Computer
-diamond|Diamond shape
-diamond.fill|Diamond
+dial.high|Dial turned to high
+dial.low|Dial turned to low
+dice|Six-sided die showing one pip
+dice.fill|Six-sided die, filled
+die.face.3|Die showing three dots
 display|Mac
-doc.on.clipboard|Paste
-doc.on.doc|Copy
-doc.text|Plain text document
-dock.rectangle|Dock
 document|Document page
+document.badge.arrow.up|Document with an upward arrow badge
+document.fill|Document page, filled
 document.on.document|Document overlapping another document
+document.viewfinder|Document in a viewfinder frame
 dog|Dog silhouette
 dollarsign|Dollar currency sign
+door.garage.closed|Closed garage door
+dot.radiowaves.right|Dot emitting rightward radio waves
+dpad.down.filled|Directional pad with the down button highlighted
+dpad.left.filled|Directional pad with the left button highlighted
+dpad.right.filled|Directional pad with the right button highlighted
+dpad.up.filled|Directional pad with the up button highlighted
 drop.fill|Water drop
-ear|Human ear
-ellipsis.message|Ellipsis on a message bubble
-eurosign|Euro currency sign
+dumbbell|Dumbbell weight
+ellipsis|More
+ellipsis.curlybraces|Ellipsis inside curly braces
+entry.lever.keypad|Entry lever with a keypad
+envelope.badge.shield.half.filled|Envelope with a half-filled shield badge
+exclamationmark.2|Double exclamation mark
+exclamationmark.3|Triple exclamation mark
+exclamationmark.arrow.trianglehead.2.clockwise.rotate.90|Exclamation mark with two clockwise triangle-headed arrows
 exclamationmark.bubble|Alert
+exclamationmark.bubble.fill|report
 exclamationmark.circle|Error
 exclamationmark.circle.fill|Exclamation mark in a filled circle
 exclamationmark.octagon.fill|Exclamation mark in a filled octagon
 externaldrive|External hard drive
+externaldrive.badge.xmark|External drive with an X badge
+externaldrive.connected.to.line.below|External drive connected to a line below
 externaldrive.fill|External hard drive, filled
-eyeglasses|Reading list
-face.dashed|Face with a dashed outline
+eyedropper|Pick color empty
+eyedropper.full|Pick color full
+eyes|Pair of eyes
 face.smiling|Smiling face
-flame|Flame
-flame.fill|Flame
+face.smiling.inverse|Smiling face, inverse
+fan|Fan blades
+fan.ceiling|Ceiling fan
+fan.desk|Desk fan
+faxmachine|Fax machine
+ferry|Ferry boat
+fibrechannel|Fibre channel connector
+figure.arms.open|Figure with arms open
+figure.roll|Figure in a wheelchair rolling
+figure.run|Running
+figure.strengthtraining.functional|Figure doing functional strength training
+figure.wave|Taxi
+filemenu.and.selection|File menu with a selection highlight
+film.stack|Stack of film strips
+firewall|Firewall brick wall with flame
+flag.pattern.checkered|Checkered-pattern flag
 flask|Laboratory flask
+fleuron|Decorative fleuron ornament
+folder.badge.person.crop|Shared Folder
+folder.fill.badge.gearshape|Filled folder with a gearshape badge
+folder.fill.badge.person.crop|Shared folder
+folder.fill.badge.plus|New folder
 fork.knife|Food
-gauge|Dashboard
+forward.end|go to end
+forward.end.fill|go to start
+forward.fill|Forward
+forward.frame|Step forward one frame
+francsign|Franc currency sign
 gauge.with.dots.needle.67percent|Gauge with dots and needle at 67 percent
+gauge.with.dots.needle.bottom.100percent|Gauge with dots and needle at the bottom, one hundred percent
+gauge.with.dots.needle.bottom.50percent|Gauge with dots and needle at the bottom, 50 percent
+gauge.with.dots.needle.bottom.50percent.badge.minus|Gauge with dots, needle at the bottom at 50 percent, and a minus badge
+gauge.with.dots.needle.bottom.50percent.badge.plus|Gauge with dots, needle at the bottom at 50 percent, and a plus badge
+gear.circle|Gear in a circle
 gearshape|Gear shape
+gearshape.arrow.trianglehead.2.clockwise.rotate.90|Gear shape with two clockwise triangle-headed arrows rotated 90 degrees
 gearshape.fill|Gear shape, filled
-globe|Globe
+giftcard|Gift card
 globe.americas|Globe showing the Americas
+globe.desk|Globe on a desk stand
 globe.europe.africa|Globe showing Europe and Africa
-gobackward|Go backward
-goforward|Go forward
-graduationcap|Itunes u
-greaterthan|Greater-than sign
+guitars|Genres
+hammer.circle|Hammer in a circle
 hand.draw|Hand drawing a line
+hand.point.left|Hand pointing left
+hand.point.right|Hand pointing right
+hand.point.up.braille|Hand pointing up with braille dots
+hand.point.up.left|Hand pointing up and to the left
+hand.raised.app.fill|Raised hand on a filled app rectangle
 hand.tap|Hand tapping
-heart.text.square|Heart with text in a square
-hexagon.fill|Hexagon, filled
-highlighter|Highlight
+hand.wave|Waving hand
+hearingdevice.ear|Mfi hearing aids
+hifispeaker|Hi-Fi floor speaker
+homepod|HomePod smart speaker
+house|home
+house.fill|home
+humidity|Humidity droplet with percentage lines
 increase.indent|Increase text indent
-infinity|Infinity symbol
-info.circle|info
-inset.filled.circle|Filled inset in a circle
+indianrupeesign|Indian rupee currency sign
+inset.filled.bottomleft.rectangle|Filled inset at the bottom-left of a rectangle
+inset.filled.bottomright.rectangle|Filled inset at the bottom-right of a rectangle
+inset.filled.bottomthird.rectangle|Filled inset in the bottom third of a rectangle
+inset.filled.bottomthird.square|Filled inset in the bottom third of a square
+inset.filled.center.rectangle.portrait|Filled center inset in a portrait rectangle
+inset.filled.circle.dashed|Filled inset in a dashed circle
+inset.filled.leadinghalf.rectangle|Filled inset in the leading half of a rectangle
+inset.filled.leftthird.rectangle|Filled inset in the left third of a rectangle
+inset.filled.rectangle.and.person.filled|Filled inset in a rectangle with a filled person
+inset.filled.rectangle.on.rectangle|Inset filled rectangle on in a rectangle
+inset.filled.rightthird.rectangle|Filled inset in the right third of a rectangle
+inset.filled.square.dashed|Filled inset in a dashed square
+inset.filled.topleft.rectangle|Filled inset at the top-left of a rectangle
+inset.filled.topright.rectangle|Filled inset at the top-right of a rectangle
+inset.filled.topthird.rectangle|Filled inset in the top third of a rectangle
 internaldrive|Internal hard drive
-keyboard|Keyboard
-ladybug.fill|Ladybug, filled
-lamp.desk|Desk lamp
-largecircle.fill.circle|Large filled circle inside a circle
-lasso|Lasso select
-leaf|Leaf
+ipad.gen1.badge.play|First-generation iPad with a play badge
+ipad.gen1.landscape|First-generation iPad in landscape
+ipad.gen2|Ipad, second generation
+iphone.gen1|iPhone, first generation
+iphone.gen1.badge.play|First-generation iPhone with a play badge
+iphone.gen1.landscape|First-generation iPhone in landscape
+iphone.gen1.radiowaves.left.and.right|First-generation iPhone emitting radio waves
+iphone.gen1.slash|First-generation iPhone with a diagonal slash
+iphone.gen3.radiowaves.left.and.right|Third-generation iPhone emitting radio waves
+ivfluid.bag|IV fluid bag
+k|Letter K
+key.horizontal|Horizontal key
+key.icloud|Key with a cloud
+keyboard.badge.ellipsis|Keyboard with an ellipsis badge
+l.button.roundedbottom.horizontal|L button with a rounded bottom
+l.joystick.press.down|Left joystick pressed down
+l.joystick.tilt.down|Left joystick tilted down
+l.joystick.tilt.left|Left joystick tilted left
+l.joystick.tilt.right|Left joystick tilted right
+l.joystick.tilt.up|Left joystick tilted up
+l1.button.roundedbottom.horizontal|L1 button with a rounded bottom
+l2.button.roundedtop.horizontal|L2 button with a rounded top
+lane|Lane road marking
+lanyardcard|Lanyard card
+leaf.arrow.trianglehead.clockwise|Leaf with a clockwise triangle-headed arrow
 left|Left directional indicator
-lessthan|Less than sign
 level|Bubble level
-lightbulb|Light bulb
-lightbulb.fill|Lightbulb
-lightbulb.slash|Light bulb with a slash through it
+lifepreserver|Life preserver ring
+line.3.horizontal|drag
+line.diagonal.trianglehead.up.right|Diagonal line with a triangle-headed arrow pointing up-right
+list.and.film|List with a film strip
 list.bullet|List
-list.clipboard|List on a clipboard
-list.dash|List
+list.bullet.rectangle|Bulleted list in a rectangle
+list.dash.header.rectangle|Dashed list with a header rectangle
+list.triangle|List with disclosure triangles
+livephoto|Live photo
+livephoto.slash|Live photo off
+lock|lock
+lock.display|Padlock on a display
+lock.fill|lock
+lock.open.rotation|Open padlock with a rotation arrow
 lock.shield|Padlock in a shield
+macbook|MacBook laptop
+macbook.and.ipad|Mac and iPad
 macbook.and.iphone|Mac and iPhone
-macwindow|Window
+macmini|Mac mini
+macpro.gen2|Mac pro, second generation
+macpro.gen3|Mac pro, third generation
+macstudio|Mac studio
+macwindow.badge.plus|Mac window with a plus badge
+magnifyingglass|Search
 mail|Mail envelope
+mail.stack|Related messages
+map.circle|Map in a circle
+mappin.slash|Remove map pin
 medal|Medal with a ribbon
+medal.fill|Medal, filled
 memorychip|Memory chip
-menubar.rectangle|Menu bar on a rectangle
-mic.circle|Microphone
-mic.slash|Microphone off
+message.badge|Mark as unread
+metronome|Tempo
 microphone|Studio microphone
-minus.magnifyingglass|Zoom out
-multiply.circle.fill|X Circle
-network|Network nodes connected by lines
+minus.forwardslash.plus|Minus, forward slash, and plus signs
+mount|Mount horizontal lines indicator
+mountain.2|Two mountain peaks
+movieclapper|Movie clapperboard
+music.microphone|Music microphone on a stand
 network.badge.shield.half.filled|Network with a shield badge, filled
-newspaper|Newspaper
-note|Sticky note
-note.text|Notes
 numbers|Numbers key label
+opticaldiscdrive|Optical disc
+opticid|Optic id iris scanning
 pad.header|Pad with a header area
 paperclip|Attachments
-pawprint|Paw print
+paperclip.badge.ellipsis|Paperclip with an ellipsis badge
+paragraphsign|Paragraph Mark
+party.popper|Party popper with confetti
+party.popper.fill|Party popper, filled
 pc|PC desktop computer
+pencil.line|Pencil writing on a line
+pencil.slash|Not editable
+pencil.tip.crop.circle|Markup
 person|Person silhouette
+person.2.crop.square.stack|Two people cropped in a square
+person.2.wave.2|Two people with two signal waves
+person.3.sequence|Three people in a sequence
 person.circle|Person silhouette in a circle
 person.circle.fill|Contact Photo
-person.crop.circle.badge.exclamationmark|Person cropped in a circle with an exclamation mark badge
+person.crop.circle.badge|Person cropped in a circle with a badge
+person.crop.circle.badge.exclamationmark.fill|Person cropped in a filled circle with an exclamation mark badge
+person.crop.circle.badge.minus|Unfollow
 person.crop.circle.badge.plus|Add People/Follow
+person.crop.circle.badge.questionmark.fill|Person cropped in a filled circle with a question mark badge
+person.crop.circle.fill.badge.checkmark|Person cropped in a filled circle with a checkmark badge
+person.crop.circle.fill.badge.xmark|Person cropped in a filled circle with an X mark badge
+person.crop.rectangle.stack|Person in a rectangle stack
+person.crop.rectangle.stack.fill|Person cropped in a filled rectangle
+person.crop.square|Selfie
+person.crop.square.filled.and.at.rectangle|Person in a filled square with at sign rectangle
 person.fill|Person silhouette, filled
-person.fill.badge.plus|Filled person with a plus badge
+person.fill.and.arrow.left.and.arrow.right.outward|Person and left-right arrow and arrow outward, filled
+person.fill.checkmark|Filled person with a checkmark
+person.fill.questionmark|Person with a question mark, filled
+person.fill.viewfinder|Filled person in a viewfinder
+person.fill.xmark|Filled person with an X mark
+person.icloud|Person with a cloud
 person.text.rectangle|Person with a text rectangle
-phone|Call
-photo.on.rectangle|Photo on a rectangle
+phone.arrow.down.left|Telephone with a down-left incoming call arrow
+phone.arrow.right|Telephone with a right arrow
+phone.arrow.up.right|Telephone with an up-right outgoing call arrow
+phone.connection|Telephone with a connection indicator
+photo|photo
+photo.artframe|Photo in an art frame
+photo.fill|photo
 photo.on.rectangle.angled|Photo on an angled rectangle
+photo.stack|Stack of photos
+photo.tv|Photo on a TV screen
+pi|Pi mathematical symbol
 pill|Pill capsule
-pills|Two pills
 pip|Picture in Picture window
-plus.app|Add to home screen
-plusminus|Plus or minus
-poweron|Power on vertical line button
-powerplug|Power plug
+placeholdertext|Placeholder text lines
+play|play
+play.fill|play
+play.rectangle.on.rectangle|Play rectangle on in a rectangle
+play.rectangle.on.rectangle.fill|Play rectangle on in a filled rectangle
+play.slash|Play button with a slash through it
+play.square.stack|Play button on a stack of squares
+play.square.stack.fill|Play square stack, filled
+playpause|Play/Pause
+playpause.fill|go backward
+plus.forwardslash.minus|Plus, forward slash, and minus signs
+plus.message.fill|Plus sign on a filled message bubble
+plus.rectangle|Add slide
+plus.rectangle.on.folder|Plus rectangle on a folder
+plus.rectangle.on.folder.fill|Plus rectangle on folder, filled
+plus.rectangle.on.rectangle|Plus rectangle on in a rectangle
+point.3.connected.trianglepath.dotted|Three connected points with a dotted triangular path
+point.3.filled.connected.trianglepath.dotted|Three filled connected points with a dotted triangular path
+point.topleft.down.to.point.bottomright.curvepath|Downward point at the top-left corner of to point at the bottom-right corner of curvepath
+pointer.arrow.click|Pointer arrow clicking
+pointer.arrow.rays|Pointer arrow with radiating rays
+popcorn|Popcorn bucket
+poweroutlet.type.b|Power outlet, type b
+poweroutlet.type.b.fill|Poweroutlet type b, filled
+printer.dotmatrix.filled.and.paper|Filled dot matrix printer with paper
+printer.filled.and.paper|Filled printer with paper
 puzzlepiece.extension|Puzzle piece extension
-quote.bubble|Bubble
+questionmark.app|Question mark on an app icon
+questionmark.app.dashed|Question mark on a dashed app icon
+questionmark.app.fill|Question mark on a filled app icon
+questionmark.folder.fill|Question mark on a filled folder
+questionmark.square.dashed|Question mark in a dashed square
 quote.opening|Opening quotation mark
-rays|Click
-receipt|Receipt
+r.button.roundedbottom.horizontal|R button with a rounded bottom
+r.joystick.press.down|Right joystick pressed down
+r.joystick.press.down.fill|Downward R joystick press, filled
+r.joystick.tilt.down|Right joystick tilted down
+r.joystick.tilt.left|Right joystick tilted left
+r.joystick.tilt.right|Right joystick tilted right
+r.joystick.tilt.up|Right joystick tilted up
+r1.button.roundedbottom.horizontal|R1 button with a rounded bottom
+r2.button.roundedtop.horizontal|R2 button with a rounded top
+radio|Radio with antenna
+rainbow|Rainbow arc
 record.circle|Screen Recording
+record.circle.fill|Record button in a filled circle
+recordingtape|Voicemail
+rectangle.2.swap|Two rectangles swapping positions
 rectangle.3.group|Group of three rectangles
-rectangle.and.pencil.and.ellipsis|Autofill
+rectangle.3.group.bubble|Group of three rectangles with a speech bubble
+rectangle.3.group.bubble.fill|Rectangle 3 group bubble, filled
+rectangle.3.group.fill|Rectangle 3 group, filled
+rectangle.and.hand.point.up.left|Rectangle with a hand pointing up-left
+rectangle.and.hand.point.up.left.filled|Rectangle with a hand pointing up-left, filled
+rectangle.and.paperclip|Include attachments
+rectangle.and.text.magnifyingglass|Rectangle with a text magnifying glass
+rectangle.arrowtriangle.2.inward|Rectangle with two inward triangles
+rectangle.arrowtriangle.2.outward|Rectangle with two outward triangles
+rectangle.connected.to.line.below|Rectangle connected to a line below
+rectangle.expand.vertical|Show slide
+rectangle.grid.1x2|Rectangle grid, one by two
 rectangle.grid.2x2|Rectangle grid, two by two
-rectangle.split.2x1|Rectangle split two by one
-rectangle.split.3x1|Column view
-rectangle.stack|Stack of rectangles
+rectangle.grid.2x2.fill|Rectangle grid 2x2, filled
+rectangle.grid.3x2|Mission control
+rectangle.landscape.rotate|Landscape rectangle rotating
+rectangle.on.rectangle.angled|Study Cards
+rectangle.on.rectangle.circle|Rectangle on another rectangle in a circle
+rectangle.on.rectangle.circle.fill|Rectangle on another rectangle in a filled circle
+rectangle.on.rectangle.slash|Rectangle on another rectangle with a slash
+rectangle.pattern.checkered|Rectangle with a checkered pattern
+rectangle.portrait.on.rectangle.portrait.angled|Portrait rectangle on another portrait rectangle, angled
+rectangle.portrait.slash|Portrait rectangle with a slash
+rectangle.slash|Rectangle with a slash through it
+rectangle.stack.badge.person.crop|Rectangle stack with a person badge
+rectangle.stack.badge.play|Rectangle stack with a play badge
 rectangle.stack.fill|Album
+repeat|repeat 1
+repeat.1.circle.fill|Repeat 1 in a filled circle
 restart|Restart circular arrow
-return|Return
 richtext.page|Rich text page
 right|Right directional indicator
 rosette|Rosette ribbon award
 ruler|Ruler with measurement marks
+scalemass|Scale for weighing mass
 scanner|Document scanner
-scissors|Cut
 scope|Scope reticle
-scribble|Draw
+scribble.variable|Variable-width scribble line
 scroll|Scroll document
-seal|Official seal stamp
+sdcard|SD memory card
+selection.pin.in.out|Trim
+sensor|Sensor device
+sensor.tag.radiowaves.forward|Sensor tag with forward radio waves
 shadow|Shadow effect indicator
-shield|Shield
-shippingbox|Box
+sharedwithyou|Shared with you icon
+shield.lefthalf.filled|Shield with the left half filled
+shield.pattern.checkered|Shield with a checkered pattern
+shield.slash|Shield with a slash through it
 sidebar.leading|Toggle sidebar
-sidebar.right|Split view horizontally right
-sidebar.squares.left|Sidebar with squares on the left
+sidebar.trailing|Sidebar on the trailing side
+signpost.right.and.left|Right-pointing and left-pointing signposts
 siri|Siri waveform orb
 sleep|Sleep crescent moon
-slider.vertical.3|Three vertical sliders
-slowmo|Slow mo
+slider.horizontal.below.square.filled.and.square|Horizontal slider below a filled square and a square
 smallcircle.filled.circle|Small filled circle inside a circle
+smallcircle.filled.circle.fill|Smallcircle filled in a filled circle
+soccerball|Soccer ball
 space|Space bar key
 sparkle|Sparkle star
-speaker.fill|Volume lower
-speedometer|Speed
+sparkle.magnifyingglass|Sparkle in a magnifying glass
+sparkles.2|Two groups of sparkles
+sparkles.square.filled.on.square|Sparkles square filled on in a square
+speaker.wave.3.fill|Volume Higher
+sportscourt|Sports court
+square.2.layers.3d|Two layered squares in three-dimensional perspective
+square.2.layers.3d.bottom.filled|Two layered squares in perspective with the bottom layer filled
+square.2.layers.3d.top.filled|Two layered squares in perspective with the top layer filled
+square.3.layers.3d|Three layered squares in three-dimensional perspective
+square.3.layers.3d.bottom.filled|Three layered squares in perspective with the bottom layer filled
+square.3.layers.3d.middle.filled|Three layered squares in perspective with the middle layer filled
+square.3.layers.3d.slash|Three layered squares in perspective with a slash
+square.3.layers.3d.top.filled|Three layered squares in perspective with the top layer filled
+square.and.arrow.up|Share
+square.and.arrow.up.fill|share
+square.and.arrow.up.trianglebadge.exclamationmark|Square with an upward arrow and an exclamation mark triangle badge
+square.and.line.vertical.and.square.filled|Square, vertical line, and filled square
+square.fill.text.grid.1x2|Square grid text 1x2, filled
+square.filled.and.line.vertical.and.square|Square filled and line vertical and in a square
+square.filled.on.square|Filled square on another square
 square.grid.2x2|Grid view
+square.grid.2x2.fill|grid 2x2
+square.grid.3x1.below.line.grid.1x2|Square grid 3x1 below line 1x2
+square.grid.3x1.folder.badge.plus|Square grid 3x1 folder with a plus badge
 square.grid.3x3|Square grid, three by three
+square.grid.3x3.bottomleft.filled|Square grid 3x3 at the bottom-left corner of filled
+square.grid.3x3.bottommiddle.filled|Three-by-three grid with the bottom-middle square filled
+square.grid.3x3.bottomright.filled|Square grid 3x3 at the bottom-right corner of filled
+square.grid.3x3.fill|Square grid 3x3, filled
+square.grid.3x3.middle.filled|Three-by-three grid with the center square filled
+square.grid.3x3.middleleft.filled|Three-by-three grid with the middle-left square filled
+square.grid.3x3.middleright.filled|Three-by-three grid with the middle-right square filled
+square.grid.3x3.square|Square grid 3x3 in a square
+square.grid.3x3.topleft.filled|Square grid 3x3 at the top-left corner of filled
+square.grid.3x3.topmiddle.filled|Three-by-three grid with the top-middle square filled
+square.grid.3x3.topright.filled|Square grid 3x3 at the top-right corner of filled
 square.on.square|Tabs
+square.on.square.dashed|Square on a dashed square
+square.on.square.intersection.dashed|Square on another square with a dashed intersection
+square.split.2x1|Square split two by one
 square.stack|Stack of squares
-square.stack.3d.down.right|Burst
-star.leadinghalf.filled|Star with the leading half filled
+square.stack.3d.forward.dottedline|Animate
+square.text.square|Square, text, and another square
+squareshape.split.2x2|Square shape split two by two
+squareshape.squareshape.dotted|Square shape and a dotted square shape
+star.square.on.square|Star square on in a square
+steeringwheel|Steering wheel
 stop|Stop button square
-stop.circle|Stop button in a circle
 stop.fill|Stop
+storefront|Storefront with awning
+stove|Stove cooktop
 sum|Summation sigma symbol
+sun.haze|Haze
+sun.haze.fill|Sun with haze, filled
+sun.horizon|Sun at the horizon
+sun.max.circle|Sun at maximum in a circle
+sun.max.circle.fill|Sun max in a filled circle
+sun.min|Brightness lower
 swift|Swift programming language bird logo
-table|Table grid
+switch.2|Control center
+tablecells.badge.ellipsis|Edit table
+tablecells.fill.badge.ellipsis|Edit table
+tag.slash|Tag with a slash through it
 target|Target with concentric rings
-terminal|Terminal command prompt
-text.aligncenter|Align center
-text.alignright|Align right
-text.cursor|Insert text
-text.justify|Justify
-text.magnifyingglass|Text with a magnifying glass
+text.badge.minus|Remove list
+text.below.photo|Text below a photo
+text.book.closed|Text on a closed book
+text.justify.left|Left-justified text
+text.justify.right|Right-justified text
+text.line.first.and.arrowtriangle.forward|First text line with a forward triangle
 text.pad.header|Text pad with a header
 text.page|Text on a page
 text.page.badge.magnifyingglass|Search Document
-text.quote|Lyrics
-textformat.abc|Abc
-theatermasks|Theater comedy and tragedy masks
-timer|Timer
-translate|Translate
+text.viewfinder|Text in a viewfinder
+text.word.spacing|Text with word spacing indicator
+textformat.alt|Text formatting
+textformat.characters|Character formatting
+textformat.size.larger|Increase text size
+textformat.size.smaller|Decrease text size
+textformat.subscript|Subscript
+textformat.superscript|Superscript
+thermometer.medium|Thermometer at a medium temperature
+timelapse|Time-lapse
+timeline.selection|Trim
+train.side.front.car|Train side view, front car
+train.side.rear.car|Train side view, rear car
+tram.fill.tunnel|Tram in a tunnel, filled
+trapezoid.and.line.horizontal|Trapezoid and line horizontal
+trash.slash|Trash can with a slash through it
+tray.and.arrow.down|Inbox
 tray.full|Inbox Full
-tree|Tree
 trophy|Trophy cup
+truck.box|Box truck
+tshirt|T-shirt
+tv.and.mediabox|Television and a media box
+video.fill|facetime video call
+video.fill.badge.plus|Video camera with a plus badge, filled
+viewfinder|Scan
+wake|Wake button symbol
 wallet.pass|Wallet pass card
-wand.and.rays|Enhance
+wand.and.rays.inverse|Enhance
 wand.and.sparkles|Magic wand with sparkles
-wand.and.stars|Magic wand with stars
+washer|Washing machine
+wave.3.left|Three leftward signal waves
+wave.3.right|Three rightward signal waves
 waveform|Audio waveform
-waveform.circle|Waveform in a circle
+waveform.circle.fill|Waveform in a filled circle
 waveform.path|Waveform
 waveform.path.ecg|ECG waveform path
 wifi|Wi-Fi
 wifi.exclamationmark|Wi-Fi error
 wifi.slash|Wi-Fi off
-wind|Breezy
+window.shade.closed|Window shade, closed
+window.shade.open|Window shade, open
+windshield.front.and.spray|Front windshield with spray
+windshield.rear.and.spray|Rear windshield with spray
+wineglass|Wine glass
 wrench.adjustable|Adjustable wrench
 wrench.and.screwdriver|Wrench and screwdriver crossed
-x.squareroot|Function x
+wrench.and.screwdriver.fill|Wrench and screwdriver, filled
+x.circle.fill|Close
+xmark|Close
+xmark.circle.fill|Close
+xmark.shield|X mark on a shield
 zipper.page|Compressed file with a zipper
 zzz|Utility Alarms (Snooze)
 
-applewatch|apple watch
-arrow.backward|backward arrow
+antenna.radiowaves.left.and.right|antenna emitting radio waves
+app|app rectangle
 arrow.down|downward arrow
-arrow.down.backward|down-backward arrow
-arrow.down.forward|down-forward arrow
-arrow.down.left|down-left arrow
-arrow.down.right|down-right arrow
 arrow.forward|forward arrow
-arrow.left|left arrow
 arrow.left.and.right|left and right arrows
 arrow.left.arrow.right|left and right arrows
 arrow.right|right arrow
+arrow.trianglehead.2.clockwise.rotate.90|two clockwise triangle-headed arrows rotated 90 degrees
+arrow.trianglehead.clockwise|clockwise triangle-headed arrow
+arrow.trianglehead.turn.up.right|triangle-headed arrow turning up then right
 arrow.up|upward arrow
 arrow.up.and.down|up and down arrows
-arrow.up.arrow.down|up and down arrows
-arrow.up.backward|up-backward arrow
 arrow.up.forward|up-forward arrow
-arrow.up.left|up-left arrow
 arrow.up.right|up-right arrow
-arrowshape|arrow shape
+arrowshape.turn.up.forward|arrow shape curving up-forward
 arrowtriangle.down|downward triangle
-arrowtriangle.left|left triangle
 arrowtriangle.right|right triangle
 arrowtriangle.up|upward triangle
 at|at sign
 bag|shopping bag
-bell|bell
 bolt|lightning bolt
+brazilianrealsign|brazilian real sign
 bubble|speech bubble
-bubble.left|speech bubble
-calendar|calendar
-car|car
-cart|shopping cart
+camera.macro|camera macro lens
 character|character
-checkmark|checkmark
-clock|clock
-cloud|cloud
 command|command key symbol
-desktopcomputer|desktop computer
+d|letter d
 divide|division sign
 doc|document
 document|document
 dollarsign|dollar sign
 drop|water droplet
-ellipsis|ellipsis
-envelope|envelope
+e|letter e
+ellipsis|three dots
 equal|equals sign
 eurosign|euro sign
 exclamationmark|exclamation mark
 externaldrive|external drive
-eye|eye
-flag|flag
-folder|folder
-gamecontroller|game controller
+f|letter f
+forward.end|skip to end
+francsign|franc sign
+g|letter g
 gearshape|gear
+h|letter h
 hand.raised|raised hand
-heart|heart
+heart.text|heart with text
 house|house
-icloud|iCloud
-ipad.gen1|first-generation iPad
+indianrupeesign|indian rupee sign
+infinity|infinity symbol
+info|information letter i
+inset.filled|filled inset
+inset.filled.lefthalf.arrow.left|left inset filled lefthalf arrow
+inset.filled.righthalf.arrow.right|right inset filled righthalf arrow
 iphone.gen1|first-generation iPhone
+iphone.gen1.radiowaves.left.and.right|first-generation iPhone with radio waves
+iphone.gen1.slash|first-generation iPhone with a slash
+k|letter k
 laptopcomputer|laptop computer
+lightbulb|light bulb
 lightswitch.off|light switch in the off position
 lightswitch.on|light switch in the on position
+line.2.horizontal.decrease|two horizontal lines decreasing
+line.3.horizontal|three horizontal lines
 link|chain link
 list.bullet|bulleted list
 lock|padlock
+m|letter m
 mic|microphone
 minus|minus sign
-movieclapper|movie clapper
 multiply|multiplication sign
-music.note|music note
 number|number sign
 opticaldisc|optical disc
 paintpalette|paint palette
-paperplane|paper plane
-pause|pause
 percent|percent sign
 person|person
 person.2|two people
 person.3|three people
-person.crop|person crop
-phone|phone
-photo|photo
-play|play
+person.crop.circle|person cropped in a circle
+platter.filled.bottom|filled bottom platter
+platter.filled.top|filled top platter
+play|play button
 plus|plus sign
-printer|printer
-puzzlepiece|puzzle piece
 questionmark|question mark
-record|record button
 rectangle.portrait|portrait rectangle
-star|star
-sterlingsign|pound sterling sign
-stop|stop
+repeat|repeat arrows
+s|letter s
+shekelsign|shekel sign
+shield.lefthalf.filled|shield lefthalf filled
+speaker.wave.2|speaker with two waves
+square.and.arrow.up|square with an upward arrow
+sterlingsign|sterling sign
+stop|stop button
+t|letter t
 testtube.2|two test tubes
-text|text
 text.document|text document
-trash|trash can
 tv|TV
+v|letter v
+w|letter w
+wave.3.right|right wave 3
 wifi|wireless
+wonsign|won sign
 xmark|X mark
+y|letter y
 yensign|yen sign
+z|letter z

@@ -26,38 +26,68 @@ import Foundation
         if n.hasPrefix("/") { return Symbol(n).title }
         guard Symbol.isKnown(n) else { return n }
         if let w = lock.withLock({ known[n] }) { return w[keyPath: which] }
-        let low = sentence(n[...]), w = (low.capitalized.replacingOccurrences(of: "2X2", with: "2x2"), low)
+        let low = sentence(n[...]), w = (low.localizedCapitalized, low)
         lock.withLock { known[n] = w }
         return w[keyPath: which]
     }
-    private static let shapes: Set<Substring> = ["circle", "square", "rectangle"]
+    /// What something can be in, and what it can lie on.
+    private static let frames: [Substring: String] = ["circle": "circle", "square": "square", "rectangle": "rectangle", "diamond": "diamond", "shield": "shield", "bubble": "speech bubble", "triangle": "triangle", "hexagon": "hexagon", "seal": "seal", "rectangle.portrait": "portrait rectangle"]
+    private static let frameOf: [Substring: String] = ["octagon": "an octagon", "square.dashed": "a dashed square", "circle.dashed": "a dashed circle", "circle.dotted": "a dotted circle", "viewfinder": "a viewfinder frame"]
+    private static let under: [Substring: String] = ["icloud": "a cloud", "document": "a document", "app": "an app rectangle", "folder": "a folder", "camera": "a camera", "heart": "a heart", "house": "a house", "tv": "a TV", "clipboard": "a clipboard", "message": "a message bubble", "iphone": "an iPhone"]
+    private static let halves: [Substring: String] = ["lefthalf": "left", "righthalf": "right", "tophalf": "top", "bottomhalf": "bottom", "leadinghalf": "leading", "trailinghalf": "trailing"]
+
     private static func sentence(_ n: Substring) -> String {
         if let w = does[n] ?? looks[n] { return String(w) }
         let fill = n.hasSuffix(".fill"), c = fill ? n.dropLast(5) : n
         if fill, let w = does[c] { return String(w) }
-        guard let dot = c.lastIndex(of: ".") else {
-            return parts[c] != nil || looks[c] != nil || c.count == 1 || Int(c) != nil ? high(picture(c, fill)) : String(c)
-        }
-        if c[dot...] != ".rectangle", shapes.contains(c[dot...].dropFirst()), let w = does[c[..<dot]] { return String(w) }
-        return high(picture(c, fill))
+        if let dot = c.lastIndex(of: "."), c[dot...] == ".circle" || c[dot...] == ".square", looks[c] == nil, let w = does[c[..<dot]] { return String(w) }
+        let w = picture(c, fill)
+        return w.dropFirst().first?.isUppercase == true ? w : w.prefix(1).uppercased() + w.dropFirst()
     }
-    private static func high(_ w: String) -> String { w.prefix(1).uppercased() + w.dropFirst() }
-    private static func a(_ w: String) -> String { ("aeio".contains(w.first ?? "x") || w.hasPrefix("X") ? "an " : "a ") + w }
+    private static func a(_ w: String) -> String {
+        let first = w.prefix { $0 != " " && $0 != "-" }, spelled = first == "X" || first == "L" || first == "R" || first.count == 2 && first.last!.isNumber && "LR".contains(first.first!)
+        return ("aeio".contains(w.first ?? "x") || spelled ? "an " : "a ") + w
+    }
+    /// What is known of it as it stands, as a part of a sentence. A name that is written with a capital keeps it.
+    private static func part(_ c: Substring) -> String? {
+        if let w = parts[c] { return String(w) }
+        guard let w = looks[c] else { return nil }
+        let second = w.dropFirst().first, isName = second?.isUppercase == true || second == " " || ["Apple", "Mac", "MacBook", "HomePod", "AirPods", "AirPlay", "Siri"].contains(w.prefix { $0 != " " })
+        return isName ? String(w) : w.prefix(1).lowercased() + w.dropFirst()
+    }
     /// What it looks like, as a part of a sentence
     private static func picture(_ c: Substring, _ fill: Bool = false) -> String {
-        let end = fill ? ", filled" : ""
-        if let w = parts[c] { return w + end }
-        // A name that is written with a capital keeps it.
-        if let w = looks[c] { let second = w.dropFirst().first; return (second?.isUppercase == true || second == " " ? String(w) : w.prefix(1).lowercased() + w.dropFirst()) + end }
-        if let b = c.range(of: ".badge.", options: .backwards) { let mark = c[b.upperBound...]; return picture(c[..<b.lowerBound]) + " with " + a(mark == "plus" || mark == "minus" ? String(mark) : picture(mark)) + " badge" + end }
+        let end = fill ? ", filled" : "", full = fill ? "filled " : ""
+        if let w = part(c) { return w + end }
+        if let b = c.range(of: ".badge.", options: .backwards) {
+            let mark = c[b.upperBound...], front = c[..<b.lowerBound]
+            var w = picture(front)
+            if front.hasSuffix(".fill") { let bare = picture(front.dropLast(5)); w = bare.contains(" in a ") ? picture(front.dropLast(5), true) : "filled " + bare }
+            return w + " with " + a(mark == "plus" || mark == "minus" ? String(mark) : picture(mark)) + " badge" + end
+        }
+        if c.hasSuffix(".trianglebadge.exclamationmark") { return picture(c.dropLast(30)) + " with an exclamation mark triangle badge" + end }
         if c.hasSuffix(".slash") { return picture(c.dropLast(6)) + " with a diagonal slash" + end }
-        if let dot = c.lastIndex(of: "."), shapes.contains(c[dot...].dropFirst()), !c[..<dot].hasSuffix("crop") { return picture(c[..<dot]) + " in " + a((fill ? "filled " : "") + c[dot...].dropFirst()) }
+        let words = c.split(separator: ".")
+        if words.count > 2, words.last == "filled", let side = halves[words[words.count - 2]] { return picture(words.dropLast(2).joined(separator: ".")[...]) + " with the \(side) half filled" + end }
+        if c.hasSuffix(".dashed") { return picture(c.dropLast(7)) + " with a dashed outline" + end }
+        if words.count > 3, words[0] == "inset", words[1] == "filled", words[2].hasSuffix("half") || words[2].hasSuffix("third"), let room = part(words[3...].joined(separator: ".")[...]) {
+            let size = words[2].hasSuffix("half") ? "half" : "third"
+            return "filled inset in the \(words[2].dropLast(size.count)) \(size) of " + a(room) + end
+        }
+        for k in [2, 1] where words.count > k {
+            let what = words.suffix(k).joined(separator: ".")[...], front = c.dropLast(what.count + 1)
+            if [".crop", ".on", ".and", ".in"].contains(where: front.hasSuffix) { continue }
+            if let w = frames[what] { return picture(front) + " in " + a(full + w) }
+            if let w = frameOf[what] { return picture(front) + " in " + w }
+            if let w = under[what] { return picture(front) + " on " + w + end }
+        }
         if c.count == 1, c.first!.isLetter { return "letter " + c.uppercased() + end }
         if let k = Int(c), k < 60 { return "number " + number(k) + end }
-        for (sign, words) in [(".on.", " on "), (".and.", " with ")] {
+        if words.count > 2, words[1] == "arrow", words[0] == "plus" || words[0] == "minus" || Int(words[0]) != nil { return picture(words[0]) + " with " + a(picture(c.dropFirst(words[0].count + 1))) + end }
+        for (sign, between) in [(".on.", " on "), (".and.", " with ")] {
             guard let r = c.range(of: sign) else { continue }
             let x = c[..<r.lowerBound], y = c[r.upperBound...]
-            return picture(x) + (x == y && sign == ".on." ? " on another " + picture(y) : words + a(picture(y))) + end
+            return picture(x) + (x == y && sign == ".on." ? " on another " + picture(y) : between + a(picture(y))) + end
         }
         return c.replacingOccurrences(of: ".", with: " ") + end
     }
