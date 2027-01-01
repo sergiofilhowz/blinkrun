@@ -27,6 +27,7 @@ nonisolated struct SymbolMaker {
         // The form for writing from right to left, by its own name, and the one of a language: the digits, or the mark, in its letters.
         if name.hasSuffix(".rtl") { return part(String(name.dropLast(4)), CGRect(x: -box.maxX, y: box.minY, width: box.width, height: box.height)).map(Self.mirror) }
         let words = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard words.allSatisfy({ !$0.isEmpty }) else { return nil }
         if let p = spoken(words, box, depth) { return p }
         // x.badge.y
         if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, depth) }
@@ -36,8 +37,7 @@ nonisolated struct SymbolMaker {
         if let e = ring(words, box, depth) { return e }
         if words.last == "fill", words.count > 1, let p = part(String(name.dropLast(5)), box) { return Self.filled(p, line) }
         if let t = letters(words) { return put(t) }
-        if let two = pair(name, box, depth) { return two }
-        return nil
+        return halved(words, box, depth) ?? pair(name, box, depth) ?? neighbours(words, box, depth)
     }
     private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
         all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
@@ -204,6 +204,52 @@ nonisolated struct SymbolMaker {
             let second = beside ? CGRect(x: box.maxX - two.width, y: box.midY - two.height / 2, width: two.width, height: two.height) : CGRect(x: box.midX - two.width / 2, y: box.maxY - two.height, width: two.width, height: two.height)
             guard let x = pieces(a, in: first, depth: depth + 1), let y = pieces(b, in: second, depth: depth + 1) else { return nil }
             return Self.flat(x, 0) + Self.flat(y, 1)
+        }
+        return nil
+    }
+    /// `shape.lefthalf.filled` is full to one side, and `inset.filled.shape` has a full one in it.
+    private func halved(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        if words.starts(with: ["inset", "filled"]), words.count > 2 {
+            let shape = words[2...].joined(separator: "."), d = line * 2.2
+            guard let around = pieces(shape, in: box, depth: depth + 1), let first = around.first, first.path.isClosed, let inner = pieces(shape, in: box.insetBy(dx: d, dy: d), depth: depth + 1)?.first else { return nil }
+            return Self.flat(around, 1) + [SymbolPiece(path: inner.path, line: 0, filled: true)]
+        }
+        guard words.count > 2, words.last == "filled", let side = words.dropLast().last, side.hasSuffix("half") else { return nil }
+        let rest: (CGFloat, CGFloat, CGFloat, CGFloat)
+        switch side.dropLast(4) { case "left", "leading": rest = (0.5, 0, 0.5, 1); case "right", "trailing": rest = (0, 0, 0.5, 1); case "top": rest = (0, 0.5, 1, 0.5); case "bottom": rest = (0, 0, 1, 0.5); default: return nil }
+        guard let around = pieces(words.dropLast(2).joined(separator: "."), in: box, depth: depth + 1), let first = around.first, first.path.isClosed else { return nil }
+        let other = CGPath(rect: CGRect(x: box.minX + box.width * rest.0, y: box.minY + box.height * rest.1, width: box.width * rest.2, height: box.height * rest.3), transform: nil)
+        return [SymbolPiece(path: first.path, line: 0, filled: true), SymbolPiece(path: other, line: 0, filled: true, cut: .always)] + around
+    }
+    /// Two names one after the other, where nothing says how they are to each other: the second is smaller, in the room that the first leaves, above it or at its right.
+    private func neighbours(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        guard depth < 3 else { return nil }
+        let full = words.last == "fill", words = full ? words.dropLast() : words[...]
+        for k in stride(from: words.count - 1, to: 0, by: -1) {
+            let a = words[..<k].joined(separator: "."), rest = words[k...], b = (["and", "with"].contains(rest.first) ? rest.dropFirst() : rest).joined(separator: ".")
+            guard !b.isEmpty, Symbol.isKnown(a) || drawn(a) != nil, Symbol.isKnown(b) else { continue }
+            let p = ink(a), q = ink(b), gap = line * 1.5, free = CGSize(width: box.width - p.width - gap, height: box.height - p.height - gap)
+            let beside = free.width > free.height
+            guard max(free.width, free.height) > 0.12 * min(box.width, box.height) else { continue }
+            let room = beside ? CGRect(x: box.maxX - free.width, y: box.minY, width: free.width, height: box.height) : CGRect(x: box.minX, y: box.minY, width: box.width, height: free.height)
+            let s = min(room.width / q.width, room.height / q.height, 1), at = CGRect(x: room.midX - q.width * s / 2, y: room.midY - q.height * s / 2, width: q.width * s, height: q.height * s)
+            let own = beside ? CGRect(x: box.minX, y: box.midY - min(p.height, box.height) / 2, width: p.width, height: min(p.height, box.height)) : CGRect(x: box.midX - min(p.width, box.width) / 2, y: box.maxY - p.height, width: min(p.width, box.width), height: p.height)
+            guard let x = pieces(full ? a + ".fill" : a, in: own, depth: depth + 1), let y = pieces(b, in: at, depth: depth + 1) else { continue }
+            return Self.flat(x, 1) + Self.flat(y, 0)
+        }
+        return nil
+    }
+    /// For one that has no drawing what its name begins with, as large as that is: a car for what some lamp of a car is called.
+    func near(_ name: String, in box: CGRect) -> (String, [SymbolPiece])? {
+        var words = name.split(separator: ".")
+        let full = words.last == "fill"
+        if full { words.removeLast() }
+        while words.count > 1 {
+            words.removeLast()
+            let n = words.joined(separator: ".") + (full ? ".fill" : "")
+            guard Symbol.isKnown(n) || drawn(n) != nil else { continue }
+            let s = ink(n), k = min(1, box.width / s.width, box.height / s.height)
+            if let p = pieces(n, in: CGRect(x: box.midX - s.width * k / 2, y: box.midY - s.height * k / 2, width: s.width * k, height: s.height * k)) { return (n, p) }
         }
         return nil
     }

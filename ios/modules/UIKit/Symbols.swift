@@ -73,6 +73,14 @@ public nonisolated struct Symbol: Sendable {
     /// A picture of it as it looks there, in a colour that is given to it or in those that were asked for.
     @_spi(Modules) public func image(_ look: Look, _ how: UIImage.SymbolConfiguration? = nil) -> UIImage { let i = UIImage(.symbol(name), points: nil, scale: 3); if let how { i.take(how) }; return i.with(look: look) }
 
+    nonisolated(unsafe) private static var told: Set<String> = []
+    /// What stands for one that we have no drawing of; the console is told once. tools/symbol_sheet.py has them all.
+    private func undrawn(_ box: CGRect, _ line: CGFloat, _ per: CGFloat, _ look: Look) -> [SymbolPiece] {
+        let near = SymbolMaker(line: line, per: per, weight: look.weight).near(plain, in: box)
+        if Self.lock.withLock({ Self.told.insert(name).inserted }) { FileHandle.standardError.write(Data("blinkrun: there is no drawing of the symbol \(name) yet, \(near?.0 ?? "a plain frame") stands for it\n".utf8)) }
+        return near?.1 ?? SymbolMaker.neutral(box, line)
+    }
+
     // What was put together stays, for the next time that it is drawn.
     private struct Made: Hashable { var name: String, size: CGSize, look: Look }
     private static let lock = NSLock()
@@ -82,7 +90,7 @@ public nonisolated struct Symbol: Sendable {
         let key = Made(name: name, size: size, look: look)
         if let p = Self.lock.withLock({ Self.made[key] }) { return p }
         let box = drawn(in: CGRect(origin: .zero, size: size), look: look), k = look.size / 100 * size.width / max(0.01, room(look).size.width), line = thick(look) * k
-        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? SymbolMaker.neutral(box, line)
+        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? undrawn(box, line, k * SymbolMix(look).scale, look)
         Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = all }
         return all
     }
