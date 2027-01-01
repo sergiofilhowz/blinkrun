@@ -9,24 +9,47 @@ import swiftc::sources
 // work on them.
 
 #c(never_blocks)
-fn built_in(which: usize) ?sources::File {
+fn name_of(which: usize) ?String {
     var length: usize = 0
     let name: ?Ptr<u8> = c::ios_library_name(which, mut length)
     if name == null {
         return null
     }
-    let path: String = String.from(ptr::read_bytes(name, length))
+    return String.from(ptr::read_bytes(name, length))
+}
+
+#c(never_blocks)
+fn is_named(which: usize, name: String) bool {
+    var length: usize = 0
+    let at: ?Ptr<u8> = c::ios_library_name(which, mut length)
+    return at != null && ptr::read_bytes(at, length) == name.bytes()
+}
+
+#c(never_blocks)
+fn text_of(which: usize) ?String {
+    var length: usize = 0
     let text: ?Ptr<u8> = c::ios_library_text(which, mut length)
     if text == null {
         return null
     }
-    return sources::File{ path: own path, text: String.from(ptr::read_bytes(text, length)) }
+    return String.from(ptr::read_bytes(text, length))
 }
 
-// The library of C isn't a module.
-const C_LIBRARY: String = "C"
+// A file of the library of C: `include/stdio.h`. It isn't a module.
+#c(never_blocks)
+fn c_file(name: String) ?String {
+    let path: String = "lib/C/${name}"
+    var i: usize = 0
+    for i < c::ios_library_count() {
+        if is_named(i, path) {
+            return text_of(i)
+        }
+        i += 1
+    }
+    return null
+}
 
-const C_FOLDER: String = "lib/C/"
+const C_LIBRARY: String = "C"
 
 // Adds all of them.
 pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
@@ -36,40 +59,42 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
         try all->add_folder("${folder}/modules", io)
         return
     }
+    all->give_c_library(c_file)
     var name = ""
     var files = List<sources::File>.new()
     var i: usize = 0
     for {
-        let one: ?sources::File = built_in(i)
-        i += 1
-        if one == null {
+        let path: ?String = name_of(i)
+        if path == null {
             break
         }
         // `lib/Swift/Int.swift`
         var at: usize = 0
         var module = ""
-        for part in one.path.split("/") {
+        for part in path.split("/") {
             if at == 1 {
                 module = part.clone()
             }
             at += 1
         }
+        i += 1
         if module == C_LIBRARY {
-            if all.has_c() {
-                all->give_c_file(one.path[C_FOLDER.len()..], one.text)
-            }
+            continue
+        }
+        let text: ?String = text_of(i - 1)
+        if text == null {
             continue
         }
         if module != name {
             if files.len() > 0 {
-                all->add_module(name, own files)
+                all->add_library(name, own files)
             }
             files = List<sources::File>.new()
             name = own module
         }
-        files->push(own one)
+        files->push(sources::File{ path: own path, text: own text })
     }
     if files.len() > 0 {
-        all->add_module(name, own files)
+        all->add_library(name, own files)
     }
 }

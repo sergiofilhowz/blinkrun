@@ -6,6 +6,8 @@
 
 @_native("rt.system") func _ask(_ call: Int, _ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int) -> Int
 @_native("rt.flush") public func _flush()
+/// To standard output, in turn with what `print` writes, or to another file
+@_native("rt.put") public func _put(_ file: Int, _ from: UnsafeRawPointer, _ count: Int) -> Int
 @_native("rt.given") func _given(_ out: inout String, _ kind: Int, _ at: Int) -> Bool
 @_native("rt.set_variable") func _setVariable(_ text: Int)
 @_native("rt.exit") func _exit(_ code: Int)

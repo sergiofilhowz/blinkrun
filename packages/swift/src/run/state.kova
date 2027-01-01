@@ -89,6 +89,8 @@ pub const AT_LOCKS: u64 = 296
 // `C/src/kernel.c`: only they use it.
 pub const AT_FILES: u64 = 304
 
+// From 320 to 608 are standard input, output and errors: `cc::AT_STREAMS`.
+
 pub const NEWS: u64 = 196608
 
 pub const MOST_NEWS: u64 = 8000

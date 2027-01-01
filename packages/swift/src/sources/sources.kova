@@ -95,11 +95,7 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
         var files = List<File>.new()
         try read_folder("${folder}/${one.name}", mut files, io)
         if files.len() > 0 {
-            s->add_module_with(
-                one.name,
-                own files,
-                Ways{ words: List<String>.from(PLAIN), library: true, .. },
-            )
+            s->add_library(one.name, own files)
         }
     }
 }
@@ -124,15 +120,14 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
     )
 }
 
-// Whether anything of this is in C
-pub fn (s: Sources).has_c() bool {
-    return s.targets.len() > 0
+// A module that comes with blinkrun
+pub fn (s: mut Sources)->add_library(name: String, files: own List<File>) {
+    s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), library: true, .. })
 }
 
-// The library of C that isn't in a folder: a file of it, `include/stdio.h`
-pub fn (s: mut Sources)->give_c_file(path: String, text: String) {
-    s.c->use_library("<C>")
-    s.c.r->give_file("<C>/${path}", text.bytes())
+// The library of C that isn't in a folder: who has a file of it, `include/stdio.h`
+pub fn (s: mut Sources)->give_c_library(file: own fn(String) ?String) {
+    s.c->give_library(file)
 }
 
 // Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files,
@@ -329,6 +324,31 @@ pub fn program_of_tests(app: String, of: []String) String {
     return out
 }
 
+// The module that has the C library for Swift, which Darwin gives on. Swift calls it that too.
+const IN_C: String = "__C"
+
+// Gives Swift what the C library has of the names that are in the program's own text.
+fn (s: mut Sources)->show_library(order: List<usize>) {
+    let i: ?usize = s.index_of(IN_C)
+    if i == null || !s.modules[i].wanted || s.c.module_named(IN_C) != null {
+        return
+    }
+    s.c->add_library_module(IN_C)
+    var t: cc::Table = cc::Table.new(s.c->library_text("Darwin.names"))
+    for one in order {
+        if !s.modules[one].ways.library {
+            for file in s.modules[one].files {
+                t->ask(file.text)
+            }
+        }
+    }
+    let id: ?u32 = s.c.module_named(IN_C)
+    if t.count > 0 && id != null {
+        let text: String = "import Darwin\n${s.c->swift_of_library(id, mut t)}"
+        s.modules[i].files->push(File{ path: "Darwin.h.swift", text: own text })
+    }
+}
+
 // The program of these modules and all that they import.
 pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var atoms: lang::Atoms = lang::Atoms.new()
@@ -355,6 +375,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     for name in names {
         s->want(name, mut order)
     }
+    s->show_library(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)

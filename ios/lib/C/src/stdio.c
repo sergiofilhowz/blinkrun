@@ -9,17 +9,23 @@
 
 #ifdef __IN_SWIFT
 int __output_is_shared = 1;
+// They are Swift's too, which has filled them in. Files that C opens hang on the first.
+extern FILE __streams[3];
+_Static_assert(sizeof(FILE) == 96, "as in __C/Streams.swift and run.kova");
+#define in_file __streams[0]
+#define out_file __streams[1]
+#define error_file __streams[2]
+#define files __streams[0]._next
 #else
 int __output_is_shared;
-#endif
-
 static FILE in_file = {._file = 0, ._reads = 1};
 static FILE out_file = {._file = 1, ._writes = 1, ._how = -1, ._next = &in_file};
 static FILE error_file = {._file = 2, ._writes = 1, ._how = 2, ._next = &out_file};
+static FILE *files = &error_file;
+#endif
 FILE *stdin = &in_file;
 FILE *stdout = &out_file;
 FILE *stderr = &error_file;
-static FILE *files = &error_file;
 
 static int ready(FILE *f) {
     if (f->_buffer) return 1;

@@ -133,6 +133,8 @@ pub struct Reader {
     lines: List<u32>,
     known: Map<String, u32>,
     pub from_disk: bool,
+    // Who has the files of the C library, if they aren't in a folder; their paths begin with `<C>/`
+    pub library_file: ?fn(String) ?String,
     // Pages that files are read by way of
     room: u64,
     // The folder of the C library, whose headers are found last
@@ -207,6 +209,7 @@ fn Reader.new() Reader {
         lines: List<u32>.new(),
         known: Map<String, u32>.new(),
         from_disk: true,
+        library_file: null,
         room: 0,
         library: "",
         macros: List<Macro>.new(),

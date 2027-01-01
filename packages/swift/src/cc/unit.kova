@@ -289,6 +289,22 @@ pub fn (w: mut World)->use_library(folder: String) {
     w.unopened = true
 }
 
+// The library is what somebody gives the files of: `include/stdio.h`.
+pub fn (w: mut World)->give_library(file: own fn(String) ?String) {
+    w.r.library_file = file
+    w->use_library("<C>")
+}
+
+// A file that lies beside `include` and `src`; nothing if there is none
+pub fn (w: mut World)->library_text(name: String) String {
+    let file: u32 = w.r->file_at("${w.r.library}/${name}")
+    if file == NO_FILE {
+        return ""
+    }
+    let f: File = w.r.files[usize(file)]
+    return String.over(w.r.src[usize(f.from)..<usize(f.to)]).clone()
+}
+
 // The files of the library, in `src`
 const LIBRARY: [17]String = [
     "start",

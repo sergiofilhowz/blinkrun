@@ -9,6 +9,9 @@ pub struct Module {
     headers: List<String>,
     // All headers in this folder are its.
     folder: String,
+    // What Swift has of the C library by itself, and not by a module of somebody's: no header is
+    // its, for whoever else goes to one.
+    library: bool,
     // The unit in which its headers were read, 0 if they weren't yet, and when that ended
     unit: u32,
     end: u32,
@@ -31,6 +34,7 @@ fn Module.new(name: String, folder: String, config: u32) Module {
         config: config,
         headers: List<String>.new(),
         folder: folder.clone(),
+        library: false,
         unit: 0,
         end: 0,
     }
@@ -52,6 +56,13 @@ pub fn (w: mut World)->add_modules(name: String, folder: String, config: u32) {
         headers_in(folder, mut one.headers)
     }
     w.modules->push(own one)
+}
+
+// The module by which Swift calls functions of the C library: any that it has a declaration for.
+pub fn (w: mut World)->add_library_module(name: String) {
+    let config: u32 = w->add_config([], [])
+    w.modules->push(Module.new(name, "", config))
+    w.modules[w.modules.len() - 1].library = true
 }
 
 // The modules that a module map says there are; false if there is no such file. What is a module in
@@ -239,7 +250,11 @@ fn (w: mut World)->open_module(id: u32) {
 fn (one: Module).includes() String {
     var text = ""
     for path in one.headers {
-        text->append("#include \"${path}\"\n")
+        if one.library {
+            text->append("#include <${path}>\n")
+        } else {
+            text->append("#include \"${path}\"\n")
+        }
     }
     return text
 }
@@ -312,8 +327,15 @@ pub fn (w: mut World)->set_waiting() ?String {
 
 fn (w: mut World)->named_in(id: u32, name: String) u32 {
     w->open_library()
+    let atom: u32 = w.r.names->intern(name)
+    if w.modules[usize(id)].library {
+        let known: ?u32 = w.symbols.get(atom)
+        if known != null {
+            return known
+        }
+    }
     w->stand_in(id)
-    return w->find_outside(w.r.names->intern(name))
+    return w->find_outside(atom)
 }
 
 // The module that a file belongs to, or null if it is the C library's. What no module says to have

@@ -39,7 +39,11 @@ public func strerror(_ code: Int32) -> UnsafeMutablePointer<CChar>! {
     words = strdup(posixText(Int(code)) ?? "Unknown error: \(code)")
     return words
 }
-public func perror(_ text: String) { _write("\(text): \(posixText(Int(errno)) ?? "Unknown error: \(errno)")\n", 2) }
+public func perror(_ text: UnsafePointer<CChar>!) {
+    let why = posixText(Int(errno)) ?? "Unknown error: \(errno)"
+    if let text, text.pointee != 0 { fputs(text, stderr); fputs(": ", stderr) }
+    fputs(why + "\n", stderr)
+}
 public func posixText(_ code: Int) -> String? {
     let all = posixTexts.split(separator: "\n")
     return code >= 0 && code < all.count ? String(all[code]) : nil
