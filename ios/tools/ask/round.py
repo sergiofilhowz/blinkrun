@@ -16,6 +16,7 @@ SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever run
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
 RUNTIME, MODEL = "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
 REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports")
 RUNNING = []
 
@@ -91,7 +92,7 @@ class Phone:
 
     def is_ours(self):
         """Whether what has this number still is what we made: nobody else's is ever touched."""
-        at = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices/%s/device.plist" % self.udid)
+        at = os.path.join(DEVICES, self.udid, "device.plist")
         try:
             with open(at, "rb") as f:
                 d = plistlib.load(f)
@@ -110,12 +111,28 @@ class Phone:
     def open(self):
         while os.path.exists(os.path.join(BUILD, "cloning")) and passed() < 400:  # it has to be shut while the second one is made from it
             time.sleep(2)
+        self.forget()
         simctl("bootstatus", self.udid, "-b", limit=400)
         if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
             simctl("bootstatus", self.udid, "-b", limit=400)
         there = together(("listapps", self.udid), *self.look())[0][1]
         together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
         say("simulator %s is open" % self.letter)
+
+    def forget(self):
+        """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none
+        of its own. Then it's erased, as it was when it was made. Gives whether it was."""
+        try:
+            with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences/com.apple.keyboard.preferences.plist"), "rb") as f:
+                seen = plistlib.load(f).get("HardwareKeyboardLastSeen")
+        except (OSError, ValueError):
+            return False
+        if not seen or not self.is_ours():
+            return False
+        simctl("shutdown", self.udid)
+        code, said = simctl("erase", self.udid, limit=120)
+        say("%s has seen a keyboard with keys, so it's erased%s" % (self.letter, ", they say: " + said.strip() if code else ""))
+        return not code
 
     def turn(self, dark):
         """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
@@ -128,7 +145,10 @@ class Phone:
         """It starts anew, as it was."""
         self.anew = True
         simctl("shutdown", self.udid)
+        erased = self.forget()
         simctl("bootstatus", self.udid, "-b", limit=400)
+        if erased:
+            together(("ui", self.udid, "content_size", "large"), *[("install", self.udid, os.path.join(PRODUCTS, m + ".app")) for m in set(self.has)])
         together(("ui", self.udid, "appearance", "dark" if self.dark else "light"), self.bar())
 
 
@@ -701,12 +721,12 @@ def serve(phone, errands):
         while now:
             part, seconds, dark = now
             phone.busy, phone.ahead = True, seconds
-            following = beside.submit(lambda: ready(phone, errands.next(phone)))
+            following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
             todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
             if todo:
                 phone.turn(dark)
                 phone.falls += not chunk(phone, todo)
-            now = following.result()
+            now = following and following.result()
             phone.busy, phone.ahead = False, 0
             errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
             now = now or ready(phone, errands.next(phone))
