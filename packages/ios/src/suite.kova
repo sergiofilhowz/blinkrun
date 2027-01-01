@@ -181,7 +181,8 @@ fn (o: Order).start(
                 r.arguments->push(b.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, begun.tell, io)
-            let code: u8!std::IoError = r->run_main(io)
+            var screen = Screen{ easel: null }
+            let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
                 workers::leave(1)
             } else {

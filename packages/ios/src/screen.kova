@@ -1,0 +1,24 @@
+import ios::paint
+import std
+import swiftc::run
+
+// What an app finds outside of itself on an iPhone: a screen that paints, and what reads pictures.
+struct Screen implements run::Host {
+    // Made when something is first painted
+    easel: ?paint::Easel,
+}
+
+fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
+    if s.easel == null {
+        let easel: paint::Easel!std::IoError = paint::Easel.open(
+            ["/usr/share/fonts", "/usr/local/share/fonts"],
+            io,
+        )
+        if easel.error != null {
+            problem.* = "the machine's fonts: ${easel.error}"
+            return List<u8>.new()
+        }
+        s.easel = own easel
+    }
+    return s.easel->answer(kind, bytes, mut problem)
+}

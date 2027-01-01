@@ -1,8 +1,8 @@
 import Foundation
 import Native
 
-/// Where Swift hands over to Kova. In the end both are in one program and `ask` is a call; until then it is a program of its own
-/// beside the app, `paint` of packages/ios, which stays open as long as the app runs.
+/// Where Swift hands over to Kova. Under `blinkrun ios` both are in one program and `ask` is a call. For a program that runs by itself
+/// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs.
 public enum Painter {
     public enum Request: UInt32 { case paint = 1, png = 2, decode, encodePNG, encodeJPEG, header, frames, outlines }
     private static let lock = NSRecursiveLock()
@@ -11,6 +11,11 @@ public enum Painter {
     /// The answer to a request, or nil and why in `problem`.
     static func ask(_ request: Request, _ body: [UInt8], problem: inout String) -> [UInt8]? {
         lock.withLock {
+            if let (good, answer) = _native_host(Int(request.rawValue), body) {
+                if good { return answer }
+                problem = String(decoding: answer, as: UTF8.self)
+                return nil
+            }
             let ends = program ?? start()
             program = ends
             send(ends.to, four(request.rawValue) + four(UInt32(body.count)))

@@ -12,6 +12,8 @@
 @_native("rt.fold") func _fold(_ text: String, _ what: Int) -> String
 @_native("rt.collate") func _collate(_ a: String, _ b: String, _ language: String, _ ignore: Int) -> Int
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
+@_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
+@_native("rt.host_take") func _hostTake(_ to: Int)
 @_native("rt.room") func _room(_ at: Int) -> Int
 @_native("rt.math") func _math(_ what: Int, _ x: Double, _ y: Double) -> Double
 
@@ -167,6 +169,17 @@ public func _native_set_mark(_ path: String, _ name: String, _ value: [UInt8]?) 
 }
 
 public func _native_error() -> Int32 { failed }
+/// What Blinkrun itself answers, which runs this program and has the screen. Nil where nobody does: the program runs by itself.
+public func _native_host(_ kind: Int, _ bytes: [UInt8]) -> (good: Bool, bytes: [UInt8])? {
+    let n = bytes.withUnsafeBytes { _host(kind, Int(bitPattern: $0.baseAddress), $0.count) }
+    if n == -1 { return nil }
+    let count = n < 0 ? -2 - n : n
+    let out = [UInt8](unsafeUninitializedCapacity: count) { to, made in
+        if count > 0 { _hostTake(Int(bitPattern: to.baseAddress!)) }
+        made = count
+    }
+    return (n >= 0, out)
+}
 public func _native_pid() -> Int32 { Int32(system(39)) }
 /// What the program was given: 0 its arguments, 1 its environment, 2 where it is.
 private func given(_ kind: Int) -> [String] {
