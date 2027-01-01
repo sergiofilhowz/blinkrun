@@ -20,6 +20,9 @@ import Foundation
 extension XCUIApplication {
     /// Each thing that it finds is a failure of the test, unless who is asked about it says that it is none.
     public func performAccessibilityAudit(for types: XCUIAccessibilityAuditType = .all, _ issueHandler: ((XCUIAccessibilityAuditIssue) throws -> Bool)? = nil) throws {
+        // What nobody looks for here yet is told, and not passed over as if there were none of it.
+        let lacks = [("text that is cut", XCUIAccessibilityAuditType.textClipped), ("letters that keep their size", .dynamicType), ("traits", .trait), ("places that are no elements", .elementDetection)].filter { types.contains($0.1) }.map(\.0)
+        if !lacks.isEmpty { unready("an accessibility audit for " + lacks.joined(separator: ", ")) }
         settle(aloud: false)
         guard let all = audited(types.rawValue) else { return _fail("Failed to perform accessibility audit: Application \(name) is not running") }
         for (i, one) in all.enumerated() {
