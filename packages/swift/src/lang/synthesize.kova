@@ -396,7 +396,8 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     return w->wrapper_call(decl, attribute.c, wanted, false)
 }
 
-// Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`.
+// Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`: by an `init`
+// that takes nothing, or needs nothing of what it takes.
 fn (w: mut Program)->wraps_nothing(field: u32) bool {
     let f: Decl = w.decl(field)
     if (f.flags & D_WRAPPED) == 0 {
@@ -409,7 +410,11 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
     for one in w->members_of(found, W_INIT) {
         w->type_of(one)
         let d: Decl = w.decl(one)
-        if d.count != 0 {
+        var needs = false
+        for i in 0..<d.count {
+            needs = needs || w.params[usize(d.info + i)].value == 0
+        }
+        if needs {
             continue
         }
         // What an extension adds isn't asked:

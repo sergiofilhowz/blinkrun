@@ -317,6 +317,7 @@ fn (m: mut Maker)->lay_value(type: u32, decl: u32) Layout {
                 l.size = whole
                 l.align = math::min(whole, 16)
             }
+            l.align = math::max(l.align, m->said_alignment(d.mods))
             return l
         }
         _ => return Layout.empty(type)
@@ -396,6 +397,27 @@ fn (m: mut Maker)->lay_fields(type: u32, parts: []FieldAt) Layout {
         l.kind = Lk.Empty
     }
     return l
+}
+
+// What `@_alignment(16)` says, or 1.
+fn (m: mut Maker)->said_alignment(mods: u32) u32 {
+    if mods == 0 {
+        return 1
+    }
+    let list: u32 = m.w.node(mods).b
+    for i in 0..<m.w.p.tree.count(list) {
+        let a: lang::Node = m.w.node(m.w.p.tree.item(list, i))
+        if a.b == 0 || m.w.name_of(a.a) != "_alignment" {
+            continue
+        }
+        let n: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(a.b, 0)).b)
+        let all: u32 = u32.parse(m.w.p.src[usize(n.at)..<usize(n.end)]) ?? 1
+        if all > 16 {
+            m->unready("`@_alignment` of more than 16")
+        }
+        return all
+    }
+    return 1
 }
 
 // `@_layout(size, align, places…)`: as C has it

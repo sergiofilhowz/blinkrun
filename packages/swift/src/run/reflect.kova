@@ -64,6 +64,8 @@ struct Part {
     name: u32,
     type: u32,
     at: u64,
+    // The variable that it is, or 0
+    decl: u32,
 }
 
 fn (r: Runner).known_type(info: u64) u32 {
@@ -110,7 +112,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
             for i in 0..<usize(l.fields) {
                 let f: make::FieldAt = r.m.field_at(l, i)
                 let name: u32 = r.m.w.types.part(type, 2 * i)
-                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at), decl: 0 })
             }
         }
         lang::Kd.Nominal => {
@@ -134,7 +136,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                 if r.m.kind_of(held) == lang::Kd.Tuple && r.m.w.unwrapped(type) == 0 {
                     return r->parts_of(held, place, true)
                 }
-                out->push(Part{ name: r.case_label(one.decl), type: held, at: place })
+                out->push(Part{ name: r.case_label(one.decl), type: held, at: place, decl: 0 })
                 return out
             }
             var l: make::Layout = r.m->layout(type)
@@ -149,7 +151,7 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
                     continue
                 }
                 let name: u32 = r.m.w.decl(f.decl).name
-                out->push(Part{ name: name, type: f.type, at: at + u64(f.at) })
+                out->push(Part{ name: name, type: f.type, at: at + u64(f.at), decl: f.decl })
             }
         }
         _ => {}
@@ -196,7 +198,18 @@ fn (r: mut Runner)->reflect_label(low: u64, high: u64, i: i64) String {
         }
         return ""
     }
-    return r.m.w.name_of(name).clone()
+    // What a wrapper, an observed object or a `lazy var` keeps isn't the variable itself.
+    let decl: u32 = all[usize(i)].decl
+    var before: String = ""
+    if decl != 0 {
+        let flags: u32 = r.m.w.decl(decl).flags
+        if (flags & (lang::D_WRAPPED | lang::D_TRACKED)) != 0 {
+            before = "_"
+        } else if (flags & lang::D_LAZY) != 0 {
+            before = "$__lazy_storage_$_"
+        }
+    }
+    return "${before}${r.m.w.name_of(name)}"
 }
 
 fn (r: mut Runner)->reflect_case(low: u64, high: u64) String {
@@ -236,7 +249,7 @@ fn (r: mut Runner)->reflect_class(_: u64, high: u64, level: u64) u64 {
 // A part of a value as a value of any type, at `out`: a copy, whose objects the program then keeps.
 fn (r: mut Runner)->reflect_child(out: u64, low: u64, high: u64, i: i64) {
     let s: Seen = r->see(low, high)
-    var part = Part{ name: 0, type: s.type, at: s.at }
+    var part = Part{ name: 0, type: s.type, at: s.at, decl: 0 }
     if i >= 0 {
         part = r->parts_of(s.type, s.at, true)[usize(i)]
     } else {
