@@ -23,7 +23,7 @@ nonisolated struct SymbolMaker {
     private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem, zero: zero) }
     /// The weight of letters whose lines are as thick, when a capital is as high as seven tenths of a small circle.
     /// Those of other languages are thinner in the font than ours.
-    private var stem: CGFloat { max(-0.4, min(0.62, weight + (tongue == nil ? 0.28 : 0.27))) }
+    private var stem: CGFloat { max(-0.4, min(0.62, weight + (tongue == nil ? 0.15 : 0.27))) }
 
     /// `outer` is the outline that the box of what is covered lies in, if that is known: it has room for what is cut out around a badge.
     func pieces(_ name: String, in box: CGRect, outer: CGRect? = nil, depth: Int = 0) -> [SymbolPiece]? {
@@ -75,6 +75,8 @@ nonisolated struct SymbolMaker {
         guard words.count == 1 || words.count == 2 && words[1] == "alt", let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
         // In Arabic a zero is a dot, a small one in the font.
         if zero == 0x660, w == "0" { return SymbolSketch(Array("O 50 50 16 f".utf8), weight: stem) }
+        // By themselves in a shape they are bolder.
+        let stem = tongue == nil ? max(-0.4, min(0.62, weight + 0.28)) : stem
         // Two stand closer, a letter and a number higher too.
         let two = w.utf8.count > 1, key = two && w.utf8.first! > 57
         var s = SymbolSketch(Array("T\(w.uppercased()) 50 50 \(key ? 100 : two ? 74 : zero == 0x660 ? 84 : 82) f".utf8), weight: two ? min(0.62, stem + (key ? 0.3 : 0.06)) : stem, zero: zero)
