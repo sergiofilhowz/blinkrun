@@ -67,9 +67,10 @@ extension Label: Made {
     func made(_ n: Node) -> some View {
         let c = LabelStyleConfiguration(title: Given(title), icon: Given(icon))
         let s: any LabelStyle = n.env[told: "labelStyle"]?.first as? any LabelStyle ?? DefaultLabelStyle()
+        if n.env[told: "inSegment"] != nil { return s is IconOnlyLabelStyle ? AnyView(icon) : AnyView(title.accessibilityIdentifier((icon as? Image)?.symbolName ?? "")) }
         // In a list the pictures stand in a column of their own, in the tint.
         let own: any View = s is DefaultLabelStyle && n.inList ? HStack(spacing: 16) { Tinted(own: icon).imageScale(.large).frame(width: 24, height: 20); Wording(own: title) } : erased(s, c)
-        return AnyView(own).kept("labelled", title)
+        return AnyView(AnyView(own).kept("labelled", title))
     }
     private func erased<S: LabelStyle>(_ s: S, _ c: LabelStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }

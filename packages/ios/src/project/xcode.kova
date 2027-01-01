@@ -211,6 +211,11 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
             m.words->push(one.clone())
         }
     }
+    m.names_assets = t.settings.get("ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS") != "NO"
+    let more: String = t.settings.get(
+        "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS",
+    )
+    m.extends_assets = more != "NO"
     m->take_features(t.settings)
     m->take_flags(words_of(t.settings.get("OTHER_SWIFT_FLAGS")))
     let o: plist::Value = x.object(t.id)
@@ -578,7 +583,15 @@ pub fn read_xcode(
             EXTENSION, "" => continue
             _ => {}
         }
-        plan.modules->push(try x.module(t, io))
+        let m: Module = try x.module(t, io)
+        if t.module_name() == plan.app {
+            // The colour of what can be tapped, when there is one of that name
+            let accent: String = t.settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME")
+            if accent != "" && m.has_colour(accent, io) {
+                plan.info->put("NSAccentColorName", plist::Value.text(accent))
+            }
+        }
+        plan.modules->push(own m)
         x.take_products(id, mut plan)
     }
     x.take_packages(mut plan, io)

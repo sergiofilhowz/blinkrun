@@ -227,6 +227,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
+        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: UIColor.label.resolvedColor(with: env.traits)]) }
         if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
@@ -357,7 +358,7 @@ extension Image {
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)
         case .drawn(let s, _): return s
         case .symbol(let n): return Symbol(n).size(e.symbolLook)
-        case .named(let n): unready("the picture \"\(n)\" of an app's catalogue")
+        case .named: return kept?.size ?? .zero
         }
     }
     var symbolName: String? { switch own { case .symbol(let n): n; case .ui(let i): i.symbolName; default: nil } }

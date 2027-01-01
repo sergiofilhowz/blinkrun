@@ -52,7 +52,7 @@ extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: 
 
 extension EnvironmentValues {
     /// What `foregroundStyle` said, for each level that it said something for.
-    var foregrounds: [any ShapeStyle] { told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
+    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: .label)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
     var tint_: any ShapeStyle { told["tint"]?.first as? any ShapeStyle ?? Color.accentColor }
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
@@ -566,6 +566,10 @@ extension Image {
             if mode == .original { unready("a symbol in its own colours") as Void }
             Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core, turned: e.isTurned)
         }
+        func catalogued(_ u: UIImage) {
+            let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
+            picture(u, r, shape ? ink : nil, quality, pen)
+        }
         switch own {
         case .symbol(let name): symbol(name)
         case .drawn(let size, let draw):
@@ -579,10 +583,9 @@ extension Image {
             pen.list.restore()
         case .ui(let u):
             if let name = u.symbolName, u.renderingMode != .alwaysOriginal { return symbol(name) }
-            let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
-            picture(u, r, shape ? ink : nil, quality, pen)
+            catalogued(u.seen(e.traits))
         case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
-        case .named(let n): unready("the picture \"\(n)\" of an app's catalogue") as Void
+        case .named: if let u = kept?.seen(e.traits) { catalogued(u) }
         }
     }
     /// With an ink only where the picture is opaque counts.
@@ -609,7 +612,7 @@ extension EnvironmentValues {
         let l = symbolLook, (room, side): (CGFloat, CGFloat) = switch l.scale { case .small: (0.92, 0.78); case .medium: (1.162, 1); case .large: (1.51, 1.275) }
         return ((room * l.size * 3).rounded() / 3, (side * l.size * 3).rounded() / 3)
     }
-    var symbolLook: Symbol.Look { let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
+    var symbolLook: Symbol.Look { if told["inSegment"] != nil { return Symbol.Look(size: 17, weight: UIFont.Weight.regular.rawValue, scale: .medium) }; let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
     /// The symbol's name with what `symbolVariant` adds to it.
     func varied(_ name: String) -> String {
         guard let v: SymbolVariants = told("symbolVariant"), v != .none else { return name }

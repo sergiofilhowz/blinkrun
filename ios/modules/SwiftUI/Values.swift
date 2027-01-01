@@ -127,7 +127,7 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
             return Self(lms: (x.0 + (y.0 - x.0) * k, x.1 + (y.1 - x.1) * k, x.2 + (y.2 - x.2) * k), o)
         }
     }
-    indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String), accent }
+    indirect enum Own: Hashable, Sendable { case ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(String, String), accent }
     let own: Own
     init(_ own: Own) { self.own = own }
     public init(_ c: UIColor) { own = .ui(c) }
@@ -135,7 +135,8 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
     public init(cgColor: CGColor) { own = .ui(UIColor(cgColor: cgColor)) }
     public init(_ c: CGColor) { self.init(cgColor: c) }
     public init(_ r: Resolved) { own = .fixed(r) }
-    public init(_ name: String, bundle: Bundle? = nil) { own = .named(name) }
+    public init(_ name: String, bundle: Bundle? = nil) { own = .named(name, (bundle ?? .main).bundlePath) }
+    public init(_ r: ColorResource) { own = .named(r.name, r.bundle.bundlePath) }
     public init(_ space: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) { own = .fixed(Resolved(colorSpace: space, red: Float(red), green: Float(green), blue: Float(blue), opacity: Float(opacity))) }
     public init(_ space: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) { self.init(space, red: white, green: white, blue: white, opacity: opacity) }
     public init(hue: Double, saturation: Double, brightness: Double, opacity: Double = 1) { own = .ui(UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: opacity)) }
@@ -149,8 +150,8 @@ public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Senda
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
         case .mixed(let a, let b, let t): return Resolved.between(a.resolve(in: e), b.resolve(in: e), Float(t))
-        case .named(let name): unready("the colour \(name) of the assets")
-        case .accent: return Color(UIColor.systemBlue).resolve(in: e)
+        case .named(let name, let bundle): return Color(Bundle(path: bundle).flatMap { Catalogue.of($0).colour(name) } ?? .clear).resolve(in: e)
+        case .accent: return Color(Catalogue.accent ?? .systemBlue).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }

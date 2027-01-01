@@ -14,11 +14,19 @@ public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basi
 extension Tab where Value == Never { public nonisolated init(role: TabRole? = nil, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (value, self.content, self.label) = (nil, content(), label()) } }
 extension Tab where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, image: image) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(k, image: image) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, image: image) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { SwiftUI.Label(s, image: image) } }
 }
 extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, image: image) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, image: image) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, image: image) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, image: image) } }
 }
 /// The tab to search in has its name and picture from the system.
 extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(role: role) } } }
@@ -50,7 +58,7 @@ extension TabViewStyle where Self == PageTabViewStyle { public nonisolated stati
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
-struct TabFace: Equatable { var words = "", picture: String?, badge: String? }
+struct TabFace: Equatable { var words = "", picture: String?, own: Image?, badge: String? }
 
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
@@ -68,7 +76,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     func isNamed(_ i: Int) -> Bool { i < tabs.count && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
-        func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil { f.picture = p.image.symbolName; if f.picture == nil { unready("a picture that is no symbol in a tab") } }; b.inside.forEach(look) }
+        func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : "\($0)" } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.key }
         return f
@@ -201,11 +209,11 @@ struct LyingTabFaceView: View {
     let face: TabFace, on: Bool, tint: Color
     private var picture: UIImage? { face.picture.flatMap { let c = UIImage.SymbolConfiguration(pointSize: Looks.tabPictureLying.size); return UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0, withConfiguration: c) } }
     var body: some View {
-        let size = picture?.size, wide = Looks.tab(lying: face.words, size?.width)
+        let size = face.own?.natural(EnvironmentValues()) ?? picture?.size, wide = Looks.tab(lying: face.words, size?.width)
         HStack(spacing: 8) {
-            if let p = face.picture, let size {
+            if let size {
                 Color.clear.frame(width: size.width, height: size.height)
-                    .overlay { Image(systemName: p).symbolVariant(.fill).font(.system(size: Looks.tabPictureLying.size)).imageScale(.medium) }
+                    .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: Looks.tabPictureLying.size)).imageScale(.medium) } else { face.own } }
                     .overlay(alignment: .topTrailing) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12, y: -9) } }
             }
             Text(verbatim: face.words).font(.system(size: 12, weight: on ? .semibold : .regular)).fixedSize().frame(width: wide - 18 - (size.map { $0.width + 8 } ?? 0))
@@ -219,7 +227,7 @@ struct TabFaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(width: 1, height: 34.5)
-                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5) } }
+                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5) } else { face.own?.padding(.top, 5.5) } }
                 .overlay(alignment: .topLeading) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12.33, y: 2) } }
             Text(verbatim: face.words).font(.system(size: 10, weight: on ? .semibold : .medium)).frame(height: 12)
         }

@@ -11,7 +11,9 @@ extension Button where Label == Text {
 }
 extension Button where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(k, systemImage: systemImage) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(k, image: image) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(s, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { SwiftUI.Label(s, image: image) } }
 }
 /// What the system itself writes on a button that has only a role: a word, and a sign in a bar.
 public struct DefaultButtonLabel: View {
@@ -48,6 +50,9 @@ extension Label where Title == Text, Icon == Image {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String) { self.init { Text(k) } icon: { Image(systemName: systemImage) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String) { self.init { Text(s) } icon: { Image(systemName: systemImage) } }
     public nonisolated init(_ k: LocalizedStringKey, image: String) { self.init { Text(k) } icon: { Image(image) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String) { self.init { Text(s) } icon: { Image(image) } }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource) { self.init { Text(k) } icon: { Image(image) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource) { self.init { Text(s) } icon: { Image(image) } }
 }
 public struct LabelStyleConfiguration { public typealias Title = Given; public typealias Icon = Given; public let title: Title, icon: Icon }
 @MainActor @preconcurrency public protocol LabelStyle { associatedtype Body: View; typealias Configuration = LabelStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
@@ -62,6 +67,7 @@ extension LabelStyle where Self == TitleAndIconLabelStyle { public nonisolated s
 
 public struct Toggle<Label: View>: Basic { let isOn: Binding<Bool>, label: Label; public nonisolated init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) { (self.isOn, self.label) = (isOn, label()) } }
 extension Toggle where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(s, systemImage: systemImage) } } }
+extension Toggle where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(k, image: image) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, isOn: Binding<Bool>) { self.init(isOn: isOn) { SwiftUI.Label(s, image: image) } } }
 extension Toggle where Label == Text { public nonisolated init(_ k: LocalizedStringKey, isOn: Binding<Bool>) { self.init(isOn: isOn) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isOn: Binding<Bool>) { self.init(isOn: isOn) { Text(s) } } }
 public struct ToggleStyleConfiguration { public typealias Label = Given; public let label: Label; let own: Binding<Bool>; public var isOn: Bool { get { own.wrappedValue } nonmutating set { own.wrappedValue = newValue } }; public var isMixed: Bool { false } }
 @MainActor @preconcurrency public protocol ToggleStyle { associatedtype Body: View; typealias Configuration = ToggleStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
@@ -162,12 +168,15 @@ public struct WritingToolsBehavior: Equatable, Sendable { let own: Int; public s
 
 public struct Menu<Label: View, Content: View>: Basic { let content: Content, label: Label, primary: (() -> Void)?; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label, primary) = (content(), label(), nil) }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { (self.content, self.label, primary) = (content(), label(), primaryAction) } }
 extension Menu where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(s, systemImage: systemImage) } } }
+extension Menu where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(k, image: image) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(s, image: image) } } }
 extension Menu where Label == Text { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(s) } } }
 extension Menu {
     public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(k) }, primaryAction: primaryAction) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == Text { self.init(content: content, label: { Text(s) }, primaryAction: primaryAction) }
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(k, systemImage: systemImage) }, primaryAction: primaryAction) }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(k, image: image) }, primaryAction: primaryAction) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, systemImage: systemImage) }, primaryAction: primaryAction) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) where Label == SwiftUI.Label<Text, Image> { self.init(content: content, label: { SwiftUI.Label(s, image: image) }, primaryAction: primaryAction) }
 }
 public struct Link<Label: View>: Basic { let url: URL, label: Label; public nonisolated init(destination: URL, @ViewBuilder label: () -> Label) { (url, self.label) = (destination, label()) } }
 extension Link where Label == Text { public nonisolated init(_ k: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, destination: URL) { self.init(destination: destination) { Text(s) } } }
@@ -250,7 +259,11 @@ public struct ContentUnavailableView<L: View, D: View, A: View>: Basic { let lab
 
 extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Text?, A == EmptyView {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, description: Text? = nil) { self.init { SwiftUI.Label(k, systemImage: systemImage) } description: { description } }
+    public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, description: Text? = nil) { self.init { SwiftUI.Label(k, image: image) } description: { description } }
+    public nonisolated init(_ k: LocalizedStringKey, image: String, description: Text? = nil) { self.init { SwiftUI.Label(k, image: image) } description: { description } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, description: Text? = nil) { self.init { SwiftUI.Label(s, systemImage: systemImage) } description: { description } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: ImageResource, description: Text? = nil) { self.init { SwiftUI.Label(s, image: image) } description: { description } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, description: Text? = nil) { self.init { SwiftUI.Label(s, image: image) } description: { description } }
 }
 
 public enum SearchUnavailableContent {

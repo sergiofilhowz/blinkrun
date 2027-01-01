@@ -170,6 +170,7 @@ extension Marked {
             // Words are on whether the whole is or not; a picture is off with it, and what it shows is not.
             for case let v as Voiced in all {
                 v.more = v.more ?? AskedPart()
+                if v.more!.symbol == nil, let id = (own.pressed?.own.spoken().first as? Voiced)?.accessibilityIdentifier, !id.isEmpty { v.accessibilityIdentifier = id }
                 if let n = v.more!.symbol { v.more!.inside = [piece(.image, SymbolWords.low(n), name: n, at: (own.pressed?.own.spoken().first as? Voiced)?.more?.frame)]; (v.more!.inside![0] as? Voiced)?.more?.isOn = true } else { v.more!.isOn = true }
             }
             return all

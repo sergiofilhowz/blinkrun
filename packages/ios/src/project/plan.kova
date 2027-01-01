@@ -59,6 +59,10 @@ pub struct Module {
     pub bundle: String,
     // It is a package's.
     pub outside: bool,
+    // What its catalogues have gets names of Swift, and the types of colours and pictures have them
+    // too.
+    names_assets: bool,
+    extends_assets: bool,
 }
 
 pub fn Module.of(name: String) Module {
@@ -75,6 +79,8 @@ pub fn Module.of(name: String) Module {
         needs: List<String>.new(),
         bundle: "",
         outside: false,
+        names_assets: true,
+        extends_assets: false,
     }
 }
 
