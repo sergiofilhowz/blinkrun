@@ -7,12 +7,16 @@ static const uint8_t zones[] = {
 #embed "zones.bin"
 };
 
+static const uint8_t locales[] = {
+#embed "locales.bin"
+};
+
 static const uint8_t trees[] = {
 #embed "trees.bin"
 };
 
 const uint8_t *text_table(uint32_t which, size_t *length) {
-  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {trees, sizeof trees}};
+  static const struct { const uint8_t *at; size_t length; } all[] = {{zones, sizeof zones}, {locales, sizeof locales}, {trees, sizeof trees}};
   if (which >= sizeof all / sizeof *all) return 0;
   *length = all[which].length;
   return all[which].at;

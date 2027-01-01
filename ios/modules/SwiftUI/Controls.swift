@@ -242,7 +242,7 @@ extension DisclosureGroup where Label == Text {
 }
 public struct ControlGroup<Content: View>: Basic { let content: Content; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
 
-public struct Section<Parent, Content, Footer> { let header: Parent, content: Content, footer: Footer }
+public struct Section<Parent, Content, Footer> { let header: Parent, content: Content, footer: Footer; var open: Binding<Bool>? = nil }
 extension Section: View where Parent: View, Content: View, Footer: View { public typealias Body = Never; public var body: Never { unready("the body of a section") }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer) { self.init(header: header(), content: content(), footer: footer()) } }
 extension Section where Parent == EmptyView, Footer == EmptyView, Content: View { public nonisolated init(@ViewBuilder content: () -> Content) { self.init(header: EmptyView(), content: content(), footer: EmptyView()) } }
 extension Section where Footer == EmptyView, Parent: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView()) } }
