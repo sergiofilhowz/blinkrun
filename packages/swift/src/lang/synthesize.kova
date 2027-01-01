@@ -790,7 +790,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
             // `@State var x: Int` is given an `Int`, `@Binding var x: Int` a `Binding<Int>`. So is
             // one that is made already, by what stands in its brackets or by its `init()`.
             let made: bool = bind.b == 0 && (attribute.b != 0 || w->wraps_nothing(one))
-            if made || !w->wraps_value(storage) {
+            if made || !w->wraps_value(storage, w.decl(one).file) {
                 type = storage
             }
             if value == 0 && (w.wrappers.get(f.info) ?? 0) != 0 {
@@ -831,8 +831,9 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     return w.types->make(Kd.Function, 0, list)
 }
 
-// Whether a wrapper can be made of the value alone.
-fn (w: mut Program)->wraps_value(type: u32) bool {
+// Whether a wrapper can be made of the value alone, by all who have the wrapper: an `init` that
+// some module adds to another's `Binding` for itself doesn't count.
+fn (w: mut Program)->wraps_value(type: u32, file: u32) bool {
     if w.types.kind(type) != Kd.Nominal {
         return false
     }
@@ -849,7 +850,12 @@ fn (w: mut Program)->wraps_value(type: u32) bool {
                 more = true
             }
         }
-        if d.count > 0 && !more && w.params[usize(d.info)].label == W_WRAPPED_VALUE {
+        if (
+            d.count > 0
+            && !more
+            && w.params[usize(d.info)].label == W_WRAPPED_VALUE
+            && w.visible(at, file)
+        ) {
             return true
         }
         at = d.next
