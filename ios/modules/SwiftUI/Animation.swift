@@ -30,6 +30,8 @@ public struct Animation: Equatable, Hashable, Sendable {
     let own: Own
     public init<A: CustomAnimation>(_ a: A) { own = .custom(Any1(v: AnyHashable(a))) }
     init(_ o: Own) { own = o }
+    /// As the keyboard comes and goes.
+    static let keys = interpolatingSpring(stiffness: 333.31, damping: 36.514)
     public static let `default` = Animation(.spring(Spring())), linear = linear(duration: 0.35), easeIn = easeIn(duration: 0.35), easeOut = easeOut(duration: 0.35), easeInOut = easeInOut(duration: 0.35), spring = Animation(.spring(Spring())), smooth = Animation(.spring(.smooth)), snappy = Animation(.spring(.snappy)), bouncy = Animation(.spring(.bouncy)), interactiveSpring = interactiveSpring()
     public static func linear(duration d: TimeInterval) -> Animation { Animation(.curve(.linear, d)) }
     public static func easeIn(duration d: TimeInterval) -> Animation { Animation(.curve(.easeIn, d)) }

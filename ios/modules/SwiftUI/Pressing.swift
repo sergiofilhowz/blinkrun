@@ -109,11 +109,12 @@ extension NavigationLink: Made {
 extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given; return Button(action: { f([]) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension GroupBox: Made { func made(_ n: Node) -> some View { VStack(alignment: .leading) { label.font(.headline); content.frame(maxWidth: .infinity) }.padding(16).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous)) } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
-        VStack(spacing: 30) {
-            VStack(spacing: 3) { label.labelStyle(EmptyLabelStyle()); about.font(.system(size: 20)).foregroundStyle(EnvironmentValues.system(.secondaryLabel)) }
-            VStack { actions }.controlSize(.small)
+        VStack(spacing: 0) {
+            label.labelStyle(EmptyLabelStyle()).padding(.bottom, 3)
+            about.font(.title3).foregroundStyle(EnvironmentValues.system(.secondaryLabel)).padding(.bottom, 30)
+            VStack(spacing: 15.333) { actions.font(.subheadline) }.controlSize(.small)
         }
-        .multilineTextAlignment(.center).padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 extension DisclosureGroup: Made {

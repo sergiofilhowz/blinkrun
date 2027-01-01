@@ -77,7 +77,8 @@
     /// How what has changed since the last frame changes.
     private(set) var motion: Animation?
     /// The keyboard comes or goes, and what it moves goes with it.
-    var sways = false
+    var sways = false { didSet { if sways, busy { sway() } } }
+    private func sway() { if sways, motion == nil { motion = .keys }; sways = false }
     private(set) var isStill = false
     /// What `animation` and `transaction` say for those under them, in this turn.
     private var overrides: [ObjectIdentifier: Animation?] = [:]
@@ -189,8 +190,7 @@
         busy = true
         defer { busy = false; (motion, overrides, isStill) = (nil, [:], false) }
         turn += 1
-        if sways, motion == nil { motion = .interpolatingSpring(stiffness: 333.31, damping: 36.514) }
-        sways = false
+        sway()
         for _ in 0..<60 {
             renew()
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
@@ -253,7 +253,7 @@
     func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers)?.covers(n) ?? false } }
     /// The room that `containerRelativeFrame` is part of.
     func room(for box: Box) -> CGSize {
-        if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: v.adjustedContentInset).size } } }
+        if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.adjustedContentInset).size } } }
         return view.bounds.inset(by: safeInsets).size
     }
     func end() { for l in leaving { l.node.end() }; leaving = []; root.end(); placed = nil }
@@ -468,7 +468,7 @@ extension Box {
     /// What the scroll view it is in shows, from where this box is.
     var scrolledRoom: CGRect? {
         guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first(where: { _ in true }) else { return nil }
-        let r = v.bounds.inset(by: v.contentInset)
+        let r = v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.contentInset)
         return (here === v ? r : v.convert(r, to: here)).offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
     func converted(to other: Box) -> CGRect {

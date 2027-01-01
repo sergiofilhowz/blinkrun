@@ -21,15 +21,19 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     var signs = Chase(0)
     var lazyBox: Box? { boxes.first?.inside.first }
     var lazyAxis: Axis { .vertical }
-    private var look = ListKind.cards
+    /// Right after a title its first section needs no room over it.
+    private var look = ListKind.cards, tight = false
+    /// What the rows lie on. Without rows the list is as white as the screen.
+    private var ground: UIColor? { didSet { lay(rows.isEmpty) } }
+    private func lay(_ empty: Bool) { let c = ground == nil ? nil : empty ? UIColor.systemBackground : ground; if scroll?.backgroundColor != c { scroll?.backgroundColor = c } }
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let now = ListKind(env.told["listStyle"]?.first)
-        if now != look { look = now; reshaped() }
+        let now = ListKind(env.told["listStyle"]?.first), under = env.told["largeTitle"] != nil
+        if now != look || under != tight { (look, tight) = (now, under); reshaped() }
         var inner = env
         inner[told: "inList"] = [look.side]
         super.take(v, inner)
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
-        scroll?.backgroundColor = hidden || env.told["onGlass"] != nil ? nil : look.ground
+        ground = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)
         _ = (sides, carry)
         again()
@@ -62,12 +66,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 rows.append(row)
                 before?.next = row
                 before = row
-                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? (env.told["largeTitle"] != nil ? 0 : 35) : 17.5
+                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? (tight ? 0 : 35) : 17.5
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
             for f in part.footer { out.append(Padded(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self)) }
         }
+        lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
     }
 }

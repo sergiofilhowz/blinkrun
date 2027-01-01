@@ -90,6 +90,7 @@ let symbolSizes = """
     bookmark 102 122 26 18 8 84 114 106 105 98 98
     bookmark.fill 102 122 26 18 8 84 114 106 105 98 98
     books.vertical 145 127 27 12 9 133 118 108 102 96 98
+    books.vertical.fill 145 127 27 12 9 133 118 108 102 96 98
     brain 146 126 27 9 9 138 118 104 103 96 95
     brain.head.profile 122 134 31 13 8 110 125 103 103 98 97
     briefcase 138 112 21 13 8 126 103 106 105 99 98

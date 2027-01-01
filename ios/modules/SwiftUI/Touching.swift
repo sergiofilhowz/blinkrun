@@ -192,7 +192,7 @@ extension Box {
         case let f as Filling: return f.covers(p) && !clear ? self : nil
         default: break
         }
-        for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, let h = one.element.hit(p, e) { return h } }
+        for one in inside.enumerated().sorted(by: { ($0.element.depth, $0.offset) > ($1.element.depth, $1.offset) }) { if one.element.canvas === canvas, !hides(one.element), let h = one.element.hit(p, e) { return h } }
         return nil
     }
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.

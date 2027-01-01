@@ -65,6 +65,8 @@ struct Ground {
     final var voiced: Voiced?
     init(_ node: Node) { self.node = node }
 
+    /// Whether one in it can't be seen or touched now.
+    func hides(_ b: Box) -> Bool { false }
     func forget() { sizes = []; lines = [] }
     final func size(_ p: ProposedViewSize) -> CGSize {
         if let known = sizes.first(where: { $0.p == p }) { return known.size }

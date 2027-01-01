@@ -20,6 +20,13 @@ extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
 }
+/// The tab to search in has its name and picture from the system.
+extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value: value, role: role, content: content) { DefaultTabLabel(role: role) } } }
+extension Tab where Value == Never, Label == DefaultTabLabel { public nonisolated init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(role: role) } } }
+public struct DefaultTabLabel: View {
+    let role: TabRole?
+    public var body: some View { if role == .search { SwiftUI.Label("Search", systemImage: "magnifyingglass") } }
+}
 extension Tab: Made { func made(_ n: Node) -> some View { let l = label; if let value { content.tabItem { l }.tag(value) } else { content.tabItem { l } } } }
 
 public struct TabView<Selection: Hashable, Content: View>: Basic {
@@ -39,7 +46,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node {}
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get } }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -48,6 +55,7 @@ struct TabFace: Equatable { var words = "", picture: String?, badge: String? }
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], count = 0
     private var pages: PageTabViewStyle? { env.told("tabViewStyle") }
+    var hasRow: Bool { pages == nil }
     override var kids: [Node] { [kid, row].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
@@ -66,7 +74,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "inStack"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack"] { inner[told: name] = nil }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
@@ -161,7 +169,7 @@ struct TabRow: View {
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 0.929, 0, 0, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
-                    .accessibilityAddTraits(i == at ? .isSelected : [])
+                    .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }
         .padding(4)
@@ -173,7 +181,7 @@ struct TabFaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(width: 1, height: 34.5)
-                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18.4)).padding(.top, 5.5) } }
+                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5) } }
                 .overlay(alignment: .topLeading) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12.33, y: 2) } }
             Text(verbatim: face.words).font(.system(size: 10, weight: on ? .semibold : .medium)).frame(height: 12)
         }

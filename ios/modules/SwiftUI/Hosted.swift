@@ -84,8 +84,17 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     if let t: TextInputAutocapitalization = e.told("textInputAutocapitalization") { v.autocapitalizationType = t.own }
     if let d: Bool = e.told("autocorrectionDisabled") { v.autocorrectionType = d ? .no : .default }
     if let l: SubmitLabel = e.told("submitLabel") { v.returnKeyType = l.own }
+    if e[told: "searchField"] != nil {
+        (v.enablesReturnKeyAutomatically, v.returnKeyType) = (true, e.told("submitLabel").map { (l: SubmitLabel) in l.own } ?? .search)
+        // No words are guessed for it.
+        if e.told["autocorrectionDisabled"] == nil { v.autocorrectionType = .no }
+    }
 }
-@MainActor private func submit(_ e: EnvironmentValues) { let all = e[told: "onSubmit"] ?? []; for i in stride(from: 1, to: all.count, by: 2) { (all[i] as? () -> Void)?() } }
+/// A search field tells those that asked for searches, and all others those that asked for text.
+@MainActor private func submit(_ e: EnvironmentValues) {
+    let all = e[told: "onSubmit"] ?? [], kind: SubmitTriggers = e[told: "searchField"] != nil ? .search : .text
+    for i in stride(from: 1, to: all.count, by: 2) where (all[i - 1] as? SubmitTriggers)?.contains(kind) != false { (all[i] as? () -> Void)?() }
+}
 extension TextSelection {
     init(_ r: NSRange, in s: String) { self.init(range: Range(r, in: s) ?? s.endIndex..<s.endIndex) }
     func range(in s: String) -> NSRange? { if case .selection(let r) = indices, r.upperBound <= s.endIndex { return NSRange(r, in: s) }; return nil }

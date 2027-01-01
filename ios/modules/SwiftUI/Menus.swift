@@ -17,7 +17,7 @@ extension Node {
     func open(_ content: any View, fixed: Bool = false, lift: ((DisplayList, CGFloat) -> Void)? = nil) {
         guard let h = host, let me = self as? any Growing ?? ups().lazy.compactMap({ $0 as? any Growing }).first(where: { _ in true }) else { return }
         var e = env
-        for name in ["inList", "inBar", "largeTitle", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
+        for name in ["inList", "inBar", "largeTitle", "drawer", "onGlass", "buttonStyle", "foregroundStyle", "labelStyle", "font"] { e[told: name] = nil }
         e[told: "inMenu"] = [true]
         // Growing something under it makes its boxes anew, which are nowhere yet.
         var at = reach(in: h.view)

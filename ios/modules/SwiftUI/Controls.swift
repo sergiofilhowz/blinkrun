@@ -231,6 +231,20 @@ extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Tex
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, description: Text? = nil) { self.init { SwiftUI.Label(s, systemImage: systemImage) } description: { description } }
 }
 
+public enum SearchUnavailableContent {
+    public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { "No Results for \u{201C}\($0)\u{201D}" } ?? "No Results", systemImage: "magnifyingglass") } }
+    public struct Description: View { public var body: some View { Text("Check the spelling or try a new search.") } }
+    public struct Actions: View { public var body: some View { EmptyView() } }
+}
+extension ContentUnavailableView where L == SearchUnavailableContent.Label, D == SearchUnavailableContent.Description, A == SearchUnavailableContent.Actions {
+    /// Nothing was found. What was searched for, without what is empty around it, is said if there is any.
+    public nonisolated static func search(text: String) -> Self {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self { SearchUnavailableContent.Label(text: t.isEmpty ? nil : t) } description: { SearchUnavailableContent.Description() } actions: { SearchUnavailableContent.Actions() }
+    }
+    public nonisolated static var search: Self { search(text: "") }
+}
+
 /// The system's button that reads the clipboard without asking.
 public struct PasteButton: Basic { let types: [UTType], given: ([NSItemProvider]) -> Void
     public nonisolated init(supportedContentTypes: [UTType], payloadAction: @escaping ([NSItemProvider]) -> Void) { (types, given) = (supportedContentTypes, payloadAction) }

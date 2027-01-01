@@ -223,6 +223,8 @@ extension Box {
         case let b as Filling_: b.all.first?.write(pen)
         case let b as HostedBox: b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
         case let b as ScrollNode.ScrollBox:
+            // Its ground goes on under the edges of the screen, on its way too.
+            if b.going != nil, !b.spot.contains(b.view.frame), let c = b.view.backgroundColor { pen.one { $0.list.fill(.rect(b.view.frame), .color(c.resolvedColor(with: env.traits).cgColor)) } }
             b.lent(pen) { b.view.layer.write(into: $0.list, scale: $0.scale) }
             b.fades(pen)
         case let b as TextBox: pen.one { b.paint($0) }
