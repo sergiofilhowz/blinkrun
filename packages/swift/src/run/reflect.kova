@@ -391,3 +391,37 @@ fn (r: mut Runner)->message_holder(object: u64, name: String) u64 {
     }
     return 0
 }
+
+// For a value that is a function of a type that only its program knows: the function `name` and how
+// many parameters that one has, of a module that is generic over their types and the result's, as
+// `(Any, AnyObject) -> Any?` at `out`. Whether there is one.
+fn (r: mut Runner)->opener(out: u64, info: u64, module: String, name: String) u64 {
+    let type: u32 = r.known_type(info)
+    if type == 0 || r.m.kind_of(type) != lang::Kd.Function {
+        return 0
+    }
+    let count: usize = r.m.w.types.arity(type)
+    var pack = List<u32>.new()
+    for i in 0..<count {
+        pack->push(r.m.w.types.param(type, i))
+    }
+    pack->push(r.m.w.types.result(type))
+    let holder: u32 = r.m.w->module_named(module)
+    let atom: u32 = r.m.w.p.atoms->intern("${name}${count}".bytes())
+    let decl: u32 = r.m.w.global_named(holder, atom)
+    if decl == 0 {
+        return 0
+    }
+    let any: u32 = r.m.w->optional(lang::T_ANY)
+    let object: u32 = r.m.w->any_of(r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    let whole: u32 = r.m.w->function(0, List<u32>.from([any, 0, lang::T_ANY, 0, object, 0]))
+    var key: make::Key = make::Key.of(
+        make::Ik.Plain,
+        decl,
+        r.m.w.types->make(lang::Kd.Pack, 0, pack),
+    )
+    key.b = whole
+    let id: u32 = r.m->instance(key)
+    set_words(out, r->make(id), 0)
+    return 1
+}

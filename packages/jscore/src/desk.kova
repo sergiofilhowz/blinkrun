@@ -1,0 +1,187 @@
+import jsvm
+
+type Value = jsvm::Value
+
+type Key = jsvm::Key
+
+type Vm = jsvm::Vm
+
+type Args = jsvm::Args
+
+type Thrown = jsvm::Thrown
+
+// The one native that runs functions of the program.
+const N_CALL: u32 = jsvm::HOST_NATIVES
+
+// A machine's table: what both sides have there.
+struct Desk implements jsvm::Host {
+    // Where who waits for an answer stands, and where who has just left does.
+    main: u64,
+    away: u64,
+    // What came last, and what goes out.
+    request: List<u8>,
+    reply: List<u8>,
+    // Which fiber runs, and whether it is done with its request.
+    fiber: u32,
+    done: bool,
+    // The context that something is done in now.
+    context: u32,
+    // Values that the program has, and which of the places are empty.
+    held: List<Value>,
+    spaces: List<u32>,
+    // By context and number: the objects that stand for those of the program, and the prototypes of
+    // its classes. By number: how many of the first there are, and the kinds of the parameters.
+    things: Map<u64, Value>,
+    classes: Map<u64, Value>,
+    faces: Map<u32, u32>,
+    kinds: Map<u32, List<u8>>,
+    // The calls of the program's functions that haven't come back, the last one on top.
+    calls: List<Call>,
+    seed: u64,
+}
+
+struct Call {
+    args: Args,
+    callee: Value,
+    context: u32,
+}
+
+fn Desk.new() Desk {
+    return Desk{
+        main: 0,
+        away: 0,
+        request: List<u8>.new(),
+        reply: List<u8>.new(),
+        fiber: 0,
+        done: false,
+        context: 0,
+        held: List<Value>.new(),
+        spaces: List<u32>.new(),
+        things: Map<u64, Value>.new(),
+        classes: Map<u64, Value>.new(),
+        faces: Map<u32, u32>.new(),
+        kinds: Map<u32, List<u8>>.new(),
+        calls: List<Call>.new(),
+        seed: random(),
+    }
+}
+
+// What a parameter wants of a value, so that it goes over with the call.
+const K_VALUE: u8 = 0
+
+const K_TEXT: u8 = 1
+
+const K_NUMBER: u8 = 2
+
+const K_BOOL: u8 = 3
+
+const K_ANY: u8 = 4
+
+const K_LIST: u8 = 5
+
+const K_RECORD: u8 = 6
+
+fn (d: mut Desk)->put_argument(vm: mut Vm, t: mut Tree, v: Value, kind: u8) !Thrown {
+    match kind {
+        K_TEXT => {
+            let text: Value = try vm->to_string(mut d, v)
+            put_string(mut t.out, vm, text)
+        }
+        K_NUMBER => put_real(mut t.out, try vm->to_number(mut d, v))
+        K_BOOL => t.out->push(u8(vm.truthy(v)))
+        K_ANY => d->put_tree(mut vm, mut t, v)
+        K_LIST => try d->put_form(mut vm, mut t, v, Form.List)
+        K_RECORD => try d->put_form(mut vm, mut t, v, Form.Record)
+        _ => d->put(mut t.out, v)
+    }
+    t.seen->clear()
+}
+
+// Calls a function of the program: the request that led here is answered with what to call, and the
+// next one is what it gave.
+pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
+    let callee: Value = vm.callee(args)
+    let data: Value = vm.function_data(callee)
+    let id: u32 = u32.wrap(vm.host_data(data))
+    if !args.new_target.is_undefined() {
+        return vm->throw_type("Objective-C blocks called as constructors must return an object.")
+    }
+    let before: u32 = d.context
+    d.context = vm.host_class(data) - 1
+    let kinds: List<u8> = d.kinds.at(id).clone()
+    var t = Tree{ out: List<u8>.new(), seen: List<Value>.new() }
+    put_word(mut t.out, 0)
+    t.out->push(R_CALL)
+    put_word(mut t.out, d.fiber)
+    put_word(mut t.out, d.context)
+    put_word(mut t.out, id)
+    for i, kind in kinds {
+        try d->put_argument(mut vm, mut t, vm.arg(args, u32(i)), kind)
+    }
+    d.calls->push(Call{ args: args, callee: callee, context: d.context })
+    d.reply = own t.out
+    d.done = false
+    go(mut d.away, d.main, mut vm)
+    d.calls->pop()
+    d.context = before
+    var r = Reader{ bytes: take_list(mut d.request), at: RESULT_AT }
+    let threw: bool = r->byte() != 0
+    let v: Value = d->take(mut vm, mut r)
+    if threw {
+        return vm->throw_value(v)
+    }
+    return v
+}
+
+pub fn (_: mut Desk)->exotic_get(_: mut Vm, _: Value, _: Key) ?Value!Thrown {
+    return null
+}
+
+pub fn (_: mut Desk)->exotic_set(_: mut Vm, _: Value, _: Key, _: Value) bool!Thrown {
+    return false
+}
+
+pub fn (_: mut Desk)->exotic_delete(_: mut Vm, _: Value, _: Key) ?bool!Thrown {
+    return null
+}
+
+pub fn (_: mut Desk)->exotic_keys(_: mut Vm, _: Value) List<Key>!Thrown {
+    return List<Key>.new()
+}
+
+pub fn (_: mut Desk)->import_module(vm: mut Vm, _: String, _: u32, _: Value, _: String) !Thrown {
+    return vm->throw_error(jsvm::ErrorKind.Error, "Could not import the module.")
+}
+
+pub fn (_: mut Desk)->import_meta(_: mut Vm, _: u32, _: Value) !Thrown {}
+
+pub fn (_: mut Desk)->rejection(_: mut Vm, _: Value, _: Value, _: bool) {}
+
+pub fn (_: mut Desk)->now(_: mut Vm) f64 {
+    return now()
+}
+
+// xorshift64*
+pub fn (d: mut Desk)->random(_: mut Vm) f64 {
+    d.seed = d.seed ^ (d.seed >> 12)
+    d.seed = d.seed ^ (d.seed << 25)
+    d.seed = d.seed ^ (d.seed >> 27)
+    return f64((d.seed *% 0x2545F4914F6CDD1D) >> 11) / 9_007_199_254_740_992.0
+}
+
+pub fn (_: mut Desk)->write_object(_: mut Vm, _: Value) ?List<u8>!Thrown {
+    return null
+}
+
+pub fn (_: mut Desk)->read_object(_: mut Vm, _: []u8) Value!Thrown {
+    return jsvm::NULL
+}
+
+pub fn (d: mut Desk)->trace(marker: mut jsvm::Marker) {
+    for v in d.held {
+        marker->mark(v)
+    }
+    for e in d.classes.entries() {
+        marker->mark(e.value)
+    }
+}

@@ -1,4 +1,4 @@
-import std::stack
+import text::room
 
 // Expressions.
 
@@ -119,7 +119,7 @@ fn (p: mut Parser)->refuse_cover() {
 
 // One expression that may turn out to be a pattern: `cover_at` says that it must.
 fn (p: mut Parser)->maybe_pattern() u32 {
-    if stack::is_low() {
+    if room::is_low() {
         p->fail(p.start, "Maximum call stack size exceeded")
         return 0
     }

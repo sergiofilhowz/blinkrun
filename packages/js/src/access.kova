@@ -1,6 +1,6 @@
 import c
 import std::ptr
-import std::stack
+import text::room
 
 // What embedders and `jslib` do with objects, by value and key.
 
@@ -870,5 +870,5 @@ pub fn (vm: mut Vm)->fill_empty(a: Value, x: Value) bool {
 // Whether natives that call themselves must stop, with
 // `vm->throw_range("Maximum call stack size exceeded")`.
 pub fn (_: Vm).is_stack_low() bool {
-    return stack::is_low()
+    return room::is_low()
 }

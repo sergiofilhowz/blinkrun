@@ -14,6 +14,7 @@
 @_native("rt.breaks") func _breaks(_ text: String, _ kind: Int, _ into: Int, _ room: Int) -> Int
 @_native("rt.host") func _host(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.host_take") func _hostTake(_ to: Int)
+@_native("rt.script") func _script(_ kind: Int, _ at: Int, _ count: Int) -> Int
 @_native("rt.room") func _room(_ at: Int) -> Int
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
@@ -169,6 +170,14 @@ public func _native_host(_ kind: Int, _ bytes: [UInt8]) -> (good: Bool, bytes: [
         made = count
     }
     return (n >= 0, out)
+}
+/// What the JavaScript engine answers: to a request, or to what a function of the program gave that a script had called.
+public func _native_script(_ back: Bool, _ bytes: [UInt8]) -> [UInt8] {
+    let count = bytes.withUnsafeBytes { _script(back ? 1 : 0, Int(bitPattern: $0.baseAddress), $0.count) }
+    return [UInt8](unsafeUninitializedCapacity: count) { to, made in
+        _hostTake(Int(bitPattern: to.baseAddress!))
+        made = count
+    }
 }
 public func _native_pid() -> Int32 { Int32(system(39)) }
 /// What the program was given: 0 its arguments, 1 its environment, 2 where it is.

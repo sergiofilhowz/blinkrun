@@ -1,4 +1,4 @@
-import std::stack
+import text::room
 
 // Functions that stop and go on: generators, async functions and async generators.
 //
@@ -195,7 +195,7 @@ fn (vm: mut Vm)->finish_generator(g: u32) {
 
 // Puts the frame of a generator back on the stack and runs it until it stops again.
 fn (vm: mut Vm)->continue_frame(host: mut Host, g: u32, how: i32, v: Value) Value!Thrown {
-    if stack::is_low() {
+    if room::is_low() {
         return vm->throw_too_deep()
     }
     let cell: u32 = vm.value_at(g + 3).cell()

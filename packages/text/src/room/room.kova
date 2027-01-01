@@ -1,0 +1,26 @@
+import c
+import std::stack
+
+// `text::room`: how far down the stack a recursion may go that is as deep as its input.
+// `std::stack` knows it of the thread's stack; of one that a program has made itself and runs on,
+// only the program does.
+
+// What one level of any recursion and all that it calls take at most.
+const RESERVE: u64 = 256 << 10
+
+// Runs on a stack that ends at this address until it is told another; 0: on the thread's. Gives
+// what it was before.
+#c(never_blocks)
+pub fn use_stack(end: u64) u64 {
+    return c::text_use_stack(end)
+}
+
+// Whether a recursion has to stop.
+#c(never_blocks)
+pub fn is_low() bool {
+    let left: u64 = c::text_stack_left()
+    if left == u64.MAX {
+        return stack::is_low()
+    }
+    return left < RESERVE
+}

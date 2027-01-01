@@ -1,4 +1,4 @@
-import std::stack
+import text::room
 
 // Function objects, and calls from outside the interpreter.
 //
@@ -324,10 +324,7 @@ pub fn (vm: mut Vm)->call(host: mut Host, f: Value, this: Value, args: []Value) 
         let end: u32 = at + (high(sizes) & 0xFFFF)
         let count = u32(args.len())
         if (
-            low(sizes) != 0
-            && end + 256 + count < vm.stack_soft
-            && vm.loops != 0
-            && !stack::is_low()
+            low(sizes) != 0 && end + 256 + count < vm.stack_soft && vm.loops != 0 && !room::is_low()
         ) {
             vm.loops -%= 1
             let s: Ptr<u64> = vm.stack->at()
@@ -411,7 +408,7 @@ fn (vm: mut Vm)->call_at(host: mut Host, at: u32, count: u32, constructing: bool
     if (constructing && (w & O_CONSTRUCTOR) == 0) || (w & O_CALLABLE) == 0 {
         return vm->throw_not_callable(f, constructing)
     }
-    if stack::is_low() {
+    if room::is_low() {
         return vm->throw_too_deep()
     }
     match kind_of(w) {
