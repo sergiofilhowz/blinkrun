@@ -40,7 +40,9 @@ import CoreGraphics
     open func viewWillLayoutSubviews() {}
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
-    open func viewWillTransition(to: CGSize, with: any UIViewControllerTransitionCoordinator) {}
+    /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
+    open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
     open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
@@ -118,7 +120,7 @@ import CoreGraphics
     private var passage = Passage.stands
     /// What was asked for while it came or went, which has to wait until it has.
     private var then: [() -> Void] = []
-    private var over: UIViewController?
+    private(set) var over: UIViewController?
     private weak var from: UIViewController?
     /// The one that is over this one, or over one that this is in.
     open var presentedViewController: UIViewController? { over ?? parent?.presentedViewController }
@@ -228,7 +230,8 @@ import CoreGraphics
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }
-    open func setNeedsUpdateOfSupportedInterfaceOrientations() {}
+    open func setNeedsUpdateOfSupportedInterfaceOrientations() { if seen { Turning.settle() } }
+    public class func attemptRotationToDeviceOrientation() { Turning.settle() }
     open var prefersStatusBarHidden: Bool { false }
     open var preferredStatusBarStyle: UIStatusBarStyle { .default }
     open func setNeedsStatusBarAppearanceUpdate() {}
@@ -252,7 +255,6 @@ import CoreGraphics
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
-@MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: NSObjectProtocol {}
 @MainActor @preconcurrency public protocol UIViewControllerTransitioningDelegate: NSObjectProtocol {}
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
     @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }

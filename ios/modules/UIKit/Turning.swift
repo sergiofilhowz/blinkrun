@@ -1,0 +1,143 @@
+import CoreGraphics
+@_spi(Modules) import QuartzCore
+
+// The phone is turned: how somebody holds it, how the app then stands on the screen, and what its controllers hear of it.
+
+extension UIInterfaceOrientation {
+    /// The way of a phone that is held so. What the phone calls left the screen calls right, and both have the same number.
+    init?(held o: UIDeviceOrientation) { guard (1...4).contains(o.rawValue) else { return nil }; self.init(rawValue: o.rawValue) }
+    var mask: UIInterfaceOrientationMask { UIInterfaceOrientationMask(rawValue: 1 << UInt(rawValue)) }
+}
+extension Phone {
+    /// How the app stands on the screen.
+    nonisolated(unsafe) static var way = UIInterfaceOrientation.portrait
+    var isLying: Bool { Self.way.isLandscape }
+    /// The screen as the app has it.
+    var screen: CGSize { isLying ? CGSize(width: size.height, height: size.width) : size }
+}
+
+@MainActor enum Turning {
+    /// How the phone is held.
+    private(set) static var held = UIDeviceOrientation.portrait
+    /// How many want to hear of it
+    static var listeners = 0
+    static func hold(_ o: UIDeviceOrientation) {
+        guard o != held, o != .unknown else { return }
+        held = o
+        if listeners > 0 { NotificationCenter.default.post(name: UIDevice.orientationDidChangeNotification, object: UIDevice.current) }
+        settle()
+    }
+
+    /// The ways that the app names in its Info.plist
+    static let said: UIInterfaceOrientationMask = {
+        let named: [String: UIInterfaceOrientationMask] = ["UIInterfaceOrientationPortrait": .portrait, "UIInterfaceOrientationPortraitUpsideDown": .portraitUpsideDown, "UIInterfaceOrientationLandscapeLeft": .landscapeLeft, "UIInterfaceOrientationLandscapeRight": .landscapeRight]
+        let info = Bundle.main.infoDictionary ?? [:], list = (info["UISupportedInterfaceOrientations~iphone"] ?? info["UISupportedInterfaceOrientations"]) as? [String] ?? []
+        let all = list.reduce(into: UIInterfaceOrientationMask()) { $0.formUnion(named[$1] ?? []) }
+        return all.isEmpty ? .portrait : all
+    }()
+    /// The ways that the app may stand: what it says of itself, its delegate for the window, and the controller that covers the window.
+    private static func ways(_ w: UIWindow?) -> UIInterfaceOrientationMask {
+        let app = UIApplication.shared
+        var all = app.delegate?.application(app, supportedInterfaceOrientationsFor: w) ?? said
+        // A phone without a button under its screen never stands on its head.
+        all.remove(.portraitUpsideDown)
+        guard let top = w?.topmost, !all.intersection(top.supportedInterfaceOrientations).isEmpty else { return all }
+        return all.intersection(top.supportedInterfaceOrientations)
+    }
+    /// Turns the app to where it may stand, as the phone is held, or as it is wanted.
+    static func settle(wanted: UIInterfaceOrientationMask? = nil, animated: Bool = true) {
+        let w = UIApplication.shared.keyWindow ?? UIWindow.seen.first, all = ways(w), may = wanted.map { all.intersection($0) } ?? all
+        guard !may.isEmpty else { return }
+        let order: [UIInterfaceOrientation?] = [UIInterfaceOrientation(held: held), Phone.way, .portrait, .landscapeRight, .landscapeLeft]
+        if let new = order.lazy.compactMap({ $0 }).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
+    }
+    private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
+        let old = Phone.way
+        guard new != old else { return }
+        let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
+        Phone.way = new
+        let screen = UIScreen.main.bounds, angle: CGFloat = quarter ? (new == .landscapeRight || old == .landscapeLeft ? .pi / 2 : -.pi / 2) : .pi
+        for w in windows where w.windowScene != nil {
+            let moves = Coordinator(w, lasts: quarter ? 0.4 : 0.8, turn: CGAffineTransform(rotationAngle: angle), animated), size = w.frame == was ? screen.size : w.frame.size
+            func each(_ f: (UIViewController) -> Void) { var at = w.rootViewController; while let c = at { f(c); at = c.over } }
+            if quarter {
+                let traits = UIScreen.main.traitCollection
+                each { $0.willTransition(to: traits, with: moves) }
+            }
+            each { $0.viewWillTransition(to: $0.viewIfLoaded?.superview === w || $0 === w.rootViewController ? size : $0.viewIfLoaded?.bounds.size ?? size, with: moves) }
+            func changes() {
+                if quarter { UITraitCollection.current = UIScreen.main.traitCollection; w.traitsMayHaveChanged() }
+                if w.frame == was { w.frame = screen }
+                w.clearChanged()
+                w.layoutIfNeeded()
+                moves.goesAlong()
+            }
+            if animated { UIView.animate(withDuration: moves.transitionDuration, delay: 0, options: .curveEaseInOut, animations: changes); Frame.after(moves.transitionDuration) { moves.ends() } } else { UIView.performWithoutAnimation(changes); moves.ends() }
+        }
+        Keyboard.update(again: true)
+    }
+}
+
+extension UIWindow {
+    /// The controller that is over all others
+    var topmost: UIViewController? { var at = rootViewController; while let c = at?.over { at = c }; return at }
+}
+
+// MARK: What goes along
+
+@MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinatorContext: NSObjectProtocol {
+    var isAnimated: Bool { get }
+    var presentationStyle: UIModalPresentationStyle { get }
+    var initiallyInteractive: Bool { get }
+    var isInterruptible: Bool { get }
+    var isInteractive: Bool { get }
+    var isCancelled: Bool { get }
+    var transitionDuration: TimeInterval { get }
+    var percentComplete: CGFloat { get }
+    var completionVelocity: CGFloat { get }
+    var completionCurve: UIView.AnimationCurve { get }
+    var containerView: UIView { get }
+    var targetTransform: CGAffineTransform { get }
+    func viewController(forKey: UITransitionContextViewControllerKey) -> UIViewController?
+    func view(forKey: UITransitionContextViewKey) -> UIView?
+}
+@MainActor @preconcurrency public protocol UIViewControllerTransitionCoordinator: UIViewControllerTransitionCoordinatorContext {
+    @discardableResult func animate(alongsideTransition: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool
+    @discardableResult func animateAlongsideTransition(in: UIView?, animation: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool
+    func notifyWhenInteractionChanges(_ f: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void)
+}
+extension UIViewControllerTransitionCoordinator {
+    @discardableResult public func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: nil) }
+}
+
+/// What a controller is given while its window turns.
+final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
+    private let window: UIWindow
+    private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
+    private var isOver = false
+    let transitionDuration: TimeInterval, targetTransform: CGAffineTransform, isAnimated: Bool
+    init(_ w: UIWindow, lasts: TimeInterval, turn: CGAffineTransform, _ animated: Bool) { (window, transitionDuration, targetTransform, isAnimated) = (w, animated ? lasts : 0, turn, animated) }
+    var presentationStyle: UIModalPresentationStyle { .none }
+    var initiallyInteractive: Bool { false }
+    var isInterruptible: Bool { false }
+    var isInteractive: Bool { false }
+    var isCancelled: Bool { false }
+    var percentComplete: CGFloat { isOver ? 1 : 0 }
+    var completionVelocity: CGFloat { 1 }
+    var completionCurve: UIView.AnimationCurve { .easeInOut }
+    var containerView: UIView { window }
+    func viewController(forKey: UITransitionContextViewControllerKey) -> UIViewController? { nil }
+    func view(forKey: UITransitionContextViewKey) -> UIView? { nil }
+    func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion c: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool {
+        if let a { along.append(a) }
+        if let c { after.append(c) }
+        return true
+    }
+    func animateAlongsideTransition(in: UIView?, animation a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?, completion c: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: c) }
+    func notifyWhenInteractionChanges(_ f: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void) {}
+    func goesAlong() { let all = along; along = []; for f in all { f(self) } }
+    func ends() { isOver = true; let all = after; after = []; for f in all { f(self) } }
+}
+
+@_foreign public struct UITransitionContextViewControllerKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromViewController"), to = Self(rawValue: "UITransitionContextToViewController") }
+@_foreign public struct UITransitionContextViewKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromView"), to = Self(rawValue: "UITransitionContextToView") }
