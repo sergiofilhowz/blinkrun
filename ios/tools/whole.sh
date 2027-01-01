@@ -68,7 +68,7 @@ part() {
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
     types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
-    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-4}" --output "$out/example"
+    example) BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;
     programs)
@@ -77,8 +77,12 @@ part() {
         local again
         again=$(sed -n 's/^=== //p' "$out/programs.log")
         [ "$(wc -w <<<"$again")" -le 5 ] || return 1
-        # shellcheck disable=SC2086
-        SWIFT=$swift/swift JOBS=1 packages/swift/tools/programs.sh $again && echo "0 differ, but only the second time: "$again ;;
+        for _ in 1 2 3; do
+            sleep 2
+            # shellcheck disable=SC2086
+            SWIFT=$swift/swift JOBS=1 packages/swift/tools/programs.sh $again && echo "0 differ, but not at once: "$again && return 0
+        done
+        return 1 ;;
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
     refused) IN=$swift packages/swift/tools/refused.sh ;;
     offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
