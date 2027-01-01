@@ -1,0 +1,73 @@
+open 0
+i1, i-9223372036854775808, tleast / i2, f0.1, té 日本 👍🏽 / i3, b0.ff.7, t / i4, null, tnone
+treal, i7, tC3A920E697A5E69CAC20F09F918DF09F8FBD
+4 1 4
+error 2067: UNIQUE constraint failed: v.b | error 1299: NOT NULL constraint failed: v.b
+error 1: near "nothing": syntax error | error 1: near "selec": syntax error | error 1: no such table: w
+close 0
+open 0
+0  select 2
+2 2 :a true
+true 2 n1 named 0
+true 3 n2 named 0
+true 4 n3 named 0
+25 column index out of range true select :a + 1, @b as named;
+select 3 + 1, 'n3' as named;
+0 1
+0 0 i0
+["x=1", "twice=2"]
+["x=2", "twice=4"]
+0 4
+1 no such table: nowhere
+close 0
+open 0
+0
+t1+b+-+2.5, t ["called with 4", "called with 0"]
+i42 | error 1: nothing to multiply
+ta / tB9 / tb10 | tB9 / ta / tb10 | ta / tb10 / tB9
+["insert n 4", "commit", "update n 1", "update n 4", "rollback", "delete n 3", "commit"]
+error 23: not authorized | i3
+close 0
+open 0
+open 0
+twal  true
+i0 | error 5: database is locked |  | i1
+i1
+i1 | error 517: database is locked |  i2
+i9  i1 / i2 
+error 5: database is locked true
+i0, i0, i0 tok
+open 0
+error 8: attempt to write a readonly database | i2
+close 0
+close 0
+close 0
+["a.db"]
+open 0
+tRunning, tthe <cafés> were open / tWalks, t<run> to the <café> | tRunning
+i1
+tc, t[1,"x",null], t[3,4]
+t0 1 1 2 3 5 8 13 21 34, i55
+ta, i1, i5, i3 / ta, i2, i12, i2 / tb, i1, i1, i4 / tb, i2, i10, i1
+i105
+t2024-03-01, t01:01, f2451544.5
+i0, f0.5, i1, null, i13, ta1, f9.223372036854776e+18, f3.0, i3, i1, i1, i1
+i0
+error 787: FOREIGN KEY constraint failed |  i0
+close 0
+open 0
+open 0
+true 0 0
+0 6
+0 1 0
+b0.0.1.2.3.0 i4
+constraint failed file is not a database 1 0
+close 0
+close 0
+open 0
+close 0
+error 26: file is not a database
+open 14
+close 0
+unable to open database file
+exit 0

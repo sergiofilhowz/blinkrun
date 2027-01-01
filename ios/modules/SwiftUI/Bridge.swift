@@ -62,7 +62,7 @@ public protocol BasicScene: Scene where Body == Never {}
 extension BasicScene { public var body: Never { unready("the body of \(Self.self)") } }
 @resultBuilder public struct SceneBuilder { public static func buildBlock<S: Scene>(_ s: S) -> S { s }; public static func buildExpression<S: Scene>(_ s: S) -> S { s }; public static func buildBlock<A: Scene, B: Scene>(_ a: A, _ b: B) -> KeptScene<A> { KeptScene(own: a) { $0 } } }
 /// A scene with something said about it, as what that does to its view. A phone has no menu to put commands in.
-public struct KeptScene<S: Scene>: BasicScene { let own: S, over: @MainActor (AnyView) -> any View; nonisolated init(own: S, _ over: @escaping @MainActor (AnyView) -> any View) { (self.own, self.over) = (own, over) } }
+public struct KeptScene<S: Scene>: BasicScene { let own: S, over: @MainActor (AnyView) -> any View; public nonisolated init(own: S, _ over: @escaping @MainActor (AnyView) -> any View) { (self.own, self.over) = (own, over) } }
 public struct WindowGroup<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content }; public nonisolated init(id: String, @ViewBuilder content: @escaping () -> Content) { self.content = content } }
 extension Scene {
     public nonisolated func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { KeptScene(own: self) { $0 } }

@@ -267,8 +267,8 @@ pub fn info_xml(info: Map<String, plist::Value>) String {
     return plist::Value.Dict{ members: info.clone() }.xml()
 }
 
-// The project in a folder, or the one that is named: a `.xcodeproj`, the `Package.swift` beside
-// one, or a `.xcworkspace` that has one. Without one, a package.
+// The project in a folder, or the one that is named: a `.xcodeproj`, or a `.xcworkspace` that has
+// one. Without one, a package, which its `Package.swift` names where there is a project beside it.
 pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
     let here: String!std::IoError = fs::cwd(io)
     if here.error != null {
@@ -278,11 +278,11 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
     if whole.ends_with(".xcodeproj") {
         return try read_xcode(whole, wanted, configuration, io)
     }
-    if path::basename(whole) == "Package.swift" && wanted == "" {
-        return try read_package(path::dirname(whole).clone(), io)
-    }
     if whole.ends_with(".xcworkspace") {
         return try read_workspace(whole, wanted, configuration, io)
+    }
+    if whole.ends_with("/Package.swift") && is_file(whole, io) {
+        return try read_package(path::dirname(whole), io)
     }
     let workspace: String = workspace_in(whole, io)
     if workspace != "" {

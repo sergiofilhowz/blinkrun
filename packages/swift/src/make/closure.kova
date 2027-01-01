@@ -126,9 +126,9 @@ fn (m: Maker).is_of_part(one: u32, part: u32, inside: u32, first: bool) bool {
     let n: lang::Node = m.w.node(one)
     let p: lang::Node = m.w.node(part)
     if first {
-        return n.at >= inside && n.end <= p.end
+        return m.w.p.stands_in(n, inside, p.end)
     }
-    return n.at >= p.at && n.end <= p.end
+    return m.w.p.stands_in(n, p.at, p.end)
 }
 
 // The variables and functions of a body that a closure or a function names and doesn't declare
@@ -224,7 +224,7 @@ fn (m: Maker).see_decl(out: mut List<u32>, decl: u32, whole: lang::Node) {
         return
     }
     let n: lang::Node = m.w.node(d.node)
-    let inside: bool = n.at >= whole.at && n.end <= whole.end
+    let inside: bool = m.w.p.stands_in(n, whole.at, whole.end)
     if d.kind != lang::Dk.Var || inside || out.contains(decl) {
         return
     }

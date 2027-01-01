@@ -343,6 +343,10 @@ const LIBRARY: [17]String = [
 // What few programs ask for: read when somebody calls what no other file has
 const MORE: [4]String = ["crypto", "apple", "ports", "small"]
 
+// What is a library of its own, with a header that is called as it is: read after these, if
+// somebody has asked for that header.
+const APART: [1]String = ["sqlite3"]
+
 // Reads what the library declares, once somebody may call it.
 fn (w: mut World)->open_library() {
     if !w.unopened {
@@ -357,6 +361,12 @@ fn (w: mut World)->open_more() {
     if w.more {
         w.more = false
         w->open_files(MORE)
+        for name in APART {
+            let header: ?u32 = w.r.known.get("${w.r.library}/include/${name}.h")
+            if header != null && header != NO_FILE {
+                w->open_files([name])
+            }
+        }
     }
 }
 

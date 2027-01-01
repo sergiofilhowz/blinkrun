@@ -2755,6 +2755,7 @@ enum Sk implements std::Equality {
     Agreed,
     Infer,
     Empty,
+    Bridge,
 }
 
 struct Step {
@@ -2785,6 +2786,8 @@ struct Bounds {
     open_below: bool,
     // What comes is of types that have nothing above them both
     torn: bool,
+    // Somebody takes it, as well as its `T: Base` asking for something
+    taken: bool,
 }
 
 // A literal of a list among what goes into a type, also through another choice; or 0.
@@ -2863,6 +2866,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         tables: 0,
         open_below: false,
         torn: false,
+        taken: false,
     }
     let info: VarInfo = w.info(v)
     if info.source != 0 && !w.s.cons[usize(info.source - 1)].done {
@@ -2938,6 +2942,9 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         }
                     }
                 } else if a == v {
+                    if c.c != OF_A_BOUND {
+                        out.taken = true
+                    }
                     if w.types.kind(b) == Kd.Var {
                         if w.info(b).kind != V_LITERAL {
                             out.open = true
@@ -2976,6 +2983,28 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         out.upper = w->nearer(out.upper, wished)
     }
     return out
+}
+
+// Whether `v` is inside of what something is, or goes to, that isn't known yet
+fn (w: mut Program)->is_said_later(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        let waits: bool = c.kind == Ck.Convert || c.kind == Ck.Argument
+        if c.done || (!waits && c.kind != Ck.Apply && c.kind != Ck.Body && c.kind != Ck.Give) {
+            continue
+        }
+        if waits {
+            let from: u32 = w->head(c.a)
+            if w.types.kind(from) != Kd.Var {
+                continue
+            }
+        }
+        let to: u32 = w->clear(c.b)
+        if to != v && w.occurs(v, to) {
+            return true
+        }
+    }
+    return false
 }
 
 // Of two types that something goes to, the one that goes to the other: a `T: Base` that is to be a
@@ -3333,6 +3362,10 @@ fn (w: mut Program)->next_step() Step {
                         best = Step{ kind: Sk.Body, at: u32(i), rank: 940 }
                     }
                 }
+                // `found(1) as Book?`, where nothing else says what it finds
+                if best.rank > 510 {
+                    best = Step{ kind: Sk.Bridge, at: u32(i), rank: 510 }
+                }
             }
             Ck.Wrap => {
                 // `let x: Int? = try? f { throw Bad() }`: what it goes to says what is tried.
@@ -3532,6 +3565,11 @@ fn (w: mut Program)->next_step() Step {
         if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
             rank = 189
+        }
+        if rank == 25 && b.below == 0 && !b.taken && w->is_said_later(v) {
+            // `f({ [n] in make(n) }())` where `f` takes a `Box<T>` of a `T: Base`: the closure says
+            // which.
+            rank = 505
         }
         if (
             rank > 189
@@ -4267,6 +4305,12 @@ fn (w: mut Program)->search() bool {
             w->close(step.at)
             let of: u32 = w->optional(w->head(c.a))
             return w->relate(of, w->head(c.b), Ck.Equal, c.node) && w->search()
+        }
+        Sk.Bridge => {
+            let c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            w->convert(c.a, c.b, c.node)
+            return w->search()
         }
         Sk.Give => {
             let c: Con = w.s.cons[usize(step.at)]

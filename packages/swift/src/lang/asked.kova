@@ -1,0 +1,390 @@
+// `#Predicate<Trip> { $0.name == name }` and `#Expression`. What is written between the braces
+// stays a closure, which says whether a value fits. Beside it stands what it says as a value, so
+// that a store can ask its rows the same: names of properties, operators, and what was given to it
+// from outside, which is read once, where the macro is.
+
+struct Question {
+    // What stands for something outside: where it is written, and its name
+    cuts: List<Cut>,
+    // The names that closures give, and the number of each
+    bound: List<String>,
+}
+
+struct Cut {
+    from: u32,
+    to: u32,
+}
+
+// Replaces the macro with what it stands for. Whether it could
+fn (w: mut Program)->ask(node: u32, n: Node) bool {
+    var closure: u32 = 0
+    for one in w.p.tree.items(n.b) {
+        if w.node(w.node(one).b).kind == Nk.Closure {
+            closure = w.node(one).b
+        }
+    }
+    if closure == 0 {
+        w->fail(node, "`#${w.name_of(n.a)}` has a closure")
+        return false
+    }
+    let record: u32 = w.node(closure).a
+    let block: Node = w.node(w.field(record, CL_BLOCK))
+    if w.p.tree.count(block.a) != 1 {
+        w->fail(node, "`#${w.name_of(n.a)}` has one expression")
+        return false
+    }
+    var body: u32 = w.p.tree.item(block.a, 0)
+    if w.node(body).kind == Nk.Return {
+        body = w.node(body).a
+    }
+    var all = Question{ cuts: List<Cut>.new(), bound: List<String>.new() }
+    let head: String = w.bind_closure(mut all, closure)
+    let said: String = w->said(mut all, body)
+    var work = "try "
+    if w.node(body).kind == Nk.If {
+        work = ""
+    }
+    work->append(w.with_cuts(all, body))
+    var of = ""
+    for one in w.types_given(node) {
+        of->append("${one}.self, ")
+    }
+    if of != "" {
+        of = "of: ${of}"
+    }
+    var function = "_predicate"
+    if n.a == W_BIG_EXPRESSION {
+        function = "_expression"
+    }
+    var text = "Foundation.${function}(${of}{ ${head}${work} }, ${said})"
+    if all.cuts.len() > 0 {
+        var outside = ""
+        for i, one in all.cuts {
+            if i > 0 {
+                outside->append(", ")
+            }
+            outside->append("_c${i} = ${w.p.src[usize(one.from)..<usize(one.to)]}")
+        }
+        text = "{ [${outside}] in ${text} }()"
+    }
+    let range: [2]u32 = w.p->graft(text, node)
+    let made: u32 = w.p->expression_at(range[0], range[1])
+    if w.p.failure != null {
+        w->say_failure()
+        return false
+    }
+    w.p.tree.nodes[usize(node)] = Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 }
+    return true
+}
+
+// `<Trip, Int>` after the name of a macro
+fn (w: Program).types_given(node: u32) List<String> {
+    var out = List<String>.new()
+    let n: Node = w.node(node)
+    let src: []u8 = w.p.src.bytes()
+    var i: usize = usize(n.at)
+    for i < usize(n.end) && src[i] != '<' && src[i] != '{' && src[i] != '(' {
+        i += 1
+    }
+    if src[i] != '<' {
+        return out
+    }
+    i += 1
+    var from: usize = i
+    var deep: usize = 1
+    for i < usize(n.end) {
+        let b: u8 = src[i]
+        if b == '<' || b == '(' || b == '[' {
+            deep += 1
+        } else if (b == '>' && src[i - 1] != '-') || b == ')' || b == ']' {
+            deep -= 1
+        }
+        if deep == 0 || (deep == 1 && b == ',') {
+            out->push(w.p.src[from..<i].trim().clone())
+            from = i + 1
+        }
+        if deep == 0 {
+            break
+        }
+        i += 1
+    }
+    return out
+}
+
+// The names that a closure gives get their numbers. What is written before its body again
+fn (w: Program).bind_closure(all: mut Question, closure: u32) String {
+    let record: u32 = w.node(closure).a
+    let params: u32 = w.field(record, CL_PARAMETERS)
+    if w.p.tree.count(params) == 0 {
+        var shape = Shape{
+            count: 0,
+            named: false,
+            single: false,
+            throws: false,
+            awaits: false,
+            returns: false,
+        }
+        w.scan(mut shape, w.field(record, CL_BLOCK), false)
+        for i in 0..<shape.count {
+            all.bound->push("$${i}")
+        }
+        return ""
+    }
+    var head = "("
+    for i, one in w.p.tree.items(params) {
+        let p: Node = w.node(one)
+        var name: u32 = p.a
+        if p.b != 0 {
+            name = p.b
+        }
+        if i > 0 {
+            head->append(", ")
+        }
+        head->append(w.name_of(name))
+        if p.c != 0 && w.field(p.c, PA_TYPE) != 0 {
+            head->append(": ${w.text_of(w.field(p.c, PA_TYPE))}")
+        }
+        all.bound->push(w.name_of(name).clone())
+    }
+    return "${head}) in "
+}
+
+// The text of a part, with the names of what comes from outside instead of it
+fn (w: Program).with_cuts(all: Question, node: u32) String {
+    let n: Node = w.node(node)
+    var out = ""
+    var at: u32 = n.at
+    for {
+        // The next one from here on
+        var next: ?usize = null
+        for i, one in all.cuts {
+            if (
+                one.from >= at
+                && one.to <= n.end
+                && (next == null || one.from < all.cuts[next].from)
+            ) {
+                next = i
+            }
+        }
+        if next == null {
+            break
+        }
+        let cut: Cut = all.cuts[next]
+        out->append(w.p.src[usize(at)..<usize(cut.from)])
+        out->append("_c${next}")
+        at = cut.to
+    }
+    out->append(w.p.src[usize(at)..<usize(n.end)])
+    return out
+}
+
+// Whether one of the closures' names is written in there, out of texts and not as a member.
+fn (w: Program).is_about(all: Question, node: u32) bool {
+    let n: Node = w.node(node)
+    let src: []u8 = w.p.src.bytes()
+    var i: usize = usize(n.at)
+    var quoted = false
+    for i < usize(n.end) {
+        let b: u8 = src[i]
+        if b == '"' {
+            quoted = !quoted
+        }
+        if quoted && b == '\\' && src[i + 1] == '(' {
+            // What is put into a text may be about it.
+            quoted = false
+        }
+        if quoted || !is_of_name(b) {
+            i += 1
+            continue
+        }
+        var end: usize = i
+        for end < usize(n.end) && is_of_name(src[end]) {
+            end += 1
+        }
+        let member: bool = i > 0 && src[i - 1] == '.' && (i < 2 || src[i - 2] != '.')
+        if !member && all.number(w.p.src[i..<end]) != null {
+            return true
+        }
+        i = end
+    }
+    return false
+}
+
+fn is_of_name(b: u8) bool {
+    return (
+        (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '_'
+        || b == '$'
+        || b >= 128
+    )
+}
+
+// The number of a name, the innermost of those that are called so
+fn (all: Question).number(name: String) ?usize {
+    var found: ?usize = null
+    for i, one in all.bound {
+        if one == name {
+            found = i
+        }
+    }
+    return found
+}
+
+// What is written out where it is: it has the type of what it is compared with.
+fn (w: Program).is_written_out(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.IntLiteral, Nk.FloatLiteral, Nk.TextLiteral, Nk.BoolLiteral, Nk.NilLiteral => return true
+        Nk.Paren => return w.is_written_out(n.a)
+        Nk.Prefix => return w.is_written_out(n.b)
+        Nk.Infix => return w.is_written_out(n.a) && w.is_written_out(n.b)
+        Nk.ArrayLiteral => {
+            for one in w.p.tree.items(n.a) {
+                if !w.is_written_out(one) {
+                    return false
+                }
+            }
+            return true
+        }
+        _ => return false
+    }
+}
+
+// What a part says, as a `_Asked` in Swift
+fn (w: mut Program)->said(all: mut Question, node: u32) String {
+    w->fold(node)
+    let n: Node = w.node(node)
+    if n.kind == Nk.Paren {
+        return w->said(mut all, n.a)
+    }
+    if n.kind == Nk.Name || n.kind == Nk.Dollar {
+        let which: ?usize = all.number(w.name_of(n.a))
+        if which != null {
+            return ".input(${which})"
+        }
+    }
+    if n.kind != Nk.If && n.kind != Nk.Block && !w.is_about(all, node) {
+        if w.is_written_out(node) {
+            return ".value(${w.text_of(node)})"
+        }
+        if n.kind == Nk.Member && n.a == 0 {
+            return ".unsaid(${w.as_text(node)})"
+        }
+        all.cuts->push(Cut{ from: n.at, to: n.end })
+        return ".value(_c${all.cuts.len() - 1})"
+    }
+    match n.kind {
+        Nk.Member => {
+            if n.a != 0 {
+                return ".path(${w->said(mut all, n.a)}, \"${w.name_of(n.b)}\")"
+            }
+        }
+        Nk.Chain => return ".chain(${w->said(mut all, n.a)})"
+        Nk.Force => return ".call(\"unwrap\", [${w->said(mut all, n.a)}])"
+        Nk.Try => return w->said(mut all, n.b)
+        Nk.Prefix => {
+            let of: String = w->said(mut all, n.b)
+            return ".call(\"${w.name_of(n.a)}\", [${of}])"
+        }
+        Nk.Infix => {
+            let left: String = w->said(mut all, n.a)
+            let right: String = w->said(mut all, n.b)
+            return ".call(\"${w.name_of(n.c)}\", [${left}, ${right}])"
+        }
+        Nk.Ternary => {
+            let condition: String = w->said(mut all, n.a)
+            let first: String = w->said(mut all, n.b)
+            return ".call(\"?:\", [${condition}, ${first}, ${w->said(mut all, n.c)}])"
+        }
+        Nk.Cast => return ".cast(${w->said(mut all, n.a)}, (${w.text_of(n.b)}).self, ${n.c})"
+        Nk.Index => {
+            var out = ".call(\"[]\", [${w->said(mut all, n.a)}"
+            for one in w.p.tree.items(n.b).clone() {
+                out->append(", ${w->said(mut all, w.node(one).b)}")
+            }
+            return "${out}])"
+        }
+        Nk.Call => {
+            let called: Node = w.node(n.a)
+            if called.kind == Nk.Member && called.a != 0 {
+                let base: String = w->said(mut all, called.a)
+                let name: String = w.name_of(called.b).clone()
+                var given = ""
+                for one in w.p.tree.items(n.b).clone() {
+                    let value: u32 = w.node(one).b
+                    if w.node(value).kind == Nk.Closure {
+                        return w->said_of_each(mut all, base, name, value)
+                    }
+                    given->append(", ${w->said(mut all, value)}")
+                }
+                return ".call(\"${name}\", [${base}${given}])"
+            }
+        }
+        Nk.If => return w->said_of_if(mut all, n, 0)
+        Nk.Block => {
+            if w.p.tree.count(n.a) == 1 {
+                return w->said(mut all, w.p.tree.item(n.a, 0))
+            }
+        }
+        _ => {}
+    }
+    return ".unsaid(${w.as_text(node)})"
+}
+
+fn (w: Program).as_text(node: u32) String {
+    let text: String = w.text_of(node)
+    return "\"${text.replace_all("\\", "\\\\").replace_all("\"", "\\\"").replace_all("\n", " ")}\""
+}
+
+// `stops.contains { $0.isOpen }`
+fn (w: mut Program)->said_of_each(
+    all: mut Question,
+    base: String,
+    name: String,
+    closure: u32,
+) String {
+    let first: usize = all.bound.len()
+    w.bind_closure(mut all, closure)
+    let block: Node = w.node(w.field(w.node(closure).a, CL_BLOCK))
+    var body = ".unsaid(\"a closure\")"
+    if w.p.tree.count(block.a) == 1 {
+        body = w->said(mut all, w.p.tree.item(block.a, 0))
+    }
+    for i in first..<all.bound.len() {
+        all.bound[i] = ""
+    }
+    return ".each(\"${name}\", ${base}, ${first}, ${body})"
+}
+
+// `if let x = trip.hotel { … } else { … }`, from its condition `i` on
+fn (w: mut Program)->said_of_if(all: mut Question, n: Node, i: usize) String {
+    if i == w.p.tree.count(n.a) {
+        return w->said(mut all, n.b)
+    }
+    let condition: u32 = w.p.tree.item(n.a, i)
+    let c: Node = w.node(condition)
+    if c.kind != Nk.ConditionLet {
+        let whether: String = w->said(mut all, condition)
+        let first: String = w->said_of_if(mut all, n, i + 1)
+        return ".call(\"?:\", [${whether}, ${first}, ${w->said(mut all, n.c)}])"
+    }
+    var from: u32 = c.b
+    if from == 0 {
+        from = c.a
+    }
+    var value: String = ""
+    let name: String = w.text_of(c.a).clone()
+    let which: ?usize = all.number(name)
+    if c.b == 0 && which != null {
+        value = ".input(${which})"
+    } else {
+        value = w->said(mut all, from)
+    }
+    let number: usize = all.bound.len()
+    all.bound->push(own name)
+    let first: String = w->said_of_if(mut all, n, i + 1)
+    all.bound[number] = ""
+    return ".bind(${value}, ${number}, ${first}, ${w->said(mut all, n.c)})"
+}

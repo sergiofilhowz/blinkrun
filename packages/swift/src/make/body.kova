@@ -457,7 +457,27 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         if name != 0 {
             m->bind(name, new, true)
         }
-        return m->run_block(m.w.field(m.w.node(own_set).c, lang::AC_BODY))
+        let body: u32 = m.w.field(m.w.node(own_set).c, lang::AC_BODY)
+        let plain: u32 = m.w.unwatched.get(decl) ?? 0
+        if plain == 0 {
+            return m->run_block(body)
+        }
+        let early: u32 = m.accessor(decl, lang::W_WILL_SET)
+        let late: u32 = m.accessor(decl, lang::W_DID_SET)
+        var was: Val = none
+        if late != 0 {
+            let self: Val = m->self_here(decl)
+            was = m->owed(m->take(m->read_member(plain, f.pack, self, f.self_type, false)))
+        }
+        if early != 0 {
+            m->observe(early, new, decl)
+        }
+        m->run_block(body)
+        if late != 0 {
+            m->observe(late, was, decl)
+        }
+        m->close(f.base)
+        return none
     }
     let self: Val = m->self_here(decl)
     let r: Request = Request.of(decl, f.pack, f.self_type, m.mark())
@@ -912,7 +932,8 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
     m.whole_of = 0
     for i in 0..<m.w.nominals[info].fields.len() {
         let field: u32 = m.w.nominals[info].fields[i]
-        if !m.has_first(field) {
+        // A model's object may be there before `super.init`, and until then the place is empty.
+        if !m.has_first(field) || m.w.decl(field).name == lang::W_X_S_OBJECT {
             continue
         }
         m->make_whole(field, type)

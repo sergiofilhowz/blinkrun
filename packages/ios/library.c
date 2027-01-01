@@ -155,6 +155,9 @@ static const uint8_t lib_C_include_signal_h[] = {
 static const uint8_t lib_C_include_spawn_h[] = {
 #embed "../../ios/lib/C/include/spawn.h"
 };
+static const uint8_t lib_C_include_sqlite3_h[] = {
+#embed "../../ios/lib/C/include/sqlite3.h"
+};
 static const uint8_t lib_C_include_standards_h[] = {
 #embed "../../ios/lib/C/include/standards.h"
 };
@@ -707,6 +710,9 @@ static const uint8_t lib_C_src_small_c[] = {
 static const uint8_t lib_C_src_socket_c[] = {
 #embed "../../ios/lib/C/src/socket.c"
 };
+static const uint8_t lib_C_src_sqlite3_c_z[] = {
+#embed "../../ios/lib/C/src/sqlite3.c.z"
+};
 static const uint8_t lib_C_src_start_c[] = {
 #embed "../../ios/lib/C/src/start.c"
 };
@@ -1010,6 +1016,9 @@ static const uint8_t lib_Foundation_PersonNames_swift[] = {
 static const uint8_t lib_Foundation_Places_swift[] = {
 #embed "../../ios/lib/Foundation/Places.swift"
 };
+static const uint8_t lib_Foundation_Predicate_swift[] = {
+#embed "../../ios/lib/Foundation/Predicate.swift"
+};
 static const uint8_t lib_Foundation_Predicates_swift[] = {
 #embed "../../ios/lib/Foundation/Predicates.swift"
 };
@@ -1054,6 +1063,9 @@ static const uint8_t lib_Foundation_Sharing_swift[] = {
 };
 static const uint8_t lib_Foundation_Sockets_swift[] = {
 #embed "../../ios/lib/Foundation/Sockets.swift"
+};
+static const uint8_t lib_Foundation_Sorting_swift[] = {
+#embed "../../ios/lib/Foundation/Sorting.swift"
 };
 static const uint8_t lib_Foundation_Streams_swift[] = {
 #embed "../../ios/lib/Foundation/Streams.swift"
@@ -1400,6 +1412,9 @@ static const uint8_t modules_CoreData_Fetch_swift[] = {
 static const uint8_t modules_CoreData_File_swift[] = {
 #embed "../../ios/modules/CoreData/File.swift"
 };
+static const uint8_t modules_CoreData_Inquiry_swift[] = {
+#embed "../../ios/modules/CoreData/Inquiry.swift"
+};
 static const uint8_t modules_CoreData_Managed_swift[] = {
 #embed "../../ios/modules/CoreData/Managed.swift"
 };
@@ -1702,6 +1717,21 @@ static const uint8_t modules_StoreKit_Views_swift[] = {
 };
 static const uint8_t modules_StoreKitTest_StoreKitTest_swift[] = {
 #embed "../../ios/modules/StoreKitTest/StoreKitTest.swift"
+};
+static const uint8_t modules_SwiftData_Container_swift[] = {
+#embed "../../ios/modules/SwiftData/Container.swift"
+};
+static const uint8_t modules_SwiftData_Context_swift[] = {
+#embed "../../ios/modules/SwiftData/Context.swift"
+};
+static const uint8_t modules_SwiftData_History_swift[] = {
+#embed "../../ios/modules/SwiftData/History.swift"
+};
+static const uint8_t modules_SwiftData_Model_swift[] = {
+#embed "../../ios/modules/SwiftData/Model.swift"
+};
+static const uint8_t modules_SwiftData_Schema_swift[] = {
+#embed "../../ios/modules/SwiftData/Schema.swift"
 };
 static const uint8_t modules_SwiftUI_Accessibility_swift[] = {
 #embed "../../ios/modules/SwiftUI/Accessibility.swift"
@@ -2264,6 +2294,12 @@ static const uint8_t modules_XCUIAutomation_Interruptions_swift[] = {
 static const uint8_t modules_XCUIAutomation_Location_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Location.swift"
 };
+static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
+#embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift"
+};
+static const uint8_t modules__SwiftData_SwiftUI_Query_swift[] = {
+#embed "../../ios/modules/_SwiftData_SwiftUI/Query.swift"
+};
 
 static const struct {
   const char *name;
@@ -2321,6 +2357,7 @@ static const struct {
     {"lib/C/include/setjmp.h", lib_C_include_setjmp_h, sizeof lib_C_include_setjmp_h},
     {"lib/C/include/signal.h", lib_C_include_signal_h, sizeof lib_C_include_signal_h},
     {"lib/C/include/spawn.h", lib_C_include_spawn_h, sizeof lib_C_include_spawn_h},
+    {"lib/C/include/sqlite3.h", lib_C_include_sqlite3_h, sizeof lib_C_include_sqlite3_h},
     {"lib/C/include/standards.h", lib_C_include_standards_h, sizeof lib_C_include_standards_h},
     {"lib/C/include/stdalign.h", lib_C_include_stdalign_h, sizeof lib_C_include_stdalign_h},
     {"lib/C/include/stdarg.h", lib_C_include_stdarg_h, sizeof lib_C_include_stdarg_h},
@@ -2505,6 +2542,7 @@ static const struct {
     {"lib/C/src/signal.c", lib_C_src_signal_c, sizeof lib_C_src_signal_c},
     {"lib/C/src/small.c", lib_C_src_small_c, sizeof lib_C_src_small_c},
     {"lib/C/src/socket.c", lib_C_src_socket_c, sizeof lib_C_src_socket_c},
+    {"lib/C/src/sqlite3.c.z", lib_C_src_sqlite3_c_z, sizeof lib_C_src_sqlite3_c_z},
     {"lib/C/src/start.c", lib_C_src_start_c, sizeof lib_C_src_start_c},
     {"lib/C/src/stdio.c", lib_C_src_stdio_c, sizeof lib_C_src_stdio_c},
     {"lib/C/src/string.c", lib_C_src_string_c, sizeof lib_C_src_string_c},
@@ -2606,6 +2644,7 @@ static const struct {
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift},
     {"lib/Foundation/PersonNames.swift", lib_Foundation_PersonNames_swift, sizeof lib_Foundation_PersonNames_swift},
     {"lib/Foundation/Places.swift", lib_Foundation_Places_swift, sizeof lib_Foundation_Places_swift},
+    {"lib/Foundation/Predicate.swift", lib_Foundation_Predicate_swift, sizeof lib_Foundation_Predicate_swift},
     {"lib/Foundation/Predicates.swift", lib_Foundation_Predicates_swift, sizeof lib_Foundation_Predicates_swift},
     {"lib/Foundation/Process.swift", lib_Foundation_Process_swift, sizeof lib_Foundation_Process_swift},
     {"lib/Foundation/Progress.swift", lib_Foundation_Progress_swift, sizeof lib_Foundation_Progress_swift},
@@ -2621,6 +2660,7 @@ static const struct {
     {"lib/Foundation/SecTexts.swift", lib_Foundation_SecTexts_swift, sizeof lib_Foundation_SecTexts_swift},
     {"lib/Foundation/Sharing.swift", lib_Foundation_Sharing_swift, sizeof lib_Foundation_Sharing_swift},
     {"lib/Foundation/Sockets.swift", lib_Foundation_Sockets_swift, sizeof lib_Foundation_Sockets_swift},
+    {"lib/Foundation/Sorting.swift", lib_Foundation_Sorting_swift, sizeof lib_Foundation_Sorting_swift},
     {"lib/Foundation/Streams.swift", lib_Foundation_Streams_swift, sizeof lib_Foundation_Streams_swift},
     {"lib/Foundation/StringEncoding.swift", lib_Foundation_StringEncoding_swift, sizeof lib_Foundation_StringEncoding_swift},
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift},
@@ -2736,6 +2776,7 @@ static const struct {
     {"modules/CoreData/Errors.swift", modules_CoreData_Errors_swift, sizeof modules_CoreData_Errors_swift},
     {"modules/CoreData/Fetch.swift", modules_CoreData_Fetch_swift, sizeof modules_CoreData_Fetch_swift},
     {"modules/CoreData/File.swift", modules_CoreData_File_swift, sizeof modules_CoreData_File_swift},
+    {"modules/CoreData/Inquiry.swift", modules_CoreData_Inquiry_swift, sizeof modules_CoreData_Inquiry_swift},
     {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift},
     {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift},
     {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift},
@@ -2837,6 +2878,11 @@ static const struct {
     {"modules/StoreKit/Shop.swift", modules_StoreKit_Shop_swift, sizeof modules_StoreKit_Shop_swift},
     {"modules/StoreKit/Views.swift", modules_StoreKit_Views_swift, sizeof modules_StoreKit_Views_swift},
     {"modules/StoreKitTest/StoreKitTest.swift", modules_StoreKitTest_StoreKitTest_swift, sizeof modules_StoreKitTest_StoreKitTest_swift},
+    {"modules/SwiftData/Container.swift", modules_SwiftData_Container_swift, sizeof modules_SwiftData_Container_swift},
+    {"modules/SwiftData/Context.swift", modules_SwiftData_Context_swift, sizeof modules_SwiftData_Context_swift},
+    {"modules/SwiftData/History.swift", modules_SwiftData_History_swift, sizeof modules_SwiftData_History_swift},
+    {"modules/SwiftData/Model.swift", modules_SwiftData_Model_swift, sizeof modules_SwiftData_Model_swift},
+    {"modules/SwiftData/Schema.swift", modules_SwiftData_Schema_swift, sizeof modules_SwiftData_Schema_swift},
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift},
     {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift},
@@ -3024,6 +3070,8 @@ static const struct {
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift},
+    {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
+    {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

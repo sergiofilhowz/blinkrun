@@ -1425,169 +1425,202 @@ pub const W_ASSERTION_FAILURE: u32 = 474
 // `precondition`
 pub const W_PRECONDITION: u32 = 475
 
+// `Predicate`
+pub const W_BIG_PREDICATE: u32 = 476
+
+// `Expression`
+pub const W_BIG_EXPRESSION: u32 = 477
+
+// `Model`
+pub const W_BIG_MODEL: u32 = 478
+
+// `PersistentModel`
+pub const W_BIG_PERSISTENT_MODEL: u32 = 479
+
+// `Transient`
+pub const W_BIG_TRANSIENT: u32 = 480
+
+// `Attribute`
+pub const W_BIG_ATTRIBUTE: u32 = 481
+
+// `Relationship`
+pub const W_BIG_RELATIONSHIP: u32 = 482
+
+// `ModelActor`
+pub const W_BIG_MODEL_ACTOR: u32 = 483
+
+// `Unique`
+pub const W_BIG_UNIQUE: u32 = 484
+
+// `Index`
+pub const W_BIG_INDEX: u32 = 485
+
+// `_$object`
+pub const W_X_S_OBJECT: u32 = 486
+
 // `SwiftUI`
-pub const W_BIG_SWIFT_UI: u32 = 476
+pub const W_BIG_SWIFT_UI: u32 = 487
 
 // `EnvironmentValues`
-pub const W_BIG_ENVIRONMENT_VALUES: u32 = 477
+pub const W_BIG_ENVIRONMENT_VALUES: u32 = 488
 
 // `ContainerValues`
-pub const W_BIG_CONTAINER_VALUES: u32 = 478
+pub const W_BIG_CONTAINER_VALUES: u32 = 489
 
 // `Transaction`
-pub const W_BIG_TRANSACTION: u32 = 479
+pub const W_BIG_TRANSACTION: u32 = 490
 
 // `FocusedValues`
-pub const W_BIG_FOCUSED_VALUES: u32 = 480
+pub const W_BIG_FOCUSED_VALUES: u32 = 491
 
 // `defaultValue`
-pub const W_DEFAULT_VALUE: u32 = 481
+pub const W_DEFAULT_VALUE: u32 = 492
 
 // `IBAction`
-pub const W_BIG_IBACTION: u32 = 482
+pub const W_BIG_IBACTION: u32 = 493
 
 // `IBSegueAction`
-pub const W_BIG_IBSEGUE_ACTION: u32 = 483
+pub const W_BIG_IBSEGUE_ACTION: u32 = 494
 
 // `IBDesignable`
-pub const W_BIG_IBDESIGNABLE: u32 = 484
+pub const W_BIG_IBDESIGNABLE: u32 = 495
 
 // `StrictConcurrency`
-pub const W_BIG_STRICT_CONCURRENCY: u32 = 485
+pub const W_BIG_STRICT_CONCURRENCY: u32 = 496
 
 // `DisableOutwardActorInference`
-pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 486
+pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 497
 
 // `IsolatedDefaultValues`
-pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 487
+pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 498
 
 // `GlobalConcurrency`
-pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 488
+pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 499
 
 // `InferSendableFromCaptures`
-pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 489
+pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 500
 
 // `RegionBasedIsolation`
-pub const W_BIG_REGION_BASED_ISOLATION: u32 = 490
+pub const W_BIG_REGION_BASED_ISOLATION: u32 = 501
 
 // `DynamicActorIsolation`
-pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 491
+pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 502
 
 // `GlobalActorIsolatedTypesUsability`
-pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 492
+pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 503
 
 // `InferIsolatedConformances`
-pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 493
+pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 504
 
 // `NonisolatedNonsendingByDefault`
-pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 494
+pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 505
 
 // `ImmutableWeakCaptures`
-pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 495
+pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 506
 
 // `ExistentialAny`
-pub const W_BIG_EXISTENTIAL_ANY: u32 = 496
+pub const W_BIG_EXISTENTIAL_ANY: u32 = 507
 
 // `MemberImportVisibility`
-pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 497
+pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 508
 
 // `StrictMemorySafety`
-pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 498
+pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 509
 
 // `unchecked`
-pub const W_UNCHECKED: u32 = 499
+pub const W_UNCHECKED: u32 = 510
 
 // `GlobalActor`
-pub const W_BIG_GLOBAL_ACTOR: u32 = 500
+pub const W_BIG_GLOBAL_ACTOR: u32 = 511
 
 // `AnyIsolated`
-pub const W_BIG_ANY_ISOLATED: u32 = 501
+pub const W_BIG_ANY_ISOLATED: u32 = 512
 
 // `_unsafeInheritExecutor`
-pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 502
+pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 513
 
 // `_allowFeatureSuppression`
-pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 503
+pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 514
 
 // `sharedUnownedExecutor`
-pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 504
+pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 515
 
 // `unownedExecutor`
-pub const W_UNOWNED_EXECUTOR: u32 = 505
+pub const W_UNOWNED_EXECUTOR: u32 = 516
 
 // `=`
-pub const W_OP_ASSIGN: u32 = 506
+pub const W_OP_ASSIGN: u32 = 517
 
 // `->`
-pub const W_OP_ARROW: u32 = 507
+pub const W_OP_ARROW: u32 = 518
 
 // `<`
-pub const W_OP_LESS: u32 = 508
+pub const W_OP_LESS: u32 = 519
 
 // `>`
-pub const W_OP_GREATER: u32 = 509
+pub const W_OP_GREATER: u32 = 520
 
 // `&`
-pub const W_OP_AMP: u32 = 510
+pub const W_OP_AMP: u32 = 521
 
 // `?`
-pub const W_OP_QUESTION: u32 = 511
+pub const W_OP_QUESTION: u32 = 522
 
 // `!`
-pub const W_OP_BANG: u32 = 512
+pub const W_OP_BANG: u32 = 523
 
 // `.`
-pub const W_OP_DOT: u32 = 513
+pub const W_OP_DOT: u32 = 524
 
 // `*`
-pub const W_OP_STAR: u32 = 514
+pub const W_OP_STAR: u32 = 525
 
 // `-`
-pub const W_OP_MINUS: u32 = 515
+pub const W_OP_MINUS: u32 = 526
 
 // `+`
-pub const W_OP_PLUS: u32 = 516
+pub const W_OP_PLUS: u32 = 527
 
 // `~`
-pub const W_OP_TILDE: u32 = 517
+pub const W_OP_TILDE: u32 = 528
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 518
+pub const W_OP_ELLIPSIS: u32 = 529
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 519
+pub const W_OP_HALF_OPEN: u32 = 530
 
 // `&&`
-pub const W_OP_AND: u32 = 520
+pub const W_OP_AND: u32 = 531
 
 // `||`
-pub const W_OP_OR: u32 = 521
+pub const W_OP_OR: u32 = 532
 
 // `??`
-pub const W_OP_COALESCE: u32 = 522
+pub const W_OP_COALESCE: u32 = 533
 
 // `==`
-pub const W_OP_EQUAL: u32 = 523
+pub const W_OP_EQUAL: u32 = 534
 
 // `~=`
-pub const W_OP_MATCH: u32 = 524
+pub const W_OP_MATCH: u32 = 535
 
 // `/`
-pub const W_OP_SLASH: u32 = 525
+pub const W_OP_SLASH: u32 = 536
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 526
+pub const W_OP_SHIFT_LEFT: u32 = 537
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 527
+pub const W_OP_SHIFT_RIGHT: u32 = 538
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 528
+pub const W_OP_MASK_LEFT: u32 = 539
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 529
+pub const W_OP_MASK_RIGHT: u32 = 540
 
-pub const WORD_COUNT: usize = 529
+pub const WORD_COUNT: usize = 540
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2068,6 +2101,17 @@ const WORDS: [WORD_COUNT]String = [
     "assert",
     "assertionFailure",
     "precondition",
+    "Predicate",
+    "Expression",
+    "Model",
+    "PersistentModel",
+    "Transient",
+    "Attribute",
+    "Relationship",
+    "ModelActor",
+    "Unique",
+    "Index",
+    "_$object",
     "SwiftUI",
     "EnvironmentValues",
     "ContainerValues",

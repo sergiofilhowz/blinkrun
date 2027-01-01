@@ -179,9 +179,28 @@ final class _BlockObject {
     let function: Any
     init(_ function: Any) { self.function = function }
 }
+/// A block as the pointer that goes to C and comes back, `unsafeBitCast(box, to: UnsafeMutableRawPointer.self)`: to a place that has both
+/// words. Who made it keeps the block, as for Apple; the places stay, one for each function and what it holds.
+private enum _BlockPlaces {
+    struct Words: Hashable { let code: Int, holds: Int }
+    nonisolated(unsafe) static var all: [Words: UnsafeMutablePointer<Words>] = [:]
+    static func at(_ w: Words) -> UnsafeMutablePointer<Words> {
+        if let known = all[w] { return known }
+        let made = UnsafeMutablePointer<Words>.allocate(capacity: 1)
+        made.initialize(to: w)
+        all[w] = made
+        return made
+    }
+}
 func _blockCast<T, U>(_ value: T, _ type: U.Type) -> U {
-    if MemoryLayout<T>.size == 16, MemoryLayout<U>.size == 8 { return _bits(_BlockObject(value), U.self) }
-    if MemoryLayout<T>.size == 8, let block = _bits(value, AnyObject.self) as? _BlockObject, let function = block.function as? U { return function }
+    func isObject(_ t: Any.Type) -> Bool { t == AnyObject.self || t == AnyObject?.self }
+    if MemoryLayout<T>.size == 16, MemoryLayout<U>.size == 8 {
+        return isObject(U.self) ? _bits(_BlockObject(value), U.self) : _bits(_BlockPlaces.at(_bits(value, _BlockPlaces.Words.self)), U.self)
+    }
+    if MemoryLayout<T>.size == 8, MemoryLayout<U>.size == 16 {
+        if !isObject(T.self) { return _bits(_bits(value, UnsafeMutablePointer<_BlockPlaces.Words>.self).pointee, U.self) }
+        if let block = _bits(value, AnyObject.self) as? _BlockObject, let function = block.function as? U { return function }
+    }
     _trap("Fatal error: Can't unsafeBitCast between types of different sizes")
 }
 @inline(__always) func unsafeDowncast<T: AnyObject>(_ value: AnyObject, to type: T.Type) -> T { return _bits(value, T.self) }
