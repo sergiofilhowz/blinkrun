@@ -1881,7 +1881,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
             if info.builder != 0 {
                 let g: u32 = w->generics_of(decl)
                 let builder: u32 = w->substitute(info.builder, g, pack, w.env)
-                w->note(Nt.Builder, arg.node, builder, 0, 0, 0)
+                w->note(Nt.Builder, w.within(arg.node), builder, 0, 0, 0)
             }
             let given: u32 = w->head(arg.type)
             // An `any P`, or an `any P.Type`
@@ -3064,6 +3064,10 @@ fn (w: mut Program)->next_step() Step {
                 var rank: u32 = 280
                 if w.node(c.node).kind != Nk.Closure {
                     rank = 130
+                } else if single && c.d < 2 && best.rank > 245 && w->takes_literals(c.a) {
+                    // `[0.5, 1].map { S(f: $0) }`: what is done with one of them says what they
+                    // are.
+                    rank = 245
                 }
                 if single && c.d < 2 && best.rank > rank {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: rank }
@@ -3476,6 +3480,24 @@ fn (w: mut Program)->has_known_param(function: u32) bool {
         let type: u32 = w->head(w.types.param(function, i))
         if w.types.kind(type) == Kd.Nominal {
             return true
+        }
+    }
+    return false
+}
+
+// Whether a closure of this type takes something of which only literals are known.
+fn (w: mut Program)->takes_literals(function: u32) bool {
+    let f: u32 = w->head(function)
+    if w.types.kind(f) != Kd.Function {
+        return false
+    }
+    for i in 0..<w.types.arity(f) {
+        let type: u32 = w->head(w.types.param(f, i))
+        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_PLAIN {
+            let b: Bounds = w->bounds_of(type)
+            if b.literals != 0 && b.lower == 0 && b.upper == 0 && !b.open {
+                return true
+            }
         }
     }
     return false
