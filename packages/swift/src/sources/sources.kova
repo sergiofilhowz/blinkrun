@@ -329,14 +329,14 @@ pub fn program_of_tests(app: String, inside: []String, driving: []String) String
     for one in of {
         out->append("@testable import ${one}\n")
         if all != "" {
-            all->append(" + ")
+            all->append(", ")
         }
-        all->append("_tests_${one}()")
+        all->append("(\"${one}\", { _tests_${one}() })")
     }
     if app == "" {
-        out->append("_runTests(${all}) {}\n")
+        out->append("_runTests([${all}]) {}\n")
     } else {
-        out->append("@testable import ${app}\n_runTests(${all}) { _open_${app}() }\n")
+        out->append("@testable import ${app}\n_runTests([${all}]) { _open_${app}() }\n")
     }
     return out
 }
