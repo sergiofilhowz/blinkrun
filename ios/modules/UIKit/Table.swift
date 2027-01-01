@@ -94,7 +94,7 @@ import CoreGraphics
     var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
     private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
-    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false
+    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }

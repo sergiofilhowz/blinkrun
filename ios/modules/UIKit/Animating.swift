@@ -74,7 +74,10 @@ import os
     public struct Button { let at: CGRect, plate: DisplayList, sign: DisplayList; public init(at: CGRect, plate: DisplayList, sign: DisplayList) { (self.at, self.plate, self.sign) = (at, plate, sign) } }
     public typealias Buttons = [Button]
     /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
-    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList; public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
+    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList
+        /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
+        var part: CGRect?, dims: CGColor?
+        public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
     public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
     /// Where a finger does it
@@ -120,19 +123,25 @@ import os
         func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
         let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
         if back { page() } else { list.append(self.page) }
-        list.fill(.rect(whole), .color(CGColor(gray: 0, alpha: 0.1 * on)))
+        list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on)))
         list.save()
         list.clip(edge)
         list.fill(.rect(r), .color(ground))
         list.save()
-        list.transform(CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k))
+        var go = CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k), at = r
+        if let p = z.part {
+            let first = z.room.width / max(p.width, 1), k = way(first, 1)
+            go = CGAffineTransform(translationX: way(z.room.minX - p.minX * first, 0), y: way(z.room.minY - p.minY * first, 0)).scaledBy(x: k, y: k)
+            at = p.applying(go)
+        }
+        list.transform(go)
         if back { list.append(self.page) } else { page() }
         list.restore()
         // What it grows out of goes as it gets large.
         if on < 0.5, z.room.width > 0 {
-            let s = r.width / z.room.width
+            let s = at.width / z.room.width
             list.layer(opacity: 1 - 2 * max(0, on), filters: [])
-            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: s, y: s))
+            list.transform(CGAffineTransform(translationX: at.minX, y: at.minY).scaledBy(x: s, y: s))
             list.append(z.source)
             list.restore()
         }

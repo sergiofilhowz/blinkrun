@@ -208,6 +208,7 @@ import CoreGraphics
         (over, c.from, c.passage) = (c, self, .comes)
         // Who moves it is asked at once, its view is made at once, and it comes with the next layout.
         let moves = animated && UIView.areAnimationsEnabled && !window.isHidden, own = c.ownWay(over: self, source, moves, in: window)
+        c.wanted = source
         if let own { (c.passing, passing) = (own, own) } else { let p = Coordinator(window, lasts: 0, moves, from: self, to: c, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
         c.loadViewIfNeeded()
         Frame.first { self.enters(c, own, moves, completion) }
@@ -344,7 +345,7 @@ import CoreGraphics
     /// One that fills the screen comes from below, or as it says it does.
     private func cover(_ s: Swing, goes: Bool) {
         let l = view.layer
-        switch modalTransitionStyle {
+        switch change {
         case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
         case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
         default: unready("a screen that comes by turning over, or as a page that curls")
@@ -367,6 +368,10 @@ import CoreGraphics
     }
     /// A finger took its sheet away.
     func leftByHand() {}
+    /// How it comes, if the older word for that says too little
+    open var preferredTransition: Transition?
+    /// Who asked for it, which needn't be the one that it lies over
+    weak var wanted: UIViewController?
     /// As it was told; `automatic` is said to be a form sheet.
     var toldStyle = UIModalPresentationStyle.automatic
     open var modalPresentationStyle: UIModalPresentationStyle { get { toldStyle == .automatic ? .formSheet : toldStyle } set { toldStyle = newValue } }
@@ -384,6 +389,7 @@ import CoreGraphics
     /// The same where the system itself moves them
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
+    func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
@@ -448,15 +454,17 @@ import CoreGraphics
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
 
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { made?.traitsMayHaveChanged() } }
+    /// What the one that presents it says of it
+    private var around: TraitChanges?
     /// What its parent says of it
     private var imposed: UITraitCollection? { didSet { made?.traitsMayHaveChanged() } }
     open func setOverrideTraitCollection(_ t: UITraitCollection?, forChild c: UIViewController) { c.imposed = t }
     open func overrideTraitCollection(forChild c: UIViewController) -> UITraitCollection? { c.imposed }
     open var givenTraits: UITraitCollection? {
-        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || !((traitOverrides as? TraitChanges)?.all.isEmpty ?? true) else { return nil }
+        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || around?.all.isEmpty == false || !((traitOverrides as? TraitChanges)?.all.isEmpty ?? true) else { return nil }
         var from = made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection
         if let imposed { from = UITraitCollection(traitsFrom: [from, imposed]) }
-        return from.modifyingTraits { t in for one in (self.traitOverrides as! TraitChanges).all.values { one(&t) }; if self.overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = self.overrideUserInterfaceStyle } }
+        return from.modifyingTraits { t in if let a = self.around { for one in a.all.values { one(&t) } }; for one in (self.traitOverrides as! TraitChanges).all.values { one(&t) }; if self.overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = self.overrideUserInterfaceStyle } }
     }
     open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.made?.traitsMayHaveChanged() }
     open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }

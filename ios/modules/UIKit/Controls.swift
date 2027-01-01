@@ -282,6 +282,11 @@ import CoreGraphics
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }
+    @_foreign("UISwitchStyle") public nonisolated enum Style: Int, Sendable { case automatic, checkbox, sliding }
+    open var preferredStyle = Style.automatic
+    open var style: Style { .sliding }
+    /// What only a checkbox shows, and pictures that no switch has shown since iOS 7
+    open var title: String?, onImage: UIImage?, offImage: UIImage?
     open func setOn(_ on: Bool, animated: Bool) { guard on != isOn else { return }; isOn = on; if animated, window != nil, UIView.areAnimationsEnabled { swing = .toggle } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (sequence(first: self as UIView, next: \.superview).lazy.compactMap { ($0 as? UITableViewCell)?.title }.first, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
