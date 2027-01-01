@@ -106,7 +106,7 @@ def boot(u, fresh):
     if simctl("getenv", u, "HOME")[0]:  # it was just about to close
         simctl("bootstatus", u, "-b", limit=400)
     there = together(("listapps", u), ("ui", u, "appearance", "light"), ("ui", u, "content_size", "large"),
-                     ("status_bar", u, "override", "--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4"))[0][1]
+                     ("status_bar", u, "override", "--time", "9:41", "--batteryState", "discharging", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4"))[0][1]
     together(*[("uninstall", u, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of a round that was cut off
     say("the simulator is open")
 
