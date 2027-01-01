@@ -1422,6 +1422,7 @@ fn (w: mut Program)->cross_reference(node: u32, decl: u32, who: ?Who, use: u8, c
         Dk.Var, Dk.Subscript, Dk.Function, Dk.Init => {}
         _ => return
     }
+    w->check_noasync(node, decl, c.room)
     let x: Cross = w->cross_to(decl, who, c.room, use, node)
     let later: bool = (d.flags & D_ASYNC) != 0
     if later && (d.kind == Dk.Var || d.kind == Dk.Subscript) && w.rules.rooms[usize(c.room)].waits {
@@ -1626,6 +1627,7 @@ fn (w: Program).is_self_or_super(node: u32) bool {
 
 // A call of a function that is declared somewhere
 fn (w: mut Program)->cross_apply(node: u32, decl: u32, who: ?Who, n: Node, c: mut Crosser) {
+    w->check_noasync(node, decl, c.room)
     var x: Cross = w->cross_to(decl, who, c.room, READ, node)
     if x.to.kind == Dm.Given {
         x = w->cross_to_given(decl, n, c.room)

@@ -73,6 +73,8 @@ pub struct Rules {
     uses: List<Use>,
     old: List<Use>,
     since: Map<u32, Since>,
+    // What things say of their use where something may wait, or nothing
+    noasync: Map<u32, String>,
     table: Map<String, Since>,
     // Something is wrong in a module that was looked at before, or with what is declared.
     wrong: bool,
@@ -107,6 +109,7 @@ fn Rules.new() Rules {
         uses: List<Use>.new(),
         old: List<Use>.new(),
         since: Map<u32, Since>.new(),
+        noasync: Map<u32, String>.new(),
         table: Map<String, Since>.new(),
         wrong: false,
         lost: List<LostName>.new(),

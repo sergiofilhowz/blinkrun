@@ -77,6 +77,7 @@ fn (w: mut Program)->check_attributes(modules: []u32) {
         ) {
             continue
         }
+        w->check_noasync_of(id - 1)
         let list: u32 = w.node(d.mods).b
         for i in 0..<w.p.tree.count(list) {
             let x: u32 = w.p.tree.item(list, i)
