@@ -241,6 +241,7 @@ extension View {
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
+    public nonisolated func onScrollTargetVisibilityChange<ID: Hashable>(idType: ID.Type, threshold: Double = 0.5, _ f: @escaping ([ID]) -> Void) -> some View { kept("onScrollTargetVisibilityChange", TargetsInSight<ID>(threshold, f)) }
     public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", InSight(threshold, f)) }
     public nonisolated func refreshable(@_inheritActorContext action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
 

@@ -38,7 +38,8 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var bundleURL: URL { URL(fileURLWithPath: bundlePath, isDirectory: true) }
     open var resourceURL: URL? { bundleURL }
     open var resourcePath: String? { bundlePath }
-    open var executablePath: String? { (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 } ?? (self == Bundle.main ? _native_program() : nil) }
+    /// The file of its code. Of a bundle that isn't the app it is there or nil.
+    open var executablePath: String? { (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 }.flatMap { self == Bundle.main || Files.there($0) ? $0 : nil } ?? (self == Bundle.main ? _native_program() : nil) }
     open var executableURL: URL? { executablePath.map { URL(fileURLWithPath: $0) } }
     open var builtInPlugInsPath: String? { bundlePath + "/PlugIns" }
     open var builtInPlugInsURL: URL? { bundleURL.appendingPathComponent("PlugIns", isDirectory: true) }
@@ -63,9 +64,6 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var localizedInfoDictionary: [String: Any]? { info }
     open func object(forInfoDictionaryKey k: String) -> Any? { info[k] ?? infoDictionary?[k] }
     open var bundleIdentifier: String? { infoDictionary?["CFBundleIdentifier"] as? String }
-    /// The file of its code, which here only says that there is none.
-    open var executablePath: String? { (infoDictionary?["CFBundleExecutable"] as? String).map { bundlePath + "/" + $0 }.flatMap { Files.there($0) ? $0 : nil } }
-    open var executableURL: URL? { executablePath.map { URL(fileURLWithPath: $0) } }
     open var principalClass: AnyClass? { (infoDictionary?["NSPrincipalClass"] as? String).flatMap(classNamed) }
 
     // MARK: Languages
