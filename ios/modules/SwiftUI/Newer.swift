@@ -33,9 +33,10 @@ extension PresentationSizing where Self == PagePresentationSizing { public stati
 public struct PresentationContentInteraction: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), resizes = Self(own: 1), scrolls = Self(own: 2) }
 /// Whether a finger reaches what is beside a sheet.
 public struct PresentationBackgroundInteraction: Sendable {
-    /// The highest detent at which it does; nothing: at none.
+    /// The highest detent at which it does; nothing: at none, or at all but that of a whole screen.
     let most: PresentationDetent?
-    public static let automatic = Self(most: nil), enabled = Self(most: .large), disabled = Self(most: nil)
+    var always = false
+    public static let automatic = Self(most: nil), enabled = Self(most: nil, always: true), disabled = Self(most: nil)
     public static func enabled(upThrough d: PresentationDetent) -> Self { Self(most: d) }
 }
 extension View {

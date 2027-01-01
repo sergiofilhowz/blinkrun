@@ -115,8 +115,9 @@ import XCTest
     /// The room that it has, as it was last seen
     private(set) var room = UIScreen.main.bounds
     /// All that it says of itself now.
-    func look() -> Seen? {
-        guard let told = line?.ask(isBoard ? "see board" : "see") else {
+    /// `front`: without what lies under a menu or a sheet
+    func look(front: Bool = false) -> Seen? {
+        guard let told = line?.ask(isBoard ? "see board" : front ? "see front" : "see") else {
             guard isBoard else { return nil }
             let alone = Seen(0, 0)
             (alone.elementType, alone.label, alone.frame) = (.application, " ", UIScreen.main.bounds)

@@ -272,6 +272,8 @@ import CoreGraphics
         if v.superview !== g.view { g.view.insertSubview(v, at: 0) }
         isCarried = false
     }
+    /// It stands over a whole screen that is still there below: a snapshot has nothing of that one.
+    var hidesAll: Bool { from != nil && stageWay == nil && passage != .goes }
     var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
@@ -577,7 +579,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         public class func large() -> Detent { Detent(.large) { $0.maximumDetentValue } }
         public class func custom(identifier: Identifier? = nil, resolver: @escaping (any DetentResolutionContext) -> CGFloat?) -> Detent { Detent(identifier ?? Identifier(UUID().uuidString), resolver) }
         public func resolvedValue(in c: any DetentResolutionContext) -> CGFloat? { own(c) }
-        func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
+        @_spi(Modules) public func height(_ most: CGFloat) -> CGFloat { own(Most(maximumDetentValue: most)) ?? 0 }
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
     open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }

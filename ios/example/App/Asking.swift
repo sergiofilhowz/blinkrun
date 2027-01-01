@@ -28,6 +28,26 @@ struct AskingView: View {
     }
 }
 
+/// What comes over a screen: a menu, a sheet and a cover.
+struct OverView: View {
+    @State private var sheet = false
+    @State private var cover = false
+    @State private var low = false
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Behind it")
+            Button("Below") {}
+            Menu("Menu") { Button("One") {}; Button("Two") {} }
+            Button("Sheet") { sheet = true }
+            Button("Cover") { cover = true }
+            Button("Low") { low = true }
+        }
+        .sheet(isPresented: $low) { Text("On the low one").presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled) }
+        .sheet(isPresented: $sheet) { Text("On the sheet") }
+        .fullScreenCover(isPresented: $cover) { Text("On the cover") }
+    }
+}
+
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {

@@ -439,7 +439,8 @@ struct Trouble: Error {
     public var horizontalSizeClass: SizeClass { asked({ $0.horizontalSizeClass }, .unspecified) }
     public var verticalSizeClass: SizeClass { asked({ $0.verticalSizeClass }, .unspecified) }
     public func snapshot() throws -> any XCUIElementSnapshot {
-        do { return try find() } catch { throw XCUIError(why: (error as? Trouble)?.words ?? "\(error)") }
+        // It has nothing that lies under a menu or a sheet, unless it is asked of that itself.
+        do { let s = try find(); return app.look(front: true).map(way.found).flatMap { $0.count == 1 ? $0[0] : nil } ?? s } catch { throw XCUIError(why: (error as? Trouble)?.words ?? "\(error)") }
     }
     public var exists: Bool {
         guard let root = app.look() else { return false }
