@@ -275,8 +275,8 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
 
 // Whether a variable of the expression that is being solved is in a type.
 fn (w: Program).has_own_var(type: u32) bool {
-    for i in 0..<w.s.infos.len() {
-        let v: u32 = w.s.base + u32(i)
+    // Those of the best solution may be more than `infos` has by now.
+    for v in w.s.base..<u32(w.vars.len()) {
         if w.vars[usize(v)] == 0 && w.occurs_number(v, type) {
             return true
         }
