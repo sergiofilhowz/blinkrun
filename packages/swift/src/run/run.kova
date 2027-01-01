@@ -1,6 +1,8 @@
+import net::tls
 import std
 import std::fs
 import swiftc::code
+import swiftc::crypt
 import swiftc::lang
 import swiftc::make
 import swiftc::raw
@@ -67,6 +69,8 @@ pub struct Runner {
     // The methods that were asked for by name
     messages: Map<String, u64>,
     unpackers: List<Unpacker>,
+    secures: List<?tls::Engine>,
+    roots: ?tls::Roots,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -131,6 +135,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         names: Map<u32, String>.new(),
         messages: Map<String, u64>.new(),
         unpackers: List<Unpacker>.new(),
+        secures: List<?tls::Engine>.new(),
+        roots: null,
     }
     r.m.make_stub = ways.make
     // A little stack for the one step from there to here
@@ -235,7 +241,7 @@ c fn co_set_job(job: u64) u64 {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [33]String = [
+const ASKS: [36]String = [
     "trap",
     "unready",
     "try_failed",
@@ -269,10 +275,17 @@ const ASKS: [33]String = [
     "rt.exit",
     "rt.given",
     "rt.unpack",
+    "rt.tls",
+    "rt.judge",
+    "rt.rsa_new",
 ]
 
 fn (r: mut Runner)->name_functions() {
     r->name("rt.digest", raw::at6(digest_step))
+    r->name("rt.curve", raw::at8(curve_step))
+    r->name("rt.twisted", raw::at6(twisted_step))
+    r->name("rt.rsa", raw::at4(rsa_step))
+    r->name("rt.cipher", raw::at4(cipher_step))
     r->name("rt.str_make", raw::at3(str_make))
     r->name("rt.str_repair", raw::at3(str_repair))
     r->name("rt.str_valid", raw::at2(str_valid))
@@ -548,6 +561,9 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             return 1
         }
         "rt.unpack" => return r->unpack(asked(0), asked(1), asked(2), asked(3))
+        "rt.tls" => return r->secure(asked(0), asked(1), asked(2), asked(3), io)
+        "rt.judge" => return r->judge(asked(0), asked(1), io)
+        "rt.rsa_new" => raw::put(asked(1), crypt::rsa_new(usize(asked(0)), io))
         "rt.scalar_name" => set_words(asked(0), 0, ASCII)
         _ => panic("`${name}` isn't answered")
     }

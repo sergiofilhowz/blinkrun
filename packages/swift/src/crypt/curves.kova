@@ -1,0 +1,278 @@
+// The curves P-256, P-384 and P-521 (SP 800-186): y^2 = x^3 - 3x + b. Points are added by the
+// formulas that hold for all of them, also for a point and itself and for none (Renes, Costello,
+// Batina: "Complete addition formulas for prime order elliptic curves", algorithm 4), so that no
+// secret makes a case of its own.
+
+pub struct Curve {
+    p: Modulus,
+    order: Modulus,
+    b: Num,
+    base: Point,
+    bytes: usize,
+}
+
+// X / Z and Y / Z, in Montgomery's form; no point has Z = 0.
+struct Point {
+    x: Num,
+    y: Num,
+    z: Num,
+}
+
+pub fn Curve.new(which: u64) Curve {
+    match which {
+        0 => {
+            return Curve.of(
+                "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+                "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+                "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b",
+                "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+                "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+            )
+        }
+        1 => {
+            return Curve.of(
+                "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
+                "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+                "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
+                "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7",
+                "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+            )
+        }
+        _ => {
+            return Curve.of(
+                "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409",
+                "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00",
+                "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66",
+                "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
+            )
+        }
+    }
+}
+
+fn Curve.of(p: String, order: String, b: String, x: String, y: String) Curve {
+    let q = Modulus.new(p)
+    let base = Point{ x: q.enter(Num.of(hex(x))), y: q.enter(Num.of(hex(y))), z: q.one }
+    let bytes: usize = p.len() / 2
+    let inside: Num = q.enter(Num.of(hex(b)))
+    return Curve{ p: q, order: Modulus.new(order), b: inside, base: base, bytes: bytes }
+}
+
+fn (c: Curve).none() Point {
+    return Point{ x: Num.zero(), y: c.p.one, z: Num.zero() }
+}
+
+fn (c: Curve).add(a: Point, o: Point) Point {
+    let q: Modulus = c.p
+    var t0: Num = q.multiply(a.x, o.x)
+    var t1: Num = q.multiply(a.y, o.y)
+    var t2: Num = q.multiply(a.z, o.z)
+    var t3: Num = q.multiply(q.add(a.x, a.y), q.add(o.x, o.y))
+    t3 = q.subtract(t3, q.add(t0, t1))
+    var t4: Num = q.multiply(q.add(a.y, a.z), q.add(o.y, o.z))
+    t4 = q.subtract(t4, q.add(t1, t2))
+    var x: Num = q.multiply(q.add(a.x, a.z), q.add(o.x, o.z))
+    var y: Num = q.subtract(x, q.add(t0, t2))
+    var z: Num = q.multiply(c.b, t2)
+    x = q.subtract(y, z)
+    x = q.add(x, q.add(x, x))
+    z = q.subtract(t1, x)
+    x = q.add(t1, x)
+    y = q.multiply(c.b, y)
+    t2 = q.add(t2, q.add(t2, t2))
+    y = q.subtract(q.subtract(y, t2), t0)
+    y = q.add(y, q.add(y, y))
+    t0 = q.subtract(q.add(t0, q.add(t0, t0)), t2)
+    t1 = q.multiply(t4, y)
+    t2 = q.multiply(t0, y)
+    y = q.add(q.multiply(x, z), t2)
+    x = q.subtract(q.multiply(t3, x), t1)
+    z = q.add(q.multiply(t4, z), q.multiply(t3, t0))
+    return Point{ x: x, y: y, z: z }
+}
+
+// `point` as many times as `times` says. Each four bits of it cost the same, whatever they are.
+fn (c: Curve).times(times: Num, point: Point) Point {
+    var table = List<Point>.new()
+    table->push(c.none())
+    for i in 1..<16 {
+        table->push(c.add(table[i - 1], point))
+    }
+    var out: Point = c.none()
+    var at: usize = (c.order.bits + 3) / 4
+    for at > 0 {
+        at -= 1
+        for _ in 0..<4 {
+            out = c.add(out, out)
+        }
+        let digit: u64 = times.four(4 * at)
+        var one: Point = c.none()
+        for i in 0..<16 {
+            let take: u64 = is_zero(u64(i) ^ digit)
+            one.x->choose(take, table[i].x)
+            one.y->choose(take, table[i].y)
+            one.z->choose(take, table[i].z)
+        }
+        out = c.add(out, one)
+    }
+    return out
+}
+
+// x then y, or null for no point
+fn (c: Curve).plain(point: Point) ?List<u8> {
+    if point.z.is_zero() == 1 {
+        return null
+    }
+    let inverse: Num = c.p.invert(point.z)
+    var out: List<u8> = c.p.leave(c.p.multiply(point.x, inverse)).bytes(c.bytes)
+    out->append(c.p.leave(c.p.multiply(point.y, inverse)).bytes(c.bytes))
+    return out
+}
+
+// The point of x then y, or null if it isn't on the curve
+fn (c: Curve).read(bytes: []u8) ?Point {
+    if bytes.len() != 2 * c.bytes {
+        return null
+    }
+    let x = Num.of(bytes[..<c.bytes])
+    let y = Num.of(bytes[c.bytes..])
+    if c.p.holds(x) == 0 || c.p.holds(y) == 0 {
+        return null
+    }
+    let point = Point{ x: c.p.enter(x), y: c.p.enter(y), z: c.p.one }
+    let left: Num = c.p.multiply(point.y, point.y)
+    if same_words(left.w, c.right_side(point.x).w) == 0 {
+        return null
+    }
+    return point
+}
+
+// x^3 - 3x + b
+fn (c: Curve).right_side(x: Num) Num {
+    let cube: Num = c.p.multiply(c.p.multiply(x, x), x)
+    return c.p.add(c.p.subtract(cube, c.p.add(x, c.p.add(x, x))), c.b)
+}
+
+// A secret is from 1 to the order less 1.
+fn (c: Curve).secret(bytes: []u8) ?Num {
+    let d = Num.of(bytes)
+    if bytes.len() != c.bytes || c.order.holds(d) == 0 || d.is_zero() == 1 {
+        return null
+    }
+    return d
+}
+
+// What the whole of a hash counts for: its first bits, as many as the order has (FIPS 186-5, 6.4).
+fn (c: Curve).number_of(hash: []u8) Num {
+    if 8 * hash.len() <= c.order.bits {
+        return c.order.reduce(hash)
+    }
+    // None of the orders but P-521's ends within a byte, and no hash is as long as that one.
+    return c.order.reduce(hash[..<(c.order.bits / 8)])
+}
+
+pub fn (c: Curve).public_of(secret: []u8) ?List<u8> {
+    let d: ?Num = c.secret(secret)
+    if d == null {
+        return null
+    }
+    return c.plain(c.times(d, c.base))
+}
+
+// The x that both have (SP 800-56A, 5.7.1.2)
+pub fn (c: Curve).agree(secret: []u8, public: []u8) ?List<u8> {
+    let d: ?Num = c.secret(secret)
+    let point: ?Point = c.read(public)
+    if d == null || point == null {
+        return null
+    }
+    var both: ?List<u8> = c.plain(c.times(d, point))
+    if both == null {
+        return null
+    }
+    both->keep_first(c.bytes)
+    return both
+}
+
+// r then s (FIPS 186-5, 6.4.1), with a number `once` that is nowhere else; null asks for another.
+pub fn (c: Curve).sign(secret: []u8, hash: []u8, once: []u8) ?List<u8> {
+    let d: ?Num = c.secret(secret)
+    let k: ?Num = c.secret(once)
+    if d == null || k == null {
+        return null
+    }
+    let x: ?List<u8> = c.plain(c.times(k, c.base))
+    if x == null {
+        return null
+    }
+    let q: Modulus = c.order
+    let r: Num = q.reduce(x[..<c.bytes])
+    let inverse: Num = q.invert(q.enter(k))
+    let sum: Num = q.add(q.enter(c.number_of(hash)), q.multiply(q.enter(r), q.enter(d)))
+    let s: Num = q.leave(q.multiply(inverse, sum))
+    if r.is_zero() == 1 || s.is_zero() == 1 {
+        return null
+    }
+    var out: List<u8> = r.bytes(c.bytes)
+    out->append(s.bytes(c.bytes))
+    return out
+}
+
+pub fn (c: Curve).verify(public: []u8, hash: []u8, signature: []u8) bool {
+    if signature.len() != 2 * c.bytes {
+        return false
+    }
+    let point: ?Point = c.read(public)
+    let r: ?Num = c.secret(signature[..<c.bytes])
+    let s: ?Num = c.secret(signature[c.bytes..])
+    if point == null || r == null || s == null {
+        return false
+    }
+    let q: Modulus = c.order
+    let inverse: Num = q.invert(q.enter(s))
+    let u: Num = q.leave(q.multiply(inverse, q.enter(c.number_of(hash))))
+    let v: Num = q.leave(q.multiply(inverse, q.enter(r)))
+    let x: ?List<u8> = c.plain(c.add(c.times(u, c.base), c.times(v, point)))
+    if x == null {
+        return false
+    }
+    return same_words(q.reduce(x[..<c.bytes]).w, r.w) == 1
+}
+
+// x then y of the point with this x whose y is odd or isn't (SEC 1, 2.3.4)
+pub fn (c: Curve).expand(x: []u8, odd: bool) ?List<u8> {
+    let plain = Num.of(x)
+    if x.len() != c.bytes || c.p.holds(plain) == 0 {
+        return null
+    }
+    let right: Num = c.right_side(c.p.enter(plain))
+    // (p + 1) / 4: each p is 3 modulo 4.
+    var e: Num = c.p.m
+    for i in 0..<MOST {
+        e.w[i] = e.w[i] >> 2
+        if i + 1 < MOST {
+            e.w[i] |= c.p.m.w[i + 1] << 62
+        }
+    }
+    for i in 0..<MOST {
+        e.w[i] = e.w[i] +% 1
+        if e.w[i] != 0 {
+            break
+        }
+    }
+    let root: Num = c.p.power(right, e)
+    if same_words(c.p.multiply(root, root).w, right.w) == 0 {
+        return null
+    }
+    var y: Num = c.p.leave(root)
+    if y.is_odd() != odd {
+        y = c.p.subtract(Num.zero(), y)
+    }
+    var out: List<u8> = x.clone()
+    out->append(y.bytes(c.bytes))
+    return out
+}
+
+pub fn (c: Curve).has(public: []u8) bool {
+    return c.read(public) != null
+}

@@ -1,0 +1,311 @@
+// Arithmetic with large numbers modulo an odd one, as keys need it, in Montgomery's form. What is
+// done and what is looked up never goes by the numbers themselves, as they may be secret: only by
+// how long they are. A number is its words of 64 bits, the lowest first.
+import std::math
+
+// Adds `a` times `b` to `t`, and takes `m` from it until its lowest word is zero, word by word: `t`
+// is then a * b / 2^(64 n) and below 2m. `t` has two words more than `m`, `inverse` is -1 / m
+// modulo 2^64.
+fn multiply(t: mut []u64, a: []u64, b: []u64, m: []u64, inverse: u64) {
+    let n: usize = m.len()
+    for i in 0..<(n + 2) {
+        t[i] = 0
+    }
+    for i in 0..<n {
+        let x: u64 = b[i]
+        var carry: u64 = 0
+        for j in 0..<n {
+            let p: math::Product = math::widening_mul(a[j], x)
+            let low: u64 = p.low +% t[j]
+            let more: u64 = low +% carry
+            carry = p.high +% u64(low < p.low) +% u64(more < low)
+            t[j] = more
+        }
+        let top: u64 = t[n] +% carry
+        t[n + 1] = u64(top < carry)
+        t[n] = top
+        let y: u64 = t[0] *% inverse
+        let first: math::Product = math::widening_mul(m[0], y)
+        carry = first.high +% u64(first.low +% t[0] < first.low)
+        for j in 1..<n {
+            let p: math::Product = math::widening_mul(m[j], y)
+            let low: u64 = p.low +% t[j]
+            let more: u64 = low +% carry
+            carry = p.high +% u64(low < p.low) +% u64(more < low)
+            t[j - 1] = more
+        }
+        let last: u64 = t[n] +% carry
+        t[n - 1] = last
+        t[n] = t[n + 1] +% u64(last < carry)
+    }
+}
+
+// Takes `m` from `t`, which has a word more, if it is at least `m`, and puts the rest in `out`.
+fn settle(out: mut []u64, t: []u64, m: []u64) {
+    let n: usize = m.len()
+    var borrow: u64 = 0
+    for i in 0..<n {
+        let d: u64 = t[i] -% m[i]
+        let e: u64 = d -% borrow
+        borrow = u64(t[i] < m[i]) | u64(d < borrow)
+        out[i] = e
+    }
+    // All ones where it was less than `m`.
+    let less: u64 = 0 -% (borrow & u64(t[n] == 0))
+    for i in 0..<n {
+        out[i] = (t[i] & less) | (out[i] & ~less)
+    }
+}
+
+// -1 / x modulo 2^64, for an odd x
+fn negative_inverse(x: u64) u64 {
+    var y: u64 = 1
+    for _ in 0..<6 {
+        y = y *% (2 -% x *% y)
+    }
+    return 0 -% y
+}
+
+// 1 if they are the same, else 0, by all their words
+fn same_words(a: []u64, b: []u64) u64 {
+    var all: u64 = 0
+    for i, x in a {
+        all |= x ^ b[i]
+    }
+    return is_zero(all)
+}
+
+fn is_zero(x: u64) u64 {
+    return 1 - ((x | (0 -% x)) >> 63)
+}
+
+// The words of a number whose highest byte comes first
+fn words_of(bytes: []u8, n: usize) List<u64> {
+    var out = List<u64>.filled(n, 0)
+    for i in 0..<bytes.len() {
+        let at: usize = bytes.len() - 1 - i
+        if i / 8 < n {
+            out[i / 8] |= u64(bytes[at]) << u64(8 * (i % 8))
+        }
+    }
+    return out
+}
+
+fn bytes_of_words(words: []u64, count: usize) List<u8> {
+    var out = List<u8>.filled(count, 0)
+    for i in 0..<count {
+        if i / 8 < words.len() {
+            out[count - 1 - i] = u8((words[i / 8] >> u64(8 * (i % 8))) & 0xff)
+        }
+    }
+    return out
+}
+
+// The number of a curve: up to 521 bits.
+const MOST: usize = 9
+
+struct Num {
+    w: [9]u64,
+}
+
+fn Num.zero() Num {
+    return Num{ w: [9]u64.filled(0) }
+}
+
+fn Num.of(bytes: []u8) Num {
+    var x = Num.zero()
+    let words: List<u64> = words_of(bytes, MOST)
+    for i, word in words {
+        x.w[i] = word
+    }
+    return x
+}
+
+fn (x: Num).bytes(count: usize) List<u8> {
+    return bytes_of_words(x.w, count)
+}
+
+fn (x: Num).is_odd() bool {
+    return (x.w[0] & 1) == 1
+}
+
+fn (x: Num).is_zero() u64 {
+    return same_words(x.w, [9]u64.filled(0))
+}
+
+// `other` where `take` is 1, `x` where it is 0
+fn (x: mut Num)->choose(take: u64, other: Num) {
+    let mask: u64 = 0 -% take
+    for i in 0..<MOST {
+        x.w[i] = (x.w[i] & ~mask) | (other.w[i] & mask)
+    }
+}
+
+// The four bits of it from bit `at` on
+fn (x: Num).four(at: usize) u64 {
+    return (x.w[at / 64] >> u64(at % 64)) & 15
+}
+
+// What numbers are counted modulo, an odd one.
+struct Modulus {
+    n: usize,
+    bits: usize,
+    m: Num,
+    inverse: u64,
+    // 2^(64 n) and its square, modulo m: one, and the way into Montgomery's form
+    one: Num,
+    square: Num,
+}
+
+fn Modulus.new(text: String) Modulus {
+    return Modulus.of(hex(text))
+}
+
+fn Modulus.of(bytes: []u8) Modulus {
+    var start: usize = 0
+    for bytes[start] == 0 {
+        start += 1
+    }
+    let m = Num.of(bytes)
+    let length: usize = bytes.len() - start
+    let n: usize = (length + 7) / 8
+    var q = Modulus{
+        n: n,
+        bits: 8 * length - math::leading_zeros(u64(bytes[start])) + 56,
+        m: m,
+        inverse: negative_inverse(m.w[0]),
+        one: Num.zero(),
+        square: Num.zero(),
+    }
+    // 1, doubled as often as it has to be
+    var x = Num.zero()
+    x.w[0] = 1
+    for i in 0..<(128 * n) {
+        x = q.add(x, x)
+        if i + 1 == 64 * n {
+            q.one = x
+        }
+    }
+    q.square = x
+    return q
+}
+
+fn (q: Modulus).add(a: Num, b: Num) Num {
+    var t = [11]u64.filled(0)
+    var carry: u64 = 0
+    for i in 0..<q.n {
+        let s: u64 = a.w[i] +% b.w[i]
+        let more: u64 = s +% carry
+        carry = u64(s < a.w[i]) | u64(more < s)
+        t[i] = more
+    }
+    t[q.n] = carry
+    var out = Num.zero()
+    settle(mut out.w[..<q.n], t, q.m.w[..<q.n])
+    return out
+}
+
+fn (q: Modulus).subtract(a: Num, b: Num) Num {
+    var out = Num.zero()
+    var borrow: u64 = 0
+    for i in 0..<q.n {
+        let d: u64 = a.w[i] -% b.w[i]
+        let e: u64 = d -% borrow
+        borrow = u64(a.w[i] < b.w[i]) | u64(d < borrow)
+        out.w[i] = e
+    }
+    let mask: u64 = 0 -% borrow
+    var carry: u64 = 0
+    for i in 0..<q.n {
+        let x: u64 = q.m.w[i] & mask
+        let s: u64 = out.w[i] +% x
+        let more: u64 = s +% carry
+        carry = u64(s < x) | u64(more < s)
+        out.w[i] = more
+    }
+    return out
+}
+
+fn (q: Modulus).multiply(a: Num, b: Num) Num {
+    var t = [11]u64.filled(0)
+    multiply(mut t[..<(q.n + 2)], a.w[..<q.n], b.w[..<q.n], q.m.w[..<q.n], q.inverse)
+    var out = Num.zero()
+    settle(mut out.w[..<q.n], t, q.m.w[..<q.n])
+    return out
+}
+
+// Into Montgomery's form and out of it
+fn (q: Modulus).enter(a: Num) Num {
+    return q.multiply(a, q.square)
+}
+
+fn (q: Modulus).leave(a: Num) Num {
+    var one = Num.zero()
+    one.w[0] = 1
+    return q.multiply(a, one)
+}
+
+// To the power `e`, which everybody knows
+fn (q: Modulus).power(a: Num, e: Num) Num {
+    var out: Num = q.one
+    var i: usize = 64 * q.n
+    for i > 0 {
+        i -= 1
+        out = q.multiply(out, out)
+        if ((e.w[i / 64] >> u64(i % 64)) & 1) == 1 {
+            out = q.multiply(out, a)
+        }
+    }
+    return out
+}
+
+// 1 / a, for a prime modulus
+fn (q: Modulus).invert(a: Num) Num {
+    var e: Num = q.m
+    // None of the moduli ends in less than 2.
+    e.w[0] -= 2
+    return q.power(a, e)
+}
+
+// 1 if a < m, else 0
+fn (q: Modulus).holds(a: Num) u64 {
+    var borrow: u64 = 0
+    for i in 0..<MOST {
+        let d: u64 = a.w[i] -% q.m.w[i]
+        borrow = u64(a.w[i] < q.m.w[i]) | u64(d < borrow)
+    }
+    return borrow
+}
+
+// The number of these bytes, however many, modulo m
+fn (q: Modulus).reduce(bytes: []u8) Num {
+    var out = Num.zero()
+    for b in bytes {
+        for k in 0..<8 {
+            out = q.add(out, out)
+            var bit = Num.zero()
+            bit.w[0] = (u64(b) >> u64(7 - k)) & 1
+            out = q.add(out, bit)
+        }
+    }
+    return out
+}
+
+fn hex(text: String) List<u8> {
+    var out = List<u8>.new()
+    var high: u8 = 0
+    for i, c in text.bytes() {
+        let digit: u8
+        if c >= '0' && c <= '9' {
+            digit = c - '0'
+        } else {
+            digit = c - 'a' + 10
+        }
+        if i % 2 == 0 {
+            high = digit
+        } else {
+            out->push(high * 16 + digit)
+        }
+    }
+    return out
+}

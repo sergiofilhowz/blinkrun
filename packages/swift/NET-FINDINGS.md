@@ -19,7 +19,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    g("a", "b")                                // prints `b b`
    ```
 
-3. A member taken into a closure by its name alone, `[file]` for `[file = self.file]`, isn't found; the program goes on without it:
+3. ~~A member taken into a closure by its name alone, `[file]` for `[file = self.file]`, isn't found; the program goes on without it~~ (right since 389c603):
 
    ```swift
    class A { var file = 3; func f() -> () -> Int { return { [weak self, file] in file + (self == nil ? 0 : 1) } } }
@@ -27,14 +27,14 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
    print(a.f()())                             // `nothing is known of file`, and 1 instead of 4
    ```
 
-4. One `+` chain with a choice of two choices in it isn't understood, and the function that has it does nothing:
+4. One `+` chain with a choice of two choices in it isn't understood: the compiler never comes back:
 
    ```swift
    func say(_ b: [UInt8]) -> [UInt8] { [1] + (b.count < 126 ? [UInt8(b.count)] : b.count < 65536 ? [126, UInt8(b.count >> 8)] : [127] + (0..<8).map { UInt8($0) }) + b }
-   print(say([1, 2]))                         // `Int` isn't `String`
+   print(say([1, 2]))                         // nothing, for ever
    ```
 
-5. An optional tuple seen as `Any` is its first part only:
+5. ~~An optional tuple seen as `Any` is its first part only~~ (right since 389c603):
 
    ```swift
    func f() -> (a: Int, b: Bool)? { (7, true) }
