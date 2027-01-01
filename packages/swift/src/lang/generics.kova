@@ -1065,7 +1065,7 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
     var head: u32 = w.nested.get(pair(decl, name)) ?? 0
     for head != 0 {
         match w.decl(head).kind {
-            Dk.Generic => return w.types->make(Kd.Param, head, [])
+            Dk.Generic => return w->named_as_asked(decl, name, head)
             Dk.Alias => return w->alias_type(head)
             Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor => return w->own_type(head)
             _ => {}
@@ -1124,6 +1124,37 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32) u32 {
         }
     }
     return 0
+}
+
+// `struct Shown<Item, Body: View>: ViewModifier`, with a parameter of the name that a protocol asks
+// for. What its own members give says more: `func body(content: Content) -> some View`.
+fn (w: mut Program)->named_as_asked(decl: u32, name: u32, param: u32) u32 {
+    let type: u32 = w.types->make(Kd.Param, param, [])
+    w.witnesses->put(pair(decl, name), type)
+    w->trace(decl)
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+        if !w.asks_for(c, name) {
+            continue
+        }
+        w->open(c)
+        w->open(decl)
+        let of: usize = usize(w.decl(c).info)
+        let self: u32 = w.types->make(Kd.Param, c, [])
+        let wanted: u32 = w.types->make(Kd.Member, self, [name])
+        for k in 0..<w.nominals[of].asks.len() {
+            let ask: u32 = w.nominals[of].asks[k]
+            let pattern: u32 = w->type_of(ask)
+            if w.mentions(pattern, wanted) {
+                let found: u32 = w->infer_from(decl, decl, ask, pattern, wanted)
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+    }
+    return type
 }
 
 fn (w: mut Program)->same_witness(decl: u32, protocol: u32, name: u32) u32 {

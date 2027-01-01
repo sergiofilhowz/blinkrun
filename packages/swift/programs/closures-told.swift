@@ -49,3 +49,15 @@ func wait() async -> Int {
     }
 }
 print(await wait())
+
+protocol Changes { associatedtype Body; func body(_ n: Int) -> Body }
+struct Shown<Item, Body: CustomStringConvertible>: Changes {
+    let item: Item, content: (Item) -> Body
+    func body(_ n: Int) -> some Any { n > 1 ? AnyHashable(n) : AnyHashable("one") }
+}
+func all<C: Changes>(_ c: C) { let b: C.Body = c.body(2); print(b, C.Body.self != Int.self) }
+all(Shown(item: 1) { $0 + 1 })
+struct Kept<Body>: Changes { let it: Body; func body(_ n: Int) -> Body { it } }
+all(Kept(it: "k"))
+var bytes = (UInt8(1), UInt8(2))
+print(withUnsafeBytes(of: &bytes) { $0[1] }, withUnsafeBytes(of: bytes) { $0.count })
