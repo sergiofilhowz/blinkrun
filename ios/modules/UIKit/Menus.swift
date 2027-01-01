@@ -69,12 +69,12 @@ final class MenuStage: UIView {
     private var panels: [MenuPanel] = [], cells: MenuCells?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     var looks: (own: Menus.Lifted, zero: CGPoint)?
-    /// What the app shows instead, on a plate that has the lifted thing's corners
+    /// What the app shows instead, on a plate with rounder corners than a lifted thing has
     var shown: Menus.Shown? { didSet { if let shown { shows(shown) } } }
     private var plate: UIView?
     private func shows(_ s: Menus.Shown) {
         let p = UIView(), c = s.controller, v = c.view!
-        (p.clipsToBounds, p.layer.cornerRadius, p.layer.cornerCurve, p.isUserInteractionEnabled) = (true, 14, .continuous, false)
+        (p.clipsToBounds, p.layer.cornerRadius, p.layer.cornerCurve, p.isUserInteractionEnabled) = (true, 32, .continuous, false)
         insertSubview(p, at: 0)
         plate = p
         c.beginAppearanceTransition(true, animated: true)
@@ -268,7 +268,7 @@ final class MenuStage: UIView {
         guard let lift else { return }
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
         let r = raised.offsetBy(dx: 0, dy: moved), k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
-        let shape = shown == nil ? looks.flatMap { l in l.own.path?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } ?? .rounded(r, 14, smooth: true) : .rounded(r, 14, smooth: true)
+        let shape = shown == nil ? looks.flatMap { l in l.own.path?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } ?? .rounded(r, 14, smooth: true) : .rounded(r, 32, smooth: true)
         list.shadow(shape, .zero, sigma: 20, CGColor(gray: 0, alpha: 0.3), hollow: true)
         if shown != nil { return }
         list.save()
