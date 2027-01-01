@@ -12,12 +12,11 @@ import Foundation
     private typealias Words = [Substring: Substring]
     /// What they do, what they look like, and the parts of others. They are unpacked when somebody asks for the first time.
     private static let (does, looks, parts): (Words, Words, Words) = {
-        var all: [Words] = [[:], [:], [:]], i = 0
-        for l in String(decoding: Painter.symbol(2, ""), as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false) {
-            guard let bar = l.firstIndex(of: "|") else { i = min(2, i + 1); continue }
-            all[i][l[..<bar]] = l[l.index(after: bar)...]
+        var all: [Substring: Words] = [:], at: Substring = ""
+        for l in String(decoding: Painter.symbol(2, ""), as: UTF8.self).split(separator: "\n") {
+            if let bar = l.firstIndex(of: "|") { all[at, default: [:]][l[..<bar]] = l[l.index(after: bar)...] } else { at = l }
         }
-        return (all[0], all[1], all[2])
+        return (all["does"] ?? [:], (all["looks"] ?? [:]).merging(all["alone"] ?? [:]) { $1 }, all["parts"] ?? [:])
     }()
     private static let lock = NSLock()
     nonisolated(unsafe) private static var known: [String: (String, String)] = [:]
@@ -35,6 +34,9 @@ import Foundation
     private static let frameOf: [Substring: String] = ["octagon": "an octagon", "square.dashed": "a dashed square", "circle.dashed": "a dashed circle", "circle.dotted": "a dotted circle", "viewfinder": "a viewfinder frame"]
     private static let under: [Substring: String] = ["icloud": "a cloud", "document": "a document", "app": "an app rectangle", "folder": "a folder", "camera": "a camera", "heart": "a heart", "house": "a house", "tv": "a TV", "clipboard": "a clipboard", "message": "a message bubble", "iphone": "an iPhone"]
     private static let halves: [Substring: String] = ["lefthalf": "left", "righthalf": "right", "tophalf": "top", "bottomhalf": "bottom", "leadinghalf": "leading", "trailinghalf": "trailing"]
+
+    private static let corners: [Substring: String] = ["topleft": "top-left", "topright": "top-right", "bottomleft": "bottom-left", "bottomright": "bottom-right"]
+    private static let middles: [Substring: String] = ["topmiddle": "top-middle", "middleleft": "middle-left", "middle": "center", "middleright": "middle-right", "bottommiddle": "bottom-middle"]
 
     private static func sentence(_ n: Substring) -> String {
         if let w = does[n] ?? looks[n] { return String(w) }
@@ -63,16 +65,21 @@ import Foundation
             let mark = c[b.upperBound...], front = c[..<b.lowerBound]
             var w = picture(front)
             if front.hasSuffix(".fill") { let bare = picture(front.dropLast(5)); w = bare.contains(" in a ") ? picture(front.dropLast(5), true) : "filled " + bare }
-            return w + " with " + a(mark == "plus" || mark == "minus" ? String(mark) : picture(mark)) + " badge" + end
+            return w + " with " + a(["plus", "minus", "play"].contains(mark) ? String(mark) : picture(mark)) + " badge" + end
         }
         if c.hasSuffix(".trianglebadge.exclamationmark") { return picture(c.dropLast(30)) + " with an exclamation mark triangle badge" + end }
         if c.hasSuffix(".slash") { return picture(c.dropLast(6)) + " with a diagonal slash" + end }
         let words = c.split(separator: ".")
         if words.count > 2, words.last == "filled", let side = halves[words[words.count - 2]] { return picture(words.dropLast(2).joined(separator: ".")[...]) + " with the \(side) half filled" + end }
         if c.hasSuffix(".dashed") { return picture(c.dropLast(7)) + " with a dashed outline" + end }
-        if words.count > 3, words[0] == "inset", words[1] == "filled", words[2].hasSuffix("half") || words[2].hasSuffix("third"), let room = part(words[3...].joined(separator: ".")[...]) {
-            let size = words[2].hasSuffix("half") ? "half" : "third"
-            return "filled inset in the \(words[2].dropLast(size.count)) \(size) of " + a(room) + end
+        if words.count > 3, words[0] == "inset", words[1] == "filled" {
+            let name = words[3...].joined(separator: ".")[...], room = a(part(name) ?? frames[name] ?? name.replacingOccurrences(of: ".", with: " "))
+            if let size = ["half", "third"].first(where: words[2].hasSuffix) { return "filled inset in the \(words[2].dropLast(size.count)) \(size) of " + room + end }
+            if let corner = corners[words[2]] { return "filled inset at the \(corner) of " + room + end }
+        }
+        if words.count == 5, c.hasPrefix("square.grid.3x3."), words[4] == "filled", let one = middles[words[3]] { return "three-by-three grid with the \(one) square filled" + end }
+        if words.count > 2, let i = words.indices.dropFirst().dropLast().first(where: { corners[words[$0]] != nil }) {
+            return words[..<i].joined(separator: " ") + " at the \(corners[words[i]]!) corner of " + picture(words[(i + 1)...].joined(separator: ".")[...]) + end
         }
         for k in [2, 1] where words.count > k {
             let what = words.suffix(k).joined(separator: ".")[...], front = c.dropLast(what.count + 1)
