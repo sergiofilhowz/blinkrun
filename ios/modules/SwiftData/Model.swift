@@ -59,6 +59,11 @@ public final class _Object: NSManagedObject, @unchecked Sendable {
     }
     public override func _willChange(_ i: Int) { if let registrar { if i < 0 { registrar._changingAll() } else { registrar._changing(i) } } }
 
+    public override func _isLost(_ c: NSManagedObjectContext?) {
+        let who = PersistentIdentifier(objectID)
+        fatalError(c == nil ? "This model instance was destroyed by calling ModelContext.reset and is no longer usable. \(who)" : "This model instance was invalidated because its backing data could no longer be found the store. \(who)")
+    }
+
     /// The model that it is of: a new one if nobody kept the last one
     var model: any PersistentModel {
         if let m = _model { return m as! any PersistentModel }
@@ -243,6 +248,7 @@ public final class _Model {
             }
             for o in s?.options ?? [] { switch o { case .externalStorage: a.allowsExternalBinaryDataStorage = true; case .allowsCloudEncryption: a.allowsCloudEncryption = true; case .preserveValueOnDeletion: a.preservesValueInHistoryOnDeletion = true; case .ephemeral: a.isTransient = true; case .spotlight: a.isIndexedBySpotlight = true; default: break } }
             a.isOptional = f.isOptional
+            a.defaultValue = f.first
             p = a
         }
         p.name = f.name

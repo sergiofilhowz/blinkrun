@@ -121,10 +121,13 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
 
     // MARK: What it has
 
+    /// It is asked for what it has, which nobody knows any more: its context is gone, or the store has no such row. Here it goes on with nothing in it.
+    open func _isLost(_ c: NSManagedObjectContext?) {}
     /// Becomes what the store has of it.
     final func _fire() {
-        guard let c = _context else { _state.remove(.fault); _values = entity._beginning; return }
+        guard let c = _context else { if _state.contains(.gone) { _isLost(nil) }; _state.remove(.fault); _values = entity._beginning; return }
         guard let r = c._newest(self) else {
+            _isLost(c)
             guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
             _state.remove(.fault)
             _state.insert(.gone)
@@ -186,7 +189,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     /// Notes that something will be different, before it is.
     final func _touch(_ i: Int) {
         if _state.contains(.quiet) { return }
-        if _before == nil { _before = Before(values: _values, state: _state, marks: _marks); _context?._waits(self) }
+        if _before == nil, let _context { _before = Before(values: _values, state: _state, marks: _marks); _context._waits(self) }
         _marks[i] = true
         if !_state.contains(.updated) { _state.insert(.updated); _context?._note(self) }
         _willChange(i)
