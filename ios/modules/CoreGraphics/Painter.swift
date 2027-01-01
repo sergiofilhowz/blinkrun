@@ -93,8 +93,8 @@ public enum Painter {
     /// What the program has in itself about a symbol of the system's: how large it is (0), or how we draw it (1). Nothing when it has nothing.
     @_spi(Modules) public static func symbol(_ what: UInt8, _ name: String) -> [UInt8] { must(.symbol, [what] + Array(name.utf8)) }
     /// Paints it, and says under which number the picture is.
-    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool) -> UInt32 {
-        let id = nextImage()
+    static func paint(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool, as own: UInt32? = nil) -> UInt32 {
+        let id = own ?? nextImage()
         send(list, width, height, scale, opaque, .paint, four(id))
         return id
     }

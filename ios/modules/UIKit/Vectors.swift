@@ -1,4 +1,4 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 import Foundation
 import Native
 
@@ -7,7 +7,10 @@ import Native
 /// A drawing in points, from the top left corner.
 nonisolated final class Vector: @unchecked Sendable {
     let size: CGSize, list: DisplayList
+    /// Its px at the sharpness of the screen: where the catalogue doesn't preserve the lines, any other size is made of these.
+    private(set) var pixels: CGImage?
     init(_ size: CGSize, _ list: DisplayList) { (self.size, self.list) = (size, list) }
+    func flatten() { let all = list, k: CGFloat = 3; pixels = CGImage(width: max(1, Int((size.width * k).rounded())), height: max(1, Int((size.height * k).rounded()))) { let l = DisplayList(); l.transform(CGAffineTransform(scaleX: k, y: k)); l.append(all); return l } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
     func write(into out: DisplayList, in r: CGRect, tint: CGColor?, blend: CGBlendMode, opacity: CGFloat) {
         guard size.width > 0, size.height > 0 else { return }

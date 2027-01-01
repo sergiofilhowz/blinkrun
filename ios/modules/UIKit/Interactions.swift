@@ -5,7 +5,39 @@ import CoreGraphics
 @MainActor @preconcurrency public final class UIScribbleInteraction: Interaction {}
 @MainActor @preconcurrency public final class UISpringLoadedInteraction: Interaction {}
 
+/// A word about something that a pointer rests on. A phone has no pointer.
+@MainActor @preconcurrency public final class UIToolTipInteraction: Interaction {
+    public weak var delegate: (any UIToolTipInteractionDelegate)?
+    public var defaultToolTip: String?, isEnabled = true
+    public init(defaultToolTip: String) { super.init(); self.defaultToolTip = defaultToolTip }
+    public override init() { super.init() }
+}
+@MainActor @preconcurrency public final class UIToolTipConfiguration: NSObject {
+    public let toolTip: String, sourceRect: CGRect?
+    private init(_ t: String, _ r: CGRect?) { (toolTip, sourceRect) = (t, r) }
+    public class func configuration(toolTip: String) -> UIToolTipConfiguration { UIToolTipConfiguration(toolTip, nil) }
+    public class func configuration(toolTip: String, in rect: CGRect) -> UIToolTipConfiguration { UIToolTipConfiguration(toolTip, rect) }
+    public convenience init(toolTip: String) { self.init(toolTip, nil) }
+    public convenience init(toolTip: String, in rect: CGRect) { self.init(toolTip, rect) }
+}
+@MainActor @preconcurrency public protocol UIToolTipInteractionDelegate: NSObjectProtocol { func toolTipInteraction(_ i: UIToolTipInteraction, configurationAt p: CGPoint) -> UIToolTipConfiguration? }
+extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIToolTipInteraction, configurationAt p: CGPoint) -> UIToolTipConfiguration? { nil } }
+
 // MARK: The pointer
+public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
+@MainActor @preconcurrency public class UIPointerEffect: NSObject, NSCopying {
+    public let preview: UITargetedPreview
+    public init(preview: UITargetedPreview) { self.preview = preview }
+    public func copy(with zone: NSZone?) -> Any { self }
+    public static func automatic(_ p: UITargetedPreview) -> UIPointerEffect { UIPointerEffect(preview: p) }
+    public static func highlight(_ p: UITargetedPreview) -> UIPointerEffect { UIPointerHighlightEffect(preview: p) }
+    public static func lift(_ p: UITargetedPreview) -> UIPointerEffect { UIPointerLiftEffect(preview: p) }
+    public static func hover(_ p: UITargetedPreview, preferredTintMode t: TintMode = .overlay, prefersShadow: Bool = false, prefersScaledContent: Bool = true) -> UIPointerEffect { let e = UIPointerHoverEffect(preview: p); (e.preferredTintMode, e.prefersShadow, e.prefersScaledContent) = (t, prefersShadow, prefersScaledContent); return e }
+    @_foreign("UIPointerEffectTintMode") public nonisolated enum TintMode: Int, Sendable { case none, overlay, underlay }
+}
+@MainActor @preconcurrency public final class UIPointerHighlightEffect: UIPointerEffect {}
+@MainActor @preconcurrency public final class UIPointerLiftEffect: UIPointerEffect {}
+@MainActor @preconcurrency public final class UIPointerHoverEffect: UIPointerEffect { public var preferredTintMode = TintMode.overlay, prefersShadow = false, prefersScaledContent = true }
 @MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat) }
@@ -13,16 +45,36 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
     public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
     private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
+    public private(set) var effect: UIPointerEffect?
+    public var accessories: [UIPointerAccessory] = []
+    public convenience init(effect: UIPointerEffect, shape: UIPointerShape? = nil) { self.init(shape, [], false); self.effect = effect }
     public class func hidden() -> UIPointerStyle { UIPointerStyle(nil, [], true) }
     public class func system() -> UIPointerStyle { UIPointerStyle(nil, [], false) }
+}
+@MainActor @preconcurrency public final class UIPointerAccessory: NSObject {
+    public struct Position: Hashable, Sendable {
+        public var offset: CGFloat, angle: CGFloat
+        public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
+        private static func at(_ n: CGFloat) -> Position { Position(offset: 20, angle: n * .pi / 4) }
+        public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
+    }
+    public let shape: UIPointerShape, position: Position
+    public var orientationMatchesAngle = false
+    public init(_ s: UIPointerShape, position: Position) { (shape, self.position) = (s, position) }
+    public class func arrow(_ p: Position) -> UIPointerAccessory { let a = UIPointerAccessory(.path(UIBezierPath()), position: p); a.orientationMatchesAngle = true; return a }
 }
 @MainActor @preconcurrency public protocol UIPointerInteractionDelegate: NSObjectProtocol {
     func pointerInteraction(_ i: UIPointerInteraction, regionFor: UIPointerRegionRequest, defaultRegion: UIPointerRegion) -> UIPointerRegion?
     func pointerInteraction(_ i: UIPointerInteraction, styleFor: UIPointerRegion) -> UIPointerStyle?
+    func pointerInteraction(_ i: UIPointerInteraction, willEnter r: UIPointerRegion, animator: any UIPointerInteractionAnimating)
+    func pointerInteraction(_ i: UIPointerInteraction, willExit r: UIPointerRegion, animator: any UIPointerInteractionAnimating)
 }
+@MainActor @preconcurrency public protocol UIPointerInteractionAnimating: NSObjectProtocol { func addAnimations(_ f: @escaping () -> Void); func addCompletion(_ f: @escaping (Bool) -> Void) }
 extension UIPointerInteractionDelegate {
     public func pointerInteraction(_ i: UIPointerInteraction, regionFor: UIPointerRegionRequest, defaultRegion: UIPointerRegion) -> UIPointerRegion? { defaultRegion }
     public func pointerInteraction(_ i: UIPointerInteraction, styleFor: UIPointerRegion) -> UIPointerStyle? { nil }
+    public func pointerInteraction(_ i: UIPointerInteraction, willEnter r: UIPointerRegion, animator: any UIPointerInteractionAnimating) {}
+    public func pointerInteraction(_ i: UIPointerInteraction, willExit r: UIPointerRegion, animator: any UIPointerInteractionAnimating) {}
 }
 @MainActor @preconcurrency public final class UIPointerInteraction: Interaction { public weak var delegate: (any UIPointerInteractionDelegate)?; public var isEnabled = true; public init(delegate: (any UIPointerInteractionDelegate)?) { self.delegate = delegate; super.init() }; public func invalidate() {} }
 
@@ -102,6 +154,9 @@ extension UIEditMenuInteractionDelegate {
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
+    @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
+    public var preferredMenuElementOrder = ElementOrder.automatic, badgeCount = 0
+    public var secondaryItemIdentifiers: Set<AnyHashable> = []
     public let identifier: AnyHashable, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
     public init(identifier: AnyHashable? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? AnyHashable(UUID()), previewProvider, actionProvider) }
 }

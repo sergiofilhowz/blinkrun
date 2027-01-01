@@ -42,10 +42,15 @@ struct DatePattern {
         if cal.identifier != .gregorian, cal.identifier != .iso8601 { unready("dates as text in the calendar \(cal.identifier.rawValue)") }
         var out: [UInt8] = []
         out.reserveCapacity(24)
-        func name(_ key: String, _ other: String, _ i: Int) { let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
+        let digits = l.digits
+        var named = false
+        func name(_ key: String, _ other: String, _ i: Int) { named = true; let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
         func more(_ c: Calendar.Component) -> Int { cal.component(c, from: d) }
         for piece in pieces {
             guard case let .field(c, n) = piece else { if case let .text(s) = piece { out += s.utf8 }; continue }
+            let from = out.count
+            named = false
+            defer { if digits != nil, !named { let own = l.ownDigits(Array(out[from...])); out.removeLast(out.count - from); out += own } }
             switch c {
             case 121, 117: // y u
                 let y = c == 117 ? p.year : more(.year)
@@ -75,7 +80,7 @@ struct DatePattern {
             case 98, 66: // Noon is a name of its own when no minute after it is shown.
                 let sharp = !pieces.contains { if case let .field(f, _) = $0 { return f == 109 && w.second % 3600 >= 60 || f == 115 && w.second % 60 > 0 }; return false }
                 let part = c == 98 ? w.second / 3600 == 12 && sharp ? "noon" : "" : DatePattern.part(w.second / 3600, sharp, locale)
-                if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { out += s.utf8 } else { fallthrough }
+                if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { named = true; out += s.utf8 } else { fallthrough }
             case 97: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aw", w.second >= 43200 ? 1 : 0)
             case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", more(.era))
             case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
@@ -94,8 +99,7 @@ struct DatePattern {
     private static func thousandths(_ d: Date) -> Int { let t = d.timeIntervalSinceReferenceDate; return Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)) }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
-        guard let rules = LocaleTables.parts.split(separator: "\n").first(where: { $0.prefix { $0 != ":" }.split(separator: " ").contains { $0 == locale.languageCode ?? "en" } }) else { return "" }
-        for r in rules.drop(while: { $0 != ":" }).dropFirst().split(separator: " ") {
+        for r in LocaleText.world("parts:" + (locale.languageCode ?? "en")) {
             let p = r.split(separator: ","), a = Int(p[1])!, b = p.count > 2 ? Int(p[2])! : a + 1
             if p.count == 2 ? hour == a && sharp && p[0] == "noon" : a < b ? hour >= a && hour < b : hour >= a || hour < b { return String(p[0]) }
         }
@@ -320,11 +324,11 @@ struct DatePattern {
         let rest = String(decoding: b[i...], as: UTF8.self)
         if rest.hasPrefix("Greenwich Mean Time") { i += 19; return (.gmt, nil) }
         if rest.hasPrefix("Coordinated Universal Time") { i += 26; return (.gmt, nil) }
-        for line in LocaleTables.metas.split(separator: "\n") {
-            let meta = line.prefix { $0 != "=" }
+        for line in LocaleText.world("metas") {
+            let meta = line.prefix { $0 != "~" }
             guard let names = locale.held.find("z" + meta) else { continue }
             for (k, n) in names.enumerated() where which.contains(k) && !n.isEmpty && rest.hasPrefix(n) {
-                guard let place = line.drop(while: { $0 != "=" }).dropFirst().split(separator: "|").first, let t = TimeZone(identifier: String(place)) else { continue }
+                guard let place = line.drop(while: { $0 != "~" }).dropFirst().split(separator: ",").first, let t = TimeZone(identifier: String(place)) else { continue }
                 i += n.utf8.count
                 return (t, k % 3 == 0 ? nil : k % 3 == 2)
             }

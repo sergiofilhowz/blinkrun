@@ -172,6 +172,7 @@ extension Shape {
     public nonisolated func size(width: CGFloat, height: CGFloat) -> some Shape { size(CGSize(width: width, height: height)) }
 }
 extension InsettableShape {
+    public nonisolated func strokeBorder(style: StrokeStyle, antialiased: Bool = true) -> some View { strokeBorder(.foreground, style: style, antialiased: antialiased) }
     public nonisolated func strokeBorder<S: ShapeStyle>(_ s: S, style: StrokeStyle, antialiased: Bool = true) -> _ShapeView<InsetShape, S> { inset(by: style.lineWidth / 2).stroke(s, style: style, antialiased: antialiased) }
     public nonisolated func strokeBorder<S: ShapeStyle>(_ s: S = .foreground, lineWidth: CGFloat = 1, antialiased: Bool = true) -> _ShapeView<InsetShape, S> { strokeBorder(s, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased) }
 }

@@ -195,6 +195,10 @@
         func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
         visit(shown)
     }
+    /// The first screens of stacks that have just come. As Apple's hear that they came they have no size yet, so that a `scrollTo` said there leads nowhere.
+    private var fresh: [WeakNode] = []
+    func begins(_ screen: Node) { fresh.append(WeakNode(node: screen)) }
+    func isFresh(_ n: Node) -> Bool { !fresh.isEmpty && n.ups().contains { up in fresh.contains { $0.node === up } } }
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() { view.seen { go() } }
     private func go() {
@@ -214,7 +218,9 @@
             for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
+            let heard = !fresh.isEmpty && fresh.contains { $0.node.map(appears) ?? true }
             for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
+            if heard { fresh.removeAll { $0.node.map(appears) ?? true } }
             // Who came is told before who went.
             let left = went; went = []
             for f in left { f() }
@@ -342,6 +348,7 @@ extension EnvironmentValues {
 // MARK: In UIKit
 
 final class HostView: UIView {
+    override var looksAtModels: Bool { false }
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }
