@@ -550,7 +550,7 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let room = (a[.attachment] as? NSTextAttachment).map { $0.room(a, at, width.isFinite ? width : 1e7) }
-            let font = a[.font] as? CTFont ?? usual
+            let font = NSAttributedString.Key.shaped(a[.font] as? CTFont ?? usual, a)
             runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle))
             let style = a[.paragraphStyle] as? NSParagraphStyle
             if let last = styles.last, last.style === style || last.style == style { styles[styles.count - 1].end = end } else { styles.append((end, style)) }

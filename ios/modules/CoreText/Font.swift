@@ -196,6 +196,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// As the traits say it: 0 is regular and 0.4 bold.
     public var weight: CGFloat { face?.weight ?? number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontWeightTrait]).map { CGFloat($0) } ?? 0 }
     /// The same as style sheets count it, from 100 to 900 with 400 for regular.
+    public static func weight(css w: CGFloat) -> CGFloat { between(w, [(100, -0.8), (200, -0.6), (300, -0.4), (400, 0), (500, 0.23), (600, 0.3), (700, 0.4), (800, 0.56), (900, 0.62)]) }
     public var cssWeight: CGFloat { Self.between(weight, [(-0.8, 100), (-0.6, 200), (-0.4, 300), (0, 400), (0.23, 500), (0.3, 600), (0.4, 700), (0.56, 800), (0.62, 900)]) }
     static func between(_ x: CGFloat, _ all: [(CGFloat, CGFloat)]) -> CGFloat {
         guard x > all[0].0 else { return all[0].1 }

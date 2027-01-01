@@ -104,7 +104,7 @@ extension NSAttributedString {
         if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
-        let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
+        let font = NSAttributedString.Key.shaped(a[.font] as? UIFont ?? usual, a), y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }

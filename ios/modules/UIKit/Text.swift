@@ -16,6 +16,15 @@ open nonisolated class NSStringDrawingContext: NSObject {
 extension NSAttributedString.Key {
     public nonisolated static let font = Self(rawValue: "NSFont"), foregroundColor = Self(rawValue: "NSColor"), backgroundColor = Self(rawValue: "NSBackgroundColor"), paragraphStyle = Self(rawValue: "NSParagraphStyle"), attachment = Self(rawValue: "NSAttachment"), link = Self(rawValue: "NSLink"), kern = Self(rawValue: "NSKern"), tracking = Self(rawValue: "CTTracking")
     public nonisolated static let ligature = Self(rawValue: "NSLigature"), strikethroughStyle = Self(rawValue: "NSStrikethrough"), underlineStyle = Self(rawValue: "NSUnderline"), strokeColor = Self(rawValue: "NSStrokeColor"), strokeWidth = Self(rawValue: "NSStrokeWidth"), shadow = Self(rawValue: "NSShadow"), underlineColor = Self(rawValue: "NSUnderlineColor"), strikethroughColor = Self(rawValue: "NSStrikethroughColor"), baselineOffset = Self(rawValue: "NSBaselineOffset"), obliqueness = Self(rawValue: "NSObliqueness"), writingDirection = Self(rawValue: "NSWritingDirection")
+    public nonisolated static let expansion = Self(rawValue: "NSExpansion"), textEffect = Self(rawValue: "NSTextEffect"), verticalGlyphForm = Self(rawValue: "CTVerticalForms"), textItemTag = Self(rawValue: "NSTextItemTag")
+    /// The font of letters that lean or are stretched by their attributes.
+    nonisolated static func shaped(_ f: UIFont, _ a: [NSAttributedString.Key: Any]) -> UIFont {
+        let lean = CoreGraphics.number(a[.obliqueness]) ?? 0, wide = CoreGraphics.number(a[.expansion]) ?? 0
+        return lean == 0 && wide == 0 ? f : UIFont(descriptor: f.fontDescriptor.withMatrix(CGAffineTransform(a: CGFloat(exp(wide)), b: 0, c: CGFloat(lean), d: 1, tx: 0, ty: 0)), size: f.pointSize)
+    }
+}
+extension NSAttributedString {
+    @_foreign("NSTextEffectStyle") public nonisolated struct TextEffectStyle: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let letterpressStyle = Self(rawValue: "_UIKitNewLetterpressStyle") }
 }
 
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
@@ -168,6 +177,9 @@ public nonisolated final class NSShadow: NSObject, NSCopying, NSSecureCoding, @u
             if let image { c.encode(image.pngData(), forKey: "NSAttachmentImage"); c.encode(Double(image.scale), forKey: "NSAttachmentImageScale") }
         }
     }
+    /// What it holds as a file, which has a name.
+    open var fileWrapper: FileWrapper? { get { file ?? contents.map { FileWrapper(regularFileWithContents: $0) } } set { file = newValue; if let d = newValue?.regularFileContents { contents = d } } }
+    private var file: FileWrapper?
     open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
     /// Whether a view shows it, which a class that is registered for its type says how to make.
     open var usesTextAttachmentView: Bool { allowsTextAttachmentView && fileType.flatMap { Self.textAttachmentViewProviderClass(forFileType: $0) } != nil }
