@@ -27,6 +27,11 @@ def write(path, text):
             f.write(text)
 
 
+def limit(s):
+    """Seconds for a case. What takes longer stands in everybody's way."""
+    return min(300.0, float(s.get("limit", 60)))
+
+
 def split(s):
     """At the commas that aren't in brackets."""
     parts, depth = [""], 0
@@ -148,7 +153,7 @@ def asking(q, case, s):
         parts.append("dark: true")
     if "turn" in s:
         parts.append("turn: " + swift(s["turn"]))
-    parts += ["settle: %s" % float(s.get("settle", 1.5 if q.shows else 0.3)), "limit: %s" % float(s.get("limit", 60))]
+    parts += ["settle: %s" % float(s.get("settle", 1.5 if q.shows else 0.3)), "limit: %s" % limit(s)]
     if q.answers:
         parts.append("answers: true")
     if not q.shows:
@@ -334,7 +339,7 @@ def generate(questions, root, alone=False):
         language = {"SWIFT_VERSION": q.settings.get("swift", "5") + ".0"}
         if q.settings.get("isolation") != "none":
             language["SWIFT_DEFAULT_ACTOR_ISOLATION"] = "MainActor"
-        if "optimized" in q.settings or any(float(s.get("limit", 60)) > 300 for _, s in q.cases):
+        if "optimized" in q.settings or any(float(s.get("limit", 60)) >= 300 for _, s in q.cases):
             language["SWIFT_OPTIMIZATION_LEVEL"] = "-O"
         sets = dict(language, PRODUCT_BUNDLE_IDENTIFIER=q.bundle, INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES", INFOPLIST_KEY_UILaunchScreen_Generation="YES",
                     INFOPLIST_KEY_UISupportedInterfaceOrientations="UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight")
@@ -377,7 +382,7 @@ def generate(questions, root, alone=False):
         body = ""
         for c, s in q.cases:
             call = "try entry_%s(self, %s)" % (m, swift(c)) if entry else "try %s.run(self, %s)" % (asking(q, c, s), "ask" if q.has["Ask"] else "nil")
-            allowed = float(s.get("limit", 60)) + 30
+            allowed = limit(s) + 30
             body += "    func test_%s() throws { executionTimeAllowance = %s; %s }\n" % (c.replace("-", "_"), allowed, call)
         put("Asks/%s.swift" % m, "import XCTest\n%s\n@MainActor final class %s: XCTestCase {\n%s}\n" % (entry, m, body))
     sets = {"PRODUCT_BUNDLE_IDENTIFIER": "dev.blinkrun.ask", "SWIFT_VERSION": "5.0", "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor"}

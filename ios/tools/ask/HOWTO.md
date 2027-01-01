@@ -60,19 +60,20 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // How a list insets its rows
     // cases: plain, grouped, night(dark), arabic(locale=ar_EG, turn=left)
     // settle: 1.5          seconds until the picture
-    // limit: 60            seconds for each case, then it's stopped and the next goes on
+    // limit: 60            seconds for each case, then it's stopped and the next goes on; never more than 300
     // dark                 for all cases, as are:
     // turn: left           left, right; the phone is held sideways before the app opens
     // locale: pt_BR
     // text: AX3            XS, S, M, L, XL, XXL, XXXL, AX1 … AX5
-    // optimized            compiled with -O, for much counting; so is what has a limit over 300
+    // optimized            compiled with -O, for much counting; so is what has a limit of 300 or more
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
 
 Each case opens the app anew, so one that crashes or hangs costs the others nothing. What an app wrote or was allowed stays from case to case, and
-is gone with the next round. A round is some 15 minutes for everybody: what takes minutes is better split into cases.
+is gone with the next round. A round is some 15 minutes for everybody: what takes minutes is better split into cases,
+and lines are better written as they are found (`Ask.say`) than all at the end: then a part is an answer too.
 
 ## What comes back
 

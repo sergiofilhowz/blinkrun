@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
-from project import Question, Wrong, generate, read, write
+from project import Question, Wrong, generate, limit as most, read, write
 
 BEGAN = time.time()
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
@@ -261,16 +261,42 @@ def whole(q):
     write(os.path.join(OUT, q.name + ".whole"), "")
 
 
+def watch(log, questions, over):
+    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
+    with the process that runs the tests, and xcodebuild goes on with the next by another one."""
+    limits = {"%s test_%s" % (q.module, c.replace("-", "_")): most(s) for q in questions for c, s in q.cases}
+    now, since, done = None, time.time(), set()
+    while not over.wait(5):
+        try:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                all = re.findall(r"^Test Case '-\[(?:Asks\.)?(\w+ \w+)\]' (started|passed|failed)", f.read(), re.M)
+        except OSError:
+            continue
+        last = (len(all), all[-1][0]) if all and all[-1][1] == "started" else None
+        if last != now:
+            now, since = last, time.time()
+        if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
+            done.add(now)
+            say("%s holds everybody up, so it's ended" % now[1])
+            simctl("terminate", UDID, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
+            simctl("terminate", UDID, "dev.blinkrun.ask.xctrunner")
+
+
 def chunk(questions):
     """Runs some of those that are built, in one go."""
     began = time.time()
     only = [x for q in questions for x in ["-only-testing:Asks/" + q.module] + ["-only-testing:%s_%s" % (q.module, k) for k in ("Tests", "UITests") if q.has[k]]]
     bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
     shutil.rmtree(bundle, ignore_errors=True)
-    longest = max(float(s.get("limit", 60)) for q in questions for _, s in q.cases)
+    longest = max(most(s) for q in questions for _, s in q.cases)
+    over = threading.Event()
+    if os.path.exists(log):
+        os.unlink(log)
+    threading.Thread(target=watch, args=(log, questions, over), daemon=True).start()
     code, said = run(xcodebuild("test-without-building", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-resultBundlePath", bundle,
                                 "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 90)),
                                 "-collect-test-diagnostics", "never", *only), log, env={"TEST_RUNNER_ASK_OUT": OUT})
+    over.set()
     all, _ = results(bundle)
     for q in questions:
         to = os.path.join(OUT, q.name)
