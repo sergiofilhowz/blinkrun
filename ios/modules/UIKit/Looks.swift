@@ -234,10 +234,16 @@ import CoreGraphics
     public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
         list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: capsule(r))
     }
+    /// Where a picture is that has the middle of what it is lined up by at a point: a symbol's line of letters, and not all of its room.
+    static func place(_ i: UIImage, middle c: CGPoint, scale: CGFloat) -> CGRect {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let s = i.size, e = i.alignmentRectInsets
+        return CGRect(x: px(c.x - (s.width + e.left - e.right) / 2), y: px(c.y - (s.height + e.top - e.bottom) / 2), width: s.width, height: s.height)
+    }
     static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
-        if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(across - s.width / 2), y: px(down - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
+        if let picture { picture.write(into: list, in: place(picture, middle: CGPoint(x: across, y: down), scale: scale), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
         func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))

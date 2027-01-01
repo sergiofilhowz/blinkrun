@@ -58,7 +58,7 @@ extension PictureBox {
     /// A test is told where a symbol is without what is free around it, but for one that is stretched, and of another picture the px that it is on.
     fileprivate var drawn: CGRect? {
         guard Asked.isOn else { return nil }
-        let sides = image.sides(env), all = frame(in: .global).inset(by: UIEdgeInsets(top: 0, left: -sides.0, bottom: 0, right: -sides.1)), e = image.stretches || env.isBlank ? nil : image.sign(env)?.free(env.symbolLook), less = env.isBlank && image.symbolName != nil ? (env.blankSymbol.room - env.blankSymbol.side) / 2 : 0, r = e.map { all.inset(by: UIEdgeInsets(top: $0.top, left: $0.left, bottom: $0.bottom, right: $0.right)) } ?? all.insetBy(dx: less, dy: less)
+        let sides = image.sides(env), flips = env.isTurned && image.sign(env)?.turns == true, all = frame(in: .global).inset(by: UIEdgeInsets(top: 0, left: -sides.0, bottom: 0, right: -sides.1)), e = image.stretches || env.isBlank ? nil : image.sign(env)?.free(env.symbolLook), less = env.isBlank && image.symbolName != nil ? (env.blankSymbol.room - env.blankSymbol.side) / 2 : 0, r = e.map { all.inset(by: UIEdgeInsets(top: $0.top, left: flips ? $0.right : $0.left, bottom: $0.bottom, right: flips ? $0.left : $0.right)) } ?? all.insetBy(dx: less, dy: less)
         func px(_ v: CGFloat) -> CGFloat { (v * 3 + 1e-4).rounded() / 3 }
         return CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))
     }

@@ -71,7 +71,7 @@ struct SearchField: View {
     @FocusState private var typing: Bool
     var body: some View {
         HStack(spacing: 0) {
-            Image(systemName: "magnifyingglass").imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
+            Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             Looking(field: TextField(text: text, prompt: prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing))
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, 13.333).frame(maxHeight: .infinity) }

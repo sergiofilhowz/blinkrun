@@ -232,7 +232,7 @@ extension Marked {
             return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : node?.inList == true ? piece(.button, at: frame, in: [picture]) : picture]
         case "sought":
             // The field with its glass and what empties it.
-            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, "Search", name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 20))
+            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, "Search", name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
                 $0.accessibilityValue = field?.text

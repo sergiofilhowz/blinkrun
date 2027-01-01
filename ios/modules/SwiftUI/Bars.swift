@@ -572,7 +572,7 @@ final class ScreenBox: Box, Drawn {
                 guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
                 var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - 36) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
-                if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 5.667 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
+                if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 4 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
                 // The one that ends a search is as large as its glass lets it.
                 if p.cells.count == 1, lone.contains(where: { $0 === p }) { let d: CGFloat = p.frame.height == 44 ? 4 : 5; at = p.frame.insetBy(dx: d, dy: d) }
                 let seen = canvas.flatMap { b in b.view.window.map { b.view.convert(at, to: $0) } }
@@ -683,10 +683,8 @@ final class ScreenBox: Box, Drawn {
         let w = b.size(.unspecified).width, deep = high == 44
         guard b.isButton else { return max(deep ? 36 : 38, w) }
         if alone { return Self.says(b) ? w + (deep ? 24 : 22) : max(deep ? 36 : 38, w) }
-        // The third of a point is of symbols.
-        return w + (deep ? 14 : 16) + (Self.hasOwn(b) ? 0 : 0.33)
+        return w + (deep ? 14 : 16)
     }
-    private static func hasOwn(_ b: Box) -> Bool { (b as? PictureBox).map { $0.image.symbolName == nil } ?? b.inside.contains(where: hasOwn) }
     private func width(_ p: Piece, _ high: CGFloat) -> CGFloat {
         let deep = high == 44
         return p.cells.reduce(p.glass ? deep ? 8 : 10 : 0) { $0 + wide($1, alone: p.cells.count == 1, high) } + CGFloat(p.cells.count - 1) * (deep ? 16 : 14)

@@ -243,10 +243,12 @@ struct LyingTabFaceView: View {
 }
 struct TabFaceView: View {
     let face: TabFace, on: Bool, tint: Color
+    /// It is the line of letters in a symbol that is in the middle, and not all of its room.
+    private static func up(_ p: String) -> CGFloat { let i = Symbol(SymbolVariants.none.fill.name(p)).insets(Looks.tabPicture); return (i.bottom - i.top) / 2 }
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(width: 1, height: 34.5)
-                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5) } else { face.own?.padding(.top, 5.5) } }
+                .overlay { if let p = face.picture { Image(systemName: p).symbolVariant(.fill).font(.system(size: 18, weight: .medium)).padding(.top, 5.5).offset(y: Self.up(p)) } else { face.own?.padding(.top, 5.5) } }
                 .overlay(alignment: .topLeading) { if let b = face.badge { TabBadge(words: b).fixedSize().offset(x: 12.33, y: 2) } }
             Text(verbatim: face.words).font(.system(size: 10, weight: on ? .semibold : .medium)).frame(height: 12)
         }
