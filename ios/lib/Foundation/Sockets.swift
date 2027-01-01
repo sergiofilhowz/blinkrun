@@ -3,7 +3,7 @@
 open class URLSessionWebSocketTask: URLSessionTask, @unchecked Sendable {
     public enum Message: Sendable { case data(Data), string(String) }
     /// Any number that a server sends is one of them.
-    public struct CloseCode: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSURLSessionWebSocketCloseCode") public struct CloseCode: RawRepresentable, Hashable, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
         public static let invalid = Self(rawValue: 0), normalClosure = Self(rawValue: 1000), goingAway = Self(rawValue: 1001), protocolError = Self(rawValue: 1002), unsupportedData = Self(rawValue: 1003), noStatusReceived = Self(rawValue: 1005), abnormalClosure = Self(rawValue: 1006), invalidFramePayloadData = Self(rawValue: 1007), policyViolation = Self(rawValue: 1008), messageTooBig = Self(rawValue: 1009), mandatoryExtensionMissing = Self(rawValue: 1010), internalServerError = Self(rawValue: 1011), tlsHandshakeFailure = Self(rawValue: 1015)

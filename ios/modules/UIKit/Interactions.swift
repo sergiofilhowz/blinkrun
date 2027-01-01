@@ -27,7 +27,7 @@ extension UIPointerInteractionDelegate {
 @MainActor @preconcurrency public final class UIPointerInteraction: Interaction { public weak var delegate: (any UIPointerInteractionDelegate)?; public var isEnabled = true; public init(delegate: (any UIPointerInteractionDelegate)?) { self.delegate = delegate; super.init() }; public func invalidate() {} }
 
 // MARK: Dragging and dropping
-public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
+@_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
 @MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
 @MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView; public init(view: UIView) { self.view = view }; public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view) } }
 @MainActor @preconcurrency public final class UIPreviewParameters: NSObject { public var visiblePath: UIBezierPath?, backgroundColor: UIColor?, shadowPath: UIBezierPath?; public override init() { super.init() } }
@@ -72,7 +72,7 @@ extension UIDropInteractionDelegate {
 @MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
 @MainActor @preconcurrency public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
 @MainActor @preconcurrency public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
-@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; public enum Performer: Int, Sendable { case view, delegate }; public var dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; public var dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
 @MainActor @preconcurrency public protocol UITextDragDelegate: NSObjectProtocol {
     func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
     func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?

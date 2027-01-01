@@ -1,13 +1,13 @@
 import CoreGraphics
 @_spi(Modules) import QuartzCore
 
-public nonisolated enum UIInterfaceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft = 4, landscapeRight = 3; public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }; public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown } }
-public nonisolated struct UIInterfaceOrientationMask: OptionSet, Sendable {
+@_foreign public nonisolated enum UIInterfaceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft = 4, landscapeRight = 3; public var isLandscape: Bool { self == .landscapeLeft || self == .landscapeRight }; public var isPortrait: Bool { self == .portrait || self == .portraitUpsideDown } }
+@_foreign public nonisolated struct UIInterfaceOrientationMask: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let portrait = Self(rawValue: 2), portraitUpsideDown = Self(rawValue: 4), landscapeRight = Self(rawValue: 8), landscapeLeft = Self(rawValue: 16), landscape: Self = [.landscapeLeft, .landscapeRight], all: Self = [.portrait, .landscape, .portraitUpsideDown], allButUpsideDown: Self = [.portrait, .landscape]
 }
-public nonisolated enum UIStatusBarStyle: Int, Sendable { case `default`, lightContent, darkContent = 3 }
+@_foreign public nonisolated enum UIStatusBarStyle: Int, Sendable { case `default`, lightContent, darkContent = 3 }
 
 /// The iPhone of the test. One is made by the runner before the app starts.
 public nonisolated struct Phone: Sendable {
@@ -47,9 +47,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func convert(_ r: CGRect, from space: any UICoordinateSpace) -> CGRect { (space as? UIView)?.convert(r, to: self) ?? r }
 }
 
-public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
+@_foreign public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
 @MainActor @preconcurrency public final class UIDevice: NSObject {
-    public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
+    @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
     public static let current = UIDevice()
     public var name: String { Phone.current.name }
     public var model: String { Phone.current.model }
@@ -69,7 +69,7 @@ public nonisolated enum UIDeviceOrientation: Int, Sendable { case unknown, portr
     public nonisolated static let orientationDidChangeNotification = Notification.Name("UIDeviceOrientationDidChangeNotification"), proximityStateDidChangeNotification = Notification.Name("UIDeviceProximityStateDidChangeNotification")
 }
 
-public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
+@_foreign public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
 
 @MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
     func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
@@ -89,9 +89,14 @@ extension UIApplicationDelegate {
 }
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
-    public nonisolated enum State: Int, Sendable { case active, inactive, background }
-    public nonisolated struct LaunchOptionsKey: Hashable, Sendable { public let rawValue: String }
-    public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
+    @_foreign public nonisolated enum State: Int, Sendable { case active, inactive, background }
+    @_foreign public nonisolated struct LaunchOptionsKey: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        private init(own: String) { rawValue = "UIApplicationLaunchOptions\(own)Key" }
+        public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
+    }
+    @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene()]; return a }()
     open weak var delegate: (any UIApplicationDelegate)?
     /// Its own delegate, which nobody else holds.
@@ -138,7 +143,7 @@ extension UIApplicationDelegate {
 @MainActor @preconcurrency public final class UISceneDestructionRequestOptions: NSObject {}
 @MainActor @preconcurrency public final class UISceneConfiguration: NSObject { public let name: String?; public var delegateClass: AnyClass?; public init(name: String?, sessionRole: UISceneSession.Role) { self.name = name } }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
-    public nonisolated struct Role: Hashable, Sendable { public let rawValue: String; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication") }
+    @_foreign public nonisolated struct Role: Hashable, Sendable { public let rawValue: String; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication, configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
     public weak var scene: UIScene?
     public var userInfo: [String: Any]?, stateRestorationActivity: NSUserActivity?
@@ -192,7 +197,7 @@ extension UIApplication {
 }
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
-    public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
+    @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     public final class ConnectionOptions: NSObject {}
     public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session = UISceneSession()
@@ -221,7 +226,7 @@ extension UIApplication {
 @MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
 
 @MainActor @preconcurrency open class UIWindow: UIView {
-    public nonisolated struct Level: Hashable, Comparable, Sendable, RawRepresentable {
+    @_foreign public nonisolated struct Level: Hashable, Comparable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ v: CGFloat) { rawValue = v }
@@ -291,8 +296,8 @@ extension UIResponder {
 // MARK: The clipboard
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
-    public struct Name: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    public struct OptionsKey: Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign public struct Name: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name
@@ -344,7 +349,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
 
 @MainActor @preconcurrency open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
 @MainActor @preconcurrency open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
-    public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }
+    @_foreign("UIImpactFeedbackStyle") public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }
     public let style: FeedbackStyle
     public init(style: FeedbackStyle = .medium) { self.style = style; super.init() }
     public init(style: FeedbackStyle = .medium, view: UIView) { self.style = style; super.init(view: view) }
@@ -353,4 +358,4 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     open func impactOccurred(at: CGPoint) {}
 }
 @MainActor @preconcurrency open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {} }
-@MainActor @preconcurrency open class UINotificationFeedbackGenerator: UIFeedbackGenerator { public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }
+@MainActor @preconcurrency open class UINotificationFeedbackGenerator: UIFeedbackGenerator { @_foreign("UINotificationFeedbackType") public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }

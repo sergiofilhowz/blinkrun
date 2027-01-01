@@ -1,10 +1,10 @@
 @_exported import AudioToolbox
 @_exported import CoreVideo
 
-public struct CMTimeFlags: OptionSet, Sendable, Hashable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let valid = Self(rawValue: 1), hasBeenRounded = Self(rawValue: 2), positiveInfinity = Self(rawValue: 4), negativeInfinity = Self(rawValue: 8), indefinite = Self(rawValue: 16) }
+@_foreign public struct CMTimeFlags: OptionSet, Sendable, Hashable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let valid = Self(rawValue: 1), hasBeenRounded = Self(rawValue: 2), positiveInfinity = Self(rawValue: 4), negativeInfinity = Self(rawValue: 8), indefinite = Self(rawValue: 16) }
 public typealias CMTimeValue = Int64
 public typealias CMTimeScale = Int32
-public struct CMTime: Hashable, Comparable, Sendable {
+@_foreign public struct CMTime: Hashable, Comparable, Sendable {
     public var value: CMTimeValue, timescale: CMTimeScale, flags: CMTimeFlags, epoch: Int64
     public init() { (value, timescale, flags, epoch) = (0, 0, [], 0) }
     public init(value: CMTimeValue, timescale: CMTimeScale, flags: CMTimeFlags = .valid, epoch: Int64 = 0) { (self.value, self.timescale, self.flags, self.epoch) = (value, timescale, flags, epoch) }
@@ -27,13 +27,13 @@ public func CMTimeMakeWithSeconds(_ s: Double, preferredTimescale t: Int32) -> C
 public func CMClockGetTime(_ c: CMClock) -> CMTime { CMTime(seconds: ProcessInfo.processInfo.systemUptime, preferredTimescale: 1_000_000_000) }
 public final class CMClock: NSObject, @unchecked Sendable { public static let hostTimeClock = CMClock() }
 public func CMClockGetHostTimeClock() -> CMClock { .hostTimeClock }
-public struct CMTimeRange: Hashable, Sendable { public var start: CMTime, duration: CMTime; public init(start: CMTime = .zero, duration: CMTime = .zero) { (self.start, self.duration) = (start, duration) }; public var end: CMTime { start + duration }; public static let zero = Self() }
+@_foreign public struct CMTimeRange: Hashable, Sendable { public var start: CMTime, duration: CMTime; public init(start: CMTime = .zero, duration: CMTime = .zero) { (self.start, self.duration) = (start, duration) }; public var end: CMTime { start + duration }; public static let zero = Self() }
 
 public typealias FourCharCode = UInt32
 public typealias CMMediaType = FourCharCode
 public typealias CMVideoCodecType = FourCharCode
 public let kCMMediaType_Video: CMMediaType = 0x76696465, kCMMediaType_Audio: CMMediaType = 0x736F756E, kCMVideoCodecType_H264: CMVideoCodecType = 0x61766331, kCMVideoCodecType_HEVC: CMVideoCodecType = 0x68766331, kCMVideoCodecType_VP9: CMVideoCodecType = 0x76703039, kCMVideoCodecType_AV1: CMVideoCodecType = 0x61763031, kCMVideoCodecType_AppleProRes422: CMVideoCodecType = 0x6170636E
-public struct CMVideoDimensions: Hashable, Sendable { public var width: Int32, height: Int32; public init(width: Int32 = 0, height: Int32 = 0) { (self.width, self.height) = (width, height) } }
+@_foreign public struct CMVideoDimensions: Hashable, Sendable { public var width: Int32, height: Int32; public init(width: Int32 = 0, height: Int32 = 0) { (self.width, self.height) = (width, height) } }
 public class CMFormatDescription: NSObject, @unchecked Sendable {
     fileprivate var sound: UnsafePointer<AudioStreamBasicDescription>?
     deinit { sound?.deallocate() }
@@ -47,7 +47,7 @@ public func CMFormatDescriptionGetMediaType(_ d: CMFormatDescription) -> CMMedia
 public func CMVideoFormatDescriptionGetDimensions(_ d: CMVideoFormatDescription) -> CMVideoDimensions { d.dimensions }
 public func CMVideoFormatDescriptionCreateForImageBuffer(allocator: CFAllocator?, imageBuffer b: CVImageBuffer, formatDescriptionOut out: UnsafeMutablePointer<CMVideoFormatDescription?>) -> OSStatus { out.pointee = CMFormatDescription(mediaType: kCMMediaType_Video, subtype: CVPixelBufferGetPixelFormatType(b), dimensions: CMVideoDimensions(width: Int32(CVPixelBufferGetWidth(b)), height: Int32(CVPixelBufferGetHeight(b)))); return 0 }
 public func CMVideoFormatDescriptionMatchesImageBuffer(_ d: CMVideoFormatDescription, imageBuffer b: CVImageBuffer) -> Bool { d.subtype == CVPixelBufferGetPixelFormatType(b) && Int(d.dimensions.width) == CVPixelBufferGetWidth(b) && Int(d.dimensions.height) == CVPixelBufferGetHeight(b) }
-public struct CMSampleTimingInfo: Sendable { public var duration: CMTime, presentationTimeStamp: CMTime, decodeTimeStamp: CMTime; public init(duration: CMTime = .invalid, presentationTimeStamp: CMTime = .invalid, decodeTimeStamp: CMTime = .invalid) { (self.duration, self.presentationTimeStamp, self.decodeTimeStamp) = (duration, presentationTimeStamp, decodeTimeStamp) } }
+@_foreign public struct CMSampleTimingInfo: Sendable { public var duration: CMTime, presentationTimeStamp: CMTime, decodeTimeStamp: CMTime; public init(duration: CMTime = .invalid, presentationTimeStamp: CMTime = .invalid, decodeTimeStamp: CMTime = .invalid) { (self.duration, self.presentationTimeStamp, self.decodeTimeStamp) = (duration, presentationTimeStamp, decodeTimeStamp) } }
 public final class CMSampleBuffer: NSObject, @unchecked Sendable { public let imageBuffer: CVImageBuffer?, formatDescription: CMFormatDescription?, timing: CMSampleTimingInfo; init(_ b: CVImageBuffer?, _ f: CMFormatDescription?, _ t: CMSampleTimingInfo) { (imageBuffer, formatDescription, timing) = (b, f, t) }; public var presentationTimeStamp: CMTime { timing.presentationTimeStamp }; fileprivate let said = NSArray(object: NSMutableDictionary()) }
 public func CMSampleBufferCreateReadyWithImageBuffer(allocator: CFAllocator?, imageBuffer: CVImageBuffer, formatDescription: CMVideoFormatDescription, sampleTiming: UnsafePointer<CMSampleTimingInfo>, sampleBufferOut out: UnsafeMutablePointer<CMSampleBuffer?>) -> OSStatus { out.pointee = CMSampleBuffer(imageBuffer, formatDescription, sampleTiming.pointee); return 0 }
 public func CMSampleBufferGetImageBuffer(_ s: CMSampleBuffer) -> CVImageBuffer? { s.imageBuffer }

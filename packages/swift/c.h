@@ -282,6 +282,71 @@ static inline void sw_take_turns(uint64_t from, uint64_t to, uint64_t ask) {
     timer_settime(timer, 0, &every, NULL);
 }
 
+// ---- where the time goes ----
+
+// Every millisecond that this thread works leaves a sample: how many words follow, the instruction, or the number of what
+// the program has asked for where that isn't the program's, and the addresses on the program's stack that come after a call in its code. Most are of functions that
+// are being called; some that were called before have left theirs there too.
+enum { SW_SAMPLES = 24 << 20, SW_SAMPLE = 400, SW_SAMPLED = 1 << 18 };
+static uint64_t *sw_samples, sw_sampled, sw_sample_from, sw_sample_to, sw_sample_stack, sw_sample_asked;
+static timer_t sw_sample_timer;
+
+static void sw_sample(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    if (!sw_watched || sw_sampled + SW_SAMPLE + 2 > SW_SAMPLES) return;
+    uint64_t *to = sw_samples + sw_sampled, n = 1;
+    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP], sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
+    to[1] = at;
+    if (sp < sw_watched[0] || sp >= sw_watched[1]) {
+        // Somebody works for it, and it waits where it has asked.
+        to[1] = *(uint64_t *)sw_sample_asked;
+        sp = *(uint64_t *)sw_sample_stack;
+    }
+    uint64_t end = sw_watched[1];
+    if (sp < sw_watched[0] || sp >= end) end = sp;
+    if (end - sp > SW_SAMPLED) end = sp + SW_SAMPLED;
+    for (uint64_t a = (sp + 7) & ~(uint64_t)7; a + 8 <= end && n < SW_SAMPLE; a += 8) {
+        uint64_t x = *(uint64_t *)a;
+        if (x < sw_sample_from + 8 || x >= sw_sample_to) continue;
+        const uint8_t *b = (const uint8_t *)x;
+        if (b[-5] == 0xE8 || b[-2] == 0xFF || b[-3] == 0xFF || b[-4] == 0xFF || b[-6] == 0xFF || b[-7] == 0xFF) to[++n] = x;
+    }
+    to[0] = n;
+    sw_sampled += n + 1;
+}
+
+// Begins with it; `stack` is where the address of a stack is kept whose program waits, and `asked` where what it waits for is.
+static inline bool sw_take_samples(uint64_t from, uint64_t to, uint64_t stack, uint64_t asked) {
+    void *room = mmap(NULL, (size_t)SW_SAMPLES * 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (room == MAP_FAILED) return false;
+    sw_samples = room;
+    sw_sampled = 0;
+    sw_sample_from = from;
+    sw_sample_to = to;
+    sw_sample_stack = stack;
+    sw_sample_asked = asked;
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_sigaction = sw_sample;
+    act.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigaction(SIGPROF, &act, NULL);
+    struct sigevent how;
+    memset(&how, 0, sizeof how);
+    how.sigev_notify = SIGEV_THREAD_ID;
+    how.sigev_signo = SIGPROF;
+    how._sigev_un._tid = (int)syscall(SYS_gettid);
+    if (timer_create(CLOCK_THREAD_CPUTIME_ID, &how, &sw_sample_timer) != 0) return false;
+    struct itimerspec every = {{0, 1000000}, {0, 1000000}};
+    return timer_settime(sw_sample_timer, 0, &every, NULL) == 0;
+}
+
+// Ends it, and gives how many words there are and where.
+static inline uint64_t sw_end_samples(uint64_t *at) {
+    timer_delete(sw_sample_timer);
+    *at = (uint64_t)sw_samples;
+    return sw_sampled;
+}
+
 static inline void sw_watch(uint64_t words) {
     static char room[65536];
     static const int all[5] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP};

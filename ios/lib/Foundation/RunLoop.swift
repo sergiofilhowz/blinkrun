@@ -2,7 +2,7 @@
 // whose time has come and, on the main thread, runs what the main queue has; then it waits for more.
 
 open class RunLoop: NSObject, @unchecked Sendable {
-    public struct Mode: Hashable, RawRepresentable, Sendable {
+    @_foreign("NSRunLoopMode") public struct Mode: Hashable, RawRepresentable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue: String) { self.rawValue = rawValue }

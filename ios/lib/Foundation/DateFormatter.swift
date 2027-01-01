@@ -11,7 +11,7 @@ open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
 }
 
 open class DateFormatter: Formatter, @unchecked Sendable {
-    public enum Style: UInt, Sendable { case none, short, medium, long, full }
+    @_foreign("NSDateFormatterStyle") public enum Style: UInt, Sendable { case none, short, medium, long, full }
     public enum Behavior: UInt, Sendable { case `default` = 0, behavior10_4 = 1040 }
     private var said: String?, template: String?, ready: (String, DatePattern)?, ownNames: DatePattern.Names = [:]
     private var ownLocale: Locale?, ownZone: TimeZone?, ownCalendar: Calendar?
@@ -102,7 +102,7 @@ let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: 
 }
 
 open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
-    public struct Options: OptionSet, Sendable {
+    @_foreign("NSISO8601DateFormatOptions") public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let withYear = Self(rawValue: 1), withMonth = Self(rawValue: 2), withWeekOfYear = Self(rawValue: 4), withDay = Self(rawValue: 16), withTime = Self(rawValue: 32), withTimeZone = Self(rawValue: 64), withSpaceBetweenDateAndTime = Self(rawValue: 128)

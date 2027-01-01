@@ -328,10 +328,79 @@ pub fn (w: mut Program)->show_whole(type: u32, modules: bool) String {
     return out
 }
 
+// The name that `@objc(Name)` gives a class, or nothing.
+pub fn (w: Program).objc_class(type: u32) String {
+    if w.types.kind(type) != Kd.Nominal {
+        return ""
+    }
+    return w.objc_given(w.decl(w.types.at(type).a))
+}
+
+// Whether a type is one that Apple has in C or Objective-C, and so goes by its name there: one that
+// says so, and the classes under `NSObject` of the modules that come with blinkrun.
+pub fn (w: mut Program)->is_foreign(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if !w.modules[usize(w.module_of(decl))].library {
+        return false
+    }
+    if w.has_attribute(d.mods, W_X_FOREIGN) {
+        return true
+    }
+    if d.kind != Dk.Class {
+        return false
+    }
+    var at: u32 = decl
+    for _ in 0..<100 {
+        if w.name_of(w.decl(at).name) == "NSObject" {
+            return true
+        }
+        w->trace(at)
+        let above: u32 = w.nominal(at).superclass
+        if above == 0 || w.types.kind(above) != Kd.Nominal {
+            return false
+        }
+        at = w.types.at(above).a
+    }
+    return false
+}
+
+// `@_foreign("NSRect")`, or the names of all that it is in and its own, one after the other
+fn (w: Program).foreign_name(decl: u32) String {
+    let a: u32 = w.attribute_of(w.decl(decl).mods, W_X_FOREIGN)
+    if a != 0 && w.node(a).b != 0 && w.p.tree.count(w.node(a).b) > 0 {
+        let text: Node = w.node(w.node(w.p.tree.item(w.node(a).b, 0)).b)
+        return w.p.src[usize(text.a)..<usize(text.b)].clone()
+    }
+    var out = ""
+    let name: String = w.name_of(w.decl(decl).name)
+    let module: String = w.name_of(w.modules[usize(w.module_of(decl))].name)
+    if w.decl(decl).kind == Dk.Class && module == "Foundation" {
+        // `FileManager` is `NSFileManager`.
+        if !name.starts_with("NS") && !name.starts_with("CF") && !name.starts_with("Sec") {
+            out->append("NS")
+        }
+        out->append(name)
+        return out
+    }
+    let around: u32 = w.type_around(w.decl(decl).parent)
+    if around != 0 {
+        out = w.foreign_name(around)
+    }
+    out->append(name)
+    return out
+}
+
 // A type declared somewhere: `type` has its arguments, those of what is around it first.
 fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u32) {
     let d: Decl = w.decl(decl)
     let around: u32 = w.type_around(d.parent)
+    if how != AS_WRITTEN && w->is_foreign(decl) {
+        if how == AS_WHOLE && !d.kind.is_class() {
+            out->append("__C.")
+        }
+        out->append(w.foreign_name(decl))
+        return
+    }
     if around != 0 && how != AS_CALLED {
         if how == AS_WHOLE {
             let place: u32 = d.parent
@@ -387,6 +456,12 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
             out->append(")")
         }
         Kd.Function => {
+            if (t.a & FUN_C) != 0 {
+                out->append("@convention(c) ")
+            }
+            if (t.a & FUN_BLOCK) != 0 {
+                out->append("@convention(block) ")
+            }
             out->append("(")
             for i in 0..<w.types.arity(type) {
                 if i > 0 {

@@ -7,8 +7,8 @@ public typealias CVOptionFlags = UInt64
 public typealias OSType = UInt32
 public let kCVReturnSuccess: CVReturn = 0, kCVReturnError: CVReturn = -6660, kCVReturnInvalidArgument: CVReturn = -6661, kCVReturnInvalidPixelFormat: CVReturn = -6680, kCVReturnInvalidSize: CVReturn = -6681
 public let kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: OSType = 0x34323076, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: OSType = 0x34323066, kCVPixelFormatType_32BGRA: OSType = 0x42475241, kCVPixelFormatType_32ARGB: OSType = 32
-public struct CVPixelBufferLockFlags: OptionSet, Sendable { public let rawValue: CVOptionFlags; public init(rawValue: CVOptionFlags) { self.rawValue = rawValue }; public static let readOnly = Self(rawValue: 1) }
-public enum CVAttachmentMode: UInt32, Sendable { case shouldNotPropagate, shouldPropagate }
+@_foreign public struct CVPixelBufferLockFlags: OptionSet, Sendable { public let rawValue: CVOptionFlags; public init(rawValue: CVOptionFlags) { self.rawValue = rawValue }; public static let readOnly = Self(rawValue: 1) }
+@_foreign public enum CVAttachmentMode: UInt32, Sendable { case shouldNotPropagate, shouldPropagate }
 
 public class CVBuffer: NSObject, @unchecked Sendable { fileprivate var said: [NSString: (Any, CVAttachmentMode)] = [:] }
 public typealias CVImageBuffer = CVBuffer

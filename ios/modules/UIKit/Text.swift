@@ -2,11 +2,11 @@ import CoreGraphics
 
 // What a text is written with, and the classes that lay it out.
 
-public nonisolated enum NSTextAlignment: Int, Sendable { case left, center, right, justified, natural }
-public nonisolated enum NSWritingDirection: Int, Sendable { case natural = -1, leftToRight, rightToLeft }
-public nonisolated enum NSLineBreakMode: Int, Sendable { case byWordWrapping, byCharWrapping, byClipping, byTruncatingHead, byTruncatingTail, byTruncatingMiddle }
-public nonisolated struct NSUnderlineStyle: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400), byWord = Self(rawValue: 0x8000) }
-public nonisolated struct NSStringDrawingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let usesLineFragmentOrigin = Self(rawValue: 1), usesFontLeading = Self(rawValue: 2), truncatesLastVisibleLine = Self(rawValue: 32) }
+@_foreign public nonisolated enum NSTextAlignment: Int, Sendable { case left, center, right, justified, natural }
+@_foreign public nonisolated enum NSWritingDirection: Int, Sendable { case natural = -1, leftToRight, rightToLeft }
+@_foreign public nonisolated enum NSLineBreakMode: Int, Sendable { case byWordWrapping, byCharWrapping, byClipping, byTruncatingHead, byTruncatingTail, byTruncatingMiddle }
+@_foreign public nonisolated struct NSUnderlineStyle: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400), byWord = Self(rawValue: 0x8000) }
+@_foreign public nonisolated struct NSStringDrawingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let usesLineFragmentOrigin = Self(rawValue: 1), usesFontLeading = Self(rawValue: 2), truncatesLastVisibleLine = Self(rawValue: 32) }
 public nonisolated final class NSStringDrawingContext: NSObject {}
 
 extension NSAttributedString.Key {
@@ -42,7 +42,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
 }
 public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unchecked Sendable { public func setParagraphStyle(_ s: NSParagraphStyle) { own = s.own } }
 public nonisolated final class NSTextTab: NSObject, @unchecked Sendable {
-    public struct OptionKey: Hashable, Sendable { public let rawValue: String }
+    @_foreign public struct OptionKey: Hashable, Sendable { public let rawValue: String }
     public let alignment: NSTextAlignment, location: CGFloat
     public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location) = (textAlignment, location) }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextTab).map { $0.alignment == alignment && $0.location == location } ?? false }
@@ -105,7 +105,7 @@ extension NSAttributedString {
 
 // MARK: The storage
 
-public nonisolated struct NSTextStorageEditActions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let editedAttributes = Self(rawValue: 1), editedCharacters = Self(rawValue: 2) }
+@_foreign public nonisolated struct NSTextStorageEditActions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let editedAttributes = Self(rawValue: 1), editedCharacters = Self(rawValue: 2) }
 @MainActor @preconcurrency public protocol NSTextStorageDelegate: NSObjectProtocol {
     func textStorage(_ s: NSTextStorage, willProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
     func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
@@ -178,8 +178,8 @@ extension NSLayoutManagerDelegate {
     public func layoutManager(_ m: NSLayoutManager, shouldSetLineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in: NSTextContainer, forGlyphRange: NSRange) -> Bool { false }
     public func layoutManager(_ m: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt: Int) -> NSLayoutManager.ControlCharacterAction { a }
 }
-public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
-public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
+@_foreign public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
+@_foreign public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
 @MainActor @preconcurrency open class NSLayoutManager: NSObject {
     public typealias GlyphProperty = NSGlyphProperty
     public typealias ControlCharacterAction = NSControlCharacterAction

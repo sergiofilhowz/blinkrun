@@ -8,16 +8,16 @@
 
 // Colours, fonts, pictures and measures. The module is on the main actor by default; these aren't.
 
-public nonisolated enum UIUserInterfaceStyle: Int, Sendable { case unspecified, light, dark }
-public nonisolated enum UIUserInterfaceSizeClass: Int, Sendable { case unspecified, compact, regular }
-public nonisolated enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
-public nonisolated enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
-public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
-public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
-public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
-public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
+@_foreign public nonisolated enum UIUserInterfaceStyle: Int, Sendable { case unspecified, light, dark }
+@_foreign public nonisolated enum UIUserInterfaceSizeClass: Int, Sendable { case unspecified, compact, regular }
+@_foreign public nonisolated enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
+@_foreign public nonisolated enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
+@_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
+@_foreign public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
+@_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
+@_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
 
-public nonisolated struct UIContentSizeCategory: Hashable, Sendable, Comparable {
+@_foreign public nonisolated struct UIContentSizeCategory: Hashable, Sendable, Comparable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ s: String) { rawValue = "UICTContentSizeCategory\(s)" }
@@ -95,12 +95,16 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
 // MARK: Colours
 
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?
-    public init(cgColor: CGColor) { (own, asked) = (cgColor, nil) }
-    public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked) = (nil, dynamicProvider) }
-    public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(cgColor: CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)) }
-    public convenience init(white: CGFloat, alpha: CGFloat) { self.init(cgColor: CGColor(gray: white, alpha: alpha)) }
-    public convenience init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(cgColor: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, components: [red, green, blue, alpha])!) }
+    private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
+    /// What it was made of, which is what it says of itself.
+    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat) }
+    private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
+    private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
+    public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
+    public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
+    public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
+    public convenience init(white: CGFloat, alpha: CGFloat) { self.init(CGColor(gray: white, alpha: alpha), .gray) }
+    public convenience init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, components: [red, green, blue, alpha])!, .p3) }
     public convenience init(hue h: CGFloat, saturation s: CGFloat, brightness v: CGFloat, alpha: CGFloat) {
         func part(_ n: CGFloat) -> CGFloat { let k = (n + h * 6).truncatingRemainder(dividingBy: 6); return v - v * s * max(0, min(k, 4 - k, 1)) }
         self.init(red: part(5), green: part(3), blue: part(1), alpha: alpha)
@@ -112,7 +116,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
 
     public func resolvedColor(with traits: UITraitCollection) -> UIColor { asked.map { $0(traits).resolvedColor(with: traits) } ?? self }
     public var cgColor: CGColor { own ?? resolvedColor(with: .current).cgColor }
-    public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor { asked($0).withAlphaComponent(a) } } ?? UIColor(cgColor: own!.copy(alpha: a)!) }
+    public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor(.paler(self, a)) { asked($0).withAlphaComponent(a) } } ?? UIColor(own!.copy(alpha: a)!, kind) }
     @discardableResult public func getRed(_ r: UnsafeMutablePointer<CGFloat>?, green g: UnsafeMutablePointer<CGFloat>?, blue b: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
         let c = cgColor.rgba
         r?.pointee = c.red; g?.pointee = c.green; b?.pointee = c.blue; a?.pointee = c.alpha
@@ -135,13 +139,29 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func set() { setFill(); setStroke() }
     public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; return self === other || own != nil && own == other.own }
     public override var hash: Int { own.hashValue }
-    public override var description: String { let c = cgColor.rgba; return "UIColor(\(c.red) \(c.green) \(c.blue) \(c.alpha))" }
+    public override var description: String {
+        func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
+        func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
+        let c = own?.components ?? []
+        switch kind {
+        case .rgb: return all("UIExtendedSRGBColorSpace", c)
+        case .gray: return all("UIExtendedGrayColorSpace", c)
+        case .p3: return all("UIDisplayP3ColorSpace", c)
+        case .core: return all(c.count == 2 ? "kCGColorSpaceModelMonochrome" : "kCGColorSpaceModelRGB", c)
+        case .asked: return thing("UIDynamicProviderColor")
+        case .tint: return thing("UITintColor")
+        case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
+        case .paler(let from, let a): return thing("UIDynamicModifiedColor", "; alpha = \(String(format: "%g", Double(a))), baseColor = \(from)")
+        }
+    }
+    /// Those of the system that aren't in its catalogue.
+    private static let plain: Set<String> = ["systemGray2", "systemGray3", "systemGray4", "systemGray5", "systemGray6", "link", "separator", "opaqueSeparator", "systemBackground", "secondarySystemBackground", "tertiarySystemBackground", "systemGroupedBackground", "secondarySystemGroupedBackground", "tertiarySystemGroupedBackground", "systemFill", "secondarySystemFill", "tertiarySystemFill", "quaternarySystemFill"]
 
-    /// The system's own, as red, green, blue and alpha: light and dark, both again for who asked for more contrast, and in the dark on what lies above the rest, a sheet say.
-    private static func system(_ light: UInt32, _ dark: UInt32, _ lightClear: UInt32, _ darkClear: UInt32, elevated: UInt32? = nil) -> UIColor {
-        func of(_ hex: UInt32) -> UIColor { UIColor(red: CGFloat(hex >> 24 & 255) / 255, green: CGFloat(hex >> 16 & 255) / 255, blue: CGFloat(hex >> 8 & 255) / 255, alpha: CGFloat(hex & 255) / 255) }
+    /// The system's own, as red, green, blue and alpha: light and dark, both again for who asked for more contrast, and in the dark on what lies above the rest, a sheet say. Alphas are as they come out in pixels, of 255 steps.
+    private static func system(_ name: String, _ light: UInt32, _ dark: UInt32, _ lightClear: UInt32, _ darkClear: UInt32, elevated: UInt32? = nil) -> UIColor {
+        func of(_ hex: UInt32) -> UIColor { UIColor(cgColor: CGColor(srgbRed: CGFloat(hex >> 24 & 255) / 255, green: CGFloat(hex >> 16 & 255) / 255, blue: CGFloat(hex >> 8 & 255) / 255, alpha: CGFloat(hex & 255) / 255)) }
         let l = of(light), d = of(dark), lc = of(lightClear), dc = of(darkClear), up = elevated.map(of)
-        return UIColor { t in
+        return UIColor(name == "tint" ? .tint : .named(name)) { t in
             if t.userInterfaceStyle != .dark { return t.accessibilityContrast == .high ? lc : l }
             if let up, t.userInterfaceLevel == .elevated { return up }
             return t.accessibilityContrast == .high ? dc : d
@@ -151,16 +171,16 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public static let red = UIColor(red: 1, green: 0, blue: 0, alpha: 1), green = UIColor(red: 0, green: 1, blue: 0, alpha: 1), blue = UIColor(red: 0, green: 0, blue: 1, alpha: 1), yellow = UIColor(red: 1, green: 1, blue: 0, alpha: 1), orange = UIColor(red: 1, green: 0.5, blue: 0, alpha: 1)
     public static let purple = UIColor(red: 0.5, green: 0, blue: 0.5, alpha: 1), cyan = UIColor(red: 0, green: 1, blue: 1, alpha: 1), magenta = UIColor(red: 1, green: 0, blue: 1, alpha: 1), brown = UIColor(red: 0.6, green: 0.4, blue: 0.2, alpha: 1)
     // Read off Apple's simulator, iOS 27.2.
-    public static let label = system(0x000000FF, 0xFFFFFFFF, 0x000000FF, 0xFFFFFFFF), secondaryLabel = system(0x3C3C4399, 0xEBEBF599, 0x3C3C43CC, 0xEBEBF5B2), tertiaryLabel = system(0x3C3C434C, 0xEBEBF54C, 0x3C3C43B2, 0xEBEBF58C), quaternaryLabel = system(0x3C3C432D, 0xEBEBF528, 0x3C3C438C, 0xEBEBF566), placeholderText = system(0x3C3C434C, 0xEBEBF54C, 0x3C3C43B2, 0xEBEBF58C)
-    public static let systemBackground = system(0xFFFFFFFF, 0x000000FF, 0xFFFFFFFF, 0x000000FF, elevated: 0x1C1C1EFF), secondarySystemBackground = system(0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF, elevated: 0x2C2C2EFF), tertiarySystemBackground = system(0xFFFFFFFF, 0x2C2C2EFF, 0xFFFFFFFF, 0x363638FF, elevated: 0x3A3A3CFF)
-    public static let systemGroupedBackground = system(0xF2F2F7FF, 0x000000FF, 0xEBEBF0FF, 0x000000FF, elevated: 0x1C1C1EFF), secondarySystemGroupedBackground = system(0xFFFFFFFF, 0x1C1C1EFF, 0xFFFFFFFF, 0x242426FF, elevated: 0x2C2C2EFF), tertiarySystemGroupedBackground = system(0xF2F2F7FF, 0x2C2C2EFF, 0xEBEBF0FF, 0x363638FF, elevated: 0x3A3A3CFF)
-    public static let separator = system(0x3C3C431F, 0x54545880, 0x3C3C431F, 0x54545880), opaqueSeparator = system(0xE7E7E8FF, 0x2A2A2CFF, 0xE7E7E8FF, 0x2A2A2CFF), link = system(0x007AFFFF, 0x0984FFFF, 0x007AFFFF, 0x0984FFFF)
-    public static let systemFill = system(0x78788033, 0x7878805C, 0x78788047, 0x78788070), secondarySystemFill = system(0x78788029, 0x78788052, 0x7878803D, 0x78788066), tertiarySystemFill = system(0x7676801F, 0x7676803D, 0x76768033, 0x76768052), quaternarySystemFill = system(0x74748014, 0x7676802E, 0x74748029, 0x76768042)
-    public static let systemRed = system(0xFF383CFF, 0xFF4245FF, 0xE9152DFF, 0xFF6165FF), systemOrange = system(0xFF8D28FF, 0xFF9230FF, 0xC55300FF, 0xFFA056FF), systemYellow = system(0xFFCC00FF, 0xFFD600FF, 0xA16A00FF, 0xFEDF43FF), systemGreen = system(0x34C759FF, 0x30D158FF, 0x008932FF, 0x4AD968FF)
-    public static let systemMint = system(0x00C8B3FF, 0x00DAC3FF, 0x008575FF, 0x54DFCBFF), systemTeal = system(0x00C3D0FF, 0x00D2E0FF, 0x008198FF, 0x3BDDECFF), systemCyan = system(0x00C0E8FF, 0x3CD3FEFF, 0x007EAEFF, 0x6DD9FFFF), systemBlue = system(0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
-    public static let systemIndigo = system(0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system(0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system(0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system(0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = system(0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
-    public static let systemGray = system(0x8E8E93FF, 0x8E8E93FF, 0x6C6C70FF, 0xAEAEB2FF), systemGray2 = system(0xAEAEB2FF, 0x636366FF, 0x8E8E93FF, 0x7C7C80FF), systemGray3 = system(0xC7C7CCFF, 0x48484AFF, 0xAEAEB2FF, 0x545456FF)
-    public static let systemGray4 = system(0xD1D1D6FF, 0x3A3A3CFF, 0xBCBCC0FF, 0x444446FF), systemGray5 = system(0xE5E5EAFF, 0x2C2C2EFF, 0xD8D8DCFF, 0x363638FF), systemGray6 = system(0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF)
+    public static let label = system("label", 0x000000FF, 0xFFFFFFFF, 0x000000FF, 0xFFFFFFFF), secondaryLabel = system("secondaryLabel", 0x3C3C4399, 0xEBEBF599, 0x3C3C43CC, 0xEBEBF5B2), tertiaryLabel = system("tertiaryLabel", 0x3C3C434C, 0xEBEBF54C, 0x3C3C43B2, 0xEBEBF58C), quaternaryLabel = system("quaternaryLabel", 0x3C3C432D, 0xEBEBF528, 0x3C3C438C, 0xEBEBF566), placeholderText = system("placeholderText", 0x3C3C434C, 0xEBEBF54C, 0x3C3C43B2, 0xEBEBF58C)
+    public static let systemBackground = system("systemBackground", 0xFFFFFFFF, 0x000000FF, 0xFFFFFFFF, 0x000000FF, elevated: 0x1C1C1EFF), secondarySystemBackground = system("secondarySystemBackground", 0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF, elevated: 0x2C2C2EFF), tertiarySystemBackground = system("tertiarySystemBackground", 0xFFFFFFFF, 0x2C2C2EFF, 0xFFFFFFFF, 0x363638FF, elevated: 0x3A3A3CFF)
+    public static let systemGroupedBackground = system("systemGroupedBackground", 0xF2F2F7FF, 0x000000FF, 0xEBEBF0FF, 0x000000FF, elevated: 0x1C1C1EFF), secondarySystemGroupedBackground = system("secondarySystemGroupedBackground", 0xFFFFFFFF, 0x1C1C1EFF, 0xFFFFFFFF, 0x242426FF, elevated: 0x2C2C2EFF), tertiarySystemGroupedBackground = system("tertiarySystemGroupedBackground", 0xF2F2F7FF, 0x2C2C2EFF, 0xEBEBF0FF, 0x363638FF, elevated: 0x3A3A3CFF)
+    public static let separator = system("separator", 0x3C3C431F, 0x54545880, 0x3C3C431F, 0x54545880), opaqueSeparator = system("opaqueSeparator", 0xE7E7E8FF, 0x2A2A2CFF, 0xE7E7E8FF, 0x2A2A2CFF), link = system("link", 0x007AFFFF, 0x0984FFFF, 0x007AFFFF, 0x0984FFFF)
+    public static let systemFill = system("systemFill", 0x78788033, 0x7878805C, 0x78788047, 0x78788070), secondarySystemFill = system("secondarySystemFill", 0x78788029, 0x78788052, 0x7878803D, 0x78788066), tertiarySystemFill = system("tertiarySystemFill", 0x7676801F, 0x7676803D, 0x76768033, 0x76768052), quaternarySystemFill = system("quaternarySystemFill", 0x74748014, 0x7676802E, 0x74748029, 0x76768042)
+    public static let systemRed = system("systemRed", 0xFF383CFF, 0xFF4245FF, 0xE9152DFF, 0xFF6165FF), systemOrange = system("systemOrange", 0xFF8D28FF, 0xFF9230FF, 0xC55300FF, 0xFFA056FF), systemYellow = system("systemYellow", 0xFFCC00FF, 0xFFD600FF, 0xA16A00FF, 0xFEDF43FF), systemGreen = system("systemGreen", 0x34C759FF, 0x30D158FF, 0x008932FF, 0x4AD968FF)
+    public static let systemMint = system("systemMint", 0x00C8B3FF, 0x00DAC3FF, 0x008575FF, 0x54DFCBFF), systemTeal = system("systemTeal", 0x00C3D0FF, 0x00D2E0FF, 0x008198FF, 0x3BDDECFF), systemCyan = system("systemCyan", 0x00C0E8FF, 0x3CD3FEFF, 0x007EAEFF, 0x6DD9FFFF), systemBlue = system("systemBlue", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
+    public static let systemIndigo = system("systemIndigo", 0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system("systemPurple", 0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system("systemPink", 0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system("systemBrown", 0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = system("tint", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
+    public static let systemGray = system("systemGray", 0x8E8E93FF, 0x8E8E93FF, 0x6C6C70FF, 0xAEAEB2FF), systemGray2 = system("systemGray2", 0xAEAEB2FF, 0x636366FF, 0x8E8E93FF, 0x7C7C80FF), systemGray3 = system("systemGray3", 0xC7C7CCFF, 0x48484AFF, 0xAEAEB2FF, 0x545456FF)
+    public static let systemGray4 = system("systemGray4", 0xD1D1D6FF, 0x3A3A3CFF, 0xBCBCC0FF, 0x444446FF), systemGray5 = system("systemGray5", 0xE5E5EAFF, 0x2C2C2EFF, 0xD8D8DCFF, 0x363638FF), systemGray6 = system("systemGray6", 0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF)
     public static let lightText = UIColor(white: 1, alpha: 0.6), darkText = UIColor(white: 0, alpha: 1)
 }
 
@@ -169,12 +189,12 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
 public typealias UIFont = CTFont
 public typealias UIFontDescriptor = CTFontDescriptor
 extension CTFont {
-    public nonisolated struct Weight: Hashable, Sendable, RawRepresentable {
+    @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Sendable, RawRepresentable {
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
-        public static let ultraLight = Self(rawValue: -0.8), thin = Self(rawValue: -0.6), light = Self(rawValue: -0.4), regular = Self(rawValue: 0), medium = Self(rawValue: 0.23), semibold = Self(rawValue: 0.3), bold = Self(rawValue: 0.4), heavy = Self(rawValue: 0.56), black = Self(rawValue: 0.62)
+        public static let ultraLight = Self(rawValue: -0.800000011920929), thin = Self(rawValue: -0.6000000238418579), light = Self(rawValue: -0.4000000059604645), regular = Self(rawValue: 0), medium = Self(rawValue: 0.23000000417232513), semibold = Self(rawValue: 0.30000001192092896), bold = Self(rawValue: 0.4000000059604645), heavy = Self(rawValue: 0.5600000023841858), black = Self(rawValue: 0.6200000047683716)
     }
-    public nonisolated struct TextStyle: Hashable, Sendable {
+    @_foreign("UIFontTextStyle") public nonisolated struct TextStyle: Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let largeTitle = Self(rawValue: "UICTFontTextStyleTitle0"), title1 = Self(rawValue: "UICTFontTextStyleTitle1"), title2 = Self(rawValue: "UICTFontTextStyleTitle2"), title3 = Self(rawValue: "UICTFontTextStyleTitle3"), headline = Self(rawValue: "UICTFontTextStyleHeadline"), subheadline = Self(rawValue: "UICTFontTextStyleSubhead")
@@ -227,22 +247,24 @@ extension CTFont {
     public nonisolated class var labelFontSize: CGFloat { 17 }
 }
 extension CTFontDescriptor {
-    public nonisolated struct AttributeName: Hashable, Sendable {
+    @_foreign("UIFontDescriptorAttributeName") public nonisolated struct AttributeName: Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let name = Self(rawValue: "NSFontNameAttribute"), family = Self(rawValue: "NSFontFamilyAttribute"), size = Self(rawValue: "NSFontSizeAttribute"), featureSettings = Self(rawValue: "NSCTFontFeatureSettingsAttribute"), cascadeList = Self(rawValue: "NSCTFontCascadeListAttribute"), traits = Self(rawValue: "NSCTFontTraitsAttribute")
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Dictionary(uniqueKeysWithValues: a.map { ($0.rawValue as NSString, $1) })) }
-    public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
+    @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024) }
     private nonisolated var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
     private nonisolated var file: FontFile? { name.flatMap(FontShelf.named) ?? family.flatMap(FontShelf.named) }
     public nonisolated var symbolicTraits: SymbolicTraits {
         if let f = file { let s = f.subfamily.lowercased(); return (s.contains("bold") ? .traitBold : SymbolicTraits()).union(s.contains("italic") || s.contains("oblique") ? .traitItalic : []) }
         return SymbolicTraits(rawValue: UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0)).union((number(traits[kCTFontWeightTrait]) ?? 0) >= 0.4 ? .traitBold : [])
     }
-    public nonisolated struct SystemDesign: Hashable, Sendable {
-        let name: String
-        public static let `default` = Self(name: ".SFUI-Regular"), rounded = Self(name: ".AppleSystemUIFontRounded-Regular"), monospaced = Self(name: ".AppleSystemUIFontMonospaced-Regular"), serif = Self(name: ".AppleSystemUIFontSerif-Regular")
+    @_foreign("UIFontDescriptorSystemDesign") public nonisolated struct SystemDesign: Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let `default` = Self(rawValue: "NSCTFontUIFontDesignDefault"), rounded = Self(rawValue: "NSCTFontUIFontDesignRounded"), monospaced = Self(rawValue: "NSCTFontUIFontDesignMonospaced"), serif = Self(rawValue: "NSCTFontUIFontDesignSerif")
+        var name: String { self == .rounded ? ".AppleSystemUIFontRounded-Regular" : self == .monospaced ? ".AppleSystemUIFontMonospaced-Regular" : self == .serif ? ".AppleSystemUIFontSerif-Regular" : ".SFUI-Regular" }
     }
     /// The system's font in another of its forms. A font of a file has no other.
     public nonisolated func withDesign(_ d: SystemDesign) -> CTFontDescriptor? { file == nil ? adding([kCTFontNameAttribute: d.name]) : nil }
@@ -266,14 +288,14 @@ public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
 
 // MARK: Measures
 
-public nonisolated struct UIEdgeInsets: Hashable, Sendable {
+@_foreign public nonisolated struct UIEdgeInsets: Hashable, Sendable {
     public var top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat
     public init() { (top, left, bottom, right) = (0, 0, 0, 0) }
     public init(top: CGFloat, left: CGFloat, bottom: CGFloat, right: CGFloat) { (self.top, self.left, self.bottom, self.right) = (top, left, bottom, right) }
     public static let zero = Self()
 }
-public nonisolated struct NSDirectionalRectEdge: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), leading = Self(rawValue: 2), bottom = Self(rawValue: 4), trailing = Self(rawValue: 8), all = Self(rawValue: 15) }
-public nonisolated struct NSDirectionalEdgeInsets: Hashable, Sendable {
+@_foreign public nonisolated struct NSDirectionalRectEdge: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let top = Self(rawValue: 1), leading = Self(rawValue: 2), bottom = Self(rawValue: 4), trailing = Self(rawValue: 8), all = Self(rawValue: 15) }
+@_foreign public nonisolated struct NSDirectionalEdgeInsets: Hashable, Sendable {
     public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
     public init(top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }
     public static let zero = Self()
@@ -281,18 +303,18 @@ public nonisolated struct NSDirectionalEdgeInsets: Hashable, Sendable {
 extension CGRect {
     public nonisolated func inset(by i: UIEdgeInsets) -> CGRect { CGRect(x: minX + i.left, y: minY + i.top, width: width - i.left - i.right, height: height - i.top - i.bottom) }
 }
-public nonisolated struct UIOffset: Hashable, Sendable { public var horizontal: CGFloat, vertical: CGFloat; public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) { (self.horizontal, self.vertical) = (horizontal, vertical) }; public static let zero = Self() }
-public nonisolated struct UIRectEdge: OptionSet, Sendable {
+@_foreign public nonisolated struct UIOffset: Hashable, Sendable { public var horizontal: CGFloat, vertical: CGFloat; public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) { (self.horizontal, self.vertical) = (horizontal, vertical) }; public static let zero = Self() }
+@_foreign public nonisolated struct UIRectEdge: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let top = Self(rawValue: 1), left = Self(rawValue: 2), bottom = Self(rawValue: 4), right = Self(rawValue: 8), all: Self = [.top, .left, .bottom, .right]
 }
-public nonisolated struct UIRectCorner: OptionSet, Sendable {
+@_foreign public nonisolated struct UIRectCorner: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let topLeft = Self(rawValue: 1), topRight = Self(rawValue: 2), bottomLeft = Self(rawValue: 4), bottomRight = Self(rawValue: 8), allCorners = Self(rawValue: .max)
 }
-public nonisolated struct UIAxis: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2), both: Self = [.horizontal, .vertical] }
+@_foreign public nonisolated struct UIAxis: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let horizontal = Self(rawValue: 1), vertical = Self(rawValue: 2), both: Self = [.horizontal, .vertical] }
 
 // MARK: Drawing
 
@@ -350,7 +372,7 @@ public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != n
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
 public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @unchecked Sendable {
-    public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
+    @_foreign public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
     public var scale: CGFloat = 3, opaque = false, preferredRange = Range.automatic
     public class func `default`() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
     public class func preferred() -> UIGraphicsImageRendererFormat { UIGraphicsImageRendererFormat() }
@@ -387,11 +409,11 @@ public nonisolated final class UIGraphicsImageRendererFormat: NSObject, @uncheck
 }
 
 public nonisolated final class UIImage: NSObject, @unchecked Sendable {
-    public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
-    public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
-    public enum ResizingMode: Int, Sendable { case tile, stretch }
-    public enum SymbolScale: Int, Sendable { case `default` = -1, unspecified, small, medium, large }
-    public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
+    @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
+    @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
+    @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
+    @_foreign public enum SymbolScale: Int, Sendable { case `default` = -1, unspecified, small, medium, large }
+    @_foreign public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
     public class Configuration: NSObject, @unchecked Sendable { public override init() { super.init() } }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale

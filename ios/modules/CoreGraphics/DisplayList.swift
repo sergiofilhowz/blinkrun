@@ -163,6 +163,8 @@ public final class DisplayList: @unchecked Sendable {
     public func save() { open += 1; op(1) {} }
     public func restore() { open -= 1; op(2) {} }
     public func transform(_ t: CGAffineTransform) { if !t.isIdentity { op(3) { put(t) } } }
+    /// What comes now is turned over from side to side in this room.
+    public func mirror(in r: CGRect) { transform(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0)) }
     public func clip(_ s: Outline, _ rule: CGPathFillRule = .winding) { op(4) { put(rule); put(s) } }
     /// What follows until `restore` is drawn by itself, and laid down as a whole.
     public func layer(opacity: CGFloat = 1, blend: CGBlendMode = .normal, bounds: CGRect? = nil, filters: [ListFilter] = []) { open += 1; op(5) { put(blend); put(opacity); words.append(bounds == nil ? 0 : 1); if let bounds { put(bounds) }; put(filters) } }

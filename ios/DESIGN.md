@@ -118,6 +118,20 @@ A body that doesn't type-check, a feature that isn't there and a function withou
 Two things can't be the same, as they aren't ours to give: San Francisco, the system's font, and SF Symbols. What stands in for them has their widths and boxes. Who has the font may point to it (`--system-font`), and then the
 letters are the same too.
 
+## Scripts
+
+`import JavaScriptCore` is run by Blinkrun's own engine. `ios/modules/JavaScriptCore` has Apple's classes, `packages/jscore` the machines, and between the two go bytes, as with the pixels: a request, an answer. Without a `JSContext` nothing of it is made.
+
+- **A machine** is one heap with a realm for each context, so a value of one context can be used in another, as with Apple. Threads may share one: the module gives no turn away in the middle of a request, and calls out of scripts come back in the order last in, first out, as with Apple.
+- **A script that calls Swift** runs on a stack of its own, a fiber. The call is an answer, "call this and come back": Swift does it with nothing of the engine below it, and may ask the same context again meanwhile.
+- **What a `JSValue` holds** is a number in the machine's table, and is let go with the `JSValue`. What a script holds of Swift is let go when the heap is collected, and the next answer says so.
+- **Collections** come between requests and between microtasks, never in the middle of a script.
+- **A large script** stays compiled, by its text and its address, for the next context that loads it.
+- **Errors** say what Safari's engine says, in text, place and stack. `packages/swift/programs/js-*.swift` have what a Mac answers.
+
+What it doesn't do: `WebAssembly` isn't there; `JSExport` of static variables and of members that throw or wait isn't ready, nor is a function with more than 16 parameters, and both say so; a closure without
+`@convention(block)` can be called, which Apple refuses.
+
 ## The command
 
 ```
@@ -128,6 +142,10 @@ blinkrun ios check [PROJECT]      every error of its sources
 ```
 
 `PROJECT` is a folder with an `.xcodeproj` or a `Package.swift`; the targets, their settings, the asset catalogues and the packages come from there.
+
+Where the time of tests goes, `--profile` says: each process leaves a text in `profile` of the output's folder, `-j 1` has fewer of them. `swift --profile=FILE` of `packages/swift` does it for one
+program. A clock that only counts this thread's work has the instruction looked at each millisecond, and the calls on the program's stack; the text has the functions by their own time with who called
+them, by the time of all that they call, and those that took long to be made. Without it there is no clock, and nothing is counted.
 
 ## In what order
 

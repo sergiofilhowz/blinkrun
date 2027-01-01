@@ -26,6 +26,7 @@ const HELP: String = """
       --list                           only say which tests there are
       --timeout <seconds>              limit of a test (default: 60)
       --output <folder>                results.json, junit.xml and the app's folder (default: test-results/ios)
+      --profile                        say in the output's folder where the time of each process went
       --target <name>                  the app, where the project has several
       --configuration <name>           (default: Debug)
       -e <NAME=value>                  a variable around the app; TEST_RUNNER_<NAME> does it too, as with xcodebuild
@@ -72,6 +73,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             variables: List<String>.new(),
             lists: false,
             all: false,
+            profiles: false,
         },
         plain: List<String>.new(),
         helps: false,
@@ -96,6 +98,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "-g", "--grep" => w.order.pattern = try value_of(mut parser)
                     "--list" => w.order.lists = true
                     "--all" => w.order.all = true
+                    "--profile" => w.order.profiles = true
                     "--timeout" => {
                         w.order.limit = (
                             1s * i64(try number_of(given.name, try value_of(mut parser)))

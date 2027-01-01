@@ -2,6 +2,7 @@
 // Huffman codes made for each block.
 
 import std::math
+import std::mem
 
 const HASH_BITS: u32 = 15
 const FARTHEST: usize = 32768
@@ -254,11 +255,20 @@ pub fn (w: mut BitWriter)->code(c: u32) {
     w->put(c & 0xFFFF, c >> 16)
 }
 
+// Before the end of what is there, a place is only looked at with this much after it: the longest
+// repeat, and the four bytes behind it.
+const AHEAD: usize = LONGEST + 8
+
 // Finds repeats and writes blocks.
 struct Deflater {
     writer: BitWriter,
-    // Where each hash was last seen, plus one.
+    // Where each hash was last seen, counted from the beginning of it all, plus one.
     heads: List<u32>,
+    // How much came before what there is now, which place in that is next, and how many before it
+    // had no repeat.
+    gone: usize,
+    at: usize,
+    misses: usize,
     // Literals as they are; repeats as distance << 9 | length, both above 8 bits, with the top bit
     // set.
     tokens: List<u32>,
@@ -287,6 +297,9 @@ fn Deflater.new() Deflater {
     var out = Deflater{
         writer: BitWriter.new(),
         heads: List<u32>.filled(1 << usize(HASH_BITS), 0),
+        gone: 0,
+        at: 0,
+        misses: 0,
         tokens: List<u32>.new(),
         literals: List<u32>.filled(286, 0),
         distances: List<u32>.filled(30, 0),
@@ -324,11 +337,13 @@ fn match_length(data: []u8, a: usize, b: usize) usize {
     return n
 }
 
-fn (d: mut Deflater)->run(data: []u8) {
+// Compresses from the place that is next, to the end if this is the last of it.
+fn (d: mut Deflater)->run(data: []u8, last: bool) {
     let count: usize = data.len()
-    var at: usize = 0
-    var misses: usize = 0
-    for at < count {
+    let gone: usize = d.gone
+    var at: usize = d.at
+    var misses: usize = d.misses
+    for at < count && (last || at + AHEAD <= count) {
         if d.tokens.len() >= BLOCK {
             d->end_block(false)
         }
@@ -340,17 +355,21 @@ fn (d: mut Deflater)->run(data: []u8) {
         let word: u32 = four_bytes(data, at)
         let slot: usize = hash(word)
         let seen: usize = usize(d.heads[slot])
-        d.heads[slot] = u32(at + 1)
-        if seen > 0 && at + 1 - seen <= FARTHEST && four_bytes(data, seen - 1) == word {
-            let length: usize = match_length(data, seen - 1, at)
-            let distance: u32 = u32(at + 1 - seen)
+        d.heads[slot] = u32(gone + at + 1)
+        if (
+            seen > gone
+            && gone + at + 1 - seen <= FARTHEST
+            && four_bytes(data, seen - 1 - gone) == word
+        ) {
+            let length: usize = match_length(data, seen - 1 - gone, at)
+            let distance: u32 = u32(gone + at + 1 - seen)
             d.tokens->push(REPEAT | (distance << 9) | u32(length))
             d.literals[257 + usize(d.length_symbols[length])] += 1
             d.distances[distance_symbol(distance)] += 1
             // A few places inside, so that what follows is found again.
             if length > 4 && at + length + 4 <= count {
-                d.heads[hash(four_bytes(data, at + 1))] = u32(at + 2)
-                d.heads[hash(four_bytes(data, at + length - 1))] = u32(at + length)
+                d.heads[hash(four_bytes(data, at + 1))] = u32(gone + at + 2)
+                d.heads[hash(four_bytes(data, at + length - 1))] = u32(gone + at + length)
             }
             at += length
             misses = 0
@@ -364,7 +383,11 @@ fn (d: mut Deflater)->run(data: []u8) {
             at += 1
         }
     }
-    d->end_block(true)
+    d.at = at
+    d.misses = misses
+    if last {
+        d->end_block(true)
+    }
 }
 
 fn (d: mut Deflater)->literal(b: u8) {
@@ -490,26 +513,72 @@ fn (w: mut BitWriter)->lengths(main: []u8, far: []u8) {
 // The data compressed, without a wrapper.
 pub fn deflate(data: []u8) List<u8> {
     var d = Deflater.new()
-    d->run(data)
+    d->run(data, true)
     d.writer->align()
-    return d.writer.out.clone()
+    return mem::replace(mut d.writer.out, List<u8>.new())
 }
 
 // The data compressed in zlib's wrapper, as PNG has it.
 pub fn zlib(data: []u8) List<u8> {
+    var p = Packer.new()
+    p->add(data)
+    return p->finish()
+}
+
+// The same of data that comes in pieces. Only what a repeat can go back to is kept of it.
+pub struct Packer {
+    d: Deflater,
+    room: List<u8>,
+    sum: u32,
+}
+
+// How much of it is compressed at a time
+const PIECE: usize = 1 << 18
+
+pub fn Packer.new() Packer {
     var d = Deflater.new()
     d.writer.out->append([0x78, 0x01])
-    d->run(data)
-    d.writer->align()
-    d.writer.out->append(u32.to_big_endian(adler32(data)))
-    return d.writer.out.clone()
+    return Packer{ d: own d, room: List<u8>.new(), sum: 1 }
+}
+
+pub fn (p: mut Packer)->add(data: []u8) {
+    p.sum = add_to_sum(p.sum, data)
+    var from: usize = 0
+    for from < data.len() {
+        let end: usize = math::min(from + PIECE, data.len())
+        p.room->append(data[from..<end])
+        from = end
+        if p.room.len() < PIECE {
+            continue
+        }
+        p.d->run(p.room, false)
+        if p.d.at > FARTHEST {
+            let over: usize = p.d.at - FARTHEST
+            p.room->drop_first(over)
+            p.d.at -= over
+            p.d.gone += over
+        }
+    }
+}
+
+// The end of it. The packer has nothing more then.
+pub fn (p: mut Packer)->finish() List<u8> {
+    p.d->run(p.room, true)
+    p.d.writer->align()
+    p.d.writer.out->append(u32.to_big_endian(p.sum))
+    return mem::replace(mut p.d.writer.out, List<u8>.new())
 }
 
 const ADLER: u32 = 65521
 
 pub fn adler32(data: []u8) u32 {
-    var a: u32 = 1
-    var b: u32 = 0
+    return add_to_sum(1, data)
+}
+
+// Of data that comes in pieces: what the sum is with this one, which is 1 before the first.
+fn add_to_sum(sum: u32, data: []u8) u32 {
+    var a: u32 = sum & 0xFFFF
+    var b: u32 = sum >> 16
     var i: usize = 0
     let masks: [5]u8x32 = weight_masks()
     // The largest count of bytes whose sums stay below 2^32.

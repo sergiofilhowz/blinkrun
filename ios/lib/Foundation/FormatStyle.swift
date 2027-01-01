@@ -487,12 +487,12 @@ public struct ByteCountFormatStyle: FormatStyle, Sendable {
 }
 extension FormatStyle where Self == ByteCountFormatStyle { public static func byteCount(style: ByteCountFormatStyle.Style, allowedUnits: ByteCountFormatStyle.Units = .all, spellsOutZero: Bool = true, includesActualByteCount: Bool = false) -> Self { Self(style: style, allowedUnits: allowedUnits, spellsOutZero: spellsOutZero, includesActualByteCount: includesActualByteCount) } }
 open class ByteCountFormatter: Formatter, @unchecked Sendable {
-    public struct Units: OptionSet, Sendable {
+    @_foreign("NSByteCountFormatterUnits") public struct Units: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let useBytes = Self(rawValue: 1), useKB = Self(rawValue: 2), useMB = Self(rawValue: 4), useGB = Self(rawValue: 8), useTB = Self(rawValue: 16), usePB = Self(rawValue: 32), useEB = Self(rawValue: 64), useZB = Self(rawValue: 128), useYBOrHigher = Self(rawValue: 0xff00), useAll = Self(rawValue: 0xffff)
     }
-    public enum CountStyle: Int, Sendable { case file, memory, decimal, binary }
+    @_foreign("NSByteCountFormatterCountStyle") public enum CountStyle: Int, Sendable { case file, memory, decimal, binary }
     open var allowedUnits: Units = []
     open var countStyle = CountStyle.file
     open var allowsNonnumericFormatting = true, includesUnit = true, includesCount = true, includesActualByteCount = false, isAdaptive = true, zeroPadsFractionDigits = false

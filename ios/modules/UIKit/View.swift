@@ -1,12 +1,12 @@
 import CoreGraphics
 
-public nonisolated struct UILayoutPriority: Hashable, Sendable {
+@_foreign public nonisolated struct UILayoutPriority: Hashable, Sendable {
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
     public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
 }
-public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
+@_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
     var bounds: CGRect { get }
     func convert(_ p: CGPoint, to space: any UICoordinateSpace) -> CGPoint
@@ -16,14 +16,14 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
 }
 
 @MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
-    public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
-    public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
-    public nonisolated struct AutoresizingMask: OptionSet, Sendable {
+    @_foreign public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
+    @_foreign public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
+    @_foreign("UIViewAutoresizing") public nonisolated struct AutoresizingMask: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let flexibleLeftMargin = Self(rawValue: 1), flexibleWidth = Self(rawValue: 2), flexibleRightMargin = Self(rawValue: 4), flexibleTopMargin = Self(rawValue: 8), flexibleHeight = Self(rawValue: 16), flexibleBottomMargin = Self(rawValue: 32)
     }
-    public nonisolated struct AnimationOptions: OptionSet, Sendable {
+    @_foreign public nonisolated struct AnimationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let layoutSubviews = Self(rawValue: 1), allowUserInteraction = Self(rawValue: 2), beginFromCurrentState = Self(rawValue: 4), `repeat` = Self(rawValue: 8), autoreverse = Self(rawValue: 16)
@@ -32,7 +32,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
     }
-    public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
+    @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear }
 
     public let layer: CALayer
     open class var layerClass: AnyClass { CALayer.self }
@@ -249,9 +249,19 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open var traitCollection: UITraitCollection {
         let from = controller?.givenTraits ?? superview?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
         let own = traitOverrides as! TraitChanges
-        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty else { return from }
-        return from.modifyingTraits { t in for one in own.all.values { one(&t) }; if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle } }
+        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil else { return from }
+        return from.modifyingTraits { t in
+            if let s = surroundings { t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way }
+            for one in own.all.values { one(&t) }
+            if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle }
+        }
     }
+    /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
+    @_spi(Modules) public struct Surroundings: Equatable {
+        let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
+        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
+    }
+    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
     func traitsMayHaveChanged() {
         let was = lastTraits, now = traitCollection
@@ -285,7 +295,7 @@ public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical 
     open override var accessibilityFrame: CGRect { get { givenFrame ?? window.map { convert(bounds, to: $0) } ?? frame } set { givenFrame = newValue } }
     private var givenFrame: CGRect?
 }
-public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
+@_foreign public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 @MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }
 final class TraitChanges: UITraitOverrides {
     var all: [ObjectIdentifier: (inout any UIMutableTraits) -> Void] = [:], values: [ObjectIdentifier: Any] = [:]
@@ -349,7 +359,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         guard let i = shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
         let r = place(i.size)
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && i.symbolName.map { Symbol($0).turns } == true
+        if turned { list.save(); list.mirror(in: r) }
         seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+        if turned { list.restore() }
     }
 }
 @MainActor @preconcurrency open class UILabel: UIView {
@@ -406,12 +419,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width) }
 }
-public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
+@_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
 /// The glass of the system's bars and buttons.
 @MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
-    public nonisolated enum Style: Int, Sendable { case regular, clear }
+    @_foreign public nonisolated enum Style: Int, Sendable { case regular, clear }
     public let style: Style
     open var tintColor: UIColor?, isInteractive = false
     public init(style: Style = .regular) { self.style = style; super.init() }

@@ -5,7 +5,7 @@ public let NSURLAuthenticationMethodNTLM = "NSURLAuthenticationMethodNTLM", NSUR
 public let NSURLProtectionSpaceHTTP = "http", NSURLProtectionSpaceHTTPS = "https", NSURLProtectionSpaceFTP = "ftp", NSURLProtectionSpaceHTTPProxy = "http", NSURLProtectionSpaceHTTPSProxy = "https", NSURLProtectionSpaceFTPProxy = "ftp", NSURLProtectionSpaceSOCKSProxy = "SOCKS"
 
 open class URLCredential: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public enum Persistence: UInt, Sendable { case none, forSession, permanent, synchronizable }
+    @_foreign("NSURLCredentialPersistence") public enum Persistence: UInt, Sendable { case none, forSession, permanent, synchronizable }
     open private(set) var user: String?, password: String?, persistence: Persistence
     /// A `SecTrust`, for a server that is to be believed.
     let trust: AnyObject?

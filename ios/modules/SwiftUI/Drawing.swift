@@ -84,9 +84,9 @@ extension EnvironmentValues {
         case let m as Material: return Dye(own: .material(m.level))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(gradient: g.shown(self), startPoint: .top, endPoint: .bottom))
-        case let g as LinearGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .linear(stops, r.at(g.from), r.at(g.to)) })
-        case let g as RadialGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .radial(stops, r.at(g.center), g.from, r.at(g.center), g.to) })
-        case let g as AngularGradient: let stops = around(g.gradient, g.from, g.to); return Dye(own: .room { r in .angular(stops, r.at(g.center), g.from.radians) })
+        case let g as LinearGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .linear(stops, r.at(g.from, self), r.at(g.to, self)) })
+        case let g as RadialGradient: let stops = stops(g.gradient); return Dye(own: .room { r in .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) })
+        case let g as AngularGradient: let stops = around(g.gradient, g.from, g.to); return Dye(own: .room { r in .angular(stops, r.at(g.center, self), g.from.radians) })
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
@@ -120,7 +120,11 @@ extension EnvironmentValues {
         return .tiles(whole, CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: p.x, ty: p.y))
     }
 }
-extension CGRect { func at(_ p: UnitPoint) -> CGPoint { CGPoint(x: minX + width * p.x, y: minY + height * p.y) } }
+extension CGRect {
+    func at(_ p: UnitPoint) -> CGPoint { CGPoint(x: minX + width * p.x, y: minY + height * p.y) }
+    /// The leading end is the right one for words that go to the left.
+    func at(_ p: UnitPoint, _ e: EnvironmentValues) -> CGPoint { let q = at(p); return e.isTurned ? CGPoint(x: minX + maxX - q.x, y: q.y) : q }
+}
 extension BlendMode {
     var core: CGBlendMode {
         switch self {
@@ -263,7 +267,13 @@ extension Box {
 
 extension Around {
     /// What is inside, seen through a turn in space.
-    final func turn3(_ t: CATransform3D, _ pen: Pen) {
+    final func turn3(_ own3: CATransform3D, _ pen: Pen) {
+        var t = own3
+        if turned {
+            var mirror = CATransform3DMakeScale(-1, 1, 1)
+            mirror.m41 = frame.minX + frame.maxX
+            t = mirror.then(own3).then(mirror)
+        }
         if t.isFlat { pen.list.save(); pen.list.transform(t.flat) } else { pen.list.turned(own.reach, t.onPlane) }
         own.write(pen)
         pen.list.restore()
@@ -279,7 +289,7 @@ extension Marked {
     func look(_ pen: Pen) {
         let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env
         func change(_ filters: ListFilter...) { pen.layer(filters: filters) { own.write($0) } }
-        func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(CGAffineTransform(translationX: -at.x, y: -at.y).concatenating(t).concatenating(CGAffineTransform(translationX: at.x, y: at.y))); own.write(pen); list.restore() }
+        func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(around(t, at)); own.write(pen); list.restore() }
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
         switch name {
         case "hidden": break
@@ -325,7 +335,7 @@ extension Marked {
             var far = CATransform3DIdentity
             far.m34 = -number(4) / max(1, max(frame.width, frame.height))
             turn3(CATransform3DMakeTranslation(-at.x, -at.y, -z).then(CATransform3DMakeRotation((v[0] as! Angle).radians, axis.x, axis.y, axis.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, z)), pen)
-        case "flipsForRightToLeftLayoutDirection": if v[0] as! Bool, e.layoutDirection == .rightToLeft { turn(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) } else { own.write(pen) }
+        case "flipsForRightToLeftLayoutDirection": if v[0] as! Bool, turned { turn(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) } else { own.write(pen) }
         case "visualEffect": seen((v[0] as! (EmptyVisualEffect, GeometryProxy) -> any VisualEffect)(EmptyVisualEffect(), GeometryProxy(self)), pen)
         case "scrollTransition":
             let make = v[2] as! (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect
@@ -340,11 +350,18 @@ extension Marked {
         return from > 0.5 && from > size - to ? .topLeading : to < size - 0.5 ? .bottomTrailing : .identity
     }
     /// The changes of an effect, the last one said around the others.
+    /// A change around a place of the frame. Where the leading end is the right one all of it is seen in a mirror.
+    private func around(_ t: CGAffineTransform, _ at: CGPoint) -> CGAffineTransform {
+        let own = CGAffineTransform(translationX: -at.x, y: -at.y).concatenating(t).concatenating(CGAffineTransform(translationX: at.x, y: at.y))
+        guard turned else { return own }
+        let mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: frame.minX + frame.maxX, ty: 0)
+        return mirror.concatenating(own).concatenating(mirror)
+    }
     private func seen(_ effect: any VisualEffect, _ pen: Pen) {
         guard let c = effect as? any Affecting else { return own.write(pen) }
         let v = c.affects.values, list = pen.list
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
-        func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(CGAffineTransform(translationX: -at.x, y: -at.y).concatenating(t).concatenating(CGAffineTransform(translationX: at.x, y: at.y))); seen(c.inner, pen); list.restore() }
+        func turn(_ t: CGAffineTransform, _ at: CGPoint) { list.save(); list.transform(around(t, at)); seen(c.inner, pen); list.restore() }
         switch c.affects.name {
         case "offset": let s = v[0] as! CGSize; turn(CGAffineTransform(translationX: s.width, y: s.height), .zero)
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; seen(c.inner, p) }
@@ -482,7 +499,7 @@ extension Image {
         if e.redactionReasons.contains(.placeholder) { return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16) }
         func symbol(_ name: String) {
             if mode == .original { unready("a symbol in its own colours") as Void }
-            Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core)
+            Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core, turned: e.isTurned)
         }
         switch own {
         case .symbol(let name): symbol(name)

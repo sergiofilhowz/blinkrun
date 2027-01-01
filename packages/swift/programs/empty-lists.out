@@ -1,0 +1,21 @@
+Dictionary<AnyHashable, Any>
+Array<Any>
+Dictionary<Int, Array<Any>>
+Array<Array<Any>>
+Array<Dictionary<AnyHashable, Any>>
+Dictionary<String, Dictionary<AnyHashable, Any>>
+(Int, Array<Any>)
+Array<Array<Int>>
+Array<Any>
+Dictionary<AnyHashable, Any>
+Array<Any>
+Dictionary<AnyHashable, Any>
+["Array<Any>", "Dictionary<AnyHashable, Any>", "Array<Int>"]
+a Array<Any>
+b Dictionary<AnyHashable, Any>
+c Dictionary<String, Array<Any>>
+Int.Type Int
+Int.Type Int
+[Swift.Int, Swift.String] Array<Any.Type>
+Int
+exit 0

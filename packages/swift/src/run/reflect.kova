@@ -84,7 +84,11 @@ fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
             if l.kind == make::Lk.Any {
                 return 7
             }
-            return reflect_kind(0, info)
+            match u32(reflect_kind(0, info)) {
+                make::SORT_C_ENUM => return ENUM
+                make::SORT_C_TEXT => return 1
+                _ => return reflect_kind(0, info)
+            }
         }
         1 => return u64(l.size)
         _ => return u64(l.plain)
@@ -329,6 +333,12 @@ fn (r: mut Runner)->meta_cast(info: u64, to: u64) u64 {
         }
     }
     return 0
+}
+
+// What is known of the type of a type: of `Int.Type`, asked with `Int`
+fn (r: mut Runner)->meta_of(info: u64) u64 {
+    let type: u32 = r.m.info_types.get(info) ?? 0
+    return r.m->info(r.m.w.types->make(lang::Kd.Meta, type, []))
 }
 
 // ---- found by name ----

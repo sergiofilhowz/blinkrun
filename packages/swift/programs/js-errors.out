@@ -1,0 +1,377 @@
+var u, n = null, o = {a:1, s:'str', m: new Map, arr:[1], fn(){}, sym: Symbol('q')}; 1
+for (const x of undefined) {}
+  TypeError: undefined is not an object (evaluating 'x of undefined') | 1:14 - global code@
+for (const x of {}) {}
+  TypeError: {} is not iterable | 1:14 - global code@
+for (const x of o) {}
+  TypeError: {} is not iterable | 1:14 - global code@
+for (const x of null) {}
+  TypeError: null is not an object (evaluating 'x of null') | 1:14 - global code@
+for (const x of u) {}
+  TypeError: undefined is not an object (evaluating 'x of u') | 1:14 - global code@
+[...undefined]
+  TypeError: Spread syntax requires ...iterable not be null or undefined | 1:5 - global code@
+[...o]
+  TypeError: Spread syntax requires ...iterable[Symbol.iterator] to be a function | 1:5 - global code@
+[...{}]
+  TypeError: Spread syntax requires ...iterable[Symbol.iterator] to be a function | 1:5 - global code@
+Math.max(...5)
+  TypeError: Spread syntax requires ...iterable[Symbol.iterator] to be a function | 1:13 - global code@
+Math.max(...o)
+  TypeError: Spread syntax requires ...iterable[Symbol.iterator] to be a function | 1:13 - global code@
+new Map([1])
+  TypeError: Type error | 1:8 - Map@[native code]|global code@
+new Map(5)
+  TypeError: Type error | 1:8 - Map@[native code]|global code@
+new Set(5)
+  TypeError: Type error | 1:8 - Set@[native code]|global code@
+Array.from({get length(){throw 3}})
+  3 | -:- - -
+Promise.all(5).catch(e=>{ out = String(e) })
+throw new Error(out)
+  Error: TypeError: Type error | 1:16 - global code@
+var [a1] = undefined
+  TypeError: undefined is not an object (evaluating '[a1]') | 1:5 - global code@
+var [a2] = {}
+  TypeError: {} is not iterable | 1:5 - global code@
+var [a3] = null
+  TypeError: null is not an object (evaluating '[a3]') | 1:5 - global code@
+(([x])=>x)()
+  TypeError: undefined is not an object (evaluating '[x]') | 1:3 - @|global code@
+o.s()
+  TypeError: o.s is not a function. (In 'o.s()', 'o.s' is "str") | 1:4 - global code@
+o.a()
+  TypeError: o.a is not a function. (In 'o.a()', 'o.a' is 1) | 1:4 - global code@
+o.m()
+  TypeError: o.m is not a function. (In 'o.m()', 'o.m' is an instance of Map) | 1:4 - global code@
+o.arr()
+  TypeError: o.arr is not a function. (In 'o.arr()', 'o.arr' is an instance of Array) | 1:6 - global code@
+o.sym()
+  TypeError: o.sym is not a function. (In 'o.sym()', 'o.sym' is a Symbol) | 1:6 - global code@
+o['a']()
+  TypeError: o['a'] is not a function. (In 'o['a']()', 'o['a']' is 1) | 1:7 - global code@
+o.fn.zz()
+  TypeError: o.fn.zz is not a function. (In 'o.fn.zz()', 'o.fn.zz' is undefined) | 1:8 - global code@
+o.arr[5]()
+  TypeError: o.arr[5] is not a function. (In 'o.arr[5]()', 'o.arr[5]' is undefined) | 1:9 - global code@
+o.x.y()
+  TypeError: undefined is not an object (evaluating 'o.x.y') | 1:4 - global code@
+o.x['y'] = 1
+  TypeError: undefined is not an object (evaluating 'o.x['y'] = 1') | 1:4 - global code@
+u[o.a] = 1
+  TypeError: undefined is not an object (evaluating 'u[o.a] = 1') | 1:2 - global code@
+o.fn().x
+  TypeError: undefined is not an object (evaluating 'o.fn().x') | 1:7 - global code@
+o.fn()()
+  TypeError: o.fn() is not a function. (In 'o.fn()()', 'o.fn()' is undefined) | 1:7 - global code@
+(function(){ return this.q.w }).call({})
+  TypeError: undefined is not an object (evaluating 'this.q.w') | 1:27 - @|global code@
+(() => u.zip)()
+  TypeError: undefined is not an object (evaluating 'u.zip') | 1:9 - @|global code@
+u?.x.y; o?.x.y
+  TypeError: undefined is not an object (evaluating 'o?.x.y') | 1:13 - global code@
+o.x?.()(1)
+delete u.x
+  TypeError: undefined is not an object (evaluating 'delete u.x') | 1:11 - global code@
+u.x++
+  TypeError: undefined is not an object (evaluating 'u.x') | 1:2 - global code@
+u.x += 1
+  TypeError: undefined is not an object (evaluating 'u.x') | 1:2 - global code@
+o.zip.x ||= 1
+  TypeError: undefined is not an object (evaluating 'o.zip.x') | 1:6 - global code@
+new o.a
+  TypeError: 1 is not a constructor (evaluating 'new o.a') | 1:1 - global code@
+new o.a()
+  TypeError: 1 is not a constructor (evaluating 'new o.a()') | 1:8 - global code@
+new u
+  TypeError: undefined is not a constructor (evaluating 'new u') | 1:1 - global code@
+new o.fn()
+  TypeError: function is not a constructor (evaluating 'new o.fn()') | 1:9 - global code@
+new (class A { constructor(){ null.f } })
+  TypeError: null is not an object (evaluating 'null.f') | 1:35 - A@|global code@
+new Math.max()
+  TypeError: function is not a constructor (evaluating 'new Math.max()') | 1:13 - max@[native code]|global code@
+new (async()=>1)()
+  TypeError: function is not a constructor (evaluating 'new (async()=>1)()') | 1:17 - global code@
+Map()
+  TypeError: calling Map constructor without new is invalid | 1:4 - Map@[native code]|global code@
+[].map(1)
+  TypeError: Array.prototype.map callback must be a function | 1:7 - map@[native code]|global code@
+[].map()
+  TypeError: Array.prototype.map callback must be a function | 1:7 - map@[native code]|global code@
+[1].forEach({})
+  TypeError: Array.prototype.forEach callback must be a function | 1:12 - forEach@[native code]|global code@
+[].sort(1)
+  TypeError: Array.prototype.sort requires the comparator argument to be a function or undefined | 1:8 - sort@[native code]|global code@
+'a'.replaceAll(/x/, '')
+  TypeError: String.prototype.replaceAll argument must not be a non-global regular expression | 1:15 - replaceAll@[native code]|global code@
+'a'.normalize('x')
+  RangeError: argument does not match any normalization form | 1:14 - normalize@[native code]|global code@
+'x'.repeat(1e10)
+  RangeError: Out of memory | 1:11 - repeat@[native code]|global code@
+({}) instanceof ({})
+  TypeError: ({}) is not a function. (evaluating '({}) instanceof ({})') | 1:17 - global code@
+({}) instanceof (()=>1)
+  TypeError: instanceof called on an object with an invalid prototype property. | 1:17 - global code@
+({}) instanceof 5
+  TypeError: Right hand side of instanceof is not an object | 1:17 - global code@
+({}) instanceof undefined
+  TypeError: Right hand side of instanceof is not an object | 1:17 - global code@
+'x' in undefined
+  TypeError: undefined is not an Object. (evaluating ''x' in undefined') | 1:8 - global code@
+'x' in 5
+  TypeError: 5 is not an Object. (evaluating ''x' in 5') | 1:8 - global code@
+Symbol('k') + 1
+  TypeError: Cannot convert a symbol to a number | 1:1 - global code@
++Symbol('k')
+  TypeError: Cannot convert a symbol to a number | 1:1 - global code@
+`${Symbol('k')}`
+  TypeError: Cannot convert a symbol to a string | 1:10 - global code@
++1n
+  TypeError: Conversion from 'BigInt' to 'number' is not allowed. | 1:1 - global code@
+1n * 2
+  TypeError: Invalid mix of BigInt and other type in multiplication. | 1:1 - global code@
+1n / 0n
+  RangeError: 0 is an invalid divisor value. | 1:1 - global code@
+2n ** -1n
+  RangeError: Negative exponent is not allowed | 1:1 - global code@
+1n >>> 0n
+  TypeError: BigInt does not support >>> operator | 1:1 - global code@
+BigInt('x')
+  SyntaxError: Failed to parse String to BigInt | 1:7 - BigInt@[native code]|global code@
+BigInt(undefined)
+  TypeError: Invalid argument type in ToBigInt operation | 1:7 - BigInt@[native code]|global code@
+BigInt({})
+  SyntaxError: Failed to parse String to BigInt | 1:7 - BigInt@[native code]|global code@
+Number(Symbol())
+  TypeError: Cannot convert a symbol to a number | 1:7 - Number@[native code]|global code@
+Math.max(Symbol())
+  TypeError: Cannot convert a symbol to a number | 1:9 - max@[native code]|global code@
+'use strict'; var fr = Object.freeze({a:1}); fr.a = 2
+  TypeError: Attempted to assign to readonly property. | 1:48 - global code@
+'use strict'; delete Object.freeze({a:1}).a
+  TypeError: Unable to delete property. | 1:44 - global code@
+'use strict'; fr.b = 1
+  TypeError: Attempting to define property on object that is not extensible. | 1:17 - global code@
+'use strict'; ({get g(){return 1}}).g = 2
+  TypeError: Attempted to assign to readonly property. | 1:36 - global code@
+'use strict'; 'abc'.length = 1
+  TypeError: Attempted to assign to readonly property. | 1:20 - global code@
+'use strict'; 'abc'[0] = 1
+  TypeError: Attempted to assign to readonly property. | 1:20 - global code@
+'use strict'; (5).x = 1
+  TypeError: Attempted to assign to readonly property. | 1:18 - global code@
+'use strict'; Object.defineProperty({}, 'x', {value:1}).x = 2
+  TypeError: Attempted to assign to readonly property. | 1:56 - global code@
+Object.defineProperty(Object.freeze({}), 'x', {value:1})
+  TypeError: Attempting to define property on object that is not extensible. | 1:22 - defineProperty@[native code]|global code@
+Object.defineProperty(Object.defineProperty({}, 'x', {value:1}), 'x', {value:2})
+  TypeError: Attempting to change value of a readonly property. | 1:22 - defineProperty@[native code]|global code@
+Object.defineProperty({}, 'x', 5)
+  TypeError: Property description must be an object. | 1:22 - defineProperty@[native code]|global code@
+Object.defineProperty({}, 'x', {get:1})
+  TypeError: Getter must be a function. | 1:22 - defineProperty@[native code]|global code@
+Object.defineProperty({}, 'x', {get(){}, value:1})
+  TypeError: Invalid property.  'value' present on property with getter or setter. | 1:22 - defineProperty@[native code]|global code@
+Object.setPrototypeOf({}, 5)
+  TypeError: Prototype value can only be an object or null | 1:22 - setPrototypeOf@[native code]|global code@
+Object.setPrototypeOf(Object.freeze({}), {})
+  TypeError: Attempted to assign to readonly property. | 1:22 - setPrototypeOf@[native code]|global code@
+Object.create(5)
+  TypeError: Object prototype may only be an Object or null. | 1:14 - create@[native code]|global code@
+Object.assign(null)
+  TypeError: Object.assign requires that input parameter not be null or undefined | 1:14 - assign@[native code]|global code@
+Object.keys(null)
+  TypeError: null is not an object (evaluating 'Object.keys(null)') | 1:12 - keys@[native code]|global code@
+Object.keys(undefined)
+  TypeError: undefined is not an object (evaluating 'Object.keys(undefined)') | 1:12 - keys@[native code]|global code@
+Object.entries(undefined)
+  TypeError: Object.entries requires that input parameter not be null or undefined | 1:15 - entries@[native code]|global code@
+Object.getPrototypeOf(null)
+  TypeError: null is not an object (evaluating 'Object.getPrototypeOf(null)') | 1:22 - getPrototypeOf@[native code]|global code@
+var cy = {}; Object.setPrototypeOf(cy, Object.create(cy))
+  TypeError: cyclic __proto__ value | 1:35 - setPrototypeOf@[native code]|global code@
+const cc = 1; cc++
+  TypeError: Attempted to assign to readonly property. | 1:17 - global code@
+let cc = 1
+  SyntaxError: Can't create duplicate variable: 'cc' | -:- - -
+var cc
+  SyntaxError: Can't create duplicate variable: 'cc' | -:- - -
+function cc(){}
+  SyntaxError: Can't create duplicate variable: 'cc' | -:- - -
+{ q1; let q1 }
+  ReferenceError: Cannot access 'q1' before initialization. | 1:5 - global code@
+class C2 extends 5 {}
+  TypeError: The superclass is not a constructor. | 1:18 - global code@
+class C3 { #p; static t(x){ return x.#p } static s(x){ x.#p = 1 } static m(x){ x.#q() } #q(){} }; C3.t({})
+  TypeError: Cannot access invalid private field (evaluating 'x.#p') | 1:37 - t@|global code@
+C3.s({})
+  TypeError: Cannot access invalid private field (evaluating 'x.#p = 1') | 1:57 - s@|global code@
+C3.m({})
+  TypeError: Cannot access private method or acessor (evaluating 'x.#q') | 1:81 - m@|global code@
+class C5 { get x(){return 1} static y(){ super.zork() } }; C5.y()
+  TypeError: super.zork is not a function. (In 'super.zork()', 'super.zork' is undefined) | 1:52 - y@|global code@
+function* gg(){ gi.next() }; var gi = gg(); gi.next()
+  TypeError: Generator is executing | 1:24 - next@[native code]|gg@|global code@
+new RegExp('a', 'zz')
+  SyntaxError: Invalid flags supplied to RegExp constructor. | 1:11 - RegExp@[native code]|global code@
+new RegExp('(')
+  SyntaxError: Invalid regular expression: missing ) | 1:11 - RegExp@[native code]|global code@
+new RegExp('a**')
+  SyntaxError: Invalid regular expression: nothing to repeat | 1:11 - RegExp@[native code]|global code@
+new RegExp('\\', 'u')
+  SyntaxError: Invalid regular expression: \ at end of pattern | 1:11 - RegExp@[native code]|global code@
+JSON.parse('{"a" 1}')
+  SyntaxError: JSON Parse error: Expected ':' before value in object property definition | 1:11 - parse@[native code]|global code@
+JSON.parse('{"a":1 "b"}')
+  SyntaxError: JSON Parse error: Expected '}' | 1:11 - parse@[native code]|global code@
+JSON.parse('[1 2]')
+  SyntaxError: JSON Parse error: Expected ']' | 1:11 - parse@[native code]|global code@
+JSON.parse('1 2')
+  SyntaxError: JSON Parse error: Unable to parse JSON string | 1:11 - parse@[native code]|global code@
+JSON.parse('"ab')
+  SyntaxError: JSON Parse error: Unterminated string | 1:11 - parse@[native code]|global code@
+JSON.parse('"a\nb"')
+  SyntaxError: JSON Parse error: Unterminated string | 1:11 - parse@[native code]|global code@
+JSON.parse('"a\\qb"')
+  SyntaxError: JSON Parse error: Invalid escape character q | 1:11 - parse@[native code]|global code@
+JSON.parse('{"a":}')
+  SyntaxError: JSON Parse error: Unexpected token '}' | 1:11 - parse@[native code]|global code@
+JSON.parse('{')
+  SyntaxError: JSON Parse error: Expected '}' | 1:11 - parse@[native code]|global code@
+JSON.parse('[')
+  SyntaxError: JSON Parse error: Unexpected EOF | 1:11 - parse@[native code]|global code@
+JSON.parse('tru')
+  SyntaxError: JSON Parse error: Unexpected identifier "tru" | 1:11 - parse@[native code]|global code@
+JSON.parse('}')
+  SyntaxError: JSON Parse error: Unexpected token '}' | 1:11 - parse@[native code]|global code@
+JSON.parse(undefined)
+  SyntaxError: JSON Parse error: Unexpected identifier "undefined" | 1:11 - parse@[native code]|global code@
+JSON.parse('<html>')
+  SyntaxError: JSON Parse error: Unrecognized token '<' | 1:11 - parse@[native code]|global code@
+JSON.parse('01')
+  SyntaxError: JSON Parse error: Unable to parse JSON string | 1:11 - parse@[native code]|global code@
+JSON.parse('-')
+  SyntaxError: JSON Parse error: Invalid number | 1:11 - parse@[native code]|global code@
+JSON.parse('[1,]')
+  SyntaxError: JSON Parse error: Unexpected comma at the end of array expression | 1:11 - parse@[native code]|global code@
+JSON.parse("{'a':1}")
+  SyntaxError: JSON Parse error: Single quotes (') are not allowed in JSON | 1:11 - parse@[native code]|global code@
+JSON.parse('{a:1}')
+  SyntaxError: JSON Parse error: Expected '}' | 1:11 - parse@[native code]|global code@
+JSON.parse({})
+  SyntaxError: JSON Parse error: Unexpected identifier "object" | 1:11 - parse@[native code]|global code@
+JSON.parse('"\\u12"')
+  SyntaxError: JSON Parse error: \u must be followed by 4 hex digits | 1:11 - parse@[native code]|global code@
+JSON.stringify(1n)
+  TypeError: JSON.stringify cannot serialize BigInt. | 1:15 - stringify@[native code]|global code@
+JSON.stringify({toJSON(){ throw new Error('tj') }})
+  Error: tj | 1:42 - toJSON@|stringify@[native code]|global code@
+new Array(1.5)
+  RangeError: Array length must be a positive integer of safe magnitude. | 1:10 - global code@
+[].length = -1
+  RangeError: Invalid array length | 1:3 - global code@
+new Uint8Array(-1)
+  RangeError: length cannot be negative | 1:15 - Uint8Array@[native code]|global code@
+new ArrayBuffer(-1)
+  RangeError: length cannot be negative | 1:16 - ArrayBuffer@[native code]|global code@
+new Uint32Array(new ArrayBuffer(3))
+  RangeError: ArrayBuffer length minus the byteOffset is not a multiple of the element size | 1:16 - Uint32Array@[native code]|global code@
+new DataView(new ArrayBuffer(1)).getInt32(0)
+  RangeError: Out of bounds access | 1:42 - getInt32@[native code]|global code@
+new DataView(1)
+  TypeError: Expected ArrayBuffer for the first argument. | 1:13 - DataView@[native code]|global code@
+(1.5).toString(1)
+  RangeError: toString() radix argument must be between 2 and 36 | 1:15 - toString@[native code]|global code@
+(1).toPrecision(0)
+  RangeError: toPrecision() argument must be between 1 and 100 | 1:16 - toPrecision@[native code]|global code@
+(1).toExponential(-1)
+  RangeError: toExponential() argument must be between 0 and 100 | 1:18 - toExponential@[native code]|global code@
+new Date(NaN).toISOString()
+  RangeError: Invalid Date | 1:26 - toISOString@[native code]|global code@
+String.fromCodePoint(-1)
+  RangeError: Arguments contain a value that is out of range of code points | 1:21 - fromCodePoint@[native code]|global code@
+String.raw()
+  TypeError: String.raw requires template not be null or undefined | 1:11 - raw@[native code]|global code@
+Symbol.keyFor(1)
+  TypeError: Symbol.keyFor requires that the first argument be a symbol | 1:14 - keyFor@[native code]|global code@
+new WeakMap().set(1, 1)
+  TypeError: WeakMap keys must be objects or non-registered symbols | 1:18 - set@[native code]|global code@
+new WeakSet().add(1)
+  TypeError: WeakSet values must be objects or non-registered symbols | 1:18 - add@[native code]|global code@
+new WeakRef(1)
+  TypeError: First argument to WeakRef should be an object or a non-registered symbol | 1:12 - WeakRef@[native code]|global code@
+Reflect.ownKeys(1)
+  TypeError: Reflect.ownKeys requires the first argument be an object | 1:16 - ownKeys@[native code]|global code@
+(function(){}).apply(1, 2)
+  TypeError: second argument to Function.prototype.apply must be an Array-like object (evaluating '(function(){}).apply(1, 2)') | 1:21 - global code@
+new Intl.NumberFormat('en', {style:'currency'})
+  TypeError: currency must be a string | 1:22 - NumberFormat@[native code]|global code@
+new Intl.NumberFormat('xx-invalid-locale-zzzzzzzzzz')
+  RangeError: invalid language tag: xx-invalid-locale-zzzzzzzzzz | 1:22 - NumberFormat@[native code]|global code@
+Atomics.add([], 0, 1)
+  TypeError: Argument needs to be a typed array. | 1:12 - add@[native code]|global code@
+encodeURI('\uD800')
+  URIError: String contained an illegal UTF-16 sequence. | 1:10 - encodeURI@[native code]|global code@
+escape(Symbol())
+  TypeError: Cannot convert a symbol to a string | 1:7 - escape@[native code]|global code@
+parseInt(Symbol())
+  TypeError: Cannot convert a symbol to a string | 1:9 - parseInt@[native code]|global code@
+String(Symbol('ok')) + Symbol('no')
+  TypeError: Cannot convert a symbol to a string | 1:1 - global code@
+[].at(Symbol())
+  TypeError: Cannot convert a symbol to a number | 1:6 - at@[native code]|global code@
+({toString(){return {}}, valueOf(){return {}}}) + ''
+  TypeError: No default value | 1:1 - global code@
+new Proxy({}, {get: 5}).x
+  TypeError: 'get' property of a Proxy's handler should be callable | 1:24 - global code@
+var rv = Proxy.revocable({}, {}); rv.revoke(); rv.proxy.x
+  TypeError: Proxy has already been revoked. No more operations are allowed to be performed on it | 1:56 - global code@
+new Proxy(Object.freeze({a:1}), {get(){return 2}}).a
+  TypeError: Proxy handler's 'get' result of a non-configurable and non-writable property should be the same value as the target's property | 1:51 - global code@
+[1].forEach(x => { [2].map(function(){ bad2 }) })
+  ReferenceError: Can't find variable: bad2 | 1:44 http://h/a.js @http://h/a.js:1:44|map@[native code]|@http://h/a.js:1:27|forEach@[native code]|global code@http://h/a.js:1:12
+new Function('bad5')()
+  ReferenceError: Can't find variable: bad5 | 3:5 - anonymous@|global code@http://h/f.js:1:21
+async function as(){ await 1; bad6 }; async function at(){ await as() }; at().catch(e => { out = e })
+throw out
+  ReferenceError: Can't find variable: bad6 | 1:35 http://h/as.js as@http://h/as.js:1:35|async at@http://h/as.js:1:68
+function Ctor(){ bad8 }; new Ctor
+  ReferenceError: Can't find variable: bad8 | 1:22 http://h/c.js Ctor@http://h/c.js:1:22|global code@http://h/c.js:1:26
+function* ge(){ bad9 }; [...ge()]
+  ReferenceError: Can't find variable: bad9 | 1:21 http://h/g.js ge@http://h/g.js:1:21|global code@http://h/g.js:1:29
+'abc'.replace(/b/, () => bad10)
+  ReferenceError: Can't find variable: bad10 | 1:31 http://h/r.js @http://h/r.js:1:31|replace@[native code]|global code@http://h/r.js:1:14
+JSON.parse('1', () => bad11)
+  ReferenceError: Can't find variable: bad11 | 1:28 http://h/j.js @http://h/j.js:1:28|parse@[native code]|global code@http://h/j.js:1:11
+setterObj = { set v(x){ bad12 } }; setterObj.v = 1
+  ReferenceError: Can't find variable: bad12 | 1:30 http://h/s.js v@http://h/s.js:1:30|global code@http://h/s.js:1:45
+var fnn = function(){ bad14 }; fnn.displayName = 'disp'; fnn()
+  ReferenceError: Can't find variable: bad14 | 1:28 http://h/q.js disp@http://h/q.js:1:28|global code@http://h/q.js:1:61
+//# sourceURL=named.js
+bad15
+  ReferenceError: Can't find variable: bad15 | 2:6 - global code@
+  
+
+	bad16(1,
+2)
+  ReferenceError: Can't find variable: bad16 | 3:7 http://h/q.js global code@http://h/q.js:3:7
+`${bad17}`
+  ReferenceError: Can't find variable: bad17 | 1:9 - global code@
+x => {
+  SyntaxError: Unexpected end of script | 1:- - -
+var e1 = new Error('m', {cause: 1}); Object.getOwnPropertyNames(e1).join() + Object.keys(e1)
+message,cause,line,column,stack/{"message":{"value":"m","writable":true,"enumerable":false,"configurable":true},"cause":{"value":1,"writable":true,"enumerable":false,"configurable":true},"line":{"value":1,"writable":true,"enumerable":false,"configurable":true},"column":{"value":19,"writable":true,"enumerable":false,"configurable":true},"stack":{"value":"global code@","writable":true,"enumerable":false,"configurable":true}}100
+Error: api undefined undefined message
+stringglobal code@stack
+1/11//message,line,column,stack/global code@
+() => 1function max() {
+    [native code]
+}function () {
+    [native code]
+}class { a = 1 }function Map() {
+    [native code]
+}function get size() {
+    [native code]
+}
+exit 0

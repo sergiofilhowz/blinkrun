@@ -1,0 +1,113 @@
+add(1,2) -> 3 
+add2(1,2) -> 3 
+add.name + '/' + add.length + '/' + String(add) -> /0/function () {
+    [native code]
+} 
+add(1) -> 1 
+add('3', 4.9) -> 7 
+add({}, 1) -> 1 
+typeof add -> function 
+add instanceof Function -> true 
+Object.getOwnPropertyNames(add).join() -> length,name,prototype 
+new add(1,2) -> undefined EXC TypeError: Objective-C blocks called as constructors must return an object. line 1 stack "@[native code]\nglobal code@"
+str('a') -> <a> 
+str() -> <undefined> 
+str(null) -> <null> 
+str(12) -> <12> 
+str({}) -> <[object Object]> 
+str([1,2]) -> <1,2> 
+ostr('a') -> <a> 
+ostr() -> <undefined> 
+ostr(null) -> <null> 
+  val ctx same true args 1 this [object Object] callee true cur true
+val({a:1}).a -> 1 
+  val ctx same true args 3 this [object Object] callee true cur true
+val(1,2,3) -> 1 
+  val ctx same true args 0 this [object Object] callee true cur true
+val() -> undefined 
+  val ctx same true args 1 this me callee true cur true
+({m: val, toString(){return 'me'}}).m('q') -> q 
+  any true false 1
+any(1) -> 1 
+  any false true s
+any('s') -> s 
+  any false false (
+    1,
+        {
+        a = 2;
+    }
+)
+any([1,{a:2}]).length -> 2 
+  any false false {
+    a = 1;
+}
+any({a:1}).a -> 1 
+  any false false <null>
+any(null) -> null 
+  any true false 1
+any(true) -> true 
+  oany nil
+oany() -> undefined 
+  oany Optional(<null>)
+oany(null) -> null 
+  oany nil
+oany(undefined) -> undefined 
+  arr [1, 2, 3]
+arr([1,2,3]) -> 3,2,1 
+arr(5) -> undefined EXC TypeError: Cannot convert primitive to NSArray line 1 stack "@[native code]\nglobal code@"
+  dict 1
+dict({a:1}).a -> 1 
+  dict 1
+JSON.stringify(dict({a:[1,'x',null]})) -> {"a":[1,"x",null]} 
+  kinds true 2 2 0.1 0.1 7 5.0 -9007199254740992 10000000000000000000
+kinds(1, 2.9, 258, 0.1, 0.1, '7', new Date(5000), -9007199254740993, 1e19) -> undefined 
+  kinds false 0 255 nan nan nan 0.07700002193450928 9223372036854775807 0
+kinds('', NaN, -1, 'x', undefined, 'z', 77, Infinity, -1) -> undefined 
+  kinds false 0 0 nan nan nan nan 0 0
+kinds() -> undefined 
+try { thrower() } catch (e) { 'caught ' + e + e.line + ':' + e.column + e.stack } -> caught Error: from swift1:14@[native code]
+global code@ 
+thrower() -> undefined EXC Error: from swift line 1 stack "@[native code]\nglobal code@"
+  nested 2 nil
+nested('1+1') -> 2 
+  nested undefined ReferenceError: Can't find variable: nope
+nested('nope') -> undefined EXC ReferenceError: Can't find variable: nope line 1 stack "global code@\n@[native code]\nglobal code@"
+  nested undefined ReferenceError: Can't find variable: nope2
+try { nested('nope2') } catch (e) { 'caught ' + e } -> caught ReferenceError: Can't find variable: nope2 
+  val ctx same true args 1 this [object Object] callee true cur true
+  nested 4 nil
+  nested 4 nil
+nested('nested("val(4)")') -> 4 
+number,string,false,true,1 object,object,true,true,Wed Dec 31 1969 21:00:01 GMT-0300 (Brasilia Standard Time) undefined,undefined,false,true,undefined object,object,false,true,1,2 boolean,number,false,true,true
+true true
+nil nil
+nil nil
+nil nil
+undefined TypeError: undefined is not an object
+1,2,3 ABC undefined TypeError: undefined is not an object
+String(foo) -> [object Foo] 
+typeof foo -> object 
+foo.x -> undefined 
+Object.prototype.toString.call(foo) -> [object Foo] 
+foo.constructor -> [object FooConstructor] 
+Object.getOwnPropertyNames(Object.getPrototypeOf(foo)).join() -> constructor 
+Foo true nil
+String(bar) -> [object NSObject] 
+Bar(y: 2)
+String(baz) -> [object NSObject] 
+String(nn) -> undefined 
+String(nn) -> null 
+String(FooC) -> [object FooConstructor] 
+typeof FooC -> object 
+new FooC -> undefined EXC TypeError: FooConstructor is not a constructor (evaluating 'new FooC') line 1 stack "global code@"
+String(u) -> [object NSURL] 
+String(u) -> [object NSData] 
+String(u) -> 3 
+typeof u + u -> number1.5 
+typeof u + u -> booleantrue 
+typeof u + u -> number9223372036854776000 
+typeof u + u -> object[object NSObject] 
+typeof u + u -> object[object NSObject] 
+typeof u + JSON.stringify(u) -> object{} 
+JSON.stringify(u, ['a', 'b', 'c']) -> {"a":{"b":null},"c":["1970-01-01T00:00:00.000Z"]} 
+exit 0

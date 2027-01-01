@@ -560,7 +560,7 @@ protocol _ObjectiveCBridgeable {
 final class __SwiftValue: CustomStringConvertible {
     let _held: Any
     init(_ held: Any) { _held = held }
-    var description: String { return "\(_held)" }
+    var description: String { return String(reflecting: _held) }
 }
 func _toObject<T: _ObjectiveCBridgeable>(_ x: T) -> AnyObject { return x._bridgeToObjectiveC() }
 func _boxObject<T>(_ x: T) -> AnyObject { return __SwiftValue(x) }

@@ -78,11 +78,21 @@ public nonisolated protocol Shape: Sendable, Animatable, View { nonisolated func
 /// Whether what is drawn for words from the left is turned over for those from the right.
 public enum LayoutDirectionBehavior: Hashable, Sendable { case fixed, mirrors(in: LayoutDirection); public static var mirrors: Self { .mirrors(in: .rightToLeft) } }
 extension Shape { public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors } }
+/// Those that are the same from both ends, and lie in their room wherever it is.
+protocol Even: Shape {}
+extension Even { public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed } }
+extension Rectangle: Even {}
+extension RoundedRectangle: Even {}
+extension RoundedRectangle_Inset: Even {}
+extension Capsule: Even {}
+extension Circle: Even {}
+extension Ellipse: Even {}
 extension Shape {
-    /// Its path where words go this way.
+    /// Its path where words go this way. A shape is asked for it in a room that begins at zero, as some don't look where theirs does.
     func lies(in r: CGRect, _ way: LayoutDirection) -> Path {
-        guard case .mirrors(let turned) = layoutDirectionBehavior, turned == way else { return path(in: r) }
-        return path(in: r).applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.minX + r.maxX, ty: 0))
+        if case .mirrors(let turned) = layoutDirectionBehavior, turned == way { return path(in: CGRect(origin: .zero, size: r.size)).applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.maxX, ty: r.minY)) }
+        if r.origin == .zero || self is any Even { return path(in: r) }
+        return path(in: CGRect(origin: .zero, size: r.size)).offsetBy(dx: r.minX, dy: r.minY)
     }
 }
 extension Shape { public nonisolated static var role: ShapeRole { .fill }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() } }
@@ -123,7 +133,7 @@ public struct Circle: InsettableShape {
 }
 public struct Ellipse: InsettableShape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Path(ellipseIn: r) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
 public struct ContainerRelativeShape: InsettableShape { public nonisolated init() {}; public nonisolated func path(in r: CGRect) -> Path { Path(r) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
-public struct InsetOf<S: Shape>: InsettableShape { var base: S, by: CGFloat; public nonisolated var animatableData: AnimatablePair<S.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { base.path(in: r.insetBy(dx: by, dy: by)) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
+public struct InsetOf<S: Shape>: InsettableShape { var base: S, by: CGFloat; public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { base.layoutDirectionBehavior }; public nonisolated var animatableData: AnimatablePair<S.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }; nonisolated init(_ s: S, _ n: CGFloat) { (base, by) = (s, n) }; public nonisolated func path(in r: CGRect) -> Path { base.path(in: r.insetBy(dx: by, dy: by)) }; public nonisolated func inset(by n: CGFloat) -> Self { Self(base, by + n) } }
 public struct AnyShape: Shape { let own: any Shape; public nonisolated init<S: Shape>(_ s: S) { own = s }; public nonisolated func path(in r: CGRect) -> Path { own.path(in: r) }; public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { own.sizeThatFits(p) } }
 extension Shape where Self == Rectangle { public nonisolated static var rect: Rectangle { Rectangle() } }
 extension Shape where Self == Circle { public nonisolated static var circle: Circle { Circle() } }
@@ -139,6 +149,7 @@ public struct Redrawn<S: Shape, D: VectorArithmetic & Sendable>: Shape {
     nonisolated init(_ s: S, _ d: D, _ c: @escaping @Sendable (Path, CGRect, D) -> Path) { (base, by, change) = (s, d, c) }
     public nonisolated var animatableData: AnimatablePair<S.AnimatableData, D> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }
     public nonisolated func path(in r: CGRect) -> Path { change(base.path(in: r), r, by) }
+    public nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { base.layoutDirectionBehavior }
     public nonisolated func sizeThatFits(_ p: ProposedViewSize) -> CGSize { base.sizeThatFits(p) }
 }
 extension Shape {

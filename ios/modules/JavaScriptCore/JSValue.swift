@@ -37,7 +37,15 @@ open class JSValue: NSObject {
     public convenience init!(newObjectIn context: JSContext!) { self.init(taking: JSValue.made(context) { $0.byte(Tag.record); $0.word(0) }) }
     public convenience init!(newArrayIn context: JSContext!) { self.init(taking: JSValue.made(context) { $0.byte(Tag.list); $0.word(0) }) }
     public convenience init!(newRegularExpressionFromPattern pattern: String!, flags: String!, in context: JSContext!) {
-        self.init(taking: JSValue.made(context, .regexp) { $0.text(pattern ?? ""); $0.text(flags ?? "") })
+        let context: JSContext = context ?? JSContext()!
+        // Nil where it is none, and nobody hears why.
+        var wire = context.virtualMachine.begin(.regexp, context.number)
+        wire.text(pattern ?? "")
+        wire.text(flags ?? "")
+        var (kind, reply) = context.virtualMachine.answer(wire)
+        let made = reply.value(context)
+        if kind == .threw { return nil }
+        self.init(taking: made)
     }
     public convenience init!(newErrorFromMessage message: String!, in context: JSContext!) { self.init(taking: JSValue.made(context, .error) { $0.text(message ?? "") }) }
     public convenience init!(newSymbolFromDescription text: String!, in context: JSContext!) { self.init(taking: JSValue.made(context, .symbol) { $0.text(text ?? "") }) }
@@ -132,7 +140,9 @@ open class JSValue: NSObject {
         }
     }
     /// A number that isn't there is one that is none.
-    open func toDouble() -> Double {
+    open func toDouble() -> Double { real() ?? .nan }
+    /// Nil where something was thrown on the way
+    private func real() -> Double? {
         switch kind {
         case Tag.undefined: return .nan
         case Tag.null, Tag.no: return 0
@@ -140,11 +150,11 @@ open class JSValue: NSObject {
         case Tag.number: return number
         default:
             var reply = context.data(.number) { $0.held(self, context) }
-            return reply?.real() ?? .nan
+            return reply?.real()
         }
     }
-    open func toInt32() -> Int32 { Int32(truncatingIfNeeded: whole(toDouble())) }
-    open func toUInt32() -> UInt32 { UInt32(truncatingIfNeeded: whole(toDouble())) }
+    open func toInt32() -> Int32 { Int32(truncatingIfNeeded: kind == Tag.bigint ? toInt64() : whole(toDouble())) }
+    open func toUInt32() -> UInt32 { UInt32(truncatingIfNeeded: kind == Tag.bigint ? toInt64() : whole(toDouble())) }
     open func toInt64() -> Int64 {
         guard var reply = context.data(.whole, { $0.held(self, context) }) else { return 0 }
         if reply.byte() == 1 { return Int64(bitPattern: reply.long()) }
@@ -163,7 +173,7 @@ open class JSValue: NSObject {
         var reply = context.data(.text) { $0.held(self, context) }
         return reply?.text()
     }
-    open func toDate() -> Date! { Date(timeIntervalSince1970: toDouble() / 1000) }
+    open func toDate() -> Date! { real().map { Date(timeIntervalSince1970: $0 / 1000) } }
     open func toArray() -> [Any]! { (tree(.list) as? NSArray) as? [Any] }
     open func toDictionary() -> [AnyHashable: Any]! { (tree(.record) as? NSDictionary) as? [AnyHashable: Any] }
     private func part(_ name: String) -> Double { objectForKeyedSubscript(name).toDouble() }
@@ -171,13 +181,21 @@ open class JSValue: NSObject {
     open func toSize() -> CGSize { CGSize(width: part("width"), height: part("height")) }
     open func toRect() -> CGRect { CGRect(origin: toPoint(), size: toSize()) }
     open func toRange() -> NSRange { NSRange(location: Int(part("location")), length: Int(part("length"))) }
-    open override var description: String { toString() ?? "" }
+    /// An object of the program says itself what it is.
+    open override var description: String {
+        if kind == Tag.object, bits & 16 != 0, let it = tree(.tree) {
+            if let type = it as? AnyClass { return NSStringFromClass(type) }
+            if bits & 8 == 0, let object = it as? NSObject { return object.description }
+        }
+        return toString() ?? ""
+    }
     open override var debugDescription: String { description }
 
     // ---- properties ----
 
     private func key(_ wire: inout Wire, _ key: Any!) { wire.value(key, context) }
-    open func objectForKeyedSubscript(_ key: Any!) -> JSValue! { context.ask(.get) { $0.held(self, context); self.key(&$0, key) } }
+    /// Nil when what reads it has thrown, which nobody hears of.
+    open func objectForKeyedSubscript(_ key: Any!) -> JSValue! { outcome(.get) { $0.held(self, context); self.key(&$0, key) } }
     open func setObject(_ object: Any!, forKeyedSubscript key: Any!) {
         _ = context.data(.set) { $0.held(self, context); self.key(&$0, key); $0.value(object, context) }
     }

@@ -359,12 +359,12 @@ struct JSONOutput {
 }
 
 @_mayTurn open class JSONSerialization: NSObject {
-    public struct ReadingOptions: OptionSet, Sendable {
+    @_foreign("NSJSONReadingOptions") public struct ReadingOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let mutableContainers = Self(rawValue: 1), mutableLeaves = Self(rawValue: 2), fragmentsAllowed = Self(rawValue: 4), allowFragments = Self(rawValue: 4), json5Allowed = Self(rawValue: 8), topLevelDictionaryAssumed = Self(rawValue: 16)
     }
-    public struct WritingOptions: OptionSet, Sendable {
+    @_foreign("NSJSONWritingOptions") public struct WritingOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let prettyPrinted = Self(rawValue: 1), sortedKeys = Self(rawValue: 2), fragmentsAllowed = Self(rawValue: 4), withoutEscapingSlashes = Self(rawValue: 8)
@@ -380,14 +380,14 @@ struct JSONOutput {
         case JSONText.null: return NSNull()
         case JSONText.no: return NSNumber(value: false)
         case JSONText.yes: return NSNumber(value: true)
-        case JSONText.text, JSONText.escaped: return try t.string(i)
+        case JSONText.text, JSONText.escaped: return NSString(holding: try t.string(i))
         case JSONText.whole, JSONText.real: return try number(t, i)
         case JSONText.list:
             var out: [Any] = [], at = i + 2
             let n = t.count(i)
             out.reserveCapacity(n)
             for _ in 0..<n { out.append(try value(t, at, open)); at = t.after(at) }
-            return open ? NSMutableArray(array: out) : out
+            return open ? NSMutableArray(array: out) : NSArray(array: out)
         default:
             let n = t.count(i)
             var out = [String: Any](minimumCapacity: n), at = i + 2
@@ -397,7 +397,7 @@ struct JSONOutput {
                 if out[key] == nil { out[key] = try value(t, at, open) }
                 at = t.after(at)
             }
-            return open ? NSMutableDictionary(dictionary: out) : out
+            return open ? NSMutableDictionary(plain: out) : NSDictionary(plain: out)
         }
     }
     private static func number(_ t: JSONText, _ i: Int) throws -> NSNumber {

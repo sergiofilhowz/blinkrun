@@ -153,7 +153,7 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
         }
@@ -169,8 +169,8 @@ extension Slider: Made {
         }
         return HStack {
             if let least { least }
-            Sketch(height: 31) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
-                .overlay { GeometryReader { g in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in editing(true); go(to: (v.location.x - 18.5) / max(1, g.size.width - 37)) }.onEnded { _ in editing(false) }) } }
+            Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
+                .overlay { GeometryReader { g in Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in editing(true); let at = (v.location.x - 18.5) / max(1, g.size.width - 37); go(to: n.env.isTurned ? 1 - at : at) }.onEnded { _ in editing(false) }) } }
                 .accessibilityValue("\(Int((part * 100).rounded()))%")
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
             if let most { most }
@@ -187,7 +187,7 @@ extension Stepper: Made {
                 Button(action: { up?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel("Increment").disabled(!more)
             }
             .buttonStyle(QuietButtonStyle())
-            .background { Sketch { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
+            .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList ? -6 : 0)
         }
     }

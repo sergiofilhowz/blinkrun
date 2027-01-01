@@ -49,7 +49,7 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
 
 // MARK: Shapes
 
-public struct CGPoint: Hashable, Codable, CustomDebugStringConvertible, Sendable {
+@_foreign public struct CGPoint: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var x: CGFloat, y: CGFloat
     public init() { (x, y) = (0, 0) }
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
@@ -61,7 +61,7 @@ public struct CGPoint: Hashable, Codable, CustomDebugStringConvertible, Sendable
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(x); try all.encode(y) }
     public var debugDescription: String { "(\(x), \(y))" }
 }
-public struct CGSize: Hashable, Codable, CustomDebugStringConvertible, Sendable {
+@_foreign public struct CGSize: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var width: CGFloat, height: CGFloat
     public init() { (width, height) = (0, 0) }
     public init(width: CGFloat, height: CGFloat) { (self.width, self.height) = (width, height) }
@@ -72,7 +72,7 @@ public struct CGSize: Hashable, Codable, CustomDebugStringConvertible, Sendable 
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(width); try all.encode(height) }
     public var debugDescription: String { "(\(width), \(height))" }
 }
-public struct CGVector: Hashable, Codable, Sendable {
+@_foreign public struct CGVector: Hashable, Codable, Sendable {
     public var dx: CGFloat, dy: CGFloat
     public init() { (dx, dy) = (0, 0) }
     public init(dx: CGFloat, dy: CGFloat) { (self.dx, self.dy) = (dx, dy) }
@@ -85,7 +85,7 @@ public struct CGVector: Hashable, Codable, Sendable {
 
 public enum CGRectEdge: UInt32, Sendable { case minXEdge, minYEdge, maxXEdge, maxYEdge }
 
-public struct CGRect: Hashable, Codable, CustomDebugStringConvertible, Sendable {
+@_foreign public struct CGRect: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var origin: CGPoint, size: CGSize
     public init() { (origin, size) = (CGPoint(), CGSize()) }
     public init(origin: CGPoint, size: CGSize) { (self.origin, self.size) = (origin, size) }
@@ -170,7 +170,7 @@ public struct CGRect: Hashable, Codable, CustomDebugStringConvertible, Sendable 
 }
 
 /// x' = a·x + c·y + tx, y' = b·x + d·y + ty
-public struct CGAffineTransform: Hashable, Codable, Sendable {
+@_foreign public struct CGAffineTransform: Hashable, Codable, Sendable {
     public var a: CGFloat, b: CGFloat, c: CGFloat, d: CGFloat, tx: CGFloat, ty: CGFloat
     public init() { self = .identity }
     public init(a: CGFloat, b: CGFloat, c: CGFloat, d: CGFloat, tx: CGFloat, ty: CGFloat) { (self.a, self.b, self.c, self.d, self.tx, self.ty) = (a, b, c, d, tx, ty) }

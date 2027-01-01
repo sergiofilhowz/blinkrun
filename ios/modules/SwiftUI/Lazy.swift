@@ -7,6 +7,8 @@ import UIKit
     /// The box that the elements are in.
     var lazyBox: Box? { get }
     var lazyAxis: Axis { get }
+    /// Those under it that may have elements without a view, as of the last change of the tree.
+    var sleepers: (at: Int, all: [any Sleeper])? { get set }
 }
 /// A node that has elements without a view.
 @MainActor protocol Sleeper: Node {
@@ -43,11 +45,14 @@ extension Lazy {
         guard let own = lazyBox, let canvas = own.canvas, h.view.window != nil || !(canvas.view is UIScrollView) else { return }
         let scroll = canvas.view as? UIScrollView, seen = scroll?.bounds
         if let seen, seen.width <= 0 || seen.height <= 0 { return }
-        var all: [any Sleeper] = []
-        func look(_ n: Node) { if let s = n as? any Sleeper, !s.sleeping.isEmpty { all.append(s) }; for k in n.kids where !(k is any Scrolls) { look(k) } }
-        for k in kids { look(k) }
+        if sleepers?.at != h.changes {
+            var all: [any Sleeper] = []
+            func look(_ n: Node) { if let s = n as? any Sleeper { all.append(s) }; for k in n.kids where !(k is any Scrolls) { look(k) } }
+            for k in kids { look(k) }
+            sleepers = (h.changes, all)
+        }
         var shift: CGFloat = 0
-        for s in all where s.lazyAbove === self {
+        for s in sleepers!.all where !s.sleeping.isEmpty && s.lazyAbove === self {
             let late = s.sleeping.filter { b in b.canvas === canvas && (seen.map { b.frame.intersects($0.insetBy(dx: -0.01, dy: -0.01)) } ?? true) }
             guard !late.isEmpty else { continue }
             s.wake(late.map(\.index))

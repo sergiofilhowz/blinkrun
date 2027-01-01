@@ -52,6 +52,8 @@ if vm.wants_collection() {
 - `vm->serialize_with(host, v, transfer)`, `vm->deserialize(host, bytes)`: structured clones, also between processes. Objects of the host go
   through `Host->write_object` and `Host->read_object`.
 - `Options.library`: code of ours; its functions print as `[native code]` (unless `shows_source`), its frames stay out of `Error.stack`.
+- `vm->speak_webkit()`, for a realm, and `Options.webkit`, for what is compiled, have errors say what Safari's engine says: the text with the piece of source
+  (`null is not an object (evaluating 'a.b')`), `line`, `column` and `sourceURL`, and a `stack` of `name@url:line:column`. Only what throws asks for it.
 - `vm->trace_element(id, name)`: a native that waits for several promises names itself in the stacks of what awaits it
   (`at async Promise.all (index 0)`).
 - `vm->own_names(host, o)`: the names that `Object.keys` gives, from a cache by shape. `vm.memory()`: what a realm takes, by part.

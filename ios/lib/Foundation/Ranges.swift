@@ -2,7 +2,7 @@ public let NSNotFound = Int.max
 public typealias NSRangePointer = UnsafeMutablePointer<NSRange>
 
 /// Where something is in a text (in UTF-16 units) or a list, as Objective-C says it.
-public struct NSRange: Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
+@_foreign("_NSRange") public struct NSRange: Hashable, Codable, CustomStringConvertible, CustomDebugStringConvertible, Sendable {
     public var location: Int, length: Int
     public init() { (location, length) = (0, 0) }
     public init(location: Int, length: Int) { (self.location, self.length) = (location, length) }
@@ -305,7 +305,7 @@ open class NSMutableIndexSet: NSIndexSet, @unchecked Sendable {
     open func shiftIndexesStarting(at i: Int, by delta: Int) { held.shift(startingAt: i, by: delta) }
 }
 
-public struct NSEnumerationOptions: OptionSet, Sendable {
+@_foreign public struct NSEnumerationOptions: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let concurrent = Self(rawValue: 1), reverse = Self(rawValue: 2)

@@ -1422,7 +1422,10 @@ pub const W_X_ONCE_BEGIN: u32 = 473
 // `_onceEnd`
 pub const W_X_ONCE_END: u32 = 474
 
-pub const WORD_COUNT: usize = 474
+// `_foreign`
+pub const W_X_FOREIGN: u32 = 475
+
+pub const WORD_COUNT: usize = 475
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1902,4 +1905,5 @@ const WORDS: [WORD_COUNT]String = [
     "_backTo",
     "_onceBegin",
     "_onceEnd",
+    "_foreign",
 ]

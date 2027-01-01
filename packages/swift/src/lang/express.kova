@@ -142,6 +142,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.ArrayLiteral => {
             let element: u32 = w->new_var(node)
+            if w.split.node == node {
+                return w->visit_split(node, element, 0)
+            }
             for i in 0..<w.p.tree.count(n.a) {
                 let item: u32 = w.p.tree.item(n.a, i)
                 let type: u32 = w->visit(item)
@@ -152,6 +155,9 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         Nk.DictionaryLiteral => {
             let key: u32 = w->new_var(node)
             let value: u32 = w->new_var(node)
+            if w.split.node == node {
+                return w->visit_split(node, key, value)
+            }
             for i in 0..<w.p.tree.count(n.a) {
                 let item: u32 = w.p.tree.item(n.a, i)
                 let type: u32 = w->visit(item)
@@ -2007,8 +2013,33 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         return w->fail(made.wrong_node, made.wrong)
     }
     if result == 0 {
-        let con: Con = Program.plain(Ck.Give, made.result, c.b, 0, 0, c.node)
+        var ends: u32 = 0
+        if made.result == T_VOID && w.node(c.node).kind == Nk.Closure {
+            if !w->shape_of(c.node).returns && !w.is_end_reached(w.node(c.node).a) {
+                ends = NEVER_ENDS
+            }
+        }
+        let con: Con = Program.plain(Ck.Give, made.result, c.b, 0, ends, c.node)
         w->add(con)
     }
     return true
+}
+
+// Whether what follows the statements of a closure may be reached: not after a `throw`.
+fn (w: Program).is_end_reached(closure: u32) bool {
+    let block: Node = w.node(w.field(closure, CL_BLOCK))
+    let count: usize = w.p.tree.count(block.a)
+    if count == 0 {
+        return true
+    }
+    let last: Node = w.node(w.p.tree.item(block.a, count - 1))
+    if last.kind == Nk.While {
+        let list: u32 = last.a
+        if w.p.tree.count(list) != 1 {
+            return true
+        }
+        let only: Node = w.node(w.p.tree.item(list, 0))
+        return only.kind != Nk.BoolLiteral || only.a == 0
+    }
+    return last.kind != Nk.Throw
 }

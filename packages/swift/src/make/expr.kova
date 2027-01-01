@@ -1440,7 +1440,14 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
     let mark: u32 = m.mark()
     let called: lang::Node = m.w.node(n.a)
     if m.w.is_type_of(n) {
-        return m->dynamic_type(m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b))
+        let of: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
+        let v: Val = m->expr(of)
+        if m.w.types.kind(m.w.facts[usize(of)].type) == lang::Kd.Param && m.holds_class(v.type) {
+            // A `T` that is an `A.Type`: what it is, and not only that it is one of those
+            let type: u32 = m.w.types->make(lang::Kd.Meta, v.type, [])
+            return m->call_runtime("meta_of", [m->loaded(v).v[0]], 1).as_type(type)
+        }
+        return m->dynamic_type(v)
     }
     // `T(…)`, or `x(…)` with a `callAsFunction`
     if x.found && x.main.how == lang::HOW_SELF {
@@ -1683,8 +1690,10 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
         self = m->meta(base)
     }
     if m.expecting == node {
+        // What is compared is there until it is told.
         let kept: List<Val> = args.clone()
-        let v: Val = m->call(r, own args, self)
+        let later: Request = Request.of(p.decl, pack, base, m.mark())
+        let v: Val = m->call(later, own args, self)
         m.expecting = 0
         return m->tell_sides(node, nodes, kept, v)
     }

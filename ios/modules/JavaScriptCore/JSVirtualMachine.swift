@@ -10,7 +10,7 @@ open class JSVirtualMachine: NSObject {
     private var things: [UInt32: AnyObject] = [:]
     private var numbers: [ObjectIdentifier: UInt32] = [:]
     private var last: UInt32 = 0
-    private var classes: [ObjectIdentifier: (number: UInt32, object: Opaque)] = [:]
+    private var classes: [ObjectIdentifier: (number: UInt32, object: Opaque, exports: [Export])] = [:]
     /// The calls out of scripts that haven't come back. Only the last one can: who else has an answer waits until it is the last.
     private var calls: [UInt32] = []
     private let line = _Line()
@@ -58,7 +58,7 @@ open class JSVirtualMachine: NSObject {
     func number(ofClass type: AnyClass) -> UInt32 {
         if let known = classes[ObjectIdentifier(type)] { return known.number }
         let number = UInt32(classes.count + 1)
-        classes[ObjectIdentifier(type)] = (number, Opaque(type))
+        classes[ObjectIdentifier(type)] = (number, Opaque(type), Export.all(of: type))
         return number
     }
     /// A class as an object that scripts can have
@@ -66,6 +66,7 @@ open class JSVirtualMachine: NSObject {
         let object = classes[ObjectIdentifier(type)]!.object
         return number(of: object, object)
     }
+    func exports(of type: AnyClass) -> [Export] { classes[ObjectIdentifier(type)]!.exports }
     /// What a script had of ours, as it was.
     func thing(_ number: UInt32) -> Any? {
         switch things[number] {
@@ -103,7 +104,7 @@ open class JSVirtualMachine: NSObject {
             back.word(id)
             back.word(fiber)
             let context = context(reply.word())
-            context.run(things[reply.word()] as! Function, &reply, &back)
+            context.run(things[reply.word()] as! Function, things[reply.word()], &reply, &back)
             while calls.last != fiber { line.wait() }
             calls.removeLast()
             line.callAll()

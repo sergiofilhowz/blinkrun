@@ -388,6 +388,10 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
             let made: u32 = w.field(n.c, FN_KIND)
             if n.kind == Nk.Init && (made & 3) != 0 {
                 flags |= D_FAILABLE
+                if made == 2 {
+                    // `init!()`
+                    flags |= D_FORCED
+                }
             }
             if n.kind == Nk.Subscript {
                 flags |= w.accessor_flags(w.field(n.c, FN_BODY)) | D_COMPUTED

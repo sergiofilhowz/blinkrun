@@ -8,7 +8,7 @@ public typealias AVAudioFramePosition = Int64
 public typealias AVAudioChannelCount = UInt32
 public typealias AVAudioNodeBus = Int
 public typealias AVAudioPacketCount = UInt32
-public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32; var bytes: Int { [0, 4, 8, 2, 4][Int(rawValue)] } }
+@_foreign public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32; var bytes: Int { [0, 4, 8, 2, 4][Int(rawValue)] } }
 public let AVFormatIDKey = "AVFormatIDKey", AVSampleRateKey = "AVSampleRateKey", AVNumberOfChannelsKey = "AVNumberOfChannelsKey", AVEncoderBitRateKey = "AVEncoderBitRateKey", AVEncoderAudioQualityKey = "AVEncoderAudioQualityKey", AVLinearPCMBitDepthKey = "AVLinearPCMBitDepthKey", AVLinearPCMIsFloatKey = "AVLinearPCMIsFloatKey", AVLinearPCMIsBigEndianKey = "AVLinearPCMIsBigEndianKey", AVLinearPCMIsNonInterleaved = "AVLinearPCMIsNonInterleaved"
 
 public final class AVAudioFormat: NSObject, @unchecked Sendable {
@@ -61,8 +61,8 @@ public final class AVAudioTime: NSObject, @unchecked Sendable {
     public class func seconds(forHostTime t: UInt64) -> TimeInterval { Double(t) / 1e9 }
     public class func hostTime(forSeconds s: TimeInterval) -> UInt64 { UInt64(s * 1e9) }
 }
-public enum AVAudioConverterInputStatus: Int, Sendable { case haveData, noDataNow, endOfStream }
-public enum AVAudioConverterOutputStatus: Int, Sendable { case haveData, inputRanDry, endOfStream, error }
+@_foreign public enum AVAudioConverterInputStatus: Int, Sendable { case haveData, noDataNow, endOfStream }
+@_foreign public enum AVAudioConverterOutputStatus: Int, Sendable { case haveData, inputRanDry, endOfStream, error }
 public final class AVAudioConverter: NSObject, @unchecked Sendable {
     public typealias InputBlock = (AVAudioPacketCount, UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer?
     public let inputFormat: AVAudioFormat, outputFormat: AVAudioFormat
@@ -98,8 +98,8 @@ open class AVAudioMixerNode: AVAudioNode, @unchecked Sendable { open var outputV
 open class AVAudioIONode: AVAudioNode, @unchecked Sendable { open private(set) var isVoiceProcessingEnabled = false; open func setVoiceProcessingEnabled(_ on: Bool) throws { isVoiceProcessingEnabled = on } }
 open class AVAudioInputNode: AVAudioIONode, @unchecked Sendable { open var isVoiceProcessingInputMuted = false, isVoiceProcessingAGCEnabled = true }
 open class AVAudioOutputNode: AVAudioIONode, @unchecked Sendable {}
-public struct AVAudioPlayerNodeBufferOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let loops = Self(rawValue: 1), interrupts = Self(rawValue: 2), interruptsAtLoop = Self(rawValue: 4) }
-public enum AVAudioPlayerNodeCompletionCallbackType: Int, Sendable { case dataConsumed, dataRendered, dataPlayedBack }
+@_foreign public struct AVAudioPlayerNodeBufferOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let loops = Self(rawValue: 1), interrupts = Self(rawValue: 2), interruptsAtLoop = Self(rawValue: 4) }
+@_foreign public enum AVAudioPlayerNodeCompletionCallbackType: Int, Sendable { case dataConsumed, dataRendered, dataPlayedBack }
 open class AVAudioPlayerNode: AVAudioNode, @unchecked Sendable {
     public private(set) var isPlaying = false
     open var volume: Float = 1
@@ -114,8 +114,8 @@ open class AVAudioPlayerNode: AVAudioNode, @unchecked Sendable {
     open func scheduleBuffer(_ b: AVAudioPCMBuffer, at: AVAudioTime?, options: AVAudioPlayerNodeBufferOptions = [], completionCallbackType: AVAudioPlayerNodeCompletionCallbackType, completionHandler: ((AVAudioPlayerNodeCompletionCallbackType) -> Void)? = nil) {}
     open func scheduleBuffer(_ b: AVAudioPCMBuffer, completionCallbackType: AVAudioPlayerNodeCompletionCallbackType, completionHandler: ((AVAudioPlayerNodeCompletionCallbackType) -> Void)? = nil) {}
 }
-public enum AVAudioEngineManualRenderingMode: Int, Sendable { case offline, realtime }
-public enum AVAudioEngineManualRenderingStatus: Int, Sendable { case error = -1, success, insufficientDataFromInputNode, cannotDoInCurrentContext }
+@_foreign public enum AVAudioEngineManualRenderingMode: Int, Sendable { case offline, realtime }
+@_foreign public enum AVAudioEngineManualRenderingStatus: Int, Sendable { case error = -1, success, insufficientDataFromInputNode, cannotDoInCurrentContext }
 open class AVAudioEngine: NSObject, @unchecked Sendable {
     public override init() { super.init() }
     public private(set) lazy var inputNode: AVAudioInputNode = { let n = AVAudioInputNode(); n.engine = self; return n }()
@@ -145,16 +145,16 @@ public let AVAudioSessionInterruptionTypeKey = "AVAudioSessionInterruptionTypeKe
 public final class AVAudioSessionPortDescription: NSObject, @unchecked Sendable { public let portType: AVAudioSession.Port, portName: String, uid: String; init(_ t: AVAudioSession.Port, _ n: String) { (portType, portName, uid) = (t, n, n) } }
 public final class AVAudioSessionRouteDescription: NSObject, @unchecked Sendable { public let inputs: [AVAudioSessionPortDescription], outputs: [AVAudioSessionPortDescription]; init(_ i: [AVAudioSessionPortDescription], _ o: [AVAudioSessionPortDescription]) { (inputs, outputs) = (i, o) } }
 public final class AVAudioSession: NSObject, @unchecked Sendable {
-    public struct Category: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let ambient = Self(rawValue: "AVAudioSessionCategoryAmbient"), soloAmbient = Self(rawValue: "AVAudioSessionCategorySoloAmbient"), playback = Self(rawValue: "AVAudioSessionCategoryPlayback"), record = Self(rawValue: "AVAudioSessionCategoryRecord"), playAndRecord = Self(rawValue: "AVAudioSessionCategoryPlayAndRecord"), multiRoute = Self(rawValue: "AVAudioSessionCategoryMultiRoute") }
-    public struct Mode: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let `default` = Self(rawValue: "AVAudioSessionModeDefault"), voiceChat = Self(rawValue: "AVAudioSessionModeVoiceChat"), videoChat = Self(rawValue: "AVAudioSessionModeVideoChat"), moviePlayback = Self(rawValue: "AVAudioSessionModeMoviePlayback"), measurement = Self(rawValue: "AVAudioSessionModeMeasurement"), spokenAudio = Self(rawValue: "AVAudioSessionModeSpokenAudio"), videoRecording = Self(rawValue: "AVAudioSessionModeVideoRecording") }
-    public struct CategoryOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let mixWithOthers = Self(rawValue: 1), duckOthers = Self(rawValue: 2), allowBluetoothHFP = Self(rawValue: 4), allowBluetooth = Self(rawValue: 4), defaultToSpeaker = Self(rawValue: 8), interruptSpokenAudioAndMixWithOthers = Self(rawValue: 17), allowBluetoothA2DP = Self(rawValue: 32), allowAirPlay = Self(rawValue: 64) }
-    public struct SetActiveOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let notifyOthersOnDeactivation = Self(rawValue: 1) }
-    public struct InterruptionOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let shouldResume = Self(rawValue: 1) }
-    public enum InterruptionType: UInt, Sendable { case ended, began }
-    public enum RouteChangeReason: UInt, Sendable { case unknown, newDeviceAvailable, oldDeviceUnavailable, categoryChange, override, wakeFromSleep = 6, noSuitableRouteForCategory, routeConfigurationChange }
-    public enum PortOverride: UInt, Sendable { case none, speaker = 0x73706B72 }
-    public enum RecordPermission: UInt, Sendable { case undetermined = 0x756E6474, denied = 0x64656E79, granted = 0x67726E74 }
-    public struct Port: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let builtInMic = Self(rawValue: "MicrophoneBuiltIn"), headsetMic = Self(rawValue: "MicrophoneWired"), builtInSpeaker = Self(rawValue: "Speaker"), builtInReceiver = Self(rawValue: "Receiver"), headphones = Self(rawValue: "Headphones"), bluetoothA2DP = Self(rawValue: "BluetoothA2DPOutput"), bluetoothHFP = Self(rawValue: "BluetoothHFP"), bluetoothLE = Self(rawValue: "BluetoothLE"), airPlay = Self(rawValue: "AirPlay"), carAudio = Self(rawValue: "CarAudio"), HDMI = Self(rawValue: "HDMIOutput"), lineOut = Self(rawValue: "LineOut"), usbAudio = Self(rawValue: "USBAudio") }
+    @_foreign public struct Category: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let ambient = Self(rawValue: "AVAudioSessionCategoryAmbient"), soloAmbient = Self(rawValue: "AVAudioSessionCategorySoloAmbient"), playback = Self(rawValue: "AVAudioSessionCategoryPlayback"), record = Self(rawValue: "AVAudioSessionCategoryRecord"), playAndRecord = Self(rawValue: "AVAudioSessionCategoryPlayAndRecord"), multiRoute = Self(rawValue: "AVAudioSessionCategoryMultiRoute") }
+    @_foreign public struct Mode: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let `default` = Self(rawValue: "AVAudioSessionModeDefault"), voiceChat = Self(rawValue: "AVAudioSessionModeVoiceChat"), videoChat = Self(rawValue: "AVAudioSessionModeVideoChat"), moviePlayback = Self(rawValue: "AVAudioSessionModeMoviePlayback"), measurement = Self(rawValue: "AVAudioSessionModeMeasurement"), spokenAudio = Self(rawValue: "AVAudioSessionModeSpokenAudio"), videoRecording = Self(rawValue: "AVAudioSessionModeVideoRecording") }
+    @_foreign public struct CategoryOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let mixWithOthers = Self(rawValue: 1), duckOthers = Self(rawValue: 2), allowBluetoothHFP = Self(rawValue: 4), allowBluetooth = Self(rawValue: 4), defaultToSpeaker = Self(rawValue: 8), interruptSpokenAudioAndMixWithOthers = Self(rawValue: 17), allowBluetoothA2DP = Self(rawValue: 32), allowAirPlay = Self(rawValue: 64) }
+    @_foreign public struct SetActiveOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let notifyOthersOnDeactivation = Self(rawValue: 1) }
+    @_foreign public struct InterruptionOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let shouldResume = Self(rawValue: 1) }
+    @_foreign public enum InterruptionType: UInt, Sendable { case ended, began }
+    @_foreign public enum RouteChangeReason: UInt, Sendable { case unknown, newDeviceAvailable, oldDeviceUnavailable, categoryChange, override, wakeFromSleep = 6, noSuitableRouteForCategory, routeConfigurationChange }
+    @_foreign public enum PortOverride: UInt, Sendable { case none, speaker = 0x73706B72 }
+    @_foreign public enum RecordPermission: UInt, Sendable { case undetermined = 0x756E6474, denied = 0x64656E79, granted = 0x67726E74 }
+    @_foreign public struct Port: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let builtInMic = Self(rawValue: "MicrophoneBuiltIn"), headsetMic = Self(rawValue: "MicrophoneWired"), builtInSpeaker = Self(rawValue: "Speaker"), builtInReceiver = Self(rawValue: "Receiver"), headphones = Self(rawValue: "Headphones"), bluetoothA2DP = Self(rawValue: "BluetoothA2DPOutput"), bluetoothHFP = Self(rawValue: "BluetoothHFP"), bluetoothLE = Self(rawValue: "BluetoothLE"), airPlay = Self(rawValue: "AirPlay"), carAudio = Self(rawValue: "CarAudio"), HDMI = Self(rawValue: "HDMIOutput"), lineOut = Self(rawValue: "LineOut"), usbAudio = Self(rawValue: "USBAudio") }
     private static let one = AVAudioSession()
     public class func sharedInstance() -> AVAudioSession { one }
     public private(set) var category = Category.soloAmbient, mode = Mode.default, categoryOptions: CategoryOptions = [], isActive = false
@@ -210,7 +210,7 @@ open class AVAudioPlayer: NSObject, @unchecked Sendable {
     open func pause() {}
     open func stop() {}
 }
-public enum AVSpeechBoundary: Int, Sendable { case immediate, word }
+@_foreign public enum AVSpeechBoundary: Int, Sendable { case immediate, word }
 public final class AVSpeechSynthesisVoice: NSObject, @unchecked Sendable { public let language: String, identifier: String, name: String; public init?(language: String?) { (self.language, identifier, name) = (language ?? "en-US", language ?? "en-US", "Voice") }; public class func speechVoices() -> [AVSpeechSynthesisVoice] { [AVSpeechSynthesisVoice(language: "en-US")!] } }
 public final class AVSpeechUtterance: NSObject, @unchecked Sendable { public let speechString: String; public var voice: AVSpeechSynthesisVoice?, rate: Float = 0.5, volume: Float = 1, pitchMultiplier: Float = 1, preUtteranceDelay: TimeInterval = 0, postUtteranceDelay: TimeInterval = 0; public init(string: String) { speechString = string } }
 public protocol AVSpeechSynthesizerDelegate: NSObjectProtocol { func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart: AVSpeechUtterance); func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish: AVSpeechUtterance); func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel: AVSpeechUtterance) }
