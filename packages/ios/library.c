@@ -1007,6 +1007,9 @@ static const uint8_t lib_Foundation_Sharing_swift[] = {
 static const uint8_t lib_Foundation_Sockets_swift[] = {
 #embed "../../ios/lib/Foundation/Sockets.swift"
 };
+static const uint8_t lib_Foundation_Sorting_swift[] = {
+#embed "../../ios/lib/Foundation/Sorting.swift"
+};
 static const uint8_t lib_Foundation_Streams_swift[] = {
 #embed "../../ios/lib/Foundation/Streams.swift"
 };
@@ -1922,6 +1925,9 @@ static const uint8_t modules_XCUIAutomation_Elements_swift[] = {
 static const uint8_t modules_XCUIAutomation_Interruptions_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Interruptions.swift"
 };
+static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
+#embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift"
+};
 
 static const struct {
   const char *name;
@@ -2263,6 +2269,7 @@ static const struct {
     {"lib/Foundation/SecTexts.swift", lib_Foundation_SecTexts_swift, sizeof lib_Foundation_SecTexts_swift},
     {"lib/Foundation/Sharing.swift", lib_Foundation_Sharing_swift, sizeof lib_Foundation_Sharing_swift},
     {"lib/Foundation/Sockets.swift", lib_Foundation_Sockets_swift, sizeof lib_Foundation_Sockets_swift},
+    {"lib/Foundation/Sorting.swift", lib_Foundation_Sorting_swift, sizeof lib_Foundation_Sorting_swift},
     {"lib/Foundation/Streams.swift", lib_Foundation_Streams_swift, sizeof lib_Foundation_Streams_swift},
     {"lib/Foundation/StringEncoding.swift", lib_Foundation_StringEncoding_swift, sizeof lib_Foundation_StringEncoding_swift},
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift},
@@ -2568,6 +2575,7 @@ static const struct {
     {"modules/XCUIAutomation/Audits.swift", modules_XCUIAutomation_Audits_swift, sizeof modules_XCUIAutomation_Audits_swift},
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
+    {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

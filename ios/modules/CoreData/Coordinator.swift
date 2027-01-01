@@ -211,7 +211,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
 
 extension NSManagedObjectModel {
     /// The entity that a class of an app stands for
-    final func _entity(of t: NSManagedObject.Type) -> NSEntityDescription? {
+    public final func _entity(of t: NSManagedObject.Type) -> NSEntityDescription? {
         if let known = _byClass[ObjectIdentifier(t)] { return known }
         let found = entities.first { $0._type == t }
         if let found { _byClass[ObjectIdentifier(t)] = found }
