@@ -2281,7 +2281,7 @@ fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
         }
         at = type
         for at != 0 {
-            if w.types.param(f, 1) == at {
+            if w.types.param(f, 1) == at || w.unwrapped(w.types.param(f, 1)) == at {
                 return w.types.param(f, 0)
             }
             at = w.unwrapped(at)

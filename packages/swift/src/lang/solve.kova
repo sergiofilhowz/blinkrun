@@ -1338,6 +1338,10 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
             if w.unwrapped(to) != 0 {
                 return w->relate(from, to, Ck.Equal, node)
             }
+            if from != to && w.types.kind(from) == Kd.Any && w.types.kind(to) == Kd.Any {
+                // `P.self` rather as what it is than as a `Q.Type`
+                w->cost(SC_USER)
+            }
             return w->relate(from, to, Ck.Convert, node)
         }
         Kd.Inout => return false
