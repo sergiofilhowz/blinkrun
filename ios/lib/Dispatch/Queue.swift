@@ -348,9 +348,9 @@ public final class DispatchGroup: DispatchObject, @unchecked Sendable {
         told = []
         for (queue, body) in all { queue.async(execute: body) }
     }
-    public func wait() { if count > 0 { line.wait() } }
-    public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: timeout.rawValue) ? .success : .timedOut }
-    public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: wallTimeout.uptime) ? .success : .timedOut }
+    @available(*, noasync, message: "Use a TaskGroup instead") public func wait() { if count > 0 { line.wait() } }
+    @available(*, noasync, message: "Use a TaskGroup instead") public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: timeout.rawValue) ? .success : .timedOut }
+    @available(*, noasync, message: "Use a TaskGroup instead") public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return count == 0 || line.wait(until: wallTimeout.uptime) ? .success : .timedOut }
     public func notify(qos: DispatchQoS = .unspecified, flags: DispatchWorkItemFlags = [], queue: DispatchQueue, @_implicitSelfCapture execute work: @escaping @convention(block) () -> Void) {
         if count == 0 { queue.async(execute: work) } else { told.append((queue, work)) }
     }
@@ -367,9 +367,9 @@ public final class DispatchSemaphore: DispatchObject, @unchecked Sendable {
         value += 1
         return 0
     }
-    public func wait() { if value > 0 { value -= 1 } else { line.wait() } }
-    public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return wait(until: timeout.rawValue) }
-    public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return wait(until: wallTimeout.uptime) }
+    @available(*, noasync, message: "Await a Task handle instead") public func wait() { if value > 0 { value -= 1 } else { line.wait() } }
+    @available(*, noasync, message: "Await a Task handle instead") public func wait(timeout: DispatchTime) -> DispatchTimeoutResult { return wait(until: timeout.rawValue) }
+    @available(*, noasync, message: "Await a Task handle instead") public func wait(wallTimeout: DispatchWallTime) -> DispatchTimeoutResult { return wait(until: wallTimeout.uptime) }
     private func wait(until: UInt64) -> DispatchTimeoutResult {
         if value > 0 { value -= 1; return .success }
         return line.wait(until: until) ? .success : .timedOut

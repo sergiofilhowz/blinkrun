@@ -42,9 +42,9 @@ open class Thread: NSObject, @unchecked Sendable {
     open var isFinished: Bool { ended }
     open var isMainThread: Bool { isMain }
 
-    open class var isMainThread: Bool { _onMain() }
+    @available(*, noasync, message: "Work intended for the main actor should be marked with @MainActor") open class var isMainThread: Bool { _onMain() }
     open class var main: Thread { first }
-    open class var current: Thread {
+    @available(*, noasync, message: "Thread.current cannot be used from async contexts.") open class var current: Thread {
         if isMainThread { return first }
         let serial = _stackSerial()
         if let one = running[serial] { return one }
@@ -65,17 +65,17 @@ open class Thread: NSObject, @unchecked Sendable {
 
     open class func isMultiThreaded() -> Bool { true }
     open class func detachNewThread(_ block: @escaping @Sendable () -> Void) { Thread(block: block).start() }
-    open class func sleep(until date: Date) { sleep(forTimeInterval: date.timeIntervalSinceNow) }
-    open class func sleep(forTimeInterval interval: TimeInterval) { if interval > 0 { _rest(until: _uptime(after: interval)) } else { _yieldStack() } }
+    @available(*, noasync, message: "Use Task.sleep(until:clock:) instead.") open class func sleep(until date: Date) { sleep(forTimeInterval: date.timeIntervalSinceNow) }
+    @available(*, noasync, message: "Use Task.sleep(until:clock:) instead.") open class func sleep(forTimeInterval interval: TimeInterval) { if interval > 0 { _rest(until: _uptime(after: interval)) } else { _yieldStack() } }
     /// What the stack holds stays: nothing of it runs again.
-    open class func exit() {
+    @available(*, noasync, message: "Threads used in asynchronous contexts cannot be explicitly exited.") open class func exit() {
         let t = current
         if t.isMain { _native_exit(0) }
         end(t)
         while true { _park() }
     }
     open class func setThreadPriority(_ p: Double) -> Bool { true }
-    open class func threadPriority() -> Double { 0.5 }
+    @available(*, noasync, message: "Threads used in asynchronous context cannot get priorities.") open class func threadPriority() -> Double { 0.5 }
     /// As `backtrace_symbols` writes them, but with the names as they are in the program and not as a linker has them.
     open class var callStackSymbols: [String] {
         calls().enumerated().map { i, c in
@@ -99,8 +99,8 @@ func _uptime(after seconds: TimeInterval) -> UInt64 { seconds <= 0 ? _now(0) : s
 // MARK: Locks
 
 public protocol NSLocking {
-    func lock()
-    func unlock()
+    @available(*, noasync, message: "Use async-safe scoped locking instead") func lock()
+    @available(*, noasync, message: "Use async-safe scoped locking instead") func unlock()
 }
 extension NSLocking {
     public func withLock<R>(_ body: () throws -> R) rethrows -> R {
@@ -116,61 +116,77 @@ open class NSLock: NSObject, NSLocking, @unchecked Sendable {
     open var name: String?
     public override init() {}
     /// Who has waited gets it from who lets it go.
-    open func lock() { if held { wait(.max) } else { held = true } }
-    open func `try`() -> Bool { if held { return false }; held = true; return true }
-    open func lock(before limit: Date) -> Bool { `try`() || wait(_uptime(after: limit.timeIntervalSinceNow)) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock() { if held { wait(.max) } else { held = true } }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func `try`() -> Bool { if held { return false }; held = true; return true }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(before limit: Date) -> Bool { `try`() || wait(_uptime(after: limit.timeIntervalSinceNow)) }
     @discardableResult private func wait(_ until: UInt64) -> Bool {
         let own = line ?? _Line()
         line = own
         return own.wait(until: until)
     }
-    open func unlock() { if line == nil || !line!.callOne() { held = false } }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() { if line == nil || !line!.callOne() { held = false } }
 }
 open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
     private var owner = 0, count = 0
     private let line = _Line()
     open var name: String?
+    fileprivate var isMine: Bool { owner == _stackSerial() }
     public override init() {}
-    open func lock() {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock() {
         let me = _stackSerial()
         while owner != 0 && owner != me { line.wait() }
         owner = me
         count += 1
     }
-    open func `try`() -> Bool {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func `try`() -> Bool {
         let me = _stackSerial()
         if owner != 0 && owner != me { return false }
         owner = me
         count += 1
         return true
     }
-    open func lock(before limit: Date) -> Bool {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(before limit: Date) -> Bool {
         let until = _uptime(after: limit.timeIntervalSinceNow)
         while !`try`() { if !line.wait(until: until) { return false } }
         return true
     }
-    open func unlock() {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() {
         count -= 1
         if count <= 0 { (owner, count) = (0, 0); line.callOne() }
     }
+}
+/// `@synchronized` of Objective-C: one lock for each object, there while somebody has it or waits for it.
+nonisolated(unsafe) private var synchronized: [ObjectIdentifier: (lock: NSRecursiveLock, users: Int)] = [:]
+@discardableResult public func objc_sync_enter(_ obj: Any) -> Int32 {
+    let key = ObjectIdentifier(obj as AnyObject), known = synchronized[key], lock = known?.lock ?? NSRecursiveLock()
+    synchronized[key] = (lock, (known?.users ?? 0) + 1)
+    lock.lock()
+    return 0
+}
+@discardableResult public func objc_sync_exit(_ obj: Any) -> Int32 {
+    let key = ObjectIdentifier(obj as AnyObject)
+    guard let (lock, users) = synchronized[key], lock.isMine else { return -1 }
+    synchronized[key] = users == 1 ? nil : (lock, users - 1)
+    lock.unlock()
+    return 0
 }
 open class NSCondition: NSObject, NSLocking, @unchecked Sendable {
     private let own = NSLock(), line = _Line()
     open var name: String?
     public override init() {}
-    open func lock() { own.lock() }
-    open func unlock() { own.unlock() }
-    open func wait() {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock() { own.lock() }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() { own.unlock() }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func wait() {
         own.unlock()
         line.wait()
         own.lock()
     }
-    open func wait(until limit: Date) -> Bool {
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func wait(until limit: Date) -> Bool {
         own.unlock()
         defer { own.lock() }
         return line.wait(until: _uptime(after: limit.timeIntervalSinceNow))
     }
-    open func signal() { line.callOne() }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func signal() { line.callOne() }
     open func broadcast() { line.callAll() }
 }
 open class NSConditionLock: NSObject, NSLocking, @unchecked Sendable {
@@ -185,12 +201,12 @@ open class NSConditionLock: NSObject, NSLocking, @unchecked Sendable {
         held = true
         return true
     }
-    open func lock() { _ = take(nil, .distantFuture) }
-    open func lock(whenCondition c: Int) { _ = take(c, .distantFuture) }
-    open func `try`() -> Bool { take(nil, .distantPast) }
-    open func tryLock(whenCondition c: Int) -> Bool { take(c, .distantPast) }
-    open func lock(before limit: Date) -> Bool { take(nil, limit) }
-    open func lock(whenCondition c: Int, before limit: Date) -> Bool { take(c, limit) }
-    open func unlock() { held = false; own.broadcast() }
-    open func unlock(withCondition c: Int) { condition = c; unlock() }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock() { _ = take(nil, .distantFuture) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(whenCondition c: Int) { _ = take(c, .distantFuture) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func `try`() -> Bool { take(nil, .distantPast) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func tryLock(whenCondition c: Int) -> Bool { take(c, .distantPast) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(before limit: Date) -> Bool { take(nil, limit) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func lock(whenCondition c: Int, before limit: Date) -> Bool { take(c, limit) }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock() { held = false; own.broadcast() }
+    @available(*, noasync, message: "Use async-safe scoped locking instead") open func unlock(withCondition c: Int) { condition = c; unlock() }
 }

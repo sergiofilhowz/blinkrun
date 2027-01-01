@@ -5766,6 +5766,9 @@ fn (w: mut Program)->search() bool {
     match step.kind {
         Sk.Fail => return false
         Sk.Done => {
+            if w->follow_items() {
+                return w->search()
+            }
             w->keep_solution()
             return true
         }
@@ -6877,6 +6880,43 @@ fn (w: mut Program)->is_loose_operator(choice: Choice) bool {
     }
     let g: u32 = w->generics_of(choice.decl)
     return w.generics[usize(g)].owner == choice.decl
+}
+
+// `[all(), Row<Int>()] as [any View]`, where nothing says which `Row<T>` the first is: as a list of
+// one type it would be the other's, and so it is.
+fn (w: mut Program)->follow_items() bool {
+    for i in 0..<w.s.notes.len() {
+        let n: Note = w.s.notes[i]
+        if n.what != Nt.Item {
+            continue
+        }
+        let type: u32 = w->head(n.a)
+        if w.types.kind(type) != Kd.Nominal || !w.has_open_var(type) {
+            continue
+        }
+        var other: u32 = 0
+        for j in 0..<w.s.notes.len() {
+            let beside: Note = w.s.notes[j]
+            if beside.what == Nt.Item && beside.b == n.b && j != i {
+                let one: u32 = w->head(beside.a)
+                if w.types.kind(one) != Kd.Nominal || w.types.at(one).a != w.types.at(type).a {
+                    other = 0
+                    break
+                }
+                if !w.has_open_var(one) {
+                    other = one
+                }
+            }
+        }
+        if other != 0 {
+            let m: Mark = w.mark()
+            if w->relate(type, other, Ck.Equal, n.node) {
+                return true
+            }
+            w->undo(m)
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->keep_solution() {

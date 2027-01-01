@@ -1,0 +1,275 @@
+// What a type has for a protocol is called by who knows only the protocol, and no actor. So what
+// belongs to an actor can't stand for what anybody may call, unless that is `async`, or the type
+// conforms for its actor alone: `class Board: @MainActor Drawing`.
+
+// How a type says in its list that it conforms
+struct Entry {
+    // Where the protocol is named, or the type is that doesn't name it itself
+    at: u32,
+    // `@MainActor P`: that actor, or 0
+    actor: u32,
+    // `nonisolated P`, `@preconcurrency P`
+    free: bool,
+    early: bool,
+}
+
+fn (w: mut Program)->check_witnesses(place: u32) {
+    let kind: Dk = w.decl(place).kind
+    if (!kind.is_type() && kind != Dk.Extension) || kind == Dk.Protocol {
+        return
+    }
+    let decl: u32 = w.subject(place)
+    if decl == 0 || !w.decl(decl).kind.is_type() || w.is_shared_far(decl) {
+        return
+    }
+    w->open(decl)
+    let who = Debtor{
+        decl: decl,
+        type: w->own_type(decl),
+        place: place,
+        env: w->generics_of(place),
+    }
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if c.place == place && !w.is_marker(c.protocol) {
+            w->check_witnesses_for(who, c)
+        }
+    }
+}
+
+// `distributed actor`, which has rules of its own
+fn (w: Program).is_shared_far(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    return d.kind == Dk.Actor && d.mods != 0 && (w.node(d.mods).a & MOD_ISOLATED) != 0
+}
+
+fn (w: mut Program)->check_witnesses_for(who: Debtor, c: Conformance) {
+    if w.decl(who.decl).kind == Dk.Class {
+        let above: u32 = w->superclass(who.type, who.env)
+        if above != 0 && w->conformance(above, c.protocol, who.env) != 0 {
+            return
+        }
+    }
+    w->open(c.protocol)
+    let info: usize = usize(w.decl(c.protocol).info)
+    var entry: ?Entry = null
+    // The actor that all of those that don't fit belong to
+    var common: Domain = NO_DOMAIN
+    var mixed = false
+    var found = false
+    var how: How = How.Hard
+    for i in 0..<w.nominals[info].asks.len() {
+        let ask: u32 = w.nominals[info].asks[i]
+        if (w.decl(ask).flags & D_ASYNC) != 0 {
+            continue
+        }
+        let one: u32 = w->bound_witness(who, ask)
+        if one == 0 {
+            continue
+        }
+        if entry == null {
+            entry = w->entry_of(who.place, c)
+        }
+        let said: Entry = entry
+        let to: Domain = w->domain_of(one)
+        let asked: Domain = w->domain_of(ask)
+        if to.kind == Dm.Shared && to.at == said.actor {
+            continue
+        }
+        if said.early && !asked.is_isolated() && !asked.said {
+            continue
+        }
+        found = true
+        // The mildest of them counts for all.
+        if to.kind == Dm.Shared || asked.kind == Dm.Shared || w->is_foreign_member(ask) {
+            how = How.Six
+            if !w->is_strict_of(one) {
+                return
+            }
+        } else if w->is_late_let(one, to) {
+            how = How.Six
+        }
+        if said.actor != 0 || said.early || asked.is_isolated() {
+            continue
+        }
+        if common.kind == Dm.Open {
+            common = to
+        } else if !common.is_same(to) {
+            mixed = true
+        }
+    }
+    let said: ?Entry = entry
+    if said == null || !found {
+        return
+    }
+    let type: String = w->show_type(who.type)
+    let name: String = w.name_of(w.decl(c.protocol).name).clone()
+    var text = "conformance of '${type}' to protocol '${name}' involves isolation mismatches and can cause data races"
+    if common.kind != Dm.Open && !mixed {
+        text = "conformance of '${type}' to protocol '${name}' crosses into ${w.told_domain(common)} code and can cause data races"
+    }
+    w->refuse_at(w.decl(who.place).node, said.at, text, how)
+}
+
+// What a type has of its own for what a protocol asks, if that belongs to an actor that who asks
+// isn't on; or 0, also where it isn't sure which of several it is
+fn (w: mut Program)->bound_witness(who: Debtor, ask: u32) u32 {
+    let asked: Domain = w->domain_of(ask)
+    let name: u32 = w.decl(ask).name
+    var at: u32 = who.type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        var out: u32 = 0
+        for one in w->members_of(w.types.at(at).a, name) {
+            if !w.decl(one).kind.is_called_or_read() || (w.decl(one).flags & D_SYNTHETIC) != 0 {
+                continue
+            }
+            let clashes: bool = w->clashes(one, asked)
+            if out != 0 && !clashes {
+                // (Which of the two it is matters.)
+                if w->answers(who, one, ask, at) == ANSWERS {
+                    return 0
+                }
+                continue
+            }
+            if w->answers(who, one, ask, at) != ANSWERS {
+                continue
+            }
+            if !clashes {
+                return 0
+            }
+            if out == 0 {
+                out = one
+            }
+        }
+        if out != 0 {
+            return out
+        }
+        at = w->superclass(at, who.env)
+    }
+    return 0
+}
+
+// Whether Swift 5 speaks of what is wrong with a member: everywhere, or where it or what it is in
+// says something of actors.
+fn (w: mut Program)->is_strict_of(one: u32) bool {
+    let d: Decl = w.decl(one)
+    let m: usize = usize(w.module_of(one))
+    if w.modules[m].six || w.modules[m].strict == COMPLETE {
+        return true
+    }
+    if d.kind != Dk.Var && (w->says_actor(one, d) || (d.flags & D_ASYNC) != 0) {
+        return true
+    }
+    return w->is_strict_around(one)
+}
+
+fn (k: Dk).is_called_or_read() bool {
+    match k {
+        Dk.Function, Dk.Var, Dk.Subscript, Dk.Init => return true
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->clashes(one: u32, asked: Domain) bool {
+    let d: Decl = w.decl(one)
+    let to: Domain = w->domain_of(one)
+    if (to.kind != Dm.Own && to.kind != Dm.Shared) || to.is_same(asked) {
+        return false
+    }
+    if to.soft && !w->is_strict_of(one) {
+        return false
+    }
+    if d.kind == Dk.Init && to.kind == Dm.Own {
+        return false
+    }
+    if d.kind == Dk.Var {
+        var late = false
+        return !w->is_safe_var(one, d, to, w.module_of(one), mut late)
+    }
+    return true
+}
+
+// A `let` of what isn't `Sendable`, which Swift 5 let through
+fn (w: mut Program)->is_late_let(one: u32, to: Domain) bool {
+    let d: Decl = w.decl(one)
+    var late = false
+    if d.kind == Dk.Var {
+        w->is_safe_var(one, d, to, w.module_of(one), mut late)
+    }
+    return late
+}
+
+// Whether a name stands for a protocol, itself or among others: `Codable` for `Decodable`
+fn (w: mut Program)->names_protocol(node: u32, place: u32, protocol: u32, depth: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.TypeAll {
+        for one in w.p.tree.items(n.a).clone() {
+            if w->names_protocol(one, place, protocol, depth) {
+                return true
+            }
+        }
+        return false
+    }
+    let at = Where{ ctx: place, file: w.decl(place).file, some: Some.No, whose: 0 }
+    let named: u32 = w->decl_written(node, at)
+    let d: Decl = w.decl(named)
+    if d.kind == Dk.Alias && d.node != 0 && w.node(d.node).kind == Nk.TypeAlias && depth < 50 {
+        return w->names_protocol(w.field(w.node(d.node).c, AL_TYPE), named, protocol, depth + 1)
+    }
+    return named != 0 && named == protocol
+}
+
+// What the list of a type, or of an extension, says of a protocol
+fn (w: mut Program)->entry_of(place: u32, c: Conformance) Entry {
+    let d: Decl = w.decl(place)
+    let module: u32 = w.module_of(place)
+    var out = Entry{ at: w.place_of_decl(place), actor: 0, free: false, early: false }
+    for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)).clone() {
+        var n: Node = w.node(one)
+        var mods: u32 = 0
+        if n.kind == Nk.TypeMarked {
+            mods = n.b
+            n = w.node(n.a)
+        }
+        var under: u32 = one
+        if mods != 0 {
+            under = w.node(one).a
+        }
+        if !w->names_protocol(under, place, c.by, 0) {
+            continue
+        }
+        if c.by == c.protocol {
+            out.at = n.at
+        }
+        if mods == 0 {
+            break
+        }
+        out.early = w.has_attribute(mods, W_PRECONCURRENCY)
+        out.free = (w.node(mods).a & MOD_NONISOLATED) != 0
+        out.actor = w->actor_among(mods, place, d.file)
+        if w.has_attribute(mods, W_BIG_MAIN_ACTOR) {
+            out.actor = w.main_actor()
+        }
+        break
+    }
+    if out.actor != 0 || out.free {
+        return out
+    }
+    // Where conformances follow the type by themselves, one that has something on its actor is for
+    // that alone.
+    if !w.has_feature(module, W_BIG_INFER_ISOLATED_CONFORMANCES) && !w.modules[usize(module)].main {
+        return out
+    }
+    let type: Domain = w->domain_of(w.subject(place))
+    if type.kind == Dm.Shared {
+        out.actor = type.at
+    } else if d.kind == Dk.Extension {
+        if (d.flags & D_MAIN) != 0 || w.modules[usize(module)].main {
+            out.actor = w.main_actor()
+        } else {
+            out.actor = w->actor_among(d.mods, place, d.file)
+        }
+    }
+    return out
+}

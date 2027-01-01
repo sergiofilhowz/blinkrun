@@ -723,8 +723,13 @@ fn (w: mut Program)->domain_from_above(decl: u32, d: Decl) Domain {
         }
         w->refine(decl)
         var found: Domain = NO_DOMAIN
-        for i in 0..<w.nominal(decl).refines.len() {
-            let one: Domain = w->domain_of(w.nominal(decl).refines[i])
+        var above: List<u32> = w.nominal(decl).refines.clone()
+        let class: u32 = w.nominal(decl).superclass
+        if class != 0 && w.types.kind(class) == Kd.Nominal {
+            above->push(w.types.at(class).a)
+        }
+        for under in above {
+            let one: Domain = w->domain_of(under)
             if one.kind != Dm.Shared {
                 continue
             }

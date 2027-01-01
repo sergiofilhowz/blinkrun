@@ -568,6 +568,9 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
         Nk.For => {
             w->cross(w.field(n.a, FOR_PATTERN), READ, mut c)
             w->cross(w.field(n.a, FOR_OVER), READ, mut c)
+            if (w.field(n.a, FOR_FLAGS) & FOR_IS_AWAIT) == 0 {
+                w->check_noasync_loop(w.field(n.a, FOR_OVER), c.room)
+            }
             w->cross(w.field(n.a, FOR_WHERE), READ, mut c)
             w->cross(w.field(n.a, FOR_BLOCK), READ, mut c)
         }
@@ -1180,7 +1183,12 @@ fn (w: mut Program)->is_strict(room: u32) bool {
             }
         }
     }
-    // What is around the function
+    return w->is_strict_around(decl)
+}
+
+// Whether what a declaration is in says something of actors.
+fn (w: mut Program)->is_strict_around(from: u32) bool {
+    var decl: u32 = from
     for decl != 0 {
         decl = w.decl(decl).parent
         let d: Decl = w.decl(decl)
@@ -1433,7 +1441,10 @@ fn (w: mut Program)->cross_reference(node: u32, decl: u32, who: ?Who, use: u8, c
         Dk.Var, Dk.Subscript, Dk.Function, Dk.Init => {}
         _ => return
     }
-    w->check_noasync(node, decl, c.room)
+    // (`NSLock.lock` is a function that calls it, and that one doesn't wait.)
+    if d.kind != Dk.Function || w.holder(decl) == 0 {
+        w->check_noasync(node, decl, c.room)
+    }
     let x: Cross = w->cross_to(decl, who, c.room, use, node)
     let later: bool = (d.flags & D_ASYNC) != 0
     if later && (d.kind == Dk.Var || d.kind == Dk.Subscript) && w.rules.rooms[usize(c.room)].waits {
