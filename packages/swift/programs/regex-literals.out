@@ -1,0 +1,23 @@
+Regex<Substring>
+Regex<(Substring, Substring, Substring)>
+12-345 12 345 12
+12-345 12 345
+Regex<(Substring, user: Substring, host: Substring, Optional<Substring>, port: Optional<Substring>)>
+me home.net :22 22
+you there - none
+Regex<(Substring, Optional<Substring>, Optional<Substring>, Optional<Substring>, Optional<Substring>)>
+Optional("a") nil nil nil
+nil Optional("b") nil nil
+nil nil Optional("de") Optional("d")
+Regex<(Substring, Substring)> )|(
+Regex<(Substring, y: Substring, m: Substring)> 2024 05
+Regex<(Substring, Optional<Substring>, Optional<Substring>, Substring, Substring, Optional<Substring>)>
+One. Two! Three
+One- Two- Three ["One", "Two", "Three"] true
+neO. woT! hreeT
+4.0
+0 a
+1 b
+2 c
+1 b
+exit 0

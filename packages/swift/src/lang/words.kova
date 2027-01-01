@@ -1326,8 +1326,8 @@ pub const W_X_MACRO_REQUIRE: u32 = 441
 // `_sides`
 pub const W_X_SIDES: u32 = 442
 
-// `block`
-pub const W_BLOCK: u32 = 443
+// `_regexLiteral`
+pub const W_X_REGEX_LITERAL: u32 = 443
 
 // `=`
 pub const W_OP_ASSIGN: u32 = 444
@@ -1837,7 +1837,7 @@ const WORDS: [WORD_COUNT]String = [
     "_macro_expect",
     "_macro_require",
     "_sides",
-    "block",
+    "_regexLiteral",
     "=",
     "->",
     "<",

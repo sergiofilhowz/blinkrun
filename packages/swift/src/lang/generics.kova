@@ -1210,6 +1210,13 @@ fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32
     }
     for i in 0..<w.types.arity(pattern) {
         let asked: u32 = w.types.param(pattern, i)
+        if w.types.kind(asked) == Kd.Nominal {
+            // `Range<Index>` isn't what takes an `Int`.
+            let given: Ty = w.types.at(w.types.param(type, i))
+            if given.kind == Kd.Nominal && given.a != w.types.at(asked).a {
+                return false
+            }
+        }
         if (
             asked == wanted
             || w.types.kind(asked) != Kd.Member

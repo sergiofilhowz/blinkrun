@@ -43,6 +43,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32) {
             to: range[1],
             block: block,
             sees: List<u32>.new(),
+            opened: List<u32>.from([module]),
             main: path.ends_with("/main.swift") || path == "main.swift",
         },
     )
@@ -102,6 +103,9 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     if !w.files[usize(file)].sees.contains(module) {
         w.files[usize(file)].sees->push(module)
     }
+    if w.has_attribute(n.b, W_TESTABLE) {
+        w.files[usize(file)].opened->push(module)
+    }
     if w.has_attribute(n.b, W_X_EXPORTED) {
         let own_module: u32 = w.files[usize(file)].module
         if !w.modules[usize(own_module)].exports.contains(module) {
@@ -113,6 +117,13 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
 // After all files are there: what each sees through what its modules hand on, and whose the
 // extensions are.
 pub fn (w: mut Program)->link() {
+    // `Regex` is seen without a word, as the standard library is.
+    var regex: u32 = w.core
+    for m in 0..<w.modules.len() {
+        if w.modules[m].name == W_BIG_REGEX {
+            regex = u32(m)
+        }
+    }
     for f in 0..<w.files.len() {
         var i: usize = 0
         for i < w.files[f].sees.len() {
@@ -124,6 +135,9 @@ pub fn (w: mut Program)->link() {
                 }
             }
             i += 1
+        }
+        if w.files[f].module != w.core && !w.files[f].sees.contains(regex) {
+            w.files[f].sees->push(regex)
         }
         if !w.files[f].sees.contains(w.core) {
             w.files[f].sees->push(w.core)

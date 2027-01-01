@@ -457,15 +457,58 @@ fn (w: mut Program)->check_inside(node: u32, scope: u32, type: u32, result: u32,
     return id
 }
 
+// What the ways of an `if` as a value give, before it is known what they go to
+struct Ways {
+    found: u32,
+    // One of them is a `nil`.
+    none: bool,
+    // They have nothing in common.
+    apart: bool,
+    // Not all are of the type that is found.
+    mixed: bool,
+    // The type is that of an integer literal.
+    whole: bool,
+}
+
 // `if`, `switch` and `do` as values: each way's last expression goes to the same type.
 fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
+    var ways = Ways{ found: 0, none: false, apart: false, mixed: false, whole: false }
+    if to != 0 {
+        w->each_way(node, scope, to, mut ways)
+        return to
+    }
+    let problems: usize = w.problems.len()
+    let logged: usize = w.log.len()
+    w->each_way(node, scope, 0, mut ways)
+    if ways.found == 0 {
+        // None of them comes back.
+        return w->core_of(W_BIG_NEVER, [])
+    }
+    if w.problems.len() > problems || (!ways.none && !ways.apart && !ways.mixed) {
+        return ways.found
+    }
+    // Once more, now that it is known what they are together
+    var all: u32 = ways.found
+    if ways.apart {
+        // `{ if on { set.insert(x) } else { set.remove(x) } }`: nobody asks what it gives.
+        all = T_VOID
+    } else if ways.none && w.unwrapped(all) == 0 {
+        all = w->optional(all)
+    }
+    w.log->keep_first(logged)
+    w->each_way(node, scope, all, mut ways)
+    return all
+}
+
+fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
     let n: Node = w.node(node)
     match n.kind {
         Nk.Block => {
             var f = Frame{ result: 0, found: 0, builder: 0, nils: List<u32>.new() }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
-                return T_VOID
+                w->join_way(T_VOID, 0, mut ways)
+                return
             }
             var at: u32 = scope
             for i in 0..<(count - 1) {
@@ -473,75 +516,89 @@ fn (w: mut Program)->branches(node: u32, scope: u32, to: u32) u32 {
             }
             let last: u32 = w.p.tree.item(n.a, count - 1)
             match w.node(last).kind {
-                Nk.If, Nk.Switch, Nk.Do => return w->branches(last, at, to)
+                Nk.If, Nk.Switch, Nk.Do => w->each_way(last, at, to, mut ways)
                 Nk.Throw, Nk.Return, Nk.Break, Nk.Continue, Nk.Fallthrough => {
                     w->statement(last, at, mut f)
-                    return w->core_of(W_BIG_NEVER, [])
                 }
-                _ => return w->branch_value(last, at, to)
+                _ => w->branch_value(last, at, to, mut ways)
             }
         }
         Nk.If => {
             let inside: u32 = w->conditions(n.a, scope)
-            let first: u32 = w->branches(n.b, inside, to)
-            if n.c == 0 {
-                return first
+            w->each_way(n.b, inside, to, mut ways)
+            if n.c != 0 {
+                w->each_way(n.c, scope, to, mut ways)
             }
-            var wanted: u32 = to
-            if to == 0 && !w.is_core(first, W_BIG_NEVER) {
-                wanted = first
-            }
-            let second: u32 = w->branches(n.c, scope, wanted)
-            if w.is_core(first, W_BIG_NEVER) {
-                return second
-            }
-            if to != 0 {
-                return to
-            }
-            return first
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
-            var out: u32 = 0
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->case_items(c.a, subject, scope)
-                var wanted: u32 = to
-                if to == 0 {
-                    wanted = out
-                }
-                let given: u32 = w->branches(c.b, inside, wanted)
-                if out == 0 && !w.is_core(given, W_BIG_NEVER) {
-                    out = given
-                }
+                w->each_way(c.b, inside, to, mut ways)
             }
-            if to != 0 {
-                return to
-            }
-            return out
         }
         Nk.Do => {
             let before: Caught = w->catches(n)
-            let given: u32 = w->branches(n.a, scope, to)
+            w->each_way(n.a, scope, to, mut ways)
             let error: u32 = w->caught(before)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->catch_scope(w.p.tree.item(n.b, i), error, scope)
-                w->branches(c.b, inside, to)
+                w->each_way(c.b, inside, to, mut ways)
             }
-            return given
         }
-        _ => return w->branch_value(node, scope, to)
+        _ => w->branch_value(node, scope, to, mut ways)
     }
 }
 
 // What a way ends with goes to the type wanted, or never comes back.
-fn (w: mut Program)->branch_value(node: u32, scope: u32, to: u32) u32 {
-    if to == 0 {
-        return w->solve(node, 0, scope)
+fn (w: mut Program)->branch_value(node: u32, scope: u32, to: u32, ways: mut Ways) {
+    if to == T_VOID && ways.apart {
+        w->solve(node, 0, scope)
+        return
     }
-    w->solve_given(node, to, scope)
-    return to
+    if to != 0 {
+        w->solve_given(node, to, scope)
+        return
+    }
+    if w.node(node).kind == Nk.NilLiteral {
+        ways.none = true
+        return
+    }
+    let type: u32 = w->solve(node, 0, scope)
+    w->join_way(type, node, mut ways)
+}
+
+fn (w: mut Program)->join_way(type: u32, node: u32, ways: mut Ways) {
+    if w.is_core(type, W_BIG_NEVER) {
+        return
+    }
+    let whole: bool = node != 0 && w.node(node).kind == Nk.IntLiteral
+    if ways.found == 0 {
+        ways.found = type
+        ways.whole = whole
+        return
+    }
+    if type == ways.found {
+        ways.whole = ways.whole && whole
+        return
+    }
+    ways.mixed = true
+    if ways.whole || whole {
+        // `if x { 1 } else { 0.5 }`
+        if ways.whole {
+            ways.found = type
+            ways.whole = false
+        }
+        return
+    }
+    let both: u32 = w->join(ways.found, type)
+    if both == T_ERROR || (w->may_go(type, both, w.env) && w->may_go(ways.found, both, w.env)) {
+        ways.found = both
+        return
+    }
+    ways.apart = true
 }
 
 // ---- statements ----
@@ -653,6 +710,10 @@ fn (w: mut Program)->statement(node: u32, scope: u32, f: mut Frame) u32 {
             }
             if f.result == 0 && w.node(n.a).kind == Nk.NilLiteral && w.unwrapped(f.found) == 0 {
                 f.found = w->optional(f.found)
+                w->solve(n.a, f.found, scope)
+                return scope
+            }
+            if f.result == 0 && f.found != 0 && w.node(n.a).kind == Nk.NilLiteral {
                 w->solve(n.a, f.found, scope)
                 return scope
             }
@@ -851,7 +912,87 @@ fn (w: mut Program)->keep_name(node: u32) {
     }
 }
 
+// A node like another, of another kind
+fn (w: mut Program)->like(of: Node, kind: Nk, a: u32, b: u32) u32 {
+    return w.p.tree->push(Node{ kind: kind, at: of.at, end: of.end, a: a, b: b, c: 0 })
+}
+
+// `@Wrapper(arguments) var x = value` in a body: `_x`, that is made, and `x` and `$x`, that read
+// it.
+fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
+    let n: Node = w.node(node)
+    let attribute: Node = w.node(w.wrapper_of(n.b))
+    var binds = List<u32>.new()
+    var at: u32 = scope
+    let written: List<u32> = w.p.tree.items(n.a).clone()
+    for bind in written {
+        let b: Node = w.node(bind)
+        var name: Node = w.node(b.a)
+        var value: u32 = b.b
+        if name.kind == Nk.PatternTyped {
+            if value != 0 {
+                value = w->like(b, Nk.Cast, value, name.b)
+            }
+            name = w.node(name.a)
+        }
+        if name.kind != Nk.PatternName {
+            binds->push(bind)
+            continue
+        }
+        var list = List<u32>.new()
+        if value != 0 {
+            list->push(w->like(b, Nk.Argument, W_WRAPPED_VALUE, value))
+        }
+        list->append(w.p.tree.items(attribute.b))
+        let args: u32 = w.p.tree->list(list)
+        let made: u32 = w->like(attribute, Nk.TypeValue, attribute.c, 0)
+        let call: u32 = w->like(attribute, Nk.Call, made, args)
+        let plain: String = w.name_of(name.a).clone()
+        let under: u32 = w.p.atoms->intern("_${plain}".bytes())
+        let pattern: u32 = w->like(name, Nk.PatternName, under, 0)
+        binds->push(w->like(b, Nk.Bind, pattern, call))
+        let type: u32 = w->solve(call, 0, at)
+        if w.types.kind(type) != Kd.Nominal {
+            continue
+        }
+        at = w->bind_names(pattern, type, at, D_SETTABLE)
+        for member in [_]u32([W_WRAPPED_VALUE, W_PROJECTED_VALUE]) {
+            let decl: u32 = w->member_named(w.types.at(type).a, member)
+            if decl == 0 {
+                continue
+            }
+            let of: String = w.name_of(member).clone()
+            var text: String = "var x: X { get { _${plain}.${of} }"
+            if (w.decl(decl).flags & D_SETTABLE) != 0 {
+                text->append(" set { _${plain}.${of} = newValue }")
+            }
+            text->append(" }")
+            let range: [2]u32 = w.p->add(text)
+            let block: u32 = w.p->file_at(range[0], range[1])
+            let read: Node = w.node(w.p.tree.item(w.node(block).a, 0))
+            let shown: u32 = w.p.tree.item(read.a, 0)
+            var atom: u32 = name.a
+            if member == W_PROJECTED_VALUE {
+                atom = w.p.atoms->intern("$${plain}".bytes())
+            }
+            let base: u32 = w->like(name, Nk.Name, under, 0)
+            let value_read: u32 = w->like(name, Nk.Member, base, member)
+            let type_node: u32 = w->like(name, Nk.TypeOf, value_read, 0)
+            let inner: u32 = w->like(name, Nk.PatternName, atom, 0)
+            let typed: u32 = w->like(name, Nk.PatternTyped, inner, type_node)
+            w.p.tree.nodes[usize(shown)].a = typed
+            binds->push(shown)
+        }
+    }
+    let all: u32 = w.p.tree->list(binds)
+    w.p.tree.nodes[usize(node)].a = all
+    w.p.tree.nodes[usize(node)].b = 0
+}
+
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
+    if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
+        w->unwrap_locals(node, scope)
+    }
     let n: Node = w.node(node)
     var at: u32 = scope
     for i in 0..<w.p.tree.count(n.a) {
@@ -869,7 +1010,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
                 some: Some.Result,
                 whose: w.s.ctx,
             }
-            if b.b != 0 && w->leaves_open(pattern.b, here) {
+            if w.node(pattern.b).kind == Nk.TypeOf {
+                type = w->solve(w.node(pattern.b).a, 0, at)
+            } else if b.b != 0 && w->leaves_open(pattern.b, here) {
                 type = w->solve_partly(b.b, pattern.b, at)
                 partly = true
             } else {
@@ -1779,12 +1922,14 @@ fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
         if (p.flags & ARG_AUTOCLOSURE) != 0 && w.types.kind(to) == Kd.Function {
             to = w.types.result(to)
         }
-        w->solve(p.value, to, 0)
+        // A function of a body sees what is around it.
+        w->solve(p.value, to, w.outside.get(decl) ?? 0)
         return p.type
     }
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = decl
+    w.s.scope = w.outside.get(decl) ?? 0
     let type: u32 = w->visit(p.value)
     let g: u32 = w->generics_of(decl)
     let all: List<u32> = w.generics[usize(g)].all.clone()

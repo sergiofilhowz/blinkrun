@@ -156,6 +156,7 @@ extension UIGestureRecognizer {
             if step == .ended, state == .possible { if fingers.count >= tap.numberOfTouchesRequired, touch.tapCount >= tap.numberOfTapsRequired { begin(.ended) } else { state = .failed } }
         case let long as UILongPressGestureRecognizer:
             switch step {
+            case .began where long.minimumPressDuration <= 0: begin(.began)
             case .began: later = Timer.scheduledTimer(withTimeInterval: long.minimumPressDuration, repeats: false) { [weak long] _ in MainActor.assumeIsolated { if let long, long.state == .possible, !long.fingers.isEmpty { long.state = long.may() ? .began : .failed; long.takeAway() } } }
             case .moved: if state == .possible, far > long.allowableMovement { state = .failed } else if state == .possible, held >= long.minimumPressDuration { begin(.began) } else if [.began, .changed].contains(state) { state = .changed }
             case .ended: later?.invalidate(); if state == .possible, held >= long.minimumPressDuration { begin(.began) }; state = [.began, .changed].contains(state) ? .ended : .failed

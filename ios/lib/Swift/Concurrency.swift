@@ -514,10 +514,69 @@ func withUnsafeThrowingContinuation<T>(isolation: isolated (any Actor)? = #isola
 
 // ---- actors ----
 
-protocol Executor: AnyObject, Sendable {}
-protocol SerialExecutor: Executor {}
-protocol TaskExecutor: Executor {}
-struct UnownedSerialExecutor: Sendable { init() {} }
+// A piece of work that whoever it is given to runs.
+struct JobPriority: RawRepresentable, Sendable, Equatable, Hashable, Comparable {
+    var rawValue: UInt8
+    init(rawValue: UInt8) { self.rawValue = rawValue }
+    static func < (a: JobPriority, b: JobPriority) -> Bool { return a.rawValue < b.rawValue }
+}
+struct UnownedJob: @unchecked Sendable, CustomStringConvertible {
+    let _run: () -> Void
+    init(_run: @escaping () -> Void) { self._run = _run }
+    init(_ job: consuming ExecutorJob) { _run = job._run }
+    var priority: JobPriority { return JobPriority(rawValue: 25) }
+    var description: String { return "UnownedJob" }
+    func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
+    func runSynchronously(on executor: UnownedTaskExecutor) { _run() }
+    func runSynchronously(isolatedTo serialExecutor: UnownedSerialExecutor, taskExecutor: UnownedTaskExecutor) { _run() }
+}
+struct ExecutorJob: Sendable, ~Copyable {
+    let _run: () -> Void
+    init(_ job: UnownedJob) { _run = job._run }
+    var priority: JobPriority { return JobPriority(rawValue: 25) }
+    var description: String { return "ExecutorJob" }
+    consuming func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
+    consuming func runSynchronously(on executor: UnownedTaskExecutor) { _run() }
+}
+typealias Job = ExecutorJob
+
+protocol Executor: AnyObject, Sendable {
+    func enqueue(_ job: UnownedJob)
+    func enqueue(_ job: consuming ExecutorJob)
+}
+extension Executor {
+    func enqueue(_ job: UnownedJob) { enqueue(ExecutorJob(job)) }
+    func enqueue(_ job: consuming ExecutorJob) { enqueue(UnownedJob(job)) }
+}
+protocol SerialExecutor: Executor {
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor
+    func isSameExclusiveExecutionContext(other: Self) -> Bool
+    func isIsolatingCurrentContext() -> Bool?
+    func checkIsolated()
+}
+extension SerialExecutor {
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor { return UnownedSerialExecutor(ordinary: self) }
+    func isSameExclusiveExecutionContext(other: Self) -> Bool { return self === other }
+    func isIsolatingCurrentContext() -> Bool? { return nil }
+    func checkIsolated() { fatalError("Unexpected isolation context, expected to be executing on \(Self.self)") }
+}
+protocol TaskExecutor: Executor {
+    func asUnownedTaskExecutor() -> UnownedTaskExecutor
+}
+extension TaskExecutor {
+    func asUnownedTaskExecutor() -> UnownedTaskExecutor { return UnownedTaskExecutor(ordinary: self) }
+}
+struct UnownedSerialExecutor: Sendable {
+    unowned(unsafe) let _executor: AnyObject?
+    init() { _executor = nil }
+    init<E: SerialExecutor>(ordinary executor: E) { _executor = executor }
+    init<E: SerialExecutor>(complexEquality executor: E) { _executor = executor }
+}
+struct UnownedTaskExecutor: Sendable {
+    unowned(unsafe) let _executor: AnyObject?
+    init<E: TaskExecutor>(ordinary executor: E) { _executor = executor }
+    init<E: TaskExecutor>(_ executor: E) { _executor = executor }
+}
 protocol Actor: AnyObject, Sendable { nonisolated var unownedExecutor: UnownedSerialExecutor { get } }
 extension Actor {
     nonisolated var unownedExecutor: UnownedSerialExecutor { return UnownedSerialExecutor() }

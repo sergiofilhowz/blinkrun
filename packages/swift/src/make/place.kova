@@ -229,6 +229,8 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
         } else {
             now = m->take(m->solid(m->read_global(r.decl)))
         }
+    } else if m.w.holder(r.decl) == 0 && (d.flags & lang::D_LOCAL) != 0 {
+        now = m->take(m->solid(m->local_value(r.decl)))
     } else {
         now = m->read_member(r.decl, r.pack, a.self, r.self_type, r.above)
     }

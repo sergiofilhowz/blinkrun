@@ -380,6 +380,13 @@ extension Array: Decodable where Element: Decodable {
         defer { _keep(_buffer) }
         return try body(UnsafeBufferPointer(start: UnsafePointer(_address: _tail(_buffer) + (startIndex + _shift) * _stride(Element.self)), count: count))
     }
+    mutating func withUnsafeMutableBufferPointer<R, E: Error>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws(E) -> R) throws(E) -> R {
+        _unshare()
+        var all = UnsafeMutableBufferPointer<Element>(start: UnsafeMutablePointer(_address: _tail(_buffer) + (startIndex + _shift) * _stride(Element.self)), count: count)
+        defer { _keep(_buffer) }
+        return try body(&all)
+    }
+    mutating func withContiguousMutableStorageIfAvailable<R>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws -> R) rethrows -> R? { return try withUnsafeMutableBufferPointer(body) }
     func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
         defer { _keep(_buffer) }
         return try body(UnsafeRawBufferPointer(start: UnsafeRawPointer(_address: _tail(_buffer) + (startIndex + _shift) * _stride(Element.self)), count: count * _stride(Element.self)))

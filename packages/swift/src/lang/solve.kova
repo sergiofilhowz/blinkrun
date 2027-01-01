@@ -388,7 +388,7 @@ fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
-    w.s.numbers = w.s.numbers || (kind == V_LITERAL && lit == LIT_INT)
+    w.s.numbers = w.s.numbers || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_TEXT))
 }
 
 // A type as far as it is known: a variable only if nothing is known of it.
@@ -794,6 +794,10 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Closure, Ck.Named => return w->later(con)
         Ck.Body => {
             let type: u32 = w->clear(c.a)
+            if c.d >= 2 && !w.has_open_params(type) && !w->sees_open(c.c) {
+                // It waited for a name of a closure around it.
+                w.s.cons[usize(con)].d = 0
+            }
             if w.node(c.node).kind != Nk.Closure {
                 // `if` as a value: what it goes to says more than what is in it.
                 if w.types.has(w.types.result(type), HAS_VAR) && !c.now {
@@ -811,10 +815,27 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 return true
             }
+            if !w->open_tuple(c.node, type) {
+                return false
+            }
             return w->run_body(c, type)
         }
         Ck.KeyPath => return w->run_key_path(con, c)
     }
+}
+
+// Whether a name that can be seen has a type that isn't known.
+fn (w: mut Program)->sees_open(scope: u32) bool {
+    var at: u32 = scope
+    for at != 0 {
+        let s: Scope = w.scopes[usize(at)]
+        let of: u32 = w->clear(w.decl(s.decl).type)
+        if w.types.has(of, HAS_VAR) {
+            return true
+        }
+        at = s.before
+    }
+    return false
 }
 
 fn (w: Program).has_open_params(type: u32) bool {

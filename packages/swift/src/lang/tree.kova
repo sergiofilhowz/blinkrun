@@ -18,6 +18,8 @@ pub enum Nk implements std::Equality {
     TypeOptional,
     // a: type, of `T!`
     TypeForced,
+    // The type of a value: `a` is the value. Nobody writes it.
+    TypeOf,
     // a: list of `TypeItem`
     TypeTuple,
     // a: label or 0, b: type, c: 1 with `...`

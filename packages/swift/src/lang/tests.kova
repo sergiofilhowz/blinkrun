@@ -115,6 +115,7 @@ fn (w: mut Program)->add_to_file(file: u32, text: String, new: bool) {
                 wanted && w.modules[usize(i)].name == name && !w.files[usize(file)].sees.contains(i)
             ) {
                 w.files[usize(file)].sees->push(i)
+                w.files[usize(file)].opened->push(i)
             }
         }
     }

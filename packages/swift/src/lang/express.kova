@@ -96,7 +96,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.BoolLiteral => return w->literal(node, LIT_BOOL)
         Nk.NilLiteral => return w->literal(node, LIT_NIL)
-        Nk.RegexLiteral => return w->core_of(W_BIG_REGEX, [w->core_of(W_BIG_SUBSTRING, [])])
+        Nk.RegexLiteral => return w->type_of_regex(node)
         Nk.Name => return w->name(node, node, call)
         Nk.Member => return w->member_of(node, node, call)
         Nk.Specialized, Nk.Labelled => {
@@ -544,6 +544,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 let type: u32 = w->nested_type(w.subject(ctx), name, file)
                 if type != 0 && w.decl(type).kind == Dk.Associated {
                     asked = type
+                }
+            }
+            if d.kind == Dk.Extension {
+                let type: u32 = w->type_by_extension(ctx, w.subject(ctx), name, file)
+                if type != 0 && w.decl(type).kind == Dk.Generic {
+                    w.s.choices->push(Choice{ decl: type, base: 0, how: HOW_PLAIN })
+                    return 0
                 }
             }
             inner = false
@@ -1643,19 +1650,7 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     let splat: bool = w.types.arity(into) == 1 && shape.count > 1
     if splat {
         w->note(Nt.Splat, node, 0, 0, 0, 0)
-        // Each name is a part of the one tuple.
-        let whole: u32 = w->head(list[2])
-        if w.types.kind(whole) == Kd.Var {
-            var parts = List<u32>.new()
-            for _ in 0..<usize(shape.count) {
-                parts->push(w->new_var(node))
-            }
-            let made: u32 = w.types->tuple(parts)
-            if !w->unify(whole, made) {
-                return false
-            }
-            list[2] = made
-        }
+        // Each name is a part of the one tuple: `open_tuple`.
     } else {
         for i in 0..<w.p.tree.count(params) {
             let p: Node = w.node(w.p.tree.item(params, i))
@@ -1692,6 +1687,28 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     let con: Con = Program.plain(Ck.Body, type, list[0], scope, 0, node)
     w->add(con)
     return true
+}
+
+// `{ a, b in … }` for what takes one thing of which nothing is known: a tuple, then.
+fn (w: mut Program)->open_tuple(node: u32, type: u32) bool {
+    let shape: Shape = w->shape_of(node)
+    if w.types.arity(type) != 1 || shape.count < 2 {
+        return true
+    }
+    let whole: u32 = w->head(w.types.param(type, 0))
+    if w.types.kind(whole) != Kd.Var {
+        let count: usize = usize(w.types.at(whole).count) / 2
+        if w.types.kind(whole) == Kd.Tuple && count == usize(shape.count) {
+            return true
+        }
+        let text: String = w->show_type(w->clear(type))
+        return w->fail(node, "this closure isn't a `${text}`")
+    }
+    var parts = List<u32>.new()
+    for _ in 0..<usize(shape.count) {
+        parts->push(w->new_var(node))
+    }
+    return w->unify(whole, w.types->tuple(parts))
 }
 
 // The builder that a closure is to be read with
@@ -1869,6 +1886,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             var again: Con = c
             again.done = false
             again.queued = false
+            // It is asked for again only once more is known.
+            again.now = false
+            if again.d != 3 {
+                again.d = 2
+            }
             w.s.cons->push(again)
             w->wait_on(u32(w.s.cons.len()) - 1, of)
             return true

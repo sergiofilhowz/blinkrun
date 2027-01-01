@@ -309,7 +309,7 @@ pub fn program_of_tests(app: String, of: []String) String {
     var out = "import XCTest\nimport Testing\n"
     var all = ""
     for one in of {
-        out->append("import ${one}\n")
+        out->append("@testable import ${one}\n")
         if all != "" {
             all->append(" + ")
         }
@@ -318,7 +318,7 @@ pub fn program_of_tests(app: String, of: []String) String {
     if app == "" {
         out->append("_runTests(${all}) {}\n")
     } else {
-        out->append("import ${app}\n_runTests(${all}) { _open_${app}() }\n")
+        out->append("@testable import ${app}\n_runTests(${all}) { _open_${app}() }\n")
     }
     return out
 }
@@ -345,6 +345,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     var order = List<usize>.new()
     s->want("Swift", mut order)
+    s->want("Regex", mut order)
     for name in names {
         s->want(name, mut order)
     }

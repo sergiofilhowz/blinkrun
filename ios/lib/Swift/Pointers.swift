@@ -322,16 +322,176 @@ func withUnsafeTemporaryAllocation<R>(byteCount: Int, alignment: Int, _ body: (U
     return try body(all)
 }
 
+// An object with a header and, after it, room for elements. Whoever makes one fills it and empties it.
 class ManagedBuffer<Header, Element> {
-    var header: Header
-    var _room: Int
-    init(_header: Header, _room: Int) { header = _header; self._room = _room; _elements = UnsafeMutablePointer.allocate(capacity: _room) }
-    let _elements: UnsafeMutablePointer<Element>
-    deinit { _elements.deallocate() }
-    var capacity: Int { return _room }
-    func withUnsafeMutablePointerToElements<R>(_ body: (UnsafeMutablePointer<Element>) throws -> R) rethrows -> R { return try body(_elements) }
-    func withUnsafeMutablePointerToHeader<R>(_ body: (UnsafeMutablePointer<Header>) throws -> R) rethrows -> R { return try body(UnsafeMutablePointer(_address: _address(&header))) }
-    func withUnsafeMutablePointers<R>(_ body: (UnsafeMutablePointer<Header>, UnsafeMutablePointer<Element>) throws -> R) rethrows -> R {
-        return try body(UnsafeMutablePointer(_address: _address(&header)), _elements)
+    final var header: Header
+    init(_doNotCallMe: ()) { fatalError("Only initialize these by calling create") }
+    class func create(minimumCapacity: Int, makingHeaderWith factory: (ManagedBuffer<Header, Element>) throws -> Header) rethrows -> ManagedBuffer<Header, Element> {
+        let kind: ManagedBuffer<Header, Element>.Type = self
+        let made = _object(kind, minimumCapacity * _stride(Element.self))
+        _store(_address(&made.header), try factory(made))
+        return made
     }
+    final var capacity: Int { return _stride(Element.self) == 0 ? Int.max : _room(self) / _stride(Element.self) }
+    final func withUnsafeMutablePointerToElements<E: Error, R>(_ body: (UnsafeMutablePointer<Element>) throws(E) -> R) throws(E) -> R { return try body(UnsafeMutablePointer(_address: _tail(self))) }
+    final func withUnsafeMutablePointerToHeader<E: Error, R>(_ body: (UnsafeMutablePointer<Header>) throws(E) -> R) throws(E) -> R { return try body(UnsafeMutablePointer(_address: _address(&header))) }
+    final func withUnsafeMutablePointers<E: Error, R>(_ body: (UnsafeMutablePointer<Header>, UnsafeMutablePointer<Element>) throws(E) -> R) throws(E) -> R {
+        return try body(UnsafeMutablePointer(_address: _address(&header)), UnsafeMutablePointer(_address: _tail(self)))
+    }
+}
+// The same, of an object of any class without fields of its own.
+@frozen struct ManagedBufferPointer<Header, Element>: Equatable {
+    var _object: AnyObject
+    init(bufferClass: AnyClass, minimumCapacity: Int, makingHeaderWith factory: (_ buffer: AnyObject, _ capacity: (AnyObject) -> Int) throws -> Header) rethrows {
+        self.init(bufferClass: bufferClass, minimumCapacity: minimumCapacity)
+        _store(_header, try factory(_object) { _ in capacity })
+    }
+    init(bufferClass: AnyClass, minimumCapacity: Int) {
+        _object = _objectOf(bufferClass, ManagedBufferPointer<Header, Element>._head + minimumCapacity * _stride(Element.self))
+    }
+    init(unsafeBufferObject buffer: AnyObject) { _object = buffer }
+    static var _head: Int { return (_size(Header.self) + 15) & ~15 }
+    var _header: Int { return _bits(_object, Int.self) + 16 }
+    var _elements: Int { return _header + ManagedBufferPointer<Header, Element>._head }
+    var header: Header {
+        unsafeAddress { return UnsafePointer(_address: _header) }
+        nonmutating unsafeMutableAddress { return UnsafeMutablePointer(_address: _header) }
+    }
+    var buffer: AnyObject { return _object }
+    var capacity: Int {
+        return _stride(Element.self) == 0 ? Int.max : (_roomOf(_object) - ManagedBufferPointer<Header, Element>._head) / _stride(Element.self)
+    }
+    func withUnsafeMutablePointerToHeader<E: Error, R>(_ body: (UnsafeMutablePointer<Header>) throws(E) -> R) throws(E) -> R { return try body(UnsafeMutablePointer(_address: _header)) }
+    func withUnsafeMutablePointerToElements<E: Error, R>(_ body: (UnsafeMutablePointer<Element>) throws(E) -> R) throws(E) -> R { return try body(UnsafeMutablePointer(_address: _elements)) }
+    func withUnsafeMutablePointers<E: Error, R>(_ body: (UnsafeMutablePointer<Header>, UnsafeMutablePointer<Element>) throws(E) -> R) throws(E) -> R {
+        return try body(UnsafeMutablePointer(_address: _header), UnsafeMutablePointer(_address: _elements))
+    }
+    mutating func isUniqueReference() -> Bool { return _isUnique(&_object) }
+    static func == (a: ManagedBufferPointer<Header, Element>, b: ManagedBufferPointer<Header, Element>) -> Bool { return a._object === b._object }
+}
+
+// ---- what is moved, and what begins to be ----
+
+extension UnsafeMutablePointer {
+    func moveUpdate(from source: UnsafeMutablePointer<Pointee>, count: Int) {
+        deinitialize(count: count)
+        moveInitialize(from: source, count: count)
+    }
+}
+extension UnsafeMutableBufferPointer {
+    subscript(bounds: Range<Int>) -> Slice<UnsafeMutableBufferPointer<Element>> {
+        get { return Slice(base: self, bounds: bounds) }
+        nonmutating set {
+            var at = bounds.lowerBound
+            for one in newValue { self[at] = one; at += 1 }
+        }
+    }
+    func initializeElement(at i: Int, to value: Element) { _store(_from + i * _stride(Element.self), value) }
+    func deinitializeElement(at i: Int) { _destroy(_from + i * _stride(Element.self), Element.self) }
+    func moveElement(from i: Int) -> Element { return _take(_from + i * _stride(Element.self)) }
+    @discardableResult func initialize<C: Collection>(fromContentsOf source: C) -> Int where C.Element == Element {
+        var n = 0
+        for one in source {
+            precondition(n < count, "buffer cannot contain every element from source.")
+            _store(_from + n * _stride(Element.self), one)
+            n += 1
+        }
+        return n
+    }
+    @discardableResult func initialize(fromContentsOf source: Span<Element>) -> Int {
+        precondition(source.count <= count, "buffer cannot contain every element from source.")
+        var n = 0
+        while n < source.count { _store(_from + n * _stride(Element.self), source[unchecked: n]); n += 1 }
+        return n
+    }
+    func update<S: Sequence>(from source: S) -> (unwritten: S.Iterator, index: Int) where S.Element == Element {
+        var it = source.makeIterator()
+        var n = 0
+        while n < count, let one = it.next() { self[n] = one; n += 1 }
+        return (it, n)
+    }
+    @discardableResult func update<C: Collection>(fromContentsOf source: C) -> Int where C.Element == Element {
+        var n = 0
+        for one in source { self[n] = one; n += 1 }
+        return n
+    }
+    @discardableResult func moveInitialize(fromContentsOf source: UnsafeMutableBufferPointer<Element>) -> Int {
+        precondition(source.count <= count, "buffer cannot contain every element from source.")
+        _copyBytes(_from, source._from, source.count * _stride(Element.self))
+        return source.count
+    }
+    @discardableResult func moveInitialize(fromContentsOf source: Slice<UnsafeMutableBufferPointer<Element>>) -> Int {
+        return moveInitialize(fromContentsOf: UnsafeMutableBufferPointer(rebasing: source))
+    }
+    @discardableResult func moveUpdate(fromContentsOf source: UnsafeMutableBufferPointer<Element>) -> Int {
+        precondition(source.count <= count, "buffer cannot contain every element from source.")
+        if source.count > 0 { baseAddress!.moveUpdate(from: source.baseAddress!, count: source.count) }
+        return source.count
+    }
+    func withMemoryRebound<T, R>(to type: T.Type, _ body: (UnsafeMutableBufferPointer<T>) throws -> R) rethrows -> R {
+        return try body(UnsafeMutableBufferPointer<T>(start: _bits(baseAddress, UnsafeMutablePointer<T>?.self), count: count * _stride(Element.self) / _stride(T.self)))
+    }
+    func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return try body(UnsafeBufferPointer(self)) }
+    mutating func withContiguousMutableStorageIfAvailable<R>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws -> R) rethrows -> R? {
+        var all = self
+        return try body(&all)
+    }
+    func extracting(_ bounds: Range<Int>) -> UnsafeMutableBufferPointer<Element> {
+        precondition(bounds.lowerBound >= 0 && bounds.upperBound <= count, "Index out of range")
+        return UnsafeMutableBufferPointer(start: baseAddress.map { $0 + bounds.lowerBound }, count: bounds.upperBound - bounds.lowerBound)
+    }
+    func extracting(_ bounds: some RangeExpression<Int>) -> UnsafeMutableBufferPointer<Element> { return extracting(bounds.relative(to: 0..<count)) }
+    func extracting(_: UnboundedRange) -> UnsafeMutableBufferPointer<Element> { return self }
+}
+extension UnsafeBufferPointer {
+    func extracting(_ bounds: Range<Int>) -> UnsafeBufferPointer<Element> {
+        precondition(bounds.lowerBound >= 0 && bounds.upperBound <= count, "Index out of range")
+        return UnsafeBufferPointer(start: baseAddress.map { $0 + bounds.lowerBound }, count: bounds.upperBound - bounds.lowerBound)
+    }
+    func extracting(_ bounds: some RangeExpression<Int>) -> UnsafeBufferPointer<Element> { return extracting(bounds.relative(to: 0..<count)) }
+    func extracting(_: UnboundedRange) -> UnsafeBufferPointer<Element> { return self }
+}
+extension UnsafeMutableRawBufferPointer {
+    subscript(bounds: Range<Int>) -> Slice<UnsafeMutableRawBufferPointer> {
+        get { return Slice(base: self, bounds: bounds) }
+        nonmutating set {
+            var at = bounds.lowerBound
+            for one in newValue { self[at] = one; at += 1 }
+        }
+    }
+    @discardableResult func initializeMemory<T>(as type: T.Type, repeating value: T) -> UnsafeMutableBufferPointer<T> {
+        let all = bindMemory(to: type)
+        all.initialize(repeating: value)
+        return all
+    }
+    func withMemoryRebound<T, R>(to type: T.Type, _ body: (UnsafeMutableBufferPointer<T>) throws -> R) rethrows -> R { return try body(bindMemory(to: type)) }
+    func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R? { return try body(UnsafeBufferPointer(bindMemory(to: UInt8.self))) }
+}
+extension UnsafeRawBufferPointer {
+    func withMemoryRebound<T, R>(to type: T.Type, _ body: (UnsafeBufferPointer<T>) throws -> R) rethrows -> R { return try body(bindMemory(to: type)) }
+}
+extension UnsafeRawPointer {
+    func withMemoryRebound<T, R>(to type: T.Type, capacity count: Int, _ body: (UnsafePointer<T>) throws -> R) rethrows -> R { return try body(UnsafePointer<T>(_address: _address)) }
+    func alignedUp<T>(for type: T.Type) -> UnsafeRawPointer { return alignedUp(toMultipleOf: _align(type)) }
+    func alignedDown<T>(for type: T.Type) -> UnsafeRawPointer { return alignedDown(toMultipleOf: _align(type)) }
+    func alignedUp(toMultipleOf alignment: Int) -> UnsafeRawPointer { return UnsafeRawPointer(_address: (_address + alignment - 1) & ~(alignment - 1)) }
+    func alignedDown(toMultipleOf alignment: Int) -> UnsafeRawPointer { return UnsafeRawPointer(_address: _address & ~(alignment - 1)) }
+}
+extension UnsafeMutableRawPointer {
+    func withMemoryRebound<T, R>(to type: T.Type, capacity count: Int, _ body: (UnsafeMutablePointer<T>) throws -> R) rethrows -> R { return try body(UnsafeMutablePointer<T>(_address: _address)) }
+    func initializeMemory<T>(as type: T.Type, to value: T) -> UnsafeMutablePointer<T> { return initializeMemory(as: type, repeating: value, count: 1) }
+    func initializeMemory<T>(as type: T.Type, from source: UnsafePointer<T>, count: Int) -> UnsafeMutablePointer<T> {
+        let made = UnsafeMutablePointer<T>(_address: _address)
+        made.initialize(from: source, count: count)
+        return made
+    }
+    func moveInitializeMemory<T>(as type: T.Type, from source: UnsafeMutablePointer<T>, count: Int) -> UnsafeMutablePointer<T> {
+        let made = UnsafeMutablePointer<T>(_address: _address)
+        made.moveInitialize(from: source, count: count)
+        return made
+    }
+    func alignedUp<T>(for type: T.Type) -> UnsafeMutableRawPointer { return alignedUp(toMultipleOf: _align(type)) }
+    func alignedDown<T>(for type: T.Type) -> UnsafeMutableRawPointer { return alignedDown(toMultipleOf: _align(type)) }
+    func alignedUp(toMultipleOf alignment: Int) -> UnsafeMutableRawPointer { return UnsafeMutableRawPointer(_address: (_address + alignment - 1) & ~(alignment - 1)) }
+    func alignedDown(toMultipleOf alignment: Int) -> UnsafeMutableRawPointer { return UnsafeMutableRawPointer(_address: _address & ~(alignment - 1)) }
 }
