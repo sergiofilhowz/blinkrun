@@ -1,3 +1,4 @@
+import PDFKit
 import Testing
 import SwiftUI
 import UIKit
@@ -529,5 +530,28 @@ import WebKit
         for _ in 0 ..< 400 where page.title != "Later" { try await Task.sleep(for: .milliseconds(5)) }
         #expect(page.title == "Later")
         #expect(page.themeColor != nil)
+    }
+
+    @Test func aPageOnPaper() async throws {
+        let e = Ears()
+        await e.show("<meta name=viewport content='width=device-width'><style>body { margin: 0 }</style><div style='height: 20000px; background: linear-gradient(red 0 50%, blue 50%)'>At the top</div><p>At the end of it</p>")
+        let all = try #require(PDFDocument(data: try await e.web.pdf()))
+        #expect(all.pageCount == 2)
+        let first = try #require(all.page(at: 0)), second = try #require(all.page(at: 1))
+        #expect(first.bounds(for: .mediaBox).size == CGSize(width: 320, height: 14400))
+        #expect(first.string?.contains("At the top") == true && second.string?.contains("At the end of it") == true)
+        let c = WKPDFConfiguration()
+        c.rect = CGRect(x: 10, y: 9900, width: 100, height: 200)
+        let data = try await withCheckedThrowingContinuation { k in e.web.createPDF(configuration: c) { k.resume(with: $0) } }
+        let part = try #require(PDFDocument(data: data)?.page(at: 0))
+        #expect(part.bounds(for: .mediaBox) == CGRect(x: 0, y: 0, width: 100, height: 200))
+        let p = part.thumbnail(of: CGSize(width: 100, height: 200), for: .mediaBox).cgImage!, k = p.width / 100
+        func color(_ y: Int) -> [UInt8] {
+            var b: [UInt8] = [0, 0, 0, 0]
+            let c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(p.cropping(to: CGRect(x: 50 * k, y: y * k, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return b
+        }
+        #expect(color(20)[0] > 200 && color(20)[2] < 50 && color(180)[2] > 200 && color(180)[0] < 50)
     }
 }

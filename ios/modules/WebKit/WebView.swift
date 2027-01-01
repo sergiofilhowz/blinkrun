@@ -514,13 +514,13 @@ struct Stand {
         guard part.width > 0, part.height > 0, width > 0 else { return DispatchQueue.main.async { MainActor.assumeIsolated { done(nil, WKError(.unknown, "An unknown error occurred")) } } }
         opens()
         measures()
-        let dots = pixels, zoom = k * pageZoom * width / part.width * dots
-        let n = Pages.later { r in
-            let image = CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))
-            done(UIImage(cgImage: image, scale: dots, orientation: .up), nil)
-        }
-        let at = CGPoint(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k)
-        tells(.snaps) { o in o.word(n); o.long(at.x); o.long(at.y); o.long(part.width / k); o.long(part.height / k); o.real(zoom) }
+        let dots = pixels, at = CGRect(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k, width: part.width / k, height: part.height / k)
+        snaps(at, k * width / part.width * dots, opaque: isOpaque) { done(UIImage(cgImage: $0, scale: dots, orientation: .up), nil) }
+    }
+    /// A part of the page, in points of its own, with so many dots for each
+    func snaps(_ part: CGRect, _ dots: CGFloat, opaque: Bool, _ done: @escaping (CGImage) -> Void) {
+        let n = Pages.later { r in done(CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))) }
+        tells(.snaps) { o in o.word(n); o.long(part.minX); o.long(part.minY); o.long(part.width); o.long(part.height); o.real(dots * pageZoom); o.flag(opaque) }
     }
     open func takeSnapshot(configuration c: WKSnapshotConfiguration?) async throws -> UIImage { try await withCheckedThrowingContinuation { k in takeSnapshot(with: c) { i, e in if let i { k.resume(returning: i) } else { k.resume(throwing: e!) } } } }
     open func find(_ s: String, configuration c: WKFindConfiguration = .init(), completionHandler done: @escaping @MainActor (WKFindResult) -> Void) {
@@ -543,8 +543,8 @@ struct Stand {
 
     // MARK: What isn't there yet
 
-    open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { unready("the PDF of a web page") }
-    open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { unready("the PDF of a web page") as Void }
+    open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
+    open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
     open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func setAllMediaPlaybackSuspended(_ on: Bool, completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func pauseAllMediaPlayback(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }

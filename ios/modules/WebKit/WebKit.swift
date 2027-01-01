@@ -216,7 +216,7 @@ extension WKUIDelegate {
 @MainActor @preconcurrency public final class WKFindConfiguration: NSObject { public var backwards = false, caseSensitive = false, wraps = true; public override init() { super.init() } }
 @MainActor @preconcurrency public final class WKFindResult: NSObject { public let matchFound: Bool; init(_ f: Bool) { matchFound = f } }
 @MainActor @preconcurrency public final class WKSnapshotConfiguration: NSObject { public var rect = CGRect.null, snapshotWidth: NSNumber?, afterScreenUpdates = true; public override init() { super.init() } }
-@MainActor @preconcurrency public final class WKPDFConfiguration: NSObject { public var rect: CGRect?; public override init() { super.init() } }
+@MainActor @preconcurrency public final class WKPDFConfiguration: NSObject { public var rect: CGRect?, allowTransparentBackground = false; public override init() { super.init() } }
 
 /// Requests that an app answers itself, by their scheme
 @MainActor enum Tasks {

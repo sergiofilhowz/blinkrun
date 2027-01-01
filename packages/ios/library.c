@@ -2636,6 +2636,9 @@ static const uint8_t modules_WebKit_Heard_swift[] = {
 static const uint8_t modules_WebKit_Pages_swift[] = {
 #embed "../../ios/modules/WebKit/Pages.swift"
 };
+static const uint8_t modules_WebKit_Paper_swift[] = {
+#embed "../../ios/modules/WebKit/Paper.swift"
+};
 static const uint8_t modules_WebKit_Rules_swift[] = {
 #embed "../../ios/modules/WebKit/Rules.swift"
 };
@@ -3592,6 +3595,7 @@ static const struct {
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
+    {"modules/WebKit/Paper.swift", modules_WebKit_Paper_swift, sizeof modules_WebKit_Paper_swift},
     {"modules/WebKit/Rules.swift", modules_WebKit_Rules_swift, sizeof modules_WebKit_Rules_swift},
     {"modules/WebKit/Showing.swift", modules_WebKit_Showing_swift, sizeof modules_WebKit_Showing_swift},
     {"modules/WebKit/Stores.swift", modules_WebKit_Stores_swift, sizeof modules_WebKit_Stores_swift},
