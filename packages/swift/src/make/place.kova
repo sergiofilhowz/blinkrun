@@ -974,6 +974,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     if d.kind != lang::Dk.Var {
         return out
     }
+    let plain_one: u32 = m.w.unwatched.get(r.decl) ?? 0
+    if plain_one != 0 && name != 0 && (m.watches(r.decl) || m.making(name) != null) {
+        return m->aim_in(Request.of(plain_one, r.pack, r.self_type, r.mark), self, name)
+    }
     if m.watches(r.decl) && (name != 0 || is_static(d)) {
         return m->plain_aim(r, self)
     }

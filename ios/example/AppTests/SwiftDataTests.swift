@@ -20,6 +20,13 @@ private struct Size: Codable, Equatable { var width = 1.0, height = 2.0 }
     @Transient var opened = 0
     init(_ title: String, _ pages: Int = 100) { self.title = title; self.pages = pages }
 }
+@Model private final class Chapter {
+    var title: String { didSet { if title.count > 5 { title = String(title.prefix(5)) } } }
+    var lines: [String] = [] { willSet { before = lines.count } didSet { count = lines.count } }
+    var count = 0
+    var before = -1
+    init(_ title: String) { self.title = title; lines = ["x"] }
+}
 private enum First: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
     static var models: [any PersistentModel.Type] { [Note.self] }
@@ -91,6 +98,15 @@ private enum Plan: SchemaMigrationPlan {
         try c.delete(model: Novel.self, where: #Predicate { $0.pages <= limit })
         try c.save()
         XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 3)
+    }
+    func testWhoWatchesAVariableHears() {
+        let c = Chapter("The beginning")
+        XCTAssertEqual(c.title, "The beginning")
+        XCTAssertEqual(c.count, 0)
+        c.title = "The end"
+        c.lines.append("y")
+        XCTAssertEqual(c.title, "The e")
+        XCTAssertEqual([c.before, c.count], [1, 2])
     }
     func testDeletingAndGoingBack() throws {
         let c = try container().mainContext, w = Novelist("Ann")
