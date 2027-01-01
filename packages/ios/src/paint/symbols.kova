@@ -16,8 +16,10 @@ const MEASURES: usize = 512
 
 const DRAWINGS: usize = 256
 
-// Of a measure: five numbers in three weights
+// Of a measure: five numbers in three weights, and of some more
 const NUMBERS: usize = 15
+
+const MORE: usize = 18
 
 // What the words of a drawing are that have a byte of their own, from 210 on
 const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$"
@@ -196,7 +198,8 @@ fn halves(bytes: []u8, at: usize, gap: usize) i32 {
     return i32(i16.wrap(u16(bytes[at]) | (u16(bytes[at + gap]) << 8)))
 }
 
-// The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each
+// The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each,
+// and the eighteen that some have besides
 fn measure(which: usize) List<u8> {
     let bytes: List<u8> = block(table(4 * 4, 4), which / MEASURES)
     let count: usize = math::min(MEASURES, table(4, 4) - which / MEASURES * MEASURES)
@@ -209,6 +212,11 @@ fn measure(which: usize) List<u8> {
             if c < 2 {
                 // A width and a height are never below 0, and may be large.
                 x = x & 0xFFFF
+            } else if c == 2 {
+                x = (x & 0x7FFF) - 12_000
+            }
+            if c == 0 && (halves(bytes, 12 * count + i, count) & 0x8000) != 0 {
+                x += 0x10000
             }
             if weight > 0 {
                 x += halves(bytes, column + 2 * weight * count + i, count)
@@ -216,7 +224,23 @@ fn measure(which: usize) List<u8> {
             out->append(i32.to_little_endian(x))
         }
     }
+    let rest: List<u8> = after_drawings(0)
+    let some: usize = usize(halves(rest, 0, 1))
+    var at: usize = 0
+    for j in 0..<some {
+        at += usize(halves(rest, 2 + j, some))
+        if at == which {
+            for c in 0..<MORE {
+                out->append(i32.to_little_endian(halves(rest, 2 + 2 * some * (c + 1) + j, some)))
+            }
+        }
+    }
     return out
+}
+
+// The blocks after those of the drawings: the rest of the measures, and the words
+fn after_drawings(which: usize) List<u8> {
+    return block(table(4 * 5, 4), (table(4 * 2, 4) + DRAWINGS - 1) / DRAWINGS + which)
 }
 
 // A drawing in words, as it was written
@@ -287,7 +311,7 @@ pub fn symbol(asked: []u8) List<u8> {
         return out
     }
     if asked[0] == 2 {
-        return block(table(4 * 5, 4), (table(4 * 2, 4) + DRAWINGS - 1) / DRAWINGS)
+        return after_drawings(1)
     }
     let k: ?Known = find(asked[1..])
     if k == null {
