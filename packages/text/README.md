@@ -123,6 +123,10 @@ words of 18 languages, as they were when Apple took them: 448 KB, where plain ta
 for, 209 were cut otherwise and are in `cmd/trees/measured.txt` (735 before these patterns were taken). A language's tree is unpacked when a text asks for it the first
 time, in less than 1 ms for Italian, some 20 for English and German, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
 
+Each language's patterns can be taken out by themselves, without a source and without a change of code; its words then aren't cut any more:
+
+    kova run --release cmd/trees -- drop sv data/trees.bin
+
 `data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 1,643 KB, where Zstandard with a language near to it as the
 dictionary took 2,688. Names of languages are 325 KB of it, those of time zones 276, money 307, countries 217, units 157, numbers and dates 151. `src/languages` walks a part as it
 is written and asks at each step what is likely by what English and a language near to it say there, which it reads first: byte for byte what it was packed from, in 0.5 to 2 ms for
