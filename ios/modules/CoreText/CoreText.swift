@@ -131,6 +131,8 @@ public final class CTLine: @unchecked Sendable {
             if let n = number(a[.init(kCTSuperscriptAttributeName as String)]), n != 0 { lift = font.size * (n > 0 ? 0.376 : -0.14); font = CTFont(font.descriptor, size: font.size * 0.65, matrix: font.matrix) }
             let kern = (number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? number(a[.init(kCTKernAttributeName as String)])).map { CGFloat($0) } ?? 0
             units = font.composed(units, at..<end)
+            // Nothing at all between the letters is not even what the font has between some.
+            let pairs = number(a[NSAttributedString.Key(rawValue: "CTTracking")]) != nil || number(a[.init(kCTKernAttributeName as String)]) != 0
             let joined = font.joined(units[at..<end], spaced: kern != 0, ways), arabic = ways == nil ? [:] : font.arabic(units, at..<end)
             var next = 0
             while at < end {
@@ -159,7 +161,7 @@ public final class CTLine: @unchecked Sendable {
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
                 if let (_, before) = last, arabic[at] == nil {
-                    var k = has.kern(before, c)
+                    var k = pairs ? has.kern(before, c) : 0
                     if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
                         let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
                         if sign > 0 { k += has.joint(run.texts[sign - 1].unicodeScalars.first?.value ?? 0, before, c, joiner: sign + 1 < run.texts.count ? run.texts[sign + 1].unicodeScalars.first?.value ?? 0 : 0) }
@@ -167,7 +169,7 @@ public final class CTLine: @unchecked Sendable {
                     run.advances[run.advances.count - 1] += k
                     width += k
                 }
-                run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(c) ?? 0)
+                run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(CTFont.isUnseen(c) ? 0x20 : c) ?? 0)
                 run.texts.append(text)
                 run.indices.append(at)
                 run.places.append(width)
@@ -403,6 +405,6 @@ public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?,
 }
 nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString, kCTTrackingAttributeName = "CTTracking" as CFString
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString
-nonisolated(unsafe) public let kCTSuperscriptAttributeName = "NSSuperScript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString
+nonisolated(unsafe) public let kCTSuperscriptAttributeName = "CTSuperscript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString
 @_foreign public struct CTUnderlineStyle: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9) }
 @_foreign public struct CTUnderlineStyleModifiers: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400) }

@@ -132,7 +132,7 @@ extension Text {
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
         if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
-        if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
+        if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
         for (key, name) in [(NSAttributedString.Key.underlineStyle, "underline"), (.strikethroughStyle, "strikethrough")] { if let v = e.told[name] { Self.rule(v, key, e, &a) } }
@@ -160,7 +160,7 @@ extension Text {
         // What was said first is nearest, and so it is the last to be done.
         for (name, v) in looks.reversed() {
             switch name {
-            case "kerning": a[.kern] = NSNumber(value: Double(v as! CGFloat))
+            case "kerning": let k = Double(v as! CGFloat); a[.kern] = k == 0 ? nil : NSNumber(value: k)
             case "tracking": a[.tracking] = NSNumber(value: Double(v as! CGFloat))
             case "baselineOffset": a[.baselineOffset] = NSNumber(value: Double(v as! CGFloat))
             case "typesettingLanguage": if let l = (v as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier; a[.typeset] = l.languageCode?.identifier }

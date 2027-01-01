@@ -136,6 +136,7 @@ nonisolated struct HtmlSheet {
         let n = words(v).map { length($0, em) ?? 0 }
         switch n.count { case 1: return [n[0], n[0], n[0], n[0]]; case 2: return [n[0], n[1], n[0], n[1]]; case 3: return [n[0], n[1], n[2], n[1]]; case 4: return n; default: return nil }
     }
+    static let styles: [String: UIFont.TextStyle] = ["-apple-system-body": .body, "-apple-system-headline": .headline, "-apple-system-subheadline": .subheadline, "-apple-system-footnote": .footnote, "-apple-system-caption1": .caption1, "-apple-system-caption2": .caption2, "-apple-system-title0": .largeTitle, "-apple-system-title1": .title1, "-apple-system-title2": .title2, "-apple-system-title3": .title3]
     static let sizes: [String: CGFloat] = ["xx-small": 9, "x-small": 9, "small": 10, "medium": 12, "large": 14, "x-large": 18, "xx-large": 24]
     /// As large as another one, letters are never less than nine points.
     private static func size(_ v: String, _ now: CGFloat) -> CGFloat? { sizes[v] ?? (v == "smaller" ? max(9, now / 1.2) : v == "larger" ? now * 1.2 : length(v, now, of: now, bare: true).map { v.hasSuffix("em") || v.hasSuffix("%") ? max(9, $0) : $0 }) }
@@ -168,6 +169,8 @@ nonisolated struct HtmlSheet {
         case "font":
             var rest = words(given)[...]
             (l.isItalic, l.weight, l.hasCapitals, l.high) = (false, 400, false, .usual)
+            // One of the system's fonts for a use, as large as somebody has his letters.
+            if rest.count == 1, let s = styles[v] { let f = UIFont.preferredFont(forTextStyle: s); (l.families, l.size, l.weight) = ([v], f.pointSize, f.fontDescriptor.symbolicTraits.contains(.traitBold) ? 600 : 400); return }
             while let w = rest.first?.lowercased() {
                 rest = rest.dropFirst()
                 if w == "normal" { continue }
@@ -189,7 +192,7 @@ nonisolated struct HtmlSheet {
             if v.contains("underline") { l.isUnder = true }
             if v.contains("line-through") { l.isStruck = true }
         case "text-transform": l.transform = v
-        case "vertical-align": l.lift = v == "super" ? .up : v == "sub" ? .down : length(v, l.size).map { .by($0) } ?? .none
+        case "vertical-align": l.lift = v == "super" ? .up : v == "sub" ? .down : v.hasSuffix("%") ? .none : length(v, l.size).map { .by($0) } ?? .none
         case "white-space": l.space = ["pre": .pre, "pre-wrap": .pre, "pre-line": .preLine, "nowrap": .noWrap][v] ?? .normal
         case "direction": l.isLeftward = v == "rtl"
         case "display": l.display = v
@@ -246,7 +249,7 @@ nonisolated struct HtmlSheet {
         if n.name == "font" {
             if let c = v["color"] { Self.apply("color", c, &l, over: over) }
             if let f = v["face"] { l.families = Self.families(f) }
-            if let s = v["size"] { let at = (s.hasPrefix("+") || s.hasPrefix("-") ? 3 : 0) + (Int(s) ?? 3); l.size = [9, 9, 10, 12, 14, 18, 24, 36][max(1, min(7, at))] }
+            if let s = v["size"] { let at = (s.hasPrefix("+") || s.hasPrefix("-") ? 3 : 0) + (Int(s) ?? 3); l.size = [9, 9, 10, 12, 14, 18, 24, 37][max(1, min(7, at))] }
         }
         if let c = v["bgcolor"] { Self.apply("background-color", c, &l, over: over) }
         if n.name == "body", let c = v["text"] { Self.apply("color", c, &l, over: over) }

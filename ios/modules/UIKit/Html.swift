@@ -83,6 +83,8 @@ nonisolated struct HtmlReader {
             return
         default: break
         }
+        // Parts of a table that there is none around are nothing.
+        if ["tr", "td", "th", "thead", "tbody", "tfoot", "caption", "col", "colgroup"].contains(n), !open.contains(where: { $0.name == "table" }) { return }
         if Self.blocks.contains(n) { close(["p"], until: ["table", "td", "th", "button", "caption"]) }
         switch n {
         case "li": close(["li"], until: ["ul", "ol", "menu", "dir"])
