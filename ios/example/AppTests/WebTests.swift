@@ -1,4 +1,5 @@
 import Testing
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -178,4 +179,48 @@ import WebKit
         await e.open("app://site/three")
         #expect(e.web.backForwardList.backList.map { $0.url.path() } == ["/one"])
     }
+
+    struct Mine: URLSchemeHandler {
+        func reply(for r: URLRequest) -> AsyncThrowingStream<URLSchemeTaskResult, any Error> {
+            AsyncThrowingStream { c in
+                guard r.url!.path() == "/one" else { return c.finish(throwing: NSError(domain: "Mine", code: 7)) }
+                c.yield(.response(URLResponse(url: r.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8")))
+                c.yield(.data(Data("<title>One</title><meta name=viewport content='width=device-width'><body style='margin:0;height:3000px'>".utf8)))
+                c.finish()
+            }
+        }
+    }
+    struct Asks: WebPage.NavigationDeciding, WebPage.DialogPresenting {
+        func decidePolicy(for a: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy { a.request.url!.path() == "/no" ? .cancel : .allow }
+        func handleJavaScriptConfirm(message: String, initiatedBy f: WebPage.FrameInfo) async -> WebPage.JavaScriptConfirmResult { message == "sure?" && f.isMainFrame ? .ok : .cancel }
+    }
+    @Test func aPageOfSwiftUI() async throws {
+        var c = WebPage.Configuration()
+        c.websiteDataStore = .nonPersistent()
+        c.urlSchemeHandlers[URLScheme("app")!] = Mine()
+        let page = WebPage(configuration: c, navigationDecider: Asks(), dialogPresenter: Asks())
+        #expect(page.url == nil && page.title == "" && !page.isLoading && page.backForwardList.currentItem == nil)
+        func events(_ n: some AsyncSequence<WebPage.NavigationEvent, any Error>) async -> [String] {
+            var all: [String] = []
+            do { for try await e in n { all.append("\(e)") } } catch WebPage.NavigationError.failedProvisionalNavigation(let e) { all.append("fails \((e as NSError).domain) \((e as NSError).code)") } catch { all.append("\(error)") }
+            return all
+        }
+        #expect(await events(page.load(URL(string: "app://site/one"))) == ["startedProvisionalNavigation", "committed", "finished"])
+        #expect(page.title == "One" && page.url?.path() == "/one" && page.estimatedProgress == 1 && page.backForwardList.currentItem?.title == "One")
+        #expect(await events(page.load(URL(string: "app://site/two"))) == ["startedProvisionalNavigation", "fails Mine 7"])
+        #expect(await events(page.load(nil as URL?)) == ["invalidURL"])
+        #expect(try await page.callJavaScript("return [a, confirm('sure?'), confirm('really?')]", arguments: ["a": 2]) as? [Int] == [2, 1, 0])
+
+        // In a view, which scrolls it where the app says and tells where it is.
+        let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene), heights = Heights()
+        window.rootViewController = UIHostingController(rootView: WebView(page).ignoresSafeArea().webViewScrollPosition(.constant(ScrollPosition(y: 700))).webViewOnScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in heights.all.append(y) })
+        window.isHidden = false
+        var at = 0
+        for _ in 0 ..< 100 where at < 600 { try await Task.sleep(for: .milliseconds(10)); at = try await page.callJavaScript("return Math.round(scrollY)") as! Int }
+        #expect(at >= 600 && at <= 700 + 62)
+        #expect(try await page.callJavaScript("scrollTo(0, 900); return innerWidth") as? Int == Int(window.bounds.width))
+        for _ in 0 ..< 100 where (heights.all.last ?? 0) < 800 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect((heights.all.last ?? 0) >= 800)
+    }
+    final class Heights { var all: [CGFloat] = [] }
 }
