@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Native
 import os
 @_spi(Modules) import QuartzCore
 
@@ -34,7 +35,8 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     static func go(_ path: String) -> Never {
         file = socket(AF_UNIX, SOCK_STREAM, 0)
         guard file >= 0, _socketAddress(path, { connect(file, $0, $1) }) == 0 else { exit(1) }
-        send(Array("\(getpid())\n".utf8))
+        send(Array("\(getpid()) \(_Hour.place)\n".utf8))
+        _Hour.talks(by: file)
         let ears = DispatchSource.makeReadSource(fileDescriptor: file, queue: .main)
         ears.setEventHandler { MainActor.assumeIsolated { hear() } }
         ears.resume()
@@ -72,7 +74,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             at += n
         }
     }
-    private static func answer(_ b: [UInt8]) { send((0..<4).map { UInt8(truncatingIfNeeded: b.count >> ($0 * 8)) } + b) }
+    private static func answer(_ b: [UInt8]) { _Hour.sends(to: 0); send((0..<4).map { UInt8(truncatingIfNeeded: b.count >> ($0 * 8)) } + b) }
     private static func answer(_ s: String) { answer(Array(s.utf8)) }
     private static func hear() {
         var some = [UInt8](repeating: 0, count: 65536)
@@ -85,6 +87,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             heard.removeSubrange(...end)
             var text = "", after = false
             for c in line { if after { text.append(c == "n" ? "\n" : c); after = false } else if c == "\\" { after = true } else { text.append(c) } }
+            _Hour.took()
             obey(text)
         }
     }
