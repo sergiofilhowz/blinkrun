@@ -339,6 +339,12 @@ fn (r: mut Runner)->put_any(out: u64, type: u32, at: u64) {
         r->put_any(out, r.m.w.types.at(type).a, slot)
         return
     }
+    if r.m.kind_of(type) == lang::Kd.Meta && r.m.kind_of(r.m.w.types.at(type).a) == lang::Kd.Any {
+        // An `Any.Type`: what it is the type of says which type it has itself.
+        let held: u64 = raw::get64(at)
+        set_words(out, held, r->meta_of(held))
+        return
+    }
     if r.m.is_class(type) || r.m.is_any_object(type) {
         let object: u64 = raw::get64(at)
         raw::set32(object + COUNT, raw::get32(object + COUNT) + 1)

@@ -1,5 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
+import os
 
 @MainActor @preconcurrency public protocol UIScrollViewDelegate: NSObjectProtocol {
     func scrollViewDidScroll(_ v: UIScrollView)
@@ -99,7 +100,9 @@ extension UIScrollViewDelegate {
         glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
     }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
-    private var coasting: Timer?
+    private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("ScrollDeceleration", coasting != nil); if coasting == nil, !hand { marks("ScrollDraggingAndDeceleration", false) } } } }
+    /// For a test that measures how long it moved
+    func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
@@ -193,7 +196,12 @@ extension UIScrollViewDelegate {
             if let refreshControl { insertSubview(refreshControl, at: 0); setNeedsLayout() }
         }
     }
-    var hand = false { didSet { if hand { stops(); going = .held } } }
+    var hand = false {
+        didSet {
+            if hand { stops(); going = .held }
+            if hand != oldValue { marks("ScrollDragging", hand); if hand { marks("ScrollDraggingAndDeceleration", true) } }
+        }
+    }
     /// Fingers are on it, and it could go with them.
     var touched = false
     open var isTracking: Bool { hand || touched }

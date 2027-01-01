@@ -269,6 +269,30 @@ fn (w: mut Program)->solve_once(node: u32, to: u32, scope: u32, backward: mut bo
     return out
 }
 
+// Whether all that is said of a value's type is what it is a member of: `.some(f())`
+fn (w: Program).is_implied(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Call, Nk.Labelled, Nk.Paren => return w.is_implied(n.a)
+        Nk.Member => return n.a == 0 || w.is_implied(n.a)
+        _ => return false
+    }
+}
+
+// Solves a value that is tested for nil: an optional of something, whatever it is.
+fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->relate(w->head(type), w->optional(w->new_var(node)), Ck.Equal, node)
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Solves a value for `let x: Set = […]`, whose type says only a part; the whole of it.
 fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
@@ -1513,6 +1537,8 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
+                } else if wanted == 0 && w.is_implied(n.b) {
+                    type = w->solve_tested(n.b, at)
                 } else {
                     type = w->solve(n.b, wanted, at)
                 }
@@ -1640,7 +1666,13 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
             }
             text->append(" }")
             let range: [2]u32 = w.p->add(text)
+            let from: usize = w.p.tree.nodes.len()
             let block: u32 = w.p->file_at(range[0], range[1])
+            // It stands right behind the variable: what a function inside holds goes by that.
+            for k in from..<w.p.tree.nodes.len() {
+                w.p.tree.nodes[k].at = name.end
+                w.p.tree.nodes[k].end = name.end
+            }
             let read: Node = w.node(w.p.tree.item(w.node(block).a, 0))
             let shown: u32 = w.p.tree.item(read.a, 0)
             var atom: u32 = name.a
@@ -2230,6 +2262,7 @@ fn (w: mut Program)->check_one(decl: u32) {
                 w.throwing = w.typed_error(type)
                 let waits: bool = w.may_wait
                 w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
+                w.given = w.field(n.c, FN_PARAMETERS)
                 w->check_body(body, w->entry_scope(decl), result, builder)
                 w.may_wait = waits
                 w.throwing = 0
@@ -2494,6 +2527,8 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
             w->check_blocks(from, w.p.tree.nodes.len())
         }
     }
+    w->wrap_given(w.given, block, result != T_VOID && builder == 0)
+    w.given = 0
     var f = Frame{
         result: result,
         found: 0,
@@ -2530,6 +2565,49 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     }
     w->block(block, scope, mut f)
     w->keep_way(ENDS, block, result)
+}
+
+// `func f(@Wrapper(arguments) x: T)`: who calls gives a `T`, and the body begins with a variable of
+// that wrapper that hides what was given.
+fn (w: mut Program)->wrap_given(params: u32, block: u32, gives: bool) {
+    var out = List<u32>.new()
+    var b: Node = w.node(block)
+    b.end = b.at + 1
+    for i in 0..<w.p.tree.count(params) {
+        let n: Node = w.node(w.p.tree.item(params, i))
+        if n.c == 0 {
+            continue
+        }
+        let mods: u32 = w.field(n.c, PA_MODS)
+        if mods == 0 || !w.has_wrapper(mods) {
+            continue
+        }
+        // Builders have such names too.
+        let attribute: u32 = w.node(w.wrapper_of(mods)).a
+        let found: u32 = w->attribute_named(attribute, w.s.ctx, w.decl(w.s.ctx).file)
+        if found == 0 || w->member_named(found, W_WRAPPED_VALUE) == 0 {
+            continue
+        }
+        var name: u32 = n.b
+        if name == 0 {
+            name = n.a
+        }
+        let pattern: u32 = w->like(b, Nk.PatternName, name, 0)
+        let given: u32 = w->like(b, Nk.Name, name, 0)
+        let bind: u32 = w->like(b, Nk.Bind, pattern, given)
+        let binds: u32 = w.p.tree->list([bind])
+        out->push(w->like(b, Nk.Var, binds, mods))
+    }
+    if out.len() == 0 {
+        return
+    }
+    var items: List<u32> = w.p.tree.items(b.a).clone()
+    if gives && items.len() == 1 && w.node(items[0]).kind.is_value() {
+        // One expression is still what it gives.
+        items[0] = w->like(w.node(items[0]), Nk.Return, items[0], 0)
+    }
+    out->append(own items)
+    w.p.tree.nodes[usize(block)].a = w.p.tree->list(out)
 }
 
 fn (w: Program).has_return(list: u32) bool {

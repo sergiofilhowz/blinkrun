@@ -4,6 +4,7 @@
   ask new <branch>-<name> [--uikit|--func|--app] [--ask] [--tests] [--uitests]
   ask try <name> [--ios <our command>] [--keep]     with the worktree that you are in
   ask compare <name> [--all]
+  ask again <name> [case] …                         asks once more, or some of its cases: the rest of the answer stays
   ask list [word]
   ask check <name>                                  whether it's complete, without running it
 """
@@ -134,6 +135,19 @@ def main():
             for a in args:
                 q = Question(place(a))
                 print("%s: %s, cases %s" % (q.name, q.kind, ", ".join(c for c, _ in q.cases)))
+        elif command == "again":
+            folder, only = place(args[0]), os.path.join(place(args[0]), "only.txt")
+            if args[1:]:
+                write(only, "\n".join(args[1:]) + "\n")
+            elif os.path.exists(only):
+                os.unlink(only)
+            try:
+                Question(folder)
+            except Wrong:
+                os.path.exists(only) and os.unlink(only)
+                raise
+            write(os.path.join(folder, "ready"), "")
+            os.utime(os.path.join(folder, "ready"))
         elif command == "compare":
             from compare import compare
             sys.exit(1 if sum(compare(place(a), 10**9 if "--all" in args else 60) for a in args if not a.startswith("-")) else 0)

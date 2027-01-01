@@ -645,6 +645,7 @@ extension UINavigationControllerDelegate {
         /// One makes room for the other, if it is to be seen. What it gives is called when that is over.
         private func run(_ turn: PageTurn?, _ pass: Coordinator?, _ over: @escaping (Bool) -> Void) -> (Bool) -> Void {
             (self.turn, turns) = (turn, turns + 1)
+            turn?.marks()
             (room.layer.away, own.navigationBar.layer.away) = (turn != nil, turn != nil)
             setNeedsDisplay()
             if let pass { UIView.animate(withDuration: pass.transitionDuration, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }

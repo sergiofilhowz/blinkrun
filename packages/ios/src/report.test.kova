@@ -9,6 +9,7 @@ fn (verdict: Verdict).one_of(said: String) TestResult {
         said: said.clone(),
         printed: "",
         files: List<String>.new(),
+        known: 0,
         took: 20ms,
     }
 }

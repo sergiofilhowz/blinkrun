@@ -350,6 +350,16 @@ pub fn (t: Types).param_flags(id: u32, i: usize) u32 {
     return t.part(id, 2 * i + 3)
 }
 
+// Whether some parameter of a function takes as many values as there are.
+pub fn (t: Types).takes_many(id: u32) bool {
+    for i in 0..<t.arity(id) {
+        if (t.param_flags(id, i) & ARG_VARIADIC) != 0 {
+            return true
+        }
+    }
+    return false
+}
+
 pub fn (t: mut Types)->tuple(types: []u32) u32 {
     var list = List<u32>.new()
     for x in types {

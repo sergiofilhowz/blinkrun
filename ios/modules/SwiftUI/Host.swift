@@ -195,10 +195,27 @@
         func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
         visit(shown)
     }
-    /// The first screens of stacks that have just come. As Apple's hear that they came they have no size yet, so that a `scrollTo` said there to what is in a lazy stack leads nowhere.
-    private var fresh: [WeakNode] = []
-    func begins(_ screen: Node) { fresh.append(WeakNode(node: screen)) }
-    func isFresh(_ n: Node) -> Bool { !fresh.isEmpty && n.ups().contains { up in fresh.contains { $0.node === up } } }
+    /// The screens of stacks that have just come. Apple's hear that they came before they have their size: a first screen has none yet, and one that is pushed all of the phone.
+    /// So a `scrollTo` said there to what is in a lazy stack of a first screen leads nowhere, and whoever reads sizes reads those.
+    /// `isRead` once it has a place: whether somebody in it reads sizes.
+    private struct Fresh { let screen: WeakNode, how: Early; var step = 0, isRead: Bool? }
+    private var fresh: [Fresh] = []
+    func begins(_ screen: Node, _ how: Early) { fresh.append(Fresh(screen: WeakNode(node: screen), how: how)) }
+    private func at(_ n: Node) -> Fresh? { fresh.isEmpty ? nil : n.ups().lazy.compactMap { up in self.fresh.first { $0.screen.node === up } }.first }
+    func early(_ n: Node) -> Early? { at(n).flatMap { $0.step == 0 ? $0.how : nil } }
+    func isFresh(_ n: Node) -> Bool { early(n) == .first }
+    /// Which room a screen has now: that of its beginning as long as somebody reads it, in one that is seen.
+    func step(of screen: Node, _ isLarge: Bool) -> (how: Early, step: Int)? {
+        guard let i = fresh.firstIndex(where: { $0.screen.node === screen }) else { return nil }
+        if fresh[i].isRead == nil { fresh[i].isRead = view.window != nil && watching.contains { $0.node is any Sizing && $0.node!.ups().contains { $0 === screen } } }
+        if fresh[i].step == 1, isLarge || fresh[i].how == .pushed { fresh[i].step = 2 }
+        return fresh[i].step == 2 || fresh[i].isRead == false ? nil : (fresh[i].how, fresh[i].step)
+    }
+    private func advance() {
+        for i in fresh.indices.reversed() where fresh[i].screen.node.map(appears) ?? true {
+            if fresh[i].step == 2 || fresh[i].isRead != true || fresh[i].screen.node == nil { fresh.remove(at: i) } else { fresh[i].step += 1; unplaced() }
+        }
+    }
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() { view.seen { go() } }
     private func go() {
@@ -213,23 +230,38 @@
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
-            watching.removeAll { $0.node == nil || $0.node!.gone }
+            watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
             for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
-            let heard = !fresh.isEmpty && fresh.contains { $0.node.map(appears) ?? true }
-            // Of what was made together, the last is told first; what is in a tree that changes by itself was made after all that is around it.
-            var waves: [[any Settling]] = [[]]
-            for one in all where one.acts && !one.node.gone { let w = Int(one.node.wave); while waves.count <= w { waves.append([]) }; waves[w].append(one.node) }
-            for wave in waves { for one in wave.reversed() where !one.gone { one.settle(self) } }
-            if heard { fresh.removeAll { $0.node.map(appears) ?? true } }
+            let heard = !fresh.isEmpty
+            tell(all.compactMap { $0.acts && !$0.node.gone ? $0.node : nil })
+            if heard { advance() }
             // Who came is told before who went.
             let left = went; went = []
             for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
+        }
+    }
+    /// Of what was made together, the last is told first; what is in a tree of its own was made after all that is around it.
+    private func tell(_ all: [any Settling]) {
+        if all.isEmpty { return }
+        func each(_ all: [any Settling]) {
+            var waves: [[any Settling]] = [[]]
+            for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
+            for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
+        }
+        if view.window != nil { return each(all) }
+        // All goes: screens of their own before what is around them, and the rows of a list from the first on.
+        var deep: [[any Settling]] = [[]]
+        for n in all { var d = 0; for up in n.ups().dropFirst() where up.hosts { d += 1 }; while deep.count <= d { deep.append([]) }; deep[d].append(n) }
+        for some in deep.reversed() {
+            var rows: [(row: ObjectIdentifier?, all: [any Settling])] = []
+            for n in some { let r = (n.ups().dropFirst().first { $0.hosts } as? ListNode)?.row(of: n)?.key; if let last = rows.last, last.row == r { rows[rows.count - 1].all.append(n) } else { rows.append((r, [n])) } }
+            for one in rows { each(one.all) }
         }
     }
     /// The canvases that are to be drawn, once all is in its place.
@@ -269,7 +301,7 @@
     /// What a screen reader finds: nothing is read before it was put in its place.
     func read() -> [NSObject] {
         if placed == nil, !busy { view.layoutIfNeeded() }
-        return far { shown.spoken() }
+        return far { shown.spoken() }.dotsLast
     }
     func far(_ words: () -> [NSObject]) -> [NSObject] {
         guard Asked.isOn, !busy, !reads, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) else { return words() }
@@ -304,7 +336,9 @@
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers)?.covers(n) ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
+    /// Who is behind another tab or screen hears that after all who came. A page that is turned hears it first.
+    func goesLast(_ n: Node) -> Bool { !n.gone && n.ups().contains { ($0 as? any Covers).map { $0.covers(n) && ($0 as? any Tabbed)?.hasRow != false } ?? false } }
     /// The room that `containerRelativeFrame` is part of.
     func room(for box: Box) -> CGSize {
         if let from = box.node { for n in from.ups() { if let s = n as? any Scrolls, let v = s.scroll, v.bounds.width > 0 { return v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.adjustedContentInset).size } } }

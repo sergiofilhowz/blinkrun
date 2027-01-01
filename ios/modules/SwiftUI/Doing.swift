@@ -53,6 +53,9 @@ final class KeptNode<Content: View>: Node {
     /// Kept for a transition of modifiers, which change around it.
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
+    override var comesAndGoes: Bool { name == "id" }
+    override var opens: Bool { name == "popover" || name == "id" && isAlone }
+    override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
     override func take(_ v: Any, _ env: EnvironmentValues) {
@@ -87,7 +90,6 @@ final class KeptNode<Content: View>: Node {
     static func growAny(_ old: Node?, _ v: any View, _ env: EnvironmentValues, _ up: Node) -> Node { func open<V: View>(_ v: V) -> Node { grow(old, v, env, up) }; return open(v) }
     /// It has none yet while that is being made, which asks for it already.
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
-    override func joins(_ kid: Node) -> Bool { kid === self.kid && doing == nil && (marks.contains(name) || quiet.contains(name) || inherited.contains(name) || forNext.contains(name)) }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
         let all = kid.boxes
@@ -131,6 +133,7 @@ final class KeptNode<Content: View>: Node {
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     var acts: Bool { doing?.acts == true }
+    var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var own = kid?.preference(key)
@@ -139,8 +142,9 @@ final class KeptNode<Content: View>: Node {
         return own
     }
 }
-@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get } }
-extension Settling { var acts: Bool { false } }
+/// `tells` of a value that changed, not that a view came or went.
+@MainActor protocol Settling: Node { func settle(_ h: Host); var acts: Bool { get }; var tells: Bool { get } }
+extension Settling { var acts: Bool { false }; var tells: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -322,7 +326,7 @@ final class Appears: Doing {
     private var shown = false
     nonisolated init(_ come: (() -> Void)?, _ go: (() -> Void)?) { (self.come, self.go) = (come, go) }
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
-    override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else { go?() } } }
+    override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else if let go { if h.goesLast(node) { h.parts(go) } else { go() } } } }
     override func ended() { if shown { shown = false; if let go { parts(go) } } }
 }
 final class Working: Doing {
@@ -335,7 +339,10 @@ final class Working: Doing {
     override func settle(_ h: Host) {
         guard let node else { return }
         let now = h.appears(node)
-        if now != shown || restart && now { restart = false; shown = now; task?.cancel(); task = now ? start() : nil }
+        guard now != shown || restart && now else { return }
+        (restart, shown) = (false, now)
+        if let old = task { if now { old.cancel() } else { h.parts { old.cancel() } } }
+        task = now ? start() : nil
     }
     override func ended() { if let task { parts { task.cancel() } }; task = nil; shown = false }
     /// Of a tree that goes with its window, and never said that it ended.
@@ -429,7 +436,8 @@ final class Measures<T: Equatable>: Doing {
 
 // MARK: An app's own modifier
 
-final class ModifierNode<Content: View, M: ViewModifier>: Node {
+final class ModifierNode<Content: View, M: ViewModifier>: Node, Modifying {
+    var by: ObjectIdentifier { ObjectIdentifier(M.self) }
     private var view: ModifiedContent<Content, M>?, kid: Node?, slots: [AnyObject?] = [], last: M.Body?
     private let kept = Kept_.of(M.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
@@ -439,7 +447,6 @@ final class ModifierNode<Content: View, M: ViewModifier>: Node {
         view = v; self.env = env; waiting_ = false
         again()
     }
-    override func joins(_ kid: Node) -> Bool { !(M.self is any GeometryEffect.Type) }
     override func makeBoxes() -> [Box] { let all = super.makeBoxes(); return (view?.modifier as? any GeometryEffect).map { e in all.map { Effected(e, $0, self) } } ?? all }
     private var waiting_ = false
     override func again() {

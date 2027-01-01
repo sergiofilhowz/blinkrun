@@ -38,3 +38,12 @@ func calls() {
   let _: Last<Int> = Last() // refused
   let _: One<Int, String>.Type = One<Int, Int>.self // refused
 }
+
+// One of a pack can't be changed where it is gone through, and all of a pack can't be one type.
+func inc<T: Numeric>(_ x: inout T) { x += 1 }
+struct Sums<each S: Numeric> { var s: (repeat each S); mutating func up() { repeat inc(&(each s)) } } // refused
+struct Steps<each S: IteratorProtocol> {
+    var its: (repeat each S)
+    mutating func up() { repeat print((each its).next() as Any) } // refused
+}
+func all<each S: Sequence>(_ s: repeat each S) -> Int where repeat (each S).Element == Int { 0 } // refused

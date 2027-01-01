@@ -88,7 +88,8 @@ answer too. Please keep to 15 cases in a question, and mark ready what you need 
 
 `$Q/<name>/answer/`: what you wrote, pictures, trees; `cases.txt` with how each case went; `log.txt` with what the app and its tests printed; `tests.txt` with each test, whether it
 passed and why not; `crash.txt` if the app crashed; `failed.txt` if it didn't compile or didn't run, in the words of Apple's compiler. `answer/` appears
-at once. Of a long question a part may come first: `list` says "partly answered", and the rest follows with the next round. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. To take a
+at once. Of a long question a part may come first: `list` says "partly answered", and the rest follows with the next round. To ask again, change the files and `touch ready` once more: the old answer stays until the new one replaces it. If only some cases
+are wanted again, `$Q/ask again <name> <case> …`: that is cheap, and the rest of the answer stays as it is. To take a
 question back, delete `ready`.
 
 A whole project can be asked too (an app with its tests): put it into `Project/` and, into `settings.txt`, `project: X.xcodeproj`, `scheme: X` and,

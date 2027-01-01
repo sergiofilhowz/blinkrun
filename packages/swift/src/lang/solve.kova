@@ -892,7 +892,14 @@ fn (w: mut Program)->run(con: u32) bool {
                 return w->later(con)
             }
             var into: u32 = a
-            if w.unwrapped(a) == 0 && a != T_ERROR {
+            let inner: u32 = w.unwrapped(a)
+            if inner == 0 && a != T_ERROR {
+                into = w->optional(a)
+            }
+            if (
+                inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)
+            ) {
+                // `(try? f() as? Int)?.map { … }`: no number has `map`, an optional has.
                 into = w->optional(a)
             }
             return w->relate(into, w->head(c.b), Ck.Equal, c.node)
@@ -932,6 +939,29 @@ fn (w: mut Program)->run(con: u32) bool {
                     return false
                 }
                 b = T_VOID
+            }
+            // `let x: Int?? = n.map { $0 }`: where it goes says that the closure gives an `Int?`.
+            var open: u32 = b
+            if w.unwrapped(b) != 0 {
+                open = w->head(w.unwrapped(b))
+            }
+            if w.types.kind(open) == Kd.Var {
+                let bounds: Bounds = w->bounds_of(open)
+                let above: u32 = bounds.upper
+                if above == 0 && !c.now && w.types.kind(a) != Kd.Var {
+                    // Where that goes may still have to be asked.
+                    w.s.cons[usize(con)].now = true
+                    w.s.cons[usize(con)].done = false
+                    w.s.cons[usize(con)].queued = true
+                    w.s.work->insert_at(0, con)
+                    return true
+                }
+                if above != 0 && w.unwrapped(above) != 0 && !w.types.has(above, HAS_VAR) {
+                    if !w->unify(open, above) {
+                        return false
+                    }
+                    b = w->head(b)
+                }
             }
             if b == T_VOID && a == T_VOID {
                 return true
@@ -1946,6 +1976,9 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     let apart: u32 = x.a ^ y.a
     if (apart & FUN_ASYNC) != 0 || ((apart & FUN_THROWS) != 0 && w.types.thrown(b) == 0) {
         w->cost(SC_FUNCTION)
+    }
+    if ((x.a ^ y.a) & FUN_ASYNC) != 0 {
+        w->cost(SC_WAITS)
     }
     for i in 0..<w.types.arity(a) {
         if (

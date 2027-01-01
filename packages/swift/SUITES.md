@@ -16,7 +16,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [swift-atomics](https://github.com/apple/swift-atomics) | 1.3.1 | 1972 | 1972 | 0 | |
 | [swift-collections](https://github.com/apple/swift-collections) | 1.7.8 | 949 | 937 | 12 | They are exit tests, which Apple's compiler refuses for an iPhone: there none of `DequeTests` and `HashTreeCollectionsTests` is compiled, as the package keeps them from Android only |
 | [swift-concurrency-extras](https://github.com/pointfreeco/swift-concurrency-extras) | 1.4.3 | 27 | 27 | 0 | |
-| [swift-custom-dump](https://github.com/pointfreeco/swift-custom-dump) | 1.7.3 | 110 | 108 | 2 | One dumps what Apple's `Color` has inside; the other makes an `NSNumber()`, which at Apple's is no object where the type says that there is one |
+| [swift-custom-dump](https://github.com/pointfreeco/swift-custom-dump) | 1.7.3 | 112 | 110 | 2 | One dumps what Apple's `Color` has inside; the other makes an `NSNumber()`, which at Apple's is no object where the type says that there is one |
 | [swift-http-types](https://github.com/apple/swift-http-types) | 1.9.0 | 51 | 51 | 0 | |
 | [swift-identified-collections](https://github.com/pointfreeco/swift-identified-collections) | 1.1.1 | 40 | 40 | 0 | |
 | [swift-log](https://github.com/apple/swift-log) | 1.18.0 | 187 | 187 | 0 | |
