@@ -238,13 +238,14 @@ private enum Regions {
         let out = CGMutablePath(), all = [first, second].map { $0.parts().filter { $0.points.count > 2 } }
         let box = CGPath.box(all.flatMap { $0.flatMap(\.points) })
         guard !box.isNull, max(box.width, box.height) > 0 else { return out }
-        // Points on a fine grid, so that those that meet are the same.
-        let grid = CGFloat(1 << 22) / max(box.width, box.height)
+        // Points on a fine grid, so that those that meet are the same; halves, quarters… lie on it.
+        let grid = pow(2, (log2(CGFloat(1 << 22) / max(box.width, box.height))).rounded(.down))
+        var own: [Dot: CGPoint] = [:]
         func dot(_ p: CGPoint) -> Dot { Dot(x: Int(((p.x - box.minX) * grid).rounded()), y: Int(((p.y - box.minY) * grid).rounded())) }
         var edges: [Edge] = []
         for (which, parts) in all.enumerated() {
             for part in parts {
-                let d = part.points.map(dot)
+                let d = part.points.map { p in let q = dot(p); if own[q] == nil { own[q] = p }; return q }
                 for i in d.indices { let (a, b) = (d[i], d[(i + 1) % d.count]); if a != b { edges.append(Edge(a: a, b: b, one: which == 0 ? 1 : 0, two: which)) } }
             }
         }
@@ -259,7 +260,7 @@ private enum Regions {
             if from[a] == nil { order.append(a) }
             from[a, default: []].append(b)
         }
-        func point(_ d: Dot) -> CGPoint { CGPoint(x: CGFloat(d.x) / grid + box.minX, y: CGFloat(d.y) / grid + box.minY) }
+        func point(_ d: Dot) -> CGPoint { own[d] ?? CGPoint(x: CGFloat(d.x) / grid + box.minX, y: CGFloat(d.y) / grid + box.minY) }
         for start in order {
             while let next = from[start]?.popLast() {
                 var ring = [start], was = start, at = next
