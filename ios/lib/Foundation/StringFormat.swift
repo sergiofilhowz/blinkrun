@@ -270,7 +270,9 @@ enum Formatted {
     private static func power(_ e: Int, _ upper: Bool) -> [UInt8] { [upper ? 69 : 101, e < 0 ? 45 : 43] + (abs(e) < 10 ? [48] : []) + Array(String(abs(e)).utf8) }
     private static func exponent(_ v: Double, _ p: Int, _ dot: Bool, _ locale: Locale?, _ upper: Bool) -> [UInt8] {
         let (digits, e) = v == 0 ? ([UInt8](repeating: 48, count: p + 1), 0) : Digits.significant(v, p + 1)
-        return [digits[0]] + (p > 0 || dot ? point(locale) + digits[1...] : []) + power(e, upper)
+        var out: [UInt8] = [digits[0]]
+        if p > 0 || dot { out += point(locale); out += digits[1...] }
+        return out + power(e, upper)
     }
     private static func hexadecimal(_ v: Double, _ precision: Int?, _ upper: Bool) -> [UInt8] {
         var bits = v == 0 ? 0 : v.significand.significandBitPattern, lead: UInt64 = v == 0 ? 0 : 1

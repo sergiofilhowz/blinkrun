@@ -45,6 +45,8 @@ pub struct Rules {
     bodies: List<Body>,
     // How many there were before the one that is checked
     begun: usize,
+    // How many of the bodies were looked at already
+    crossed: usize,
     rooms: List<Room>,
     // In which room what is local is declared
     room_of: Map<u32, u32>,
@@ -71,7 +73,18 @@ pub struct Rules {
     uses: List<Use>,
     old: List<Use>,
     since: Map<u32, Since>,
+    // What things say of their use where something may wait, or nothing
+    noasync: Map<u32, String>,
     table: Map<String, Since>,
+    // Something is wrong in a module that was looked at before, or with what is declared.
+    wrong: bool,
+    // Types of which the head says something that isn't there, by name and by place
+    lost: List<LostName>,
+    lost_at: List<[2]u32>,
+    // Files of which was told that a module isn't there
+    without: Set<u32>,
+    // For work on our modules: every name that isn't there is told all the same.
+    keeps_names: bool,
 }
 
 fn Rules.new() Rules {
@@ -80,6 +93,7 @@ fn Rules.new() Rules {
         actors: List<u32>.new(),
         bodies: List<Body>.new(),
         begun: 0,
+        crossed: 0,
         rooms: List<Room>.new(),
         room_of: Map<u32, u32>.new(),
         sendable: Map<u32, u8>.new(),
@@ -95,7 +109,13 @@ fn Rules.new() Rules {
         uses: List<Use>.new(),
         old: List<Use>.new(),
         since: Map<u32, Since>.new(),
+        noasync: Map<u32, String>.new(),
         table: Map<String, Since>.new(),
+        wrong: false,
+        lost: List<LostName>.new(),
+        lost_at: List<[2]u32>.new(),
+        without: Set<u32>.new(),
+        keeps_names: false,
     }
     // What is around everything
     out.rooms->push(
@@ -648,6 +668,7 @@ fn (w: mut Program)->overridden_by(decl: u32) u32 {
         at = w.types.at(above).a
         w->open(at)
         var one: u32 = w.members.get(pair(at, d.name)) ?? 0
+        var found: u32 = 0
         for one != 0 {
             let other: Decl = w.decl(one)
             if (
@@ -655,9 +676,16 @@ fn (w: mut Program)->overridden_by(decl: u32) u32 {
                 && (other.flags & D_STATIC) == (d.flags & D_STATIC)
                 && w.same_labels(one, decl)
             ) {
-                return one
+                // `setUp()` is there twice, one of which waits.
+                if (other.flags & D_ASYNC) == (d.flags & D_ASYNC) {
+                    return one
+                }
+                found = one
             }
             one = other.next
+        }
+        if found != 0 {
+            return found
         }
     }
     return 0

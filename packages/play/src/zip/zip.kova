@@ -1,11 +1,13 @@
-// Node's `zlib` over whole buffers. Unpacking is `net`'s; packing to DEFLATE is here. Brotli and
-// Zstandard are only packed in form: their blocks hold the bytes as they are, which every reader
-// takes. Nothing a test does depends on their size.
+// Node's `zlib` over whole buffers. DEFLATE is `net`'s, both ways. Brotli and Zstandard are only
+// packed in form: their blocks hold the bytes as they are, which every reader takes. Nothing a test
+// does depends on their size.
 
 import net::brotli
+import net::deflate
 import net::inflate
 import net::zstd
 import std
+import std::math
 
 pub enum ZipError implements std::Error, std::Equality {
     // Not what it should be: Z_DATA_ERROR.
@@ -74,7 +76,7 @@ pub fn gzip(data: []u8, level: u32) List<u8> {
     } else if level == 1 {
         out[8] = 4
     }
-    out->append(deflate(data, level))
+    out->append(deflate::deflate(data, level))
     put_little(mut out, crc32(data, 0))
     put_little(mut out, u32(data.len() & 0xFFFF_FFFF))
     return out
@@ -92,7 +94,7 @@ pub fn zlib(data: []u8, level: u32) List<u8> {
     } else {
         out->push(0xda)
     }
-    out->append(deflate(data, level))
+    out->append(deflate::deflate(data, level))
     let sum: u32 = adler32(data)
     for i in 0..<4 {
         out->push(u8((sum >> (24 - u32(i) * 8)) & 0xFF))
@@ -150,7 +152,7 @@ pub fn brotli_pack(data: []u8) List<u8> {
     var width: u32 = 4
     var at: usize = 0
     for at < data.len() {
-        let n: usize = if_less(data.len() - at, 65536)
+        let n: usize = math::min(data.len() - at, 65536)
         // Not the last; four nibbles of length; the bytes as they are.
         let header: u32 = head | (u32(n - 1) << (width + 3)) | (1 << (width + 19))
         for i in 0..<3 {
@@ -182,7 +184,7 @@ pub fn zstd_pack(data: []u8) List<u8> {
     put_little(mut out, u32(data.len()))
     var at: usize = 0
     for {
-        let n: usize = if_less(data.len() - at, 131072)
+        let n: usize = math::min(data.len() - at, 131072)
         var header: u32 = u32(n) << 3
         if at + n == data.len() {
             header = header | 1

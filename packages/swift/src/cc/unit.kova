@@ -345,7 +345,7 @@ const MORE: [4]String = ["crypto", "apple", "ports", "small"]
 
 // What is a library of its own, with a header that is called as it is: read after these, if
 // somebody has asked for that header.
-const APART: [1]String = ["sqlite3"]
+const APART: [2]String = ["sqlite3", "zlib"]
 
 // Reads what the library declares, once somebody may call it.
 fn (w: mut World)->open_library() {

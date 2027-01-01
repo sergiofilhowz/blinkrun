@@ -159,7 +159,7 @@ public final class DisplayList: @unchecked Sendable {
         case .linear(let stops, let a, let b, let before, let after, let t): words.append(1); put(a.x, a.y, b.x, b.y); rest(stops, before, after, t)
         case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
         case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)
-        case .tiles(let image, let t): words += [4, name(image), 2]; put(t)
+        case .tiles(let image, let t): words += [4, name(image), 4]; put(t)
         case .below(let filters, let room): words.append(5); put(filters); put(room)
         }
     }
@@ -228,12 +228,13 @@ public final class DisplayList: @unchecked Sendable {
         func cut(_ part: CGFloat, _ all: CGFloat, _ to: CGFloat) -> CGFloat { part > 1 && part < all && abs(to - part) > 0.01 ? 0.5 : 0 }
         return from.insetBy(dx: cut(from.width, whole.width, s.width), dy: cut(from.height, whole.height, s.height))
     }
-    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true) {
+    /// `drawn` is a picture that Core Graphics draws, which makes other px of it than the screen does.
+    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, drawn: Bool = false, smooth: Bool = true) {
         let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
         op(11) {
             words.append(name(image)); put(from); put(to)
-            words.append((quality == .none ? 0 : quality == .low ? 1 : 2) | (smooth ? 0 : 0x100))
+            words.append((quality == .none ? 0 : drawn ? quality == .low ? 4 : 3 : quality == .low ? 1 : 2) | (smooth ? 0 : 0x100))
             put(blend); put(opacity)
             words.append(tint == nil ? 0 : 1)
             if let tint { put(tint) }

@@ -74,7 +74,15 @@ extension CIImage {
         }
     }
 }
-private func round(_ r: Float) -> [Int] { (0...max(0, Int(r))).map { Int((max(0, r * r - Float($0 * $0))).squareRoot()) } }
+private func disc(_ g: Given) -> CIImage {
+    let r = g.number("Radius"), n = Int((r - 0.5).rounded(.up))
+    guard r > 0 else { return g.image }
+    // Half of how wide the disc is, on average over the height of a row.
+    func wide(_ y: Float) -> Float { (0..<16).reduce(Float(0)) { let v = y + (Float($1) + 0.5) / 16 - 0.5; return $0 + max(0, r * r - v * v).squareRoot() } / 16 }
+    return g.image.averaged((0...n).map { wide(Float($0)) })
+}
+/// Of whole px, and a larger one a little rounder than a circle.
+private func round(_ r: Float) -> [Int] { let n = max(0, Int(r)), all = n * n + (n > 4 ? n : 0); return (0...n).map { min(n > 4 && $0 > 1 ? n - 1 : n, Int(Float(max(0, all - $0 * $0)).squareRoot())) } }
 /// What is different from its surroundings more so.
 private func sharper(_ g: Given, _ n: Float, _ f: @escaping (Four, Four) -> Four) -> CIImage { g.image.joined(g.image.clampedToExtent().blurred(g.number("Radius")), to: g.image.box) { f($0, $0 + ($0 - $1) * n) } }
 
@@ -85,12 +93,27 @@ let blurs: [String: Maker] = [
         let n = (Int(g.number("Radius")) - 1) / 2
         return n < 1 ? g.image : g.image.averaged([Float](repeating: Float(n) + 0.5, count: n + 1))
     },
-    "DiscBlur": { g in
-        let r = g.number("Radius"), n = Int((r - 0.5).rounded(.up))
-        guard r > 0 else { return g.image }
-        // Half of how wide the disc is, on average over the height of a row.
-        func wide(_ y: Float) -> Float { (0..<16).reduce(Float(0)) { let v = y + (Float($1) + 0.5) / 16 - 0.5; return $0 + max(0, r * r - v * v).squareRoot() } / 16 }
-        return g.image.averaged((0...n).map { wide(Float($0)) })
+    "DiscBlur": { disc($0) },
+    "BokehBlur": { g in
+        if g.number("RingAmount") != 0 { unready("the bright ring of CIBokehBlur") }
+        return disc(g)
+    },
+    "ZoomBlur": { g in
+        // The mean of what lies on the way to the middle.
+        let c = g.point("Center"), n = g.number("Amount") * 0.02, b = g.image.box, grown = CGFloat(exp(max(0, n)))
+        guard n != 0, !b.isEndless else { return g.image }
+        func out(_ v: Int, _ m: Float) -> CGFloat { CGFloat(m) + (CGFloat(v) - CGFloat(m)) * grown }
+        let (x0, y0, x1, y1) = (out(b.x0, c.x), out(b.y0, c.y), out(b.x1, c.x), out(b.y1, c.y))
+        return CIImage(b.with(Box(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))), [g.image]) { part, k in
+            let p = Piece(part), look = k.look(g.image, b)
+            for y in part.y0..<part.y1 { let t = p.row(y); for x in 0..<p.width {
+                let d = Two(Float(part.x0 + x) + 0.5, Float(y) + 0.5) - c, many = min(48, max(2, Int((d.x * d.x + d.y * d.y).squareRoot() * abs(n)) + 1))
+                var s = Four()
+                for i in 0..<many { s += look(c + d * exp(-n * (Float(i) + 0.5) / Float(many))) }
+                t[x] = s / Float(many)
+            } }
+            return p
+        }
     },
     "MotionBlur": { g in
         let i = g.image, s = g.number("Radius"), a = g.number("Angle"), r = Int((3 * s).rounded(.up)), way = Two(cos(a), sin(a))
@@ -125,6 +148,10 @@ let blurs: [String: Maker] = [
     },
     "MorphologyMaximum": { g in g.image.most(round(g.number("Radius")), g.image.box.more(Int(g.number("Radius")))) { pointwiseMax($0, $1) } },
     "MorphologyMinimum": { g in g.image.most(round(g.number("Radius")), g.image.box.more(-Int(g.number("Radius")))) { pointwiseMin($0, $1) } },
+    "MorphologyGradient": { g in
+        let r = round(g.number("Radius"))
+        return g.image.most(r, g.image.box) { pointwiseMax($0, $1) }.joined(g.image.most(r, g.image.box) { pointwiseMin($0, $1) }) { var o = $0 - $1; o.w = $0.w; return o }
+    },
     "MorphologyRectangleMaximum": { g in let w = Int(g.number("Width")) / 2, h = Int(g.number("Height")) / 2; return g.image.most([Int](repeating: w, count: h + 1), g.image.box.more(w, h)) { pointwiseMax($0, $1) } },
     "MorphologyRectangleMinimum": { g in let w = Int(g.number("Width")) / 2, h = Int(g.number("Height")) / 2; return g.image.most([Int](repeating: w, count: h + 1), g.image.box.more(-w, -h)) { pointwiseMin($0, $1) } },
 ]

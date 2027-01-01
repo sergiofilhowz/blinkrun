@@ -74,7 +74,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
 
     enum End { case finished, stopped, timedOut, handled }
     /// As Apple's loop: observers, blocks, the main queue, timers, and a rest when there was nothing.
-    func turn(_ mode: Mode, _ until: UInt64, oneSource: Bool) -> End {
+    @_mayTurn func turn(_ mode: Mode, _ until: UInt64, oneSource: Bool) -> End {
         let before = currentMode
         currentMode = mode
         _depth += 1

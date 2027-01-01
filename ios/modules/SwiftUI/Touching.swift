@@ -374,7 +374,7 @@ extension Box {
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
         var kept = false, inRow = row != nil, menus = false
         // What can be taken up opens its menu itself, if it stays where it is.
-        let gives = sequence(first: box, next: \.over).contains { b in b.canvas === box.canvas && b.env.isEnabled && (b as? Marked)?.name == "onDrag" }
+        let gives = sequence(first: box, next: \.over).contains { b in b.canvas === box.canvas && Offer.has(b) != nil }
         func menu(_ m: Marked) {
             menus = true
             if gives { return }

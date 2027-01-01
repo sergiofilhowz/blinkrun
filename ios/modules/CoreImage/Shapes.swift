@@ -88,6 +88,25 @@ let shapes: [String: Maker] = [
     },
     "PerspectiveTransform": { g in leaning(g, g.image.box) },
     "PerspectiveTransformWithExtent": { g in leaning(g, Box(g.vector("Extent").cgRectValue)) },
+    "PerspectiveCorrection": { g in
+        let b = g.image.box, from = ["BottomLeft", "BottomRight", "TopRight", "TopLeft"].map(g.point)
+        guard !b.isEndless, !b.isEmpty else { return g.image }
+        // How long the sides of the sheet are, which are seen shorter where they are farther, as a camera has it that sees about 37 degrees to each side of the middle.
+        let c = Two(Float(b.x0 + b.x1), Float(b.y0 + b.y1)) / 2, eye = 0.75 * Float(b.width * b.width + b.height * b.height).squareRoot(), p = from.map { $0 - c }
+        let d1 = p[1] - p[2], d2 = p[3] - p[2], d3 = p[0] - p[1] + p[2] - p[3], det = d1.x * d2.y - d2.x * d1.y
+        guard abs(det) > 1e-4 else { return CIImage() }
+        let far = Two(d3.x * d2.y - d2.x * d3.y, d1.x * d3.y - d3.x * d1.y) / det, u = p[1] - p[0] + p[1] * far.x, v = p[3] - p[0] + p[3] * far.y
+        let near = min(1, 1 + far.x, 1 + far.y, 1 + far.x + far.y)
+        guard near > 1e-3 else { return CIImage() }
+        var w = (u.x * u.x + u.y * u.y + far.x * far.x * eye * eye).squareRoot() / near, h = (v.x * v.x + v.y * v.y + far.y * far.y * eye * eye).squareRoot() / near
+        let much = w * h / (1.21 * Float(b.width) * Float(b.height))
+        if much > 1 { w /= much.squareRoot(); h /= much.squareRoot() }
+        (w, h) = (max(1, w.rounded()), max(1, h.rounded()))
+        let flat = [Two(0, 0), Two(w, 0), Two(w, h), Two(0, h)], at = seen(flat, from)
+        if g.f.number("inputCrop") != 0 { return g.image.warped(to: Box(CGRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h))), at) }
+        let back = seen(from, flat), ends = [Two(Float(b.x0), Float(b.y0)), Two(Float(b.x1), Float(b.y0)), Two(Float(b.x0), Float(b.y1)), Two(Float(b.x1), Float(b.y1))].map(back), x = ends.map { CGFloat($0.x) }, y = ends.map { CGFloat($0.y) }
+        return g.image.warped(to: Box(CGRect(x: x.min()!, y: y.min()!, width: x.max()! - x.min()!, height: y.max()! - y.min()!)), at)
+    },
     "LanczosScaleTransform": { g in
         let s = Double(g.number("Scale")), a = Double(g.number("AspectRatio"))
         return resized(g.image, s * a, s, { t, r in t == 0 ? 1 : abs(t) >= r ? 0 : r * sin(.pi * t) * sin(.pi * t / r) / (.pi * .pi * t * t) }) { $0 < 1 ? 3 : 2 }

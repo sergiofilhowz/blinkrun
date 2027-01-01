@@ -1,0 +1,32 @@
+import Vision
+import VisionKit
+import XCTest
+
+/// Places in a picture, and a phone without a camera.
+@MainActor final class SeeingTests: XCTestCase {
+    func testPlacesInAPicture() {
+        let r = CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.25)
+        XCTAssertEqual(VNImageRectForNormalizedRect(r, 200, 100), CGRect(x: 50, y: 50, width: 100, height: 25))
+        XCTAssertEqual(VNNormalizedRectForImageRect(CGRect(x: 50, y: 50, width: 100, height: 25), 200, 100), r)
+        XCTAssertEqual(VNImagePointForNormalizedPoint(CGPoint(x: 0.5, y: 0.5), 200, 100), CGPoint(x: 100, y: 50))
+        XCTAssertEqual(NormalizedRect(x: 0.25, y: 0.5, width: 0.5, height: 0.25).toImageCoordinates(CGSize(width: 200, height: 100), origin: .upperLeft), CGRect(x: 50, y: 25, width: 100, height: 25))
+        XCTAssertEqual(VNDetectedObjectObservation(boundingBox: r).boundingBox, r)
+    }
+    func testRequestsAreMade() {
+        let words = VNRecognizeTextRequest { _, _ in }
+        XCTAssertEqual(words.recognitionLevel, .accurate)
+        words.recognitionLanguages = ["pt-BR"]
+        XCTAssertEqual(words.recognitionLanguages, ["pt-BR"])
+        XCTAssertNil(words.results)
+        let codes = VNDetectBarcodesRequest(); codes.symbologies = [.qr]
+        XCTAssertEqual(codes.symbologies, [.qr])
+    }
+    func testWhatIsNoPicture() {
+        XCTAssertThrowsError(try VNImageRequestHandler(data: Data([1, 2, 3])).perform([VNDetectFaceRectanglesRequest()]))
+    }
+    func testThereIsNoCamera() {
+        XCTAssertFalse(VNDocumentCameraViewController.isSupported)
+        XCTAssertFalse(DataScannerViewController.isSupported)
+        XCTAssertFalse(DataScannerViewController.isAvailable)
+    }
+}

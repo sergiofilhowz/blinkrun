@@ -50,7 +50,7 @@ public final class SecCertificate: NSObject, @unchecked Sendable {
         let d = v.content.map { Int($0) - 48 }
         guard v.kind == 23 && d.count == 13 || v.kind == 24 && d.count == 15, d.last == 42, d.dropLast().allSatisfy({ (0...9).contains($0) }) else { throw _DER.Wrong.badNumber }
         let two = stride(from: 0, to: d.count - 1, by: 2).map { d[$0] * 10 + d[$0 + 1] }, short = v.kind == 23
-        let n = short ? [two[0] < 50 ? 2000 + two[0] : 1900 + two[0]] + two[1...] : [two[0] * 100 + two[1]] + two[2...]
+        let year: Int = !short ? two[0] * 100 + two[1] : two[0] < 50 ? 2000 + two[0] : 1900 + two[0], n: [Int] = [year] + two[(short ? 1 : 2)...]
         // Days since the first of March of the year 0
         let y = n[1] > 2 ? n[0] : n[0] - 1, m = (n[1] + 9) % 12, days = 365 * y + y / 4 - y / 100 + y / 400 + (m * 306 + 5) / 10 + n[2] - 1
         return Double((days - 730_791) * 86400 + n[3] * 3600 + n[4] * 60 + n[5])

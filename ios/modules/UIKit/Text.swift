@@ -169,7 +169,7 @@ public nonisolated final class NSShadow: NSObject, NSCopying, NSSecureCoding, @u
     public override var hash: Int { shadowBlurRadius.hashValue }
 }
 
-@MainActor @preconcurrency open class NSTextAttachment: NSObject, NSSecureCoding {
+open class NSTextAttachment: NSObject, NSSecureCoding {
     open nonisolated class var supportsSecureCoding: Bool { true }
     open nonisolated func encode(with c: NSCoder) {
         nonisolated(unsafe) let c = c
@@ -297,7 +297,7 @@ extension NSAttributedString {
 // MARK: The storage
 
 @_foreign public nonisolated struct NSTextStorageEditActions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let editedAttributes = Self(rawValue: 1), editedCharacters = Self(rawValue: 2) }
-@MainActor @preconcurrency public protocol NSTextStorageDelegate: NSObjectProtocol {
+public protocol NSTextStorageDelegate: NSObjectProtocol {
     func textStorage(_ s: NSTextStorage, willProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
     func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int)
 }
@@ -309,16 +309,16 @@ extension NSTextStorageDelegate {
 open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Sendable {
     public typealias EditActions = NSTextStorageEditActions
     public convenience init() { self.init(string: "") }
-    @MainActor open var delegate: (any NSTextStorageDelegate)? { get { told } set { told = newValue } }
+    open var delegate: (any NSTextStorageDelegate)? { get { told } set { told = newValue } }
     nonisolated(unsafe) private weak var told: (any NSTextStorageDelegate)?
-    @MainActor open private(set) var layoutManagers: [NSLayoutManager] { get { layouts } set { layouts = newValue } }
+    open private(set) var layoutManagers: [NSLayoutManager] { get { layouts } set { layouts = newValue } }
     nonisolated(unsafe) private var layouts: [NSLayoutManager] = []
     private var open = 0, processing = false
     /// The newer text layout's text, which hears of every edit too.
     @MainActor open var textStorageObserver: (any NSTextStorageObserving)? { get { watcher } set { watcher = newValue } }
     nonisolated(unsafe) private weak var watcher: (any NSTextStorageObserving)?
     public private(set) var editedMask: EditActions = [], editedRange = NSRange(location: NSNotFound, length: 0), changeInLength = 0
-    @MainActor open func addLayoutManager(_ m: NSLayoutManager) { layouts.append(m); m.textStorage = self }
+    open func addLayoutManager(_ m: NSLayoutManager) { layouts.append(m); m.textStorage = self }
     /// From where the last of a view is let go too, which says no actor.
     open func removeLayoutManager(_ m: NSLayoutManager) { nonisolated(unsafe) let (own, m) = (self, m); MainActor.assumeIsolated { own.layouts.removeAll { $0 === m }; if m.textStorage === own { m.textStorage = nil } } }
 
@@ -355,7 +355,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
 
 // MARK: The layout
 
-@MainActor @preconcurrency open class NSTextContainer: NSObject {
+open class NSTextContainer: NSObject {
     open var size: CGSize, widthTracksTextView = false, heightTracksTextView = false
     open var lineFragmentPadding: CGFloat = 5 { didSet { if lineFragmentPadding != oldValue { changed() } } }
     open var maximumNumberOfLines = 0 { didSet { if maximumNumberOfLines != oldValue { changed() } } }
@@ -376,7 +376,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     open var isSimpleRectangular: Bool { exclusionPaths.isEmpty }
     open func lineFragmentRect(forProposedRect r: CGRect, at i: Int, writingDirection: NSWritingDirection, remaining: UnsafeMutablePointer<CGRect>?) -> CGRect { CGRect(x: 0, y: r.minY, width: min(size.width, r.width), height: r.height) }
 }
-@MainActor @preconcurrency public protocol NSLayoutManagerDelegate: NSObjectProtocol {
+public protocol NSLayoutManagerDelegate: NSObjectProtocol {
     func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs: UnsafePointer<CGGlyph>, properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) -> Int
     func layoutManager(_ m: NSLayoutManager, shouldSetLineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in: NSTextContainer, forGlyphRange: NSRange) -> Bool
     func layoutManager(_ m: NSLayoutManager, shouldUse: NSLayoutManager.ControlCharacterAction, forControlCharacterAt: Int) -> NSLayoutManager.ControlCharacterAction
@@ -405,7 +405,7 @@ extension NSLayoutManagerDelegate {
 }
 @_foreign public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
 @_foreign public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
-@MainActor @preconcurrency open class NSLayoutManager: NSObject {
+open class NSLayoutManager: NSObject {
     public typealias GlyphProperty = NSGlyphProperty
     public typealias ControlCharacterAction = NSControlCharacterAction
     open weak var textStorage: NSTextStorage?

@@ -136,6 +136,9 @@ public struct AxisMarks<Content: AxisMark>: AxisContent, KnownAxis {
     func add(_ to: inout [Marking], _ look: AxisLook) { to.append(Marking(preset: preset, position: position, values: values, parts: { [content] v in var all: [Part] = []; partsOf(content(v), look, &all); return all }, look: look)) }
     public nonisolated init(preset: AxisMarkPreset = .automatic, position: AxisMarkPosition = .automatic, values: AxisMarkValues = .automatic, @AxisMarkBuilder content: @escaping (AxisValue) -> Content) { (self.preset, self.position, self.values, self.content) = (preset, position, values, content) }
     public nonisolated init<V: Plottable>(preset: AxisMarkPreset = .automatic, position: AxisMarkPosition = .automatic, values: [V], @AxisMarkBuilder content: @escaping (AxisValue) -> Content) { self.init(preset: preset, position: position, values: AxisMarkValues(own: .these(values.map(\.datum))), content: content) }
+    /// The same marks for every value
+    public nonisolated init(preset: AxisMarkPreset = .automatic, position: AxisMarkPosition = .automatic, values: AxisMarkValues = .automatic, @AxisMarkBuilder content: @escaping () -> Content) { self.init(preset: preset, position: position, values: values) { _ in content() } }
+    public nonisolated init<V: Plottable>(preset: AxisMarkPreset = .automatic, position: AxisMarkPosition = .automatic, values: [V], @AxisMarkBuilder content: @escaping () -> Content) { self.init(preset: preset, position: position, values: values) { _ in content() } }
 }
 /// The line, the tick and the words that an axis has when nobody says which.
 public struct _UsualMarks: AxisMark, KnownAxisMark {
