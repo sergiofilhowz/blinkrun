@@ -44,6 +44,8 @@ pub struct Runner {
     // Of the functions whose code is to be shown, how the name begins
     pub look_at: String,
     pub looked: String,
+    // Why it ended before its time
+    pub said: String,
 }
 
 const ASK_EXIT: i64 = run::ASK_FIRST
@@ -71,6 +73,7 @@ pub fn Runner.new(w: own cc::World) Runner {
         over: false,
         look_at: "",
         looked: "",
+        said: "",
     }
     raw::guard(r.stack, GUARD)
     let data: u64 = doors + DOOR_BYTES
@@ -350,6 +353,7 @@ fn (r: mut Runner)->fail(text: String, place: u32, io: std::Io) !std::IoError {
     }
     var err = fs::FileWriter.stderr(io)
     try err->write(all.bytes(), io)
+    r.said = own all
     r.over = true
     r.code = 132
 }

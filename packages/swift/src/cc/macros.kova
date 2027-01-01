@@ -805,7 +805,15 @@ fn (r: mut Reader)->directive() {
                     r.conds->pop()
                 }
             }
-            K_LINE => r->line_mark(r->lex())
+            K_LINE => {
+                r->next()
+                let line: Token = r.tok
+                r->line_mark(line)
+                r.tok = saved
+                if !r.in_line {
+                    return
+                }
+            }
             K_ERROR => {
                 let end: usize = r.line_end(r.at)
                 r->fail(at, "#error${String.over(r.src[r.at..<end])}")
@@ -827,6 +835,10 @@ fn (r: mut Reader)->directive() {
         }
     } else if word.kind == Tk.Number {
         r->line_mark(word)
+        r.tok = saved
+        if !r.in_line {
+            return
+        }
     }
     r->skip_line()
     r.tok = saved
@@ -838,19 +850,14 @@ fn (r: mut Reader)->line_mark(line: Token) {
     if n == null || r.again {
         return
     }
-    let file: Token = r->lex()
-    var path: String = r.said_place(line.at).path
-    if file.kind == Tk.Str {
-        path = String.over(r.src[usize(file.at + 1)..<usize(file.end - 1)]).clone()
+    let at: u32 = u32(r.at)
+    let before: u32 = r.line_of(at - 1) + 1
+    var path: String = r.said_place(at).path
+    r->next()
+    if r.tok.kind == Tk.Str {
+        path = String.over(r.src[usize(r.tok.at + 1)..<usize(r.tok.end - 1)]).clone()
     }
-    r.line_marks->push(
-        LineMark{
-            at: line.at,
-            before: r.line_of(line.at) + 1,
-            line: u32.wrap(n.bits),
-            path: own path,
-        },
-    )
+    r.line_marks->push(LineMark{ at: at, before: before, line: u32.wrap(n.bits), path: own path })
 }
 
 // The line and the file that a place says it is in
