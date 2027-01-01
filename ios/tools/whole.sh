@@ -181,6 +181,8 @@ words() {
     offline) tail -1 "$log" ;;
     cases) awk '/^== /{name=$2} / that shouldn/{printf "%s%s %d lines, %d differ", comma, name, $1, $3; comma="; "}' "$log" ;;
     suites) grep 'packages, .* differ$' "$log" ;;
+    # The first count is of all of them, those after it of what was run again.
+    programs) { grep -m1 ' differ$' "$log"; sed -n 's/^0 differ, but/but/p' "$log"; } | paste -sd ' ' ;;
     speed) tail -1 "$log" ;;
     *) grep ' differ$' "$log" ;;
     esac
