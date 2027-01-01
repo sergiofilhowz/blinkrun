@@ -705,7 +705,7 @@ extension UINavigationControllerDelegate {
         }
         private func draws() -> PagePull? {
             guard own.viewControllers.count > 1, pull == nil else { return nil }
-            let p = PagePull { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            let p = PagePull(width: bounds.width) { [weak self] in self?.host.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
             keep(back: true, p)
             guard host.kept != nil else { return nil }
             pull = (p, { _ in })
@@ -768,20 +768,22 @@ extension UINavigationControllerDelegate {
             /// The finger let it come back: all is as it was.
             func comesBack() {
                 guard let was, let c else { return }
-                was.moving = nil
+                was.moving = true
+                own.comesBack(was)
                 let left = c.parts(true)
                 c.leavesItsPlace()
                 shown = was
                 isDue = false
-                own.comesBack(was)
                 lay()
-                let there = was.coming(true) { room.addSubview(was.view) }
                 left()
-                there()
+                was.coming(true) { room.addSubview(was.view) }()
+                was.moving = nil
+                own.delegate?.navigationController(own, willShow: was, animated: true)
+                own.delegate?.navigationController(own, didShow: was, animated: true)
             }
             let ends = host.run(turn, pass) { away in
-                if let pass, own.going === pass { own.going = nil }
                 if away { done() } else { comesBack() }
+                if let pass, own.going === pass { own.going = nil }
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.

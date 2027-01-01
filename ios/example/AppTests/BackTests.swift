@@ -28,12 +28,22 @@ import XCTest
             super.viewWillDisappear(a)
             say("will go")
             transitionCoordinator?.notifyWhenInteractionChanges { [log] in log.all.append($0.isCancelled ? "stays" : "goes") }
+            transitionCoordinator?.animate(alongsideTransition: nil) { [log] in log.all.append("over \($0.isCancelled) \($0.isInteractive)") }
         }
         override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); say("is gone") }
+        override func willMove(toParent p: UIViewController?) { super.willMove(toParent: p); if p == nil { say("is to leave") } }
+    }
+    private final class Ear: NSObject, UINavigationControllerDelegate {
+        let log: Log
+        init(_ l: Log) { log = l }
+        func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) { log.all.append("will show \(c.title!) of \(n.viewControllers.count)") }
+        func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) { log.all.append("shows \(c.title!)") }
     }
     func testAFingerDrawsAControllerAwayOrLetsItComeBack() async throws {
         let log = Log(), one = Page("one", log), two = Page("two", log), n = UINavigationController(rootViewController: one)
         n.pushViewController(two, animated: false)
+        let ear = Ear(log)
+        n.delegate = ear
         show(n)
         await arrives()
         log.all = []
@@ -41,20 +51,32 @@ import XCTest
         XCTAssertEqual(n.viewControllers, [one, two])
         XCTAssertEqual(two.view.window, window)
         XCTAssertNil(one.view.window)
-        XCTAssertEqual(log.all.first, "two will go")
-        XCTAssertEqual(log.all.filter { $0 == "stays" || $0 == "goes" }, ["stays"])
-        XCTAssertEqual(log.all.last, "two is there")
+        XCTAssertEqual(log.all, ["two is to leave", "two will go", "one will come", "will show one of 1", "stays", "one will go", "one is gone", "two will come", "two is there", "will show two of 2", "shows two", "over true false", "over true false"])
         XCTAssertFalse(two.isMovingFromParent)
         XCTAssertNil(n.transitionCoordinator)
         log.all = []
         // From the middle of the screen it does so too.
         try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 280, y: 0))
         XCTAssertEqual(n.viewControllers, [one])
-        XCTAssertEqual(log.all, ["two will go", "one will come", "goes", "two is gone", "one is there"])
+        XCTAssertEqual(log.all, ["two is to leave", "two will go", "one will come", "will show one of 1", "goes", "two is gone", "one is there", "shows one", "over false false"])
         XCTAssertNil(two.parent)
         // There is nothing under the first one.
         try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 380, y: 0))
         XCTAssertEqual(n.viewControllers, [one])
+    }
+
+    /// So far it has to go until it counts, and so far until the screen goes too.
+    func testHowFarAFingerHasToGo() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one)
+        n.pushViewController(two, animated: false)
+        show(n)
+        await arrives()
+        for (x, far, counts, goes) in [(3, 14, false, false), (3, 17, true, false), (100, 26, false, false), (100, 31, true, false), (3, 190, true, false), (3, 205, true, true)] as [(CGFloat, CGFloat, Bool, Bool)] {
+            n.setViewControllers([one, two], animated: false)
+            window.layoutIfNeeded()
+            try await pull(from: CGPoint(x: x, y: 400), by: CGPoint(x: far, y: 0)) { XCTAssertEqual(n.viewControllers.count == 1, counts, "\(x) \(far)") }
+            XCTAssertEqual(n.viewControllers.count == 1, goes, "\(x) \(far)")
+        }
     }
 
     func testAFingerThatIsForSomethingElseLeavesTheScreenWhereItIs() async throws {

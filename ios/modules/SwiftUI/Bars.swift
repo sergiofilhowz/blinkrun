@@ -235,7 +235,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var deep: Int { over.count - (pull == nil ? 0 : 1) }
     private func draws() -> PagePull? {
         guard let host, let screen else { return nil }
-        let p = PagePull { [weak self] in
+        let p = PagePull(width: screen.frame.width) { [weak self] in
             guard let self else { return }
             // From here on the row that led there goes back to how it was.
             if pull?.goes != nil { self.host?.redrawn() }

@@ -24,7 +24,7 @@ extension UIGestureRecognizerDelegate {
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
     weak var on: UIView?
-    /// Told like a target, for the module's own.
+    /// Told like a target and before all of them, for the module's own.
     var ear: (() -> Void)?
     var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
@@ -87,8 +87,8 @@ extension UIGestureRecognizerDelegate {
     /// Another is it.
     func drops() { wish = nil; state = .failed; if fingers.isEmpty { over() } }
     func tells() {
-        for one in told { if let target = one.target { one.action.send(to: target, self) } }
         ear?()
+        for one in told { if let target = one.target { one.action.send(to: target, self) } }
     }
     /// Those that know something new, while fingers are still being shown to the others: nobody is told before all have seen them.
     private static var waiting: [UIGestureRecognizer]?
@@ -250,6 +250,9 @@ extension UIGestureRecognizerDelegate {
         goes(.began)
     }
     override func beginsLate() { if let scroll { scroll.taken() } }
+    /// How far a finger goes before it is one, and whether only what it goes on from there counts.
+    var least: CGFloat { 10 }
+    var countsFromStep: Bool { false }
     /// Whether it goes a way that is one for this one.
     func fits(_ d: CGPoint) -> Bool { scroll.map { $0.follows(d) && !isBeaten } ?? true }
     open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
@@ -281,11 +284,11 @@ extension UIGestureRecognizerDelegate {
             if isHeld { last = p; return starts() }
             let far = max(abs(gone.x), abs(gone.y))
             if scroll?.isInSheet == true, isLate(far, t) { last = p; return }
-            guard far >= 10, fingers.count >= minimumNumberOfTouches else { return }
+            guard far >= least, fingers.count >= minimumNumberOfTouches else { return }
             guard fits(gone) else { state = .failed; return }
             // It leaves out the ten points that it takes to know, both ways.
             func less(_ v: CGFloat) -> CGFloat { v < 0 ? min(0, v + 10) : max(0, v - 10) }
-            moved = scroll?.isInSheet == true ? CGPoint(x: p.x - last.x, y: p.y - last.y) : CGPoint(x: less(gone.x), y: less(gone.y))
+            moved = scroll?.isInSheet == true ? CGPoint(x: p.x - last.x, y: p.y - last.y) : countsFromStep ? CGPoint(x: gone.x - was.x, y: gone.y - was.y) : CGPoint(x: less(gone.x), y: less(gone.y))
             last = p
             if holdsBack, fingers.count == 1, t - began < 0.083, hypot(was.x, was.y) < 10 { may() ? holds() : (state = .failed); return }
             begin(.began)
@@ -341,14 +344,14 @@ extension UIGestureRecognizerDelegate {
     open var edges: UIRectEdge = []
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
     /// How far from the edge it may land.
-    private static let near: CGFloat = 13
+    var near: CGFloat { 13 }
     /// The edges that it landed at.
     private var at: UIRectEdge = []
     override func lands(_ all: [UITouch], _ p: CGPoint) {
         super.lands(all, p)
         let r = view?.window?.bounds ?? .infinite
         at = []
-        for (e, far) in [(UIRectEdge.left, p.x - r.minX), (.right, r.maxX - p.x), (.top, p.y - r.minY), (.bottom, r.maxY - p.y)] where edges.contains(e) && far < Self.near { at.insert(e) }
+        for (e, far) in [(UIRectEdge.left, p.x - r.minX), (.right, r.maxX - p.x), (.top, p.y - r.minY), (.bottom, r.maxY - p.y)] where edges.contains(e) && far < near { at.insert(e) }
         if at.isEmpty { state = .failed }
     }
     override func fits(_ d: CGPoint) -> Bool { [(UIRectEdge.left, d.x, d.y), (.right, -d.x, d.y), (.top, d.y, d.x), (.bottom, -d.y, d.x)].contains { at.contains($0.0) && $0.1 > abs($0.2) } }

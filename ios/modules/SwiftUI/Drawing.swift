@@ -86,20 +86,23 @@ extension EnvironmentValues {
             default: d.shadows.append(c.change.values[0] as! ShadowStyle)
             }
             return d
-        // `.secondary` by itself is a paler first, whatever was said for the second level: that is for symbols and for `.foreground.secondary`.
-        case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
-        case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: Array(foregrounds.prefix(1))))
+        // Of several that were said it is the second, and the last one for all levels below.
+        case is ForegroundStyle: return dye(HierarchicalShapeStyle.primary)
+        case let h as HierarchicalShapeStyle: return foregrounds.count > 1 ? dye(foregrounds[min(h.level, foregrounds.count - 1)]) : dye(Deeper(level: h.level, of: foregrounds))
         case let d as Deeper:
-            guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
+            // What is said in a row of a list is black made paler, elsewhere the words' own colours.
+            guard let first = d.of.first ?? (told["inList"] != nil && told["inHead"] == nil ? Color(uiColor: .label) : nil) else { return plain(Self.words[min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
-            // `.foreground.secondary`: of several that were said it is the second, and the last one for all levels below.
-            case is ForegroundStyle: return foregrounds.count > 1 ? dye(foregrounds[min(d.level, foregrounds.count - 1)]) : dye(Deeper(level: d.level, of: foregrounds))
-            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: Array(foregrounds.prefix(1))))
+            case is ForegroundStyle: return dye(HierarchicalShapeStyle(level: d.level))
+            // These say which level they are, and no second time: `.secondary.secondary` is the second.
+            case let h as HierarchicalShapeStyle: return dye(HierarchicalShapeStyle(level: max(d.level, h.level)))
+            case is PlaceholderTextShapeStyle: return dye(HierarchicalShapeStyle(level: max(d.level, 1)))
+            case let c as Color where c.own == .primary || c.own == .secondary: return plain(Self.words[min(4, max(d.level, c.own == .primary ? 0 : 1))])
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
             // The system's own, each with its name
-            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground][min(2, d.level)])
+            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain(first is WindowBackgroundShapeStyle ? .systemBackground : Self.grounds[min(4, d.level)])
             case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
             default: break
             }
@@ -108,11 +111,14 @@ extension EnvironmentValues {
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
         case is FillShapeStyle: return plain(.systemFill)
-        case is TintShapeStyle, is SelectionShapeStyle: return dye(tint_)
-        case is PlaceholderTextShapeStyle: return plain(.placeholderText)
+        case is TintShapeStyle: return dye(tint_)
+        // Whatever the tint is
+        case is SelectionShapeStyle: return dye(Color.accentColor)
+        case is PlaceholderTextShapeStyle: return dye(HierarchicalShapeStyle.secondary)
         case is LinkShapeStyle: return plain(.link)
         case is WindowBackgroundShapeStyle: return plain(.systemBackground)
-        case is SeparatorShapeStyle: return plain(.separator)
+        // Stronger than UIKit's and than a `Divider`
+        case is SeparatorShapeStyle: return plain(Self.line)
         case let m as Material: return Dye(own: .material(Looks.material(m.level, dark: colorScheme == .dark)))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))
@@ -130,6 +136,13 @@ extension EnvironmentValues {
             return dye(own)
         }
     }
+    private static func own(_ light: (CGFloat, CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat, CGFloat)) -> UIColor {
+        UIColor { let c = $0.userInterfaceStyle == .dark ? dark : light; return UIColor(red: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, alpha: c.3) }
+    }
+    /// The colours of words and of grounds by their levels: two and three of them UIKit has no name for.
+    private static let words: [UIColor] = [.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, own((60, 60, 67, 0.086), (235, 235, 245, 0.077))]
+    private static let grounds: [UIColor] = [.systemBackground, .secondarySystemBackground, .tertiarySystemBackground, own((242, 242, 247, 1), (58, 58, 60, 1)), own((255, 255, 255, 1), (58, 58, 60, 1))]
+    private static let line = own((60, 60, 67, 0.29), (84, 84, 88, 0.6))
     /// What is drawn into a square that is then stretched to the room.
     private func stretched(_ r: CGRect, _ f: (CGRect, CGAffineTransform) -> Ink) -> Ink {
         r.isEmpty ? .color(.clear) : f(CGRect(x: 0, y: 0, width: 1, height: 1), CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY))
@@ -340,7 +353,7 @@ extension Box {
         case let b as TextBox: pen.one { b.paint($0) }
         case let b as PictureBox: pen.one { b.paint($0) }
         case let b as InkBox: pen.one { b.paint($0) }
-        case is LineBox: pen.one { $0.fill(.rect($0.snap(frame)), in: frame, env.dye(SeparatorShapeStyle()), env) }
+        case is LineBox: pen.one { $0.fill(.rect($0.snap(frame)), in: frame, env.dye(Color(uiColor: .separator)), env) }
         case is Filling: if let leaf = (node as? any Leafy)?.leaf as? any Painted { pen.one { var p = $0; p.node = node; leaf.paint(frame, env, p) } }
         default: for one in inside { one.write(pen) }
         }
