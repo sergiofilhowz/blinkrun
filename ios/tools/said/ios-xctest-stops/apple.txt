@@ -1,0 +1,40 @@
+Failed   Q_ios_xctest_stops_Tests/StopsInSetUpTests/testNothing() 0.044 s
+         failed - in setUp
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testCaughtUnwrap() 0.003 s
+         XCTUnwrap failed: expected non-nil value of type "Int"
+Expected Failure Q_ios_xctest_stops_Tests/StopsTests/testExpected() 0.002 s
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testGoesThrow() 0.007 s
+         XCTAssertEqual failed: threw error "Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist.""
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testHere() 0.002 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testInAHelper() 0.002 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testInDefer() 0.002 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testLaterAfterAPause() 0.001 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testLaterInATask() 0.022 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testLaterOnMain() 0.021 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testLaterWait() 0.246 s
+         Asynchronous wait failed: Exceeded timeout of 0.2 seconds, with unfulfilled expectations: "never".
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testLater() 0.021 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThreadThenActivity() 0.020 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThreadThenAssert() 0.002 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThreadThenExpectation() 0.002 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThreadThenNothing() 0.001 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThreadThenWait() 0.002 s
+         failed - there
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testThrows() 0.002 s
+         failed - one
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testUnwrap() 0.002 s
+         XCTUnwrap failed: expected non-nil value of type "Int"
+Failed   Q_ios_xctest_stops_Tests/StopsTests/testWait() 0.202 s
+         Asynchronous wait failed: Exceeded timeout of 0.2 seconds, with unfulfilled expectations: "never".
+Passed   Asks/Q_ios_xctest_stops/test_answer() 4.564 s

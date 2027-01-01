@@ -6,7 +6,7 @@ open class XCTestExpectation: NSObject, @unchecked Sendable {
     open var expectationDescription: String
     private let lock = NSLock()
     private var said = 0, place = 0
-    open var expectedFulfillmentCount = 1 { didSet { if expectedFulfillmentCount < 1 { Going.breaks("API violation - expected fulfillment count must be greater than 0") } } }
+    open var expectedFulfillmentCount = 1 { didSet { if expectedFulfillmentCount < 1 { Going.breaks("API violation - fulfillment count must be greater than 0.") } } }
     open var isInverted = false, assertForOverFulfill = false
     /// Somebody waits for it, or has.
     fileprivate(set) var isAwaited = false
@@ -147,6 +147,8 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     open weak var delegate: (any XCTWaiterDelegate)?
     /// Where a test waits, when it says so, and for how long
     var place: (String, UInt)?, timeout: TimeInterval = 0
+    /// Nobody's stack waits: what goes wrong is heard as if another thread had found it.
+    private(set) var isLater = false
     public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }
     public override init() {}
 
@@ -188,6 +190,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         }
     }
     private func look(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) async -> State {
+        isLater = true
         begin(all, timeout)
         defer { for e in all { e.end() } }
         while true {

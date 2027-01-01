@@ -45,13 +45,13 @@ public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt
 /// One assertion: `wrong` says what is wrong, or nil.
 private func check(_ name: String, _ m: () -> String, _ file: StaticString, _ line: UInt, _ wrong: () throws -> String?) {
     let said: String
-    var name = name
+    var name = name, type = XCTIssue.IssueType.assertionFailure
     do { guard let w = try wrong() else { return }; said = w } catch {
-        said = ": threw error \"\(error)\""
+        (said, type) = (": threw error \"\(error)\"", .uncaughtException)
         if name.hasSuffix("WithAccuracy") { name.removeLast("WithAccuracy".count) }
     }
     let more = m()
-    Going.fail("\(name) failed\(said.isEmpty ? "" : said.hasPrefix(":") ? said : ": \(said)")\(more.isEmpty ? "" : " - \(more)")", "\(file)", line)
+    Going.fail("\(name) failed\(said.isEmpty ? "" : said.hasPrefix(":") ? said : ": \(said)")\(more.isEmpty ? "" : " - \(more)")", "\(file)", line, type)
 }
 
 public func XCTAssert(_ e: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertTrue", m, file, line) { try e() ? nil : "" } }
@@ -62,7 +62,8 @@ public func XCTAssertNotNil(_ e: @autoclosure () throws -> Any?, _ m: @autoclosu
 public func XCTUnwrap<T>(_ e: @autoclosure () throws -> T?, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) throws -> T {
     let more = { let m = m(); return m.isEmpty ? "" : " - \(m)" }
     do { if let v = try e() { return v } } catch {
-        Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line)
+        Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line, .uncaughtException)
+        Going.now?.again = ("\(error)", "\(file):\(line):0")
         throw error
     }
     Going.fail("XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + more(), "\(file)", line)

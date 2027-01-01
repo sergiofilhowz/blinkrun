@@ -5,9 +5,9 @@ import Foundation
 
 // MARK: What is to go wrong
 
-private func expect(_ why: String?, _ o: XCTExpectedFailure.Options) -> Expected? {
+private func expect(_ why: String?, _ o: XCTExpectedFailure.Options, block: Bool = false) -> Expected? {
     guard o.isEnabled else { return nil }
-    let e = Expected(why, o.isStrict, o.issueMatcher)
+    let e = Expected(why, o.isStrict, block: block, o.issueMatcher)
     Going.expect(e)
     return e
 }
@@ -22,9 +22,9 @@ public func XCTExpectFailure(_ why: String? = nil, enabled: Bool? = nil, strict:
 public func XCTExpectFailure<R>(_ why: String? = nil, options o: XCTExpectedFailure.Options = .init(), failingBlock f: () throws -> R) rethrows -> R { try within(why, o, f) }
 public func XCTExpectFailure<R>(_ why: String? = nil, enabled: Bool? = nil, strict: Bool? = nil, failingBlock f: () throws -> R, issueMatcher: ((XCTIssue) -> Bool)? = nil) rethrows -> R { try within(why, options(enabled, strict, issueMatcher), f) }
 private func within<R>(_ why: String?, _ o: XCTExpectedFailure.Options, _ f: () throws -> R) rethrows -> R {
-    guard let e = expect(why, o) else { return try f() }
+    guard let e = expect(why, o, block: true) else { return try f() }
     defer { Going.over(e) }
-    return try f()
+    do { return try f() } catch { Going.threw(error); throw error }
 }
 public final class XCTAttachment: NSObject, @unchecked Sendable {
     @_foreign("XCTAttachmentLifetime") public enum Lifetime: Int, Sendable { case deleteOnSuccess = 1, keepAlways = 0 }
@@ -77,12 +77,12 @@ private enum Zip {
         return out
     }
 }
-@MainActor public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
-@MainActor private final class Doing: NSObject, XCTActivity { let name: String; init(_ n: String) { name = n }; func add(_ a: XCTAttachment) { a.keep() } }
+public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
+private final class Doing: NSObject, XCTActivity { let name: String; init(_ n: String) { name = n }; func add(_ a: XCTAttachment) { a.keep() } }
 public final class XCTContext: NSObject {
     /// How deep in others the activity is that goes on
     @MainActor static var depth = 0
-    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { try _step(n) { try block(Doing(n)) } }
+    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { let r = try _step(n) { try block(Doing(n)) }; Going.now?.hear(); return r }
 }
 /// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented.
 @MainActor public func _step<T>(_ words: String, _ f: () throws -> T) rethrows -> T {
@@ -132,18 +132,18 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
 
 // MARK: A test
 
-@MainActor @preconcurrency open class XCTest: NSObject {
-    open func setUp() async throws {}
+open class XCTest: NSObject {
+    open func setUp() async throws { Going.plain(_callerLine()) }
     /// Who overrides neither this one nor the one above waits for nothing.
     open func setUp(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.setUp() } }
     open func setUpWithError() throws {}
     open func setUp() {}
-    open func tearDown() async throws {}
+    open func tearDown() async throws { Going.plain(_callerLine()) }
     open func tearDown(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.tearDown() } }
     open func tearDownWithError() throws {}
     open func tearDown() {}
     private func after(_ completion: @escaping ((any Error)?) -> Void, _ f: @escaping @MainActor () async throws -> Void) {
-        Task { @MainActor in do { try await f(); completion(nil) } catch { completion(error) } }
+        Task { @MainActor in do { try await Going.waits(f); completion(nil) } catch { completion(error) } }
     }
     open var name: String { "" }
     open var testCaseCount: Int { 0 }
@@ -157,7 +157,7 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
         perform(r)
     }
 }
-@MainActor @preconcurrency open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
+open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     public required override init() { super.init() }
     public init(invocation i: NSInvocation?) { invocation = i; super.init() }
     public init(selector s: Selector) { invocation = NSInvocation(s); super.init() }
@@ -173,7 +173,7 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     open class func tearDown() {}
     open class var testInvocations: [NSInvocation] { Tests.of(self)?.tests.map { NSInvocation(Selector($0.name)) } ?? [] }
     /// The tests of the class as they are run: who overrides it says which, and may give them more than a name.
-    open class var defaultTestSuite: XCTestSuite { XCTestSuite(forTestCaseClass: self) }
+    open class var defaultTestSuite: XCTestSuite { XCTestCaseSuite(forTestCaseClass: self) }
     /// Once upright, once turned, in light and in dark, as far as the app goes along
     open class var runsForEachTargetApplicationUIConfiguration: Bool { false }
     var configuration: _Configuration?
@@ -188,13 +188,14 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     /// Something is wrong with it. Who overrides this may change what is said, or keep it to itself.
     nonisolated open func record(_ issue: XCTIssue) { Going.take(issue, self) }
     open func recordFailure(withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) {
-        record(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))))
+        Going.take(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))), self)
     }
     /// Where something went wrong that doesn't say so itself
     var place: XCTSourceCodeLocation?
-    var after: [() async throws -> Void] = [], open: [XCTestExpectation] = []
-    open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(f) }
-    open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append { try f() } }
+    enum After { case now(() throws -> Void), later(() async throws -> Void) }
+    var after: [After] = [], open: [XCTestExpectation] = []
+    open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(.later(f)) }
+    open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append(.now(f)) }
     open func add(_ a: XCTAttachment) { a.keep() }
 
     // MARK: Waiting
@@ -218,20 +219,21 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     open func wait(for all: [XCTestExpectation]) { wait(for: all, timeout: .infinity, enforceOrder: false) }
     open func wait(for all: [XCTestExpectation], timeout: TimeInterval) { wait(for: all, timeout: timeout, enforceOrder: false) }
     open func wait(for all: [XCTestExpectation], enforceOrder: Bool) { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
-    open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { going?.hear(); _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
     open func waitForExpectations(timeout: TimeInterval, handler: (((any Error)?) -> Void)? = nil) {
+        going?.hear()
         let w = waiter(), r = w.look(open.filter { !$0.isAwaited }, timeout, false)
         switch r { case .met: handler?(nil); case .missing: handler?(XCTestError(.timeoutWhileWaiting)); default: handler?(XCTestError(.failureWhileWaiting)) }
         _ = w.over(r)
     }
     public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async { _ = await waiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
-    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail("Asynchronous wait failed: " + said, f, l) }
+    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail(said, f, l, later: w.isLater) }
     nonisolated open func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {
-        say(w, "Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
+        say(w, "Asynchronous wait failed: Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
     }
-    nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\".") }
+    nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Asynchronous wait failed: Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\".") }
     nonisolated open func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) { say(w, "Fulfilled inverted expectation \"\(e.expectationDescription)\".") }
-    nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Interrupted by timeout of containing waiter") }
+    nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Asynchronous wait failed: Interrupted by timeout of containing waiter") }
 
     // MARK: Measuring
 
@@ -240,6 +242,7 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     open func stopMeasuring() { measuring?.stop() }
     open func measure(_ block: () -> Void) { measureMetrics([.wallClockTime], automaticallyStartMeasuring: true, for: block) }
     open func measureMetrics(_ metrics: [XCTPerformanceMetric], automaticallyStartMeasuring auto: Bool, for block: () -> Void) {
+        going?.hear()
         let m = Measuring([], auto ? [] : .manuallyStart), place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
         measuring = m
         defer { measuring = nil }
@@ -251,6 +254,7 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     /// The first time doesn't count.
     open func measure(metrics: [any XCTMetric], options: XCTMeasureOptions, block: () -> Void) {
         let place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
+        going?.hear()
         defer { measuring = nil }
         var turns: [[XCTPerformanceMeasurement]] = [], told: [(Measuring, [any XCTMetric], (XCTPerformanceMeasurementTimestamp, XCTPerformanceMeasurementTimestamp))] = []
         for _ in 0...max(0, options.iterationCount) {

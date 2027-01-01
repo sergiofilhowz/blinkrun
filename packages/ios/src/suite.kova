@@ -80,6 +80,8 @@ struct Running {
     known: usize,
     opened: bool,
     late: bool,
+    // It said that it would end, and that others are to go on with what is left.
+    leaves: bool,
     // That it has open
     apps: List<Driven>,
 }
@@ -302,6 +304,7 @@ fn (o: Order).start(
                     known: 0,
                     opened: false,
                     late: false,
+                    leaves: false,
                     apps: List<Driven>.new(),
                 },
             )
@@ -449,6 +452,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
         let words: String = unescaped(parts.after)
         match parts.before {
             "open" => round.running[at].opened = true
+            "leaves" => round.running[at].leaves = true
             "launch" => {
                 let pid: i32 = round.running[at].worker.pid
                 round.asked->push(Asked{ pid: pid, words: own words })
@@ -631,7 +635,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
         return
     }
     var on: ?usize = gone.on
-    if on == null && gone.left.len() > 0 {
+    if on == null && gone.left.len() > 0 && !gone.leaves {
         // It ended between two tests: the first is the one to answer for it.
         on = gone.left->remove_at(0)
     }

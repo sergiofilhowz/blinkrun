@@ -9,6 +9,8 @@ public final class XCTSourceCodeLocation: NSObject, @unchecked Sendable {
     public convenience init(filePath: String, lineNumber: Int) { self.init(fileURL: URL(fileURLWithPath: filePath), lineNumber: lineNumber) }
     public convenience init(filePath: StaticString = #filePath, lineNumber: UInt = #line) { self.init(filePath: "\(filePath)", lineNumber: Int(lineNumber)) }
     var words: String { "\(fileURL.path):\(lineNumber)" }
+    /// Nobody knows where, and it is said like that
+    static let unknown = XCTSourceCodeLocation(filePath: "<unknown>", lineNumber: 0)
     public override var description: String { "XCTSourceCodeLocation \(fileURL):\(lineNumber)" }
 }
 public final class XCTSourceCodeSymbolInfo: NSObject, @unchecked Sendable {
@@ -30,6 +32,8 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
     public convenience init(callStackAddresses a: [NSNumber], location: XCTSourceCodeLocation?) { self.init(callStack: a.map { XCTSourceCodeFrame(address: $0.uint64Value) }, location: location) }
     public convenience init(location: XCTSourceCodeLocation?) { self.init(callStack: [], location: location) }
     public convenience override init() { self.init(callStack: [], location: nil) }
+    /// Where something went wrong: of all that called it only the line in the tests is known.
+    convenience init(here l: XCTSourceCodeLocation?) { self.init(callStack: [XCTSourceCodeFrame(address: 0, symbolInfo: l.map { XCTSourceCodeSymbolInfo(imageName: Tests.module, symbolName: "", location: $0) })], location: l) }
 }
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
@@ -89,6 +93,10 @@ public struct XCTIssue: Hashable, CustomStringConvertible, @unchecked Sendable {
         (self.type, self.compactDescription, self.detailedDescription, self.sourceCodeContext) = (type, compactDescription, detailedDescription, sourceCodeContext)
         (self.associatedError, self.attachments, self.severity) = (associatedError, attachments, severity)
     }
+    /// What said that it would go wrong
+    var isMet: Expected?
+    /// The test has had its say, and it was found off the main thread
+    var isRecorded = false, isElsewhere = false
     public var isFailure: Bool { severity >= .error }
     public mutating func add(_ a: XCTAttachment) { attachments.append(a) }
     public var description: String { "\(type.words)\(sourceCodeContext.location.map { " at \($0.fileURL.lastPathComponent):\($0.lineNumber)" } ?? ""): \(compactDescription)" }
@@ -140,8 +148,8 @@ open class XCTestSuiteRun: XCTestRun, @unchecked Sendable {
     open func addTestRun(_ r: XCTestRun) { testRuns.append(r) }
     open override var executionCount: Int { testRuns.reduce(0) { $0 + $1.executionCount } }
     open override var skipCount: Int { testRuns.reduce(0) { $0 + $1.skipCount } }
-    open override var failureCount: Int { testRuns.reduce(0) { $0 + $1.failureCount } }
-    open override var unexpectedExceptionCount: Int { testRuns.reduce(0) { $0 + $1.unexpectedExceptionCount } }
+    open override var failureCount: Int { testRuns.reduce(failed) { $0 + $1.failureCount } }
+    open override var unexpectedExceptionCount: Int { testRuns.reduce(odd) { $0 + $1.unexpectedExceptionCount } }
     open override var testDuration: TimeInterval { testRuns.reduce(0) { $0 + $1.testDuration } }
 }
 // MARK: Who wants to hear of it

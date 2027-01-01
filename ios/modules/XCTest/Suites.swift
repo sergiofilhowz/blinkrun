@@ -47,8 +47,10 @@ import Foundation
     static func name(_ c: XCTestCase) -> String { "\(name(type(of: c)))/\(c.method)" }
 }
 
+/// The suite of a class
+final class XCTestCaseSuite: XCTestSuite {}
 /// Tests that go together, and suites of them.
-@MainActor @preconcurrency open class XCTestSuite: XCTest {
+open class XCTestSuite: XCTest {
     private let called: String
     /// The class that all are of: what it does before and after them goes around them.
     private let kind: XCTestCase.Type?
@@ -103,8 +105,12 @@ import Foundation
     }
 }
 private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
+/// An error that somebody was given, not one that was thrown
+private struct Given: Error { let error: any Error }
+/// One that was thrown, and where
+private struct Thrown: Error { let error: any Error, line: String }
 /// Lets the main thread's work go on until `f` has called what it is given.
-@MainActor private func finish(_ f: (@escaping ((any Error)?) -> Void) -> Void) throws {
+@MainActor private func finish(isGiven: Bool = true, _ f: (@escaping ((any Error)?) -> Void) -> Void) throws {
     final class Box: @unchecked Sendable { let lock = NSLock(); var ended: Result<Void, any Error>? }
     let box = Box()
     f { e in
@@ -112,11 +118,11 @@ private func moment(_ d: Date?) -> String { _logged(d ?? Date()) }
         if !Thread.isMainThread { DispatchQueue.main.async {} }
     }
     while true {
-        if let r = box.lock.withLock({ box.ended }) { return try r.get() }
+        if let r = box.lock.withLock({ box.ended }) { do { return try r.get() } catch let e as Thrown { throw e } catch { throw isGiven ? Given(error: error) : error } }
         _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1))
     }
 }
-@MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws { try finish { done in Task { @MainActor in do { try await f(); done(nil) } catch { done(error) } } } }
+@MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws { try finish(isGiven: false) { done in Task { @MainActor in do { try await f(); done(nil) } catch { done(error) } } } }
 
 /// What belongs to the main actor, from wherever something went wrong: a failure is heard on the thread that has it, which may be one that the main one waits for.
 /// Threads take turns here, so nobody else is at it meanwhile.
@@ -132,7 +138,23 @@ final class Going: @unchecked Sendable {
     private let file: String
     let began = ProcessInfo.processInfo.systemUptime
     /// What is to go wrong, the last one asked for at the end
-    private var expected: [Expected] = [], skipped: XCTSkip?
+    private var expected: [Expected] = []
+    /// It was skipped, or something before it threw
+    private var isSkipped = false, why: String?
+    /// What other threads found wrong, which nobody hears of until the main one has a hand free
+    private var waiting: [XCTIssue] = []
+    /// Something went wrong without `continueAfterFailure`: nothing else that does is recorded, and it ends what is being done then.
+    private var isOver = false
+    /// Whether what is being done is waited for, and whether anything was: a test that is over then takes its process along, as Apple's.
+    private var isLater = false, wasLater = false
+    /// Whether the main thread's loop was turning as this part of the test began, and whether the part is to end at the loop's next turn
+    private var turned = false, mustLeave = false
+    /// Whether a part of the test is being done, and whether what waited is being heard
+    private var isOn = false, isHearing = false
+    /// What a block threw that was to go wrong: it isn't told again.
+    private var told: String?
+    /// What `XCTUnwrap` handed on, and where
+    var again: (error: String, line: String)?
     /// What it has put by: a file goes again with a test that was good, unless it is to stay
     var kept: [(file: URL, always: Bool)] = []
     var warned: [String] = []
@@ -146,6 +168,7 @@ final class Going: @unchecked Sendable {
     @MainActor static func through(_ c: XCTestCase, _ run: XCTestRun) {
         let outer = now, me = Going(c), center = XCTestObservationCenter.shared, words = words(c)
         (now, c.going) = (me, me)
+        me.isOutermost = outer == nil
         let depth = XCTContext.depth
         XCTContext.depth = 0
         defer { XCTContext.depth = depth }
@@ -156,61 +179,128 @@ final class Going: @unchecked Sendable {
         _ = _thrownLine()
         center.tell { $0.testCaseWillStart(c) }
         c.invokeTest()
-        if me.skipped != nil { run.skip() }
+        me.end()
+    }
+    /// What is said once it is over
+    @MainActor private func end() {
+        guard let run = test.testRun else { return }
+        let words = Going.words(test)
+        if isSkipped { run.skip() }
         run.stop()
-        center.tell { $0.testCaseDidFinish(c) }
-        if let it = me.skipped?.skippedTestContext { print("\(it.file):\(it.line): \(words) : Test skipped\(it.said)\(it.message.map { it.said == ": \($0)" ? "" : " - \($0)" } ?? "")") }
-        if outer == nil { for one in me.warned { _TestReport.tell("wrong", one) } }
-        let how = run.totalFailureCount > 0 ? "failed" : me.skipped != nil ? "skipped" : "passed"
+        XCTestObservationCenter.shared.tell { $0.testCaseDidFinish(self.test) }
+        if isOutermost { for one in warned { _TestReport.tell("wrong", one) } }
+        let how = run.totalFailureCount > 0 ? "failed" : isSkipped ? "skipped" : "passed"
         print("Test Case '\(words)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds).")
-        for one in me.kept { if one.always || how == "failed" { _TestReport.tell("kept", one.file.path) } else { try? FileManager.default.removeItem(at: one.file) } }
-        guard outer == nil else { return }
-        if let why = me.skipped?.message, how == "skipped" { _TestReport.tell("why", why) }
+        for one in kept { if one.always || how == "failed" { _TestReport.tell("kept", one.file.path) } else { try? FileManager.default.removeItem(at: one.file) } }
+        guard isOutermost else { return }
+        if let why = why, how == "skipped" { _TestReport.tell("why", why) }
         _TestReport.mark()
         _TestReport.tell(how)
     }
-    @MainActor private func attempt(_ f: () throws -> Void) -> Bool {
-        do { try f(); return true } catch let one as XCTSkip { skipped = skipped ?? one } catch is UnwrappingOptional {} catch where String(reflecting: type(of: error)) == "Testing.ExpectationFailedError" {} catch {
-            test.place = { $0.0 == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: $0.0, lineNumber: Int($0.1)) }(Going.place(_thrownLine()))
-            Going.fail("failed: caught error: \"\(error)\"", "<unknown>", 0, .thrownError, error: error)
-            test.place = nil
-        }
-        return false
-    }
-    /// What `invokeTest` does.
-    @MainActor func all() {
-        let test = test
-        // Without `continueAfterFailure` what is wrong ends what is being done, and what comes after the test is done still.
-        _runBody { [self] in
-            if attempt({ try finish { test.setUp(completion: $0) }; try test.setUpWithError(); test.setUp() }) {
-                _ = attempt { switch Tests.way(test) { case .now(let f): try f(test); case .later(let f): try finish { try await f(test) }; case nil: break } }
-                for e in test.open where !e.isAwaited { let p = Going.place(e.made); Going.fail("Failed due to unwaited expectation '\(e.expectationDescription)'.", p.0, p.1, .uncaughtException) }
+    /// Does a part of the test, which what is wrong may end half way; what it threw, if it did.
+    @MainActor private func part(later: Bool = false, _ f: @escaping @MainActor () throws -> Void) -> (any Error)? {
+        let loop = RunLoop.main, mode = loop.currentMode
+        var thrown: (any Error)?, line = ""
+        (isOn, isLater, isHearing, turned, mustLeave) = (true, later, false, mode != nil, false)
+        _runBody { do { try here(f) } catch let e as Thrown { (thrown, line) = (e.error, e.line) } catch { (thrown, line) = (error, _thrownLine()) } }
+        loop._leave(to: mode)
+        let later = isLater
+        (isOn, isLater, isHearing, mustLeave) = (false, false, false, false)
+        if let e = thrown, !(e is XCTSkip), !(e is UnwrappingOptional), String(reflecting: type(of: e)) != "Testing.ExpectationFailedError" {
+            let given = (e as? Given)?.error
+            if let again, again.error == "\(e)" { line = again.line }
+            let place = given == nil ? Going.place(line) : ("<unknown>", 0)
+            if told != "\(e)" {
+                test.place = place.0 == "<unknown>" ? given.map { _ in XCTSourceCodeLocation.unknown } : XCTSourceCodeLocation(filePath: place.0, lineNumber: Int(place.1))
+                Going.fail("failed: caught error: \"\(given?.localizedDescription ?? "\(e)")\"", "<unknown>", 0, .thrownError, error: given ?? e)
+                test.place = nil
             }
         }
-        ends = false
-        XCTContext.depth = 0
-        while let f = test.after.popLast() { _ = attempt { try finish(f) } }
-        _ = attempt { test.tearDown(); try test.tearDownWithError() }
-        _ = attempt { try finish { test.tearDown(completion: $0) } }
-        let left = expected
-        expected = []
-        left.forEach(missed)
+        hear()
+        return later && isOver ? nil : thrown
     }
-    /// Whether what is wrong may end it still: what comes after the test is done in any case.
-    private var ends = true
+    @MainActor private func skip(_ e: any Error) {
+        isSkipped = true
+        let it = (e as? XCTSkip)?.skippedTestContext, words = Going.words(test)
+        guard let it else { return print("<unknown>:0: \(words) : Test skipped: threw error \"\(((e as? Given)?.error ?? e).localizedDescription)\"") }
+        why = why ?? it.message
+        print("\(it.file):\(it.line): \(words) : Test skipped\(it.said)\(it.message.map { it.said == ": \($0)" ? "" : " - \($0)" } ?? "")")
+    }
+    /// What `invokeTest` does. What comes before the test and after it is done in any case, and the test itself unless something before it threw.
+    @MainActor func all() {
+        let test = test
+        let before = [part { try finish { test.setUp(completion: $0) } }, part { try test.setUpWithError() }, part { test.setUp() }].compactMap { $0 }.first
+        if let before { skip(before) } else if !isOver {
+            switch Tests.way(test) {
+            case .now(let f): if let e = part({ try f(test) }) as? XCTSkip { skip(e) }
+            case .later(let f): wasLater = true; if let e = part(later: true, { try finish { try await f(test) } }) as? XCTSkip { skip(e) }
+            case nil: break
+            }
+            for e in test.open where !e.isAwaited { let p = Going.place(e.made); Going.fail("Failed due to unwaited expectation '\(e.expectationDescription)'.", p.0, p.1, .uncaughtException) }
+        }
+        XCTContext.depth = 0
+        while let one = test.after.popLast() {
+            switch one {
+            case .now(let f): if let e = part(f) as? XCTSkip { skip(e) }
+            case .later(let f): wasLater = true; if let e = part(later: true, { try finish(f) }) as? XCTSkip { skip(e) }
+            }
+        }
+        for f in [{ test.tearDown() }, { try test.tearDownWithError() }, { try finish { test.tearDown(completion: $0) } }] as [@MainActor () throws -> Void] { if let e = part(f) as? XCTSkip { skip(e) } }
+        expected.forEach(missed)
+        expected = []
+        // Apple's can't leave half of what is waited for behind: the process ends with the test, and another goes on with the rest.
+        if isOver, wasLater, isOutermost { end(); _TestReport.tell("leaves"); fflush(stdout); exit(0) }
+    }
+    /// Whether the part of the test that is on waits for something. A class that says nothing of what comes before its tests doesn't.
+    @MainActor static func waits(_ f: () async throws -> Void) async throws {
+        guard let me = now else { return try await f() }
+        let was = me.wasLater
+        (me.isLater, me.wasLater, me.isPlain) = (true, true, false)
+        do { try await f() } catch { throw Thrown(error: error, line: _thrownLine()) }
+        if me.isPlain { (me.isLater, me.wasLater) = (false, was) }
+    }
+    /// Nobody wrote anything in place of a method that is waited for.
+    static func plain(_ line: String) { if line.contains("modules/XCTest/") { now?.isPlain = true } }
+    private var isPlain = false, isOutermost = true
 
     /// As Apple's names a test in what it writes
     @MainActor static func words(_ c: XCTestCase) -> String { "-[\(NSStringFromClass(type(of: c))) \(c.method)]" }
 
-    /// Something is wrong there; `ends`: whatever the test says, it goes on no longer.
-    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false) {
+    /// Something is wrong there; `ends`: whatever the test says, it goes on no longer; `later`: as if another thread had found it.
+    static func fail(_ said: String, _ file: String, _ line: UInt, _ type: XCTIssue.IssueType = .assertionFailure, error: (any Error)? = nil, detail: String? = nil, ends: Bool = false, later: Bool = false) {
         let place = file == "<unknown>" ? nil : XCTSourceCodeLocation(filePath: file, lineNumber: Int(line))
-        let issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(location: place), associatedError: error)
+        var issue = XCTIssue(type: type, compactDescription: said, detailedDescription: detail, sourceCodeContext: XCTSourceCodeContext(here: place), associatedError: error)
         guard let me = now else { return _hearsBeside?(said, file, Int(line)) == true ? () : aside(issue) }
-        let had = here { me.test.testRun }?.totalFailureCount ?? 0
-        me.test.record(issue)
-        let (more, stops) = here { ((me.test.testRun?.totalFailureCount ?? 0) > had, !me.test.continueAfterFailure) }
-        if me.ends, ends || stops && more, Thread.isMainThread { _leaveBody() }
+        if type != .thrownError { me.judge(&issue) }
+        if later || !Thread.isMainThread { return me.wait(issue) }
+        me.hear()
+        if !me.isOver { me.test.record(issue) }
+        if ends, me.isOn { _leaveBody() }
+        if me.isOver { me.leave() }
+    }
+    /// Kept for the main thread. Who turns its loop hears of it, unless that is done for a test that is waited for.
+    private func wait(_ i: XCTIssue) {
+        var i = i
+        i.isElsewhere = true
+        Going.lock.withLock { waiting.append(i) }
+        if !isLater { DispatchQueue.main.async { self.hear() } }
+    }
+    func hear() {
+        if isHearing { return }
+        isHearing = true
+        while let i = Going.lock.withLock({ waiting.isEmpty ? nil : waiting.removeFirst() }) { if isOver { continue }; if i.isRecorded { Going.take(i, test) } else { test.record(i) } }
+        isHearing = false
+    }
+    /// Ends what is being done: at once, or after what the main thread's loop was asked to do.
+    private func leave() {
+        let loop = RunLoop.main
+        guard isOn else { return }
+        if !isLater, turned || loop.currentMode == nil { return _leaveBody() }
+        if !mustLeave, let mode = loop.currentMode {
+            mustLeave = true
+            loop.perform(inModes: [mode]) { if self.mustLeave { self.mustLeave = false; _leaveBody() } }
+        }
+        if isLater { _leaveTask() }
     }
     /// What nobody may do: Apple's throws an exception of Objective-C, which ends the test.
     static func breaks(_ said: String, _ name: String = "NSInternalInconsistencyException") { let (f, l) = caller(); fail("\(said) (\(name))", f, l, .uncaughtException, detail: "failed: caught \"\(name)\", \"\(said)\"", ends: true) }
@@ -225,41 +315,67 @@ final class Going: @unchecked Sendable {
     private static func aside(_ i: XCTIssue) {
         guard let s = suites.last else { _ = tell(i, "(null)"); return }
         let name = here { s.testRun?.record(i); return s.name }
-        XCTestObservationCenter.shared.tell { $0.testSuite(s, didRecord: i) }
         let said = tell(i, name)
+        XCTestObservationCenter.shared.tell { $0.testSuite(s, didRecord: i) }
         if i.isFailure { _TestReport.tell("aside", "\(name) \(said)") }
     }
     /// What becomes of it, once the test has let it through.
     static func take(_ issue: XCTIssue, _ c: XCTestCase) {
         var issue = issue
-        let me = here { c.going }, words = here { Going.words(c) }
+        let mine = here { c.going }, words = here { Going.words(c) }
+        let me = now === mine ? mine : nil
+        if let me, !Thread.isMainThread { issue.isRecorded = true; return me.wait(issue) }
+        me?.hear()
+        if let me, me.isOver { return me.leave() }
         if issue.sourceCodeContext.location == nil {
-            let at = here { c.place } ?? XCTSourceCodeLocation(filePath: me?.file ?? "<unknown>", lineNumber: 0)
-            issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at)
+            let at = here { c.place } ?? XCTSourceCodeLocation(filePath: mine?.file ?? "<unknown>", lineNumber: 0)
+            issue.sourceCodeContext = XCTSourceCodeContext(callStack: issue.sourceCodeContext.callStack, location: at === XCTSourceCodeLocation.unknown ? nil : at)
         }
-        if issue.isFailure, issue.type != .unmatchedExpectedFailure, let e = lock.withLock({ me?.expected ?? [] }).last(where: { $0.takes(issue) }) {
+        if issue.isMet == nil { mine?.judge(&issue); if issue.isMet == nil { mine?.judge(&issue) } }
+        if let e = issue.isMet {
             e.count += 1
-            print("\(issue.sourceCodeContext.location?.words ?? "<unknown>:0"): Expected failure in \(words): \(issue.compactDescription)\(e.why.map { " Reason: (\($0))" } ?? "")")
-            if now === me { _TestReport.tell("known") }
+            print("\(issue.sourceCodeContext.location?.words ?? "<unknown>:0"): Expected failure in \(words): \(issue.compactDescription)\(e.why.map { $0.isEmpty ? "" : "Reason: (\($0))" } ?? "")")
+            if me != nil { _TestReport.tell("known") }
             let done = XCTExpectedFailure(e.why, issue)
-            return XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
+            XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: done) }
+        } else {
+            lock.withLock { here { c.testRun }?.record(issue) }
+            for a in issue.attachments { a.keep() }
+            if issue.isFailure, let me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
+                me.seen += 1
+                for (name, data, type) in here(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
+            }
+            let told = issue, said = tell(issue, words)
+            XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
+            if let me { if issue.isFailure { _TestReport.tell("wrong", said) } else { me.warned.append(said) } }
         }
-        lock.withLock { here { c.testRun }?.record(issue) }
-        for a in issue.attachments { a.keep() }
-        if issue.isFailure, let me, now === me, me.seen < 10, Thread.isMainThread, let look = _seesFailure {
-            me.seen += 1
-            for (name, data, type) in here(look) { XCTAttachment(uniformTypeIdentifier: type, name: name, payload: data).keep() }
-        }
-        let told = issue
-        XCTestObservationCenter.shared.tell { $0.testCase(c, didRecord: told) }
-        let said = tell(issue, words)
-        if now === me { if issue.isFailure { _TestReport.tell("wrong", said) } else { me?.warned.append(said) } }
+        if let me, issue.isFailure, here({ !c.continueAfterFailure }) { me.isOver = true; me.leave() }
     }
 
     // MARK: What is to go wrong
 
     static func expect(_ e: Expected) { lock.withLock { now?.expected.append(e) } }
-    static func over(_ e: Expected) { lock.withLock { now?.expected.removeAll { $0 === e } }; now?.missed(e) }
+    static func over(_ e: Expected) { now?.missed(e); lock.withLock { now?.expected.removeAll { $0 === e } } }
+    /// A block in which something was to go wrong threw.
+    static func threw(_ error: any Error) {
+        guard let me = now, !(error is XCTSkip), !(error is UnwrappingOptional), String(reflecting: type(of: error)) != "Testing.ExpectationFailedError" else { return }
+        var i = XCTIssue(type: .thrownError, compactDescription: "failed: caught error: \"\(error)\"", associatedError: error)
+        me.judge(&i)
+        guard i.isMet != nil else { return }
+        let p = place(_thrownLine())
+        if p.0 != "<unknown>" { i.sourceCodeContext = XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: p.0, lineNumber: Int(p.1))) }
+        me.told = "\(error)"
+        me.test.record(i)
+    }
+    /// Whether it was to go wrong. Where that is said of a block, only what the block's own thread does counts.
+    private func judge(_ i: inout XCTIssue) {
+        for e in Going.lock.withLock({ expected }).reversed() where !e.isOfBlock || !i.isElsewhere && Thread.isMainThread {
+            if i.type == .unmatchedExpectedFailure { for _ in 0..<(e.isOfBlock ? 1 : 2) { print("XCTExpectFailure: ignoring unmatched expected failure issue") }; continue }
+            if e.takes(i) { i.isMet = e }
+            print("XCTExpectFailure: matcher \(i.isMet == nil ? "rejected" : "accepted") \(i)")
+            if i.isMet != nil { return }
+        }
+    }
     /// Something was to go wrong and didn't.
     private func missed(_ e: Expected) {
         guard e.strict, e.count == 0 else { return }
@@ -270,9 +386,9 @@ final class Going: @unchecked Sendable {
     }
 }
 final class Expected {
-    let why: String?, strict: Bool, takes: (XCTIssue) -> Bool, made = _callerLine()
+    let why: String?, strict: Bool, isOfBlock: Bool, takes: (XCTIssue) -> Bool, made = _callerLine()
     var count = 0
-    init(_ w: String?, _ s: Bool, _ t: @escaping (XCTIssue) -> Bool) { (why, strict, takes) = (w, s, t) }
+    init(_ w: String?, _ s: Bool, block: Bool, _ t: @escaping (XCTIssue) -> Bool) { (why, strict, isOfBlock, takes) = (w, s, block, t) }
 }
 
 // MARK: The whole
