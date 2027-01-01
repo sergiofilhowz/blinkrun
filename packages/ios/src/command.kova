@@ -59,8 +59,11 @@ const HELP: String = """
       --unit                           only those that run in the app
       --ui                             only those that open the app and drive it from outside
       --list                           only say which tests there are
+      --printed                        show what every test prints, not only those that fail
       --timeout <seconds>              limit of a test (default: 60)
-      --output <folder>                results.json and junit.xml go there too
+      --output <folder>                results.json and junit.xml go there too, and what tests attach: to
+                                       attachments/<Class.test>, where a test that passed leaves only what it
+                                       keeps always
       TEST_RUNNER_<NAME>=value         around the command does what -e does, as with xcodebuild
 
     """
@@ -106,6 +109,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             limit: 60s,
             variables: List<String>.new(),
             lists: false,
+            prints: false,
             all: false,
             profiles: false,
             file: "shot.png",
@@ -136,6 +140,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     }
                     "-g", "--grep" => w.order.pattern = try value_of(mut parser)
                     "--list" => w.order.lists = true
+                    "--printed" => w.order.prints = true
                     "--unit" => w.order.inner = true
                     "--ui" => w.order.outer = true
                     "--all" => w.order.all = true

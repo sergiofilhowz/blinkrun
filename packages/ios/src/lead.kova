@@ -100,6 +100,15 @@ fn (round: mut Round)->learn(r: mut run::Runner, io: std::Io) bool {
         round.knows_tests = round.knows_tests || now - round.lead.since > PATIENCE
     }
     if how == run::Learned.Nothing || (all && round.lead.over) {
+        if (
+            say(
+                "LEAD ${round.lead.pid} nothing ${how == run::Learned.Nothing} app ${round.lead.is_app} ${round.lead.lesson.done} ${r.lost}\n",
+                io,
+            ).error
+            != null
+        ) {}
+    }
+    if how == run::Learned.Nothing || (all && round.lead.over) {
         round->leave_lead()
     }
     return how == run::Learned.Some

@@ -427,8 +427,10 @@ static inline void sw_stop_at(uint64_t at) {
     *to = 0xCC;
 }
 
-// The functions that have such places, by their address, and the places of each.
+// The functions that have such places, by their address, and the places of each. Those in C can be
+// left anywhere: they are stopped where what they have called comes back to.
 enum { SW_TURNING = 1 << 20, SW_TURN_PLACES = 1 << 22, SW_LOOKED_AT = 128 << 10 };
+static const uint32_t SW_ANYWHERE = ~0u;
 static struct { uint64_t from, to; uint32_t first, count; } sw_turning[SW_TURNING];
 static uint64_t sw_turn_places[SW_TURN_PLACES];
 static uint32_t sw_turning_count, sw_turn_place_count;
@@ -441,10 +443,24 @@ static inline void sw_may_turn(uint64_t from, uint64_t to) {
     sw_turning[sw_turning_count++].count = 0;
 }
 
+static inline void sw_may_turn_anywhere(uint64_t from, uint64_t to) {
+    if (sw_turning_count == SW_TURNING) return;
+    sw_may_turn(from, to);
+    sw_turning[sw_turning_count - 1].count = SW_ANYWHERE;
+}
+
 static inline void sw_may_turn_at(uint64_t at) {
     if (sw_turning_count == 0 || sw_turn_place_count == SW_TURN_PLACES) return;
     sw_turn_places[sw_turn_place_count++] = at;
     sw_turning[sw_turning_count - 1].count++;
+}
+
+// Whether a call ends at `x`, by the forms of it that are made here: of a place, of a register and through one.
+static inline bool sw_after_call(uint64_t x) {
+    const uint8_t *p = (const uint8_t *)x;
+    return p[-5] == 0xE8 || (p[-2] == 0xFF && (p[-1] & 0xF8) == 0xD0) || (p[-2] == 0xFF && (p[-1] & 0xF8) == 0x10)
+        || (p[-3] == 0xFF && ((p[-2] & 0xF8) == 0x50 || p[-2] == 0x14)) || (p[-4] == 0xFF && p[-3] == 0x54)
+        || (p[-6] == 0xFF && (p[-5] == 0x15 || (p[-5] & 0xF8) == 0x90)) || (p[-7] == 0xFF && (p[-6] == 0x14 || p[-6] == 0x94));
 }
 
 // The functions that are being called, as the stack from `sp` on says, are stopped at the next of
@@ -463,6 +479,10 @@ static inline void sw_stop_soon(uint64_t sp, uint64_t end) {
             if (sw_turning[middle].from <= x) low = middle + 1; else high = middle;
         }
         if (low == 0 || x > sw_turning[low - 1].to) continue;
+        if (sw_turning[low - 1].count == SW_ANYWHERE) {
+            if (x > sw_turning[low - 1].from + 7 && sw_after_call(x)) sw_stop_at(x);
+            continue;
+        }
         for (uint32_t i = 0; i < sw_turning[low - 1].count; i++) sw_stop_at(sw_turn_places[sw_turning[low - 1].first + i]);
     }
 }

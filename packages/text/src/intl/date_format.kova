@@ -254,17 +254,16 @@ pub fn needed_zones(requested: []String, options: Options, here: String) List<St
     return out
 }
 
-// Makes a formatter with zones from the tz database of the machine.
+// Makes a formatter that finds its zones by itself.
 pub fn DateTimeFormat.load(
     requested: []String,
     options: Options,
     defaults: DateDefaults,
     here: date::Zone,
-    io: std::Io,
 ) DateTimeFormat!IntlError {
     var zones = List<date::Zone>.new()
     for id in needed_zones(requested, options, here.id) {
-        let zone: ?date::Zone = date::Zone.load(id, io)
+        let zone: ?date::Zone = date::Zone.named(id)
         if zone != null {
             zones->push(zone.clone())
         }

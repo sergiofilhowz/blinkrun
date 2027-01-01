@@ -40,6 +40,8 @@ pub enum Ik implements std::Equality, std::Hash {
     ConvertValue,
     // type: from, b: to; gives the optional of `to`
     Cast,
+    // decl: what a protocol asks for, type: whether it has it
+    Has,
     // The first value of a variable outside of bodies
     Initial,
     // type: ends an object of that type, of which nobody knows any more
@@ -248,6 +250,8 @@ pub enum Qk implements std::Equality, std::Hash {
     Cast,
     // A generic function that is given an `any` for a type that has to conform
     Open,
+    // decl: what a protocol asks for and a class may leave out: whether it has it
+    Has,
 }
 
 pub struct Question implements std::Equality, std::Hash {

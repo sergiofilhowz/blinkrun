@@ -95,7 +95,7 @@ c fn collate(a: u64, a2: u64, b: u64, b2: u64, l: u64, l2: u64, ignore: u64, _: 
 }
 
 // Where each piece of a text ends, in UTF-16 units: 0 its words, those that are one with the end
-// negated, 1 its sentences, 2 where its lines may end.
+// negated, 1 its sentences.
 c fn breaks(low: u64, high: u64, kind: u64, into: u64, room: u64) u64 {
     let units: List<u16> = utf16::from_text(text_of(low, high))
     var count: u64 = 0
@@ -112,18 +112,26 @@ c fn breaks(low: u64, high: u64, kind: u64, into: u64, room: u64) u64 {
         }
         return count
     }
-    var ends: List<usize> = segment::sentences(units)
-    if kind == 2 {
-        ends = segment::standard_line_breaks(units)
-        if units.len() > 0 && (ends.len() == 0 || ends[ends.len() - 1] != units.len()) {
-            ends->push(units.len())
-        }
-    }
-    for end in ends {
+    for end in segment::sentences(units) {
         if count < room {
             raw::set64(into + count * 8, u64(end))
             count += 1
         }
     }
     return count
+}
+
+// For each UTF-16 unit of a text a byte at `into`: 1 where a line may end before it, as on an
+// iPhone.
+c fn line_breaks(at: u64, count: u64, into: u64) u64 {
+    var units = List<u16>.new()
+    units->reserve(usize(count))
+    for i in 0..<count {
+        units->push(raw::get16(at + i * 2))
+    }
+    raw::fill(into, 0, count)
+    for end in segment::phone_line_breaks(units) {
+        raw::set8(into + u64(end), 1)
+    }
+    return 0
 }

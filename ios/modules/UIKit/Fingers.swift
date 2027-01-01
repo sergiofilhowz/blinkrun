@@ -27,8 +27,8 @@ extension UIWindow {
     }
     /// Brings what is scrolled on this screen back to its top, if it is the only one that wants to.
     private func clockTapped() {
-        var top = rootViewController, all: [UIScrollView] = []
-        while let c = top, let next = c.presentedViewController, next !== c { top = next }
+        var top = topmost, all: [UIScrollView] = []
+        if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {
             guard !v.isHidden, v.alpha > 0.01, v.convert(v.bounds, to: nil).intersects(bounds) else { return }
             if let s = v as? UIScrollView, s.scrollsToTop { all.append(s) }

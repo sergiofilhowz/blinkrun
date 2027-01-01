@@ -75,7 +75,7 @@
         while !late[0].nodes.isEmpty, turns < 10_000 {
             turns += 1
             all = late[0].nodes
-            late[0].nodes.remove(at: all.indices.min { all[$0].depth < all[$1].depth }!).renew()
+            late[0].nodes.remove(at: all.indices.min { all[$0].isBefore(all[$1]) }!).renew()
         }
         late.removeFirst()
         for i in late.indices { late[i].nodes.removeAll { $0.gone } }
@@ -215,6 +215,9 @@
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
+            // Who came is told before who went.
+            let left = went; went = []
+            for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
@@ -301,6 +304,9 @@
     func end() { for l in leaving { l.node.end() }; leaving = []; root.end(); placed = nil }
     /// Something scrolled: those that ask where they are, or whether they are seen, look again.
     func scrolled() { guard !busy else { return }; view.setNeedsLayout() }
+    private var went: [() -> Void] = []
+    /// What one that goes says of it.
+    func parts(_ f: @escaping () -> Void) { if busy { went.append(f) } else { f() } }
     private var after: [() -> Void] = []
     /// Once all that has changed is in its place.
     func settled(_ f: @escaping () -> Void) { if busy { after.append(f) } else { pass(); f() } }

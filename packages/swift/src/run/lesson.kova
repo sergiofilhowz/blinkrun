@@ -115,11 +115,11 @@ fn (r: Runner).standing() u64 {
 }
 
 // Tells that something was asked, and made, when things stood so.
-fn (r: mut Runner)->tell_made(what: u64, before: u64, about: []u64, text: String) {
+fn (r: mut Runner)->tell_made(what: u64, before: u64, about: []u64, text: ?String) {
     let at: u64 = r.teaches
     let from: u64 = raw::see(at + WORDS)
     var count: u64 = 2 + u64(about.len())
-    if text != "" {
+    if text != null {
         count += 1 + (u64(text.len()) + 7) / 8
     }
     if raw::see(at + DEAF) != 0 || LIST + 8 * (from + count) > LESSON_BYTES {
@@ -136,7 +136,7 @@ fn (r: mut Runner)->tell_made(what: u64, before: u64, about: []u64, text: String
         raw::set64(to, one)
         to += 8
     }
-    if text != "" {
+    if text != null {
         raw::set64(to, u64(text.len()))
         raw::put(to + 8, text.bytes())
     }
@@ -155,12 +155,12 @@ fn (r: mut Runner)->tell_answered(kind: u64, before: u64) {
     if kind == u64(ASK_MAKE) {
         let id: u64 = asked(0)
         if (id & u64(IN_C)) != 0 {
-            r->tell_made(L_MAKE_C, before, [id & ~u64(IN_C)], "")
+            r->tell_made(L_MAKE_C, before, [id & ~u64(IN_C)], null)
         } else {
-            r->tell_made(L_MAKE, before, [id], "")
+            r->tell_made(L_MAKE, before, [id], null)
         }
     } else if kind == u64(ASK_DISPATCH) {
-        r->tell_made(L_DISPATCH, before, [asked(0), asked(1)], "")
+        r->tell_made(L_DISPATCH, before, [asked(0), asked(1)], null)
     } else {
         r->tell_function(ASKS[usize(kind - u64(ASK_FIRST))], kind - u64(ASK_FIRST), before)
     }
@@ -171,7 +171,7 @@ fn (r: mut Runner)->tell_answered(kind: u64, before: u64) {
 fn (r: mut Runner)->tell_function(name: String, which: u64, before: u64) {
     match name {
         "meta_of", "type_name", "meta_cast" => {
-            r->tell_made(which, before, [asked(0), asked(1), asked(2)], "")
+            r->tell_made(which, before, [asked(0), asked(1), asked(2)], null)
             return
         }
         "rt.message" => {
@@ -184,19 +184,23 @@ fn (r: mut Runner)->tell_function(name: String, which: u64, before: u64) {
             r->tell_made(which, before, [raw::get64(asked(0)), 0], text)
             return
         }
+        "rt.class_named" => {
+            r->tell_made(which, before, [0, 0], text_of(asked(0), asked(1)))
+            return
+        }
         "rt.opener" => {
             let text = "${text_of(asked(2), asked(3))} ${text_of(asked(4), asked(5))}"
             r->tell_made(which, before, [asked(1), 0], text)
             return
         }
         "rt.export_name", "rt.exported" => {
-            r->tell_made(which, before, [asked(1), asked(2)], "")
+            r->tell_made(which, before, [asked(1), asked(2)], null)
             return
         }
         _ => {}
     }
     if r.stood == r.standing() {
-        r->tell_made(L_TYPES, before, r.needs.clone(), "")
+        r->tell_made(L_TYPES, before, r.needs.clone(), null)
     } else {
         r->tell_made(L_LOST, before, [], name)
     }
@@ -295,7 +299,12 @@ pub fn (r: mut Runner)->learn(l: mut Lesson, most: u64) Learned {
         }
         let at: u64 = l.at + LIST + 8 * l.done
         let head: u64 = raw::get64(at)
-        if raw::get64(at + 8) != r.standing() || !r->learn_one(head >> 32, at + 16) {
+        if raw::get64(at + 8) != r.standing() {
+            r.lost = "standing ${head >> 32}"
+            return Learned.Nothing
+        }
+        if !r->learn_one(head >> 32, at + 16) {
+            r.lost = "what ${head >> 32} ${text_of_lesson(at + 16)}"
             return Learned.Nothing
         }
         r.learned_wrong = r.m.problems.len()
@@ -343,6 +352,7 @@ fn (r: mut Runner)->learn_answer(name: String, about: u64) {
         "type_name" => r->type_name(r.known_type(b), raw::get64(about + 16) != 0)
         "meta_cast" => r->meta_cast(a, b)
         "rt.message" => r->message_of(a, text_of_lesson(about + 16), b)
+        "rt.class_named" => r->class_named(text_of_lesson(about + 16))
         "rt.message_holder" => r->message_holder(a, text_of_lesson(about + 16))
         "rt.opener" => {
             let text: String = text_of_lesson(about + 16)

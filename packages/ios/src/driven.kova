@@ -16,6 +16,16 @@ struct Launch implements serde::Deserialize {
     environment: List<String> #key("environment"),
 }
 
+// What an app wrote goes to the test that drives it, once.
+fn (app: mut Driven)->give(out: mut String) {
+    if app.printed.len() == 0 {
+        return
+    }
+    out->append("the app wrote:\n")
+    out->append(tail_of(app.printed))
+    app.printed->clear()
+}
+
 struct Driven {
     worker: workers::Worker,
     socket: String,
@@ -109,7 +119,7 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
             i += 1
             continue
         }
-        let gone: Driven = round.running[at].apps->remove_at(i)
+        var gone: Driven = round.running[at].apps->remove_at(i)
         round->end_lead(gone.worker.pid)
         let end: workers::End = gone.worker.end()
         round->count(end)
@@ -118,6 +128,10 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
         if end.code != ENDED && end.code != 0 {
             round.running[at].printed->append("the app ended: ${end_text(end.code)}\n".bytes())
             round.running[at].printed->append(tail_of(gone.printed).bytes())
+        } else {
+            var wrote = ""
+            gone->give(mut wrote)
+            round.running[at].printed->append(wrote.bytes())
         }
     }
 }

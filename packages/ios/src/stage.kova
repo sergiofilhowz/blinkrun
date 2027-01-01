@@ -59,6 +59,8 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     let app = App{
         cases: List<lang::TestCase>.new(),
         inside: 0,
+        modules: List<String>.new(),
+        starts: List<usize>.new(),
         folder: folder.clone(),
         executable: "${folder}/${plan.product}",
     }
