@@ -1,0 +1,7 @@
+made Foo
+x false
+made Foo
+Wrap<Foo>(_options: main.Group<main.Foo>(kept: nil))
+made Foo
+3
+exit 0

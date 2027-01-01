@@ -29,7 +29,8 @@ struct Target {
 
 pub fn (m: mut Maker)->pass(out: mut List<u32>, v: Val) {
     if v.place {
-        if v.form != Vf.Nothing {
+        // What is empty isn't passed, wherever it is.
+        if v.form != Vf.Nothing && m->layout(v.type).size > 0 {
             out->push(m->address_of(m->in_memory(v)))
         }
         return
@@ -535,7 +536,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let d: lang::Decl = m.w.decl(r.decl)
     let p: lang::ParamInfo = m.w.params[usize(d.info) + i]
     if p.value == lang::VALUE_NIL {
-        return m->nil(type)
+        return m->first_nil(type) ?? m->nil(type)
     }
     if p.value == lang::VALUE_OWN {
         let l: Layout = m->layout(r.self_type)
@@ -551,11 +552,22 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let n: lang::Node = m.w.node(p.value)
     if n.kind == lang::Nk.MacroUse {
         // `#line` is that of the caller.
-        return m->place_value(n.a, type)
+        let whose: u32 = m.caller
+        if whose == 0 {
+            m.caller = m.node
+        }
+        let v: Val = m->place_value(n.a, type)
+        m.caller = whose
+        return v
     }
     m->prepare(r.decl)
     let at: usize = m.at
     let node: u32 = m.node
+    let lent: u32 = m.caller
+    if n.kind == lang::Nk.Call && m.w.p.src[usize(n.at)] == '#' && lent == 0 {
+        // `#_sourceLocation` is where the call is, too.
+        m.caller = node
+    }
     let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
     m.frames[frame].inst = m.frames[at].inst
     if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(r.decl) == 0 {
@@ -571,6 +583,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     }
     m.at = at
     m.node = node
+    m.caller = lent
     return v
 }
 

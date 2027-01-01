@@ -12,6 +12,8 @@ pub struct TestCase {
     pub new: bool,
     pub path: String,
     pub line: usize,
+    // Of a suite that is `.serialized`, which may change what all tests share
+    pub apart: bool,
 }
 
 struct Testing {
@@ -141,13 +143,26 @@ fn (t: mut Testing)->note(file: u32, text: String) {
     t.texts->put(file, own all)
 }
 
+// A name as a program writes it: between backticks, if it is no word or one that is reserved
+fn (w: Program).spelled(name: u32) String {
+    let text: String = w.name_of(name).clone()
+    var plain: bool = name > LAST_RESERVED && !(text[0] >= '0' && text[0] <= '9')
+    for b in text.bytes() {
+        plain = plain && is_name_byte(b)
+    }
+    if plain {
+        return text
+    }
+    return "`${text}`"
+}
+
 // `Outer.Inner`
-fn (w: Program).path_of(decl: u32) String {
+pub fn (w: Program).path_of(decl: u32) String {
     let d: Decl = w.decl(decl)
     if d.kind == Dk.Extension {
         return w.path_of(d.info)
     }
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.spelled(d.name)
     if d.parent != 0 && w.decl(d.parent).kind != Dk.Module {
         return "${w.path_of(d.parent)}.${name}"
     }
@@ -297,6 +312,7 @@ fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCas
         new: new,
         path: own path,
         line: line,
+        apart: false,
     }
 }
 
@@ -323,11 +339,16 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     let path: String = w.path_of(type)
     // What is said of the suites that it is in, from the outermost one on
     var around = List<String>.new()
+    var apart = false
     var at: u32 = type
     for at != 0 && w.decl(at).kind != Dk.Module {
         if w.decl(at).kind.is_type() && w.has_attribute(w.decl(at).mods, W_BIG_SUITE) {
             w->write_traits(at)
+            let said: String = w.attribute_words(w.attribute_of(w.decl(at).mods, W_BIG_SUITE))
+            apart = apart || said.contains(".serialized")
             around->insert_at(0, "${w.path_of(at)}._suite")
+        } else if w.decl(at).kind.is_type() {
+            around->insert_at(0, "_TestSuite(\"${w.path_of(at)}\")")
         }
         at = w.decl(at).parent
     }
@@ -335,6 +356,7 @@ fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     for one in w->written_functions(type) {
         if w.decl(one).parent == place && w.has_attribute(w.decl(one).mods, W_BIG_TEST) {
             text->append(w->write_test(one, path, around, mut t))
+            t.found[t.found.len() - 1].apart = apart
         }
     }
     let n: usize = t.count
@@ -352,8 +374,51 @@ fn (w: mut Program)->write_traits(type: u32) {
     if w->members_of(type, w.p.atoms->intern("_suite".bytes())).len() > 0 {
         return
     }
-    let words: String = w.attribute_words(w.attribute_of(w.decl(type).mods, W_BIG_SUITE))
-    w->add_text(type, type, "@MainActor static var _suite: _TestSuite { _TestSuite(${words}) }\n")
+    let about: String = w.attribute_place(type, W_BIG_SUITE)
+    w->add_text(
+        type,
+        type,
+        "@MainActor static var _suite: _TestSuite { _TestSuite(\"${w.path_of(type)}\", ${about}) }\n",
+    )
+}
+
+// Where an attribute is, the comments before its declaration, and what it is given
+fn (w: Program).attribute_place(decl: u32, name: u32) String {
+    let d: Decl = w.decl(decl)
+    let node: u32 = w.attribute_of(d.mods, name)
+    let place: String = w.place_of(w.node(node).at + 1)
+    var parts = List<String>.new()
+    for part in place.split(":") {
+        parts->push(part.clone())
+    }
+    let n: usize = parts.len()
+    let path: String = w.file_name(w.node(node).at)
+    let module: String = w.name_of(w.modules[usize(w.module_of(decl))].name)
+    let id = "${module}/${path[file_from(path)..]}"
+    let notes: String = w.p.notes_before(w.node(d.mods).at).join("\u{1}")
+    var out = "SourceLocation(fileID: ${swift_string(id)}, filePath: ${swift_string(path)}, line: ${parts[n - 2]}, column: ${parts[n - 1]}), ${swift_string(notes)}"
+    let words: String = w.attribute_words(node)
+    if words.len() > 0 {
+        out->append(", ${words}")
+    }
+    return out
+}
+
+// A text as Swift writes it
+fn swift_string(text: String) String {
+    var out = "\""
+    for b in text.bytes() {
+        if b == '"' || b == '\\' {
+            out->push('\\')
+            out->push(b)
+        } else if b < ' ' {
+            out->append("\\u{${b:x}}")
+        } else {
+            out->push(b)
+        }
+    }
+    out->append("\"")
+    return out
 }
 
 // What an attribute is given, as it is written
@@ -367,6 +432,7 @@ fn (w: Program).attribute_words(node: u32) String {
         if a.a != 0 {
             out->append("${w.name_of(a.a)}: ")
         }
+        out->append("/*@${w.node(a.b).at}*/")
         out->append(w.p.src[usize(w.node(a.b).at)..<usize(w.node(a.b).end)])
     }
     return out
@@ -375,7 +441,7 @@ fn (w: Program).attribute_words(node: u32) String {
 fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: mut Testing) String {
     w->type_of(decl)
     let d: Decl = w.decl(decl)
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.spelled(d.name)
     var labels = ""
     for i in 0..<usize(d.count) {
         let label: u32 = w.params[usize(d.info) + i].label
@@ -433,6 +499,15 @@ fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: m
     if suite.len() == 0 {
         group = file_of(one.path)
     }
+    var names = List<String>.new()
+    for x in w.p.tree.items(w.field(w.node(d.node).c, FN_PARAMETERS)) {
+        let p: Node = w.node(x)
+        var inner: u32 = p.b
+        if inner == 0 {
+            inner = p.a
+        }
+        names->push("\"${w.name_of(inner)}\"")
+    }
     var traits = ""
     for i, outer in around {
         if i > 0 {
@@ -440,22 +515,24 @@ fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: m
         }
         traits->append(outer)
     }
-    var said: String = w.attribute_words(mark)
-    if said.len() > 0 {
-        said = ", ${said}"
-    }
     one.group = group.clone()
     t.found->push(own one)
-    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _Test(\"${shown}\"${said}) {${head} ${call} })\n"
+    let about: String = w.attribute_place(decl, W_BIG_TEST)
+    return "_add(&all, ${swift_string(id)}, ${swift_string(group)}, [${traits}], _WrittenTest(${swift_string(shown)}, [${names.join(", ")}], ${about}) {${head} ${call} })\n"
 }
 
 // `File` of `a/b/File.swift`
 fn file_of(path: String) String {
+    return path[file_from(path)..].trim_suffix(".swift").clone()
+}
+
+// Where the name of a file begins in its path
+fn file_from(path: String) usize {
     var from: usize = 0
     for i, c in path.bytes() {
         if c == '/' {
             from = i + 1
         }
     }
-    return path[from..].trim_suffix(".swift").clone()
+    return from
 }

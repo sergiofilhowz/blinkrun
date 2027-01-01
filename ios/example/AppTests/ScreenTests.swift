@@ -426,6 +426,47 @@ import XCTest
         try check("a list", CGSize(width: 0, height: 20_000 * 56), CGPoint(x: 0, y: 15_000 * 56)) { rows in List { rows.onDelete { _ in }.listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0)) }.listStyle(.plain) }
         try check("a list with room between rows", CGSize(width: 0, height: 20_000 * 84 - 4 + 55), CGPoint(x: 0, y: 15_000 * 84 + 35)) { rows in List { rows }.listRowSpacing(4) }
     }
+    /// A step costs what those in sight cost, and not what all cost or all that were in sight: how often a name is asked for, a row made and put in its place says so on any machine.
+    func testAStepCostsNoMoreWhereThereAreMore() throws {
+        final class Log { var names = 0, made = 0, put = 0, one: (() -> Void)?; var all: Int { names + made + put }; func now() { (names, made, put) = (0, 0, 0) } }
+        struct Item: Identifiable { let n: Int, log: Log; var more = 0; var id: Int { log.names += 1; return n } }
+        struct Counts: Layout {
+            let log: Log
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews[0].sizeThatFits(proposal) }
+            func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { log.put += 1; subviews[0].place(at: r.origin, proposal: proposal) }
+        }
+        struct Row: View { let item: Item; var body: some View { item.log.made += 1; return Counts(log: item.log) { Color.red.frame(width: 50, height: 50 + CGFloat(item.more)) } } }
+        struct Screen<V: View>: View {
+            let log: Log
+            @State var all: [Item]
+            @ViewBuilder let around: (ForEach<[Item], Int, Row>) -> V
+            var body: some View { log.one = { all[30].more += 1 }; return around(ForEach(all) { Row(item: $0) }) }
+        }
+        /// What 20 steps cost, the same after 60 screens more, and a change of one row
+        func cost<V: View>(_ n: Int, _ around: @escaping (ForEach<[Item], Int, Row>) -> V) throws -> [Int] {
+            let log = Log()
+            show(Screen(log: log, all: (0..<n).map { Item(n: $0, log: log) }, around: around)); settle()
+            let scroll = try XCTUnwrap(first(UIScrollView.self)), across = scroll.contentSize.width > scroll.contentSize.height
+            func steps(_ k: Int, _ by: CGFloat) -> Int { log.now(); for _ in 0..<k { if across { scroll.contentOffset.x += by } else { scroll.contentOffset.y += by }; settle() }; return log.all }
+            _ = steps(3, 200)
+            let first = steps(20, 50)
+            _ = steps(60, 700)
+            let later = steps(20, 50)
+            log.now(); log.one?(); settle()
+            return [first, later, log.all]
+        }
+        func check<V: View>(_ what: String, @ViewBuilder _ around: @escaping (ForEach<[Item], Int, Row>) -> V) throws {
+            let few = try cost(6_000, around), many = try cost(60_000, around)
+            for (a, b) in zip(few, many) { XCTAssertLessThanOrEqual(b, a + a / 10 + 10, "\(what): \(few) with 6000, \(many) with 60000") }
+            XCTAssertLessThanOrEqual(many[1], many[0] + many[0] / 4 + 10, "\(what): \(many), more where more were in sight")
+        }
+        try check("a list") { rows in List { rows } }
+        try check("a plain list with something around each") { rows in List { rows.onDelete { _ in }.listRowBackground(Color.yellow) }.listStyle(.plain) }
+        try check("a stack") { rows in ScrollView { LazyVStack { Text("Top"); rows } } }
+        try check("across") { rows in ScrollView(.horizontal) { LazyHStack(spacing: 3) { rows.padding(2) } } }
+        try check("a grid") { rows in ScrollView { LazyVGrid(columns: [GridItem(), GridItem(), GridItem()]) { rows } } }
+        try check("a section in a grid") { rows in ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 80))]) { Section { rows } header: { Text("Head") } } } }
+    }
 
     // MARK: Keys, and what comes over
 

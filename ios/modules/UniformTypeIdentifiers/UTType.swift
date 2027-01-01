@@ -24,36 +24,36 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
         public.composite-content|public.content|||
         public.text|public.data public.content|||text
         public.plain-text|public.text|txt text|text/plain|text
-        public.utf8-plain-text|public.plain-text|||text
-        public.utf16-plain-text|public.plain-text|||text
+        public.utf8-plain-text|public.plain-text||text/plain;charset=utf-8|text
+        public.utf16-plain-text|public.plain-text||text/plain;charset=utf-16|text
         public.utf16-external-plain-text|public.plain-text|||text
-        public.rtf|public.text|rtf|text/rtf application/rtf|RTF
-        com.apple.flat-rtfd|public.data public.composite-content|rtfd||RTFD document
+        public.rtf|public.text|rtf|text/rtf|RTF
+        com.apple.flat-rtfd|public.data public.composite-content|||RTFD document
         public.html|public.text|html htm shtml shtm|text/html|HTML text
         public.xml|public.text|xml|application/xml text/xml|XML text
         public.json|public.text|json|application/json|JSON
-        public.yaml|public.text|yaml yml|application/x-yaml|YAML
+        public.yaml|public.text|yml yaml|application/x-yaml|YAML
         public.css|public.text|css|text/css|CSS
-        net.daringfireball.markdown|public.text|md markdown mdown|text/markdown|Markdown document
+        net.daringfireball.markdown|public.utf8-plain-text|md markdown|text/markdown|Markdown document
         public.source-code|public.plain-text|||source code
         public.swift-source|public.source-code|swift||Swift source
         public.c-source|public.source-code|c||C source
-        public.c-plus-plus-source|public.source-code|cp cpp cc cxx c++||C++ source
+        public.c-plus-plus-source|public.source-code|cp cpp c++ cc cxx||C++ source
         public.c-header|public.source-code|h||C header
         public.objective-c-source|public.source-code|m||Objective-C source
         public.script|public.source-code|||script
-        public.shell-script|public.script|sh command||shell script
-        public.python-script|public.script|py|text/x-python-script|Python script
-        public.ruby-script|public.script|rb rbw|text/x-ruby-script|Ruby script
-        public.perl-script|public.script|pl pm|text/x-perl-script|Perl script
-        public.php-script|public.script|php php3 php4 ph3 ph4 phtml|text/php|PHP script
-        com.netscape.javascript-source|public.source-code public.executable|js jscript javascript mjs|text/javascript application/javascript|JavaScript
+        public.shell-script|public.script|sh||shell script
+        public.python-script|public.shell-script|py|text/x-python-script|Python script
+        public.ruby-script|public.shell-script|rb rbw|text/x-ruby-script|Ruby script
+        public.perl-script|public.shell-script|pl pm|text/x-perl-script|Perl script
+        public.php-script|public.shell-script|php php3 php4 ph3 ph4 phtml|text/php text/x-php-script application/php|PHP script
+        com.netscape.javascript-source|public.script public.executable|js jscript javascript mjs|text/javascript|JavaScript
         public.executable|public.data|||executable
         public.delimited-values-text|public.text|||delimited values
-        public.comma-separated-values-text|public.delimited-values-text|csv|text/csv text/comma-separated-values|CSV text
-        public.tab-separated-values-text|public.delimited-values-text|tsv|text/tab-separated-values|TSV text
+        public.comma-separated-values-text|public.delimited-values-text public.plain-text|csv|text/csv text/comma-separated-values|CSV text
+        public.tab-separated-values-text|public.delimited-values-text public.plain-text|tsv|text/tab-separated-values|TSV text
         public.log|public.plain-text|log||log
-        public.url|public.data|url||URL
+        public.url|public.data|||URL
         public.file-url|public.url|||file URL
         public.image|public.data public.content|||image
         public.jpeg|public.image|jpeg jpg jpe|image/jpeg image/jpg|JPEG image
@@ -63,7 +63,7 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
         com.microsoft.bmp|public.image|bmp dib|image/bmp|Windows bitmap image
         com.microsoft.ico|public.image|ico|image/vnd.microsoft.icon|Windows icon image
         org.webmproject.webp|public.image|webp|image/webp|WebP Image
-        public.heif-standard|public.image|heif|image/heif|HEIF Image
+        public.heif-standard|public.image|||HEIF Image
         public.heic|public.heif-standard|heic|image/heic|HEIF Image
         public.avif|public.heif-standard|avif|image/avif|AVIF Image
         public.svg-image|public.image public.xml|svg svgz|image/svg+xml|SVG document
@@ -74,23 +74,23 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
         public.video|public.movie|||video
         public.audio|public.audiovisual-content|||audio
         com.apple.quicktime-movie|public.movie|mov qt|video/quicktime|QuickTime movie
-        public.mpeg-4|public.movie|mp4 mpg4|video/mp4 video/mp4v|MPEG-4 movie
-        com.apple.m4v-video|public.movie|m4v|video/x-m4v|Apple MPEG-4 movie
+        public.mpeg-4|public.movie|mp4 mpg4|video/mp4 video/mp4v-es|MPEG-4 movie
+        com.apple.m4v-video|public.mpeg-4|m4v|video/x-m4v|Apple MPEG-4 movie
         public.mpeg|public.movie|mpg mpeg mpe m75 m15|video/mpeg video/mpg video/x-mpeg video/x-mpg|MPEG movie
         public.avi|public.movie|avi vfw|video/avi video/msvideo video/x-msvideo|AVI movie
-        org.webmproject.webm|public.movie|webm|video/webm|WebM
+        org.webmproject.webm|public.movie|webm|video/webm audio/webm|WebM
         org.matroska.mkv|public.movie|mkv|video/x-matroska|Matroska Video File
         public.mp3|public.audio|mp3 mpga|audio/mpeg audio/mpeg3 audio/mpg audio/mp3 audio/x-mpeg audio/x-mpeg3 audio/x-mpg audio/x-mp3|MP3 audio
-        public.mpeg-4-audio|public.audio|mp4 mpg4|audio/mp4|MPEG-4 audio
+        public.mpeg-4-audio|public.audio|mp4 mpg4|audio/mp4 audio/mp4a-latm|MPEG-4 audio
         com.apple.m4a-audio|public.mpeg-4-audio|m4a|audio/x-m4a|Apple MPEG-4 audio
         com.microsoft.waveform-audio|public.audio|wav wave bwf|audio/vnd.wave audio/wav audio/wave audio/x-wav|Waveform audio
-        public.aac-audio|public.audio|aac adts|audio/aac audio/x-aac audio/aacp|AAC audio
+        public.aac-audio|public.audio|aac adts|audio/aac audio/x-aac|AAC audio
         public.aiff-audio|public.audio|aiff aif|audio/aiff audio/x-aiff|AIFF audio
         org.xiph.flac|public.audio|flac|audio/flac|FLAC audio
-        org.xiph.ogg-audio|public.audio|ogg oga|audio/ogg|Ogg Audio
+        org.xiph.ogg-audio|public.audio|ogg oga opus|audio/ogg|Ogg Audio
         public.archive|public.data|||archive
-        public.zip-archive|public.archive|zip|application/zip|ZIP archive
-        org.gnu.gnu-zip-archive|public.archive|gz gzip|application/x-gzip|gzip compressed archive
+        public.zip-archive|public.archive|zip|application/zip application/x-zip-compressed|ZIP archive
+        org.gnu.gnu-zip-archive|public.archive|gz gzip|application/x-gzip application/gzip|gzip compressed archive
         public.tar-archive|public.archive|tar|application/x-tar application/tar|tar archive
         public.font|public.data|||font
         public.truetype-ttf-font|public.font|ttf|font/ttf|TrueType font
@@ -184,9 +184,24 @@ extension NSItemProvider {
 extension URLResourceValues {
     public var contentType: UTType? { isDirectory == true ? .folder : name.map { UTType(filenameExtension: ($0 as NSString).pathExtension) ?? .data } }
 }
+extension UTType {
+    /// What the name of a file of this type still needs. A type without an ending of its own takes that of the one it conforms to, and a name that ends as that one does needs nothing.
+    fileprivate func wanted(after ending: String) -> String? {
+        var types = [self]
+        while !types.isEmpty {
+            if let t = types.first(where: { $0.preferredFilenameExtension != nil }) { return UTType(filenameExtension: ending).map { $0.conforms(to: self) || $0 == t } == true ? nil : t.preferredFilenameExtension }
+            types = types.flatMap { ($0.known?.kinds ?? []).map { UTType(id: $0) } }
+        }
+        return nil
+    }
+}
 extension URL {
-    public func appendingPathExtension(for type: UTType) -> URL { type.preferredFilenameExtension.map { appendingPathExtension($0) } ?? self }
-    public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> URL { appendingPathComponent(name).appendingPathExtension(for: type) }
+    public func appendingPathExtension(for type: UTType) -> URL { type.wanted(after: pathExtension).map { appendingPathExtension($0) } ?? self }
+    public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> URL { appendingPathComponent((name as NSString).appendingPathExtension(for: type), isDirectory: type.conforms(to: .directory)) }
+}
+extension NSString {
+    public func appendingPathExtension(for type: UTType) -> String { type.wanted(after: pathExtension).flatMap { appendingPathExtension($0) } ?? self as String }
+    public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> String { (appendingPathComponent(name) as NSString).appendingPathExtension(for: type) }
 }
 /// To be called once by whoever starts an app: the item providers learn the types.
 public func startTypes() { _ = UTType.hooked }

@@ -71,6 +71,8 @@ open class NSAttributeDescription: NSPropertyDescription, @unchecked Sendable {
     open var defaultValue: Any? { didSet { _first = _Kept(defaultValue, as: self) } }
     /// The same as it is kept
     final var _first = _Kept.none
+    /// How SwiftData writes a value that has no plainer form, and reads it
+    public final var _code: (out: (Any) -> Data?, back: (Data) -> Any?)?
     open var valueTransformerName: String?, allowsExternalBinaryDataStorage = false, preservesValueInHistoryOnDeletion = false, allowsCloudEncryption = false
     open var elements: [NSAttributeDescription] = []
     override var _traits: String { "a\(super._traits)|\(attributeType.rawValue)|\(valueTransformerName ?? "")" }
@@ -170,7 +172,8 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return t
     }
     final var _all: [NSPropertyDescription] { _table.all }
-    final func _place(_ key: String) -> Int? { _table.at[key] }
+    public final func _place(_ key: String) -> Int? { _table.at[key] }
+    public final func _name(_ i: Int) -> String { _all[i].name }
     final func _changed() { if self === NSEntityDescription.nobody { return }; (_known, _class, _fresh, _rules) = (nil, nil, nil, nil); for e in subentities { e._changed() } }
     open var propertiesByName: [String: NSPropertyDescription] { Dictionary(_all.map { ($0.name, $0) }) { $1 } }
     open var attributesByName: [String: NSAttributeDescription] { Dictionary(_all.compactMap { p in (p as? NSAttributeDescription).map { (p.name, $0) } }) { $1 } }
@@ -190,6 +193,12 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return all
     }
     private var _class: NSManagedObject.Type?
+    /// Whether it is what a class of an app stands for: its own, or a model's of SwiftData.
+    final func _stands(for t: AnyClass) -> Bool { _modelType == t || _modelType == nil && _type == t }
+    /// Whether that class, or one above it, is what this entity is of.
+    public final func _isOf(_ t: AnyClass) -> Bool { var e: NSEntityDescription? = self; while let one = e { if one._stands(for: t) { return true }; e = one.superentity }; return false }
+    /// SwiftData's class, whose values are in an object of ours
+    public final var _modelType: AnyClass?, _objectType = NSManagedObject.self
     final var _type: NSManagedObject.Type {
         if let _class { return _class }
         let found = _found
@@ -197,6 +206,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return found
     }
     private var _found: NSManagedObject.Type {
+        if _modelType != nil { return _objectType }
         let n = managedObjectClassName ?? "NSManagedObject"
         if n == "NSManagedObject" || n.isEmpty { return NSManagedObject.self }
         if let c = NSClassFromString(n) as? NSManagedObject.Type { return c }
@@ -210,6 +220,15 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         if let _rules { return _rules }
         let all = _all.indices.filter { i in let p = _all[i]; return !p.isOptional || !p.validationPredicates.isEmpty || (p as? NSRelationshipDescription).map { $0.isToMany && ($0.minCount > 0 || $0.maxCount > 1) } ?? false }
         _rules = all
+        return all
+    }
+    /// The properties that the class has a `validateName(_:)` of its own for
+    private var _asks: (kind: ObjectIdentifier, all: [(Int, (AnyObject, Any?, Any?) throws -> Any?)])?
+    final func _asked(of o: NSManagedObject) -> [(Int, (AnyObject, Any?, Any?) throws -> Any?)] {
+        let kind = ObjectIdentifier(type(of: o))
+        if let _asks, _asks.kind == kind { return _asks.all }
+        let all = kind == ObjectIdentifier(NSManagedObject.self) ? [] : _all.indices.compactMap { i in _messageTrying(o, "validate\(_all[i].name.prefix(1).uppercased())\(_all[i].name.dropFirst()):error:").map { (i, $0) } }
+        _asks = (kind, all)
         return all
     }
 

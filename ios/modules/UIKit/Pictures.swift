@@ -23,7 +23,7 @@ extension UIImage {
 
     // MARK: Where it stands
     public func withAlignmentRectInsets(_ e: UIEdgeInsets) -> UIImage { with { $0.align = e } }
-    public var alignmentRectInsets: UIEdgeInsets { more?.align ?? symbolName.map { let e = Symbol($0).insets(symbolLook); return UIEdgeInsets(top: e.top, left: 0, bottom: e.bottom, right: 0) } ?? .zero }
+    public var alignmentRectInsets: UIEdgeInsets { more?.align ?? symbolName.map { Symbol($0).insets(symbolLook) } ?? .zero }
     public func withBaselineOffset(fromBottom b: CGFloat) -> UIImage { with { $0.base = b } }
     public var baselineOffsetFromBottom: CGFloat? { more?.base ?? symbolName.map { Symbol($0).baseline(symbolLook) } }
     public func imageWithoutBaseline() -> UIImage { with { $0.base = nil } }
@@ -42,9 +42,8 @@ extension UIImage {
     public var symbolConfiguration: SymbolConfiguration? { more?.said ?? (isSymbolImage ? .unspecified : nil) }
     public var traitCollection: UITraitCollection { .current }
     public var imageAsset: UIImageAsset? { more?.asset ?? UIImageAsset(self) }
-    public convenience init?(named n: String, in b: Bundle?, with c: Configuration?) { guard let i = Catalogue.of(b).picture(n) else { return nil }; self.init(as: i); if let c { take(c) } }
+    public convenience init?(named n: String, in b: Bundle?, with c: Configuration?) { guard let i = Catalogue.of(b).picture(n) else { return nil }; self.init(as: i); if let c { take(c) }; if let s = symbolName, size == .zero, !Symbol.isKnown(s) { return nil } }
     public convenience init?(systemName n: String, compatibleWith t: UITraitCollection?) { self.init(systemName: n) }
-    /// Our pictures of symbols have no parts that a value fills.
     public convenience init?(systemName n: String, variableValue v: Double, configuration c: Configuration? = nil) { self.init(systemName: n, withConfiguration: c); var m = more ?? More(); m.value = v; more = m }
     public convenience init?(named n: String, in b: Bundle? = nil, variableValue v: Double, configuration c: Configuration? = nil) { self.init(named: n, in: b, with: c); var m = more ?? More(); m.value = v; more = m }
     public var variableValue: Double? { more?.value }

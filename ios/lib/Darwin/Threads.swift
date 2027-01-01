@@ -256,6 +256,9 @@ public typealias pthread_mutexattr_t = _opaque_pthread_mutexattr_t
 private func with(_ a: UnsafePointer<pthread_mutexattr_t>, _ x: () -> Int32) -> Int32 { return a.pointee.__sig == lockAttrSig ? x() : EINVAL }
 @discardableResult public func pthread_mutexattr_init(_ a: UnsafeMutablePointer<pthread_mutexattr_t>!) -> Int32 { a.pointee = pthread_mutexattr_t(); a.pointee.__sig = lockAttrSig; return 0 }
 @discardableResult public func pthread_mutexattr_destroy(_ a: UnsafeMutablePointer<pthread_mutexattr_t>!) -> Int32 { return with(a) { a.pointee.__sig = 0; return 0 } }
+public let PTHREAD_MUTEX_POLICY_FAIRSHARE_NP: Int32 = 1, PTHREAD_MUTEX_POLICY_FIRSTFIT_NP: Int32 = 3
+/// Who gets a lock that several wait for is the first of them, whatever is said here.
+@discardableResult public func pthread_mutexattr_setpolicy_np(_ a: UnsafeMutablePointer<pthread_mutexattr_t>!, _ policy: Int32) -> Int32 { return with(a) { policy == 1 || policy == 3 ? 0 : EINVAL } }
 @discardableResult public func pthread_mutexattr_settype(_ a: UnsafeMutablePointer<pthread_mutexattr_t>!, _ kind: Int32) -> Int32 { return with(a) { if kind < 0 || kind > 2 { return EINVAL }; a.pointee.kind = kind; return 0 } }
 @discardableResult public func pthread_mutexattr_gettype(_ a: UnsafePointer<pthread_mutexattr_t>!, _ out: UnsafeMutablePointer<Int32>!) -> Int32 { return with(a) { out.pointee = a.pointee.kind; return 0 } }
 

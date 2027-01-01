@@ -521,6 +521,10 @@ fn (g: mut Graph)->add_target(
         headers = "include"
     }
     headers = path::resolve(headers, folder)
+    if kind == "system" {
+        // All that it has is a module map, and headers that stand beside it.
+        headers = folder.clone()
+    }
     // One that is in C++ has headers in C all the same.
     if m.files.len() == 0 && (m.c_files.len() > 0 || is_folder(headers, io)) {
         m.headers = own headers

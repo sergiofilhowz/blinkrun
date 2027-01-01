@@ -2,7 +2,10 @@ import Foundation
 
 @_foreign public enum CGImageAlphaInfo: UInt32, Sendable, CustomStringConvertible {
     case none, premultipliedLast, premultipliedFirst, last, first, noneSkipLast, noneSkipFirst, alphaOnly
-    public var description: String { ["none", "premultipliedLast", "premultipliedFirst", "last", "first", "noneSkipLast", "noneSkipFirst", "alphaOnly"][Int(rawValue)] }
+    public var description: String {
+        let names = ["none", "premultipliedLast", "premultipliedFirst", "last", "first", "noneSkipLast", "noneSkipFirst", "alphaOnly"]
+        return rawValue < 8 ? names[Int(rawValue)] : "CGImageAlphaInfo(rawValue: \(rawValue))"
+    }
 }
 @_foreign public enum CGImageByteOrderInfo: UInt32, Sendable { case orderDefault = 0, order16Little = 0x1000, order32Little = 0x2000, order16Big = 0x3000, order32Big = 0x4000, orderMask = 0x7000 }
 @_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000, mask = 0xF0000 }
@@ -13,7 +16,7 @@ import Foundation
     public static let byteOrder16Little = Self(rawValue: 0x1000), byteOrder32Little = Self(rawValue: 0x2000), byteOrder16Big = Self(rawValue: 0x3000), byteOrder32Big = Self(rawValue: 0x4000)
     public var description: String {
         func name(_ mask: UInt32, _ all: [UInt32: String]) -> String { let v = rawValue & mask; return all[v].map { "." + $0 } ?? ".init(rawValue: \(v))" }
-        let alpha = CGImageAlphaInfo(rawValue: rawValue & 0x1F).map { ".\($0)" } ?? ".init(rawValue: \(rawValue & 0x1F))"
+        let alpha = rawValue & 0x1F < 8 ? ".\(CGImageAlphaInfo(rawValue: rawValue & 0x1F)!)" : ".init(rawValue: \(rawValue & 0x1F))"
         let order = name(0x7000, [0: "orderDefault", 0x1000: "order16Little", 0x2000: "order32Little", 0x3000: "order16Big", 0x4000: "order32Big"])
         let format = name(0xF0000, [0: "packed", 0x10000: "RGB555", 0x20000: "RGB565", 0x30000: "RGB101010", 0x40000: "RGBCIF10"])
         return "CGBitmapInfo(alpha: \(alpha), component: \(name(0xF00, [0: "integer", 0x100: "float"])), byteOrder: \(order), pixelFormat: \(format))"
@@ -40,7 +43,14 @@ public final class CGDataProvider: @unchecked Sendable {
 /// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
 /// and so does what was drawn once: this has its number there.
 public final class CGImage: Hashable, @unchecked Sendable {
-    public let width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
+    public let width: Int, height: Int
+    private(set) var kind: PixelKind
+    public private(set) var bytesPerRow: Int
+    public var bitsPerComponent: Int { kind.bits }
+    public var bitsPerPixel: Int { kind.each }
+    public var colorSpace: CGColorSpace? { kind.space }
+    public var bitmapInfo: CGBitmapInfo { kind.info }
+    public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     public let encoded: Data?
     /// So many times shorter is each side than in the file.
@@ -51,18 +61,20 @@ public final class CGImage: Hashable, @unchecked Sendable {
 
     public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) {
         guard width > 0, height > 0, bytesPerRow * 8 >= width * bitsPerPixel, provider.isLate || provider.data!.length >= bytesPerRow * (height - 1) + (width * bitsPerPixel + 7) / 8 else { return nil }
-        (self.width, self.height, self.bitsPerComponent, self.bitsPerPixel, self.bytesPerRow, colorSpace, self.bitmapInfo, given, encoded) = (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, space, bitmapInfo, provider, nil)
+        (self.width, self.height, self.bytesPerRow, given, encoded) = (width, height, bytesPerRow, provider, nil)
+        kind = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: bitmapInfo, space: space, decode: decode.map { Array(UnsafeBufferPointer(start: $0, count: 2 * space.numberOfComponents)) })
         (isMask, self.shouldInterpolate, renderingIntent) = (false, shouldInterpolate, intent)
     }
     public init?(maskWidth width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool) {
-        (self.width, self.height, self.bitsPerComponent, self.bitsPerPixel, self.bytesPerRow, colorSpace, bitmapInfo, given, encoded) = (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, nil, [], provider, nil)
+        (self.width, self.height, self.bytesPerRow, given, encoded) = (width, height, bytesPerRow, provider, nil)
+        kind = PixelKind(bits: bitsPerComponent, each: bitsPerPixel, info: [], space: nil, isMask: true, decode: decode.map { [$0[0], $0[1]] })
         (isMask, self.shouldInterpolate, renderingIntent) = (true, shouldInterpolate, .defaultIntent)
     }
     /// Px that are made when it is drawn: red, green, blue and the opacity that they are multiplied by.
     convenience init(width: Int, height: Int, space: CGColorSpace, made: @escaping () -> Data) { self.init(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(made), decode: nil, shouldInterpolate: true, intent: .defaultIntent)! }
     /// What the painter has under a number, for this picture alone.
     init(painted number: UInt32, width: Int, height: Int) {
-        (self.width, self.height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (width, height, 8, 32, width * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), nil)
+        (self.width, self.height, bytesPerRow, kind, encoded) = (width, height, PixelKind.painted.row(width), .painted, nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
     /// What a list shows, painted when somebody asks for its px.
@@ -72,19 +84,27 @@ public final class CGImage: Hashable, @unchecked Sendable {
         guard let h = Painter.header(file) else { return nil }
         self.times = max(1, min(64, times))
         let (w, high) = ((h.width + self.times - 1) / self.times, (h.height + self.times - 1) / self.times)
-        (width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, colorSpace, bitmapInfo, encoded) = (w, high, 8, 32, w * 4, .rgb, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), file)
+        (width, height, bytesPerRow, kind, encoded) = (w, high, PixelKind.painted.row(w), .painted, file)
         (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
     }
     public var dataProvider: CGDataProvider? {
         lock.withLock {
             if given == nil {
-                given = CGDataProvider(data: Data(pixels) as CFData)
+                given = CGDataProvider(data: (kind.isPainted && bytesPerRow == width * 4 ? Data(pixels) : {
+                    var d = Data(count: bytesPerRow * height)
+                    d.withUnsafeMutableBytes { kind.write(pixels, to: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
+                    return d
+                }()) as CFData)
                 // One of the two is enough.
                 leave()
             }
             return given
         }
     }
+    /// What was just painted is said to lie in memory like this, if somebody looks.
+    func lies(_ k: PixelKind, row: Int) { (kind, bytesPerRow) = (k, row) }
+    /// The file that it is as it is.
+    var file: Data? { times == 1 ? encoded : nil }
     /// The number it has in lists.
     var listNumber: UInt32 { lock.withLock { if let number { return number }; let n = Painter.nextImage(); number = n; return n } }
     private func leave() { if isThere, let number { Painter.forget(number) }; isThere = false }
@@ -95,7 +115,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
             let id = listNumber
             if let drawn { _ = Painter.paint(drawn(), width, height, 1, false, as: id); self.drawn = nil }
             else if given == nil, let encoded { if !Painter.keep(id, file: encoded, times: times) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
-            else if Painter.isHere, let k = packed { (given!.data! as Data).withUnsafeBytes { Painter.keep(id, width, height, $0.baseAddress!, row: bytesPerRow, k) } }
+            else if Painter.isHere, let k = kind.packed { (given!.data! as Data).withUnsafeBytes { Painter.keep(id, width, height, $0.baseAddress!, row: bytesPerRow, k) } }
             else { Painter.keep(id, width, height, converted()) }
             isThere = true
         }
@@ -108,37 +128,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
             return Painter.pixels(listNumber, width, height)
         }
     }
-    /// How the four bytes of a px lie, where it has as many.
-    private var packed: Painter.Packed? {
-        guard bitsPerComponent == 8, bitsPerPixel == 32, !isMask else { return nil }
-        return Painter.Packed(bitmapInfo)
-    }
-    private func converted() -> [UInt8] {
-        let from = [UInt8](given!.data! as Data), alpha = alphaInfo
-        var out = [UInt8](repeating: 255, count: width * height * 4)
-        func by(_ x: UInt8, _ a: UInt8) -> UInt8 { UInt8((Int(x) * Int(a) + 127) / 255) }
-        switch (bitsPerComponent, bitsPerPixel) {
-        case (8, 32):
-            let k = Painter.Packed(bitmapInfo), at = k.order, whole = k.alpha == .none, plain = k.alpha == .apart
-            for y in 0..<height {
-                var i = y * bytesPerRow, o = y * width * 4
-                for _ in 0..<width {
-                    let a = whole ? 255 : from[i + at.3]
-                    (out[o], out[o + 1], out[o + 2], out[o + 3]) = plain ? (by(from[i + at.0], a), by(from[i + at.1], a), by(from[i + at.2], a), a) : (from[i + at.0], from[i + at.1], from[i + at.2], a)
-                    i += 4; o += 4
-                }
-            }
-        case (8, 24): for y in 0..<height { for x in 0..<width { let i = y * bytesPerRow + 3 * x, o = 4 * (y * width + x); (out[o], out[o + 1], out[o + 2]) = (from[i], from[i + 1], from[i + 2]) } }
-        case (8, 16):
-            for y in 0..<height { for x in 0..<width { let i = y * bytesPerRow + 2 * x, o = 4 * (y * width + x), a = from[i + 1], g = alpha == .last ? by(from[i], a) : from[i]; (out[o], out[o + 1], out[o + 2], out[o + 3]) = (g, g, g, a) } }
-        case (8, 8):
-            for y in 0..<height { for x in 0..<width { let g = from[y * bytesPerRow + x], o = 4 * (y * width + x); (out[o], out[o + 1], out[o + 2], out[o + 3]) = alpha == .alphaOnly ? (0, 0, 0, g) : isMask ? (255 - g, 255 - g, 255 - g, 255 - g) : (g, g, g, 255) } }
-        case (1, 1):
-            for y in 0..<height { for x in 0..<width { let on = from[y * bytesPerRow + x / 8] >> UInt8(7 - x % 8) & 1, g: UInt8 = (on == 1) != isMask ? 255 : 0, o = 4 * (y * width + x); (out[o], out[o + 1], out[o + 2], out[o + 3]) = (g, g, g, isMask ? g : 255) } }
-        default: unready("a CGImage with \(bitsPerPixel) bits a pixel")
-        }
-        return out
-    }
+    private func converted() -> [UInt8] { let d = given!.data!; return kind.read(d.bytes.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
     public var alphaInfo: CGImageAlphaInfo { CGImageAlphaInfo(rawValue: bitmapInfo.rawValue & 0x1F) ?? .none }
     public static func == (a: CGImage, b: CGImage) -> Bool { a === b }
     public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
@@ -155,11 +145,25 @@ public final class CGImage: Hashable, @unchecked Sendable {
         var out = Data(capacity: row * Int(r.height))
         for y in Int(r.minY)..<Int(r.maxY) { let at = own.startIndex + y * bytesPerRow + Int(r.minX) * each; out += own[at..<at + row] }
         return CGImage(width: Int(r.width), height: Int(r.height), bitsPerComponent: bitsPerComponent, bitsPerPixel: bitsPerPixel, bytesPerRow: row, space: colorSpace!, bitmapInfo: bitmapInfo,
-                       provider: CGDataProvider(data: out as CFData)!, decode: nil, shouldInterpolate: shouldInterpolate, intent: renderingIntent)
+                       provider: CGDataProvider(data: out as CFData)!, decode: kind.decode, shouldInterpolate: shouldInterpolate, intent: renderingIntent)
     }
     public func copy() -> CGImage? { self }
-    public func copy(colorSpace: CGColorSpace) -> CGImage? {
-        CGImage(width: width, height: height, bitsPerComponent: bitsPerComponent, bitsPerPixel: bitsPerPixel, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo, provider: dataProvider!, decode: nil, shouldInterpolate: shouldInterpolate, intent: renderingIntent)
+    /// The same numbers, which mean other colours.
+    public func copy(colorSpace s: CGColorSpace) -> CGImage? {
+        guard !isMask, s.numberOfComponents == colorSpace?.numberOfComponents else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: bitsPerComponent, bitsPerPixel: bitsPerPixel, bytesPerRow: bytesPerRow, space: s, bitmapInfo: bitmapInfo, provider: dataProvider!, decode: kind.decode, shouldInterpolate: shouldInterpolate, intent: renderingIntent)
+    }
+    /// Without the px whose parts all lie between these numbers; a picture with an opacity has none to spare.
+    public func copy(maskingColorComponents c: UnsafePointer<CGFloat>) -> CGImage? {
+        guard !isMask, let space = colorSpace, [CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(alphaInfo), bitsPerComponent == 8 else { return nil }
+        let n = space.numberOfComponents, from = dataProvider!.data! as Data, first = alphaInfo == .noneSkipFirst ? 1 : 0, each = bitsPerPixel / 8, back = bitmapInfo.rawValue & 0x7000 == 0x2000 && each == 4
+        var px = pixels, o = 0
+        for y in 0..<height { for x in 0..<width {
+            let at = from.startIndex + y * bytesPerRow + x * each
+            if (0..<n).allSatisfy({ let v = CGFloat(from[at + (back ? 3 - first - $0 : first + $0)]); return v >= c[2 * $0] && v <= c[2 * $0 + 1] }) { (px[o], px[o + 1], px[o + 2], px[o + 3]) = (0, 0, 0, 0) }
+            o += 4
+        } }
+        return CGImage(made: px, width, height)
     }
     /// A mask lets through where it is 0, a picture without colours where it is light.
     public func masking(_ mask: CGImage) -> CGImage? {
@@ -175,7 +179,6 @@ public final class CGImage: Hashable, @unchecked Sendable {
 extension Painter.Packed {
     init(_ info: CGBitmapInfo) {
         let a = CGImageAlphaInfo(rawValue: info.rawValue & 0x1F) ?? .none, by = info.rawValue & 0x7000
-        if by == 0x1000 || by == 0x3000 { unready("a CGImage with 16 bits a part") }
         let first = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(a), little = by == 0x2000
         order = first ? little ? (2, 1, 0, 3) : (1, 2, 3, 0) : little ? (3, 2, 1, 0) : (0, 1, 2, 3)
         alpha = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(a) ? .none : [CGImageAlphaInfo.first, .last].contains(a) ? .apart : .multiplied

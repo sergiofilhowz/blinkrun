@@ -1,310 +1,352 @@
 import Foundation
 import XCTest
 
-// Swift Testing. The compiler writes each `@Test` and `@Suite` down as a `_Test` and a `_TestSuite`, and calls `_macro_expect` for
-// `#expect`; XCTest has the loop that runs them, one after the other, each in a task of its own.
+// Swift Testing, as Swift 6.4 has it. The compiler writes each `@Test` and `@Suite` down as a `_WrittenTest` and a `_TestSuite`, and
+// calls `_macro_expect` for `#expect`. How they are run is in Running.swift, what is said of them in Tests.swift and Traits.swift.
 
-public struct Comment: RawRepresentable, Hashable, Sendable, Codable, ExpressibleByStringInterpolation, CustomStringConvertible {
+public struct Comment: RawRepresentable, Hashable, Sendable, Codable, ExpressibleByStringInterpolation, CustomStringConvertible, TestTrait, SuiteTrait {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral s: String) { rawValue = s }
+    public init(stringInterpolation s: StringInterpolation) { rawValue = s.text }
     public var description: String { rawValue }
+    public var comments: [Comment] { [self] }
+    /// Values are described as the rest of a test's words describe them, and text stays as it is.
+    public struct StringInterpolation: StringInterpolationProtocol, Sendable {
+        var text = ""
+        public init(literalCapacity: Int, interpolationCount: Int) {}
+        public mutating func appendLiteral(_ s: String) { text += s }
+        public mutating func appendInterpolation(_ v: (some Any)?) { text += String(describingForTest: v) }
+        public mutating func appendInterpolation(_ v: (some StringProtocol)?) { text += v.map { String($0) } ?? "nil" }
+    }
 }
-public struct SourceLocation: Hashable, Comparable, Sendable, Codable, CustomStringConvertible {
+/// `#_sourceLocation` is one that is made of nothing.
+public struct SourceLocation: Hashable, Comparable, Sendable, Codable, CustomStringConvertible, CustomDebugStringConvertible {
     public var fileID: String, filePath: String, line: Int, column: Int
-    public init(fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) { (self.fileID, self.filePath, self.line, self.column) = (fileID, filePath, line, column) }
+    public init(fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) {
+        precondition(!fileID.isEmpty, "SourceLocation.fileID must not be empty (was \(fileID))")
+        precondition(fileID.contains("/"), "SourceLocation.fileID must be a well-formed file ID (was \(fileID))")
+        precondition(line > 0, "SourceLocation.line must be greater than 0 (was \(line))")
+        precondition(column > 0, "SourceLocation.column must be greater than 0 (was \(column))")
+        (self.fileID, self.filePath, self.line, self.column) = (fileID, filePath, line, column)
+    }
     public var fileName: String { String(fileID.split(separator: "/").last ?? "") }
     public var moduleName: String { String(fileID.split(separator: "/").first ?? "") }
     public var description: String { "\(fileName):\(line):\(column)" }
+    public var debugDescription: String { "\(fileID):\(line):\(column)" }
+    public static func == (a: SourceLocation, b: SourceLocation) -> Bool { (a.line, a.column, a.fileID) == (b.line, b.column, b.fileID) }
+    public func hash(into h: inout Hasher) { h.combine(fileID); h.combine(line); h.combine(column) }
     public static func < (a: SourceLocation, b: SourceLocation) -> Bool { (a.fileID, a.line, a.column) < (b.fileID, b.line, b.column) }
 }
+
+// MARK: How values are described
+
 public protocol CustomTestStringConvertible { var testDescription: String { get } }
-public protocol CustomTestArgumentEncodable: Sendable { associatedtype ID: Encodable; var id: ID { get } }
+public protocol CustomTestArgumentEncodable: Sendable { func encodeTestArgument(to encoder: some Encoder) throws }
+public protocol CustomTestReflectable { var customTestMirror: Mirror { get } }
+extension Mirror {
+    public init(reflectingForTest v: some CustomTestReflectable) { self = v.customTestMirror }
+    public init(reflectingForTest v: Any) { self = (v as? any CustomTestReflectable)?.customTestMirror ?? Mirror(reflecting: v) }
+}
 extension String {
-    public init(describingForTest v: Any) {
-        if let one = v as? any CustomTestStringConvertible { self = one.testDescription } else if let s = v as? String { self = "\"\(s)\"" } else { self = String(describing: v) }
+    public init(describingForTest v: some Any) {
+        if let v = v as? any CustomTestStringConvertible { self = v.testDescription; return }
+        let said = String(describing: v)
+        // A case of an enumeration, where it doesn't describe itself and isn't C's
+        let plain = !(v is any CustomStringConvertible) && !(v is any CustomDebugStringConvertible) && !(v is any Any.Type)
+        self = plain && Mirror(reflecting: v).displayStyle == .enum && !said.contains("(rawValue: ") ? ".\(said)" : said
     }
 }
+extension Optional: CustomTestStringConvertible { public var testDescription: String { map { String(describingForTest: $0) } ?? "nil" } }
+extension CustomTestStringConvertible where Self: StringProtocol { public var testDescription: String { "\"\(self)\"" } }
+extension String: CustomTestStringConvertible {}
+extension Substring: CustomTestStringConvertible {}
+extension ClosedRange: CustomTestStringConvertible { public var testDescription: String { "\(String(describingForTest: lowerBound)) ... \(String(describingForTest: upperBound))" } }
+extension Range: CustomTestStringConvertible { public var testDescription: String { "\(String(describingForTest: lowerBound)) ..< \(String(describingForTest: upperBound))" } }
+extension PartialRangeFrom: CustomTestStringConvertible { public var testDescription: String { "\(String(describingForTest: lowerBound))..." } }
+extension PartialRangeThrough: CustomTestStringConvertible { public var testDescription: String { "...\(String(describingForTest: upperBound))" } }
+extension PartialRangeUpTo: CustomTestStringConvertible { public var testDescription: String { "..<\(String(describingForTest: upperBound))" } }
 
-// MARK: Traits
-
-public protocol TestScoping: Sendable { func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws }
-public protocol Trait: Sendable {
-    func prepare(for test: Test) async throws
-    var comments: [Comment] { get }
-    associatedtype TestScopeProvider: TestScoping = Never
-    func scopeProvider(for test: Test, testCase: Test.Case?) -> TestScopeProvider?
-}
-public protocol TestTrait: Trait {}
-public protocol SuiteTrait: Trait { var isRecursive: Bool { get } }
-extension Trait { public func prepare(for test: Test) async throws {}; public var comments: [Comment] { [] } }
-extension Trait where TestScopeProvider == Never { public func scopeProvider(for test: Test, testCase: Test.Case?) -> Never? { nil } }
-extension Trait where Self: TestScoping { public func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? { testCase == nil ? nil : self } }
-extension SuiteTrait { public var isRecursive: Bool { false } }
-extension Never: TestScoping { public func provideScope(for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void) async throws {} }
-
-public struct ConditionTrait: TestTrait, SuiteTrait {
-    public var comments: [Comment], sourceLocation: SourceLocation
-    let holds: @Sendable () async throws -> Bool
-    public var isRecursive: Bool { true }
-    public func evaluate() async throws -> Bool { try await holds() }
-    public func prepare(for test: Test) async throws { if !(try await holds()) { throw Skipped(why: comments.first?.rawValue) } }
-}
-struct Skipped: Error { let why: String? }
-extension Trait where Self == ConditionTrait {
-    public static func enabled(if c: @autoclosure @escaping @Sendable () throws -> Bool, _ comment: Comment? = nil, sourceLocation l: SourceLocation = SourceLocation()) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l) { try c() } }
-    public static func enabled(_ comment: Comment? = nil, sourceLocation l: SourceLocation = SourceLocation(), _ c: @escaping @Sendable () async throws -> Bool) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l, holds: c) }
-    public static func disabled(_ comment: Comment? = nil, sourceLocation l: SourceLocation = SourceLocation()) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l) { false } }
-    public static func disabled(if c: @autoclosure @escaping @Sendable () throws -> Bool, _ comment: Comment? = nil, sourceLocation l: SourceLocation = SourceLocation()) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l) { !(try c()) } }
-    public static func disabled(_ comment: Comment? = nil, sourceLocation l: SourceLocation = SourceLocation(), _ c: @escaping @Sendable () async throws -> Bool) -> Self { Self(comments: comment.map { [$0] } ?? [], sourceLocation: l) { !(try await c()) } }
-}
-public struct ParallelizationTrait: TestTrait, SuiteTrait { public var isRecursive: Bool { true } }
-extension Trait where Self == ParallelizationTrait { public static var serialized: Self { Self() } }
-public struct TimeLimitTrait: TestTrait, SuiteTrait {
-    public struct Duration: Sendable { let time: Swift.Duration; public static func minutes(_ n: some BinaryInteger) -> Self { Self(time: .seconds(Int(n) * 60)) } }
-    public var timeLimit: Swift.Duration
-    public var isRecursive: Bool { true }
-}
-extension Trait where Self == TimeLimitTrait { public static func timeLimit(_ d: Self.Duration) -> Self { Self(timeLimit: d.time) } }
-public struct Bug: TestTrait, SuiteTrait, Hashable, Codable {
-    public var url: String?, id: String?, title: Comment?
-    public var comments: [Comment] { title.map { [$0] } ?? [] }
-}
-extension Trait where Self == Bug {
-    public static func bug(_ url: String, _ title: Comment? = nil) -> Self { Self(url: url, title: title) }
-    public static func bug(_ url: String? = nil, id: String, _ title: Comment? = nil) -> Self { Self(url: url, id: id, title: title) }
-    public static func bug(_ url: String? = nil, id: some Numeric, _ title: Comment? = nil) -> Self { Self(url: url, id: "\(id)", title: title) }
-}
-/// `@Tag static var slow: Self`: the variable is a tag by itself.
-@propertyWrapper public struct Tag: Hashable, Sendable {
-    nonisolated(unsafe) private static var count = 0
-    let number: Int
-    public init() { Self.count += 1; number = Self.count }
-    public var wrappedValue: Tag { self }
-    public struct List: TestTrait, SuiteTrait, Hashable { public var tags: [Tag]; public var isRecursive: Bool { true } }
-}
-extension Trait where Self == Tag.List { public static func tags(_ all: Tag...) -> Self { Self(tags: all) } }
-
-// MARK: Tests
-
-public struct Test: Sendable, Identifiable {
-    public var id: String, name: String, displayName: String?
-    public var traits: [any Trait]
-    public var sourceLocation = SourceLocation(fileID: "", filePath: "", line: 0, column: 0)
-    public var isSuite: Bool { false }
-    public var tags: Set<Tag> { Set(traits.compactMap { ($0 as? Tag.List)?.tags }.joined()) }
-    public var comments: [Comment] { traits.flatMap { $0.comments } }
-    public struct Case: Sendable { let words: String?; @TaskLocal public static var current: Case?; public var isParameterized: Bool { words != nil } }
-    @TaskLocal public static var current: Test?
-}
-public struct _TestSuite {
-    let name: String?, traits: [any SuiteTrait]
-    public init(_ name: String? = nil, _ traits: any SuiteTrait...) { (self.name, self.traits) = (name, traits) }
-}
-public struct _Test {
-    public typealias Body = @Sendable () async throws -> Void
-    let name: String, said: String?, traits: [any TestTrait], cases: [(words: String?, run: Body)]
-    private init(_ n: String, _ s: String?, _ t: [any TestTrait], _ c: [(String?, Body)]) { (name, said, traits, cases) = (n, s, t, c) }
-    public init(_ n: String, _ s: String? = nil, _ t: any TestTrait..., body: @escaping Body) { self.init(n, s, t, [(nil, body)]) }
-    public init<C: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) {
-        self.init(n, s, t, c.map { one in nonisolated(unsafe) let one = one; return (String(describingForTest: one), { try await body(one) }) })
-    }
-    public init<A: Collection, B: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) {
-        self.init(n, s, t, a.flatMap { x in b.map { y in nonisolated(unsafe) let both = (x, y); return ("\(String(describingForTest: x)), \(String(describingForTest: y))", { try await body(both.0, both.1) }) } })
-    }
-}
-/// Adds a test to those of its suite.
-@MainActor public func _add(_ all: inout [_TestGroup], _ id: String, _ group: String, _ suites: [_TestSuite], _ t: _Test) {
-    if all.last?.name != group { all.append(_TestGroup(group)) }
-    all[all.count - 1].tests.append((id, { Running.run(id, suites, t) }))
-}
-@MainActor enum Running {
-    nonisolated(unsafe) static var failures = 0, known: [(Issue) -> Bool] = [], sides: String?
-    static func run(_ id: String, _ suites: [_TestSuite], _ t: _Test) {
-        let traits: [any Trait] = suites.flatMap { $0.traits.map { $0 as any Trait } } + t.traits.map { $0 as any Trait }
-        let test = Test(id: id, name: t.name, displayName: t.said, traits: traits)
-        let shown = t.said.map { "\"\($0)\"" } ?? t.name, began = ProcessInfo.processInfo.systemUptime
-        failures = 0
-        print("◇ Test \(shown) started.")
-        _TestReport.tell("began", id)
-        var over = false, skipped: Skipped?
-        Task { @MainActor in
-            do {
-                for one in traits { try await one.prepare(for: test) }
-                for c in t.cases {
-                    if let words = c.words { print("◇ Test case passing 1 argument \(words) to \(shown) started.") }
-                    await Test.$current.withValue(test) { await Test.Case.$current.withValue(Test.Case(words: c.words)) { await one(test, Test.Case(words: c.words), traits[...], c.run) } }
-                }
-            } catch let why as Skipped { skipped = why } catch { Issue.record(error) }
-            over = true
+/// A value as it was when an expectation failed, with what it is made of
+struct Shown: Sendable {
+    var text: String, label: String?, inside: [Shown] = []
+    init(_ v: Any, label: String? = nil) { var seen: Set<ObjectIdentifier> = []; self.init(v, label, &seen, 0) }
+    private init(_ v: Any, _ label: String?, _ seen: inout Set<ObjectIdentifier>, _ depth: Int) {
+        (text, self.label) = (String(describingForTest: v), label)
+        guard depth < 10, !Self.isOurs(v) else { return }
+        let m = Mirror(reflectingForTest: v)
+        var me: ObjectIdentifier?
+        if m.displayStyle == .class {
+            me = ObjectIdentifier(v as AnyObject)
+            guard seen.insert(me!).inserted else { return }
         }
-        while !over { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1)) }
-        let took = String(format: "%.3f", ProcessInfo.processInfo.systemUptime - began)
-        if let skipped, failures == 0 {
-            print("➜ Test \(shown) skipped\(skipped.why.map { ": \"\($0)\"" } ?? ".")")
-            if let why = skipped.why { _TestReport.tell("why", why) }
-            return _TestReport.tell("skipped")
-        }
-        print(failures == 0 ? "✔ Test \(shown) passed after \(took) seconds." : "✘ Test \(shown) failed after \(took) seconds with \(failures) issue\(failures == 1 ? "" : "s").")
-        _TestReport.tell(failures == 0 ? "passed" : "failed")
+        // Only what has a name is told, which the elements of a collection don't.
+        let all = [.collection, .set, .dictionary].contains(m.displayStyle) ? [] : Array(m.children)
+        inside = all.map { Shown($0.value, $0.label, &seen, depth + 1) }
+        if let me { seen.remove(me) }
     }
-    static func one(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _Test.Body) async {
-        do { try await scoped(test, c, traits, body) } catch is ExpectationFailedError {} catch let why as Skipped { print("  \(why.why ?? "cancelled")") } catch { Issue.record(error) }
+    /// What the system's types are made of here is nothing that Apple's are made of.
+    private static func isOurs(_ v: Any) -> Bool {
+        if v is any CustomReflectable || v is any CustomTestReflectable { return false }
+        let name = String(reflecting: type(of: v)), module = name.prefix { $0 != "." }
+        return module != name && ["Foundation", "UIKit", "SwiftUI", "Combine", "CoreImage", "QuartzCore", "AVFoundation", "Dispatch", "os"].contains(String(module)) && !["CGRect", "CGPoint", "CGSize"].contains { name.hasSuffix(".\($0)") }
     }
-    static func scoped(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _Test.Body) async throws {
-        guard let first = traits.first else { return try await body() }
-        try await open(first, test, c) { try await scoped(test, c, traits.dropFirst(), body) }
+}
+/// What was expected, as it is written, and what came of it and of its parts
+struct Expression: Sendable {
+    var source: String, value: Shown?, parts: [Expression] = []
+    var words: String {
+        guard let value else { return "\(source) → <not evaluated>" }
+        return value.text == "(Function)" || value.text == source ? source : "\(source) → \(value.text)"
     }
-    static func open<T: Trait>(_ t: T, _ test: Test, _ c: Test.Case, _ body: @escaping _Test.Body) async throws {
-        if let scope = t.scopeProvider(for: test, testCase: c) { try await scope.provideScope(for: test, testCase: c, performing: body) } else { try await body() }
+    /// The lines that say more than what is written does, the parts of something further in
+    func lines(_ depth: Int = 0) -> [(Int, String)] {
+        let of = parts.isEmpty ? (value?.inside ?? []).compactMap { v in v.label.map { Expression(source: $0, value: v) } } : parts
+        return (words == source ? [] : [(depth, words)]) + of.flatMap { $0.lines(depth + 1) }
     }
 }
 
 // MARK: What goes wrong
 
 public struct ExpectationFailedError: Error { public var expectation: Expectation }
-public struct Expectation: Sendable { public var isPassing: Bool, isRequired: Bool, sourceLocation: SourceLocation }
-public struct Issue: Sendable, CustomStringConvertible {
-    public enum Kind: Sendable { case unconditional, expectationFailed(Expectation), confirmationMiscounted(actual: Int, expected: any RangeExpression & Sendable), errorCaught(any Error), timeLimitExceeded(timeLimitComponents: (seconds: Int64, attoseconds: Int64)), knownIssueNotRecorded, apiMisused, system }
-    public enum Severity: Int, Sendable, Comparable, Codable { case warning, error; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
+public struct Expectation: Sendable {
+    public var isPassing: Bool, isRequired: Bool, sourceLocation: SourceLocation
+    var expression: Expression, mismatch: String?
+}
+public struct Issue: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public enum Kind: Sendable, CustomStringConvertible {
+        case unconditional
+        indirect case expectationFailed(_ expectation: Expectation)
+        indirect case confirmationMiscounted(actual: Int, expected: any RangeExpression & Sendable)
+        indirect case errorCaught(_ error: any Error)
+        indirect case timeLimitExceeded(timeLimitComponents: (seconds: Int64, attoseconds: Int64))
+        case knownIssueNotRecorded
+        case valueAttachmentFailed(_ error: any Error)
+        case apiMisused
+        case system
+        public var description: String {
+            switch self {
+            case .unconditional: "Issue recorded"
+            case .expectationFailed(let e): "Expectation failed: \(e.mismatch ?? e.expression.source)"
+            case .confirmationMiscounted(let n, let wanted): "Confirmation was confirmed \(counting(n, "time")), but expected to be confirmed \((wanted as? ClosedRange<Int>).flatMap { $0.count == 1 ? counting($0.lowerBound, "time") : nil } ?? "\(String(describingForTest: wanted)) time(s)")"
+            case .errorCaught(let e): "Caught error: \(String(describingForTest: e))"
+            case .timeLimitExceeded(let d): "Time limit was exceeded: \(seconds(Double(d.seconds) + Double(d.attoseconds) / 1e18))"
+            case .knownIssueNotRecorded: "Known issue was not recorded"
+            case .valueAttachmentFailed(let e): "Caught error while saving attachment: \(String(describingForTest: e))"
+            case .apiMisused: "An API was misused"
+            case .system: "A system failure occurred"
+            }
+        }
+    }
+    public enum Severity: Int, Sendable, Comparable, Codable, CustomStringConvertible {
+        case warning, error
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+        public var description: String { self == .warning ? "warning" : "error" }
+    }
     public var kind: Kind, severity = Severity.error, comments: [Comment], sourceLocation: SourceLocation?
-    var text: String
+    /// Why it was known, where it was
+    var known: Known.Why?
+    /// The attachment that it is about
+    var attached: String?
+    public var isFailure: Bool { known == nil && severity >= .error }
     public var error: (any Error)? { if case .errorCaught(let e) = kind { e } else { nil } }
-    public var isKnown: Bool { false }
-    public var description: String { ([text] + comments.map(\.rawValue)).joined(separator: "\n") }
-    @discardableResult public static func record(_ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = SourceLocation()) -> Issue { said(.unconditional, "Issue recorded", comment, l, severity) }
-    @discardableResult public static func record(_ error: any Error, _ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = SourceLocation()) -> Issue { said(.errorCaught(error), "Caught error: \(error)", comment, l, severity) }
-    @discardableResult static func said(_ kind: Kind, _ text: String, _ comment: Comment?, _ l: SourceLocation?, _ severity: Severity = .error) -> Issue {
-        let one = Issue(kind: kind, severity: severity, comments: comment.map { [$0] } ?? [], sourceLocation: l, text: text)
-        for known in Running.known.reversed() where known(one) { print("✘ Test recorded a known issue\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
-        if severity == .warning { print("⚠ Test recorded a warning\(l.map { " at \($0)" } ?? ""): \(one)"); return one }
-        Running.failures += 1
-        print("✘ Test \(Test.current.map { $0.displayName ?? $0.name } ?? "«unknown»") recorded an issue\(l.map { " at \($0)" } ?? ""): \(one)")
-        _TestReport.tell("wrong", "\(l.map { "\($0.filePath):\($0.line): " } ?? "")\(one)")
-        return one
+    private var said: String { comments.isEmpty ? "" : ": " + comments.map(\.rawValue).joined(separator: "\n") }
+    public var description: String { "\(kind) (\(severity))\(said)" }
+    public var debugDescription: String { "\(kind)\(sourceLocation.map { " at \($0)" } ?? "") (\(severity))\(said)" }
+
+    @discardableResult public static func record(_ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = #_sourceLocation) -> Issue { Issue(kind: .unconditional, severity: severity, comments: [comment].compactMap { $0 }, sourceLocation: l).record() }
+    @discardableResult public static func record(_ error: any Error, _ comment: Comment? = nil, severity: Severity = .error, sourceLocation l: SourceLocation = #_sourceLocation) -> Issue { Issue(kind: .errorCaught(error), severity: severity, comments: [comment].compactMap { $0 }, sourceLocation: l).record() }
+    /// It happened: who asked to hear of it does, and the test that is on has one more.
+    @discardableResult func record() -> Issue {
+        var me = self
+        if let e = error as? ExpectationFailedError {
+            me.kind = .apiMisused
+            me.comments.append(Comment(rawValue: "Recorded an error of type ExpectationFailedError representing an expectation that failed and was already recorded: \(e.expectation)"))
+        }
+        let on = Around.now
+        if me.known == nil { me.known = on.known?.takes(me) }
+        Running.hear(me, on)
+        return me
     }
 }
-/// What both sides of a comparison were, where one failed: the compiler calls it before the expectation is told.
-public func _sides<A, B>(_ a: A, _ b: B, _ left: String, _ op: String, _ right: String) {
-    func one(_ v: Any, _ said: String) -> String { let is_ = String(describingForTest: v); return is_ == said ? said : "(\(said) → \(is_))" }
-    Running.sides = "\(one(a, left)) \(op) \(one(b, right))"
-}
-func failed(_ text: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
-    let e = Expectation(isPassing: false, isRequired: required, sourceLocation: l)
-    Issue.said(.expectationFailed(e), "Expectation failed: \(Running.sides ?? text)", comment, l)
-    Running.sides = nil
-    return ExpectationFailedError(expectation: e)
-}
+func counting(_ n: Int, _ what: String) -> String { "\(n) \(what)\(n == 1 ? "" : "s")" }
+func seconds(_ d: Double) -> String { String(format: "%.3f seconds", d > 0 && d < 0.001 ? 0.001 : (d * 1000).rounded(.down) / 1000) }
 
 // MARK: #expect and #require
 
-public func _macro_expect(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) {
-    if !c { _ = failed(text, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+/// What the compiler tells of a condition that doesn't hold, before the expectation does: how it is written, with what is negated around it first, and the values of its parts.
+nonisolated(unsafe) private var told: (sources: [String], parts: [Expression]) = ([], [])
+public func _expectedTold(_ sources: String) { told = (sources.components(separatedBy: "\u{1}"), []) }
+public func _expectedPart<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: v is _OptionalNilComparisonType ? Shown(nil as Any? as Any) : Shown(v))) }
+public func _expectedType<T>(_ source: String, _ v: T) { told.parts.append(Expression(source: source, value: Shown(type(of: v as Any)))) }
+public func _expectedGap(_ source: String) { told.parts.append(Expression(source: source, value: nil)) }
+
+@discardableResult func failed(_ source: String, _ value: Any?, mismatch: String? = nil, _ notes: String, _ comment: Comment?, _ l: SourceLocation, required: Bool = false) -> ExpectationFailedError {
+    // What was told, or what is written, and then the parts that nobody looked at
+    let written = source.components(separatedBy: "\u{1}"), sources = told.sources.isEmpty ? [written[0]] : told.sources
+    var e = Expression(source: sources.last!, value: value.map { Shown(sources.count % 2 == 0 ? true : $0) }, parts: told.sources.isEmpty ? written.dropFirst().map { Expression(source: $0, value: nil) } : told.parts)
+    for (i, s) in sources.dropLast().enumerated().reversed() { e = Expression(source: s, value: Shown(i % 2 == 1), parts: [e]) }
+    told = ([], [])
+    let x = Expectation(isPassing: false, isRequired: required, sourceLocation: l, expression: e, mismatch: mismatch)
+    Issue(kind: .expectationFailed(x), comments: _notes(notes) + [comment].compactMap { $0 }, sourceLocation: l).record()
+    return ExpectationFailedError(expectation: x)
 }
-public func _macro_require(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws {
-    if !c { throw failed(text, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+/// The comments that were written before something
+func _notes(_ s: String) -> [Comment] { s.isEmpty ? [] : s.components(separatedBy: "\u{1}").map { Comment(rawValue: $0) } }
+
+public func _macro_expect(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) {
+    if !c { failed(text, false, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
 }
-public func _macro_require<T>(_ v: T?, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws -> T {
+public func _macro_require(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws {
+    if !c { throw failed(text, false, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+}
+public func _macro_require<T>(_ v: T?, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws -> T {
     if let v { return v }
-    throw failed("(\(text) → nil) != nil", comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
+    throw failed(text, v as Any, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
 }
-/// What was thrown, if it is what was wanted; otherwise why it isn't.
-private func judge<E: Error>(_ type: E.Type, _ error: (any Error)?) -> (E?, String?) {
-    guard let error else { return (nil, E.self == Never.self ? nil : "an error was expected but none was thrown") }
-    if E.self == Never.self { return (nil, "no error was expected but \"\(error)\" of type \(Swift.type(of: error)) was thrown") }
-    if let one = error as? E { return (one, nil) }
-    return (nil, "expected error of type \(E.self), but \"\(error)\" of type \(Swift.type(of: error)) was thrown instead")
+
+private func words(_ e: any Error) -> String { let s = "\"\(String(describingForTest: e))\"", t = "\(type(of: e))"; return s.contains(t) ? s : "\(s) of type \(t)" }
+private func none<R>(_ r: R) -> String { "an error was expected but none was thrown" + (R.self == Void.self ? "" : " and \"\(r)\" was returned") }
+/// Why what came of it isn't what was wanted, where it isn't
+private func judge<E: Error, R>(_ type: E.Type, _ r: Result<R, any Error>) -> String? {
+    switch r {
+    case .success(let v): E.self == Never.self ? nil : none(v)
+    case .failure(let e): E.self == Never.self ? "an error was thrown when none was expected: \(words(e))" : e is E ? nil : "expected error of type \(E.self), but \(words(e)) was thrown instead"
+    }
 }
-private func judge<E: Error & Equatable>(_ wanted: E, _ error: (any Error)?) -> (E?, String?) {
-    guard let error else { return (nil, "expected error \"\(wanted)\", but none was thrown") }
-    if let one = error as? E, one == wanted { return (one, nil) }
-    return (nil, "expected error \"\(wanted)\", but \"\(error)\" was thrown instead")
+private func judge<E: Error & Equatable, R>(_ wanted: E, _ r: Result<R, any Error>) -> String? {
+    switch r {
+    case .success(let v): none(v)
+    case .failure(let e): e as? E == wanted ? nil : "expected error \(words(wanted)), but \(words(e)) was thrown instead"
+    }
 }
-@discardableResult public func _macro_expect<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) -> E? {
-    var thrown: (any Error)?
-    do { _ = try f() } catch { thrown = error }
-    let (one, wrong) = judge(type, thrown)
-    if let wrong { _ = failed(wrong, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
-    return one
+private func judge<R>(_ f: (any Error) throws -> Bool, _ r: Result<R, any Error>) -> String? {
+    switch r {
+    case .success(let v): return none(v)
+    case .failure(let e): do { return try f(e) ? nil : "unexpected error \(words(e)) was thrown" } catch { Issue(kind: .errorCaught(error), comments: []).record(); return "a second error \(words(error)) was thrown when checking error \(words(e))" }
+    }
 }
-@discardableResult nonisolated(nonsending) public func _macro_expect<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async -> E? {
-    var thrown: (any Error)?
-    do { _ = try await f() } catch { thrown = error }
-    let (one, wrong) = judge(type, thrown)
-    if let wrong { _ = failed(wrong, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
-    return one
+private func caught<R>(_ r: Result<R, any Error>) -> (any Error)? { if case .failure(let e) = r { e } else { nil } }
+private func result<R>(_ f: () throws -> R) -> Result<R, any Error> { do { return .success(try f()) } catch { return .failure(error) } }
+nonisolated(nonsending) private func result<R>(_ f: () async throws -> R) async -> Result<R, any Error> { do { return .success(try await f()) } catch { return .failure(error) } }
+
+@discardableResult public func _macro_expect<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) -> E? {
+    let r = result(f)
+    if let wrong = judge(type, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r) as? E
 }
-@discardableResult public func _macro_expect<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) -> E? {
-    var thrown: (any Error)?
-    do { _ = try f() } catch { thrown = error }
-    let (one, wrong) = judge(wanted, thrown)
-    if let wrong { _ = failed(wrong, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
-    return one
+@discardableResult nonisolated(nonsending) public func _macro_expect<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async -> E? {
+    let r = await result(f)
+    if let wrong = judge(type, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r) as? E
 }
-@discardableResult nonisolated(nonsending) public func _macro_expect<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async -> E? {
-    var thrown: (any Error)?
-    do { _ = try await f() } catch { thrown = error }
-    let (one, wrong) = judge(wanted, thrown)
-    if let wrong { _ = failed(wrong, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
-    return one
+@discardableResult public func _macro_expect<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) -> E? {
+    let r = result(f)
+    if let wrong = judge(wanted, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r) as? E
 }
-@discardableResult public func _macro_require<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) throws -> E {
-    var thrown: (any Error)?
-    do { _ = try f() } catch { thrown = error }
-    let (one, wrong) = judge(type, thrown)
-    if let one { return one }
-    throw failed(wrong ?? "", comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
+@discardableResult nonisolated(nonsending) public func _macro_expect<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async -> E? {
+    let r = await result(f)
+    if let wrong = judge(wanted, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r) as? E
 }
-@discardableResult nonisolated(nonsending) public func _macro_require<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async throws -> E {
-    var thrown: (any Error)?
-    do { _ = try await f() } catch { thrown = error }
-    let (one, wrong) = judge(type, thrown)
-    if let one { return one }
-    throw failed(wrong ?? "", comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
+@discardableResult public func _macro_expect<R>(_ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R, throws matches: (any Error) throws -> Bool) -> (any Error)? {
+    let r = result(f)
+    if let wrong = judge(matches, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r)
+}
+@discardableResult nonisolated(nonsending) public func _macro_expect<R>(_ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R, throws matches: (any Error) throws -> Bool) async -> (any Error)? {
+    let r = await result(f)
+    if let wrong = judge(matches, r) { failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
+    return caught(r)
+}
+@discardableResult public func _macro_require<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) throws -> E {
+    let r = result(f)
+    if let wrong = judge(type, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r) as! E
+}
+@discardableResult nonisolated(nonsending) public func _macro_require<E: Error, R>(throws type: E.Type, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async throws -> E {
+    let r = await result(f)
+    if let wrong = judge(type, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r) as! E
+}
+@discardableResult public func _macro_require<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R) throws -> E {
+    let r = result(f)
+    if let wrong = judge(wanted, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r) as! E
+}
+@discardableResult nonisolated(nonsending) public func _macro_require<E: Error & Equatable, R>(throws wanted: E, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R) async throws -> E {
+    let r = await result(f)
+    if let wrong = judge(wanted, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r) as! E
+}
+@discardableResult public func _macro_require<R>(_ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () throws -> R, throws matches: (any Error) throws -> Bool) throws -> any Error {
+    let r = result(f)
+    if let wrong = judge(matches, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r)!
+}
+@discardableResult nonisolated(nonsending) public func _macro_require<R>(_ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column, performing f: () async throws -> R, throws matches: (any Error) throws -> Bool) async throws -> any Error {
+    let r = await result(f)
+    if let wrong = judge(matches, r) { throw failed(text, caught(r) ?? false, mismatch: wrong, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
+    return caught(r)!
 }
 
 // MARK: Confirmations and known issues
 
 public struct Confirmation: Sendable {
-    final class Count: @unchecked Sendable { var n = 0 }
-    let count = Count()
-    public func confirm(count n: Int = 1) { count.n += n }
+    private final class Count: @unchecked Sendable { var n = 0 }
+    private let count = Count()
+    var times: Int { count.n }
+    public func confirm(count n: Int = 1) { precondition(n > 0); count.n += n }
     public func callAsFunction(count n: Int = 1) { confirm(count: n) }
 }
-nonisolated(nonsending) public func confirmation<R>(_ comment: Comment? = nil, expectedCount: Int = 1, sourceLocation l: SourceLocation = SourceLocation(), _ body: (Confirmation) async throws -> sending R) async rethrows -> R {
-    try await confirmation(comment, expectedCount: expectedCount...expectedCount, sourceLocation: l, body)
+public func confirmation<R>(_ comment: Comment? = nil, expectedCount: Int = 1, isolation: isolated (any Actor)? = #isolation, sourceLocation l: SourceLocation = #_sourceLocation, _ body: (Confirmation) async throws -> sending R) async rethrows -> R {
+    try await confirmation(comment, expectedCount: expectedCount...expectedCount, isolation: isolation, sourceLocation: l, body)
 }
-nonisolated(nonsending) public func confirmation<R>(_ comment: Comment? = nil, expectedCount: some RangeExpression<Int> & Sendable, sourceLocation l: SourceLocation = SourceLocation(), _ body: (Confirmation) async throws -> sending R) async rethrows -> R {
+public func confirmation<R>(_ comment: Comment? = nil, expectedCount: some RangeExpression<Int> & Sequence<Int> & Sendable, isolation: isolated (any Actor)? = #isolation, sourceLocation l: SourceLocation = #_sourceLocation, _ body: (Confirmation) async throws -> sending R) async rethrows -> R {
     let c = Confirmation()
-    defer { if !expectedCount.contains(c.count.n) { Issue.said(.confirmationMiscounted(actual: c.count.n, expected: expectedCount), "Confirmation was confirmed \(c.count.n) time\(c.count.n == 1 ? "" : "s"), but expected to be confirmed \((expectedCount as? ClosedRange<Int>).map { $0.lowerBound == $0.upperBound ? "\($0.lowerBound) time\($0.lowerBound == 1 ? "" : "s")" : "\($0) times" } ?? "\(expectedCount) times")", comment, l) } }
+    defer { if !expectedCount.contains(c.times) { Issue(kind: .confirmationMiscounted(actual: c.times, expected: expectedCount), comments: [comment].compactMap { $0 }, sourceLocation: l).record() } }
     return try await body(c)
 }
-public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, sourceLocation l: SourceLocation = SourceLocation(), _ body: () throws -> Void, when: () -> Bool = { true }, matching: @escaping (Issue) -> Bool = { _ in true }) rethrows {
+
+public typealias KnownIssueMatcher = @Sendable (Issue) -> Bool
+/// What is known to go wrong, within what is known around it
+final class Known: @unchecked Sendable {
+    struct Why: Sendable { let comment: Comment? }
+    private let why: Why, matches: KnownIssueMatcher, outer = Around.now.known
+    private var count = 0
+    init(_ c: Comment?, _ m: @escaping KnownIssueMatcher) { (why, matches) = (Why(comment: c), m) }
+    func takes(_ i: Issue) -> Why? {
+        let found = matches(i) ? why : outer?.takes(i)
+        if found != nil { count += 1 }
+        return found
+    }
+    /// What was thrown, where it isn't known to be
+    func takes(thrown e: any Error, _ l: SourceLocation) -> Bool {
+        if e is ExpectationFailedError { return true }
+        var i = Issue(kind: .errorCaught(e), comments: [], sourceLocation: l)
+        guard let why = takes(i) else { return false }
+        i.known = why
+        i.record()
+        return true
+    }
+    func over(_ intermittent: Bool, _ l: SourceLocation) { if count == 0 && !intermittent { Issue(kind: .knownIssueNotRecorded, comments: [why.comment].compactMap { $0 }, sourceLocation: l).record() } }
+}
+public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void) {
+    try? withKnownIssue(comment, isIntermittent: isIntermittent, sourceLocation: sourceLocation, body, matching: { _ in true })
+}
+public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, sourceLocation l: SourceLocation = #_sourceLocation, _ body: () throws -> Void, when: () -> Bool = { true }, matching: @escaping KnownIssueMatcher = { _ in true }) rethrows {
     guard when() else { return try body() }
-    var some = false
-    Running.known.append { if matching($0) { some = true; return true }; return false }
-    defer { Running.known.removeLast(); if !some && !isIntermittent { Issue.said(.knownIssueNotRecorded, "Known issue was not recorded", comment, l) } }
-    do { try body() } catch { Issue.record(error, sourceLocation: l) }
+    let known = Known(comment, matching)
+    defer { known.over(isIntermittent, l) }
+    try Around.with({ $0.known = known }) { do { try body() } catch where known.takes(thrown: error, l) {} }
 }
-nonisolated(nonsending) public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, sourceLocation l: SourceLocation = SourceLocation(), _ body: () async throws -> Void, when: () async -> Bool = { true }, matching: @escaping (Issue) -> Bool = { _ in true }) async rethrows {
+public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, isolation: isolated (any Actor)? = #isolation, sourceLocation: SourceLocation = #_sourceLocation, _ body: () async throws -> Void) async {
+    try? await withKnownIssue(comment, isIntermittent: isIntermittent, isolation: isolation, sourceLocation: sourceLocation, body, matching: { _ in true })
+}
+public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, isolation: isolated (any Actor)? = #isolation, sourceLocation l: SourceLocation = #_sourceLocation, _ body: () async throws -> Void, when: () async -> Bool = { true }, matching: @escaping KnownIssueMatcher = { _ in true }) async rethrows {
     guard await when() else { return try await body() }
-    var some = false
-    Running.known.append { if matching($0) { some = true; return true }; return false }
-    defer { Running.known.removeLast(); if !some && !isIntermittent { Issue.said(.knownIssueNotRecorded, "Known issue was not recorded", comment, l) } }
-    do { try await body() } catch { Issue.record(error, sourceLocation: l) }
-}
-
-// MARK: Attachments
-
-public protocol Attachable {
-    func withUnsafeBytes<R>(for a: borrowing Attachment<Self>, _ body: (UnsafeRawBufferPointer) throws -> R) throws -> R
-    func preferredName(for a: borrowing Attachment<Self>, basedOn name: String) -> String
-}
-extension Attachable { public func preferredName(for a: borrowing Attachment<Self>, basedOn name: String) -> String { name } }
-public struct Attachment<T> {
-    public let attachableValue: T
-    public var preferredName: String
-    public init(_ v: T, named n: String? = nil, sourceLocation: SourceLocation = SourceLocation()) { attachableValue = v; preferredName = n ?? "untitled" }
-    public static func record(_ a: Attachment<T>, sourceLocation: SourceLocation = SourceLocation()) {}
-    public static func record(_ v: T, named: String? = nil, sourceLocation: SourceLocation = SourceLocation()) {}
+    let known = Known(comment, matching)
+    defer { known.over(isIntermittent, l) }
+    try await Around.with({ $0.known = known }) { do { try await body() } catch where known.takes(thrown: error, l) {} }
 }

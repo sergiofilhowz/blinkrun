@@ -170,10 +170,22 @@ extension StringProtocol {
             }
             return String(out)
         case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
+        case (.toUnicodeName, true): return spelled("\\N{", "}") { name in _scalarNamed(name.split(separator: " ").joined(separator: " ").uppercased()) }
+        case (.toXMLHex, true): return spelled("&#x", ";") { $0.utf8.count <= 6 ? UInt32($0, radix: 16).flatMap { Unicode.Scalar($0) } : nil }
         case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
         case (.toLatin, false) where withBytes(self, isASCII): return String(self)
         default: unready("applyingTransform(\(t.rawValue))")
         }
+    }
+
+    /// Each character that is spelled between two marks as itself; what spells none stays.
+    private func spelled(_ from: String, _ to: String, _ f: (String) -> Unicode.Scalar?) -> String {
+        var out = "", rest = self[...]
+        while let a = rest.range(of: from), let b = rest[a.upperBound...].range(of: to) {
+            out += rest[..<a.lowerBound]
+            if let c = f(String(rest[a.upperBound..<b.lowerBound])) { out.unicodeScalars.append(c); rest = rest[b.upperBound...] } else { out += from; rest = rest[a.upperBound...] }
+        }
+        return out + rest
     }
 }
 public struct StringTransform: RawRepresentable, Hashable, Sendable {
@@ -218,6 +230,10 @@ extension String {
         public func compare(_ a: String, _ b: String) -> ComparisonResult { let r = a.compare(b, options: options, locale: locale); return order == .forward ? r : r.reversed }
     }
 }
+extension SortComparator where Self == String.Comparator {
+    public static var localizedStandard: Self { Self(.localizedStandard) }
+    public static var localized: Self { Self(.localized) }
+}
 extension ComparisonResult { var reversed: ComparisonResult { self == .orderedSame ? self : self == .orderedAscending ? .orderedDescending : .orderedAscending } }
 
 public enum SortOrder: Hashable, Codable, Sendable {
@@ -258,11 +274,11 @@ public struct KeyPathComparator<Compared>: SortComparator {
     }
     public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C) where C.Compared == V { (keyPath, order, id) = (path, comparator.order, AnyHashable(comparator)); how = { comparator.compare($0[keyPath: path], $1[keyPath: path]) } }
     public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C, order: SortOrder) where C.Compared == V { var c = comparator; c.order = order; self.init(path, comparator: c) }
+    init(any path: PartialKeyPath<Compared>, order: SortOrder, _ f: @escaping (Compared, Compared) -> ComparisonResult) { (keyPath, self.order, id, how) = (path, order, "own", f) }
     public func compare(_ a: Compared, _ b: Compared) -> ComparisonResult { let r = how(a, b); return flipped ? r.reversed : r }
     public static func == (a: Self, b: Self) -> Bool { a.keyPath == b.keyPath && a.order == b.order && a.id == b.id }
     public func hash(into h: inout Hasher) { h.combine(keyPath); h.combine(order) }
 }
-public typealias SortDescriptor<Compared> = KeyPathComparator<Compared>
 extension Sequence {
     public func sorted<C: SortComparator>(using c: C) -> [Element] where C.Compared == Element { sorted { c.compare($0, $1) == .orderedAscending } }
     public func sorted<S: Sequence, C: SortComparator>(using all: S) -> [Element] where S.Element == C, C.Compared == Element {

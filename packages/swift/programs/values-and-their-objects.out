@@ -1,0 +1,15 @@
+NSUUID true true true
+NSURL true true true
+NSDate true true true
+NSData true true true
+NSIndexSet true true true
+NSDateComponents true true true
+[0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255] true
+00112233-4455-6677-8899-AABBCCDDEEFF
+one.two com.apple.main-thread
+one.two
+true background
+25
+true 5 2026
+nil
+exit 0

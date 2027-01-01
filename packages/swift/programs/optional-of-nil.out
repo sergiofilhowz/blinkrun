@@ -1,0 +1,6 @@
+nil nil Optional(main.User(id: 1)) nil nil Optional(3)
+none
+nil Optional(5) Optional([1])
+nil init
+nil
+exit 0

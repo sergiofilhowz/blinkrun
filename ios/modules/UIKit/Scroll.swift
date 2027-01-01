@@ -1,5 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
+import os
 
 @MainActor @preconcurrency public protocol UIScrollViewDelegate: NSObjectProtocol {
     func scrollViewDidScroll(_ v: UIScrollView)
@@ -102,7 +103,9 @@ extension UIScrollViewDelegate {
         glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
     }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
-    private var coasting: Timer?
+    private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("ScrollDeceleration", coasting != nil); if coasting == nil, !hand { marks("ScrollDraggingAndDeceleration", false) } } } }
+    /// For a test that measures how long it moved
+    func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
@@ -196,7 +199,12 @@ extension UIScrollViewDelegate {
             if let refreshControl { insertSubview(refreshControl, at: 0); setNeedsLayout() }
         }
     }
-    var hand = false { didSet { if hand { stops(); going = .held } } }
+    var hand = false {
+        didSet {
+            if hand { stops(); going = .held }
+            if hand != oldValue { marks("ScrollDragging", hand); if hand { marks("ScrollDraggingAndDeceleration", true) } }
+        }
+    }
     /// Fingers are on it, and it could go with them.
     var touched = false
     open var isTracking: Bool { hand || touched }
@@ -253,13 +261,23 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency open class UIControl: UIView {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// What a finger does to a control is the control's, and nothing of who is behind it, as long as that is what the control is for.
+    open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard isEnabled, g.view !== self else { return true }
+        switch g {
+        case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl)
+        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
+        default: return true
+        }
+    }
     @_foreign("UIControlEvents") public nonisolated struct Event: OptionSet, Sendable, Hashable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let touchDown = Self(rawValue: 1), touchDownRepeat = Self(rawValue: 2), touchDragInside = Self(rawValue: 4), touchDragOutside = Self(rawValue: 8), touchDragEnter = Self(rawValue: 16), touchDragExit = Self(rawValue: 32), touchUpInside = Self(rawValue: 64), touchUpOutside = Self(rawValue: 128), touchCancel = Self(rawValue: 256)
         public static let valueChanged = Self(rawValue: 1 << 12), primaryActionTriggered = Self(rawValue: 1 << 13), menuActionTriggered = Self(rawValue: 1 << 14), editingDidBegin = Self(rawValue: 1 << 16), editingChanged = Self(rawValue: 1 << 17), editingDidEnd = Self(rawValue: 1 << 18), editingDidEndOnExit = Self(rawValue: 1 << 19), allEvents = Self(rawValue: .max), allTouchEvents = Self(rawValue: 0xFFF), allEditingEvents = Self(rawValue: 0xF0000)
     }
-    @_foreign public nonisolated struct State: OptionSet, Sendable, Hashable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let normal = Self([]), highlighted = Self(rawValue: 1), disabled = Self(rawValue: 2), selected = Self(rawValue: 4), focused = Self(rawValue: 8) }
+    @_foreign public nonisolated struct State: OptionSet, Sendable, Hashable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let normal = Self([]), highlighted = Self(rawValue: 1), disabled = Self(rawValue: 2), selected = Self(rawValue: 4), focused = Self(rawValue: 8), application = Self(rawValue: 0xFF_0000), reserved = Self(rawValue: 0xFF00_0000) }
     @_foreign public nonisolated enum ContentVerticalAlignment: Int, Sendable { case center, top, bottom, fill }
     @_foreign public nonisolated enum ContentHorizontalAlignment: Int, Sendable { case center, left, right, fill, leading, trailing }
     private final class Told { weak var target: AnyObject?; let action: Selector, events: Event; init(_ t: AnyObject?, _ a: Selector, _ e: Event) { (target, action, events) = (t, a, e) } }

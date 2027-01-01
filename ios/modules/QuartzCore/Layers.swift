@@ -217,7 +217,7 @@ extension CALayerDelegate {
         guard contents == nil, !bounds.isEmpty else { return }
         let ctx = CGContext(marksIn: CGSize(width: bounds.width * contentsScale, height: bounds.height * contentsScale))
         ctx.scaleBy(x: contentsScale, y: contentsScale)
-        ctx.base = ctx.ctm
+        ctx.base = ctx.pen.transform
         ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
         draw(in: ctx)
         guard ctx.hasMarks else { return }

@@ -1,5 +1,7 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
+import Foundation
+import os
 
 /// A movement of the system's own: a spring, that for the most part comes to rest without swinging. Whoever draws asks how far it is.
 @_spi(Modules) @MainActor public struct Swing {
@@ -63,6 +65,13 @@ import CoreGraphics
     static let lasts = Swing.page.lasts
     /// What comes or goes within a part of the time. With a finger it is a part of the way.
     private func within(_ a: Double, _ b: Double) -> CGFloat { guard let pull else { return swing.part(from: a, to: b) }; let x = max(0, min(1, (pull.part - a) / (b - a))); return x * x * (3 - 2 * x) }
+    /// For a test that measures how long it takes
+    public func marks() {
+        guard pull == nil else { return }
+        let one = NSObject()
+        _Signposts.own(.begin, "NavigationTransition", one)
+        swing.after { _Signposts.own(.end, "NavigationTransition", one) }
+    }
     /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }

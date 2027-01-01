@@ -43,8 +43,8 @@ import Foundation
     }
 }
 extension UIAlertController {
-    /// The answer of who only wants it gone: what takes all back, or else the first one.
-    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? actions.first }
+    /// The answer of who only wants it gone: what takes all back, the phone's own no, or else the first one.
+    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? actions.first { $0.title == "Don’t Allow" } ?? actions.first }
 }
 extension UIApplication {
     /// Something of the phone's own lies over the app, or is gone again: it is still seen, but nobody can use it.

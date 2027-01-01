@@ -539,7 +539,12 @@ extension UIAdaptivePresentationControllerDelegate {
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
-    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+    open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
+    open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
+}
+@MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
+extension UIView: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { window == nil ? nil : convert(bounds, to: v) } }
+extension UIBarButtonItem: UIPopoverPresentationControllerSourceItem { public func frame(in v: UIView) -> CGRect? { nil } }
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
     func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
 }

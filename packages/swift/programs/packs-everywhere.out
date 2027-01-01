@@ -9,7 +9,7 @@ end
 end
 end
 -- 4
-["[1, 1] Int", "[\"a\", \"a\"] String"]
+["[1, 1]", "[\"a\", \"a\"]"]
 -- 5
 1 a
 1 b
@@ -69,8 +69,8 @@ Env<Pack{Int, String}>
 -- 25
 ["1", "\"a\"", "[2]"]
 -- 26
-Optional((1, "a"))
-Optional((1, "a"))
+(1, "a")
+(1, "a")
 -- 27
 nil
 nil
@@ -150,7 +150,7 @@ b true
 -- 60
 [true, false]
 -- 61
-[1, 1, 2]
+["1", "1", "2"]
 -- 62
 true false
 -- 63

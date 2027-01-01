@@ -1,0 +1,86 @@
+indexPath: IndexPath collection
+  _: Int - = 1
+  _: Int - = 2
+  _: Int - = 3
+indexPath0: IndexPath collection = []
+indexSet: IndexSet struct
+  ranges: Array<Range<Int>> collection
+    _: Range<Int> -
+      lowerBound: Int - = 1
+      upperBound: Int - = 3
+    _: Range<Int> -
+      lowerBound: Int - = 5
+      upperBound: Int - = 6
+measurement: Measurement<NSUnitMass> struct
+  value: Double - = 42.0
+  unit: String - = kg
+components: URLComponents struct
+  scheme: String - = https
+  user: String - = u
+  password: String - = p
+  host: String - = x.co
+  port: Int - = 80
+  path: String - = /a
+  queryItems: Array<URLQueryItem> collection
+    _: URLQueryItem struct
+      name: String - = b
+      value: Optional<String> optional
+    _: URLQueryItem struct
+      name: String - = d
+      value: Optional<String> optional = nil
+  fragment: String - = e
+item: URLQueryItem struct
+  name: String - = a
+  value: Optional<String> optional = nil
+notification: Notification class
+  name: String - = x
+  userInfo: Dictionary<AnyHashable, Any> dictionary
+    _: (key: AnyHashable, value: Any) tuple
+      key: AnyHashable -
+      value: Int - = 1
+notification0: Notification class
+  name: String - = x
+data: Data struct
+  count: Int - = 2
+  pointer: UnsafeRawPointer -
+    pointerValue: UInt64 -
+  bytes: Array<UInt8> collection
+    _: UInt8 - = 1
+    _: UInt8 - = 2
+interval: DateInterval struct
+  start: Date struct
+    timeIntervalSinceReferenceDate: Double - = 0.0
+  end: Date struct
+    timeIntervalSinceReferenceDate: Double - = 3.0
+  duration: Double - = 3.0
+range: _NSRange -
+  location: Int - = 1
+  length: Int - = 2
+request: URLRequest struct
+  url: Optional<URL> optional
+    some: URL struct
+      held: Held class
+  cachePolicy: UInt - = 0
+  timeoutInterval: Double - = 60.0
+  mainDocumentURL: Optional<URL> optional = nil
+  networkServiceType: NSURLRequestNetworkServiceType enum = NSURLRequestNetworkServiceType
+  allowsCellularAccess: Bool - = true
+  httpMethod: Optional<String> optional
+    some: String - = GET
+  allHTTPHeaderFields: Optional<Dictionary<String, String>> optional = nil
+  httpBody: Optional<Data> optional = nil
+  httpBodyStream: Optional<NSInputStream> optional = nil
+  httpShouldHandleCookies: Bool - = true
+name: NSNotificationName struct
+  rawValue: String - = x
+point: CGPoint struct
+  x: Double - = 1.0
+  y: Double - = 2.0
+rect: CGRect struct
+  origin: CGPoint struct
+    x: Double - = 1.0
+    y: Double - = 2.0
+  size: CGSize struct
+    width: Double - = 3.0
+    height: Double - = 4.0
+exit 0

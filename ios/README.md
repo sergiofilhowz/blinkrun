@@ -20,6 +20,12 @@ There is no build. The sources are read for what they declare, and a function is
 `AVFoundation`…) have Apple's names and are our own, in Swift, in [modules](modules) and [lib](lib); so is the standard library. They are compiled like the app, when they are called. The app is a process of Linux, and a thread of it is all
 that an iPhone's screen takes. What is to be seen goes as a list to Kova, which paints it. [DESIGN.md](DESIGN.md) says how each part is made, and why.
 
+### What an app keeps
+
+Core Data and SwiftData have a store of our own, in the file that the app names: one that Apple's Core Data made isn't read, and says so, and a store of ours that is opened with SQLite says so too. `import SQLite3` and
+`#include <sqlite3.h>` are [SQLite](lib/C/SQLITE.md) itself, whose source is compiled like the app's, function by function, when something calls it; databases that an app brings or makes that way are SQLite's as everywhere. What of SwiftData is
+still a guess at Apple's is in [modules/SwiftData/GUESSES.md](modules/SwiftData/GUESSES.md).
+
 ## The rule: never in silence
 
 What isn't written yet says so and ends the process, with exit code 86. It never gives a made up answer:
@@ -59,6 +65,7 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 - **Say that a program isn't safe with threads.** Isolation and `Sendable` aren't checked; `swiftc` refuses some programs that run here.
 - **Be a processor of its own kind.** It is `arch(arm64)` for an app, as on today's Macs; the last bit of `sin` or `exp` may differ.
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). Code that uses them has to be changed or left out.
+- **Read a store that Apple's Core Data made**, as an app brings along that is filled in advance. `loadPersistentStores` gives an error that says so; a database that is opened with SQLite is read.
 - **Run an app that comes compiled**, or a package that is a binary of Apple's. It wants the sources.
 - **Be the judge.** What passes here and fails on an iPhone is a bug here.
 

@@ -1,4 +1,5 @@
 import std
+import std::stack
 import swiftc::cc
 
 // A program: all its sources, what they declare, and the types of it all. Everything is worked out
@@ -319,9 +320,11 @@ pub struct Checked {
     pub type: u32,
     pub builder: u32,
     pub result: u32,
+    pub apart: u32,
     pub notes: List<Note>,
     pub wrong: String,
     pub wrong_node: u32,
+    pub wrong_sure: bool,
     pub next: u32,
 }
 
@@ -333,6 +336,8 @@ pub struct Problem {
     pub mild: bool = false,
     // Apple's finds it in what a body does, once the types of the whole module are right.
     pub late: bool = false,
+    // It is wrong whatever the types around it are, as a name that isn't there.
+    pub sure: bool = false,
 }
 
 pub struct Program {
@@ -423,6 +428,9 @@ pub struct Program {
     through: Map<u32, u32>,
     // And back: of which variable it is
     through_of: Map<u32, u32>,
+    // Of a variable that is read and written by functions and has a `didSet` all the same: the one
+    // that is it without that
+    pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
     // Local functions and types by their node
@@ -443,6 +451,8 @@ pub struct Program {
     // The `self` of what is checked, and how many problems there were before
     entry_self: u32,
     told: usize,
+    // Where the stack was running out, + 1, or 0
+    sunk: u32,
     // The `get` or the like whose body is looked at, or 0
     entry_accessor: u32,
     // What the calls throw that don't throw an `any Error`
@@ -474,16 +484,24 @@ pub struct Program {
     open_holes: bool,
     // The type that is read next may be a value: one of `<…>`
     wants_value: bool,
+    // The name that an `each` is said of
+    each_of: u32,
+    // The parameters of the function whose body is checked next
+    given: u32,
     core: u32,
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
     reducing: List<u64>,
+    // What `bound` is at
+    bounding: List<u32>,
     cut: usize,
     // Whether what is checked is the body of something `async`
     pub may_wait: bool,
     // Inside of a `do` with a `catch`: what is thrown there so far, or 0 A `try?` whose value a
     // pattern looks for an optional in, and how many deep
     deep_try: [2]u32,
+    // The `try?` in `(try? f())?.map { … }`, and the name that is asked of what it gives
+    asked_try: [2]u32,
     pub catching: bool,
     pub thrown: u32,
     // What `throw` is to be given, where a function says it: `throws(E)`; or 0
@@ -588,6 +606,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         wrappers: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
+        unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
@@ -599,6 +618,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         switches: List<u32>.new(),
         entry_self: 0,
         told: 0,
+        sunk: 0,
         entry_accessor: 0,
         errors: Map<u32, u32>.new(),
         whole: false,
@@ -616,11 +636,15 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         forwards: Set<u32>.new(),
         open_holes: false,
         wants_value: false,
+        each_of: 0,
+        given: 0,
         core: 0,
         reducing: List<u64>.new(),
+        bounding: List<u32>.new(),
         cut: NO_CUT,
         may_wait: false,
         deep_try: [0, 0],
+        asked_try: [0, 0],
         catching: false,
         thrown: 0,
         throwing: 0,
@@ -636,9 +660,11 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             type: 0,
             builder: 0,
             result: 0,
+            apart: 0,
             notes: List<Note>.new(),
             wrong: "",
             wrong_node: 0,
+            wrong_sure: false,
             next: 0,
         },
     )
@@ -701,6 +727,31 @@ pub fn (w: Program).name_of(atom: u32) String in w {
 pub fn (w: Program).nominal(decl: u32) Nominal in w {
     return w.nominals[usize(w.decls[usize(decl)].info)]
 }
+
+// Whether the stack is running out with what is at `node`. Then nothing more is asked until all
+// that led there is left, which would else be asked again from each of its steps, and `surface`
+// says it.
+pub fn (w: mut Program)->sinks(node: u32) bool {
+    if w.sunk != 0 {
+        return true
+    }
+    if !stack::is_low() {
+        return false
+    }
+    w.sunk = node + 1
+    return true
+}
+
+// Out of it again
+pub fn (w: mut Program)->surface() {
+    if w.sunk != 0 {
+        let node: u32 = w.sunk - 1
+        w.sunk = 0
+        w->problem(node, TOO_DEEP)
+    }
+}
+
+pub const TOO_DEEP: String = "this goes too deep: in what is nested in it, or in what rests on something else one after the other"
 
 pub fn (w: mut Program)->problem(node: u32, text: String) {
     let at: u32 = w.p.tree.nodes[usize(node)].at
@@ -785,7 +836,40 @@ pub fn (w: Program).type_around(decl: u32) u32 {
     return 0
 }
 
-pub fn (w: Program).file_name(at: u32) String in w {
+// Where something was written that is copied into a text that nobody wrote. Before a copy it says
+// `/*@1234*/`, its place.
+fn (w: Program).written_at(at: u32) u32 {
+    var end: u32 = 0
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return at
+        }
+        if f.to > end && f.to < at {
+            end = f.to
+        }
+    }
+    var i: usize = usize(at)
+    for i > usize(end) + 3 {
+        i -= 1
+        if w.p.src[i] != '@' || w.p.src[i - 1] != '*' || w.p.src[i - 2] != '/' {
+            continue
+        }
+        var from: u32 = 0
+        var k: usize = i + 1
+        for k < usize(at) && w.p.src[k] >= '0' && w.p.src[k] <= '9' {
+            from = from * 10 + u32(w.p.src[k] - '0')
+            k += 1
+        }
+        if k + 2 <= usize(at) && w.p.src[k] == '*' && w.p.src[k + 1] == '/' {
+            return from + (at - u32(k) - 2)
+        }
+        return at
+    }
+    return at
+}
+
+pub fn (w: Program).file_name(place: u32) String in w {
+    let at: u32 = w.written_at(place)
     for f in w.files {
         if at >= f.from && at <= f.to {
             return f.path
@@ -794,8 +878,20 @@ pub fn (w: Program).file_name(at: u32) String in w {
     return ""
 }
 
+// The module whose file has a place.
+pub fn (w: Program).module_at(place: u32) u32 {
+    let at: u32 = w.written_at(place)
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return f.module
+        }
+    }
+    return 0
+}
+
 // `path:line:column`
-pub fn (w: Program).place_of(at: u32) String {
+pub fn (w: Program).place_of(place: u32) String {
+    let at: u32 = w.written_at(place)
     for f in w.files {
         if at >= f.from && at <= f.to {
             var line: usize = 1
