@@ -259,7 +259,8 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         show(c)
         c.view.addSubview(l)
         for _ in 0..<3 { try await Task.sleep(nanoseconds: 30_000_000) }
-        UIView.animate(withDuration: 0.2) { l.frame.size.width = 250 }
+        func grow() { UIView.animate(withDuration: 0.2) { l.frame.size.width = 250 } }
+        grow()
         for _ in 0..<10 { try await Task.sleep(nanoseconds: 40_000_000); _ = UIGraphicsImageRenderer(bounds: c.view.bounds).image { _ in c.view.drawHierarchy(in: c.view.bounds, afterScreenUpdates: false) } }
         XCTAssertEqual(seen(l), seen(label(250)))
     }

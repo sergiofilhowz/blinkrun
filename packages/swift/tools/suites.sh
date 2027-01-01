@@ -9,7 +9,7 @@ set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ios=${IOS:-../ios/kova-out/release/ios}
 from=${SUITES:-$HOME/.cache/blinkrun/ios/suites}
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-$HOME/.cache/blinkrun/suites}
 mkdir -p "$from" "$out"
 bad=0
 count=0

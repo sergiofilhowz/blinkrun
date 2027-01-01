@@ -26,19 +26,24 @@ final class LaidLine: @unchecked Sendable {
             runs.append((at..<end, (at..<end).filter { $0 == at || lines.advances[$0] != 0 && units[$0] & 0xFC00 != 0xDC00 }))
             at = end
         }
+        // The hyphen of a word that was cut is a letter too, after the units of its line.
+        if line.hyphen != nil, let last = runs.popLast() { runs.append((last.range.lowerBound..<line.range.upperBound + 1, last.letters + [line.range.upperBound])) }
         self.runs = runs
     }
+    var all: Range<Int> { line.range.lowerBound..<line.range.upperBound + (line.hyphen == nil ? 0 : 1) }
+    /// What is seen of a blank at the end of a line ends where its room does.
+    private func seen(_ from: CGFloat, _ to: CGFloat) -> CGFloat { min(to, max(line.full, from)) - from }
     func bounds(_ r: Range<Int>, of font: UIFont?) -> Text.Layout.TypographicBounds {
         var b = Text.Layout.TypographicBounds()
-        if let all = Optional(lines.parts(r)), !all.isEmpty {
+        if let all = Optional(lines.parts(r.clamped(to: line.range))), !all.isEmpty {
             let from = all.map(\.from).min()!
-            (b.origin, b.width) = (CGPoint(x: origin.x + from, y: origin.y), all.map(\.to).max()! - from)
+            (b.origin, b.width) = (CGPoint(x: origin.x + from, y: origin.y), seen(from, all.map(\.to).max()!))
             (b.ascent, b.descent, b.leading) = font.map { ($0.ascentOfFile, $0.descentOfFile, $0.leadingOfFile) } ?? (line.ascent, line.descent, 0)
             return b
         }
-        let from = r.isEmpty && r.lowerBound >= line.range.upperBound ? line.width : lines.pens[r.lowerBound]
+        let cut = r.upperBound > line.range.upperBound, from = cut && r.lowerBound >= line.range.upperBound ? line.hyphen ?? line.width : r.isEmpty && r.lowerBound >= line.range.upperBound ? line.width : lines.pens[r.lowerBound]
         b.origin = CGPoint(x: origin.x + from, y: origin.y)
-        b.width = r.isEmpty ? 0 : lines.pens[r.upperBound - 1] + lines.advances[r.upperBound - 1] - from
+        b.width = r.isEmpty ? 0 : cut ? line.width - from : seen(from, lines.pens[r.upperBound - 1] + lines.advances[r.upperBound - 1])
         (b.ascent, b.descent, b.leading) = font.map { ($0.ascentOfFile, $0.descentOfFile, $0.leadingOfFile) } ?? (line.ascent, line.descent, 0)
         return b
     }
@@ -65,7 +70,7 @@ extension Text {
             public var startIndex: Int { 0 }
             public var endIndex: Int { of.runs.count }
             public subscript(i: Int) -> Run { Run(line: self, at: i) }
-            public var typographicBounds: TypographicBounds { var b = of.bounds(of.line.range, of: nil); b.origin = origin; return b }
+            public var typographicBounds: TypographicBounds { var b = of.bounds(of.all, of: nil); b.origin = origin; return b }
         }
         /// Letters beside each other that look alike.
         public struct Run: RandomAccessCollection, Equatable, @unchecked Sendable {
@@ -129,7 +134,7 @@ extension TextBox {
     /// Its lines, where they are in it.
     func layout() -> Text.Layout {
         let e = env, (text, all) = drawn(proposal), width = spot.width
-        let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0)
+        let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0, room: proposal.width)
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
             let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (line.baseline * k).rounded() / k)
             if n == lines.lines.count - 1, lines.truncated {
@@ -158,7 +163,11 @@ extension LaidLine {
         let d = pen.dye(ForegroundStyle(), env), room = CGRect(origin: .zero, size: size), k = max(1, env.displayScale)
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: env).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(r, of: line, in: lines, stop: r.upperBound < line.range.upperBound ? lines.pens[r.upperBound] : max(line.width, lines.pens[line.range.upperBound - 1]), at: CGPoint(x: origin.x + moved.width, y: ((origin.y + moved.height) * k).rounded() / k), font: font, ink: d.ink(room), tint: env.dye(TintShapeStyle()).color, room: room, into: pen.list)
+        // A hyphen that is drawn by itself is a word of its own.
+        let alone = line.hyphen != nil && r.lowerBound >= line.range.upperBound, sign = alone ? NSAttributedString(string: "-", attributes: text.attributes(at: line.range.upperBound - 1, effectiveRange: nil)) : text, all = alone ? sign.lines(font: font) : lines
+        var line = alone ? all.lines[0] : line, r = alone ? 0..<1 : r
+        if !alone { if r.upperBound <= line.range.upperBound { line.hyphen = nil }; r = r.clamped(to: line.range) }
+        sign.write(r, of: line, in: all, stop: r.upperBound < line.range.upperBound ? all.pens[r.upperBound] : max(line.width, all.pens[line.range.upperBound - 1]), at: CGPoint(x: origin.x + moved.width + (alone ? self.line.hyphen ?? 0 : 0), y: ((origin.y + moved.height) * k).rounded() / k), font: font, ink: d.ink(room), tint: env.dye(TintShapeStyle()).color, room: room, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }

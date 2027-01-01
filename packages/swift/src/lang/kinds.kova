@@ -105,6 +105,15 @@ pub const FUN_INHERITS: u32 = 256
 // `@convention(block)`: a closure like any other, but for its name
 pub const FUN_BLOCK: u32 = 512
 
+// `@isolated(any)`: it belongs to an actor that it knows itself.
+pub const FUN_ERASED: u32 = 1024
+
+// `@_inheritActorContext(always)`: whether or not it names the actor
+pub const FUN_ALWAYS: u32 = 2048
+
+// From this bit on, a global actor other than the main one that it belongs to
+pub const FUN_ACTORS: u32 = 16
+
 // A parameter
 pub const ARG_INOUT: u32 = 1
 
