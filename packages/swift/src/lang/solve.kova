@@ -285,6 +285,8 @@ pub struct Solver {
     written: usize,
     // The search of such a group has just begun.
     entered: bool,
+    // What was found last only goes together in an `Any` that nobody asked for.
+    in_any: bool,
     // The first thing that went wrong on the way that got furthest
     wrong_node: u32,
     wrong: String,
@@ -373,6 +375,7 @@ pub fn Solver.new(base: u32) Solver {
         solved: List<Solved>.new(),
         written: 0,
         entered: false,
+        in_any: false,
         wrong_node: 0,
         wrong: "",
         wrong_kind: false,

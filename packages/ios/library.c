@@ -1883,6 +1883,15 @@ static const uint8_t modules_MapKit_Services_swift[] = {
 static const uint8_t modules_MapKit_Shapes_swift[] = {
 #embed "../../ios/modules/MapKit/Shapes.swift"
 };
+static const uint8_t modules_MediaPlayer_Library_swift[] = {
+#embed "../../ios/modules/MediaPlayer/Library.swift"
+};
+static const uint8_t modules_MediaPlayer_NowPlaying_swift[] = {
+#embed "../../ios/modules/MediaPlayer/NowPlaying.swift"
+};
+static const uint8_t modules_MediaPlayer_Player_swift[] = {
+#embed "../../ios/modules/MediaPlayer/Player.swift"
+};
 static const uint8_t modules_MessageUI_MessageUI_swift[] = {
 #embed "../../ios/modules/MessageUI/MessageUI.swift"
 };
@@ -1945,6 +1954,12 @@ static const uint8_t modules_PDFKit_Words_swift[] = {
 };
 static const uint8_t modules_PDFKit_Writing_swift[] = {
 #embed "../../ios/modules/PDFKit/Writing.swift"
+};
+static const uint8_t modules_PassKit_Passes_swift[] = {
+#embed "../../ios/modules/PassKit/Passes.swift"
+};
+static const uint8_t modules_PassKit_Payments_swift[] = {
+#embed "../../ios/modules/PassKit/Payments.swift"
 };
 static const uint8_t modules_Photos_Changes_swift[] = {
 #embed "../../ios/modules/Photos/Changes.swift"
@@ -2816,6 +2831,9 @@ static const uint8_t modules_XCUIAutomation_Location_swift[] = {
 static const uint8_t modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift"
 };
+static const uint8_t modules__PassKit_SwiftUI_Buttons_swift[] = {
+#embed "../../ios/modules/_PassKit_SwiftUI/Buttons.swift"
+};
 static const uint8_t modules__SceneKit_SwiftUI_SceneView_swift[] = {
 #embed "../../ios/modules/_SceneKit_SwiftUI/SceneView.swift"
 };
@@ -3458,6 +3476,9 @@ static const struct {
     {"modules/MapKit/Renderers.swift", modules_MapKit_Renderers_swift, sizeof modules_MapKit_Renderers_swift},
     {"modules/MapKit/Services.swift", modules_MapKit_Services_swift, sizeof modules_MapKit_Services_swift},
     {"modules/MapKit/Shapes.swift", modules_MapKit_Shapes_swift, sizeof modules_MapKit_Shapes_swift},
+    {"modules/MediaPlayer/Library.swift", modules_MediaPlayer_Library_swift, sizeof modules_MediaPlayer_Library_swift},
+    {"modules/MediaPlayer/NowPlaying.swift", modules_MediaPlayer_NowPlaying_swift, sizeof modules_MediaPlayer_NowPlaying_swift},
+    {"modules/MediaPlayer/Player.swift", modules_MediaPlayer_Player_swift, sizeof modules_MediaPlayer_Player_swift},
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
@@ -3479,6 +3500,8 @@ static const struct {
     {"modules/PDFKit/View.swift", modules_PDFKit_View_swift, sizeof modules_PDFKit_View_swift},
     {"modules/PDFKit/Words.swift", modules_PDFKit_Words_swift, sizeof modules_PDFKit_Words_swift},
     {"modules/PDFKit/Writing.swift", modules_PDFKit_Writing_swift, sizeof modules_PDFKit_Writing_swift},
+    {"modules/PassKit/Passes.swift", modules_PassKit_Passes_swift, sizeof modules_PassKit_Passes_swift},
+    {"modules/PassKit/Payments.swift", modules_PassKit_Payments_swift, sizeof modules_PassKit_Payments_swift},
     {"modules/Photos/Changes.swift", modules_Photos_Changes_swift, sizeof modules_Photos_Changes_swift},
     {"modules/Photos/Images.swift", modules_Photos_Images_swift, sizeof modules_Photos_Images_swift},
     {"modules/Photos/Photos.swift", modules_Photos_Photos_swift, sizeof modules_Photos_Photos_swift},
@@ -3769,6 +3792,7 @@ static const struct {
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift},
+    {"modules/_PassKit_SwiftUI/Buttons.swift", modules__PassKit_SwiftUI_Buttons_swift, sizeof modules__PassKit_SwiftUI_Buttons_swift},
     {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift},
     {"modules/_SpriteKit_SwiftUI/SpriteView.swift", modules__SpriteKit_SwiftUI_SpriteView_swift, sizeof modules__SpriteKit_SwiftUI_SpriteView_swift},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift},
