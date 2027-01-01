@@ -103,7 +103,6 @@ enum { HOST = 0x203, CLOCK_PORT = 0x303, CALENDAR_PORT = 0x403 };
 mach_port_t mach_host_self(void) { return HOST; }
 mach_port_t mach_thread_self(void) { return (mach_port_t)__native_current(1); }
 boolean_t mach_task_is_self(task_name_t task) { return task == mach_task_self(); }
-kern_return_t mach_port_deallocate(ipc_space_t task, mach_port_name_t port) { return KERN_SUCCESS; }
 kern_return_t host_page_size(host_t host, vm_size_t *size) {
     *size = PAGE;
     return KERN_SUCCESS;

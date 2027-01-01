@@ -33,6 +33,9 @@ int __flags_of(int kernel);
 // doesn't, and 0 of any other
 int __file_way(int file);
 void __file_way_is(int file, int way);
+// Whether a `fork` is to close a file: no process of an iPhone's forks, so that is only remembered.
+int __fork_closes(int file);
+int __fork_closes_is(int file, int closes);
 // Whether who reads or writes waits
 int __file_blocks(int file);
 // Waits for events as `poll` has them: what came, or 0 if the time did, which is one of `__native_time`, or 0 for none

@@ -106,7 +106,6 @@ public func task_info(_ task: task_t, _ flavor: task_flavor_t, _ out: task_info_
     }
 }
 public func task_threads(_ task: task_t, _ list: UnsafeMutablePointer<thread_act_array_t?>!, _ count: UnsafeMutablePointer<mach_msg_type_number_t>!) -> kern_return_t { unready("task_threads") }
-@discardableResult public func mach_port_deallocate(_ task: mach_port_t, _ port: mach_port_t) -> kern_return_t { return KERN_SUCCESS }
 @discardableResult public func vm_deallocate(_ task: mach_port_t, _ at: vm_address_t, _ size: vm_size_t) -> kern_return_t { return KERN_SUCCESS }
 
 /// How much memory an app may still have, on a phone with room to spare.

@@ -69,7 +69,19 @@ private func with(_ a: String, _ b: String, _ call: (Int, Int) -> Int) -> Int { 
 /// -100: a path that isn't whole is from where the process is.
 private let here = -100
 
-public func _native_open(_ path: String, _ flags: Int32, _ mode: Int32) -> Int32 { Int32(with(path) { system(257, here, $0, Int(flags), Int(mode)) }) }
+/// The flags that `chflags` gave a file, which C's `system.c` writes beside it: the kernel has no such thing for a program to say.
+private func flags(_ call: Int, _ at: Int) -> Int {
+    var all: UInt32 = 0
+    let n = with("user.\u{1}flags") { name in withUnsafeMutablePointer(to: &all) { system(call, at, name, Int(bitPattern: $0), 4) } }
+    return n == 4 ? Int(all) : 0
+}
+/// Whether a file is to stay as it is, as `UF_IMMUTABLE` and, unless it only grows, `UF_APPEND` say
+private func stays(_ path: String, _ grows: Bool = false) -> Bool { return with(path) { flags(192, $0) } & (grows ? 2 : 6) != 0 }
+
+public func _native_open(_ path: String, _ flags: Int32, _ mode: Int32) -> Int32 {
+    if flags & 0o1003 != 0, stays(path, flags & 0o2000 != 0) { return -1 }
+    return Int32(with(path) { system(257, here, $0, Int(flags), Int(mode)) })
+}
 public func _native_close(_ file: Int32) -> Int32 { Int32(system(3, Int(file))) }
 public func _native_read(_ file: Int32, _ into: UnsafeMutableRawPointer, _ count: Int) -> Int { system(0, Int(file), Int(bitPattern: into), count) }
 public func _native_write(_ file: Int32, _ from: UnsafeRawPointer, _ count: Int) -> Int {
@@ -86,7 +98,8 @@ public func _native_waiting(_ file: Int32) -> Int {
 }
 public func _native_sync(_ file: Int32) -> Int32 { Int32(system(74, Int(file))) }
 
-/// Words of `struct statx`.
+private extension [Int] { func and(_ more: () -> Int) -> [Int] { return isEmpty ? self : self + [more()] } }
+/// Words of `struct statx`, and the flags of the file
 private func told(_ call: (Int) -> Int) -> [Int] {
     var s = [UInt64](repeating: 0, count: 32)
     let r = s.withUnsafeMutableBytes { call(Int(bitPattern: $0.baseAddress!)) }
@@ -101,8 +114,8 @@ private func told(_ call: (Int) -> Int) -> [Int] {
     if low(0) & 0x800 == 0 { all[14] = all[12]; all[15] = all[13] }
     return all
 }
-public func _native_stat(_ path: String, _ follow: Bool) -> [Int] { told { at in with(path) { system(332, here, $0, follow ? 0 : 0x100, 0xFFF, at) } } }
-public func _native_stat(_ file: Int32) -> [Int] { told { at in with("") { system(332, Int(file), $0, 0x1000, 0xFFF, at) } } }
+public func _native_stat(_ path: String, _ follow: Bool) -> [Int] { told { at in with(path) { system(332, here, $0, follow ? 0 : 0x100, 0xFFF, at) } }.and { with(path) { flags(follow ? 191 : 192, $0) } } }
+public func _native_stat(_ file: Int32) -> [Int] { told { at in with("") { system(332, Int(file), $0, 0x1000, 0xFFF, at) } }.and { flags(193, Int(file)) } }
 public func _native_access(_ path: String, _ what: Int32) -> Int32 { Int32(with(path) { system(21, $0, Int(what)) }) }
 public func _native_list(_ path: String) -> [String] {
     let folder = _native_open(path, 0o2200000, 0)
@@ -125,9 +138,9 @@ public func _native_list(_ path: String) -> [String] {
     }
 }
 public func _native_mkdir(_ path: String, _ mode: Int32) -> Int32 { Int32(with(path) { system(83, $0, Int(mode)) }) }
-public func _native_rmdir(_ path: String) -> Int32 { Int32(with(path) { system(84, $0) }) }
-public func _native_unlink(_ path: String) -> Int32 { Int32(with(path) { system(87, $0) }) }
-public func _native_rename(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(82, $0, $1) }) }
+public func _native_rmdir(_ path: String) -> Int32 { stays(path) ? -1 : Int32(with(path) { system(84, $0) }) }
+public func _native_unlink(_ path: String) -> Int32 { stays(path) ? -1 : Int32(with(path) { system(87, $0) }) }
+public func _native_rename(_ from: String, _ to: String) -> Int32 { stays(from) || stays(to) ? -1 : Int32(with(from, to) { system(82, $0, $1) }) }
 public func _native_link(_ from: String, _ to: String) -> Int32 { Int32(with(from, to) { system(86, $0, $1) }) }
 public func _native_symlink(_ says: String, _ at: String) -> Int32 { Int32(with(says, at) { system(88, $0, $1) }) }
 /// What a call writes as text, in as much room as it may take

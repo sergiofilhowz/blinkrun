@@ -107,26 +107,37 @@ struct Manner {
     var isDatagram: Bool { return type == SOCK_DGRAM }
 }
 /// The files that never block, though the program may think so. What it thinks is kept where C has it too, which may change it
-/// or close the file: 1 that it blocks, 2 that it doesn't, and 0 of a file that isn't one of these, or is no more.
+/// or close the file: 1 that it blocks, 2 that it doesn't, and 0 of a file that isn't one of these, or is no more; and 4 more
+/// that a `fork` closes it.
 struct Manners {
     private var all: [Int32: Manner] = [:]
-    private var ways: UnsafeMutablePointer<UInt8>?
+    private var known: UnsafeMutablePointer<UInt8>?
+    private var ways: UnsafeMutablePointer<UInt8>? { return known ?? (UnsafeRawPointer(__error()!) + 16).load(as: UnsafeMutablePointer<UInt8>?.self) }
     private static let most = 1 << 20
+    private mutating func make() {
+        if known == nil { known = ways }
+        if known != nil { return }
+        known = UnsafeMutablePointer(bitPattern: _native_map(0, Manners.most, 3, 0x22, -1, 0))
+        (UnsafeMutableRawPointer(__error()!) + 16).storeBytes(of: known, as: UnsafeMutablePointer<UInt8>?.self)
+    }
+    func closes(_ file: Int32) -> Bool { return file >= 0 && file < Manners.most && (ways?[Int(file)] ?? 0) & 4 != 0 }
+    mutating func closes(_ file: Int32, _ is: Bool) {
+        guard file >= 0, file < Manners.most, `is` || ways != nil else { return }
+        make()
+        known![Int(file)] = known![Int(file)] & 3 | (`is` ? 4 : 0)
+    }
     subscript(file: Int32) -> Manner? {
         get {
-            guard let ways, file >= 0, file < Manners.most, ways[Int(file)] != 0 else { return nil }
+            guard let ways, file >= 0, file < Manners.most, ways[Int(file)] & 3 != 0 else { return nil }
             // One that C has made of another
             var one = all[file] ?? Manner()
-            one.blocks = ways[Int(file)] == 1
+            one.blocks = ways[Int(file)] & 3 == 1
             return one
         }
         set {
             guard file >= 0, file < Manners.most, newValue != nil || ways != nil else { return }
-            if ways == nil {
-                ways = UnsafeMutablePointer(bitPattern: _native_map(0, Manners.most, 3, 0x22, -1, 0))
-                (UnsafeMutableRawPointer(__error()!) + 16).storeBytes(of: ways, as: UnsafeMutablePointer<UInt8>?.self)
-            }
-            ways![Int(file)] = newValue.map { $0.blocks ? 1 : 2 } ?? 0
+            make()
+            known![Int(file)] = known![Int(file)] & 4 | (newValue.map { $0.blocks ? 1 : 2 } ?? 0)
             all[file] = newValue
         }
     }
@@ -273,6 +284,7 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
 
 @discardableResult public func close(_ file: Int32) -> Int32 {
     manners[file] = nil
+    manners.closes(file, false)
     forget(file)
     return done(_native_close(file))
 }
@@ -290,7 +302,7 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
 public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
 @discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 {
     let r = Int32(done(_native_call(33, Int(from), Int(to))))
-    if r >= 0, from != to { forget(r); manners[r] = manners[from] }
+    if r >= 0, from != to { forget(r); manners[r] = manners[from]; manners.closes(r, false) }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
