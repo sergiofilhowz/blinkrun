@@ -251,6 +251,12 @@ extension UIScreen {
     @_spi(Modules) public func picture() -> UIImage {
         UIImage(cgImage: list(scale: scale).image(width: Int(bounds.width * scale), height: Int(bounds.height * scale), scale: 1, opaque: true), scale: scale, orientation: .up)
     }
+    /// As the phone itself has it: its px lie as the phone is held upright, and how the app stands on it is said beside them.
+    @_spi(Modules) public func shot() -> UIImage {
+        let p = picture(), (way, back): (UIImage.Orientation, Int) = switch Phone.way { case .landscapeRight: (.left, 6); case .landscapeLeft: (.right, 8); case .portraitUpsideDown: (.down, 3); default: (.up, 1) }
+        guard way != .up, let c = p.cgImage else { return p }
+        return UIImage(cgImage: c.redrawn(width: c.width, height: c.height, orientation: back), scale: p.scale, orientation: way)
+    }
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
