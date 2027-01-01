@@ -607,7 +607,7 @@ const NO_CUT: usize = 0xFFFFFFFF
 pub fn (w: Program).standing() u64 {
     var n: u64 = w.c.standing()
     for one in [_]usize([
-        w.p.tree.nodes.len(),
+        w.p.tree.len(),
         w.p.tree.lists.len(),
         w.p.atoms.spans.len(),
         w.types.items.len(),
@@ -746,6 +746,17 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         rules: Rules.new(),
         system: "iOS",
     }
+    // Room that isn't used costs nothing. To move what is there does, and after a fork also to have
+    // it twice.
+    w.p.src->reserve(1 << 26)
+    w.p.tree->reserve(1 << 22, 1 << 23)
+    w.types.items->reserve(1 << 20)
+    w.types.lists->reserve(1 << 21)
+    w.facts.all->reserve(1 << 22)
+    w.decls->reserve(1 << 19)
+    w.params->reserve(1 << 18)
+    w.scopes->reserve(1 << 18)
+    w.picks->reserve(1 << 21)
     w.decls->push(Decl{ .. })
     w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })
     w.picks->push(Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 })
@@ -812,7 +823,7 @@ pub fn (w: Program).decl(id: u32) Decl {
 }
 
 pub fn (w: Program).node(id: u32) Node {
-    return w.p.tree.nodes[usize(id)]
+    return w.p.tree.at(id)
 }
 
 pub fn (w: Program).name_of(atom: u32) String in w {
@@ -849,7 +860,7 @@ pub fn (w: mut Program)->surface() {
 pub const TOO_DEEP: String = "this goes too deep: in what is nested in it, or in what rests on something else one after the other"
 
 pub fn (w: mut Program)->problem(node: u32, text: String) {
-    let at: u32 = w.p.tree.nodes[usize(node)].at
+    let at: u32 = w.p.tree.at(node).at
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
     }

@@ -1,0 +1,257 @@
+// The kinds of nodes as numbers: a kind takes four bytes where it stands, and one will do. Who adds
+// one gives it the next number here and a place at the end of `KINDS`.
+const KINDS: [124]Nk = [
+    Nk.Missing,
+    Nk.TypeName,
+    Nk.TypeArray,
+    Nk.TypeDictionary,
+    Nk.TypeOptional,
+    Nk.TypeForced,
+    Nk.TypeOf,
+    Nk.TypeTuple,
+    Nk.TypeItem,
+    Nk.TypeFunction,
+    Nk.TypeMeta,
+    Nk.TypeProtocol,
+    Nk.TypeSome,
+    Nk.TypeAny,
+    Nk.TypeAll,
+    Nk.TypeNot,
+    Nk.TypeMarked,
+    Nk.TypeEach,
+    Nk.TypeRepeat,
+    Nk.TypeHole,
+    Nk.IntLiteral,
+    Nk.FloatLiteral,
+    Nk.TextLiteral,
+    Nk.Interpolation,
+    Nk.TextValue,
+    Nk.RegexLiteral,
+    Nk.BoolLiteral,
+    Nk.NilLiteral,
+    Nk.Name,
+    Nk.Dollar,
+    Nk.Member,
+    Nk.Specialized,
+    Nk.Labelled,
+    Nk.Call,
+    Nk.Index,
+    Nk.Argument,
+    Nk.Tuple,
+    Nk.Paren,
+    Nk.ArrayLiteral,
+    Nk.DictionaryLiteral,
+    Nk.Closure,
+    Nk.MacroUse,
+    Nk.Prefix,
+    Nk.Postfix,
+    Nk.Sequence,
+    Nk.Op,
+    Nk.OpAssign,
+    Nk.OpChoose,
+    Nk.Infix,
+    Nk.Assign,
+    Nk.Ternary,
+    Nk.Cast,
+    Nk.OpAs,
+    Nk.OpIs,
+    Nk.Try,
+    Nk.Await,
+    Nk.AddressOf,
+    Nk.Chain,
+    Nk.Force,
+    Nk.Marked,
+    Nk.KeyPath,
+    Nk.PathMember,
+    Nk.PathIndex,
+    Nk.PathChain,
+    Nk.PathForce,
+    Nk.TypeValue,
+    Nk.Discard,
+    Nk.Binding,
+    Nk.IsPattern,
+    Nk.PatternName,
+    Nk.PatternHole,
+    Nk.PatternTuple,
+    Nk.PatternItem,
+    Nk.PatternTyped,
+    Nk.Block,
+    Nk.Body,
+    Nk.Return,
+    Nk.Throw,
+    Nk.Break,
+    Nk.Continue,
+    Nk.Fallthrough,
+    Nk.If,
+    Nk.Guard,
+    Nk.While,
+    Nk.Repeat,
+    Nk.For,
+    Nk.Switch,
+    Nk.Case,
+    Nk.CaseItem,
+    Nk.Do,
+    Nk.Catch,
+    Nk.Defer,
+    Nk.Yield,
+    Nk.Labeled,
+    Nk.ConditionLet,
+    Nk.ConditionCase,
+    Nk.Available,
+    Nk.Import,
+    Nk.Var,
+    Nk.Bind,
+    Nk.Accessor,
+    Nk.Function,
+    Nk.Init,
+    Nk.Deinit,
+    Nk.Subscript,
+    Nk.Struct,
+    Nk.Class,
+    Nk.Enum,
+    Nk.Actor,
+    Nk.Protocol,
+    Nk.Extension,
+    Nk.TypeAlias,
+    Nk.Associated,
+    Nk.EnumCase,
+    Nk.EnumItem,
+    Nk.Operator,
+    Nk.PrecedenceGroup,
+    Nk.Macro,
+    Nk.Parameter,
+    Nk.GenericParameter,
+    Nk.Requirement,
+    Nk.Mods,
+    Nk.Attribute,
+    Nk.Capture,
+]
+
+fn (k: Nk).code() u8 {
+    match k {
+        Nk.Missing => return 0
+        Nk.TypeName => return 1
+        Nk.TypeArray => return 2
+        Nk.TypeDictionary => return 3
+        Nk.TypeOptional => return 4
+        Nk.TypeForced => return 5
+        Nk.TypeOf => return 6
+        Nk.TypeTuple => return 7
+        Nk.TypeItem => return 8
+        Nk.TypeFunction => return 9
+        Nk.TypeMeta => return 10
+        Nk.TypeProtocol => return 11
+        Nk.TypeSome => return 12
+        Nk.TypeAny => return 13
+        Nk.TypeAll => return 14
+        Nk.TypeNot => return 15
+        Nk.TypeMarked => return 16
+        Nk.TypeEach => return 17
+        Nk.TypeRepeat => return 18
+        Nk.TypeHole => return 19
+        Nk.IntLiteral => return 20
+        Nk.FloatLiteral => return 21
+        Nk.TextLiteral => return 22
+        Nk.Interpolation => return 23
+        Nk.TextValue => return 24
+        Nk.RegexLiteral => return 25
+        Nk.BoolLiteral => return 26
+        Nk.NilLiteral => return 27
+        Nk.Name => return 28
+        Nk.Dollar => return 29
+        Nk.Member => return 30
+        Nk.Specialized => return 31
+        Nk.Labelled => return 32
+        Nk.Call => return 33
+        Nk.Index => return 34
+        Nk.Argument => return 35
+        Nk.Tuple => return 36
+        Nk.Paren => return 37
+        Nk.ArrayLiteral => return 38
+        Nk.DictionaryLiteral => return 39
+        Nk.Closure => return 40
+        Nk.MacroUse => return 41
+        Nk.Prefix => return 42
+        Nk.Postfix => return 43
+        Nk.Sequence => return 44
+        Nk.Op => return 45
+        Nk.OpAssign => return 46
+        Nk.OpChoose => return 47
+        Nk.Infix => return 48
+        Nk.Assign => return 49
+        Nk.Ternary => return 50
+        Nk.Cast => return 51
+        Nk.OpAs => return 52
+        Nk.OpIs => return 53
+        Nk.Try => return 54
+        Nk.Await => return 55
+        Nk.AddressOf => return 56
+        Nk.Chain => return 57
+        Nk.Force => return 58
+        Nk.Marked => return 59
+        Nk.KeyPath => return 60
+        Nk.PathMember => return 61
+        Nk.PathIndex => return 62
+        Nk.PathChain => return 63
+        Nk.PathForce => return 64
+        Nk.TypeValue => return 65
+        Nk.Discard => return 66
+        Nk.Binding => return 67
+        Nk.IsPattern => return 68
+        Nk.PatternName => return 69
+        Nk.PatternHole => return 70
+        Nk.PatternTuple => return 71
+        Nk.PatternItem => return 72
+        Nk.PatternTyped => return 73
+        Nk.Block => return 74
+        Nk.Body => return 75
+        Nk.Return => return 76
+        Nk.Throw => return 77
+        Nk.Break => return 78
+        Nk.Continue => return 79
+        Nk.Fallthrough => return 80
+        Nk.If => return 81
+        Nk.Guard => return 82
+        Nk.While => return 83
+        Nk.Repeat => return 84
+        Nk.For => return 85
+        Nk.Switch => return 86
+        Nk.Case => return 87
+        Nk.CaseItem => return 88
+        Nk.Do => return 89
+        Nk.Catch => return 90
+        Nk.Defer => return 91
+        Nk.Yield => return 92
+        Nk.Labeled => return 93
+        Nk.ConditionLet => return 94
+        Nk.ConditionCase => return 95
+        Nk.Available => return 96
+        Nk.Import => return 97
+        Nk.Var => return 98
+        Nk.Bind => return 99
+        Nk.Accessor => return 100
+        Nk.Function => return 101
+        Nk.Init => return 102
+        Nk.Deinit => return 103
+        Nk.Subscript => return 104
+        Nk.Struct => return 105
+        Nk.Class => return 106
+        Nk.Enum => return 107
+        Nk.Actor => return 108
+        Nk.Protocol => return 109
+        Nk.Extension => return 110
+        Nk.TypeAlias => return 111
+        Nk.Associated => return 112
+        Nk.EnumCase => return 113
+        Nk.EnumItem => return 114
+        Nk.Operator => return 115
+        Nk.PrecedenceGroup => return 116
+        Nk.Macro => return 117
+        Nk.Parameter => return 118
+        Nk.GenericParameter => return 119
+        Nk.Requirement => return 120
+        Nk.Mods => return 121
+        Nk.Attribute => return 122
+        Nk.Capture => return 123
+    }
+}

@@ -351,7 +351,7 @@ fn (w: mut Program)->beside_case(a: u32, b: u32) bool {
 pub fn (w: mut Program)->check_blocks(from: usize, to: usize) {
     var names = List<u32>.new()
     for i in from..<to {
-        let n: Node = w.p.tree.nodes[i]
+        let n: Node = w.p.tree.at(u32(i))
         match n.kind {
             Nk.Block => w->check_block(n.a)
             Nk.For => {

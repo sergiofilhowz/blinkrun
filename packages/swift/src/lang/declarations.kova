@@ -471,8 +471,8 @@ fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool, member: bool) u32
         if next.kind == Nk.PatternTyped && pattern.kind != Nk.PatternTyped && one.b == 0 {
             if one.c == 0 {
                 let typed: u32 = p->node(Nk.PatternTyped, pattern.at, one.a, next.b, 0)
-                p.tree.nodes[usize(typed)].end = pattern.end
-                p.tree.nodes[usize(out[i - 1])].a = typed
+                p.tree->set_end(typed, pattern.end)
+                p.tree->set_a(out[i - 1], typed)
             }
         }
     }

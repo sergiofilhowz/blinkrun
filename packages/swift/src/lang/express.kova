@@ -1158,7 +1158,7 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
             w.opening->add(node)
             let list: u32 = w.p.tree->list([what])
             let made = Node{ kind: n.kind, at: n.at, end: n.end, a: does.b, b: list, c: 0 }
-            w.p.tree.nodes[usize(node)] = made
+            w.p.tree->put(node, made)
             return w->call_of(node, made)
         }
     }
@@ -1408,7 +1408,7 @@ fn (w: mut Program)->fold(node: u32) {
     var at: usize = 0
     let root: u32 = w->fold_from(list, mut at, 0)
     let r: Node = w.node(root)
-    w.p.tree.nodes[usize(node)] = Node{ kind: r.kind, at: n.at, end: n.end, a: r.a, b: r.b, c: r.c }
+    w.p.tree->put(node, Node{ kind: r.kind, at: n.at, end: n.end, a: r.a, b: r.b, c: r.c })
 }
 
 // The level of an operator, twice, and one more if what follows binds to its right.

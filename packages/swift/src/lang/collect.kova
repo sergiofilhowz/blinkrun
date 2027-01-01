@@ -1098,7 +1098,7 @@ fn (w: mut Program)->declare_pattern(
             if name == W_SELF {
                 // static var `self`
                 name = NAMED_SELF
-                w.p.tree.nodes[usize(pattern)].a = name
+                w.p.tree->set_a(pattern, name)
             }
             w->declare(Dk.Var, bind, name, mods, parent, file, flags)
         }

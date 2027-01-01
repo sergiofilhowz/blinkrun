@@ -200,8 +200,8 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
     p->begin(body.a, body.b)
     p->next()
     let block: u32 = p->block_items(body.a)
-    p.tree.nodes[usize(block)].end = body.b + 1
-    p.tree.nodes[usize(node)].c = block
+    p.tree->set_end(block, body.b + 1)
+    p.tree->set_c(node, block)
     return block
 }
 
@@ -242,6 +242,7 @@ struct Place {
     repeats: u32,
     depth: u32,
     nodes: usize,
+    wide: usize,
     lists: usize,
 }
 
@@ -254,7 +255,8 @@ fn (p: Parser).place() Place {
         before: p.before,
         repeats: p.repeats,
         depth: p.depth,
-        nodes: p.tree.nodes.len(),
+        nodes: p.tree.len(),
+        wide: p.tree.count_wide(),
         lists: p.tree.lists.len(),
     }
 }
@@ -267,8 +269,7 @@ fn (p: mut Parser)->back(to: Place) {
     p.before = to.before
     p.repeats = to.repeats
     p.depth = to.depth
-    p.tree.nodes->keep_first(to.nodes)
-    p.tree.lists->keep_first(to.lists)
+    p.tree->keep_first(to.nodes, to.wide, to.lists)
 }
 
 fn (p: mut Parser)->node(kind: Nk, at: u32, a: u32, b: u32, c: u32) u32 {

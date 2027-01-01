@@ -2027,14 +2027,7 @@ fn (w: mut Program)->call_dynamically(c: Con, f: u32) bool {
             Node{ kind: Nk.Argument, at: called.end, end: n.end, a: label, b: literal, c: 0 },
         )
         let all: u32 = w.p.tree->list([only])
-        w.p.tree.nodes[usize(c.node)] = Node{
-            kind: n.kind,
-            at: n.at,
-            end: n.end,
-            a: member,
-            b: all,
-            c: 0,
-        }
+        w.p.tree->put(c.node, Node{ kind: n.kind, at: n.at, end: n.end, a: member, b: all, c: 0 })
     }
     let element: u32 = w->new_var(literal)
     var type: u32 = 0
@@ -2125,14 +2118,10 @@ fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
         inner = w.p.tree->push(
             Node{ kind: n.kind, at: n.at, end: n.end, a: n.a, b: before, c: n.c - trailing },
         )
-        w.p.tree.nodes[usize(c.node)] = Node{
-            kind: n.kind,
-            at: n.at,
-            end: n.end,
-            a: inner,
-            b: after,
-            c: n.c,
-        }
+        w.p.tree->put(
+            c.node,
+            Node{ kind: n.kind, at: n.at, end: n.end, a: inner, b: after, c: n.c },
+        )
     }
     let making: u32 = u32(w.s.calls.len())
     w.s.calls->push(CallInfo{ first: call.first, count: plain, node: inner })
