@@ -1706,6 +1706,9 @@ static const uint8_t modules_UIKit_SymbolWords_swift[] = {
 static const uint8_t modules_UIKit_Symbols_swift[] = {
 #embed "../../ios/modules/UIKit/Symbols.swift"
 };
+static const uint8_t modules_UIKit_SystemAsks_swift[] = {
+#embed "../../ios/modules/UIKit/SystemAsks.swift"
+};
 static const uint8_t modules_UIKit_Table_swift[] = {
 #embed "../../ios/modules/UIKit/Table.swift"
 };
@@ -1796,8 +1799,14 @@ static const uint8_t modules_XCTest_XCTest_swift[] = {
 static const uint8_t modules_XCUIAutomation_Application_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Application.swift"
 };
+static const uint8_t modules_XCUIAutomation_Audits_swift[] = {
+#embed "../../ios/modules/XCUIAutomation/Audits.swift"
+};
 static const uint8_t modules_XCUIAutomation_Elements_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift"
+};
+static const uint8_t modules_XCUIAutomation_Interruptions_swift[] = {
+#embed "../../ios/modules/XCUIAutomation/Interruptions.swift"
 };
 
 static const struct {
@@ -2373,6 +2382,7 @@ static const struct {
     {"modules/UIKit/SymbolSizes.swift", modules_UIKit_SymbolSizes_swift, sizeof modules_UIKit_SymbolSizes_swift},
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
+    {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
@@ -2403,7 +2413,9 @@ static const struct {
     {"modules/XCTest/Waiting.swift", modules_XCTest_Waiting_swift, sizeof modules_XCTest_Waiting_swift},
     {"modules/XCTest/XCTest.swift", modules_XCTest_XCTest_swift, sizeof modules_XCTest_XCTest_swift},
     {"modules/XCUIAutomation/Application.swift", modules_XCUIAutomation_Application_swift, sizeof modules_XCUIAutomation_Application_swift},
+    {"modules/XCUIAutomation/Audits.swift", modules_XCUIAutomation_Audits_swift, sizeof modules_XCUIAutomation_Audits_swift},
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift},
+    {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

@@ -75,7 +75,7 @@ final class AskedPiece: UIAccessibilityElement {
         let t = Thing(UIApplication.shared), info = Bundle.main
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        t.kids = UIWindow.seen.flatMap { of($0, true) }
+        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { of($0, true) }
         // What points at something comes with a window of its own, which has nothing.
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
@@ -87,6 +87,15 @@ final class AskedPiece: UIAccessibilityElement {
         return of(c, true).first ?? Thing(c)
     }
     private static weak var ground: UIView?
+    /// The phone's own: what it asks over the app
+    static func board() -> Thing {
+        Asked.isOn = true
+        defer { Asked.isOn = false }
+        let t = Thing(UIApplication.shared)
+        (t.kind, t.frame, t.label) = (.application, UIScreen.main.bounds, " ")
+        t.kids = Board.pane.map { of($0, true) } ?? []
+        return t
+    }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
@@ -194,11 +203,22 @@ final class AskedPiece: UIAccessibilityElement {
 
     // MARK: For who asks
 
+    private var own: UIView? { who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView }
+    private var sizes: UITraitCollection { own?.traitCollection ?? UIScreen.main.traitCollection }
+    /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go.
+    var over: String {
+        if let q = Board.question { return ["board", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}") }
+        for w in UIWindow.seen.reversed() {
+            guard let s = w.subviews.last(where: { ($0 as? Stage)?.way == .question }) as? Stage, let q = s.shown as? UIAlertController, q.preferredStyle == .alert else { continue }
+            return own?.isDescendant(of: s) == true ? "" : ["alert", q.title ?? "", q.leaves?.title ?? ""].joined(separator: "\u{1F}")
+        }
+        return ""
+    }
     func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
         all.append(self)
         func n(_ v: CGFloat) -> String { "\(Double((v * 1000).rounded() / 1000))" }
         let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
-        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? ""]
+        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
         out.append(0x1E)
         for k in kids { k.write(depth + 1, &out, &all) }
