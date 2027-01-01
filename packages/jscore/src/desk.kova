@@ -44,6 +44,7 @@ struct Desk implements jsvm::Host {
     // The calls of the program's functions that haven't come back, the last one on top.
     calls: List<Call>,
     seed: u64,
+    shelf: List<Compiled>,
 }
 
 struct Call {
@@ -70,6 +71,7 @@ fn Desk.new() Desk {
         kinds: Map<u32, List<u8>>.new(),
         calls: List<Call>.new(),
         seed: random(),
+        shelf: List<Compiled>.new(),
     }
 }
 

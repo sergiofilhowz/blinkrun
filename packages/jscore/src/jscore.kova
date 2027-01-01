@@ -38,6 +38,8 @@ struct All {
     // Fibers that wait for a request, and the machine that one is for now.
     idle: List<u32>,
     machine: usize,
+    // Lent to the desk of the machine that runs.
+    shelf: List<Compiled>,
 }
 
 struct Machine {
@@ -65,6 +67,7 @@ pub fn (s: mut Scripts)->ask(request: own List<u8>) List<u8> {
                     fibers: List<Fiber>.new(),
                     idle: List<u32>.new(),
                     machine: 0,
+                    shelf: List<Compiled>.new(),
                 },
             },
         )
@@ -128,6 +131,7 @@ fn (all: mut All)->run(machine: usize, fiber: u32, request: own List<u8>) List<u
     if all.machines[machine].rooms.len() > 0 {
         all.machines[machine].rooms[0].desk.request = own request
         all.machines[machine].rooms[0].desk.fiber = fiber
+        all.machines[machine].rooms[0].desk.shelf = take_shelf(mut all.shelf)
         go(
             mut all.machines[machine].rooms[0].desk.main,
             f.pointer,
@@ -136,6 +140,7 @@ fn (all: mut All)->run(machine: usize, fiber: u32, request: own List<u8>) List<u
         away = all.machines[machine].rooms[0].desk.away
         done = all.machines[machine].rooms[0].desk.done
         reply = take_list(mut all.machines[machine].rooms[0].desk.reply)
+        all.shelf = take_shelf(mut all.machines[machine].rooms[0].desk.shelf)
     }
     jsvm::use_stack(before)
     all.fibers[usize(fiber)].pointer = away
@@ -151,6 +156,10 @@ fn nothing() List<u8> {
 
 fn take_list(from: mut List<u8>) List<u8> {
     return mem::replace(mut from, List<u8>.new())
+}
+
+fn take_shelf(from: mut List<Compiled>) List<Compiled> {
+    return mem::replace(mut from, List<Compiled>.new())
 }
 
 // What a fiber does for each request.

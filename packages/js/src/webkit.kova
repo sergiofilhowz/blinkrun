@@ -287,6 +287,10 @@ fn (vm: mut Vm)->webkit_no_function(f: Value, constructing: bool) Thrown {
             what = "function"
         } else {
             what = vm.class_name(f)
+            let tag: Value = vm.inherited(f, SYM_TO_STRING_TAG)
+            if kind_of(vm.w(f.cell())) == T_HOST && tag.is_string() {
+                what = vm.text(tag)
+            }
         }
     }
     if constructing {

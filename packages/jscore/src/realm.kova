@@ -3,10 +3,15 @@ import jsvm
 // What a realm of JavaScriptCore has that differs from one of V8's.
 
 // Globals of ours that it doesn't know
-const STRANGERS: [1]String = ["Temporal"]
+const STRANGERS: [4]String = [
+    "AsyncDisposableStack",
+    "DisposableStack",
+    "SuppressedError",
+    "Temporal",
+]
 
 // `console` is there, and what is written to it goes to an inspector that nobody has open.
-const CONSOLE: [25]String = [
+const CONSOLE: [26]String = [
     "debug",
     "error",
     "log",
@@ -26,6 +31,7 @@ const CONSOLE: [25]String = [
     "timeLog",
     "timeEnd",
     "takeHeapSnapshot",
+    "screenshot",
     "timeStamp",
     "group",
     "groupCollapsed",

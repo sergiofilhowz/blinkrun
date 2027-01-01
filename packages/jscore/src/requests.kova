@@ -224,8 +224,8 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         ASK_RUN => {
             let source: String = r->text()
             let url: String = r->text()
-            let options = jsvm::Options{ first_line: r->word(), webkit: true, .. }
-            let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(source, url, options)
+            let line: u32 = r->word()
+            let code: jsvm::Code!jsvm::SyntaxError = d->code_of(source, url, line)
             if code.error != null {
                 return no_program(mut vm, code.error, url)
             }
