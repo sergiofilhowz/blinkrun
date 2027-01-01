@@ -282,6 +282,8 @@ pub struct Solver {
     steps: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // The parts of two tuples must have the same names: a member against what a protocol asks for
+    exact: bool,
     // Whether it has a number written with digits
     numbers: bool,
     // Whether a closure after a call went to the last that takes one, not to the first
@@ -328,6 +330,7 @@ pub fn Solver.new(base: u32) Solver {
         wrong_kind: false,
         steps: 0,
         loose: false,
+        exact: false,
         numbers: false,
         backward: false,
         goes: false,
@@ -754,6 +757,19 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Convert, Ck.Argument, Ck.Equal => {
             let a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
+            if c.now && w.types.kind(a) == Kd.Function && w->waits_for_pair(a, b) {
+                // `register(factory: make)` of two parameters where an `(Arguments) -> Any` is
+                // asked for, and nothing else says what the `Arguments` are
+                var parts = List<u32>.new()
+                for i in 0..<w.types.arity(a) {
+                    parts->push(0)
+                    parts->push(w.types.param(a, i))
+                }
+                let whole: u32 = w.types->make(Kd.Tuple, 0, parts)
+                if !w->unify(w->head(w.types.param(b, 0)), whole) {
+                    return false
+                }
+            }
             if w->must_wait(a, b, c.kind) {
                 return w->later(con)
             }
@@ -844,11 +860,12 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
-            if (b == T_VOID && a == T_VOID) || w->is_empty(a) {
+            if b == T_VOID && a == T_VOID {
                 return true
             }
-            if c.d == NEVER_ENDS {
-                // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks.
+            if c.d == NEVER_ENDS || w->is_empty(a) {
+                // `{ …; throw Bad() }`: whatever is asked for, and nothing if nobody asks; a
+                // `Never` if it is `{ fatalError() }`.
                 let inner: u32 = w->head(w.unwrapped(b))
                 if w.types.kind(inner) == Kd.Var {
                     // `T?`: still whatever is asked for, and less than one for a `T`.
@@ -1277,8 +1294,16 @@ fn (w: mut Program)->same_type(a: u32, b: u32, node: u32) bool {
                 return false
             }
             for i in 0..<(usize(x.count) / 2) {
-                if w.types.part(a, 2 * i) != w.types.part(b, 2 * i) {
+                // `Dictionary(uniqueKeysWithValues: Array(all))`: of pairs with names for its parts
+                // where one without is asked for
+                let p: u32 = w.types.part(a, 2 * i)
+                let q: u32 = w.types.part(b, 2 * i)
+                if p != q && (w.s.exact || (p != 0 && q != 0)) {
                     return false
+                }
+                if p != q {
+                    // Where both are there, the one with the names is meant, disfavored or not.
+                    w->cost(SC_WAITS)
                 }
                 if (
                     !w->relate_heads(

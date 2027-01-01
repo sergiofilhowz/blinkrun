@@ -183,6 +183,8 @@ pub struct Conformance {
     pub protocol: u32,
     // Where it is said: the declaration or an extension
     pub place: u32,
+    // And not only of a protocol that refines this one
+    pub said: bool,
 }
 
 pub enum Rk implements std::Equality {
@@ -313,6 +315,7 @@ pub struct Checked {
     pub type: u32,
     pub builder: u32,
     pub result: u32,
+    pub apart: u32,
     pub notes: List<Note>,
     pub wrong: String,
     pub wrong_node: u32,
@@ -470,6 +473,8 @@ pub struct Program {
     // The types that are being reduced, and the first of them that what is being worked out asked
     // for again: what rests on one that isn't done yet isn't kept.
     reducing: List<u64>,
+    // What `bound` is at
+    bounding: List<u32>,
     cut: usize,
     // Whether what is checked is the body of something `async`
     pub may_wait: bool,
@@ -579,6 +584,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         open_holes: false,
         core: 0,
         reducing: List<u64>.new(),
+        bounding: List<u32>.new(),
         cut: NO_CUT,
         may_wait: false,
         deep_try: [0, 0],
@@ -595,6 +601,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             type: 0,
             builder: 0,
             result: 0,
+            apart: 0,
             notes: List<Note>.new(),
             wrong: "",
             wrong_node: 0,
@@ -603,7 +610,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     )
     w.params->push(ParamInfo{ label: 0, name: 0, type: 0, flags: 0, value: 0, builder: 0, node: 0 })
     w.nominals->push(empty_nominal(0))
-    w.conformances->push(Conformance{ type: 0, protocol: 0, place: 0 })
+    w.conformances->push(Conformance{ type: 0, protocol: 0, place: 0, said: false })
     // 0 stands for "not known yet", `NO_GENERICS` for "none"
     for _ in 0..<2 {
         w.generics->push(

@@ -167,7 +167,7 @@ extension XCTestObservation {
     private var all: [any XCTestObservation] = []
     public func addTestObserver(_ o: any XCTestObservation) { if !all.contains(where: { $0 === o }) { all.append(o) } }
     public func removeTestObserver(_ o: any XCTestObservation) { all.removeAll { $0 === o } }
-    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { MainActor.assumeIsolated { f(o) } } }
+    func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { _here { f(o) } } }
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
 public struct XCTestError: Error, CustomNSError, Hashable, Sendable {

@@ -524,6 +524,7 @@ fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) b
     let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
     w.s.ctx = who.place
     w.s.place = saved.place
+    w.s.exact = true
     let env: u32 = w.env
     w.env = g
     for _ in args.len()..<w.generics[usize(of)].all.len() {

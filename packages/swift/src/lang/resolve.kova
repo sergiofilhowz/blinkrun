@@ -764,9 +764,13 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             for _ in (total - own_count)..<total {
                 list->push(w->fresh_var())
             }
-            // `x as Measurement`: its unit is a `Unit` when nothing says which.
+            // `x as Measurement`: its unit is a `Unit` when nothing says which. What is made by
+            // `Measurement(…)` says it by what it is given.
             let pack: u32 = w.types->make(Kd.Pack, 0, list.clone())
             for i in 0..<w.generics[usize(g)].requirements.len() {
+                if w.node(node).kind != Nk.TypeName {
+                    break
+                }
                 let r: Requirement = w.generics[usize(g)].requirements[i]
                 if r.kind == Rk.Inherits {
                     let a: u32 = w->substitute(r.a, g, pack, w.env)

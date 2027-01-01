@@ -277,9 +277,16 @@ fn (p: mut Parser)->past_module() bool {
 // Any word is a name after a dot.
 fn (p: mut Parser)->member_name() u32 {
     if p.is(Tk.Name) || p.is(Tk.Int) || p.is(Tk.Dollar) {
-        let atom: u32 = p.tok.atom
+        var atom: u32 = p.tok.atom
+        if atom == W_SELF && p.tok.quoted {
+            atom = NAMED_SELF
+        }
         p->next()
-        return atom
+        match atom {
+            W_DEINIT => return NAMED_DEINIT
+            W_SUBSCRIPT => return NAMED_SUBSCRIPT
+            _ => return atom
+        }
     }
     p->fail(p.tok.at, "the name of a member")
     return 0
@@ -548,6 +555,10 @@ fn (p: mut Parser)->argument() u32 {
         // as it follows an operator.
         if p.labels_next() {
             label = p.tok.atom
+            if label == W_WILD {
+                // `self.init(_: all)`
+                label = 0
+            }
             p->next()
             p->next()
         }

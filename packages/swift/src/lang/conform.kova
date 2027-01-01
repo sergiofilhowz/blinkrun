@@ -81,25 +81,28 @@ fn (w: mut Program)->conform(decl: u32, protocol: u32, place: u32) {
     if protocol == 0 {
         return
     }
-    w->conform_one(decl, protocol, place)
+    w->conform_one(decl, protocol, place, true)
     w->refine(protocol)
     for i in 0..<w.nominal(protocol).refines.len() {
-        w->conform_one(decl, w.nominal(protocol).refines[i], place)
+        w->conform_one(decl, w.nominal(protocol).refines[i], place, false)
     }
 }
 
-fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32) {
+fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32, said: bool) {
     let key: u64 = pair(decl, protocol)
     let known: ?u32 = w.conforming.get(key)
     if known != null {
-        // Said twice, once with a condition: the one without it counts.
-        if w.conformances[usize(known)].place != decl && place == decl {
-            w.conformances[usize(known)].place = decl
+        // Said twice, once with a condition: the one without it counts. What `Comparable` brings in
+        // one extension may be said in another with a condition of its own.
+        let now: Conformance = w.conformances[usize(known)]
+        if now.place != decl && (place == decl || (said && !now.said)) {
+            w.conformances[usize(known)].place = place
+            w.conformances[usize(known)].said = said
         }
         return
     }
     let id: u32 = u32(w.conformances.len())
-    w.conformances->push(Conformance{ type: decl, protocol: protocol, place: place })
+    w.conformances->push(Conformance{ type: decl, protocol: protocol, place: place, said: said })
     w.conforming->put(key, id)
     w.nominals[usize(w.decl(decl).info)].conforms->push(id)
 }

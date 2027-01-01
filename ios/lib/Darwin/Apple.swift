@@ -136,12 +136,15 @@ private func hook(_ name: String) -> UnsafeMutableRawPointer {
     if name == "malloc_logger" { _native_tell_blocks(Int(bitPattern: made)) }
     return made
 }
+/// Whether a test of Swift Testing runs now. In one of XCTest its functions have nothing to say, and aren't found.
+public var _isInTesting: () -> Bool = { false }
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CChar>!) -> UnsafeMutableRawPointer! {
     let name = String(cString: symbol)
     let whole = from == wholeProgram || from == UnsafeMutableRawPointer(bitPattern: -2)
     if whole, name == "malloc_logger" || name.hasPrefix("swift_task_enqueue") && name.hasSuffix("_hook") { return hook(name) }
     if whole, name.hasPrefix("$s") {
         let at = _symbol(name)
+        if at == 1, name.hasPrefix("$s7Testing"), !_isInTesting() { return nil }
         if at == 1 { unready("dlsym of \(name)") }
         return UnsafeMutableRawPointer(bitPattern: at)
     }

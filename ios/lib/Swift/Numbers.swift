@@ -34,8 +34,12 @@ protocol SignedNumeric: Numeric {
     mutating func negate()
 }
 extension SignedNumeric {
-    static prefix func - (operand: Self) -> Self { return 0 - operand }
-    mutating func negate() { self = -self }
+    static prefix func - (operand: Self) -> Self {
+        var result = operand
+        result.negate()
+        return result
+    }
+    mutating func negate() { self = 0 - self }
 }
 func abs<T: SignedNumeric & Comparable>(_ x: T) -> T { return x < (0 as T) ? -x : x }
 
@@ -119,6 +123,7 @@ extension BinaryInteger {
         return magnitude < n.magnitude ? Self(Int(self) + n) : self + Self(n)
     }
     func signum() -> Self { return self == 0 ? 0 : (self < 0 ? 0 - 1 : 1) }
+    var description: String { return String(self, radix: 10) }
     // Of two types of integers
     static func == <R: BinaryInteger>(lhs: Self, rhs: R) -> Bool { return _compareIntegers(lhs, rhs) == 0 }
     static func != <R: BinaryInteger>(lhs: Self, rhs: R) -> Bool { return _compareIntegers(lhs, rhs) != 0 }
@@ -130,6 +135,15 @@ extension BinaryInteger {
 func _compareIntegers<A: BinaryInteger, B: BinaryInteger>(_ a: A, _ b: B) -> Int {
     let low = a < (0 as A), other = b < (0 as B)
     if low != other { return low ? -1 : 1 }
+    if a.bitWidth > 128 || b.bitWidth > 128 {
+        // Of one sign, their words are in the order that they are, from the last.
+        let x = Array(a.words), y = Array(b.words), rest: UInt = low ? .max : 0
+        for i in (0 ..< Swift.max(x.count, y.count)).reversed() {
+            let p = i < x.count ? x[i] : rest, q = i < y.count ? y[i] : rest
+            if p != q { return p < q ? -1 : 1 }
+        }
+        return 0
+    }
     if a.bitWidth > 64 || b.bitWidth > 64 {
         // Of one sign, their bits are in the order that they are.
         if a._highWord != b._highWord { return a._highWord < b._highWord ? -1 : 1 }

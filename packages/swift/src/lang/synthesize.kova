@@ -38,7 +38,7 @@ fn (w: mut Program)->synthesize(decl: u32) {
                 if w->equals_by_raw(decl, c.place) {
                     var type = "Self"
                     if w.decl(decl).kind.is_class() {
-                        type = w.name_of(w.decl(decl).name).clone()
+                        type = w.path_of(decl)
                     }
                     text = "static func == (a: ${type}, b: ${type}) -> Swift.Bool { return a.rawValue == b.rawValue }"
                 }
@@ -120,6 +120,7 @@ fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool
                 && w.field(w.node(d.node).c, FN_BODY) != 0
                 && (first == 0 || w.label_first(d) == first)
                 && w->has_all_of(decl, place, d.parent)
+                && w->has_there(decl, place, c.place)
             ) {
                 return true
             }
@@ -127,6 +128,15 @@ fn (w: mut Program)->all_have(decl: u32, place: u32, name: u32, first: u32) bool
         }
     }
     return false
+}
+
+// Whether what a type is by one extension, with its `where`, it is in another one too.
+fn (w: mut Program)->has_there(decl: u32, place: u32, other: u32) bool {
+    if other == decl || other == place || !w.is_conditional(other) {
+        return true
+    }
+    let type: u32 = w->own_type(decl)
+    return w->place_holds(type, other, w->generics_of(place))
 }
 
 fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
@@ -639,11 +649,7 @@ pub fn (w: Program).has_value(field: u32) bool {
 
 fn (w: Program).says_optional(bind: Node) bool {
     let pattern: Node = w.node(bind.a)
-    if pattern.kind == Nk.PatternTyped {
-        let kind: Nk = w.node(pattern.b).kind
-        return kind == Nk.TypeOptional || kind == Nk.TypeForced
-    }
-    return false
+    return pattern.kind == Nk.PatternTyped && w.is_maybe(pattern.b)
 }
 
 // Whether an object can be made without anyone giving this field a value: `@Wrapper var x: Int?` is
@@ -1127,7 +1133,7 @@ fn (w: Program).cases_text(decl: u32) String {
 
 // An enum of keys without a raw type
 fn (w: Program).key_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 || w.keeps(decl, W_STRING_VALUE) {
+    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 {
         return ""
     }
     var values = ""
@@ -1137,16 +1143,26 @@ fn (w: Program).key_text(decl: u32) String {
         values->append("case .`${name}`: return \"${name}\"\n")
         names->append("case \"${name}\": self = .`${name}`\n")
     }
-    var out = "var stringValue: Swift.String {\nswitch self {\n${values}}\n}\n"
-    if w.nominal(decl).cases.len() == 0 {
-        out = "var stringValue: Swift.String { Swift.fatalError() }\n"
+    // Each of them is there for itself: one may be written, and the others not.
+    var out = ""
+    if !w.keeps(decl, W_STRING_VALUE) {
+        if w.nominal(decl).cases.len() == 0 {
+            out = "var stringValue: Swift.String { Swift.fatalError() }\n"
+        } else {
+            out = "var stringValue: Swift.String {\nswitch self {\n${values}}\n}\n"
+        }
     }
-    out->append(
-        "var intValue: Swift.Int? { return nil }\ninit?(intValue: Swift.Int) { return nil }\n",
-    )
-    out->append(
-        "init?(stringValue: Swift.String) {\nswitch stringValue {\n${names}default: return nil\n}\n}",
-    )
+    if !w.keeps(decl, W_INT_VALUE) {
+        out->append("var intValue: Swift.Int? { return nil }\n")
+    }
+    if !w.member_is(decl, W_INIT, W_INT_VALUE) {
+        out->append("init?(intValue: Swift.Int) { return nil }\n")
+    }
+    if !w.member_is(decl, W_INIT, W_STRING_VALUE) {
+        out->append(
+            "init?(stringValue: Swift.String) {\nswitch stringValue {\n${names}default: return nil\n}\n}",
+        )
+    }
     return out
 }
 
@@ -1310,7 +1326,11 @@ fn (w: mut Program)->decode_text(decl: u32) String {
     }
     var out = ""
     let keys: List<u32> = w.keys_of(decl, mut out)
-    let type: String = w.name_of(w.decl(decl).name).clone()
+    // An extension of `A.B` doesn't see a `B`.
+    var type = "Self"
+    if w.decl(decl).kind.is_class() {
+        type = w.path_of(decl)
+    }
     let own_ways: bool = w->has_own_ways("KeyedDecodingContainer", "decode")
     var before = ""
     if w.decl(decl).kind.is_class() {

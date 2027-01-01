@@ -310,9 +310,12 @@ fn (m: mut Maker)->declare_late(pattern: u32, type: u32) {
         return
     }
     let d: lang::Decl = m.w.decl(decl)
-    if (d.flags & lang::D_LET) == 0 && m.w.unwrapped(type) != 0 {
-        m->declare(decl, m->nil(type), true)
-        return
+    if (d.flags & lang::D_LET) == 0 {
+        let none: ?Val = m->first_nil(type)
+        if none != null {
+            m->declare(decl, none, true)
+            return
+        }
     }
     let kept: u32 = m->local_type(decl)
     let l: Layout = m->layout(kept)

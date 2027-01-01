@@ -999,8 +999,9 @@ pub fn (m: mut Maker)->first_value(decl: u32, type: u32, self_type: u32) Val {
         if m.kind_of(type) == lang::Kd.Stored {
             kept = m.w.types.at(type).a
         }
-        if m.w.unwrapped(kept) != 0 {
-            return m->to_kept(m->nil(kept), type)
+        let none: ?Val = m->first_nil(kept)
+        if none != null {
+            return m->to_kept(none, type)
         }
         m->say("`${m.w.name_of(d.name)}` has no first value")
         return Val.nothing(type)

@@ -621,6 +621,14 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                     w.s.choices->keep_first(first)
                 }
             }
+            if w.s.choices.len() == first + 1 {
+                let only: u32 = w.s.choices[first].decl
+                if w.decl(only).kind.is_type() && w.is_inside(w.s.ctx, only) {
+                    // `Iterator(…)` in the `Iterator<T>` that another type has: it is this one.
+                    w.s.choices[first].base = 0
+                    w.s.choices[first].how = HOW_PLAIN
+                }
+            }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
                 return self
             }
@@ -807,6 +815,13 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             let first: u8 = w.name_of(n.b)[0]
             if first < 'A' || first > 'Z' {
                 return 0
+            }
+            if n.b == W_BIG_TYPE {
+                let whole: u32 = w->as_written_type(n.a)
+                if whole == 0 {
+                    return 0
+                }
+                return w.types->make(Kd.Meta, whole, [])
             }
             let of: Node = w.node(n.a)
             let file: u32 = w.decl(w.s.ctx).file
@@ -1152,7 +1167,9 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
     if w.types.kind(from) == Kd.Var {
         let v: VarInfo = w.info(from)
         let whole: bool = v.kind == V_LITERAL && w->takes_literal(to, u32(v.lit), v.node)
-        if whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL) {
+        if (
+            c.now || whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL)
+        ) {
             w->convert(a, b, c.node)
             return true
         }
@@ -1588,7 +1605,15 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
     if t.kind != Kd.Nominal {
         return false
     }
-    w->close(source)
+    if (
+        w.is_core(into, W_BIG_WRITABLE_KEY_PATH)
+        || w.is_core(into, W_BIG_REFERENCE_WRITABLE_KEY_PATH)
+    ) {
+        // Whether it can be written through is seen once it's known what it goes by.
+        w.s.cons[usize(source)].b = 1
+    } else {
+        w->close(source)
+    }
     if t.count == 2 {
         if !w->unify(v, into) {
             return false
@@ -1606,6 +1631,16 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
 // A key path of which nothing is asked
 fn (w: mut Program)->free_key_path(c: Con) bool {
     let kind: u32 = w.path_kind(c.node)
+    if c.b != 0 {
+        let asked: u32 = w->head(c.a)
+        if kind == W_BIG_KEY_PATH {
+            return w->fail(c.node, "this can't be changed by a key path")
+        }
+        if kind == W_BIG_WRITABLE_KEY_PATH && w.is_core(asked, W_BIG_REFERENCE_WRITABLE_KEY_PATH) {
+            return w->fail(c.node, "a key path changes only what an object has for another")
+        }
+        return true
+    }
     return w->unify(w->head(c.a), w->core_of(kind, [c.c, c.d]))
 }
 
@@ -2301,6 +2336,21 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     }
     let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder)
     let made: Checked = w.checked[usize(done)].clone()
+    if result == 0 && made.apart != 0 && made.wrong.len() == 0 {
+        if c.d == 5 {
+            return w->fail(
+                made.apart,
+                "this isn't the `${w->show_type(made.result)}` that it gives before",
+            )
+        }
+        // `return A()` and `return B()`: where that goes may say that it is an `any P`.
+        var later: Con = c
+        later.done = false
+        later.queued = false
+        later.d = 5
+        w.s.cons->push(later)
+        return true
+    }
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {
         return w->fail(made.wrong_node, made.wrong)

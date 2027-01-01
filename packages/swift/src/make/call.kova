@@ -536,7 +536,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let d: lang::Decl = m.w.decl(r.decl)
     let p: lang::ParamInfo = m.w.params[usize(d.info) + i]
     if p.value == lang::VALUE_NIL {
-        return m->nil(type)
+        return m->first_nil(type) ?? m->nil(type)
     }
     if p.value == lang::VALUE_OWN {
         let l: Layout = m->layout(r.self_type)
