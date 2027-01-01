@@ -31,6 +31,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [libjpeg-turbo](https://libjpeg-turbo.org) | Arithmetic and tables of JPEG: `packages/gfx/src/codec/jpeg*.kova` | [IJG](#libjpeg-turbo) |
 | [Brotli](https://github.com/google/brotli) | The static dictionary and its transforms: `brotli/tables.kova` in `packages/net/src` and `packages/gfx/src` | [MIT](#brotli) |
 | Unicode's Character Database 16, CLDR 47, UTS #46, emoji data and [ICU](https://icu.unicode.org) | Tables and rules in `packages/text`, `packages/gfx/src/ucd`, `packages/net/src/idna` | [Unicode v3](#unicode) |
+| [ICU](https://icu.unicode.org)'s dictionaries | The words of Thai, Lao, Khmer and Burmese, and how a text is cut by them: `packages/text/src/segment/*_words.kova`, `dictionary.kova` | [Unicode v3](#unicode), and [BSD-2-Clause for Lao, BSD-3-Clause for Burmese](#words-of-lao-and-burmese) |
 | [hyph-utf8](https://github.com/hyphenation/tex-hyphen), TeX's hyphenation patterns | Where words of English, German, French, Spanish, Italian, Portuguese and Dutch may be cut: `packages/text/src/hyphens/*_table.kova` | [MIT, BSD-3-Clause and their own](#hyphenation-patterns) |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
@@ -1762,6 +1763,94 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+```
+
+## Words of Lao and Burmese
+
+From ICU, written in another form by `packages/text/tools/word_tables.py`. The dictionaries of Thai and Khmer have [Unicode's licence](#unicode); these two have more.
+
+Lao:
+
+```text
+Copyright (C) 2016 and later: Unicode, Inc. and others.
+License & terms of use: http://www.unicode.org/copyright.html
+Copyright (c) 2015 International Business Machines Corporation
+and others. All Rights Reserved.
+
+Project: https://github.com/rober42539/lao-dictionary
+Dictionary: https://github.com/rober42539/lao-dictionary/laodict.txt
+License: https://github.com/rober42539/lao-dictionary/LICENSE.txt
+         (copied below)
+
+    This file is derived from the above dictionary version of Nov 22, 2020
+ ----------------------------------------------------------------------
+ Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+
+ Redistributions of source code must retain the above copyright notice, this
+ list of conditions and the following disclaimer. Redistributions in binary
+ form must reproduce the above copyright notice, this list of conditions and
+ the following disclaimer in the documentation and/or other materials
+ provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+ --------------------------------------------------------------------------
+```
+
+Burmese:
+
+```text
+ Copyright (c) 2014 International Business Machines Corporation
+ and others. All Rights Reserved.
+
+ This list is part of a project hosted at:
+   github.com/kanyawtech/myanmar-karen-word-lists
+
+ --------------------------------------------------------------------------
+ Copyright (c) 2013, LeRoy Benjamin Sharon
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met: Redistributions of source code must retain the above
+ copyright notice, this list of conditions and the following
+ disclaimer.  Redistributions in binary form must reproduce the
+ above copyright notice, this list of conditions and the following
+ disclaimer in the documentation and/or other materials provided
+ with the distribution.
+
+   Neither the name Myanmar Karen Word Lists, nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+ CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS
+ BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+ TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+ TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
+ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ SUCH DAMAGE.
+ --------------------------------------------------------------------------
 ```
 
 ## Hyphenation patterns
