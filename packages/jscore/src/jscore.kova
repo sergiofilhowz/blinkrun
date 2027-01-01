@@ -12,8 +12,8 @@ const R_VALUE: u8 = 0
 // A value was thrown.
 const R_THREW: u8 = 1
 
-// "Call this function and come back with `resume`": a fiber, a context, its number, that
-// of the object it is called on or 0, its arguments.
+// "Call this function and come back with `resume`": a fiber, a context, its number, that of the
+// object it is called on or 0, its arguments.
 const R_CALL: u8 = 2
 
 const R_NOTHING: u8 = 3

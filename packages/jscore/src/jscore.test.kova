@@ -115,3 +115,83 @@ test "a script calls a function of the program, which runs another script" {
     same(end->byte(), V_NUMBER)
     same(end->real(), 12)
 }
+
+test "a large script stays compiled for other contexts, by its text and its name" {
+    var c: Client = Client.new()
+    var text: String = "var total = 0;\n"
+    for i in 0..<400 {
+        text->append("function f${i}() { total += ${i}; return total }\n")
+    }
+    text->append("f1() + f2()")
+    same(c->number(text), 4)
+    same(c->number(text), 4)
+    same(c.s.all[0].it.shelf.len(), 1)
+    // A machine of its own runs the same code with variables of its own.
+    var first: List<u8> = c.head(ASK_MACHINE)
+    put_text(mut first, "en-US")
+    put_text(mut first, "UTC")
+    let made: List<u8> = c.s->ask(own first)
+    var r = Reader{ bytes: own made, at: 5 }
+    c.machine = r->word()
+    same(c->number("globalThis.total === undefined ? 1 : 0"), 1)
+    same(c->number(text), 4)
+    same(c.s.all[0].it.shelf.len(), 1)
+}
+
+// What an error says and where: the texts are JavaScriptCore's, as a Mac has them. There are many
+// more in packages/swift/programs/js-errors.swift.
+const SAID: [24]String = [
+    "null.x",
+    "null is not an object (evaluating \'null.x\') 1:5 global code@",
+    "var o = {}; o.p.q",
+    "undefined is not an object (evaluating \'o.p.q\') 1:16 global code@",
+    "o.f(1)",
+    "o.f is not a function. (In \'o.f(1)\', \'o.f\' is undefined) 1:4 global code@",
+    "new o",
+    "Object is not a constructor (evaluating \'new o\') 1:1 global code@",
+    "nope",
+    "Can\'t find variable: nope 1:5 global code@",
+    "const k = 1; k = 2",
+    "Attempted to assign to readonly property. 1:15 global code@",
+    "1 in 5",
+    "5 is not an Object. (evaluating \'1 in 5\') 1:6 global code@",
+    "1n + 1",
+    "Invalid mix of BigInt and other type in addition. 1:1 global code@",
+    "JSON.parse('{bad')",
+    "JSON Parse error: Expected \'}\' 1:11 parse@[native code]\nglobal code@",
+    "JSON.parse('')",
+    "JSON Parse error: Unexpected EOF 1:11 parse@[native code]\nglobal code@",
+    "[...o]",
+    "Spread syntax requires ...iterable[Symbol.iterator] to be a function 1:5 global code@",
+    "(function f() { null.x })()",
+    "null is not an object (evaluating \'null.x\') 1:21 f@\nglobal code@",
+]
+
+test "errors say what JavaScriptCore says" {
+    var c: Client = Client.new()
+    for i in 0..<(SAID.len() / 2) {
+        var r = Reader{ bytes: c.s->ask(c.source(SAID[i * 2])), at: 4 }
+        same(r->byte(), R_THREW)
+        same(r->byte(), V_OBJECT)
+        let place: u32 = r->word()
+        var ask: List<u8> = c.head(ASK_INVOKE)
+        ask->push(V_GLOBAL)
+        put_text(mut ask, "said")
+        put_word(mut ask, 1)
+        ask->push(V_HELD)
+        put_word(mut ask, place)
+        c.s->ask(
+            c.source(
+                "function said(e) { return e.message + ' ' + e.line + ':' + e.column + ' ' + e.stack }",
+            ),
+        )
+        r = Reader{ bytes: c.s->ask(own ask), at: 4 }
+        same(r->byte(), R_VALUE)
+        ask = c.head(ASK_TEXT)
+        r->byte()
+        ask->push(V_HELD)
+        put_word(mut ask, r->word())
+        r = Reader{ bytes: c.s->ask(own ask), at: 5 }
+        same(r->text(), SAID[i * 2 + 1])
+    }
+}

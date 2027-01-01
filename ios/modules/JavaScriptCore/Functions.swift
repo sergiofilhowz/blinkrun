@@ -13,7 +13,10 @@ final class Function {
     static func of(_ value: Any) -> Function? {
         let block = value as? _BlockObject
         let function = block?.function ?? value
-        guard let shape = Shape.of(type(of: function)) else { return nil }
+        guard let shape = Shape.of(type(of: function)) else {
+            if "\(type(of: function))".contains(") -> ") { unready("a function with more than 16 parameters for JavaScript") }
+            return nil
+        }
         return Function(value, block, shape.kinds) { r, c, _ in try shape.call(function, &r, c) }
     }
     init(_ value: Any, _ identity: AnyObject?, _ kinds: [UInt8], _ run: @escaping (inout Reply, JSContext, AnyObject?) throws -> Any?) {
