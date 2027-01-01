@@ -247,6 +247,8 @@ pub struct Module {
     pub six: bool,
     // `SWIFT_STRICT_CONCURRENCY`: `MINIMAL`, `TARGETED` or `COMPLETE`, which Swift 6 always is
     pub strict: u8 = 0,
+    // The oldest system that it is made for, as `read_version` has it; 0 if that isn't asked
+    pub oldest: u32 = 0,
     // The features that are asked for by name, as atoms
     pub features: Set<u32> = Set<u32>.new(),
 }
@@ -490,6 +492,8 @@ pub struct Program {
     pub default_types: Map<u32, u32>,
     // What is found of actors
     rules: Rules,
+    // The system that it is for, as `@available` names it
+    pub system: String,
 }
 
 const NO_CUT: usize = 0xFFFFFFFF
@@ -596,6 +600,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         throwing: 0,
         default_types: Map<u32, u32>.new(),
         rules: Rules.new(),
+        system: "iOS",
     }
     w.decls->push(Decl{ .. })
     w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })

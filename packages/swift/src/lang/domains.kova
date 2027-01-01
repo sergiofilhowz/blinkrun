@@ -66,6 +66,12 @@ pub struct Rules {
     quiet: bool,
     // Where to tell what is wrong with something that isn't written anywhere, or 0
     instead: u32,
+    // What is used and may not be there, or is deprecated; since when things are, and since when
+    // Apple's are
+    uses: List<Use>,
+    old: List<Use>,
+    since: Map<u32, Since>,
+    table: Map<String, Since>,
 }
 
 fn Rules.new() Rules {
@@ -86,6 +92,10 @@ fn Rules.new() Rules {
         given: Map<u32, u32>.new(),
         quiet: false,
         instead: 0,
+        uses: List<Use>.new(),
+        old: List<Use>.new(),
+        since: Map<u32, Since>.new(),
+        table: Map<String, Since>.new(),
     }
     // What is around everything
     out.rooms->push(

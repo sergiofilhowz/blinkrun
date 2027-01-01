@@ -53,6 +53,8 @@ pub struct Module {
     // `-default-isolation MainActor`
     pub main: bool,
     pub language: [2]u32,
+    // The oldest system that it is made for, "17.0"; empty where nothing says so
+    pub oldest: String,
     // What is in C, how it is compiled, where Swift finds its headers, and which others it calls
     pub c_files: List<String>,
     pub c_flags: List<String>,
@@ -78,6 +80,7 @@ pub fn Module.of(name: String) Module {
         words: List<String>.new(),
         main: false,
         language: [5, 0],
+        oldest: "",
         c_files: List<String>.new(),
         c_flags: List<String>.new(),
         headers: "",

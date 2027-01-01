@@ -56,6 +56,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     }
     w->check_crossings()
     w->check_vows(modules)
+    w->check_since(modules)
     return count
 }
 
