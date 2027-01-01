@@ -303,6 +303,8 @@ public final class DisplayList: @unchecked Sendable {
             for part in all { part.withUnsafeBytes { if let from = $0.baseAddress { (UnsafeMutableRawPointer(to.baseAddress!) + made).copyMemory(from: from, byteCount: $0.count); made += $0.count } } }
         }
     }
+    /// Whether a picture of it would be the same as that of another one.
+    public func isSame(as other: DisplayList) -> Bool { words == other.words }
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
         CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
     }

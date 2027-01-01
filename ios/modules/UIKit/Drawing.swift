@@ -220,12 +220,16 @@ extension UIView {
 extension UIScreen {
     /// All that is on the screen, as somebody who looks at the phone sees it.
     @_spi(Modules) public func picture() -> UIImage {
+        UIImage(cgImage: list(scale: scale).image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
+    }
+    /// The same as a list, with so many px to a point.
+    func list(scale: CGFloat) -> DisplayList {
         let list = DisplayList(), all = UIWindow.seen
         for w in all { w.layoutIfNeeded() }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1)))
         for w in all { w.layer.write(into: list, scale: scale) }
         Looks.status(into: list, all.last { $0.windowLevel == .normal }, width: bounds.width)
-        return UIImage(cgImage: list.image(width: Int(nativeBounds.width), height: Int(nativeBounds.height), scale: 1, opaque: true), scale: scale, orientation: .up)
+        return list
     }
 }

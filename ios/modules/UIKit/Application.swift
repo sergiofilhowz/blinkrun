@@ -188,7 +188,7 @@ extension UIApplication {
         // The first screen: what was asked for once it shows is done, too.
         for _ in 0..<3 { _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        while true { RunLoop.main.run(until: .distantFuture) }
+        OpenApp.go()
     }
 }
 extension UIApplication {
