@@ -892,7 +892,7 @@ fn (w: Program).given_to_closure(node: u32, n: Node, type: u32) u32 {
         }
         // `$0`, or `_`
         let name = "$${i}"
-        var at: u32 = w.facts[usize(node)].pick
+        var at: u32 = w.facts.at(node).pick
         for at != 0 {
             let x: Pick = w.picks[usize(at)]
             if x.how == HOW_LOCAL && w.p.atoms.name(w.decl(x.decl).name) == name {
