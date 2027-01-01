@@ -47,6 +47,33 @@ extension Publisher where Failure == Never {
     public func sink(receiveValue: @escaping (Output) -> Void) -> AnyCancellable { hear(receiveValue, end: { _ in }) }
     public func assign<R: AnyObject>(to path: ReferenceWritableKeyPath<R, Output>, on root: R) -> AnyCancellable { sink { root[keyPath: path] = $0 } }
 }
+/// What reads values out of a text, and what writes them as one
+public protocol TopLevelDecoder { associatedtype Input; func decode<T: Decodable>(_ type: T.Type, from: Input) throws -> T }
+public protocol TopLevelEncoder { associatedtype Output; func encode<T: Encodable>(_ value: T) throws -> Output }
+extension JSONDecoder: TopLevelDecoder { public typealias Input = Data }
+extension JSONEncoder: TopLevelEncoder { public typealias Output = Data }
+extension PropertyListDecoder: TopLevelDecoder { public typealias Input = Data }
+extension PropertyListEncoder: TopLevelEncoder { public typealias Output = Data }
+extension Publisher {
+    /// Ends with the first error that `f` throws.
+    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> AnyPublisher<T, any Error> {
+        AnyPublisher { v, e in
+            var over = false, own: AnyCancellable?
+            own = hear({ x in
+                if over { return }
+                do { v(try f(x)) } catch { over = true; e(.failure(error)); own?.cancel() }
+            }, end: { end in
+                if over { return }
+                switch end { case .finished: e(.finished); case .failure(let error): e(.failure(error)) }
+            })
+            return AnyCancellable { own?.cancel() }
+        }
+    }
+    public func decode<T: Decodable, D: TopLevelDecoder>(type: T.Type, decoder: D) -> AnyPublisher<T, any Error> where D.Input == Output { tryMap { try decoder.decode(type, from: $0) } }
+}
+extension Publisher where Output: Encodable {
+    public func encode<E: TopLevelEncoder>(encoder: E) -> AnyPublisher<E.Output, any Error> { tryMap { try encoder.encode($0) } }
+}
 extension Publisher where Output: Equatable {
     public func removeDuplicates() -> AnyPublisher<Output, Failure> { AnyPublisher { v, e in var last: Output?; return hear({ if $0 != last { last = $0; v($0) } }, end: e) } }
 }

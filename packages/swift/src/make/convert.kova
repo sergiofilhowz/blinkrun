@@ -51,6 +51,9 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         if to == m.ids.any_error && m->holds_nserror(v.type) {
             return m->to_any(m->property(v, lang::W_X_NS_ERROR), to)
         }
+        if to == m.ids.any_error && m.is_class(v.type) && v.type == m.w->error_class() {
+            return m->error_of(v)
+        }
         return m->to_any(v, to)
     }
     match into.kind {
@@ -785,6 +788,14 @@ fn (m: mut Maker)->error_object(v: Val, of: u32) Val {
     return m->call(r, vals([m->to_any(v, any_error)]), Val.nothing(lang::T_VOID))
 }
 
+// The error that an `NSError` stands for, or itself.
+fn (m: mut Maker)->error_of(v: Val) Val {
+    let module: u32 = m.w.module_of(m.decl_of(v.type))
+    let decl: u32 = m.w.global_named(module, lang::W_X_CONVERT_NSERROR_TO_ERROR)
+    let r: Request = Request.of(decl, m->empty_pack(), 0, m.mark())
+    return m->call(r, vals([m->some(v)]), Val.nothing(lang::T_VOID))
+}
+
 // An object seen as another type of objects, that it is known to be
 fn (m: mut Maker)->object_as(v: Val, to: u32) Val {
     if m.kind_of(to) == lang::Kd.Any {
@@ -810,13 +821,19 @@ fn (m: mut Maker)->value_of_object(v: Val, to: u32, out: u32) Val {
         return none
     }
     let bridged: u32 = m.w.core_type(lang::W_X_OBJECTIVE_CBRIDGEABLE)
-    if of == m.w->error_class() && !m.w->satisfies(to, bridged, lang::NO_GENERICS) {
-        return none
-    }
+    let other: bool = of == m.w->error_class() && !m.w->satisfies(to, bridged, lang::NO_GENERICS)
     if m.w->as_type(v.type, m.decl_of(of), lang::NO_GENERICS) == 0 {
         return none
     }
     let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    if other {
+        // `nserror as? E`
+        let module: u32 = m.w.module_of(m.decl_of(of))
+        let decl: u32 = m.w.global_named(module, lang::W_X_ORIGIN_OF_NSERROR)
+        let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [to])
+        let r: Request = Request.of(decl, pack, 0, m.mark())
+        return m->call(r, vals([m->convert(v, any_object)]), none).as_type(out)
+    }
     return m->by_function(lang::W_X_FROM_OBJECT, [to], m->convert(v, any_object), none, out)
 }
 

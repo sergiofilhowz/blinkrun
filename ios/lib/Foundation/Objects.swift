@@ -33,8 +33,6 @@ public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
 
 open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
     public init() {}
-    /// What others hung onto it: `objc_setAssociatedObject`.
-    final var associated: [UnsafeRawPointer: Associated]?
 
     open func isEqual(_ object: Any?) -> Bool {
         guard let object = object as? NSObject else { return false }
@@ -243,6 +241,8 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         (kind, bits) = (68, 0)
         super.init(holding: decimal)
     }
+    /// Apple's gives no object, where the type says that there is one.
+    public convenience init() { unready("NSNumber() without a value") }
     public convenience init(value: Bool) { self.init(kind: "B", bits: value ? 1 : 0) }
     public convenience init(value: Int8) { self.init(kind: "c", bits: UInt64(bitPattern: Int64(value))) }
     public convenience init(value: UInt8) { self.init(kind: "C", bits: UInt64(value)) }
@@ -383,16 +383,20 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
             return Formatted.text(hasSign ? "%ld" : "%lu", [Int64(bitPattern: bits)], locale)
         }
         if !isReal { return hasSign ? String(Int64(bitPattern: bits)) : String(bits) }
-        return kind == 102 ? realText(real, digits: 7) : realText(real, digits: 17)
+        return realText(real)
     }
     open override var description: String { description(withLocale: nil) }
-    private func realText(_ v: Double, digits: Int) -> String {
+    private func realText(_ v: Double) -> String {
         if v.isNaN { return "nan" }
         if v.isInfinite { return v < 0 ? "-inf" : "inf" }
         if v == 0 { return v.sign == .minus ? "-0" : "0" }
-        // Apple's is `%.16g`, that the shortest text is too when it has no 17th digit.
-        let short = shortestText(digits == 7 ? Float(v).description : v.description, digits: digits == 7 ? 7 : 16)
-        return digits == 17 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) > 16 ? String(format: "%.16g", v) : short
+        if kind == 102 { return String(format: "%.7g", v) }
+        // Apple's is `%.16g`. The shortest text is that too if a 16th digit can't tell it from the number: where the number is whole, or what is
+        // between two of them is less than half of such a digit (a 1 may be a 9.99… in truth).
+        let short = shortestText(v.description, digits: 16)
+        let first = short.utf8.first { $0 >= 49 && $0 <= 57 } ?? 57, size = abs(v)
+        if size < 0x1p53 && v == v.rounded() || first > 49 && first < 52 && size > 1e-300 && short.utf8.reduce(0, { $1 >= 48 && $1 <= 57 ? $0 + 1 : $0 }) < 16 { return short }
+        return String(format: "%.16g", v)
     }
 }
 

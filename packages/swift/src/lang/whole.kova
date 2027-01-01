@@ -111,6 +111,9 @@ fn (w: mut Program)->check_repeat(id: u32) {
     if d.name == 0 || (d.flags & (D_SYNTHETIC | D_LOCAL)) != 0 || d.kind == Dk.Extension {
         return
     }
+    if d.name == W_WILD {
+        return
+    }
     var at: u32 = d.next
     for at != 0 {
         if w->repeats(at, id) {

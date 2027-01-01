@@ -369,6 +369,7 @@ extension String: StringProtocol, RangeReplaceableCollection {
     }
     init?(validatingCString cString: UnsafePointer<CChar>) { self.init(validatingUTF8: cString) }
     init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self = E._decode(units) }
+    init?<S: Sequence, E: _UnicodeEncoding>(validating units: S, as encoding: E.Type) where S.Element == E.CodeUnit { self.init(validating: Array(units), as: encoding) }
     init?<C: Collection, E: _UnicodeEncoding>(validating units: C, as encoding: E.Type) where C.Element == E.CodeUnit {
         guard let made = E._validate(units) else { return nil }
         self = made
@@ -948,6 +949,7 @@ struct DefaultStringInterpolation: StringInterpolationProtocol, Sendable {
     var debugDescription: String { return _quoted(_text) }
     var utf8CodeUnitCount: Int { return _text._count }
     var hasPointerRepresentation: Bool { return true }
+    var unicodeScalar: Unicode.Scalar { fatalError("StaticString should have Unicode scalar representation") }
     var isASCII: Bool { return _text._isASCII }
     var utf8Start: UnsafePointer<UInt8> { return UnsafePointer(_address: _staticBytes(_text)) }
     func withUTF8Buffer<R>(_ body: (UnsafeBufferPointer<UInt8>) -> R) -> R { return body(UnsafeBufferPointer(start: utf8Start, count: utf8CodeUnitCount)) }

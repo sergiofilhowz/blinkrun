@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-// Swift Testing. The compiler writes each `@Test` and `@Suite` down as a `_Test` and a `_TestSuite`, and calls `_macro_expect` for
+// Swift Testing. The compiler writes each `@Test` and `@Suite` down as a `_WrittenTest` and a `_TestSuite`, and calls `_macro_expect` for
 // `#expect`; XCTest has the loop that runs them, one after the other, each in a task of its own.
 
 public struct Comment: RawRepresentable, Hashable, Sendable, Codable, ExpressibleByStringInterpolation, CustomStringConvertible {
@@ -100,27 +100,34 @@ public struct Test: Sendable, Identifiable {
 public struct _TestSuite {
     let name: String?, traits: [any SuiteTrait]
     public init(_ name: String? = nil, _ traits: any SuiteTrait...) { (self.name, self.traits) = (name, traits) }
+    // `@Suite(.serialized)`: a name that isn't there is no `nil`.
+    public init(_ first: any SuiteTrait, _ others: any SuiteTrait...) { (name, traits) = (nil, [first] + others) }
 }
-public struct _Test {
+public struct _WrittenTest {
     public typealias Body = @Sendable () async throws -> Void
     let name: String, said: String?, traits: [any TestTrait], cases: [(words: String?, run: Body)]
     private init(_ n: String, _ s: String?, _ t: [any TestTrait], _ c: [(String?, Body)]) { (name, said, traits, cases) = (n, s, t, c) }
     public init(_ n: String, _ s: String? = nil, _ t: any TestTrait..., body: @escaping Body) { self.init(n, s, t, [(nil, body)]) }
-    public init<C: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) {
-        self.init(n, s, t, c.map { one in nonisolated(unsafe) let one = one; return (String(describingForTest: one), { try await body(one) }) })
+    public init(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., body: @escaping Body) { self.init(n, nil, [first] + t, [(nil, body)]) }
+    public init<C: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) { self.init(n, s, t, Self.each(c, body)) }
+    public init<C: Collection>(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., arguments c: C, body: @escaping @Sendable (C.Element) async throws -> Void) { self.init(n, nil, [first] + t, Self.each(c, body)) }
+    public init<A: Collection, B: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) { self.init(n, s, t, Self.both(a, b, body)) }
+    public init<A: Collection, B: Collection>(_ n: String, _ first: any TestTrait, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) { self.init(n, nil, [first] + t, Self.both(a, b, body)) }
+    private static func each<C: Collection>(_ c: C, _ body: @escaping @Sendable (C.Element) async throws -> Void) -> [(String?, Body)] {
+        c.map { one in nonisolated(unsafe) let one = one; return (String(describingForTest: one), { try await body(one) }) }
     }
-    public init<A: Collection, B: Collection>(_ n: String, _ s: String? = nil, _ t: any TestTrait..., arguments a: A, _ b: B, body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) {
-        self.init(n, s, t, a.flatMap { x in b.map { y in nonisolated(unsafe) let both = (x, y); return ("\(String(describingForTest: x)), \(String(describingForTest: y))", { try await body(both.0, both.1) }) } })
+    private static func both<A: Collection, B: Collection>(_ a: A, _ b: B, _ body: @escaping @Sendable (A.Element, B.Element) async throws -> Void) -> [(String?, Body)] {
+        a.flatMap { x in b.map { y in nonisolated(unsafe) let both = (x, y); return ("\(String(describingForTest: x)), \(String(describingForTest: y))", { try await body(both.0, both.1) }) } }
     }
 }
 /// Adds a test to those of its suite.
-@MainActor public func _add(_ all: inout [_TestGroup], _ id: String, _ group: String, _ suites: [_TestSuite], _ t: _Test) {
+@MainActor public func _add(_ all: inout [_TestGroup], _ id: String, _ group: String, _ suites: [_TestSuite], _ t: _WrittenTest) {
     if all.last?.name != group { all.append(_TestGroup(group)) }
     all[all.count - 1].tests.append((id, { Running.run(id, suites, t) }))
 }
 @MainActor enum Running {
     nonisolated(unsafe) static var failures = 0, known: [(Issue) -> Bool] = [], sides: String?
-    static func run(_ id: String, _ suites: [_TestSuite], _ t: _Test) {
+    static func run(_ id: String, _ suites: [_TestSuite], _ t: _WrittenTest) {
         let traits: [any Trait] = suites.flatMap { $0.traits.map { $0 as any Trait } } + t.traits.map { $0 as any Trait }
         let test = Test(id: id, name: t.name, displayName: t.said, traits: traits)
         let shown = t.said.map { "\"\($0)\"" } ?? t.name, began = ProcessInfo.processInfo.systemUptime
@@ -148,14 +155,14 @@ public struct _Test {
         print(failures == 0 ? "✔ Test \(shown) passed after \(took) seconds." : "✘ Test \(shown) failed after \(took) seconds with \(failures) issue\(failures == 1 ? "" : "s").")
         _TestReport.tell(failures == 0 ? "passed" : "failed")
     }
-    static func one(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _Test.Body) async {
+    static func one(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _WrittenTest.Body) async {
         do { try await scoped(test, c, traits, body) } catch is ExpectationFailedError {} catch let why as Skipped { print("  \(why.why ?? "cancelled")") } catch { Issue.record(error) }
     }
-    static func scoped(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _Test.Body) async throws {
+    static func scoped(_ test: Test, _ c: Test.Case, _ traits: ArraySlice<any Trait>, _ body: @escaping _WrittenTest.Body) async throws {
         guard let first = traits.first else { return try await body() }
         try await open(first, test, c) { try await scoped(test, c, traits.dropFirst(), body) }
     }
-    static func open<T: Trait>(_ t: T, _ test: Test, _ c: Test.Case, _ body: @escaping _Test.Body) async throws {
+    static func open<T: Trait>(_ t: T, _ test: Test, _ c: Test.Case, _ body: @escaping _WrittenTest.Body) async throws {
         if let scope = t.scopeProvider(for: test, testCase: c) { try await scope.provideScope(for: test, testCase: c, performing: body) } else { try await body() }
     }
 }
@@ -286,7 +293,7 @@ public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = fal
     defer { Running.known.removeLast(); if !some && !isIntermittent { Issue.said(.knownIssueNotRecorded, "Known issue was not recorded", comment, l) } }
     do { try body() } catch { Issue.record(error, sourceLocation: l) }
 }
-nonisolated(nonsending) public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, sourceLocation l: SourceLocation = SourceLocation(), _ body: () async throws -> Void, when: () async -> Bool = { true }, matching: @escaping (Issue) -> Bool = { _ in true }) async rethrows {
+nonisolated(nonsending) public func withKnownIssue(_ comment: Comment? = nil, isIntermittent: Bool = false, isolation: (any Actor)? = nil, sourceLocation l: SourceLocation = SourceLocation(), _ body: () async throws -> Void, when: () async -> Bool = { true }, matching: @escaping (Issue) -> Bool = { _ in true }) async rethrows {
     guard await when() else { return try await body() }
     var some = false
     Running.known.append { if matching($0) { some = true; return true }; return false }

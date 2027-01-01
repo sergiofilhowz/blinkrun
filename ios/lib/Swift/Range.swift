@@ -58,6 +58,7 @@ extension Range: Sequence, Collection, BidirectionalCollection, RandomAccessColl
     func _customContainsEquatableElement(_ element: Bound) -> Bool? { return lowerBound <= element && element < upperBound }
 }
 typealias CountableRange<Bound: Strideable> = Range<Bound>
+typealias CountablePartialRangeFrom<Bound: Strideable> = PartialRangeFrom<Bound> where Bound.Stride: SignedInteger
 typealias CountableClosedRange<Bound: Strideable> = ClosedRange<Bound>
 
 @frozen struct ClosedRange<Bound: Comparable> {

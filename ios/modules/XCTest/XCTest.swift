@@ -27,8 +27,8 @@ private func within<R>(_ why: String?, _ o: XCTExpectedFailure.Options, _ f: () 
     return try f()
 }
 public final class XCTAttachment: NSObject, @unchecked Sendable {
-    public enum Lifetime: Int, Sendable { case deleteOnSuccess = 1, keepAlways = 0 }
-    public enum ImageQuality: Int, Sendable { case original, medium, low }
+    @_foreign("XCTAttachmentLifetime") public enum Lifetime: Int, Sendable { case deleteOnSuccess = 1, keepAlways = 0 }
+    @_foreign("XCTImageQuality") public enum ImageQuality: Int, Sendable { case original, medium, low }
     public var name: String?, lifetime = Lifetime.deleteOnSuccess, userInfo: [AnyHashable: Any]?
     public let uniformTypeIdentifier: String
     let payload: Data?

@@ -290,6 +290,82 @@ enum DecodingError: Error {
     }
 }
 
+extension CodingKey {
+    // Names that have what a path is written with are put in backticks.
+    var _escaped: String {
+        let name = stringValue
+        var special = false
+        for c in name.utf8 where c == 46 || c == 92 || c == 96 { special = true }
+        if !special { return name }
+        var out = "`"
+        for c in name {
+            if c == "\\\\" || c == "`" { out += "\\\\" }
+            out.append(c)
+        }
+        return out + "`"
+    }
+}
+func _codingProblem(_ what: String, _ path: [any CodingKey], _ text: String, _ under: (any Error)?) -> String {
+    var out = what
+    if !path.isEmpty {
+        out += ". Path: "
+        var first = true
+        for key in path {
+            if let i = key.intValue {
+                out += "[" + i.description + "]"
+            } else {
+                if !first { out += "." }
+                out += key._escaped
+            }
+            first = false
+        }
+    }
+    if !text.isEmpty { out += ". Debug description: " + text }
+    if let one = under { out += ". Underlying error: " + String(describing: one) }
+    return out
+}
+extension EncodingError {
+    var _domain: String { return "NSCocoaErrorDomain" }
+    var _code: Int { return 4866 }
+}
+extension DecodingError {
+    var _domain: String { return "NSCocoaErrorDomain" }
+    var _code: Int {
+        switch self {
+        case .keyNotFound, .valueNotFound: return 4865
+        case .typeMismatch, .dataCorrupted: return 4864
+        }
+    }
+}
+extension EncodingError: CustomDebugStringConvertible {
+    var debugDescription: String {
+        switch self {
+        case let .invalidValue(value, c):
+            return _codingProblem("EncodingError.invalidValue: \\(String(reflecting: value)) (\\(type(of: value)))", c.codingPath, c.debugDescription, c.underlyingError)
+        }
+    }
+}
+extension DecodingError: CustomDebugStringConvertible {
+    var debugDescription: String {
+        switch self {
+        case let .typeMismatch(type, c):
+            return _codingProblem("DecodingError.typeMismatch: Expected value of type \\(type)", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .valueNotFound(type, c):
+            return _codingProblem("DecodingError.valueNotFound: Expected value of type \\(type)", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .keyNotFound(key, c):
+            return _codingProblem("DecodingError.keyNotFound: Key '\\(key.stringValue)' not found in keyed decoding container", c.codingPath, c.debugDescription, c.underlyingError)
+        case let .dataCorrupted(c):
+            return _codingProblem("DecodingError.dataCorrupted: Data was corrupted", c.codingPath, c.debugDescription, c.underlyingError)
+        }
+    }
+}
+
+// The types of what is kept, from who would read it: nobody does.
+func _decodeType<W, T>(_ read: (W) -> T) -> T.Type { return T.self }
+func _decodeIfPresentType<W, T>(_ read: (W) -> T?) -> T.Type { return T.self }
+func _encode<T>(_ value: T, _ write: (T) throws -> Void) throws { try write(value) }
+func _encode<T>(_ value: T?, _ write: (T) throws -> Void) throws { if let value = value { try write(value) } }
+
 // A key by its name alone, for what the compiler writes for enums with values
 struct _NamedKey: CodingKey {
     let stringValue: String
@@ -298,22 +374,16 @@ struct _NamedKey: CodingKey {
     var intValue: Int? { return nil }
     init?(intValue: Int) { return nil }
 }
-func _onlyKey<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ decoder: any Decoder) throws -> K {
+func _onlyKey<K: CodingKey, T>(_ c: KeyedDecodingContainer<K>, _ decoder: any Decoder, _ whole: T.Type) throws -> K {
     let all = c.allKeys
     if all.count != 1 {
-        throw DecodingError.typeMismatch(K.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid number of keys found, expected one."))
+        throw DecodingError.typeMismatch(T.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid number of keys found, expected one."))
     }
     return all[0]
 }
 
-extension RawRepresentable where Self: Encodable, RawValue: Encodable {
-    func encode(to encoder: any Encoder) throws {
-        var c = encoder.singleValueContainer()
-        try c.encode(rawValue)
-    }
-}
 extension RawRepresentable where Self: Decodable, RawValue: Decodable {
-    init(from decoder: any Decoder) throws {
+    init(_raw decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(RawValue.self)
         guard let made = Self(rawValue: raw) else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \\(_typeName(Self.self, false)) from invalid \\(_typeName(RawValue.self, false)) value \\(raw)"))
@@ -321,6 +391,8 @@ extension RawRepresentable where Self: Decodable, RawValue: Decodable {
         self = made
     }
 }
+''' + each('''extension RawRepresentable where Self: Encodable, RawValue == @T { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == @T { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }''') + '''
 extension String: Codable {
     init(from decoder: any Decoder) throws { self = try decoder.singleValueContainer().decode(String.self) }
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }
@@ -330,6 +402,9 @@ extension Range: Codable where Bound: Codable {
         var c = try decoder.unkeyedContainer()
         let low = try c.decode(Bound.self)
         let high = try c.decode(Bound.self)
+        if !(low <= high) {
+            throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \\(Range.self) with a lowerBound (\\(low)) greater than upperBound (\\(high))"))
+        }
         self.init(uncheckedBounds: (lower: low, upper: high))
     }
     func encode(to encoder: any Encoder) throws {
@@ -338,11 +413,26 @@ extension Range: Codable where Bound: Codable {
         try c.encode(upperBound)
     }
 }
+extension PartialRangeUpTo: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(upperBound) }
+}
+extension PartialRangeThrough: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(upperBound) }
+}
+extension PartialRangeFrom: Codable where Bound: Codable {
+    init(from decoder: any Decoder) throws { var c = try decoder.unkeyedContainer(); self.init(try c.decode(Bound.self)) }
+    func encode(to encoder: any Encoder) throws { var c = encoder.unkeyedContainer(); try c.encode(lowerBound) }
+}
 extension ClosedRange: Codable where Bound: Codable {
     init(from decoder: any Decoder) throws {
         var c = try decoder.unkeyedContainer()
         let low = try c.decode(Bound.self)
         let high = try c.decode(Bound.self)
+        if !(low <= high) {
+            throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \\(ClosedRange.self) with a lowerBound (\\(low)) greater than upperBound (\\(high))"))
+        }
         self.init(uncheckedBounds: (lower: low, upper: high))
     }
     func encode(to encoder: any Encoder) throws {

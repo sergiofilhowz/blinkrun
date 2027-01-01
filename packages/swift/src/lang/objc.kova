@@ -127,7 +127,7 @@ pub fn objc_setter(name: String) String {
 }
 
 // `@objc(name:)`
-fn (w: Program).objc_given(d: Decl) String {
+pub fn (w: Program).objc_given(d: Decl) String {
     let node: u32 = w.attribute_of(d.mods, W_OBJC)
     if node == 0 {
         return ""

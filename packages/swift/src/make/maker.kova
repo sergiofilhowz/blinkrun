@@ -110,6 +110,8 @@ pub struct Maker {
     // Of a declaration and its arguments: which one is an `any` to be opened, + 1
     to_open: Map<u64, u32>,
     witnesses: Map<Key, Found>,
+    // Which `init`s of classes may put another object in the place of theirs
+    replacing: Map<u32, bool>,
     // For each call or macro, the parameter each argument goes to: a list in `lists`
     fits: Map<u32, u32>,
     // The value of the `let (a, b) = …` whose names are being given theirs, and which that is; or 0
@@ -306,6 +308,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         revealed: Map<u32, u32>.new(),
         to_open: Map<u64, u32>.new(),
         witnesses: Map<Key, Found>.new(),
+        replacing: Map<u32, bool>.new(),
         fits: Map<u32, u32>.new(),
         whole: Val.nothing(lang::T_VOID),
         whole_of: 0,

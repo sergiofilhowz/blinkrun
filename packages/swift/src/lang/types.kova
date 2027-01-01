@@ -175,7 +175,8 @@ fn (p: mut Parser)->type_simple() u32 {
                 p->next()
                 let arguments: u32 = p->type_arguments()
                 of = p->node(Nk.TypeName, at, atom, arguments, of)
-                if !p.is(Tk.Dot) || p.tok.fresh {
+                // The `.` may be on a line of its own.
+                if !p.is(Tk.Dot) {
                     return of
                 }
                 // `.Type` is no member; the loop of `type_postfix` reads it.

@@ -45,7 +45,7 @@ public struct TimeZone: Hashable, Codable, CustomStringConvertible, CustomDebugS
 
     public static func == (a: TimeZone, b: TimeZone) -> Bool { a.auto == b.auto && (a.zone === b.zone || a.identifier == b.identifier) }
     public func hash(into h: inout Hasher) { h.combine(auto); if !auto { h.combine(identifier) } }
-    public var description: String { "\(identifier) (\(auto ? "autoupdatingCurrent" : zone === Zone.system ? "current" : "fixed"))" }
+    public var description: String { auto ? "autoupdating \(identifier)" : identifier.hasPrefix("GMT") ? "GMT (\(secondsFromGMT()))" : identifier }
     public var debugDescription: String { description }
     private enum Keys: String, CodingKey { case identifier, autoupdating }
     public init(from decoder: any Decoder) throws {
@@ -314,7 +314,7 @@ final class Zone: @unchecked Sendable {
 }
 
 open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
-    public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
+    @_foreign("NSTimeZoneNameStyle") public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
     let held: TimeZone
     init(_ t: TimeZone) { held = t }
     public convenience init?(name: String) { guard let t = TimeZone(identifier: name) else { return nil }; self.init(t) }

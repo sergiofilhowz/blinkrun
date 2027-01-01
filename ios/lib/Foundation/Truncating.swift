@@ -1,31 +1,64 @@
 // A number of Swift's out of an object, as `NSNumber`'s own properties give it, or only if nothing is lost.
 
-extension BinaryInteger where Self: FixedWidthInteger {
-    init?(whole n: NSNumber) {
-        if n.isReal { self.init(exactly: n.doubleValue) } else if n.isDecimal { guard n.decimalValue == Decimal(n.int64Value) else { return nil }; self.init(exactly: n.int64Value) }
-        else if n.hasSign { self.init(exactly: n.int64Value) } else { self.init(exactly: n.uint64Value) }
-    }
+extension Int8 {
+    public init(truncating number: NSNumber) { self = number.int8Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.int8Value) == number else { return nil }; self = number.int8Value }
 }
-extension Int { public init(truncating n: NSNumber) { self = n.intValue }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension Int8 { public init(truncating n: NSNumber) { self = n.int8Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension Int16 { public init(truncating n: NSNumber) { self = n.int16Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension Int32 { public init(truncating n: NSNumber) { self = n.int32Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension Int64 { public init(truncating n: NSNumber) { self = n.int64Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension UInt { public init(truncating n: NSNumber) { self = n.uintValue }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension UInt8 { public init(truncating n: NSNumber) { self = n.uint8Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension UInt16 { public init(truncating n: NSNumber) { self = n.uint16Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension UInt32 { public init(truncating n: NSNumber) { self = n.uint32Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension UInt64 { public init(truncating n: NSNumber) { self = n.uint64Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
-extension Double {
-    public init(truncating n: NSNumber) { self = n.doubleValue }
-    public init?(exactly n: NSNumber) { let d = n.doubleValue; guard n.isReal || NSNumber(value: d) == n else { return nil }; self = d }
+extension UInt8 {
+    public init(truncating number: NSNumber) { self = number.uint8Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.uint8Value) == number else { return nil }; self = number.uint8Value }
+}
+extension Int16 {
+    public init(truncating number: NSNumber) { self = number.int16Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.int16Value) == number else { return nil }; self = number.int16Value }
+}
+extension UInt16 {
+    public init(truncating number: NSNumber) { self = number.uint16Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.uint16Value) == number else { return nil }; self = number.uint16Value }
+}
+extension Int32 {
+    public init(truncating number: NSNumber) { self = number.int32Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.int32Value) == number else { return nil }; self = number.int32Value }
+}
+extension UInt32 {
+    public init(truncating number: NSNumber) { self = number.uint32Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.uint32Value) == number else { return nil }; self = number.uint32Value }
+}
+extension Int64 {
+    public init(truncating number: NSNumber) { self = number.int64Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.int64Value) == number else { return nil }; self = number.int64Value }
+}
+extension UInt64 {
+    public init(truncating number: NSNumber) { self = number.uint64Value }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.uint64Value) == number else { return nil }; self = number.uint64Value }
+}
+extension Int {
+    public init(truncating number: NSNumber) { self = number.intValue }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.intValue) == number else { return nil }; self = number.intValue }
+}
+extension UInt {
+    public init(truncating number: NSNumber) { self = number.uintValue }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.uintValue) == number else { return nil }; self = number.uintValue }
+}
+extension Bool {
+    public init(truncating number: NSNumber) { self = number.boolValue }
+    public init?(exactly number: NSNumber) { guard NSNumber(value: number.boolValue) == number else { return nil }; self = number.boolValue }
 }
 extension Float {
-    public init(truncating n: NSNumber) { self = n.floatValue }
-    public init?(exactly n: NSNumber) { let f = n.floatValue; guard Double(f) == n.doubleValue || n.doubleValue.isNaN else { return nil }; self = f }
+    public init(truncating number: NSNumber) { self = number.floatValue }
+    public init?(exactly number: NSNumber) {
+        guard let value = number.isReal || number.isDecimal ? Float(exactly: number.doubleValue) : number.kind == 81 ? Float(exactly: number.uint64Value) : Float(exactly: number.int64Value) else { return nil }
+        self = value
+    }
 }
-extension CGFloat { public init(truncating n: NSNumber) { self.init(n.doubleValue) }; public init?(exactly n: NSNumber) { guard let d = Double(exactly: n) else { return nil }; self.init(d) } }
-extension Bool {
-    public init(truncating n: NSNumber) { self = n.boolValue }
-    public init?(exactly n: NSNumber) { if n == 0 { self = false } else if n == 1 { self = true } else { return nil } }
+extension Double {
+    public init(truncating number: NSNumber) { self = number.doubleValue }
+    public init?(exactly number: NSNumber) {
+        guard let value = number.isReal || number.isDecimal ? number.doubleValue : number.kind == 81 ? Double(exactly: number.uint64Value) : Double(exactly: number.int64Value) else { return nil }
+        self = value
+    }
+}
+extension CGFloat {
+    public init(truncating number: NSNumber) { self = CGFloat(number.doubleValue) }
+    public init?(exactly number: NSNumber) { guard let value = Double(exactly: number) else { return nil }; self = CGFloat(value) }
 }

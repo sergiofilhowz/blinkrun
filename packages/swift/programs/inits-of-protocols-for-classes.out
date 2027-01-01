@@ -1,0 +1,43 @@
+made 8
+8
+made 3
+gone 3
+made 3
+gone 3
+3 nil 3
+made 7
+gone 7
+7
+threw
+E 10
+gone d 10
+gone 8
+x nil true
+{"a":"q","b":"r"}
+4 f4 [1, 2, 8]
+G 6 own [1, 2, 12]
+read 5
+gone f5
+f5
+no
+gone g own
+gone f3
+nil []
+F f42
+gone g own
+gone f2
+gone f2
+f2 f2 2 5
+gone f4
+gone f5
+gone g own
+gone f1
+5 1
+gone g own
+gone f2
+late
+gone f42
+gone g own
+gone f6
+gone f4
+exit 0

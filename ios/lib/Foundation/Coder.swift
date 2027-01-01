@@ -1,7 +1,7 @@
 // NSCoder, and the archive that Apple's systems keep objects in: a property list of all of them, each said by its number.
 
 open class NSCoder: NSObject {
-    public enum DecodingFailurePolicy: Int, Sendable { case raiseException, setErrorAndReturn }
+    @_foreign("NSDecodingFailurePolicy") public enum DecodingFailurePolicy: Int, Sendable { case raiseException, setErrorAndReturn }
     open var allowsKeyedCoding: Bool { false }
     open var requiresSecureCoding: Bool { false }
     open var allowedClasses: [AnyClass]? { nil }

@@ -785,6 +785,12 @@ extension DecodingError: CustomDebugStringConvertible {
     }
 }
 
+// The types of what is kept, from who would read it: nobody does.
+func _decodeType<W, T>(_ read: (W) -> T) -> T.Type { return T.self }
+func _decodeIfPresentType<W, T>(_ read: (W) -> T?) -> T.Type { return T.self }
+func _encode<T>(_ value: T, _ write: (T) throws -> Void) throws { try write(value) }
+func _encode<T>(_ value: T?, _ write: (T) throws -> Void) throws { if let value = value { try write(value) } }
+
 // A key by its name alone, for what the compiler writes for enums with values
 struct _NamedKey: CodingKey {
     let stringValue: String
@@ -801,14 +807,8 @@ func _onlyKey<K: CodingKey, T>(_ c: KeyedDecodingContainer<K>, _ decoder: any De
     return all[0]
 }
 
-extension RawRepresentable where Self: Encodable, RawValue: Encodable {
-    func encode(to encoder: any Encoder) throws {
-        var c = encoder.singleValueContainer()
-        try c.encode(rawValue)
-    }
-}
 extension RawRepresentable where Self: Decodable, RawValue: Decodable {
-    init(from decoder: any Decoder) throws {
+    init(_raw decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(RawValue.self)
         guard let made = Self(rawValue: raw) else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \(_typeName(Self.self, false)) from invalid \(_typeName(RawValue.self, false)) value \(raw)"))
@@ -816,6 +816,38 @@ extension RawRepresentable where Self: Decodable, RawValue: Decodable {
         self = made
     }
 }
+extension RawRepresentable where Self: Encodable, RawValue == Bool { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Bool { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == String { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == String { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Double { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Double { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Float { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Float { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int8 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int8 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int16 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int16 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int32 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int32 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int64 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int64 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt8 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt8 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt16 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt16 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt32 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt32 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt64 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt64 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int128 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int128 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt128 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt128 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
 extension String: Codable {
     init(from decoder: any Decoder) throws { self = try decoder.singleValueContainer().decode(String.self) }
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }

@@ -23,11 +23,14 @@ while IFS='|' read -r _ package version tests pass fail _; do
     if [ ! -d "$folder" ]; then
         git clone -q -c advice.detachedHead=false --depth 1 --branch "$version" "$url.git" "$folder" || exit 1
     fi
+    what=$folder/Package.swift
+    # The tests of one read a file that only its Xcode project carries, and those of the other are only there.
+    case $name in SwiftyJSON | DeepDiff) what=$(echo "$folder"/*.xcodeproj) ;; esac
     if [ -n "${FETCH:-}" ]; then
         echo "$folder"
         continue
     fi
-    timeout -k 5 "${LIMIT:-900}" "$ios" test "$folder" -j "${JOBS:-4}" --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
+    timeout -k 5 "${LIMIT:-900}" "$ios" test "$what" -j "${JOBS:-4}" --output "$out/$name" >"$out/$name.log" 2>&1 </dev/null
     passed=$(sed -n 's/^  \([0-9]*\) passed (.*/\1/p' "$out/$name.log" | tail -1)
     failed=$(sed -n 's/^  \([0-9]*\) failed, by reason:/\1/p' "$out/$name.log" | tail -1)
     all=$(sed -n 's/^Running \([0-9]*\) tests.*/\1/p' "$out/$name.log" | head -1)

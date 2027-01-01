@@ -251,6 +251,7 @@ pub fn (p: mut Parser)->attribute() u32 {
                         && text != "_native"
                         && text != "_c"
                         && text != "_layout"
+                        && text != "_alignment"
                         && text != "_foreign"
                     )
                     || text == "inline"

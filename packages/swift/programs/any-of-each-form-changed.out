@@ -1,0 +1,14 @@
+Big(name: "new", sides: 7, list: [1, 5, 3, 5], other: nil) Big(name: "big", sides: 4, list: [1, 2, 3], other: nil)
+[main.Big(name: "new?", sides: 8, list: [1, 5, 3, 5, 8], other: nil), main.Big(name: "new!", sides: 9, list: [7, 5, 3, 5, 8], other: nil), main.Big(name: "big", sides: 6, list: [3, 2, 3], other: nil)]
+["x": main.Big(name: "t", sides: 8, list: [1, 5, 3, 5, 8], other: nil)] Big(name: "new", sides: 7, list: [1, 5, 3, 5], other: nil)
+Optional(main.Big(name: "new", sides: 8, list: [2, 5, 3, 5, 8], other: nil)) Big(name: "new", sides: 7, list: [1, 5, 3, 5], other: nil)
+Listed(list: ["new", "zzzzz", "g", "x", "x"]) Listed(list: ["a", "b"])
+[main.Listed(list: ["new?", "zzzzz", "g", "x", "x", "g"]), main.Listed(list: ["zzzzzzz!", "zzzzz", "g", "x", "x", "g", "x"]), main.Listed(list: ["zzz", "b", "x", "x"])]
+["x": main.Listed(list: ["t", "zzzzz", "g", "x", "x", "g"])] Listed(list: ["new", "zzzzz", "g", "x", "x"])
+Optional(main.Listed(list: ["zz", "zzzzz", "g", "x", "x", "g"])) Listed(list: ["new", "zzzzz", "g", "x", "x"])
+Small(sides: 5) Small(sides: 1)
+[main.Small(sides: 3), main.Small(sides: 4), main.Small(sides: 5)]
+["x": main.Small(sides: 1)] Small(sides: 5)
+Optional(main.Small(sides: 2)) Small(sides: 5)
+7 k!
+exit 0

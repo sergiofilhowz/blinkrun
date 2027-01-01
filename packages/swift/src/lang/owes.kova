@@ -330,7 +330,7 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
     if d.kind != Dk.Var && d.kind != Dk.Case && !w.same_labels(one, ask) {
         return MISS_LABELS
     }
-    // A `lazy var` is made when it is read. A `lazy var` is made when it is read.
+    // A `lazy var` is made when it is read.
     if !is_class && (d.flags & (D_MUTATING | D_LAZY)) != 0 && (a.flags & D_MUTATING) == 0 {
         return MISS_MUTATING
     }
@@ -486,9 +486,10 @@ fn (w: mut Program)->env_with(around_it: []u32, env: u32, ask: u32) u32 {
         if r.kind != Rk.Conforms {
             r.b = w->substitute(r.b, g, pack, made)
         }
-        if r.kind == Rk.Same && !w.is_open(r.a) {
-            // What is found out is the one that isn't known.
-            r = Requirement{ kind: Rk.Same, a: r.b, b: r.a }
+        if r.kind == Rk.Same {
+            // Which of the two is found out may be the other one now.
+            w->require_same(made, r.a, r.b)
+            continue
         }
         w.generics[usize(made)].requirements->push(r)
     }
@@ -499,6 +500,8 @@ fn (w: mut Program)->env_with(around_it: []u32, env: u32, ask: u32) u32 {
 // Whether a member has the type that is asked for, its own type parameters being whatever they are.
 fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) bool {
     let p: u32 = w->type_of(one)
+    // What its type asks of its own parameters is known once that is read.
+    let said: u32 = w->type_of(ask)
     let g: u32 = w->env_of_ask(who, ask)
     let asked: u32 = w->asked_type(who, ask, g)
     var args = List<u32>.new()
@@ -527,12 +530,13 @@ fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) b
         args->push(w->new_var(0))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
-    let given: u32 = w->clear(w->substitute_self(p, of, pack, g, who.type))
+    // `extension Array: P where Element == UInt8`: what is known there is so for the member too.
+    let given: u32 = w->reduce(w->clear(w->substitute_self(p, of, pack, g, who.type)), g)
     if of > NO_GENERICS && w.generics[usize(of)].owner == one {
         w->ask_requirements(of, pack, 0)
     }
     let init: bool = w.decl(one).kind == Dk.Init
-    let fits: bool = w->goes_for(given, asked, w->type_of(ask), init) && w->search_plain()
+    let fits: bool = w->goes_for(given, asked, said, init) && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
     w.s = own saved
     w.env = env
