@@ -37,6 +37,18 @@ pub fn (w: mut Program)->trace(decl: u32) {
             w->conform(decl, protocol, decl)
         }
     }
+    var kept: u32 = 0
+    if w.is_model(decl) {
+        kept = W_BIG_PERSISTENT_MODEL
+    } else if d.kind == Dk.Actor && w.has_attribute(d.mods, W_BIG_MODEL_ACTOR) {
+        kept = W_BIG_MODEL_ACTOR
+    }
+    if kept != 0 {
+        let protocol: u32 = w->type_named(kept, 0, d.file)
+        if w.decl(protocol).kind == Dk.Protocol {
+            w->conform(decl, protocol, decl)
+        }
+    }
     w.nominals[info].lineage = S_KNOWN
 }
 

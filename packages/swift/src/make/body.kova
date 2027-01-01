@@ -824,7 +824,8 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
     m.whole_of = 0
     for i in 0..<m.w.nominals[info].fields.len() {
         let field: u32 = m.w.nominals[info].fields[i]
-        if !m.has_first(field) {
+        // A model's object may be there before `super.init`, and until then the place is empty.
+        if !m.has_first(field) || m.w.decl(field).name == lang::W_X_S_OBJECT {
             continue
         }
         m->make_whole(field, type)

@@ -12,6 +12,7 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     nonisolated(unsafe) private static var last: Int64 = 0
     /// Of an object that no store has yet
     init(new e: NSEntityDescription) { NSManagedObjectID.last -= 1; (entity, store, of, _key) = (e, nil, "", _Key(table: -1, pk: NSManagedObjectID.last)) }
+    init(_ i: NSManagedObjectID, _ e: NSEntityDescription) { (entity, store, of, _key) = (e, nil, "", i._key) }
     init(_ e: NSEntityDescription, _ s: NSPersistentStore, _ k: _Key) { (entity, store, of, _key) = (e, s, s.identifier, k) }
     open var persistentStore: NSPersistentStore? { store }
     open var isTemporaryID: Bool { _key.table < 0 }
@@ -47,7 +48,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     /// What it was before the event that is being dealt with
     struct Before { let values: [_Kept], state: State, marks: _Marks }
 
-    public final let entity: NSEntityDescription
+    public final private(set) var entity: NSEntityDescription
     final unowned(unsafe) var _context: NSManagedObjectContext?
     final var _id: NSManagedObjectID
     final var _values: [_Kept] = []
@@ -56,8 +57,9 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _state: State = []
     final var _marks = _Marks()
     final var _before: Before?
-    /// Who stands for it in SwiftData
-    public final unowned(unsafe) var _model: AnyObject?
+    /// Who stands for it in SwiftData, and the same while nobody else may keep it: as long as it has changes
+    public final weak var _model: AnyObject?
+    public final var _held: AnyObject?
 
     /// An object that is known already is made here, as `init` is the same for all of them.
     nonisolated(unsafe) static var found: (NSManagedObjectID, NSManagedObjectContext)?
@@ -102,6 +104,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open var faultingState: Int { isFault ? 1 : 0 }
 
     final var _told: ObservableObjectPublisher?
+    /// Something will be different: the property in this place, or any of them if it is below 0.
+    open func _willChange(_ i: Int) { _told?.send() }
     public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
 
     // MARK: What happens to it
@@ -169,13 +173,23 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final func _many(_ i: Int) -> [NSManagedObject] { if case .many(let m) = _get(i) { return m?.list ?? [] }; return [] }
     public final func _one(_ i: Int) -> NSManagedObject? { if case .one(let o) = _get(i) { return o }; return nil }
 
+    /// Becomes one of another entity that says the same of it, in a model of a container. What it belongs together with is taken out of it
+    /// for who puts it back.
+    public final func _become(_ e: NSEntityDescription) -> [(Int, _Kept)] {
+        var links: [(Int, _Kept)] = []
+        for (i, p) in entity._all.enumerated() where p is NSRelationshipDescription {
+            switch _values[i] { case .one: links.append((i, _values[i])); _values[i] = .none; case .many(let m?) where m.count > 0: links.append((i, _values[i])); _values[i] = .many(nil); default: break }
+        }
+        if e !== entity { entity = e; _id = NSManagedObjectID(_id, e) }
+        return links
+    }
     /// Notes that something will be different, before it is.
     final func _touch(_ i: Int) {
         if _state.contains(.quiet) { return }
         if _before == nil { _before = Before(values: _values, state: _state, marks: _marks); _context?._waits(self) }
         _marks[i] = true
         if !_state.contains(.updated) { _state.insert(.updated); _context?._note(self) }
-        _told?.send()
+        _willChange(i)
     }
     /// Puts a value into its place, and tells who is on the other side.
     public final func _set(_ i: Int, _ v: _Kept) {

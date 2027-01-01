@@ -1,0 +1,148 @@
+import CoreData
+
+public struct SwiftDataError: Error, Hashable, Sendable {
+    enum _Error: Hashable { case backwardMigration, configurationFileNameContainsInvalidCharacters, configurationFileNameTooLong, configurationSchemaNotFoundInContainerSchema, duplicateConfiguration, historyTokenExpired, includePendingChangesWithBatchSize, invalidTransactionFetchRequest, loadIssueModelContainer, missingModelContext, modelValidationFailure, sortingPendingChangesWithIdentifiers, unknownSchema, unsupportedKeyPath, unsupportedPredicate, unsupportedSortDescriptor }
+    let _error: _Error
+    public static let backwardMigration = Self(_error: .backwardMigration), configurationFileNameContainsInvalidCharacters = Self(_error: .configurationFileNameContainsInvalidCharacters), configurationFileNameTooLong = Self(_error: .configurationFileNameTooLong)
+    public static let configurationSchemaNotFoundInContainerSchema = Self(_error: .configurationSchemaNotFoundInContainerSchema), duplicateConfiguration = Self(_error: .duplicateConfiguration), historyTokenExpired = Self(_error: .historyTokenExpired)
+    public static let includePendingChangesWithBatchSize = Self(_error: .includePendingChangesWithBatchSize), invalidTransactionFetchRequest = Self(_error: .invalidTransactionFetchRequest), loadIssueModelContainer = Self(_error: .loadIssueModelContainer)
+    public static let missingModelContext = Self(_error: .missingModelContext), modelValidationFailure = Self(_error: .modelValidationFailure), sortingPendingChangesWithIdentifiers = Self(_error: .sortingPendingChangesWithIdentifiers), unknownSchema = Self(_error: .unknownSchema)
+    public static let unsupportedKeyPath = Self(_error: .unsupportedKeyPath), unsupportedPredicate = Self(_error: .unsupportedPredicate), unsupportedSortDescriptor = Self(_error: .unsupportedSortDescriptor)
+}
+
+public protocol DataStoreConfiguration: Hashable {
+    var name: String { get }
+    var schema: Schema? { get set }
+}
+/// Where a container keeps what, and whether it may be changed
+public struct ModelConfiguration: DataStoreConfiguration, Identifiable, CustomDebugStringConvertible {
+    public struct CloudKitDatabase: Hashable, Sendable {
+        let name: String?, how: Int
+        public static let automatic = Self(name: nil, how: 0), none = Self(name: nil, how: 1)
+        public static func `private`(_ name: String) -> Self { Self(name: name, how: 2) }
+    }
+    public struct GroupContainer: Hashable, Sendable {
+        let name: String?, how: Int
+        public static let automatic = Self(name: nil, how: 0), none = Self(name: nil, how: 1)
+        public static func identifier(_ name: String) -> Self { Self(name: name, how: 2) }
+    }
+    public let name: String, url: URL, isStoredInMemoryOnly: Bool, allowsSave: Bool, groupContainer: GroupContainer, cloudKitDatabase: CloudKitDatabase
+    public var schema: Schema?
+    public var groupAppContainerIdentifier: String? { groupContainer.name }
+    public var cloudKitContainerIdentifier: String? { cloudKitDatabase.name }
+    public var id: String { url.absoluteString + name }
+    public init(_ name: String? = nil, schema: Schema? = nil, isStoredInMemoryOnly: Bool = false, allowsSave: Bool = true, groupContainer: GroupContainer = .automatic, cloudKitDatabase: CloudKitDatabase = .automatic) {
+        let n = name ?? "default"
+        let folder = groupContainer.name.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.map { $0.appendingPathComponent("Library/Application Support", isDirectory: true) } ?? URL.applicationSupportDirectory
+        (self.name, self.schema, self.isStoredInMemoryOnly, self.allowsSave, self.groupContainer, self.cloudKitDatabase) = (n, schema, isStoredInMemoryOnly, allowsSave, groupContainer, cloudKitDatabase)
+        url = isStoredInMemoryOnly ? URL(fileURLWithPath: "/dev/null") : folder.appendingPathComponent("\(n).store")
+    }
+    public init(_ name: String? = nil, schema: Schema? = nil, url: URL, allowsSave: Bool = true, cloudKitDatabase: CloudKitDatabase = .automatic) {
+        (self.name, self.schema, self.url, isStoredInMemoryOnly, self.allowsSave, groupContainer, self.cloudKitDatabase) = (name ?? url.deletingPathExtension().lastPathComponent, schema, url, url.path == "/dev/null", allowsSave, .none, cloudKitDatabase)
+    }
+    public init(for types: any PersistentModel.Type..., isStoredInMemoryOnly: Bool = false) { self.init(schema: Schema(types), isStoredInMemoryOnly: isStoredInMemoryOnly) }
+    public static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.allowsSave == b.allowsSave }
+    public func hash(into h: inout Hasher) { h.combine(id) }
+    public var debugDescription: String { "ModelConfiguration(name: \"\(name)\", url: \(url), isStoredInMemoryOnly: \(isStoredInMemoryOnly), allowsSave: \(allowsSave))" }
+}
+
+public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unchecked Sendable {
+    public let schema: Schema, migrationPlan: (any SchemaMigrationPlan.Type)?
+    public var configurations: Set<ModelConfiguration>
+    let coordinator: NSPersistentStoreCoordinator
+    private var main: ModelContext?
+    nonisolated(unsafe) static var all: [() -> ModelContainer?] = []
+
+    public convenience init(for types: any PersistentModel.Type..., migrationPlan: (any SchemaMigrationPlan.Type)? = nil, configurations: ModelConfiguration...) throws { try self.init(for: Schema(types), migrationPlan: migrationPlan, configurations: configurations) }
+    public convenience init(for schema: Schema, migrationPlan: (any SchemaMigrationPlan.Type)? = nil, configurations: ModelConfiguration...) throws { try self.init(for: schema, migrationPlan: migrationPlan, configurations: configurations) }
+    public init(for schema: Schema, migrationPlan: (any SchemaMigrationPlan.Type)? = nil, configurations given: [ModelConfiguration]) throws {
+        let all = given.isEmpty ? [ModelConfiguration()] : given, model = schema.made()
+        (self.schema, self.migrationPlan, configurations) = (schema, migrationPlan, Set(all))
+        if Set(all.map(\.name)).count < all.count { throw SwiftDataError.duplicateConfiguration }
+        for (i, c) in all.enumerated() { if let s = c.schema, all.count > 1 { model.setEntities(model.entities.filter { s.entitiesByName[$0.name ?? ""] != nil }, forConfigurationName: "\(i)") } }
+        coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
+        _keyOf = { ($0 as? any PersistentModel)?._$o.objectID }
+        for (i, c) in all.enumerated() {
+            if c.cloudKitDatabase.how == 2 { NSLog("SwiftData: there is no CloudKit here: %@ stays on this phone", c.name) }
+            if !c.isStoredInMemoryOnly { try? FileManager.default.createDirectory(at: c.url.deletingLastPathComponent(), withIntermediateDirectories: true) }
+            do {
+                if let migrationPlan, !c.isStoredInMemoryOnly { try Moving.run(migrationPlan, c.url, to: model) }
+                try Self.open(coordinator, c.url, memory: c.isStoredInMemoryOnly, readOnly: !c.allowsSave, name: c.schema != nil && all.count > 1 ? "\(i)" : nil)
+            } catch let e as SwiftDataError { throw e } catch {
+                print("SwiftData: \(error)")
+                throw SwiftDataError.loadIssueModelContainer
+            }
+        }
+        Self.all.removeAll { $0() == nil }
+        Self.all.append { [weak self] in self }
+    }
+    static func open(_ c: NSPersistentStoreCoordinator, _ u: URL, memory: Bool = false, readOnly: Bool = false, name: String? = nil) throws {
+        try c.addPersistentStore(ofType: memory ? NSInMemoryStoreType : NSSQLiteStoreType, configurationName: name, at: memory ? nil : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSReadOnlyPersistentStoreOption: readOnly])
+    }
+    /// The one that views work with. What is done in it is saved by itself.
+    @MainActor public var mainContext: ModelContext {
+        if let main { return main }
+        let c = ModelContext(self, main: true)
+        main = c
+        return c
+    }
+    @available(*, deprecated) public func deleteAllData() { try? erase() }
+    public func erase() throws {
+        for s in coordinator.persistentStores {
+            let u = s.url
+            try coordinator.remove(s)
+            if let u, s.type != NSInMemoryStoreType { try coordinator.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType) }
+        }
+    }
+    public static func == (a: ModelContainer, b: ModelContainer) -> Bool { a === b }
+    public var debugDescription: String { "SwiftData.ModelContainer" }
+}
+
+/// Takes a file from the version that it is of to the one that is wanted, one stage after the other.
+enum Moving {
+    static func run(_ plan: any SchemaMigrationPlan.Type, _ u: URL, to last: NSManagedObjectModel) throws {
+        guard FileManager.default.fileExists(atPath: u.path) else { return }
+        let about = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: u)
+        func fits(_ m: NSManagedObjectModel) -> Bool { m.isConfiguration(withName: nil, compatibleWithStoreMetadata: about) }
+        if fits(last) { return }
+        guard var now = plan.schemas.last(where: { fits(Schema(versionedSchema: $0).made()) }) else { return }
+        for s in plan.stages.drop(while: { $0.ends.from != now }) {
+            guard s.ends.from == now else { continue }
+            let next = Schema(versionedSchema: s.ends.to)
+            if case .custom(_, _, let will, let did) = s {
+                if let will { let c = try ModelContainer(for: Schema(versionedSchema: now), configurations: ModelConfiguration(url: u)); try will(ModelContext(c)) }
+                let c = try ModelContainer(for: next, configurations: ModelConfiguration(url: u))
+                if let did { try did(ModelContext(c)) }
+            } else { _ = try ModelContainer(for: next, configurations: ModelConfiguration(url: u)) }
+            now = s.ends.to
+        }
+    }
+}
+
+/// Who a model is, wherever it is: in another context, or in a text that was kept
+public struct PersistentIdentifier: Hashable, Comparable, Identifiable, Codable, Sendable, _Keyed, CustomStringConvertible {
+    public struct ID: Hashable, Comparable, Sendable { let url: URL; public static func < (a: ID, b: ID) -> Bool { a.url.absoluteString < b.url.absoluteString } }
+    private let own: NSManagedObjectID?, url: URL?, store: String?
+    public let entityName: String
+    init(_ i: NSManagedObjectID) { (own, url, store, entityName) = (i, nil, nil, i.entity.name ?? "") }
+    private var address: URL { url ?? own!.uriRepresentation() }
+    public var id: ID { ID(url: address) }
+    public var storeIdentifier: String? { store ?? own?.persistentStore?.identifier ?? (own?.isTemporaryID == false ? address.host : nil) }
+    public var _keptKey: NSManagedObjectID? { own ?? found }
+    private var found: NSManagedObjectID? { ModelContainer.all.lazy.compactMap { $0()?.coordinator.managedObjectID(forURIRepresentation: address) }.first }
+    public static func == (a: Self, b: Self) -> Bool { if let x = a.own, let y = b.own { return x == y }; return a.address == b.address }
+    public func hash(into h: inout Hasher) { h.combine(address.lastPathComponent); h.combine(entityName) }
+    public static func < (a: Self, b: Self) -> Bool { a.id < b.id }
+    public var description: String { "PersistentIdentifier(id: SwiftData.PersistentIdentifier.ID(url: \(address)), implementation: SwiftData.PersistentIdentifierImplementation)" }
+    private enum Keys: CodingKey { case implementation }
+    private struct Written: Codable { let primaryKey: String, uriRepresentation: URL, isTemporary: Bool, storeIdentifier: String?, entityName: String }
+    public init(from d: any Decoder) throws {
+        let w = try d.container(keyedBy: Keys.self).decode(Written.self, forKey: .implementation)
+        (own, url, store, entityName) = (nil, w.uriRepresentation, w.storeIdentifier, w.entityName)
+    }
+    public func encode(to e: any Encoder) throws {
+        var c = e.container(keyedBy: Keys.self)
+        try c.encode(Written(primaryKey: address.lastPathComponent, uriRepresentation: address, isTemporary: own?.isTemporaryID ?? false, storeIdentifier: storeIdentifier, entityName: entityName), forKey: .implementation)
+    }
+    public static func identifier(for storeIdentifier: String, entityName: String, primaryKey: some Hashable & Sendable & Codable) throws -> PersistentIdentifier { unready("PersistentIdentifier.identifier(for:entityName:primaryKey:)") }
+}

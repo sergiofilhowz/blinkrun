@@ -10,17 +10,24 @@ fn (w: mut Program)->synthesize(decl: u32) {
     }
     w->trace(decl)
     let info: usize = usize(d.info)
+    let keeps: bool = d.kind == Dk.Actor && w.has_attribute(d.mods, W_BIG_MODEL_ACTOR)
+    if keeps {
+        w->declare_model_actor(decl)
+    }
     // `_x` and `$x` of each `@Wrapper var x`
     let own_file: u32 = d.file
     let members: List<u32> = w.wrapped_among(decl)
     for one in members {
         w->declare_storage(decl, one)
     }
-    if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) {
+    if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) && !keeps {
         w->declare_member_inits(decl, own_file)
     }
     if w.is_observable(decl) {
         w->add_text(decl, decl, w.observable_text(decl))
+    }
+    if w.is_model(decl) {
+        w->declare_model(decl)
     }
     for i in 0..<w.entries.len() {
         let one: u32 = w.entries[i]

@@ -31,7 +31,7 @@ extension _Kept {
         case let i as NSManagedObjectID: self = .key(i._key)
         case let k as any _Keyed: self = k._keptKey.map { .key($0._key) } ?? .none
         case let r as ComparisonResult: self = .whole(Int64(r.rawValue))
-        default: self = .any(_Thing(v!))
+        default: self = _keyOf?(v!).map { .key($0._key) } ?? .any(_Thing(v!))
         }
     }
     var loose: Any? {
@@ -80,6 +80,8 @@ extension _Kept {
         return same(a, b)
     }
 }
+/// The object that a model of SwiftData has
+nonisolated(unsafe) public var _keyOf: ((Any) -> NSManagedObjectID?)?
 /// What stands for an object without being one
 public protocol _Keyed { var _keptKey: NSManagedObjectID? { get } }
 func CFNumberIsFloat(_ n: NSNumber) -> Bool { let c = n.objCType.pointee; return c == 100 || c == 102 }
