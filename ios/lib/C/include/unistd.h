@@ -105,6 +105,10 @@
 #define _SC_ATEXIT_MAX 107
 #define _SC_SYMLOOP_MAX 120
 #define _SC_PHYS_PAGES 200
+#define _CS_PATH 1
+#define _CS_DARWIN_USER_DIR 65536
+#define _CS_DARWIN_USER_TEMP_DIR 65537
+#define _CS_DARWIN_USER_CACHE_DIR 65538
 #define _SC_PAGE_SIZE _SC_PAGESIZE
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2
@@ -181,6 +185,7 @@ int symlink(const char *, const char *);
 int symlinkat(const char *, int, const char *);
 void sync(void);
 long sysconf(int);
+size_t confstr(int, char *, size_t);
 char *ttyname(int);
 int unlink(const char *);
 int unlinkat(int, const char *, int);

@@ -97,6 +97,8 @@ typealias CUnsignedLong = UInt
 typealias CLongLong = Int64
 typealias CUnsignedLongLong = UInt64
 typealias CFloat = Float
+/// Of eight bytes, as on every machine of Apple that is an arm64.
+typealias CLongDouble = Double
 typealias CDouble = Double
 typealias CBool = Bool
 typealias CodeUnit = UInt8
@@ -483,6 +485,9 @@ extension Result: Hashable where Success: Hashable, Failure: Hashable {}
     init(_ type: Any.Type) { _value = _identity(type) }
     static func < (a: ObjectIdentifier, b: ObjectIdentifier) -> Bool { return a._value < b._value }
 }
+extension ObjectIdentifier: CustomDebugStringConvertible {
+    var debugDescription: String { return "ObjectIdentifier(0x" + _paddedHex(UInt64(UInt(bitPattern: _value)), 16) + ")" }
+}
 extension Int {
     init(bitPattern id: ObjectIdentifier) { self = id._value }
 }
@@ -500,6 +505,8 @@ enum MemoryLayout<T> {
     static func offset(of key: PartialKeyPath<T>) -> Int? { return key._place }
 }
 
+// The value as what it is of, where the two are one type: asked by code that is written once for any
+func _specialize<T, U>(_ x: T, for: U.Type) -> U? { return T.self == U.self ? unsafeBitCast(x, to: U.self) : nil }
 func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: () throws(E) -> R) throws(E) -> R {
     defer { _keep(x) }
     return try body()

@@ -1,0 +1,27 @@
+  |  |  |  | true true true
+ ab | +0a +1b | +0a +1b | -1b -0a | true true true
+ab  | -1b -0a | -1b -0a | +0a +1b | true true true
+abcabba cbabac | -3a -1b -0a +2a +5c | -3a -1b -0a +2a +5c | -5c -2a +0a +1b +3a | true true true
+abc abc |  |  |  | true true true
+abcd dabc | -3d +0d | -3d@0 +0d@3 | -0d +3d | true true true
+kitten sitting | -4e -0k +0s +4i +6g | -4e -0k +0s +4i +6g | -6g -4i -0s +0k +4e | true true true
+abab baba | -0a +3a | -0a@3 +3a@0 | -3a +0a | true true true
+xaxbxc abcx | -4x -2x -0x +3x | -4x -2x -0x +3x | -3x +0x +2x +4x | true true true
+aaaa aa | -3a -2a | -3a -2a | +2a +3a | true true true
+hello world world hello | -5  -4o -3l -2l -1e -0h +5  +6h +7e +8l +9l +10o | -5 @5 -4o@10 -3l -2l -1e@7 -0h@6 +5 @5 +6h@0 +7e@1 +8l +9l +10o@4 | -10o -9l -8l -7e -6h -5  +0h +1e +2l +3l +4o +5  | true true true
+9693701133904565131 3000
+3 2 1 false remove(offset: 2, element: 4, associatedWith: nil) insert(offset: 1, element: 2, associatedWith: nil) true true
+nil nil Optional([7, 2, 8, 5]) Optional([7, 2, 8, 5, 10]) nil
+Optional("-3x -1y +0a +2c")
+nil
+nil
+nil
+nil
+Optional("-1c@0 +0c@1")
+nil
+nil
+{"insertions":[{"associatedOffset":null,"element":"c","isRemove":false,"offset":1}],"removals":[{"associatedOffset":null,"element":"b","isRemove":true,"offset":0}]}
+-0b +1c
+-1e +1é 
+21 20 true
+exit 0

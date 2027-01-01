@@ -939,6 +939,12 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
         }
         return true
     }
+    if from == Kd.Meta && to == Kd.Meta {
+        // `type(of: x)` for an `Any.Type`: what `x` is says its own type.
+        let one: u32 = w->head(w.types.at(a).a)
+        let other: u32 = w->head(w.types.at(b).a)
+        return w.types.kind(one) == Kd.Var && w.types.kind(other) == Kd.Any
+    }
     return to == Kd.Var || (from == Kd.Function && w->waits_for_pair(a, b))
 }
 
@@ -1020,6 +1026,10 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
             }
             let from: u32 = w->head(x.a)
             let to: u32 = w->head(y.a)
+            if how != Ck.Equal && w->must_wait(a, b, how) {
+                w->add(Program.plain(how, a, b, 0, 0, node))
+                return true
+            }
             if w.types.kind(from) == Kd.Var || w.types.kind(to) == Kd.Var {
                 return w->relate(from, to, Ck.Equal, node)
             }

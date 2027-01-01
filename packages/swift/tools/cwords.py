@@ -5,7 +5,7 @@ import os
 KEYWORDS = """
 auto break case char const|__const|__const__ continue default do double else enum extern float for goto if inline|__inline|__inline__ int long register
 restrict|__restrict|__restrict__ return short signed|__signed|__signed__ sizeof static struct switch typedef union unsigned void volatile|__volatile|__volatile__ while
-_Alignas _Alignof|__alignof|__alignof__ _Atomic _Bool _Complex|__complex__ _Generic _Noreturn _Static_assert _Thread_local|__thread
+_Alignas _Alignof|__alignof|__alignof__ _Atomic _Bool _Complex|__complex__ _Generic _Noreturn _Static_assert _Float16 _Thread_local|__thread
 asm|__asm|__asm__ __attribute__|__attribute typeof|__typeof|__typeof__ __extension__ __int128|__int128_t __uint128_t __auto_type __label__ _Nonnull|__nonnull _Nullable|__nullable
 _Null_unspecified|__null_unspecified __builtin_va_list __builtin_va_arg __builtin_offsetof|offsetof __builtin_types_compatible_p __builtin_choose_expr
 """.split()

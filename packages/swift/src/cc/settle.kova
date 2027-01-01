@@ -1,4 +1,5 @@
 import std::math
+import swiftc::code
 import swiftc::raw
 
 // First values of variables that stay: computed here, and written where the variable is.
@@ -120,6 +121,9 @@ fn (w: mut World)->known(n: u32) u64 {
         Nk.Real => {
             if w.t.base(one.type) == Kd.Float {
                 return u64(single_bits(f64.from_bits(u64.wrap(one.v))))
+            }
+            if w.t.base(one.type) == Kd.Float16 {
+                return u64(code::half_bits(f64.from_bits(u64.wrap(one.v))))
             }
             return u64.wrap(one.v)
         }

@@ -890,6 +890,21 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             e.asm->rr(lead_of(one.w), false, 0x5A0F, r, from, false)
             e->keep_real(one.dst, r)
         }
+        Op.HalfToFloat => {
+            let from: u8 = e->int(c, one.a, R_11)
+            let r: u8 = e.result(one.dst, 15)
+            e.asm->from_bits(AS_F32, r, from)
+            e.asm->half_to_real(r, r)
+            e->keep_real(one.dst, r)
+        }
+        Op.FloatToHalf => {
+            let from: u8 = e->real(c, one.a, 15)
+            let r: u8 = e.result(one.dst, R_11)
+            e.asm->real_to_half(15, from)
+            e.asm->bits_of(AS_F32, r, 15)
+            e.asm->extend(AS_U16, r, r)
+            e->keep(one.dst, r)
+        }
         Op.BitsToFloat => {
             let from: u8 = e->int(c, one.a, R_11)
             let r: u8 = e.result(one.dst, 15)

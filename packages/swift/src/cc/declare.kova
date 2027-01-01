@@ -92,9 +92,16 @@ fn (w: mut World)->is_type(kind: Tk, name: u32) bool {
         return w.decls[usize(d)].kind == Dk.Typedef
     }
     match u32(SAME[usize(name)]) {
-        K_VOID, K_CHAR, K_SHORT, K_INT, K_LONG, K_FLOAT, K_DOUBLE, K_SIGNED, K_UNSIGNED => {
-            return true
-        }
+        K_VOID,
+        K_CHAR,
+        K_SHORT,
+        K_INT,
+        K_LONG,
+        K_X_FLOAT16,
+        K_FLOAT,
+        K_DOUBLE,
+        K_SIGNED,
+        K_UNSIGNED => return true
         K_X_BOOL, K_X_COMPLEX, K_STRUCT, K_UNION, K_ENUM, K_TYPEOF, K_U_INT128 => return true
         K_U_UINT128_T, K_U_AUTO_TYPE, K_U_BUILTIN_VA_LIST, K_X_ATOMIC => return true
         K_CONST, K_VOLATILE, K_RESTRICT, K_U_ATTRIBUTE, K_X_ALIGNAS => return true
@@ -179,6 +186,7 @@ fn (w: mut World)->specifiers() Spec {
             }
             K_LONG => long += 1
             K_FLOAT => base = Kd.Float
+            K_X_FLOAT16 => base = Kd.Float16
             K_DOUBLE => base = Kd.Double
             K_SIGNED => signed = true
             K_UNSIGNED => unsigned = true

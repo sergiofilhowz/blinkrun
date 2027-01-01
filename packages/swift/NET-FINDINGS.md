@@ -69,7 +69,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 18. ~~`_runtime(_multithreaded)` and `_runtime(_ObjC)` aren't true.~~ Done in 696839d.
 
-19. Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. (`@_layout` says it for the module of C and for Darwin's own; what C leaves empty at the end is nobody's now, and `print` and `Mirror` show what Apple's do: `programs/c-shown`.)
+19. ~~Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. (`@_layout` says it for the module of C and for Darwin's own; what C leaves empty at the end is nobody's now, and `print` and `Mirror` show what Apple's do: `programs/c-shown`.)~~ Done on ios-net (`programs/sys-packed`).
 
 20. ~~Headers of C (`ios/lib/C/include`) have Linux's structures.~~ Done on ios-net: they have Apple's, with its numbers (`programs/c/apple-shapes`, `apple-numbers`), and so have the `pthread_…` of Darwin in Swift (`programs/c-locks`, `sys-pthread`).
 
@@ -79,12 +79,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 23. ~~`x ?? .member` without `return`, whose result is an optional, gives nil when `x` is nil.~~ Done in 696839d.
 
-24. There is no `Float16`, no `Float80` (which a simulator on x86-64 has; one on arm64 doesn't) and no `_Float16` in C. swift-numerics has all three, and swift-algorithms stands on it, so that no app with one of them compiles:
-
-   ```swift
-   let a: Float16 = 1.5
-   print(a + 1, MemoryLayout<Float16>.size, Float16.greatestFiniteMagnitude)   // 2.5 2 65504.0
-   ```
+24. ~~There is no `Float16` and no `_Float16` in C.~~ Done on ios-net (`programs/half-numbers`, `real-texts`, `half-in-c`), and swift-numerics compiles and says what it says on the Mac. There is no `Float80`: a simulator on arm64, which ours is now (`programs/c-machine`), has none, and nothing that asks `#if arch(x86_64)` for it comes to it.
 
 25. ~~A member type of a concrete type as a value (`[Int].Element.self`) has no layout; as a generic argument (`MemoryLayout<[Int].Element>`) it is right.~~ Done in 24332ca.
 
@@ -101,3 +96,23 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 31. ~~An associated type that is only known from what a function gives isn't a member of the type in an expression.~~ Done on ios-net (`programs/asked-members`).
 
 32. ~~What a type answers for an associated type is kept by its name, without the protocol.~~ Done on ios-net (`programs/two-askers`, with modules of its own in `two-askers.lib`): where two protocols of different modules ask for the same name, each answer is kept by its protocol too, and `Synchronization` calls its own `AtomicRepresentation`.
+
+33. ~~A dictionary literal handed to a function with several forms is only tried with the first: `Mirror(self, children: ["v": v])` in a generic type.~~ Done on ios-net (`programs/seen-of-types`).
+
+34. ~~A real number has an `init` for its own type only, and the others go by the generic one: `Float16(.sin(Float(x)))` finds `.sin` in no type.~~ Done on ios-net (`programs/half-in-c`).
+
+35. The C library has no `erf`, `erfc`, `lgamma`, `tgamma`, `j0`… `yn` and `__exp10`: who calls one ends the run with `unready`. (swift-numerics' `logGamma` is the only one that we met.)
+
+36. ~~A closure that is called where it is written, or kept, takes no place: `{ (x: inout Int) in x += 1 }(&n)`. `bytes.reduce(0) { $0 | $1 } == 0` isn't made out. `Outer.Name(…)` inside of `Name` is always of the type around it.~~ Done on ios-net (`programs/closures-at-once`).
+
+37. ~~A `subscript` of an extension of a protocol answers for an associated type although it takes something else (`RangeSet`).~~ Done on ios-net (`programs/range-sets`).
+
+38. ~~`borrow` and `mutate` accessors.~~ Done on ios-net (`programs/borrow-mutate`). The Mac takes only one `return` in each, and only of what is kept; ours takes more.
+
+39. ~~Numbers among the parameters (`<let N: Int>`), `InlineArray`, `[3 of Int]`, and `for` over what is `Iterable` and no `Sequence` (spans, `InlineArray`).~~ Done on ios-net (`programs/inline-array`). Apple's own compiler (6.4.4) ends such a `for case …` at the first element that doesn't fit; ours goes on to the next, as `for` does everywhere else. It also falls on a program with a type inside of one with a number among its parameters, and on a key path through a `borrow`.
+
+40. ~~What a generic function gives of a type goes to an `Any.Type` as `Any`: `func f() -> Any.Type { type(of: [1]) }`.~~ Done on ios-net (`programs/types-of-values`).
+
+41. ~~Two statements on a line without a `;`, which Swift refuses, are taken.~~ Done on ios-net (`programs/refused/two-on-a-line`).
+
+42. `AnyCollection`: its `SubSequence` is itself on the Mac, and there is no `AnyIndex`. `[kevent](repeating:count:)` of a structure of C is taken by ours without its `init()`.

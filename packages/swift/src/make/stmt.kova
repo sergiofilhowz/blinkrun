@@ -686,9 +686,7 @@ pub fn (m: mut Maker)->ask(protocol: u32, name: u32, self: Val, args: own List<V
 
 fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     let over: u32 = m.w.field(n.a, lang::FOR_OVER)
-    let pattern: u32 = m.w.field(n.a, lang::FOR_PATTERN)
     let flags: u32 = m.w.field(n.a, lang::FOR_FLAGS)
-    let when: u32 = m.w.field(n.a, lang::FOR_WHERE)
     let mark: u32 = m.mark()
     m->nest()
     var sequence: u32 = lang::W_BIG_SEQUENCE
@@ -701,6 +699,10 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     }
     let all: Val = m->expr(over)
     m.node = node
+    if (flags & 2) == 0 && m->is_lent(all.type) {
+        m->for_lent(node, n, name, all, mark)
+        return
+    }
     let made: Val = m->ask(sequence, making, all, List<Val>.new())
     if m.c.ended() {
         m->cut(mark)
@@ -722,25 +724,115 @@ fn (m: mut Maker)->for_loop(node: u32, n: lang::Node, name: u32) {
     let next: Val = m->steady(m->ask(stepper, lang::W_NEXT, place, List<Val>.new()))
     if !m.c.ended() {
         m->need_case(next, CASE_SOME, inside, out)
-        var one: Val = m->inside(next)
-        let type: u32 = m->type_of_node(node)
-        if one.type == lang::T_ANY && m.kind_of(type) != lang::Kd.Any {
-            // Of an `any Sequence<Int>`, whose iterator is only known to have something
-            one = m->steady(m->unwrap(m->cast(one, type), code::TRAP_CAST))
-        } else if one.type != type {
-            one = m->steady(m->convert(one, type))
-        }
-        if (flags & 1) != 0 {
-            m->pattern(pattern, one, false, inside, top)
-        } else {
-            m->bind_names(pattern, one, (flags & 8) != 0)
-        }
-        if when != 0 {
-            m->need(when, inside, top)
-        }
-        m->block(m.w.field(n.a, lang::FOR_BLOCK))
-        m->close(inside)
+        m->one_turn(node, n, m->inside(next), inside, top)
     }
+    m->cut(inside)
+    m.c->jump(top)
+    m->loop_ends()
+    m.c.depth -= 1
+    m.c->put(out)
+    m->meet([], node)
+    m->close(mark)
+}
+
+// What a `for` does with one element; `top` is where it goes for the next.
+fn (m: mut Maker)->one_turn(node: u32, n: lang::Node, element: Val, inside: u32, top: u32) {
+    let pattern: u32 = m.w.field(n.a, lang::FOR_PATTERN)
+    let flags: u32 = m.w.field(n.a, lang::FOR_FLAGS)
+    let when: u32 = m.w.field(n.a, lang::FOR_WHERE)
+    var one: Val = element
+    let type: u32 = m->type_of_node(node)
+    if one.type == lang::T_ANY && m.kind_of(type) != lang::Kd.Any {
+        // Of an `any Sequence<Int>`, whose iterator is only known to have something
+        one = m->steady(m->unwrap(m->cast(one, type), code::TRAP_CAST))
+    } else if one.type != type {
+        one = m->steady(m->convert(one, type))
+    }
+    if (flags & 1) != 0 {
+        m->pattern(pattern, one, false, inside, top)
+    } else {
+        m->bind_names(pattern, one, (flags & 8) != 0)
+    }
+    if when != 0 {
+        m->need(when, inside, top)
+    }
+    m->block(m.w.field(n.a, lang::FOR_BLOCK))
+    m->close(inside)
+}
+
+// Whether it is gone through where it is: `Iterable`, and no `Sequence`.
+fn (m: mut Maker)->is_lent(type: u32) bool {
+    let sequence: u32 = m.w.core_type(lang::W_BIG_SEQUENCE)
+    let lent: u32 = m.w.core_type(lang::W_BIG_ITERABLE)
+    return (
+        m.w->conformance(type, sequence, lang::NO_GENERICS) == 0
+        && m.w->conformance(type, lent, lang::NO_GENERICS) != 0
+    )
+}
+
+// Over what lends its elements, span after span: each is looked at where it is.
+fn (m: mut Maker)->for_lent(node: u32, n: lang::Node, name: u32, all: Val, mark: u32) {
+    let made: Val = m->ask(
+        lang::W_BIG_ITERABLE,
+        lang::W_MAKE_BORROWING_ITERATOR,
+        all,
+        List<Val>.new(),
+    )
+    if m.c.ended() {
+        m->cut(mark)
+        return
+    }
+    var place: Val = m->room(made.type)
+    if m->layout(made.type).size > 0 {
+        m->put(made, place.base, 0)
+        m->owed(place)
+    }
+    place.shaky = true
+    // The address of the next one, and how many there are from there on in this span
+    let at: u32 = m.c->variable(code::AS_64)
+    let left: u32 = m.c->variable(code::AS_64)
+    let here: u32 = m.c->variable(code::AS_64)
+    m.c->copy_to(at, m.c->number(0))
+    m.c->copy_to(left, m.c->number(0))
+    let top: u32 = m.c->label()
+    let out: u32 = m.c->label()
+    m.c->jump(top)
+    m.c.depth += 1
+    m.c->put(top)
+    m->may_turn()
+    let inside: u32 = m.mark()
+    m->push_loop(node, name, out, top, inside)
+    m.node = node
+    let more: u32 = m.c->label()
+    let ready: u32 = m.c->label()
+    m.c->branch_number(code::EQUAL, left, 0, more, ready)
+    m.c->put(more)
+    var args = List<Val>.new()
+    args->push(m->int(0x7FFFFFFFFFFFFFFF))
+    let span: Val = m->loaded(
+        m->ask(lang::W_BIG_BORROWING_ITERATOR_PROTOCOL, lang::W_NEXT_SPAN, place, own args),
+    )
+    let element: u32 = m.w.types.part(span.type, 0)
+    if !m.c.ended() {
+        m.c->copy_to(at, span.v[0])
+        m.c->copy_to(left, span.v[1])
+        m->close(inside)
+        m.c->branch_number(code::EQUAL, left, 0, out, ready)
+    }
+    m.c->put(ready)
+    let l: Layout = m->layout(element)
+    m.c->copy_to(here, at)
+    m.c->copy_to(at, m.c->add_number(at, i64(l.stride())))
+    m.c->copy_to(left, m.c->add_number(left, -1))
+    var one: Val = Val.nothing(element)
+    if l.size > 0 {
+        one = Val.memory(element, here, 0)
+        if !l.sole {
+            one.shaky = true
+            one = m->steady(one)
+        }
+    }
+    m->one_turn(node, n, one, inside, top)
     m->cut(inside)
     m.c->jump(top)
     m->loop_ends()

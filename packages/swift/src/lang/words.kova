@@ -1296,142 +1296,163 @@ pub const W_X_BRIDGED_STORED_NSERROR: u32 = 431
 // `_nsError`
 pub const W_X_NS_ERROR: u32 = 432
 
+// `Float16`
+pub const W_BIG_FLOAT16: u32 = 433
+
 // `nonsending`
-pub const W_NONSENDING: u32 = 433
+pub const W_NONSENDING: u32 = 434
 
 // `concurrent`
-pub const W_CONCURRENT: u32 = 434
+pub const W_CONCURRENT: u32 = 435
 
 // `_serveMain`
-pub const W_X_SERVE_MAIN: u32 = 435
+pub const W_X_SERVE_MAIN: u32 = 436
 
 // `_enterMain`
-pub const W_X_ENTER_MAIN: u32 = 436
+pub const W_X_ENTER_MAIN: u32 = 437
 
 // `_leaveMain`
-pub const W_X_LEAVE_MAIN: u32 = 437
+pub const W_X_LEAVE_MAIN: u32 = 438
 
 // `asyncAfter`
-pub const W_ASYNC_AFTER: u32 = 438
+pub const W_ASYNC_AFTER: u32 = 439
 
 // `DispatchQueue`
-pub const W_BIG_DISPATCH_QUEUE: u32 = 439
+pub const W_BIG_DISPATCH_QUEUE: u32 = 440
 
 // `_AsyncLet`
-pub const W_X_ASYNC_LET: u32 = 440
+pub const W_X_ASYNC_LET: u32 = 441
 
 // `end`
-pub const W_END: u32 = 441
+pub const W_END: u32 = 442
 
 // `XCTestCase`
-pub const W_BIG_XCTEST_CASE: u32 = 442
+pub const W_BIG_XCTEST_CASE: u32 = 443
 
 // `XCTest`
-pub const W_BIG_XCTEST: u32 = 443
+pub const W_BIG_XCTEST: u32 = 444
 
 // `Testing`
-pub const W_BIG_TESTING: u32 = 444
+pub const W_BIG_TESTING: u32 = 445
 
 // `UIApplicationMain`
-pub const W_BIG_UIAPPLICATION_MAIN: u32 = 445
+pub const W_BIG_UIAPPLICATION_MAIN: u32 = 446
 
 // `arguments`
-pub const W_ARGUMENTS: u32 = 446
+pub const W_ARGUMENTS: u32 = 447
 
 // `_sourceText`
-pub const W_X_SOURCE_TEXT: u32 = 447
+pub const W_X_SOURCE_TEXT: u32 = 448
 
 // `_macro_expect`
-pub const W_X_MACRO_EXPECT: u32 = 448
+pub const W_X_MACRO_EXPECT: u32 = 449
 
 // `_macro_require`
-pub const W_X_MACRO_REQUIRE: u32 = 449
+pub const W_X_MACRO_REQUIRE: u32 = 450
 
 // `_sides`
-pub const W_X_SIDES: u32 = 450
+pub const W_X_SIDES: u32 = 451
 
 // `_regexLiteral`
-pub const W_X_REGEX_LITERAL: u32 = 451
+pub const W_X_REGEX_LITERAL: u32 = 452
 
 // `Builtin`
-pub const W_BIG_BUILTIN: u32 = 452
+pub const W_BIG_BUILTIN: u32 = 453
 
 // `_vector`
-pub const W_X_VECTOR: u32 = 453
+pub const W_X_VECTOR: u32 = 454
+
+// `InlineArray`
+pub const W_BIG_INLINE_ARRAY: u32 = 455
+
+// `_Slots`
+pub const W_X_SLOTS: u32 = 456
+
+// `Iterable`
+pub const W_BIG_ITERABLE: u32 = 457
+
+// `makeBorrowingIterator`
+pub const W_MAKE_BORROWING_ITERATOR: u32 = 458
+
+// `BorrowingIteratorProtocol`
+pub const W_BIG_BORROWING_ITERATOR_PROTOCOL: u32 = 459
+
+// `nextSpan`
+pub const W_NEXT_SPAN: u32 = 460
 
 // `=`
-pub const W_OP_ASSIGN: u32 = 454
+pub const W_OP_ASSIGN: u32 = 461
 
 // `->`
-pub const W_OP_ARROW: u32 = 455
+pub const W_OP_ARROW: u32 = 462
 
 // `<`
-pub const W_OP_LESS: u32 = 456
+pub const W_OP_LESS: u32 = 463
 
 // `>`
-pub const W_OP_GREATER: u32 = 457
+pub const W_OP_GREATER: u32 = 464
 
 // `&`
-pub const W_OP_AMP: u32 = 458
+pub const W_OP_AMP: u32 = 465
 
 // `?`
-pub const W_OP_QUESTION: u32 = 459
+pub const W_OP_QUESTION: u32 = 466
 
 // `!`
-pub const W_OP_BANG: u32 = 460
+pub const W_OP_BANG: u32 = 467
 
 // `.`
-pub const W_OP_DOT: u32 = 461
+pub const W_OP_DOT: u32 = 468
 
 // `*`
-pub const W_OP_STAR: u32 = 462
+pub const W_OP_STAR: u32 = 469
 
 // `-`
-pub const W_OP_MINUS: u32 = 463
+pub const W_OP_MINUS: u32 = 470
 
 // `+`
-pub const W_OP_PLUS: u32 = 464
+pub const W_OP_PLUS: u32 = 471
 
 // `~`
-pub const W_OP_TILDE: u32 = 465
+pub const W_OP_TILDE: u32 = 472
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 466
+pub const W_OP_ELLIPSIS: u32 = 473
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 467
+pub const W_OP_HALF_OPEN: u32 = 474
 
 // `&&`
-pub const W_OP_AND: u32 = 468
+pub const W_OP_AND: u32 = 475
 
 // `||`
-pub const W_OP_OR: u32 = 469
+pub const W_OP_OR: u32 = 476
 
 // `??`
-pub const W_OP_COALESCE: u32 = 470
+pub const W_OP_COALESCE: u32 = 477
 
 // `==`
-pub const W_OP_EQUAL: u32 = 471
+pub const W_OP_EQUAL: u32 = 478
 
 // `~=`
-pub const W_OP_MATCH: u32 = 472
+pub const W_OP_MATCH: u32 = 479
 
 // `/`
-pub const W_OP_SLASH: u32 = 473
+pub const W_OP_SLASH: u32 = 480
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 474
+pub const W_OP_SHIFT_LEFT: u32 = 481
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 475
+pub const W_OP_SHIFT_RIGHT: u32 = 482
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 476
+pub const W_OP_MASK_LEFT: u32 = 483
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 477
+pub const W_OP_MASK_RIGHT: u32 = 484
 
-pub const WORD_COUNT: usize = 477
+pub const WORD_COUNT: usize = 484
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1869,6 +1890,7 @@ const WORDS: [WORD_COUNT]String = [
     "_foreign",
     "_BridgedStoredNSError",
     "_nsError",
+    "Float16",
     "nonsending",
     "concurrent",
     "_serveMain",
@@ -1890,6 +1912,12 @@ const WORDS: [WORD_COUNT]String = [
     "_regexLiteral",
     "Builtin",
     "_vector",
+    "InlineArray",
+    "_Slots",
+    "Iterable",
+    "makeBorrowingIterator",
+    "BorrowingIteratorProtocol",
+    "nextSpan",
     "=",
     "->",
     "<",

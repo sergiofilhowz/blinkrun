@@ -8,7 +8,7 @@ import Native
     public var d_ino: UInt64, d_seekoff: UInt64, d_reclen: UInt16, d_namlen: UInt16, d_type: UInt8, d_name: _Text1024
     public init() { self = _zeros() }
 }
-@_foreign public struct DIR {
+@_foreign @_layout(136, 8) public struct DIR {
     public var __dd_fd: Int32 = -1, __dd_loc = 0, __dd_size = 0, __dd_buf: UnsafeMutablePointer<CChar>!, __dd_len: Int32 = 0, __dd_seek = 0
     /// The one that `readdir` gives, which is as good as the next call
     fileprivate var one: UnsafeMutablePointer<dirent>!

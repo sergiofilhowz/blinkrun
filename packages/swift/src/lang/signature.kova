@@ -38,6 +38,14 @@ pub fn (w: mut Program)->type_of(decl: u32) u32 {
             type = w.types->make(Kd.Meta, any, [])
         }
         Dk.Generic => {
+            if (w.decl(decl).flags & D_LET) != 0 {
+                // `let N: Int`
+                type = w->core_of(W_BIG_INT, [])
+                w.open_holes = holes
+                w.decls[usize(decl)].type = type
+                w.decls[usize(decl)].state = S_KNOWN
+                return type
+            }
             let param: u32 = w.types->make(Kd.Param, decl, [])
             type = w.types->make(Kd.Meta, param, [])
         }
@@ -441,6 +449,7 @@ fn (w: mut Program)->show_into(out: mut String, type: u32, how: u32) {
     let t: Ty = w.types.at(type)
     match t.kind {
         Kd.Error => out->append("<<error>>")
+        Kd.Count => out->append("${w.types.number_of(type)}")
         Kd.Nominal => w->show_nominal(mut out, t.a, type, how)
         Kd.Tuple => {
             out->append("(")

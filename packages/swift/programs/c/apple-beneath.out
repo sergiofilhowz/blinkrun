@@ -1,0 +1,104 @@
+open a yes 
+open beneath a yes 
+open without links a yes 
+open without a last link a yes 
+look beneath a yes 
+look beneath at a link a yes 
+look without links a yes 
+may read beneath a yes 
+open near yes 
+open beneath near yes 
+open without links near no Too many levels of symbolic links
+open without a last link near no Too many levels of symbolic links
+look beneath near yes 
+look beneath at a link near yes 
+look without links near yes 
+may read beneath near yes 
+open far yes 
+open beneath far no Capabilities insufficient
+open without links far no Too many levels of symbolic links
+open without a last link far no Too many levels of symbolic links
+look beneath far no Capabilities insufficient
+look beneath at a link far yes 
+look without links far yes 
+may read beneath far no Capabilities insufficient
+open way/b yes 
+open beneath way/b yes 
+open without links way/b no Too many levels of symbolic links
+open without a last link way/b yes 
+look beneath way/b yes 
+look beneath at a link way/b yes 
+look without links way/b no Too many levels of symbolic links
+may read beneath way/b yes 
+open whole yes 
+open beneath whole no Capabilities insufficient
+open without links whole no Too many levels of symbolic links
+open without a last link whole no Too many levels of symbolic links
+look beneath whole no Capabilities insufficient
+look beneath at a link whole yes 
+look without links whole yes 
+may read beneath whole no Capabilities insufficient
+open ../out yes 
+open beneath ../out no Capabilities insufficient
+open without links ../out yes 
+open without a last link ../out yes 
+look beneath ../out no Capabilities insufficient
+look beneath at a link ../out no Capabilities insufficient
+look without links ../out yes 
+may read beneath ../out no Capabilities insufficient
+open deep/../a yes 
+open beneath deep/../a yes 
+open without links deep/../a yes 
+open without a last link deep/../a yes 
+look beneath deep/../a yes 
+look beneath at a link deep/../a yes 
+look without links deep/../a yes 
+may read beneath deep/../a yes 
+open deep/../../out yes 
+open beneath deep/../../out no Capabilities insufficient
+open without links deep/../../out yes 
+open without a last link deep/../../out yes 
+look beneath deep/../../out no Capabilities insufficient
+look beneath at a link deep/../../out no Capabilities insufficient
+look without links deep/../../out yes 
+may read beneath deep/../../out no Capabilities insufficient
+open /usr yes 
+open beneath /usr no Capabilities insufficient
+open without links /usr yes 
+open without a last link /usr yes 
+look beneath /usr no Capabilities insufficient
+look beneath at a link /usr no Capabilities insufficient
+look without links /usr yes 
+may read beneath /usr no Capabilities insufficient
+open none no No such file or directory
+open beneath none no No such file or directory
+open without links none no No such file or directory
+open without a last link none no No such file or directory
+look beneath none no No such file or directory
+look beneath at a link none no No such file or directory
+look without links none no No such file or directory
+may read beneath none no No such file or directory
+make beneath new yes 
+make beneath ../new no Capabilities insufficient
+make without links way/new no Too many levels of symbolic links
+remove beneath ../out no Capabilities insufficient
+remove without links way/b no Too many levels of symbolic links
+remove beneath way/b yes 
+remove without links near yes 
+remove beneath far yes 
+remove a folder beneath deep yes 
+remove with 0x1000000 no Invalid argument
+look with 0x1000000 no Invalid argument
+may read with 0x1000000 no Invalid argument
+link with 0x1000000 no Invalid argument
+remove a yes 
+remove way yes 
+remove whole yes 
+remove new yes 
+remove a2 no No such file or directory
+remove in yes 
+remove out yes 
+remove new no No such file or directory
+30 /usr/ 30 /usr/bin:/bin:/usr/sbin:/sbin 0 Invalid argument
+1 1
+exit 0

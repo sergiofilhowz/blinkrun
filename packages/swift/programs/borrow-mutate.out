@@ -1,0 +1,25 @@
+Pair(a: 1, b: [9, 2, 3], c: (18, "c!34")) 18 18 [9, 2, 3]
+[9, 2, 3] c!34 18 [9, 2, 3]
+Pair(a: 1, b: [8, 7], c: (2, "c!340")) 2 [9, 8] 5
+[main.Pair(a: 1, b: [8, 70], c: (2, "c!340")), main.Pair(a: 1, b: [9, 2], c: (17, "c!345"))]
+one 12 12
+gone 12
+5
+seen 5
+look at a
+seen 5
+change b
+change c
+look at d
+look at e
+215 one 215
+change f
+gone 215
+look at g
+seen 6
+six
+gone 6
+change x
+look at y
+2 ac b
+exit 0

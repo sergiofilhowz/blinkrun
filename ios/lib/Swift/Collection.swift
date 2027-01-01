@@ -3,7 +3,7 @@ protocol Collection<Element>: Sequence {
     associatedtype Index: Comparable where Indices.Element == Index, Indices.Index == Index
     associatedtype Iterator = IndexingIterator<Self>
     associatedtype SubSequence: Collection = Slice<Self> where Element == SubSequence.Element, Index == SubSequence.Index, SubSequence.SubSequence == SubSequence
-    associatedtype Indices: Collection = DefaultIndices<Self>
+    associatedtype Indices: Collection = DefaultIndices<Self> where Indices.SubSequence == Indices
     var startIndex: Index { get }
     var endIndex: Index { get }
     subscript(position: Index) -> Element { get }
@@ -16,6 +16,13 @@ protocol Collection<Element>: Sequence {
     func index(_ i: Index, offsetBy distance: Int) -> Index
     func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
     func distance(from start: Index, to end: Index) -> Int
+    // Who knows where things are without looking at each says it here: a place, `.some(nil)` for
+    // nowhere, and nil where one has to look
+    func _customIndexOfEquatableElement(_ element: Element) -> Index??
+    func _customLastIndexOfEquatableElement(_ element: Element) -> Index??
+    func _failEarlyRangeCheck(_ index: Index, bounds: Range<Index>)
+    func _failEarlyRangeCheck(_ index: Index, bounds: ClosedRange<Index>)
+    func _failEarlyRangeCheck(_ range: Range<Index>, bounds: Range<Index>)
     // What is at a place that then moves on, or nothing at the end: how an `IndexingIterator` goes
     func _step(_ at: inout Index) -> Element?
 }
@@ -24,6 +31,7 @@ protocol Collection<Element>: Sequence {
     let _elements: Elements
     var _position: Elements.Index
     @inline(__always) init(_elements: Elements) { self._elements = _elements; _position = _elements.startIndex }
+    @inline(__always) init(_elements: Elements, _position: Elements.Index) { self._elements = _elements; self._position = _position }
     @inline(__always) mutating func next() -> Elements.Element? {
         return _elements._step(&_position)
     }
@@ -50,6 +58,19 @@ extension DefaultIndices: BidirectionalCollection where Elements: BidirectionalC
 }
 extension DefaultIndices: RandomAccessCollection where Elements: RandomAccessCollection {}
 
+extension Collection {
+    @inline(__always) func _customIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
+    @inline(__always) func _customLastIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
+    func _failEarlyRangeCheck(_ index: Index, bounds: Range<Index>) {
+        precondition(bounds.lowerBound <= index && index < bounds.upperBound, "Index out of bounds")
+    }
+    func _failEarlyRangeCheck(_ index: Index, bounds: ClosedRange<Index>) {
+        precondition(bounds.lowerBound <= index && index <= bounds.upperBound, "Index out of bounds")
+    }
+    func _failEarlyRangeCheck(_ range: Range<Index>, bounds: Range<Index>) {
+        precondition(bounds.lowerBound <= range.lowerBound && range.upperBound <= bounds.upperBound, "Range out of bounds")
+    }
+}
 extension Collection where Iterator == IndexingIterator<Self> {
     @inline(__always) func makeIterator() -> IndexingIterator<Self> { return IndexingIterator(_elements: self) }
 }
@@ -190,19 +211,10 @@ extension Collection {
         if from != endIndex || !omittingEmptySubsequences { out.append(self[from..<endIndex]) }
         return out
     }
-    func indices(where predicate: (Element) throws -> Bool) rethrows -> RangeSet<Index> {
-        var out = RangeSet<Index>()
-        var at = startIndex
-        while at != endIndex {
-            let next = index(after: at)
-            if try predicate(self[at]) { out.insert(contentsOf: at..<next) }
-            at = next
-        }
-        return out
-    }
 }
 extension Collection where Element: Equatable {
     func firstIndex(of element: Element) -> Index? {
+        if let known = _customIndexOfEquatableElement(element) { return known }
         var at = startIndex
         while at != endIndex {
             if self[at] == element { return at }
@@ -281,7 +293,10 @@ extension BidirectionalCollection {
     }
 }
 extension BidirectionalCollection where Element: Equatable {
-    func lastIndex(of element: Element) -> Index? { return lastIndex(where: { $0 == element }) }
+    func lastIndex(of element: Element) -> Index? {
+        if let known = _customLastIndexOfEquatableElement(element) { return known }
+        return lastIndex(where: { $0 == element })
+    }
 }
 extension BidirectionalCollection where SubSequence == Self {
     mutating func popLast() -> Element? {
@@ -397,6 +412,25 @@ extension MutableCollection {
     }
 }
 extension MutableCollection where Self: BidirectionalCollection {
+    // From both ends, each that is on the wrong side with one that is on the other
+    mutating func partition(by belongsInSecondPartition: (Element) throws -> Bool) rethrows -> Index {
+        var low = startIndex
+        var high = endIndex
+        while true {
+            while true {
+                if low == high { return low }
+                if try belongsInSecondPartition(self[low]) { break }
+                formIndex(after: &low)
+            }
+            while true {
+                formIndex(before: &high)
+                if low == high { return low }
+                if try !belongsInSecondPartition(self[high]) { break }
+            }
+            swapAt(low, high)
+            formIndex(after: &low)
+        }
+    }
     mutating func reverse() {
         if isEmpty { return }
         var low = startIndex
@@ -562,6 +596,21 @@ extension RangeReplaceableCollection {
     }
     static func += <O: Sequence>(lhs: inout Self, rhs: O) where O.Element == Element { lhs.append(contentsOf: rhs) }
 }
+extension RangeReplaceableCollection where Self: MutableCollection {
+    // In place: what stays goes before what goes, and the places of a slice are still those
+    mutating func removeAll(where shouldBeRemoved: (Element) throws -> Bool) rethrows {
+        guard var low = try firstIndex(where: shouldBeRemoved) else { return }
+        var at = index(after: low)
+        while at != endIndex {
+            if try !shouldBeRemoved(self[at]) {
+                swapAt(low, at)
+                formIndex(after: &low)
+            }
+            formIndex(after: &at)
+        }
+        removeSubrange(low..<endIndex)
+    }
+}
 extension RangeReplaceableCollection where Self: BidirectionalCollection {
     mutating func popLast() -> Element? {
         if isEmpty { return nil }
@@ -576,42 +625,12 @@ extension RangeReplaceableCollection where Self: BidirectionalCollection {
         removeSubrange(index(endIndex, offsetBy: 0 - k)..<endIndex)
     }
 }
-extension RangeReplaceableCollection {
-    mutating func removeSubranges(_ subranges: RangeSet<Index>) {
-        var kept = Self()
-        var at = startIndex
-        while at != endIndex {
-            if !subranges.contains(at) { kept.append(self[at]) }
-            at = index(after: at)
-        }
-        self = kept
-    }
-}
-extension MutableCollection where Self: RangeReplaceableCollection {
-    @discardableResult mutating func moveSubranges(_ subranges: RangeSet<Index>, to insertionPoint: Index) -> Range<Index> {
-        var before = Self()
-        var moved = Self()
-        var after = Self()
-        var at = startIndex
-        while at != endIndex {
-            if subranges.contains(at) { moved.append(self[at]) } else if at < insertionPoint { before.append(self[at]) } else { after.append(self[at]) }
-            at = index(after: at)
-        }
-        let low = before.count
-        let high = low + moved.count
-        self = before
-        append(contentsOf: moved)
-        append(contentsOf: after)
-        return index(startIndex, offsetBy: low)..<index(startIndex, offsetBy: high)
-    }
-}
-
 struct Slice<Base: Collection>: Collection {
     typealias Element = Base.Element
     typealias Index = Base.Index
     typealias SubSequence = Slice<Base>
     typealias Iterator = IndexingIterator<Slice<Base>>
-    typealias Indices = DefaultIndices<Slice<Base>>
+    typealias Indices = Base.Indices
     var _base: Base
     var startIndex: Base.Index
     var endIndex: Base.Index
@@ -621,6 +640,7 @@ struct Slice<Base: Collection>: Collection {
         endIndex = bounds.upperBound
     }
     var base: Base { return _base }
+    var indices: Base.Indices { return _base.indices[startIndex..<endIndex] }
     func index(after i: Base.Index) -> Base.Index { return _base.index(after: i) }
     func index(_ i: Base.Index, offsetBy n: Int) -> Base.Index { return _base.index(i, offsetBy: n) }
     func distance(from a: Base.Index, to b: Base.Index) -> Int { return _base.distance(from: a, to: b) }
@@ -637,6 +657,56 @@ extension Slice: BidirectionalCollection where Base: BidirectionalCollection {
     func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }
 }
 extension Slice: RandomAccessCollection where Base: RandomAccessCollection {}
+extension Slice: RangeReplaceableCollection where Base: RangeReplaceableCollection {
+    init() {
+        let none = Base()
+        self.init(base: none, bounds: none.startIndex..<none.endIndex)
+    }
+    init<S: Sequence>(_ elements: S) where S.Element == Base.Element {
+        let all = Base(elements)
+        self.init(base: all, bounds: all.startIndex..<all.endIndex)
+    }
+    init(repeating repeatedValue: Base.Element, count: Int) {
+        let all = Base(repeating: repeatedValue, count: count)
+        self.init(base: all, bounds: all.startIndex..<all.endIndex)
+    }
+    // What it is of changes with it, and its places are counted again
+    mutating func replaceSubrange<C: Collection>(_ subrange: Range<Base.Index>, with newElements: C) where C.Element == Base.Element {
+        let before = _base.distance(from: _base.startIndex, to: startIndex)
+        let count = _base.distance(from: startIndex, to: subrange.lowerBound) + newElements.count + _base.distance(from: subrange.upperBound, to: endIndex)
+        _base.replaceSubrange(subrange, with: newElements)
+        startIndex = _base.index(_base.startIndex, offsetBy: before)
+        endIndex = _base.index(startIndex, offsetBy: count)
+    }
+}
+extension RangeReplaceableCollection where SubSequence == Self {
+    @discardableResult mutating func removeFirst() -> Element {
+        precondition(!isEmpty, "Can't remove items from an empty collection")
+        let one = self[startIndex]
+        self = self[index(after: startIndex)..<endIndex]
+        return one
+    }
+    mutating func removeFirst(_ k: Int) {
+        if k == 0 { return }
+        precondition(k >= 0, "Number of elements to remove should be non-negative")
+        guard let at = index(startIndex, offsetBy: k, limitedBy: endIndex) else { fatalError("Can't remove more items from a collection than it contains") }
+        self = self[at..<endIndex]
+    }
+}
+extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSequence == Self {
+    mutating func popLast() -> Element? {
+        if isEmpty { return nil }
+        return remove(at: index(before: endIndex))
+    }
+    @discardableResult mutating func removeLast() -> Element {
+        precondition(!isEmpty, "Can't remove last element from an empty collection")
+        return remove(at: index(before: endIndex))
+    }
+    mutating func removeLast(_ k: Int) {
+        if k == 0 { return }
+        removeSubrange(index(endIndex, offsetBy: 0 - k)..<endIndex)
+    }
+}
 extension Slice: MutableCollection where Base: MutableCollection {
     subscript(position: Base.Index) -> Base.Element {
         get { return _base[position] }
@@ -648,39 +718,6 @@ extension Slice: MutableCollection where Base: MutableCollection {
             var at = bounds.lowerBound
             for one in newValue { _base[at] = one; at = _base.index(after: at) }
         }
-    }
-}
-
-struct RangeSet<Bound: Comparable>: Equatable {
-    var _ranges: [Range<Bound>]
-    init() { _ranges = [] }
-    init(_ range: Range<Bound>) { _ranges = range.isEmpty ? [] : [range] }
-    init<S: Sequence>(_ ranges: S) where S.Element == Range<Bound> {
-        _ranges = []
-        for one in ranges { insert(contentsOf: one) }
-    }
-    var isEmpty: Bool { return _ranges.isEmpty }
-    var ranges: [Range<Bound>] { return _ranges }
-    func contains(_ value: Bound) -> Bool { return _ranges.contains(where: { $0.contains(value) }) }
-    mutating func insert(contentsOf range: Range<Bound>) {
-        if range.isEmpty { return }
-        var low = range.lowerBound
-        var high = range.upperBound
-        var out: [Range<Bound>] = []
-        var placed = false
-        for one in _ranges {
-            if one.upperBound < low {
-                out.append(one)
-            } else if high < one.lowerBound {
-                if !placed { out.append(low..<high); placed = true }
-                out.append(one)
-            } else {
-                low = Swift.min(low, one.lowerBound)
-                high = Swift.max(high, one.upperBound)
-            }
-        }
-        if !placed { out.append(low..<high) }
-        _ranges = out
     }
 }
 
@@ -704,64 +741,6 @@ struct AnyRandomAccessCollection<Element>: RandomAccessCollection {
     var startIndex: Int { return 0 }
     var endIndex: Int { return _items.count }
     subscript(position: Int) -> Element { return _items[position] }
-}
-
-// ---- what is different ----
-
-struct CollectionDifference<ChangeElement>: Collection {
-    enum Change {
-        case insert(offset: Int, element: ChangeElement, associatedWith: Int?)
-        case remove(offset: Int, element: ChangeElement, associatedWith: Int?)
-    }
-    let insertions: [Change]
-    let removals: [Change]
-    typealias Element = Change
-    typealias Index = Int
-    typealias Indices = Range<Int>
-    init?<C: Collection>(_ changes: C) where C.Element == Change {
-        var added: [Change] = [], gone: [Change] = []
-        for one in changes {
-            switch one {
-            case .insert: added.append(one)
-            case .remove: gone.append(one)
-            }
-        }
-        insertions = added
-        removals = gone
-    }
-    var startIndex: Int { return 0 }
-    var endIndex: Int { return insertions.count + removals.count }
-    var indices: Range<Int> { return 0..<endIndex }
-    func index(after i: Int) -> Int { return i + 1 }
-    subscript(position: Int) -> Change { return position < removals.count ? removals[removals.count - 1 - position] : insertions[position - removals.count] }
-}
-extension BidirectionalCollection {
-    func difference<C: BidirectionalCollection>(from other: C, by areEquivalent: (C.Element, Element) -> Bool) -> CollectionDifference<Element> where C.Element == Element {
-        let old = Array(other), new = Array(self)
-        let n = old.count, m = new.count
-        // The longest common part, by rows
-        var table = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
-        var i = n - 1
-        while i >= 0 {
-            var j = m - 1
-            while j >= 0 {
-                table[i][j] = areEquivalent(old[i], new[j]) ? table[i + 1][j + 1] + 1 : Swift.max(table[i + 1][j], table[i][j + 1])
-                j -= 1
-            }
-            i -= 1
-        }
-        var changes: [CollectionDifference<Element>.Change] = []
-        var a = 0, b = 0
-        while a < n || b < m {
-            if a < n && b < m && areEquivalent(old[a], new[b]) { a += 1; b += 1 }
-            else if a < n && (b == m || table[a + 1][b] >= table[a][b + 1]) { changes.append(.remove(offset: a, element: old[a], associatedWith: nil)); a += 1 }
-            else { changes.append(.insert(offset: b, element: new[b], associatedWith: nil)); b += 1 }
-        }
-        return CollectionDifference<Element>(changes)!
-    }
-}
-extension BidirectionalCollection where Element: Equatable {
-    func difference<C: BidirectionalCollection>(from other: C) -> CollectionDifference<Element> where C.Element == Element { return difference(from: other, by: ==) }
 }
 
 // ---- one collection in another ----

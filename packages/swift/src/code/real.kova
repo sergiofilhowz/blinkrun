@@ -1,0 +1,109 @@
+import swiftc::raw
+
+// Real numbers as their bits, rounded once, whatever they come from. The width `AS_U16` is that of
+// a `Float16`, which is held as its bits.
+
+// The bits of `size` · 2^`power` in a width of real numbers, or of something between that and the
+// next `size` when there is `more`; of two that are as near, the even one.
+pub fn rounded_bits(size: u64, power: i64, more: bool, w: u8) u64 {
+    var digits: i64 = 53
+    var least: i64 = -1074
+    if w == AS_F32 {
+        digits = 24
+        least = -149
+    } else if w == AS_U16 {
+        digits = 11
+        least = -24
+    }
+    let infinite: u64 = infinite_bits(w)
+    if size == 0 {
+        return 0
+    }
+    var top: i64 = power - 1
+    var left: u64 = size
+    for left != 0 {
+        left = left >> 1
+        top += 1
+    }
+    // What the last digit counts
+    var unit: i64 = top - digits + 1
+    if unit < least {
+        unit = least
+    }
+    if top > 2000 {
+        return infinite
+    }
+    let drop: i64 = unit - power
+    var whole: u64 = 0
+    if drop <= 0 {
+        whole = size << u64(-drop)
+    } else if drop <= 64 {
+        if drop < 64 {
+            whole = size >> u64(drop)
+        }
+        let half: u64 = u64(1) << u64(drop - 1)
+        let rest: u64 = size & (half | (half - 1))
+        if rest > half || (rest == half && (more || (whole & 1) != 0)) {
+            whole += 1
+        }
+    }
+    // A digit too many counts up the power, up to the infinite.
+    let bits: u64 = (u64(unit - least) << u64(digits - 1)) + whole
+    if bits > infinite {
+        return infinite
+    }
+    return bits
+}
+
+pub fn infinite_bits(w: u8) u64 {
+    match w {
+        AS_F32 => return 0x7F800000
+        AS_U16 => return 0x7C00
+        _ => return 0x7FF0000000000000
+    }
+}
+
+// The digits and the power of a number that has an end
+pub struct Parts {
+    pub size: u64,
+    pub power: i64,
+}
+
+pub fn Parts.of(x: f64) Parts {
+    let bits: u64 = f64.to_bits(x)
+    let fraction: u64 = bits & 0xFFFFFFFFFFFFF
+    let power: i64 = i64((bits >> 52) & 2047)
+    if power == 0 {
+        return Parts{ size: fraction, power: -1074 }
+    }
+    return Parts{ size: fraction | (u64(1) << 52), power: power - 1075 }
+}
+
+// The `Float16` nearest to a number
+pub fn half_bits(x: f64) u16 {
+    let bits: u64 = f64.to_bits(x)
+    let sign: u16 = u16((bits >> 48) & 0x8000)
+    if ((bits >> 52) & 2047) == 2047 {
+        if (bits & 0xFFFFFFFFFFFFF) != 0 {
+            return sign | 0x7E00 | u16((bits & 0xFFFFFFFFFFFFF) >> 42)
+        }
+        return sign | 0x7C00
+    }
+    let parts = Parts.of(x)
+    return sign | u16(rounded_bits(parts.size, parts.power, false, AS_U16))
+}
+
+pub fn half_real(bits: u16) f64 {
+    let power: i64 = i64((bits >> 10) & 31)
+    let fraction: f64 = f64(bits & 1023)
+    var size: f64 = raw::scale(fraction, -24)
+    if power == 31 {
+        size = f64.from_bits(0x7FF0000000000000 | (u64(bits & 1023) << 42))
+    } else if power != 0 {
+        size = raw::scale(fraction + 1024.0, power - 25)
+    }
+    if (bits & 0x8000) != 0 {
+        return -size
+    }
+    return size
+}

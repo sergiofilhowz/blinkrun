@@ -101,6 +101,39 @@ func _debugPrintAny(_ value: Any, _ out: inout String) {
     _structure(value, &out, true)
 }
 
+// Of a value with a mirror of its own, that is what is seen of it.
+func _structure(_ value: Any, _ mirror: Mirror, _ out: inout String, _ whole: Bool) {
+    switch mirror.displayStyle {
+    case .struct?, .tuple?:
+        let named = mirror.displayStyle == .struct
+        if named { out.append(_typeName(mirror.subjectType, whole)) }
+        out.append("(")
+        var begun = false
+        for (label, child) in mirror.children {
+            if begun { out.append(", ") }
+            begun = true
+            if let label, named || label.utf8.first != 46 { out.append(label); out.append(": ") }
+            _debugPrintAny(child, &out)
+        }
+        out.append(")")
+    case .enum?:
+        let named = _reflectKind(value) == 3
+        if whole || !named { out.append(_typeName(mirror.subjectType, whole)) }
+        if named {
+            if whole { out.append(".") }
+            out.append(_reflectCase(value))
+        }
+        guard let (_, child) = mirror.children.first else { return }
+        if _reflectKind(child) == 4 { _debugPrintAny(child, &out); return }
+        out.append("(")
+        _debugPrintAny(child, &out)
+        out.append(")")
+    case .optional?:
+        if let (_, child) = mirror.children.first { _debugPrintAny(child, &out) } else { out.append("nil") }
+    default: out.append(_typeName(mirror.subjectType, true))
+    }
+}
+
 // What the compiler knows of a value that says nothing of itself
 @_native("rt.reflect_kind") func _reflectKind(_ value: Any) -> Int
 @_native("rt.reflect_count") func _reflectCount(_ value: Any) -> Int
@@ -116,7 +149,9 @@ func _debugPrintAny(_ value: Any, _ out: inout String) {
 
 // Kinds: 0 nothing to say (functions), 1 struct, 2 class, 3 enum, 4 tuple, 5 a type, 6 optional
 func _structure(_ value: Any, _ out: inout String, _ whole: Bool = false) {
-    switch _reflectKind(value) {
+    let kind = _reflectKind(value)
+    if kind != 6, let one = value as? any CustomReflectable { _structure(value, one.customMirror, &out, whole); return }
+    switch kind {
     case 1:
         out.append(_typeName(_typeOf(value), whole))
         out.append("(")
@@ -259,7 +294,7 @@ struct Mirror: CustomStringConvertible, CustomReflectable {
         }
         return found
     }
-    var customMirror: Mirror { return self }
+    var customMirror: Mirror { return Mirror(self, children: [:]) }
     var description: String { return "Mirror for " + _typeName(subjectType, false) }
 }
 extension Array: CustomReflectable {
@@ -270,6 +305,104 @@ extension Set: CustomReflectable {
 }
 extension Dictionary: CustomReflectable {
     var customMirror: Mirror { return Mirror(self, unlabeledChildren: self, displayStyle: .dictionary) }
+}
+extension ArraySlice: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, unlabeledChildren: self, displayStyle: .collection) }
+}
+extension Optional: CustomReflectable {
+    var customMirror: Mirror {
+        guard case .some(let value) = self else { return Mirror(self, children: [:], displayStyle: .optional) }
+        return Mirror(self, children: ["some": value], displayStyle: .optional)
+    }
+}
+extension Range: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, children: ["lowerBound": lowerBound, "upperBound": upperBound]) }
+}
+extension ClosedRange: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, children: ["lowerBound": lowerBound, "upperBound": upperBound]) }
+}
+extension StrideTo: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, children: ["from": _start, "to": _end, "by": _stride]) }
+}
+extension StrideThrough: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, children: ["from": _start, "through": _end, "by": _stride]) }
+}
+extension CollectionOfOne: CustomReflectable, CustomDebugStringConvertible {
+    var customMirror: Mirror { return Mirror(self, children: ["element": _element]) }
+    var debugDescription: String { return "CollectionOfOne(" + String(reflecting: _element) + ")" }
+}
+extension AnyHashable: CustomReflectable {
+    var customMirror: Mirror { return Mirror(self, children: ["value": base]) }
+}
+extension StaticString: CustomReflectable {
+    var customMirror: Mirror { return _text.customMirror }
+}
+extension String.UTF8View: CustomReflectable, CustomDebugStringConvertible {
+    var customMirror: Mirror { return Mirror(self, unlabeledChildren: self) }
+    var debugDescription: String { return "UTF8View(" + _whole.debugDescription + ")" }
+}
+extension String.UTF16View: CustomReflectable, CustomDebugStringConvertible {
+    var customMirror: Mirror { return Mirror(self, unlabeledChildren: self) }
+    var debugDescription: String { return "StringUTF16(" + _whole.debugDescription + ")" }
+}
+extension String.UnicodeScalarView: CustomReflectable, CustomDebugStringConvertible {
+    var customMirror: Mirror { return Mirror(self, unlabeledChildren: self) }
+    var debugDescription: String { return "StringUnicodeScalarView(" + _whole.debugDescription + ")" }
+}
+
+extension Substring: CustomReflectable {
+    var customMirror: Mirror { return String(self).customMirror }
+}
+extension CGFloat: CustomReflectable {
+    var customMirror: Mirror { return Double(self).customMirror }
+}
+
+// What is all there is to see of itself
+protocol _SeenWhole: CustomReflectable {}
+extension _SeenWhole {
+    var customMirror: Mirror { return Mirror(self, children: [:]) }
+}
+extension Int: _SeenWhole {}
+extension UInt: _SeenWhole {}
+extension Int8: _SeenWhole {}
+extension UInt8: _SeenWhole {}
+extension Int16: _SeenWhole {}
+extension UInt16: _SeenWhole {}
+extension Int32: _SeenWhole {}
+extension UInt32: _SeenWhole {}
+extension Int64: _SeenWhole {}
+extension UInt64: _SeenWhole {}
+extension Int128: _SeenWhole {}
+extension UInt128: _SeenWhole {}
+extension Float: _SeenWhole {}
+extension Double: _SeenWhole {}
+extension Bool: _SeenWhole {}
+extension String: _SeenWhole {}
+extension Character: _SeenWhole {}
+extension Unicode.Scalar: _SeenWhole {}
+
+protocol _SeenAsAddress: CustomReflectable, _Pointer {}
+extension _SeenAsAddress {
+    var customMirror: Mirror { return Mirror(self, children: ["pointerValue": UInt64(UInt(bitPattern: _address))]) }
+}
+extension UnsafePointer: _SeenAsAddress {}
+extension UnsafeMutablePointer: _SeenAsAddress {}
+extension UnsafeRawPointer: _SeenAsAddress {}
+extension UnsafeMutableRawPointer: _SeenAsAddress {}
+func _textOfBuffer(_ name: String, _ from: Int, _ count: Int) -> String {
+    return name + "(start: " + (from == 0 ? "nil" : "0x" + _paddedHex(UInt64(UInt(bitPattern: from)), 16)) + ", count: " + String(count) + ")"
+}
+extension UnsafeBufferPointer: CustomDebugStringConvertible {
+    var debugDescription: String { return _textOfBuffer("UnsafeBufferPointer", _from, count) }
+}
+extension UnsafeMutableBufferPointer: CustomDebugStringConvertible {
+    var debugDescription: String { return _textOfBuffer("UnsafeMutableBufferPointer", _from, count) }
+}
+extension UnsafeRawBufferPointer: CustomDebugStringConvertible {
+    var debugDescription: String { return _textOfBuffer("UnsafeRawBufferPointer", _bits(baseAddress, Int.self), count) }
+}
+extension UnsafeMutableRawBufferPointer: CustomDebugStringConvertible {
+    var debugDescription: String { return _textOfBuffer("UnsafeMutableRawBufferPointer", _bits(baseAddress, Int.self), count) }
 }
 
 @discardableResult func dump<T>(_ value: T, name: String? = nil, indent: Int = 0, maxDepth: Int = Int.max, maxItems: Int = Int.max) -> T {
@@ -354,7 +487,7 @@ struct _Dump {
         if let one = value as? any TextOutputStreamable { one.write(to: &out); return }
         switch mirror.displayStyle {
         case .struct, .class: out.append(_typeName(mirror.subjectType, true))
-        case .enum: out.append(_typeName(mirror.subjectType, true) + (_reflectKind(value) == 8 ? "" : "." + _reflectCase(value)))
+        case .enum: out.append(_typeName(mirror.subjectType, true) + (_reflectKind(value) == 3 ? "." + _reflectCase(value) : ""))
         default: _debugPrintAny(value, &out)
         }
     }

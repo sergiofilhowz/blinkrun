@@ -9,9 +9,19 @@ fn (p: mut Parser)->block_items(at: u32) u32 {
             break
         }
         out->push(p->statement())
+        p->ends_statement()
     }
     let list: u32 = p.tree->list(out)
     return p->node(Nk.Block, at, list, 0, 0)
+}
+
+// Two statements on a line have a `;` between them.
+fn (p: mut Parser)->ends_statement() {
+    if (
+        p.failure == null && !p.tok.fresh && !p.is(Tk.Semi) && !p.is(Tk.RightBrace) && !p.is(Tk.End)
+    ) {
+        p->fail(p.tok.at, "`;` or a new line")
+    }
 }
 
 fn (p: mut Parser)->block() u32 {
@@ -396,6 +406,7 @@ fn (p: mut Parser)->case_block() u32 {
             }
         }
         out->push(p->statement())
+        p->ends_statement()
     }
     p.matching = matching
     let list: u32 = p.tree->list(out)

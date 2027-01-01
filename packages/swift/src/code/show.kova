@@ -40,6 +40,8 @@ fn (op: Op).name() String {
         Op.IntToFloat => return "IntToFloat"
         Op.FloatToInt => return "FloatToInt"
         Op.FloatToFloat => return "FloatToFloat"
+        Op.HalfToFloat => return "HalfToFloat"
+        Op.FloatToHalf => return "FloatToHalf"
         Op.BitsToFloat => return "BitsToFloat"
         Op.FloatToBits => return "FloatToBits"
         Op.CountOnes => return "CountOnes"

@@ -292,7 +292,7 @@ public func kqueue() -> Int32 {
         if queues[queue] !== all { return done(-EBADF) }
     }
 }
-@_foreign public struct kevent {
+@_foreign @_layout(32, 4) public struct kevent {
     public var ident: UInt, filter: Int16, flags: UInt16, fflags: UInt32, data: Int, udata: UnsafeMutableRawPointer!
     public init() { (ident, filter, flags, fflags, data, udata) = (0, 0, 0, 0, 0, nil) }
     public init(ident: UInt, filter: Int16, flags: UInt16, fflags: UInt32, data: Int, udata: UnsafeMutableRawPointer!) {

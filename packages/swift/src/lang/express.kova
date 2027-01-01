@@ -371,6 +371,19 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
             if w.is_core(type, W_BIG_ARRAY) {
                 return w->relate_heads(w.types.part(type, 0), c.c, Ck.Equal, c.node)
             }
+            if w.is_core(type, W_BIG_INLINE_ARRAY) {
+                let given: usize = w.p.tree.count(w.node(c.node).a)
+                let count: u32 = w.types->count(i64(given))
+                let wanted: u32 = w->head(w.types.part(type, 0))
+                if w.types.kind(wanted) == Kd.Count && wanted != count {
+                    let text: String = w->show_type(wanted)
+                    return w->fail(c.node, "${text} elements are wanted here, not ${given}")
+                }
+                return (
+                    w->relate_heads(wanted, count, Ck.Equal, c.node)
+                    && w->relate_heads(w.types.part(type, 1), c.c, Ck.Equal, c.node)
+                )
+            }
             w->cost(SC_LITERAL)
             let element: u32 = w->member_type(w->clear(type), W_BIG_ARRAY_LITERAL_ELEMENT, w.env)
             return w->relate_heads(w->clear(element), c.c, Ck.Equal, c.node)
@@ -412,6 +425,9 @@ pub fn (w: Program).text_at(node: u32) String {
 
 // Whether a literal can be of a type. A text of one character can be a `Character` too.
 fn (w: mut Program)->takes_literal(type: u32, kind: u32, node: u32) bool {
+    if kind == LIT_ARRAY && w.is_core(type, W_BIG_INLINE_ARRAY) {
+        return true
+    }
     if w->conformance(type, w.literal_protocol(kind), w.env) != 0 {
         return true
     }
@@ -937,8 +953,12 @@ pub fn (w: Program).is_type_of(n: Node) bool {
 fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
     let called: Node = w.node(n.a)
     if w.is_type_of(n) {
-        let type: u32 = w->visit(w.node(w.p.tree.item(n.b, 0)).b)
-        return w.types->make(Kd.Meta, type, [])
+        // What is asked of may be less than what it is: `let type: Above.Type = type(of: Below())`.
+        let given: u32 = w.node(w.p.tree.item(n.b, 0)).b
+        let type: u32 = w->visit(given)
+        let of: u32 = w->new_var(node)
+        w->convert(type, of, given)
+        return w.types->make(Kd.Meta, of, [])
     }
     let call: u32 = w->arguments_of(node, n.b, n.c)
     if w.is_main_queue(called) {
@@ -1785,9 +1805,17 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     var list = List<u32>.new()
     list->push(w->new_var(c.node))
     list->push(0)
-    for _ in 0..<usize(shape.count) {
+    let params: u32 = w.field(w.node(c.node).a, CL_PARAMETERS)
+    for i in 0..<usize(shape.count) {
+        var marks: u32 = 0
+        if i < w.p.tree.count(params) {
+            let p: Node = w.node(w.p.tree.item(params, i))
+            if p.c != 0 && w.field(p.c, PA_TYPE) != 0 {
+                marks = w.marks_of(w.field(p.c, PA_TYPE)) & ARG_INOUT
+            }
+        }
         list->push(w->new_var(c.node))
-        list->push(0)
+        list->push(marks | w->place_for(c.a, i))
     }
     var flags: u32 = 0
     if shape.throws {
@@ -1798,6 +1826,25 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     }
     let type: u32 = w.types->make(Kd.Function, flags, list)
     return w->open_closure(c.node, w->head(c.a), type, c.c)
+}
+
+// `{ $0 += 1 }(&x)`: what a closure is called with at once says which of its parameters are places.
+fn (w: mut Program)->place_for(closure: u32, i: usize) u32 {
+    let own_var: u32 = w->head(closure)
+    for k in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[k]
+        if c.kind != Ck.Apply || c.done || w->head(c.a) != own_var {
+            continue
+        }
+        let call: CallInfo = w.s.calls[usize(c.c)]
+        if i < usize(call.count) {
+            let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+            if w.types.kind(given) == Kd.Inout {
+                return ARG_INOUT
+            }
+        }
+    }
+    return 0
 }
 
 fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool {

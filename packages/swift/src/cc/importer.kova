@@ -267,6 +267,7 @@ fn (kind: Kd).swift_number() String {
         Kd.UnsignedLong => return "UInt"
         Kd.LongLong => return "Int64"
         Kd.UnsignedLongLong => return "UInt64"
+        Kd.Float16 => return "Float16"
         Kd.Float => return "Float"
         // A `long double` has eight bytes here.
         Kd.Double, Kd.LongDouble => return "Double"

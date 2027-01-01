@@ -76,6 +76,66 @@ pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, 
     if m.c.ended() {
         return Val.nothing(result)
     }
+    var of: u32 = result
+    if x.len() > 0 {
+        of = x[0].type
+    }
+    if Maker.works_on_reals(name) && (m.is_half(of) || m.is_half(result)) {
+        return m->on_halves(name, r, args, x, result)
+    }
+    return m->native_on(name, r, args, x, result)
+}
+
+// ---- halves ----
+
+fn (m: Maker).is_half(type: u32) bool {
+    return m.w.is_core(type, lang::W_BIG_FLOAT16)
+}
+
+fn Maker.works_on_reals(name: String) bool {
+    match name {
+        "from_bits" => return false
+        "convert_float", "from_float", "from_int" => return true
+        _ => return name.starts_with("f")
+    }
+}
+
+// What is asked of a `Float16` is done by a `Float`, which has more than twice its digits: what
+// comes of one operation is the same rounded twice as once.
+fn (m: mut Maker)->on_halves(name: String, r: Request, args: []Val, x: []Val, result: u32) Val {
+    let float: u32 = m->core(lang::W_BIG_FLOAT)
+    var given = List<Val>.new()
+    for one in x {
+        if m.is_half(one.type) {
+            let wide: u32 = m.c->unary(
+                code::Op.HalfToFloat,
+                code::AS_F32,
+                0,
+                one.v[0],
+                code::AS_F32,
+            )
+            given->push(Val.words(float, [wide]))
+        } else {
+            given->push(one)
+        }
+    }
+    if !m.is_half(result) {
+        return m->native_on(name, r, args, given, result)
+    }
+    if name == "convert_float" && m->width_of(given[0].type) == code::AS_F64 {
+        // By way of a `Float` it would be rounded twice.
+        return m->ask_runtime("rt.half_of", given, result)
+    }
+    let made: Val = m->native_on(name, r, args, given, float)
+    if made.form != Vf.Words {
+        return made.as_type(result)
+    }
+    let one: Val = m->loaded(made)
+    let bits: u32 = m.c->unary(code::Op.FloatToHalf, code::AS_F32, 0, one.v[0], code::AS_64)
+    return Val.words(result, [bits])
+}
+
+fn (m: mut Maker)->native_on(name: String, r: Request, args: []Val, x: []Val, result: u32) Val {
     var a: u32 = 0
     var b: u32 = 0
     var of: u32 = result
@@ -733,6 +793,8 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             m->put(args[1], a, 0)
             return none
         }
+        // Room for a value in this function, that says nothing yet and is let go of by nobody
+        "hollow" => return Val.words(result, [m->address_of(m->room(t))])
         "assign" => {
             if l.size > 0 {
                 m->replace(args[1], a, 0, false)

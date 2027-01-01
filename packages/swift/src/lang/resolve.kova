@@ -382,12 +382,46 @@ fn (w: mut Program)->fresh_var() u32 {
     return w.types->make(Kd.Var, u32(w.vars.len()) - 1, [])
 }
 
+// The number among the arguments of a type: `3`, `-0x10`.
+fn (w: Program).count_at(node: u32) i64 {
+    let n: Node = w.node(node)
+    var base: u64 = 10
+    var out: u64 = 0
+    var minus = false
+    for c in w.p.src[usize(n.at)..<usize(n.end)].bytes() {
+        match c {
+            '-' => minus = true
+            'x' => base = 16
+            'o' => base = 8
+            '_', ' ' => {}
+            _ => {
+                if c == 'b' && base == 10 {
+                    base = 2
+                } else if c <= '9' {
+                    out = out *% base +% u64(c -% '0')
+                } else {
+                    out = out *% base +% u64((c | 32) -% 'a') +% 10
+                }
+            }
+        }
+    }
+    if minus {
+        return 0 -% i64.wrap(out)
+    }
+    return i64.wrap(out)
+}
+
 fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
     let n: Node = w.node(node)
     match n.kind {
         Nk.TypeName => return w->read_name(node, n, at)
+        Nk.IntLiteral => return w.types->count(w.count_at(node))
         Nk.TypeArray => {
             let of: u32 = w->read_type(n.a, at)
+            if n.b != 0 {
+                let count: u32 = w->read_type(n.b, at)
+                return w->core_of(W_BIG_INLINE_ARRAY, [count, of])
+            }
             return w->array(of)
         }
         Nk.TypeDictionary => {
@@ -516,7 +550,7 @@ fn (w: mut Program)->without_flags(type: u32, flags: u32) u32 {
 }
 
 // `ARG_…` of a type that is a parameter's.
-fn (w: Program).marks_of(node: u32) u32 {
+pub fn (w: Program).marks_of(node: u32) u32 {
     let n: Node = w.node(node)
     if n.kind != Nk.TypeMarked {
         return 0
@@ -678,7 +712,8 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             return T_ERROR
         }
     } else if own_count > 0 {
-        if w.is_inside(at.ctx, decl) {
+        // (`Outer.Name(…)` in an expression says nothing of its arguments, even inside of `Name`.)
+        if w.is_inside(at.ctx, decl) && !(w.open_holes && base != 0) {
             for i in (total - own_count)..<total {
                 list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
             }

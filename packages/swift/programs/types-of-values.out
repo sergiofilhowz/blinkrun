@@ -1,0 +1,16 @@
+Q<Int> Optional<Int> Array<Int> Array<Int> Double Int Array<Int>
+[Swift.Int, Swift.String, Swift.Int, Swift.Array<Swift.Int>, Swift.Double]
+Int
+Dictionary<Int, String>
+Int
+true true true true true
+[Swift.Int, Swift.String, Swift.Bool]
+Double Array<Bool>
+Int true true
+true
+L
+L
+S L Optional<Int> (Int, String) (Int) -> Int Int.Type K.Type
+int
+true false false true
+exit 0

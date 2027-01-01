@@ -3,6 +3,22 @@
 
 @_native("rt.math") func _math(_ what: Int, _ x: Double, _ y: Double) -> Double
 
+// MARK: of any real number, as Swift's own say it
+
+public func sqrt<T: FloatingPoint>(_ x: T) -> T { x.squareRoot() }
+public func fabs<T: FloatingPoint>(_ x: T) -> T { x.magnitude }
+public func floor<T: FloatingPoint>(_ x: T) -> T { x.rounded(.down) }
+public func ceil<T: FloatingPoint>(_ x: T) -> T { x.rounded(.up) }
+public func trunc<T: FloatingPoint>(_ x: T) -> T { x.rounded(.towardZero) }
+public func round<T: FloatingPoint>(_ x: T) -> T { x.rounded(.toNearestOrAwayFromZero) }
+public func fmod<T: FloatingPoint>(_ x: T, _ y: T) -> T { x.truncatingRemainder(dividingBy: y) }
+public func remainder<T: FloatingPoint>(_ x: T, _ y: T) -> T { x.remainder(dividingBy: y) }
+public func fma<T: FloatingPoint>(_ x: T, _ y: T, _ z: T) -> T { z.addingProduct(x, y) }
+public func modf<T: FloatingPoint>(_ x: T) -> (T, T) { let whole = x.rounded(.towardZero); return (whole, x.isFinite ? x - whole : 0) }
+public func frexp<T: BinaryFloatingPoint>(_ x: T) -> (T, Int) { if x == 0 || !x.isFinite { return (x, 0) }; return (x.significand / 2, Int(x.exponent) + 1) }
+public func scalbn<T: FloatingPoint>(_ x: T, _ n: Int) -> T { T(sign: .plus, exponent: T.Exponent(n), significand: x) }
+public func ilogb<T: FloatingPoint>(_ x: T) -> Int { x == 0 || x.isNaN ? -2147483648 : (x.isInfinite ? 2147483647 : Int(x.exponent)) }
+
 // MARK: Double
 
 public func sqrt(_ x: Double) -> Double { x.squareRoot() }

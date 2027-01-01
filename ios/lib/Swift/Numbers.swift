@@ -160,6 +160,8 @@ extension FixedWidthInteger {
     static func &*= (lhs: inout Self, rhs: Self) { lhs = lhs &* rhs }
     static func &>> <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return lhs &>> Self(truncatingIfNeeded: rhs) }
     static func &<< <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return lhs &<< Self(truncatingIfNeeded: rhs) }
+    static func &>>= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs &>> rhs }
+    static func &<<= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs &<< rhs }
     static func >> <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return _shiftedRight(lhs, Int(clamping: rhs)) }
     static func << <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { return _shiftedLeft(lhs, Int(clamping: rhs)) }
     @inline(__always) static func _shiftedRight(_ x: Self, _ n: Int) -> Self {
@@ -296,7 +298,7 @@ extension FloatingPoint {
     mutating func round() { round(.toNearestOrAwayFromZero) }
 }
 
-protocol BinaryFloatingPoint: FloatingPoint, ExpressibleByFloatLiteral, CustomStringConvertible, CVarArg {
+protocol BinaryFloatingPoint: FloatingPoint, ExpressibleByFloatLiteral {
     associatedtype RawSignificand: UnsignedInteger & FixedWidthInteger
     associatedtype RawExponent: UnsignedInteger
     init(sign: FloatingPointSign, exponentBitPattern: RawExponent, significandBitPattern: RawSignificand)
@@ -336,6 +338,9 @@ extension BinaryFloatingPoint {
 }
 
 func _fitsInteger(_ x: Double, _ least: Double, _ past: Double) -> Bool { return x >= least && x < past && x == _rounded(x, .towardZero) }
+func _textOfNaN(_ negative: Bool, _ signaling: Bool, _ payload: UInt64) -> String {
+    return (negative ? "-" : "") + (signaling ? "snan" : "nan") + (payload == 0 ? "" : "(0x" + String(payload, radix: 16) + ")")
+}
 func _rounded(_ x: Double, _ rule: FloatingPointRoundingRule) -> Double {
     switch rule {
     case .toNearestOrAwayFromZero:
@@ -358,16 +363,14 @@ func _rounded(_ x: Double, _ rule: FloatingPointRoundingRule) -> Double {
 @_native("rt.text_of_uint") func _textOf(_ x: UInt64) -> String
 @_native("rt.text_of_double") func _textOf(_ x: Double) -> String
 @_native("rt.text_of_float") func _textOf(_ x: Float) -> String
+@_native("rt.text_of_half") func _textOf(_ x: Float16) -> String
 @_native("rt.text_radix") func _textOf(_ x: UInt64, _ negative: Bool, _ radix: Int, _ uppercase: Bool) -> String
-@_native("rt.parse_double") func _readDouble(_ text: String, _ out: inout Double) -> Bool
-func _parseDouble(_ text: String) -> Double? {
-    var out = 0.0
-    return _readDouble(text, &out) ? out : nil
-}
+@_native("rt.parse_real") func _readReal(_ text: String, _ bytes: Int, _ out: inout UInt64) -> Bool
 
 // ---- yes and no ----
 
-@frozen @_native("bool") struct Bool: Hashable, ExpressibleByBooleanLiteral, LosslessStringConvertible, Codable, CustomStringConvertible {
+@frozen @_native("bool") struct Bool: Hashable, ExpressibleByBooleanLiteral, LosslessStringConvertible, Codable, CustomStringConvertible, CVarArg {
+    var _varArg: (Int, UInt64) { return (0, self ? 1 : 0) }
     typealias BooleanLiteralType = Bool
     init() { self = false }
     @_native("same") init(booleanLiteral value: Bool)

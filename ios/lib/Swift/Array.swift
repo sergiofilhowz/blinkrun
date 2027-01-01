@@ -418,12 +418,6 @@ extension ArraySlice: CustomStringConvertible, CustomDebugStringConvertible {
     var description: String { return Array(self).description }
     var debugDescription: String { return "ArraySlice(" + description + ")" }
 }
-extension ArraySlice: Encodable where Element: Encodable {
-    func encode(to encoder: any Encoder) throws { try Array(self).encode(to: encoder) }
-}
-extension ArraySlice: Decodable where Element: Decodable {
-    init(from decoder: any Decoder) throws { self.init(try [Element](from: decoder)) }
-}
 typealias ContiguousArray<Element> = Array<Element>
 
 // Collections go to those of wider types, and are asked whether they are of narrower ones, by what

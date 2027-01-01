@@ -718,6 +718,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
     }
+    if d.kind == Dk.Generic && (d.flags & D_LET) != 0 {
+        // `N`, where `let N: Int` is among the parameters
+        let type: u32 = w->core_of(W_BIG_INT, [])
+        w->note(Nt.Pick, node, c.decl, 0, c.base, c.how)
+        return w->relate(type, into, Ck.Equal, node)
+    }
     if d.kind.names_type() {
         // The name of a type, by itself or in another one
         var type: u32 = 0
@@ -2596,6 +2602,13 @@ fn (w: mut Program)->next_step() Step {
     if !open {
         return best
     }
+    if best.kind == Sk.Operator && best.rank == 200 {
+        let c: Con = w.s.cons[usize(best.at)]
+        let body: u32 = w->body_that_says(c)
+        if body != 0 {
+            best = Step{ kind: Sk.Body, at: body - 1, rank: 199 }
+        }
+    }
     for i in 0..<w.s.infos.len() {
         if w.vars[usize(w.s.base) + i] != 0 {
             continue
@@ -2697,6 +2710,11 @@ fn (w: mut Program)->next_step() Step {
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
+        }
+        if rank == 10 && info.kind == V_PLAIN && w->is_in_given(v) {
+            // `f(["a": one])` with more than one `f`: the one that is chosen may take it as an
+            // `Any`.
+            rank = 90
         }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
@@ -2855,6 +2873,29 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
     return 195
 }
 
+// `bytes.reduce(0) { $0 | $1 } == 0`: both sides may be a literal as far as is known, but the
+// closure says more of one. The place of its condition + 1, or 0.
+fn (w: mut Program)->body_that_says(c: Con) u32 {
+    let call: CallInfo = w.s.calls[usize(c.d)]
+    for i in 0..<w.s.cons.len() {
+        let one: Con = w.s.cons[i]
+        if one.kind != Ck.Body || one.done || one.d >= 2 {
+            continue
+        }
+        if w.node(one.node).kind != Nk.Closure || !w->is_single(one.node) {
+            continue
+        }
+        let closure: u32 = w->clear(one.a)
+        for k in 0..<usize(call.count) {
+            let given: u32 = w->head(w.s.args[usize(call.first) + k].type)
+            if w.types.kind(given) == Kd.Var && w.mentions(closure, given) {
+                return u32(i) + 1
+            }
+        }
+    }
+    return 0
+}
+
 // `Any`, `any P`, and their optionals
 fn (w: Program).takes_all(type: u32) bool {
     let inner: u32 = w.unwrapped(type)
@@ -2900,6 +2941,21 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
             if given == v || (w.types.kind(given) == Kd.Tuple && w.occurs(v, given)) {
                 return true
             }
+        }
+    }
+    return false
+}
+
+// Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
+// wider types by itself, so it needn't wait.
+fn (w: mut Program)->is_in_given(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Literal || c.b != LIT_DICTIONARY {
+            continue
+        }
+        if (w->head(c.c) == v || w->head(c.d) == v) && w->is_given_away(w->head(c.a)) {
+            return true
         }
     }
     return false
@@ -3283,8 +3339,13 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if (b.literals & (u32(1) << LIT_NIL)) != 0 && w.unwrapped(first) == 0 {
             first = w->optional(first)
         }
+        if b.upper != 0 && w.types.kind(first) == Kd.Meta && w.types.has(first, HAS_VAR) {
+            // `some ? type(of: 1) : type(of: "a")` for an `Any.Type`: neither says what the other
+            // is.
+            ways->push(b.upper)
+        }
         ways->push(first)
-        if b.upper != 0 {
+        if b.upper != 0 && !ways.contains(b.upper) {
             ways->push(b.upper)
         }
         if w.unwrapped(first) == 0 {

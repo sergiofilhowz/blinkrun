@@ -346,7 +346,37 @@ pub fn (m: mut Maker)->walk(v: Val, what: Walk, safe: bool) {
             }
         }
         Lk.Enum => m->walk_enum(v, l, what, safe)
+        Lk.Slots => m->walk_slots(v, l, what, safe)
     }
+}
+
+// The elements of an `InlineArray`, one after the other; many in a loop, in a function of their
+// own.
+fn (m: mut Maker)->walk_slots(v: Val, l: Layout, what: Walk, safe: bool) {
+    let stride: i64 = i64(m->layout(l.first).stride())
+    if l.full <= 2 {
+        for i in 0..<i64(l.full) {
+            m->walk(Val.memory(l.first, v.base, v.at + i * stride), what, safe)
+        }
+        return
+    }
+    if !m.is_ending(v.type) {
+        m->walk_outside(v, what)
+        return
+    }
+    let at: u32 = m.c->variable(code::AS_64)
+    m.c->copy_to(at, m->address_of(v))
+    let end: u32 = m.c->add_number(at, i64(l.size))
+    let last: u32 = m.c->variable(code::AS_64)
+    m.c->copy_to(last, end)
+    let next: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m.c->jump(next)
+    m.c->put(next)
+    m->walk(Val.memory(l.first, at, 0), what, safe)
+    m.c->copy_to(at, m.c->add_number(at, stride))
+    m.c->branch(code::EQUAL, at, last, done, next)
+    m.c->put(done)
 }
 
 // Only one word of the value is read, where it is in memory; its place is the same.

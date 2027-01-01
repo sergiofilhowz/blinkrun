@@ -237,11 +237,24 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
     return out
 }
 
-// Whether a type is written without the arguments that it needs.
+// Whether a type is written without the arguments that it needs, or with a `_` among them.
 pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
+    if node == 0 {
+        return false
+    }
     let n: Node = w.node(node)
-    if n.kind == Nk.TypeOptional {
-        return w->leaves_open(n.a, at)
+    match n.kind {
+        Nk.TypeHole => return true
+        Nk.TypeOptional => return w->leaves_open(n.a, at)
+        Nk.TypeArray, Nk.TypeDictionary => return w->leaves_open(n.a, at) || w->leaves_open(n.b, at)
+        _ => {}
+    }
+    if n.kind == Nk.TypeName && n.b != 0 {
+        for i in 0..<w.p.tree.count(n.b) {
+            if w->leaves_open(w.p.tree.item(n.b, i), at) {
+                return true
+            }
+        }
     }
     if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 || n.a == W_BIG_SELF || n.a == W_BIG_ANY {
         return false
@@ -446,6 +459,12 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     for n in best.notes {
         if n.what == Nt.Local {
             w.decls[usize(n.a)].type = n.b
+            if w.types.has(n.b, HAS_VAR) && w.has_own_var(n.b) {
+                // `{ "a \($0)" }` that goes nowhere
+                let name: String = w.name_of(w.decl(n.a).name)
+                w->problem(w.decl(n.a).node, "nothing says what `${name}` is")
+                w.decls[usize(n.a)].type = T_ERROR
+            }
         }
     }
     let from: usize = w.log.len()
@@ -2138,7 +2157,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             }
             // What it yields is one of these.
             W_X_MODIFY => result = value
-            W_MUTATE => {}
+            // What it gives back is `&` of one.
+            W_MUTATE => result = w.types->make(Kd.Inout, value, [])
             W_UNSAFE_MUTABLE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_MUTABLE_POINTER, [value])
             W_UNSAFE_ADDRESS => result = w->core_of(W_BIG_UNSAFE_POINTER, [value])
             _ => {
