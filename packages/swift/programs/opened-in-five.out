@@ -1,0 +1,24 @@
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+Int Any Int Array<Any> Any Int.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+String Any String Array<Any> Any String.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+Double Any Double Array<Any> Any Double.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+Array<Int> Any Array<Int> Array<Any> Any Array<Int>.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+C Any C Array<Any> Any C.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+Optional<Int> Any Optional<Int> Array<Any> Any Optional<Int>.Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+(Int, Int) Any (Int, Int) Array<Any> Any (Int, Int).Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+(Int) -> Int Any (Int) -> Int Array<Any> Any ((Int) -> Int).Type
+Any Any true Any Any Any Any Any Any Any Any Any Any Any Any
+Int.Type Any Int.Type Array<Any> Any Int.Type.Type
+P Int String Any P P P P P
+AnyObject AnyObject Error Any Hashable Hashable
+Optional<Any> Any Any Any Any
+Any ["Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any"] ["Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any", "Any"] ["Int", "Int"]
+Any 1 Any Any
+exit 0

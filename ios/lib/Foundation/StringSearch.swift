@@ -64,6 +64,11 @@ private func isPlain(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
     return true
 }
 
+/// Three signs are the same as `;`, `K` and a grave accent: those of them that stand for something in a needle of ASCII.
+private func twins(_ n: UnsafeBufferPointer<UInt8>) -> [[UInt8]] {
+    ([(0x3B, [0xCD, 0xBE]), (0x4B, [0xE2, 0x84, 0xAA]), (0x60, [0xE1, 0xBF, 0xAF])] as [(UInt8, [UInt8])]).filter { n.contains($0.0) }.map(\.1)
+}
+
 extension StringProtocol {
     private func place(_ n: Int) -> Index { utf8.index(utf8.startIndex, offsetBy: n) }
 
@@ -89,8 +94,12 @@ extension StringProtocol {
                 let plainNeedle = isASCII(n), folds = o.folds
                 if folds, !(plainNeedle && isASCII(text)) { return false }
                 if !plainNeedle, !o.contains(.literal), !(isPlain(n) && isPlain(text)) { return false }
-                // With an ASCII needle the only other ways to write it are three signs that nobody writes.
-                let anyCase = o.contains(.caseInsensitive), s = ByteSearch(text: text, needle: anyCase ? n.map(lower) : Array(n), anyCase: anyCase, loose: loose), literal = o.contains(.literal)
+                // With an ASCII needle the only other ways to write it are three signs that hardly anybody writes.
+                let anyCase = o.contains(.caseInsensitive), s = ByteSearch(text: text, needle: anyCase ? n.map(lower) : Array(n), anyCase: anyCase, loose: loose), literal = o.contains(.literal), twins = plainNeedle && !literal ? twins(n) : []
+                /// Whether a twin is where the needle would have been found before.
+                func twin(_ from: Int, _ to: Int) -> Bool {
+                    twins.contains { $0.withUnsafeBytes { _native_find(UnsafeRawPointer(text.baseAddress!) + from, to - from, $0.baseAddress!, $0.count) } >= 0 }
+                }
                 while z - a >= n.count {
                     var at: Int?
                     if o.contains(.anchored) {
@@ -102,6 +111,11 @@ extension StringProtocol {
                     } else {
                         var start = a
                         while let i = s.next(from: start, to: z) { if literal || s.whole(i) { at = i; break }; start = i + 1 }
+                    }
+                    if !twins.isEmpty {
+                        // Each takes up to three bytes.
+                        let reach = 3 * n.count, anchored = o.contains(.anchored)
+                        if backwards ? twin(Swift.max(a, anchored ? z - reach : at ?? a), z) : twin(a, Swift.min(z, (anchored ? a : at ?? z) + reach)) { return false }
                     }
                     guard let i = at, found(i..<i + n.count) else { break }
                 }

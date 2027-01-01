@@ -1,0 +1,18 @@
+M true true a mark true true a mark true true true true no C false false false false
+N false false none false false N false false false false no C false true false false
+C true true a mark true true a mark true true true true C false false true true
+D true true a mark true true a mark true true true true D true false true true
+Int false false none false false other false false false false no C false false false false
+Mark false false none false false other false false false false no C false false false false
+(Int, N) false false none false false other false false false false no C false false false false
+Array<M> false false none false false other false false false false no C false false false false
+true false true false
+true false true false
+true false
+[false, false, true, false, false, false, false] [false, true, true, false, false, false, false] [false, false, true, false, false, false, false] [false, false, true, false, false, false, false] [false, false, true, false, false, false, false] [true, false, true, true, true, false, true] [true, false, true, false, false, false, false] [false, false, true, false, false, true, false] [false, false, true, false, false, false, false]
+true false false true false true
+true false true false true true
+false false false false false true
+false true false false false false
+false true false false false false
+exit 0

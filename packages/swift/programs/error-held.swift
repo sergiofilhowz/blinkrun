@@ -1,3 +1,4 @@
+// Swift 6
 // An error that holds an NSError is that NSError as an `any Error`, however it gets there
 import Foundation
 func box<T: Error>(_ e: T) -> any Error { e }

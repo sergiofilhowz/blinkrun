@@ -109,6 +109,15 @@ pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {
     s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), .. })
 }
 
+// A module in that version of Swift
+pub fn (s: mut Sources)->add_module_of(name: String, files: own List<File>, language: [2]u32) {
+    s->add_module_with(
+        name,
+        own files,
+        Ways{ words: List<String>.from(PLAIN), language: language, .. },
+    )
+}
+
 pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
     var needs = List<String>.new()
     for one in files {

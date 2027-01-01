@@ -852,7 +852,11 @@ fn (w: mut Program)->run(con: u32) bool {
                 return w->fail(c.node, "`${text}` has no type `${w.name_of(w.types.part(c.a, 0))}`")
             }
             let now: u32 = w->clear(member)
-            return w->relate(w->head(now), w->head(c.b), Ck.Equal, c.node)
+            if w->relate(w->head(now), w->head(c.b), Ck.Equal, c.node) {
+                return true
+            }
+            // Said here: what is tried after this, an optional, would say something else.
+            return w->fail_between(c.node, now, c.b)
         }
         Ck.Closure, Ck.Named => return w->later(con)
         Ck.Body => {

@@ -49,3 +49,22 @@ struct Many {
     @Box var c = 3
     @MainActor var d = 1, e = 2
 }
+struct Marked {
+    func send(_ e: Any & Sendable) {}
+    func send(_ e: Any) {}
+    func act(_ f: @Sendable () -> Void) {}
+    func act(_ f: () -> Void) {}
+    func main(_ f: @MainActor () -> Void) {}
+    func main(_ f: () -> Void) {}
+    func own(_ f: consuming String) {}
+    func own(_ f: String) {}
+    func give(_ f: sending String) {}
+    func give(_ f: String) {}
+    func later(_ f: @autoclosure () -> Int) {}
+    func later(_ f: () -> Int) {}
+    func sure(_ f: String!) {}
+    func sure(_ f: String?) {} // refused
+}
+// What another module has may be declared again.
+extension Int { public var description: String { "mine" }; init() { self = 7 } }
+extension Array { var isEmpty: Bool { true } }

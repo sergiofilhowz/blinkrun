@@ -97,6 +97,17 @@ extension String {
     }
     return _strPrevious(s, at, low)
 }
+// `;`, `K` and a grave accent are the same characters as three signs with other bytes: whether a
+// text has one of those that stand for something in `what`, which is ASCII
+func _hasTwin(_ s: String, _ low: Int, _ high: Int, _ what: String) -> Bool {
+    if s._isASCII { return false }
+    for i in 0..<what._count {
+        let b = what._byte(i)
+        if b != 0x3B && b != 0x4B && b != 0x60 { continue }
+        if _strFind(s, low, high, b == 0x3B ? "\u{37E}" : b == 0x4B ? "\u{212A}" : "\u{1FEF}") >= 0 { return true }
+    }
+    return false
+}
 @inline(__always) func _character(_ s: String, _ from: Int, _ to: Int) -> Character {
     // What is ASCII needs nobody to make it.
     return Character(_text: to - from == 1 ? _strOfByte(s._byte(from)) : _strSlice(s, from, to))
@@ -203,10 +214,26 @@ extension StringProtocol {
         if _base._isASCII && s._isASCII { return n <= _to - _from && _strEqual(_base, _to - n, _to, s, low, high) }
         return self.reversed().starts(with: Substring(_base: s, _from: low, _to: high).reversed())
     }
+    // ASCII is found by its bytes, wherever it is whole characters.
+    func _customFind<C: Collection>(_ other: C, _ from: Index) -> Range<Index>?? where C.Element == Character {
+        let what: String, low = from._at
+        if let text = other as? String { what = text } else if let text = other as? Substring { what = text._whole } else { return nil }
+        let n = what._count
+        if n == 0 || !what._isASCII || from._raw & 3 != 0 { return nil }
+        var at = low
+        while true {
+            let i = _strFind(_base, at, _to, what)
+            let found = i < 0 || (_before(_base, i + 1, low) == i && _after(_base, i + n - 1, _to) == i + n)
+            if !found { at = i + 1; continue }
+            // A twin takes up to three bytes.
+            if _hasTwin(_base, low, i < 0 ? _to : Swift.min(_to, i + 3 * n), what) { return nil }
+            return .some(i < 0 ? nil : String.Index(_at: i)..<String.Index(_at: i + n))
+        }
+    }
     func split(separator: Character, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [SubSequence] {
         let place = _strPlace(_base)
         // One byte is looked for among many, and then whether it is a character there.
-        if place == 0 || separator._text._count != 1 { return split(maxSplits: maxSplits, omittingEmptySubsequences: omittingEmptySubsequences, whereSeparator: { $0 == separator }) }
+        if place == 0 || separator._text._count != 1 || _hasTwin(_base, _from, _to, separator._text) { return split(maxSplits: maxSplits, omittingEmptySubsequences: omittingEmptySubsequences, whereSeparator: { $0 == separator }) }
         precondition(maxSplits >= 0, "Must take zero or more splits")
         defer { _keep(_base) }
         var byte = separator._text._byte(0), out: [SubSequence] = [], from = _from, at = _from

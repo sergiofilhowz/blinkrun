@@ -20,6 +20,7 @@ protocol Collection<Element>: Sequence {
     // nowhere, and nil where one has to look
     func _customIndexOfEquatableElement(_ element: Element) -> Index??
     func _customLastIndexOfEquatableElement(_ element: Element) -> Index??
+    func _customFind<C: Collection>(_ other: C, _ from: Index) -> Range<Index>?? where C.Element == Element
     func _failEarlyRangeCheck(_ index: Index, bounds: Range<Index>)
     func _failEarlyRangeCheck(_ index: Index, bounds: ClosedRange<Index>)
     func _failEarlyRangeCheck(_ range: Range<Index>, bounds: Range<Index>)
@@ -61,6 +62,7 @@ extension DefaultIndices: RandomAccessCollection where Elements: RandomAccessCol
 extension Collection {
     @inline(__always) func _customIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
     @inline(__always) func _customLastIndexOfEquatableElement(_ element: Element) -> Index?? { return nil }
+    @inline(__always) func _customFind<C: Collection>(_ other: C, _ from: Index) -> Range<Index>?? where C.Element == Element { return nil }
     func _failEarlyRangeCheck(_ index: Index, bounds: Range<Index>) {
         precondition(bounds.lowerBound <= index && index < bounds.upperBound, "Index out of bounds")
     }
@@ -748,6 +750,7 @@ struct AnyRandomAccessCollection<Element>: RandomAccessCollection {
 extension Collection where Element: Equatable {
     // Where `other` begins first from `from` on, or nil
     func _find<C: Collection>(_ other: C, _ from: Index) -> Range<Index>? where C.Element == Element {
+        if let known = _customFind(other, from) { return known }
         var at = from
         while true {
             var here = at
@@ -788,7 +791,6 @@ extension Collection where Element: Equatable {
         var from = startIndex
         for one in ranges(of: separator) {
             if out.count == maxSplits { break }
-            if one.isEmpty { continue }
             if !omittingEmptySubsequences || from != one.lowerBound { out.append(self[from..<one.lowerBound]) }
             from = one.upperBound
         }

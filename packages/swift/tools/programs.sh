@@ -5,7 +5,8 @@
 #   tools/programs.sh [name...]      SWIFT=<binary>, by default the development one; OUT=<folder>;
 #                                    JOBS=<how many at once>, by default 6
 #
-# A program whose first line is `// with X Y` has `programs/with/X.swift` and `Y.swift` before it.
+# A program whose first line is `// with X Y` has `programs/with/X.swift` and `Y.swift` before it, and
+# one whose first line is `// Swift 6` is in that language, not in Swift 5.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
@@ -22,6 +23,7 @@ run() {
     local c=()
     [ -d "programs/$1.c" ] && c=("--c=programs/$1.c")
     [ -d "programs/$1.lib" ] && c+=("--lib=programs/$1.lib")
+    [ "$(head -1 "programs/$1.swift")" = "// Swift 6" ] && c+=(--swift-6)
     local file=programs/$1.swift with name
     with=$(sed -n '1s|^// with ||p' "$file")
     if [ -n "$with" ]; then

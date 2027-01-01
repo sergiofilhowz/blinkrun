@@ -577,7 +577,7 @@ fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
         return m->nil(out)
     }
     // Whether the type conforms is asked of the runtime, which knows the type.
-    let word: Val = m->convert(v, m.w.types->make(lang::Kd.Meta, lang::T_ANY, []))
+    let word: Val = m->loaded(m->convert(v, m.w.types->make(lang::Kd.Meta, lang::T_ANY, [])))
     let info: i64 = i64(m->info(m.w.types.at(to).a))
     let got: Val = m->call_runtime("meta_cast", [word.v[0], m.c->number(info)], 1)
     let l: Layout = m->layout(to)
@@ -603,7 +603,9 @@ fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
 // From a type that is known to be all there is to it.
 pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     let from: u32 = v.type
-    if from == to || to == lang::T_ANY {
+    // `any P.Type` is written as `T.Type` is where T is `any P`, which is no type of a P.
+    let unsure: bool = from == to && m.may_be_another(from)
+    if (from == to && !unsure) || to == lang::T_ANY {
         return m->some(m->convert(v, to))
     }
     if m.kind_of(from) == lang::Kd.Meta && m.w.unwrapped(to) == 0 {

@@ -14,7 +14,7 @@ import swiftc::sources
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
 // file called `main.swift`, or the only one, has the program's statements. `--c=` is a folder with
 // a target in C: its headers are in `include`. `--profile=` is a file that is to say where the time
-// went.
+// went. `--swift-6` is the language of the program, which is Swift 5 without it.
 
 fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
     var files = List<String>.new()
@@ -36,6 +36,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     let begun: std::Instant = time::monotonic(io)
     var all: sources::Sources = sources::Sources.new()
     var timed = false
+    var six = false
     var look = ""
     var profile = ""
     var given = List<sources::File>.new()
@@ -51,6 +52,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             over = true
         } else if path == "--time" {
             timed = true
+        } else if path == "--swift-6" {
+            six = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
         } else if path.starts_with("--profile=") {
@@ -73,7 +76,11 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             sources::File{ path: "main.swift", text: sources::program_of_tests(app, [of], []) },
         )
     }
-    all->add_module("main", own given)
+    if six {
+        all->add_module_of("main", own given, [6, 0])
+    } else {
+        all->add_module("main", own given)
+    }
     var w: lang::Program = all->program(["main"])
     if count == 1 {
         // A file by itself has the program's statements, whatever its name is.
