@@ -379,7 +379,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         lang::Nk.KeyPath => return m->key_path(node, n, x, type)
         lang::Nk.TypeValue => return m->meta(m.w.types.at(type).a)
         lang::Nk.Available => {
-            let known: u32 = m.c->number(i64(n.b == 0))
+            let known: u32 = m.c->number(i64(n.c))
             return m.yes_or_no(known)
         }
         lang::Nk.AddressOf => {

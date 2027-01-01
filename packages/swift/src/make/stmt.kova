@@ -507,7 +507,7 @@ fn (m: mut Maker)->conditions(list: u32, no: u32, mark: u32) {
                 m->pattern(n.a, v, false, mark, no)
             }
             lang::Nk.Available => {
-                if n.b != 0 {
+                if n.c == 0 {
                     m->leave_to(mark)
                     m.c->jump(no)
                 }

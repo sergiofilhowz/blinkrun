@@ -88,13 +88,13 @@ public func withObservationTracking<T>(_ apply: () -> T, onChange: @autoclosure 
 /// The values that a closure gives, one for each time that what it reads has changed
 public struct Observations<Element: Sendable, Failure: Error>: AsyncSequence, Sendable {
     public enum Iteration: Sendable { case next(Element), finish }
-    let emit: @Sendable () throws -> Iteration
-    public init(_ emit: @escaping @Sendable () throws -> Element) { self.emit = { .next(try emit()) } }
-    init(all emit: @escaping @Sendable () throws -> Iteration) { self.emit = emit }
-    public static func untilFinished(_ emit: @escaping @Sendable () throws -> Iteration) -> Observations { Observations(all: emit) }
+    let emit: @Sendable () throws(Failure) -> Iteration
+    public init(_ emit: @escaping @Sendable () throws(Failure) -> Element) { self.emit = { () throws(Failure) in .next(try emit()) } }
+    init(all emit: @escaping @Sendable () throws(Failure) -> Iteration) { self.emit = emit }
+    public static func untilFinished(_ emit: @escaping @Sendable () throws(Failure) -> Iteration) -> Observations { Observations(all: emit) }
 
     public struct Iterator: AsyncIteratorProtocol {
-        let emit: @Sendable () throws -> Iteration
+        let emit: @Sendable () throws(Failure) -> Iteration
         var changed: Change?, done = false
         public mutating func next() async throws -> Element? {
             guard !done else { return nil }
