@@ -61,9 +61,17 @@ extension Font {
         let m = NSMutableAttributedString()
         var small = a
         small[.tall] = f
-        small[.font] = f.withSize(f.pointSize * 0.83)
+        small[.font] = f.withSize(f.pointSize * 0.837)
         for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
+    }
+}
+extension NSAttributedString {
+    /// Whether some of it is small capitals, and so written otherwise than it was said.
+    var isInCapitals: Bool {
+        var found = false
+        enumerateAttribute(.tall, in: NSRange(location: 0, length: length)) { v, _, stop in if v != nil { found = true; stop.pointee = true } }
+        return found
     }
 }
 /// What was said of letters. Who is nearest to them is heard, and what others say of the same is not.
@@ -339,7 +347,7 @@ final class TextBox: Box {
         var s = CGSize(width: l.wide, height: l.size.height)
         // Lines that don't begin at the edge are as wide as from the first letter to the last, blanks that there is room for included.
         if env.multilineTextAlignment != .leading, l.lines.count > 1, let w = p.width, w.isFinite {
-            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = (w - one.width) * part; return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
+            let part: CGFloat = env.multilineTextAlignment == .center ? 0.5 : 1, all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * part); return (x, min(w, x + (isFull(i, l) ? one.full : one.width))) }
             s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
