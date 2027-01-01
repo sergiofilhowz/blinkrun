@@ -1,0 +1,541 @@
+import std
+import std::env
+import std::fs
+import std::json
+import std::path
+
+// What packages have that is used: from a product to its targets, from each to what it needs, in
+// other packages too. A package is read when something of it is asked for.
+
+struct Graph {
+    all: List<Manifest>,
+    // By identity, and by name for older manifests
+    places: Map<String, usize>,
+    pins: Map<String, Pin>,
+    store: String,
+    // What is asked for and not read yet: where it is, by identity
+    missing: Map<String, Package>,
+    // The targets that are in, as `package/target`
+    taken: Set<String>,
+    modules: List<Module>,
+}
+
+// Which state of a package a Package.resolved chose
+struct Pin {
+    address: String,
+    revision: String,
+    version: String,
+}
+
+// A target that is wanted
+struct Wanted {
+    package: usize,
+    target: String,
+}
+
+// `https://github.com/apple/swift-nio.git` is `swift-nio`.
+fn identity_of(address: String) String {
+    let plain: String = address.trim_suffix("/").trim_suffix(".git").clone()
+    return in_case(path::basename(plain.replace_all(":", "/")), 'A', 'Z')
+}
+
+// Where packages from elsewhere lie: BLINKRUN_IOS_PACKAGES, or the user's data folder.
+fn store_folder(io: std::Io) String {
+    let chosen: String = env::get("BLINKRUN_IOS_PACKAGES", io) ?? ""
+    if chosen != "" {
+        return chosen
+    }
+    let home: String = env::get("HOME", io) ?? "/root"
+    return "${env::get("XDG_DATA_HOME", io) ?? "${home}/.local/share"}/blinkrun/ios/packages"
+}
+
+// What a Package.resolved chose, by identity.
+fn read_pins(file: String, io: std::Io) Map<String, Pin>!ProjectError {
+    var out = Map<String, Pin>.new()
+    if !is_file(file, io) {
+        return out
+    }
+    let v: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(
+        try read_text(file, io),
+    )
+    if v.error != null {
+        return wrong("${file}: ${v.error}")
+    }
+    var pins: List<json::Value> = items_at(v, "pins")
+    let old: ?json::Value = v.get("object")
+    if old != null {
+        pins = items_at(old, "pins")
+    }
+    for one in pins {
+        var address: String = text_at(one, "location")
+        if address == "" {
+            address = text_at(one, "repositoryURL")
+        }
+        let state: ?json::Value = one.get("state")
+        if state == null {
+            continue
+        }
+        out->put(
+            identity_of(address),
+            Pin{
+                address: address.clone(),
+                revision: text_at(state, "revision"),
+                version: text_at(state, "version"),
+            },
+        )
+    }
+    return out
+}
+
+// The folder of a package that somebody asks for.
+fn (g: Graph).folder_of(identity: String, one: Package, io: std::Io) String!ProjectError {
+    if one.folder != "" {
+        return one.folder.clone()
+    }
+    let pin: ?Pin = g.pins.get(identity)
+    if pin != null {
+        let at: String = "${g.store}/${identity}-${pin.revision:.12}"
+        if is_folder(at, io) {
+            return at
+        }
+    }
+    let plain: String = "${g.store}/${identity}"
+    if is_folder(plain, io) {
+        return plain
+    }
+    return wrong("the package ${one.address} isn't there: ${plain}")
+}
+
+// Reads all that is missing, at once.
+fn (g: mut Graph)->read_missing(io: std::Io) !ProjectError {
+    var folders = List<String>.new()
+    var names = List<String>.new()
+    for e in g.missing.entries() {
+        folders->push(try g.folder_of(e.key, e.value, io))
+        names->push(e.key.clone())
+    }
+    g.missing->clear()
+    for one in try read_manifests(folders, names, io) {
+        let at: usize = g.all.len()
+        g.places->put(one.identity.clone(), at)
+        let name: String = in_case(one.name(), 'A', 'Z')
+        if !g.places.contains(name) {
+            g.places->put(own name, at)
+        }
+        g.all->push(one.clone())
+    }
+}
+
+// Whether what has these platforms is for an iPhone.
+fn is_for_us(v: json::Value, traits: Set<String>) bool {
+    if v.get("platforms") != null && !texts_at(v, "platforms").contains("ios") {
+        return false
+    }
+    if text_at(v, "configuration") == "release" {
+        return false
+    }
+    if v.get("traits") == null {
+        return true
+    }
+    for one in texts_at(v, "traits") {
+        if traits.contains(one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (m: Manifest).target(name: String) ?json::Value {
+    for one in items_at(m.says, "targets") {
+        if text_at(one, "name") == name {
+            return one.clone()
+        }
+    }
+    return null
+}
+
+fn (m: Manifest).product(name: String) ?List<String> {
+    for one in items_at(m.says, "products") {
+        if text_at(one, "name") == name && text_at(one, "kind") != "plugin" {
+            return texts_at(one, "targets")
+        }
+    }
+    return null
+}
+
+// The traits that are on where nobody says which
+fn (m: Manifest).traits() Set<String> {
+    var out = Set<String>.new()
+    for one in texts_at(m.says, "traits") {
+        out->add(one.clone())
+    }
+    return out
+}
+
+// Asks for a package by what a dependency of `by` says of it; its place if it is read already.
+fn (g: mut Graph)->package(by: usize, named: String) ?usize {
+    let name: String = in_case(named, 'A', 'Z')
+    for one in items_at(g.all[by].says, "dependencies") {
+        var wanted = Package{ folder: "", address: text_at(one, "url"), revision: "", version: "" }
+        var identity = ""
+        if text_at(one, "path") != "" {
+            wanted.folder = path::resolve(text_at(one, "path"), g.all[by].folder)
+            identity = identity_of(wanted.folder)
+        } else {
+            identity = identity_of(wanted.address)
+        }
+        let known: ?usize = g.places.get(identity)
+        var own_name = ""
+        if known != null {
+            own_name = in_case(g.all[known].name(), 'A', 'Z')
+        }
+        if identity == name || in_case(text_at(one, "name"), 'A', 'Z') == name || own_name == name {
+            if known == null && !g.missing.contains(identity) {
+                g.missing->put(own identity, own wanted)
+            }
+            return known
+        }
+    }
+    return g.places.get(name)
+}
+
+// Every package that a manifest names, for a product of which nobody says whose it is.
+fn (g: mut Graph)->all_packages(by: usize) {
+    for one in items_at(g.all[by].says, "dependencies") {
+        if text_at(one, "path") != "" {
+            let folder: String = path::resolve(text_at(one, "path"), g.all[by].folder)
+            g->want(Package{ folder: own folder, address: "", revision: "", version: "" })
+        } else {
+            g->want(Package{ folder: "", address: text_at(one, "url"), revision: "", version: "" })
+        }
+    }
+}
+
+fn (g: mut Graph)->want(one: own Package) {
+    var identity: String = identity_of(one.address)
+    if one.folder != "" {
+        identity = identity_of(one.folder)
+    }
+    if !g.places.contains(identity) && !g.missing.contains(identity) {
+        g.missing->put(own identity, own one)
+    }
+}
+
+// Looks for a product among the packages that are read.
+fn (g: Graph).find_product(name: String) ?usize {
+    for i, one in g.all {
+        if one.product(name) != null {
+            return i
+        }
+    }
+    return null
+}
+
+// Takes in a target and all that it needs, those first. False when a package has to be read before.
+fn (g: mut Graph)->take_target(at: usize, name: String, io: std::Io) bool!ProjectError {
+    let key: String = "${at}/${name}"
+    if g.taken.contains(key) {
+        return true
+    }
+    let found: ?json::Value = g.all[at].target(name)
+    if found == null {
+        return wrong("the package ${g.all[at].name()} has no target ${name}")
+    }
+    let traits: Set<String> = g.all[at].traits()
+    var ready = true
+    for one in items_at(found, "dependencies") {
+        if !is_for_us(one, traits) {
+            continue
+        }
+        let target: String = text_at(one, "target")
+        let product: String = text_at(one, "product")
+        let plain: String = text_at(one, "name")
+        if target != "" {
+            ready = (try g->take_target(at, target, io)) && ready
+        } else if plain != "" && g.all[at].target(plain) != null {
+            ready = (try g->take_target(at, plain, io)) && ready
+        } else if (
+            product != "" && text_at(one, "package") == "" && g.all[at].product(product) != null
+        ) {
+            ready = (try g->take_product(at, product, io)) && ready
+        } else {
+            var wanted: String = product.clone()
+            if wanted == "" {
+                wanted = plain.clone()
+            }
+            var of: ?usize = null
+            if text_at(one, "package") != "" {
+                of = g->package(at, text_at(one, "package"))
+            } else {
+                // A name alone is that of the package too, or else anybody's.
+                of = g->package(at, wanted)
+                if of == null {
+                    of = g.find_product(wanted)
+                }
+                if of == null {
+                    g->all_packages(at)
+                }
+            }
+            if of == null {
+                if g.missing.len() == 0 {
+                    return wrong("${g.all[at].name()} needs ${wanted}, which no package has")
+                }
+                ready = false
+            } else {
+                ready = (try g->take_product(of, wanted, io)) && ready
+            }
+        }
+    }
+    if ready && !g.taken.contains(key) {
+        g.taken->add(own key)
+        try g->add_target(at, found, traits, io)
+    }
+    return ready
+}
+
+fn (g: mut Graph)->take_product(at: usize, name: String, io: std::Io) bool!ProjectError {
+    let targets: ?List<String> = g.all[at].product(name)
+    if targets == null {
+        return wrong("the package ${g.all[at].name()} has no product ${name}")
+    }
+    var ready = true
+    for one in targets {
+        ready = (try g->take_target(at, one, io)) && ready
+    }
+    return ready
+}
+
+// ---- a target's files
+
+const C_FILES: [7]String = [".c", ".m", ".cc", ".cpp", ".cxx", ".mm", ".S"]
+
+// What Xcode takes for a resource without being told
+const KNOWN_KINDS: [6]String = [
+    ".xcassets",
+    ".xib",
+    ".storyboard",
+    ".xcdatamodeld",
+    ".lproj",
+    ".xcstrings",
+]
+
+fn (m: Manifest).folder_of(target: json::Value, io: std::Io) String!ProjectError {
+    let said: String = text_at(target, "path")
+    if said != "" {
+        return path::resolve(said, m.folder)
+    }
+    let name: String = text_at(target, "name")
+    var places = List<String>.from(["Sources", "Source", "src", "srcs"])
+    if text_at(target, "type") == "test" {
+        places = List<String>.from(["Tests", "Sources", "Source", "src", "srcs"])
+    }
+    for one in places {
+        let at: String = "${m.folder}/${one}/${name}"
+        if is_folder(at, io) {
+            return at
+        }
+    }
+    // The only target may lie in Sources itself.
+    for one in places {
+        let at: String = "${m.folder}/${one}"
+        if is_folder(at, io) {
+            return at
+        }
+    }
+    return wrong("${m.name()}: there is no folder for the target ${name}")
+}
+
+fn is_within(at: String, all: []String) bool {
+    for one in all {
+        if at == one || path::within(at, one) {
+            return true
+        }
+    }
+    return false
+}
+
+fn resolved(all: []String, folder: String) List<String> {
+    var out = List<String>.new()
+    for one in all {
+        out->push(path::resolve(one, folder))
+    }
+    return out
+}
+
+struct Walk {
+    left_out: List<String>,
+    // Nothing else is looked at, when there are some
+    only: List<String>,
+}
+
+fn (m: mut Module)->walk(folder: String, by: Walk, io: std::Io) {
+    for one in entries(folder, io) {
+        let at: String = "${folder}/${one.name}"
+        if one.name.starts_with(".") || is_within(at, by.left_out) {
+            continue
+        }
+        let inside: bool = by.only.len() == 0 || is_within(at, by.only)
+        if inside && ends_as(one.name, KNOWN_KINDS) {
+            m.resources->push(Resource{ from: own at, to: one.name.clone() })
+        } else if one.kind == fs::Kind.Dir {
+            if !ends_as(one.name, WHOLE) {
+                m->walk(at, by, io)
+            }
+        } else if inside && one.name.ends_with(".swift") {
+            m.files->push(own at)
+        } else if inside && ends_as(one.name, C_FILES) {
+            m.c_files->push(own at)
+        }
+    }
+}
+
+// Lays down what `process` names: files side by side, folders of a language as they are.
+fn (m: mut Module)->process(at: String, name: String, io: std::Io) {
+    if !is_folder(at, io) || ends_as(name, WHOLE) {
+        m.resources->push(Resource{ from: at.clone(), to: name.clone() })
+        return
+    }
+    for one in entries(at, io) {
+        if !one.name.starts_with(".") {
+            m->process("${at}/${one.name}", one.name, io)
+        }
+    }
+}
+
+fn (g: mut Graph)->add_target(
+    at: usize,
+    target: json::Value,
+    traits: Set<String>,
+    io: std::Io,
+) !ProjectError {
+    let kind: String = text_at(target, "type")
+    let name: String = text_at(target, "name")
+    if kind == "plugin" || kind == "macro" {
+        return
+    }
+    if kind == "binary" {
+        return wrong(
+            "${g.all[at].name()}: ${name} comes as a binary, which only Apple's systems run",
+        )
+    }
+    let folder: String = try g.all[at].folder_of(target, io)
+    var m: Module = Module.of(module_name_of(name))
+    m.words = List<String>.from(["SWIFT_PACKAGE", "DEBUG"])
+    for one in traits.items() {
+        m.words->push(one.clone())
+    }
+    m.language = g.all[at].language()
+    m.folder = folder.clone()
+    m.headers = text_at(target, "headers")
+    for one in items_at(target, "swift") {
+        if !is_for_us(one, traits) {
+            continue
+        }
+        let words: List<String> = texts_at(one, "words")
+        match text_at(one, "kind") {
+            "define", "feature" => m.words->append(own words)
+            "flags" => m->take_flags(words)
+            "language" => m.language = language_of(words[0])
+            "isolation" => m.main = words[0] == "MainActor"
+            _ => {}
+        }
+    }
+    for one in items_at(target, "c") {
+        if !is_for_us(one, traits) {
+            continue
+        }
+        let words: List<String> = texts_at(one, "words")
+        match text_at(one, "kind") {
+            "define" => {
+                if words.len() > 1 {
+                    m.c_flags->push("-D${words[0]}=${words[1]}")
+                } else {
+                    m.c_flags->push("-D${words[0]}")
+                }
+            }
+            "headers" => m.c_flags->push("-I${path::resolve(words[0], folder)}")
+            "flags" => m.c_flags->append(own words)
+            _ => {}
+        }
+    }
+    var by = Walk{
+        left_out: resolved(texts_at(target, "exclude"), folder),
+        only: resolved(texts_at(target, "sources"), folder),
+    }
+    for one in items_at(target, "resources") {
+        let from: String = path::resolve(text_at(one, "path"), folder)
+        match text_at(one, "rule") {
+            "process" => m->process(from, path::basename(from), io)
+            "copy" => {
+                m.resources->push(Resource{ from: from.clone(), to: path::basename(from).clone() })
+            }
+            _ => {}
+        }
+        if from != folder {
+            by.left_out->push(own from)
+        }
+    }
+    m->walk(folder, by, io)
+    if m.resources.len() > 0 {
+        m.bundle = "${g.all[at].name()}_${name}.bundle"
+    }
+    g.modules->push(own m)
+}
+
+fn module_name_of(target: String) String {
+    return replaced(target, '_', "")
+}
+
+// The language that the modules of a package are in, where a target doesn't say another.
+fn (m: Manifest).language() [2]u32 {
+    var best: [2]u32 = [0, 0]
+    for one in texts_at(m.says, "languages") {
+        let of: [2]u32 = language_of(one)
+        if !is_later(of, OURS) && is_later(of, best) {
+            best = of
+        }
+    }
+    if best[0] > 0 {
+        return best
+    }
+    if m.tools[0] >= 6 {
+        return [6, 0]
+    }
+    return [5, 0]
+}
+
+// Adds the modules of the products that a plan names.
+fn (plan: mut Plan)->add_packages(pins: own Map<String, Pin>, io: std::Io) !ProjectError {
+    if plan.products.len() == 0 {
+        return
+    }
+    var g = Graph{
+        all: List<Manifest>.new(),
+        places: Map<String, usize>.new(),
+        pins: own pins,
+        store: store_folder(io),
+        missing: Map<String, Package>.new(),
+        taken: Set<String>.new(),
+        modules: List<Module>.new(),
+    }
+    for one in plan.packages {
+        g->want(one.clone())
+    }
+    for {
+        try g->read_missing(io)
+        var ready = true
+        for name in plan.products {
+            let at: ?usize = g.find_product(name)
+            if at == null {
+                return wrong("no package of the project has the product ${name}")
+            }
+            ready = (try g->take_product(at, name, io)) && ready
+        }
+        if ready {
+            break
+        }
+    }
+    var all: List<Module> = g.modules.clone()
+    all->append(plan.modules.clone())
+    plan.modules = own all
+}

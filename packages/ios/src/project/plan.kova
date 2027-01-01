@@ -31,6 +31,29 @@ pub struct Module {
     // `-default-isolation MainActor`
     pub main: bool,
     pub language: [2]u32,
+    // What is in C, how it is compiled, and where it is that Swift finds its headers
+    pub c_files: List<String>,
+    pub c_flags: List<String>,
+    pub folder: String,
+    pub headers: String,
+    // The folder of its own, in the app's, that its resources lie in
+    pub bundle: String,
+}
+
+fn Module.of(name: String) Module {
+    return Module{
+        name: name.clone(),
+        files: List<String>.new(),
+        resources: List<Resource>.new(),
+        words: List<String>.new(),
+        main: false,
+        language: [5, 0],
+        c_files: List<String>.new(),
+        c_flags: List<String>.new(),
+        folder: "",
+        headers: "",
+        bundle: "",
+    }
 }
 
 // A file or a folder, and where it is in the app's folder

@@ -36,7 +36,7 @@ pub interface Host {
 // For a program that nobody else has a part in.
 struct Nobody implements Host {}
 
-fn (h: mut Nobody)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
+fn (_: mut Nobody)->ask(_: u32, _: []u8, problem: mut String, _: std::Io) List<u8> {
     problem.* = "nobody is there to answer"
     return List<u8>.new()
 }

@@ -31,12 +31,16 @@ pub struct File {
 
 pub struct Sources {
     pub modules: List<Module>,
+    // What `#if os(…)` is true of
+    pub system: String,
 }
 
-// What `#if` asks for
-const FLAGS: [3]String = ["DEBUG", "SWIFT_PACKAGE", "BLINKRUN_IOS"]
+// What `#if` asks for, everywhere, and in modules that don't say how they are compiled
+const FLAGS: [1]String = ["BLINKRUN_IOS"]
 
-const TARGET: [6]String = ["iOS", "x86_64", "simulator", "_Native", "little", "_64"]
+const PLAIN: [2]String = ["DEBUG", "SWIFT_PACKAGE"]
+
+const TARGET: [4]String = ["x86_64", "_Native", "little", "_64"]
 
 // The feature by which `async` functions stay where they are called from
 const STAYS: String = "NonisolatedNonsendingByDefault"
@@ -44,7 +48,7 @@ const STAYS: String = "NonisolatedNonsendingByDefault"
 const MOST_BYTES: usize = 64_000_000
 
 pub fn Sources.new() Sources {
-    return Sources{ modules: List<Module>.new() }
+    return Sources{ modules: List<Module>.new(), system: "iOS" }
 }
 
 // Adds all modules of a folder. One that is there already stays as it is.
@@ -66,7 +70,7 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
 }
 
 pub fn (s: mut Sources)->add_module(name: String, files: own List<File>) {
-    s->add_module_with(name, own files, Ways{ .. })
+    s->add_module_with(name, own files, Ways{ words: List<String>.from(PLAIN), .. })
 }
 
 pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
@@ -210,6 +214,10 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     for word in TARGET {
         config.target->add(atoms->intern(word.bytes()))
+    }
+    config.target->add(atoms->intern(s.system.bytes()))
+    if s.system != "macOS" {
+        config.target->add(atoms->intern("simulator".bytes()))
     }
     for one in s.modules {
         config.modules->add(atoms->intern(one.name.bytes()))

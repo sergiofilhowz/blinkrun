@@ -33,6 +33,9 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
             }
             files->push(one.clone())
         }
+        if m.bundle != "" {
+            files->push(accessor_of(m.bundle))
+        }
         let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language }
         all->add_module_with(m.name, own files, own ways)
     }
@@ -41,6 +44,14 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
         return failed("the modules of an iPhone", read.error)
     }
     return all
+}
+
+// `Bundle.module`, which the compiler of packages writes for a target with resources
+fn accessor_of(bundle: String) sources::File {
+    return sources::File{
+        path: "resource_bundle_accessor.swift",
+        text: "import Foundation\nextension Foundation.Bundle { nonisolated static let module: Bundle = Bundle(path: Bundle.main.bundlePath + \"/${bundle}\") ?? Bundle.main }\n",
+    }
 }
 
 // A program that runs the tests of a plan. What is wrong with its text is a failure.
@@ -102,8 +113,12 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     }
     try make_folder(folder, io)
     for m in plan.modules {
+        var into: String = folder.clone()
+        if m.bundle != "" {
+            into = "${folder}/${m.bundle}"
+        }
         for one in m.resources {
-            try copy(one.from, "${folder}/${one.to}", io)
+            try copy(one.from, "${into}/${one.to}", io)
         }
     }
     let info: String = project::info_xml(plan.info)

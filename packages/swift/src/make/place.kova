@@ -481,7 +481,10 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
             out.r = Request.of(p.decl, m->pack_here(0), 0, m.mark())
             return out
         }
-        return Aim.at(m->global_place(p.decl))
+        var out: Aim = Aim.at(m->global_place(p.decl))
+        // `let x: [Int]`, which gets its value further down
+        out.safe = !m.w.has_value(p.decl)
+        return out
     }
     let pack: u32 = m->pack_here(p.pack)
     let owner: u32 = m->owner_type(p, pack)

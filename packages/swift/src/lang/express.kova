@@ -1878,14 +1878,26 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     var result: u32 = w->clear(c.b)
     if w.types.has(result, HAS_VAR) {
         // What it is to give, if where that goes says it: `let x: Int? = f { …; return nil }`
-        let head: u32 = w->head(result)
+        var head: u32 = w->head(result)
         result = 0
+        // `compactMap { t in …; return .library(t) }`: an optional of what the list is to have
+        var maybe = false
+        if w.unwrapped(head) != 0 {
+            let inner: u32 = w->head(w.unwrapped(head))
+            if w.types.kind(inner) == Kd.Var {
+                head = inner
+                maybe = true
+            }
+        }
         if w.types.kind(head) == Kd.Var {
             let goal: u32 = w->clear(w->whole_goal(head, 0))
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
                 result = goal
+                if maybe {
+                    result = w->optional(goal)
+                }
                 let con: Con = Program.plain(Ck.Give, goal, head, 0, 0, c.node)
                 w->add(con)
             } else if !c.now {

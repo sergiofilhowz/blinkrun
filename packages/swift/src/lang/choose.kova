@@ -1746,11 +1746,15 @@ pub fn (w: mut Program)->whole_goal(type: u32, depth: usize) u32 {
             if c.done || w->head(c.a) != at {
                 continue
             }
-            if c.kind == Ck.Convert || c.kind == Ck.Argument || c.kind == Ck.Give {
-                let next: u32 = w->head(c.b)
-                if next != at {
-                    goal = w->whole_goal(next, depth + 1)
+            match c.kind {
+                // `Element`: a list of these goes to a list of those.
+                Ck.Convert, Ck.Argument, Ck.Give, Ck.Element => {
+                    let next: u32 = w->head(c.b)
+                    if next != at {
+                        goal = w->whole_goal(next, depth + 1)
+                    }
                 }
+                _ => {}
             }
         }
     }
