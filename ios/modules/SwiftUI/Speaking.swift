@@ -153,7 +153,7 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
-        case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought": return Asked.isOn ? kinds() : own.spoken()
+        case "kind", "one", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named": return Asked.isOn ? kinds() : own.spoken()
         case "glassed" where Asked.isOn:
             // One thing on glass is as large as the glass.
             let all = own.spoken()

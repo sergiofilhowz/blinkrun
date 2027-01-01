@@ -210,7 +210,7 @@ import CoreGraphics
         guard let on else { return }
         list.fill(capsule(on.insetBy(dx: 2, dy: 2)), .color(own ?? (t.userInterfaceStyle == .dark ? CGColor(red: 90 / 255, green: 90 / 255, blue: 95 / 255, alpha: 1) : CGColor(gray: 1, alpha: 1))))
     }
-    static func scopes(into list: DisplayList, in r: CGRect, on: CGRect?, dark: Bool) {
+    public static func scopes(into list: DisplayList, in r: CGRect, on: CGRect?, dark: Bool) {
         glass(into: list, capsule(r), dark: dark)
         if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
     }
