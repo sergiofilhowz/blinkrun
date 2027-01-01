@@ -569,16 +569,23 @@ extension ScaledMetric: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
     func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old.dynamicTypeSize != new.dynamicTypeSize }
 }
-private final class Watch { var link: (any NSObjectProtocol)?; deinit { if let link { NotificationCenter.default.removeObserver(link) } } }
+private final class Watch {
+    let store: UserDefaults
+    var link: (any NSObjectProtocol)?
+    init(_ s: UserDefaults) { store = s }
+    deinit { if let link { NotificationCenter.default.removeObserver(link) } }
+}
 extension AppStorage: Kept__ {}
-extension AppStorage: Installed {
+extension AppStorage: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) {
-        guard slot == nil else { return }
-        let w = Watch(), get = read
+        given = node.env.told("defaultAppStorage")
+        guard (slot as? Watch)?.store !== store else { return }
+        let w = Watch(store), get = reader
         nonisolated(unsafe) var last = get()
         w.link = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak node] _ in let now = get(); if !alike(last, now) { last = now; node?.changedFromAnywhere() } }
         slot = w
     }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { (old.told("defaultAppStorage") as UserDefaults?) !== (new.told("defaultAppStorage") as UserDefaults?) }
 }
 struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 

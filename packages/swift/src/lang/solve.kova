@@ -1005,7 +1005,7 @@ fn (w: mut Program)->run(con: u32) bool {
             if w.types.kind(a) == Kd.Var {
                 return w->later(con)
             }
-            return w->relate(w->head(w.one_of(a)), w->head(c.b), Ck.Equal, c.node)
+            return w->relate(w->head(w->one_of(a)), w->head(c.b), Ck.Equal, c.node)
         }
         Ck.Unwrap => {
             let a: u32 = w->head(c.a)
@@ -1889,7 +1889,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         if w.types.kind(b) == Kd.Pack && k < usize(w.types.at(b).count) {
                             other = w.types.part(b, k)
                         }
-                        w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
+                        w->equal(w->one_of(w.types.part(a, k)), w->one_of(other), node)
                     }
                     continue
                 }
@@ -2117,8 +2117,15 @@ fn (w: mut Program)->relate_address(a: u32, b: u32, node: u32) bool {
 }
 
 // What `each x` is of an `x` of this type: `T` of a `repeat T` or of a tuple of that.
-fn (w: Program).one_of(type: u32) u32 {
+fn (w: mut Program)->one_of(type: u32) u32 {
     let t: Ty = w.types.at(type)
+    if t.kind == Kd.Meta && w.types.kind(t.a) == Kd.Pack && w.types.at(t.a).count == 1 {
+        // `(each V).zero`: the type itself, of each
+        let one: u32 = w.types.part(t.a, 0)
+        if w.types.kind(one) == Kd.Each {
+            return w.types->make(Kd.Meta, w.types.at(one).a, [])
+        }
+    }
     if t.kind == Kd.Each {
         return t.a
     }

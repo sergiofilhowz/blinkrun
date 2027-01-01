@@ -338,7 +338,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 let head: u32 = w->head(of)
                 if n.c != 0 && head != T_ERROR {
                     let whole: u32 = w->clear(head)
-                    let text: String = w->show_type(w.one_of(whole))
+                    let text: String = w->show_type(w->one_of(whole))
                     w->fail(node, "pack reference 'each ${text}' can only appear in pack expansion")
                     return T_ERROR
                 }
@@ -350,7 +350,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 if w.types.kind(head) == Kd.Var {
                     return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
-                return w.one_of(head)
+                return w->one_of(head)
             }
             return of
         }

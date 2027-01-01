@@ -4,9 +4,11 @@ import Foundation
 enum Fence {
     static func tries(_ what: String) -> (String?, String?) {
         func said(_ done: Int32) -> (String?, String?) { (done < 0 ? "\"refused\"" : "\"did it\"", nil) }
+        // A place that the one who asks can look at afterwards
+        if what.hasPrefix("to write ") { return said(open(String(what.dropFirst(9)), O_WRONLY | O_CREAT, 0o644)) }
         switch what {
         case "a file": return said(open("/etc/hostname", O_RDONLY))
-        case "to write": return said(open("/tmp/blinkrun-macro-wrote", O_WRONLY | O_CREAT, 0o644))
+        case "to write": return said(open("blinkrun-macro-wrote", O_WRONLY | O_CREAT, 0o644))
         case "a folder": return ((try? FileManager.default.contentsOfDirectory(atPath: "/")) == nil ? "\"refused\"" : "\"did it\"", nil)
         case "the network": return said(socket(AF_INET, SOCK_STREAM, 0))
         case "a process": return said(kill(getppid(), 0))
