@@ -325,9 +325,39 @@ final class Custom<L: Layout>: Arranged {
 }
 
 /// Rows of cells: `columns` of a lazy grid.
-final class Cells: Arranged {
+final class Cells: Arranged, Runs {
     let axis: Axis, tracks: [GridItem], alignment: Alignment, gap: CGFloat
-    init(_ axis: Axis, _ tracks: [GridItem], _ a: Alignment, _ gap: CGFloat?, _ all: [Box], _ node: Node) { (self.axis, self.tracks, alignment, self.gap) = (axis, tracks, a, gap ?? 8); super.init(all, node) }
+    /// Of elements without boxes: how many cells each has, in which lane the first of all is, how many of them are in a row that others begin, and the rows after that.
+    private struct Run { var each = 1, lane = 0, begun = 0, rows = Lengths(0, 0, 0), from: CGFloat = 0, head: (at: CGFloat, length: CGFloat) = (0, 0) }
+    private typealias Plan = (p: ProposedViewSize, lanes: [(at: CGFloat, length: CGFloat, item: GridItem)], by: CGFloat, runs: [ObjectIdentifier: Run], lines: [ObjectIdentifier: (at: CGFloat, length: CGFloat)])
+    private var plan: Plan?
+    init(_ axis: Axis, _ tracks: [GridItem], _ a: Alignment, _ gap: CGFloat?, _ all: [Box], _ node: Node) {
+        (self.axis, self.tracks, alignment, self.gap) = (axis, tracks, a, gap ?? 8)
+        super.init(all, node)
+        for b in all { (b.core as? LateBox)?.by = self }
+    }
+    override func forget() { super.forget(); plan = nil }
+    private func planned(_ p: ProposedViewSize) -> Plan { if let plan, plan.p == p { return plan }; _ = lay(p); return plan! }
+    /// Where the row is that a box is in, and how long
+    func line(_ b: Box) -> (at: CGFloat, length: CGFloat)? { planned(proposal).lines[ObjectIdentifier(b)].map { (frame.origin[axis] + $0.at, $0.length) } }
+    func spot(_ k: Int, of b: LateBox) -> CGRect {
+        let plan = planned(proposal)
+        guard let r = plan.runs[ObjectIdentifier(b)] else { return .null }
+        let cell = k * r.each, lanes = plan.lanes, lane = lanes[(r.lane + cell) % lanes.count]
+        var at = frame.origin, size = CGSize.zero
+        at[axis.other] += lane.at + plan.by
+        size[axis.other] = lane.length
+        if cell < r.begun { at[axis] += r.head.at; size[axis] = r.head.length } else { let n = (cell - r.begun) / lanes.count; at[axis] += r.from + r.rows.start(n); size[axis] = r.rows.length(n) }
+        if axis.other == .horizontal, turned { at.x = frame.minX + frame.maxX - at.x - size.width }
+        return CGRect(origin: at, size: size)
+    }
+    func between(_ a: CGFloat, _ z: CGFloat, of b: LateBox) -> Range<Int> {
+        let plan = planned(proposal), o = frame.origin[axis]
+        guard let r = plan.runs[ObjectIdentifier(b)] else { return 0..<0 }
+        let some = r.rows.between(a - o - r.from, z - o - r.from), n = plan.lanes.count
+        // Those of the row that others begin are never many.
+        return (some.lowerBound == 0 ? 0 : (r.begun + some.lowerBound * n) / r.each)..<min(b.count, (r.begun + some.upperBound * n) / r.each + 1)
+    }
     /// Each track's start and length, in the room there is.
     private func lengths(_ room: CGFloat?) -> [(at: CGFloat, length: CGFloat, item: GridItem)] {
         let whole = room ?? tracks.reduce(0) { sum, t in switch t.size { case .fixed(let n): sum + n; case .flexible(let least, _), .adaptive(let least, _): sum + least } }
@@ -349,24 +379,71 @@ final class Cells: Arranged {
         }
         return out
     }
-    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
+    override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) { lay(p) }
+    private func lay(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         let across = axis.other, lanes = lengths(p[across])
+        var plan: Plan = (p, lanes, 0, [:], [:])
+        defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
-        var spots: [Spot] = [], pen: CGFloat = 0, i = 0
-        while i < all.count {
-            let row = Array(i..<min(all.count, i + lanes.count))
-            let sizes = row.map { all[$0].size(ProposedViewSize(axis, nil, lanes[$0 - i].length)) }, long = sizes.map { $0[axis] }.max() ?? 0
-            for k in row {
-                let lane = lanes[k - i], a = lane.item.alignment ?? alignment, q = ProposedViewSize(axis, nil, lane.length), d = all[k].dimensions(q)
+        var spots = [Spot](repeating: Spot(at: .zero, p: p), count: all.count), pen: CGFloat = 0, lane = 0
+        // Of the row that isn't full yet: its boxes, and how long it is at least. Those without boxes may begin in the row of others, and end in one that others go on with.
+        enum Part { case cell, head, tail }
+        var row: [(i: Int, lane: Int, part: Part)] = [], long: CGFloat = 0
+        func end() {
+            for (i, l, part) in row {
+                if part != .cell {
+                    let k = ObjectIdentifier(all[i].core)
+                    if part == .head { plan.runs[k]!.head = (pen, long) } else { plan.runs[k]!.rows.add(plan.runs[k]!.rows.count - 1, long) }
+                    continue
+                }
+                plan.lines[ObjectIdentifier(all[i])] = (pen, long)
+                let lane = lanes[l], a = lane.item.alignment ?? alignment, q = ProposedViewSize(axis, nil, lane.length), d = all[i].dimensions(q)
                 var room = CGSize.zero; room[axis] = long; room[across] = lane.length
                 let of = ViewDimensions(width: room.width, height: room.height, own: { _ in nil })
                 var at = CGPoint(x: of[a.horizontal.id] - d[a.horizontal.id], y: of[a.vertical.id] - d[a.vertical.id])
                 at[axis] += pen; at[across] += lane.at
-                spots.append(Spot(at: at, p: q))
+                spots[i] = Spot(at: at, p: q)
             }
             pen += long + gap
-            i += lanes.count
+            (row, long, lane) = ([], 0, 0)
         }
+        for (i, box) in all.enumerated() {
+            let q = ProposedViewSize(axis, nil, lanes[lane].length), one = box.size(q)[axis]
+            guard let late = box.core as? LateBox else {
+                row.append((i, lane, .cell))
+                (long, lane) = (max(long, one), lane + 1)
+                if lane == lanes.count { end() }
+                continue
+            }
+            let k = ObjectIdentifier(late), each = max(1, Int(late.each(q).rounded())), cells = late.count * each, known = late.rests.filter { r in lanes.contains { $0.length == r.across } }
+            var run = Run()
+            (run.each, run.lane) = (each, lane)
+            spots[i].p = q
+            spots[i].at[axis] = pen; spots[i].at[across] = lanes[lane].at
+            /// How long a row is that has these
+            func least(_ r: Range<Int>) -> CGFloat {
+                let some = known.filter { r.contains(($0.at - late.from) * each) }, most = some.map(\.length).max() ?? 0
+                return some.count * each < r.count ? max(most, one) : most
+            }
+            if lane > 0 || cells < lanes.count {
+                run.begun = min(cells, lanes.count - lane)
+                plan.runs[k] = run
+                row.append((i, lane, .head))
+                (long, lane) = (max(long, least(0..<run.begun)), lane + run.begun)
+                if lane < lanes.count { continue }
+                end()
+                run = plan.runs[k]!
+            }
+            let left = cells - run.begun, full = left / lanes.count, rest = left % lanes.count
+            run.from = pen
+            run.rows = Lengths(full + (rest > 0 ? 1 : 0), one, gap)
+            var last = -1
+            for r in known { let c = (r.at - late.from) * each - run.begun, n = c / lanes.count; if c >= 0, n > last, n < full { run.rows.add(n, r.length); last = n } }
+            pen += run.rows.start(full)
+            plan.runs[k] = run
+            if rest > 0 { row.append((i, 0, .tail)); (long, lane) = (least(cells - rest..<cells), rest) }
+        }
+        if !row.isEmpty { end() }
         var size = CGSize.zero
         size[axis] = max(0, pen - gap).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
@@ -374,8 +451,8 @@ final class Cells: Arranged {
             var all = size
             all[across] = whole
             let a = ViewDimensions(width: all.width, height: all.height, own: { _ in nil }), b = ViewDimensions(width: size.width, height: size.height, own: { _ in nil })
-            let by = across == .horizontal ? a[alignment.horizontal.id] - b[alignment.horizontal.id] : a[alignment.vertical.id] - b[alignment.vertical.id]
-            for i in spots.indices { spots[i].at[across] += by }
+            plan.by = across == .horizontal ? a[alignment.horizontal.id] - b[alignment.horizontal.id] : a[alignment.vertical.id] - b[alignment.vertical.id]
+            for i in spots.indices { spots[i].at[across] += plan.by }
             size = all
         }
         return (size, spots)
@@ -666,7 +743,7 @@ final class Fitting: Box {
     private func pick(_ p: ProposedViewSize) -> Box? {
         all.first { b in let s = b.size(.unspecified); return (!axes.contains(.horizontal) || s.width <= (p.width ?? .infinity) + 0.01) && (!axes.contains(.vertical) || s.height <= (p.height ?? .infinity) + 0.01) } ?? all.last
     }
-    private weak var shown: Box?
+    private(set) weak var shown: Box?
     override var inside: [Box] { shown.map { [$0] } ?? [] }
     override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.line(id, p) }

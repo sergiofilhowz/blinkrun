@@ -6,8 +6,8 @@
     /// Not a number, which Apple marks as a minus zero.
     private(set) var nan = false
 
-    public enum RoundingMode: UInt, Sendable { case plain, down, up, bankers }
-    public enum CalculationError: UInt, Sendable { case noError, lossOfPrecision, underflow, overflow, divideByZero }
+    @_foreign("NSRoundingMode") public enum RoundingMode: UInt, Sendable { case plain, down, up, bankers }
+    @_foreign("NSCalculationError") public enum CalculationError: UInt, Sendable { case noError, lossOfPrecision, underflow, overflow, divideByZero }
 
     public init() {}
     init(_ mantissa: UInt128, _ power: Int, _ minus: Bool) {

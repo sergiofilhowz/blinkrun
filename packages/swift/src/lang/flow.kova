@@ -378,6 +378,11 @@ fn (w: mut Program)->wait_for(decl: u32, f: mut Walk) {
     if (d.flags & D_LET) == 0 && w.starts_empty(w.node(d.node)) {
         return
     }
+    let before: ?u32 = f.slots.get(decl)
+    if before != null && usize(before) <= f.base {
+        // A closure of a loop, in the second turn: what it has is its own again.
+        f.slots->remove(decl)
+    }
     let at: usize = w->leaves_of(decl, mut f)
     let type: u32 = w->type_of(decl)
     for i in 0..<w.leaves_in(type) {
@@ -1273,7 +1278,13 @@ fn (w: mut Program)->pass_closure(node: u32, n: Node, f: mut Walk) {
             dead = dead || w->holds_empty(w.types.param(fact.type, i))
         }
     }
-    let falls: bool = result == 0 || (fact.flags & FACT_BUILT) != 0 || w.is_one_value(block)
+    // `() -> Void?`: its end gives the nothing that is there.
+    let falls: bool = (
+        result == 0
+        || w.unwrapped(result) == T_VOID
+        || (fact.flags & FACT_BUILT) != 0
+        || w.is_one_value(block)
+    )
     let late: Late = w->pass_inside(block, result, falls, dead, mut f)
     w->use_late(late, node, mut f)
 }

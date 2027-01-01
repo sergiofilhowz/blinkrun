@@ -83,6 +83,7 @@ public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { 
         (st_mode, st_size, st_ino, st_dev, st_nlink, st_uid, st_gid, st_blocks, st_blksize) = (mode_t(s[0]), off_t(s[1]), ino_t(s[2]), dev_t(truncatingIfNeeded: s[3]), UInt16(truncatingIfNeeded: s[4]), uid_t(s[5]), gid_t(s[6]), Int64(s[7]), 4096)
         func time(_ i: Int) -> timespec { return timespec(tv_sec: s[i], tv_nsec: s[i + 1]) }
         (st_atimespec, st_mtimespec, st_ctimespec, st_birthtimespec) = (time(8), time(10), time(12), time(14))
+        st_flags = UInt32(s[16])
     }
 }
 

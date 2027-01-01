@@ -56,3 +56,10 @@ extension View {
     @_disfavoredOverload public nonisolated func accessibilityCustomContent<A: StringProtocol, B: StringProtocol>(_ a: A, _ b: B) -> some View { kept("accessibilityCustomContent", String(a), String(b)) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> some View { kept("speechSpellsOutCharacters", on) }
 }
+
+public protocol AXChartDescriptorRepresentable { func makeChartDescriptor() -> AXChartDescriptor; func updateChartDescriptor(_ d: AXChartDescriptor) }
+extension AXChartDescriptorRepresentable { public func updateChartDescriptor(_ d: AXChartDescriptor) {} }
+extension View {
+    /// Only who has a chart played or told point by point would ask for it, and nobody here can.
+    public nonisolated func accessibilityChartDescriptor<R: AXChartDescriptorRepresentable>(_ r: R) -> some View { self }
+}

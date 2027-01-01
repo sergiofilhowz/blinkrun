@@ -119,7 +119,7 @@ fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: 
     let value: u32 = m.w.types.part(made, 1)
     var labels: [_]u32 = [lang::W_X_PARTS, lang::W_X_READ, 0]
     var args = List<Val>.new()
-    args->push(m->said_parts(parts, value))
+    args->push(m->said_parts(parts))
     let read: u32 = m.w.types->make(lang::Kd.Function, lang::FUN_ESCAPING, [value, 0, root, 0])
     args->push(m->path_function(Ik.PathRead, node, read))
     var count: usize = 2
@@ -153,12 +153,14 @@ fn (m: mut Maker)->make_path_object(node: u32, parts: []Part, class: u32, made: 
 }
 
 // What a path is made of, for who compares two.
-fn (m: mut Maker)->said_parts(parts: []Part, value: u32) Val {
+fn (m: mut Maker)->said_parts(parts: []Part) Val {
     let part_type: u32 = m->core(lang::W_X_PATH_PART)
     let hashable: u32 = m->core(lang::W_BIG_ANY_HASHABLE)
     let none: u32 = m.w->optional(hashable)
     var out = List<Val>.new()
+    var chained = false
     for p in parts {
+        chained = chained || p.kind == lang::Nk.PathChain
         var what: i64 = i64(p.pick.decl)
         var name = ""
         match p.kind {
@@ -166,9 +168,16 @@ fn (m: mut Maker)->said_parts(parts: []Part, value: u32) Val {
             lang::Nk.PathChain => what = -2
             _ => {
                 if p.pick.how == lang::HOW_ITEM {
-                    name = "${p.pick.decl}"
+                    // `.x`, and `..0` for one without a label
+                    name = ".${p.pick.decl}"
+                    if m.kind_of(p.base) == lang::Kd.Tuple {
+                        let label: u32 = m.w.types.part(p.base, 2 * usize(p.pick.decl))
+                        if label != 0 {
+                            name = m.w.name_of(label).clone()
+                        }
+                    }
                 } else if p.found {
-                    name = m.w.name_of(m.w.decl(p.pick.decl).name).clone()
+                    name = m.step_name(p.pick.decl)
                 } else {
                     name = "self"
                 }
@@ -191,20 +200,52 @@ fn (m: mut Maker)->said_parts(parts: []Part, value: u32) Val {
         let at: i64 = m->place_of_part(p)
         out->push(m->owed(m->take(m->join(part_type, [m->int(what), shown, argument, m->int(at)]))))
     }
-    var chained = false
-    for p in parts {
-        chained = chained || p.kind == lang::Nk.PathChain
-    }
-    if chained && !m->is_type(parts[parts.len() - 1], value) {
-        // What the `?` makes an optional of again
-        out->push(m->join(part_type, [m->int(-4), m->text_value(""), m->nil(none), m->int(-1)]))
+    if chained {
+        let last: u32 = m->type_of_node(parts[parts.len() - 1].node)
+        if m.w.unwrapped(last) == 0 {
+            // What it leads to is made an optional at the end.
+            let name: Val = m->text_value("")
+            out->push(m->join(part_type, [m->int(-4), name, m->nil(none), m->int(-1)]))
+        }
     }
     return m->array_with(out, part_type)
 }
 
-// Whether a part is of this very type.
-fn (m: mut Maker)->is_type(p: Part, type: u32) bool {
-    return p.kind != lang::Nk.PathChain && m->type_of_node(p.node) == type
+// A property by its name, and a subscript with what it takes, as Apple's library writes them: the
+// commas that it leaves out are left out.
+fn (m: Maker).step_name(decl: u32) String {
+    let d: lang::Decl = m.w.decl(decl)
+    var out: String = m.w.name_of(d.name).clone()
+    if d.kind != lang::Dk.Subscript {
+        return out
+    }
+    out->append("(")
+    var labels = false
+    for i in 0..<d.count {
+        labels = labels || m.w.params[usize(d.info + i)].label != 0
+    }
+    for i in 0..<d.count {
+        if i > 0 && !labels {
+            break
+        }
+        let p: lang::ParamInfo = m.w.params[usize(d.info + i)]
+        if p.label == 0 {
+            out->append("_")
+        } else {
+            out->append(m.w.name_of(p.label))
+        }
+        let t: lang::Ty = m.w.types.at(p.type)
+        if t.kind == lang::Kd.Nominal && t.count == 0 {
+            out->append(": ${m.w.name_of(m.w.decl(t.a).name)}")
+        } else {
+            out->append(": <unknown>")
+        }
+        if p.label != 0 && i + 1 < d.count {
+            out->append(", ")
+        }
+    }
+    out->append(")")
+    return out
 }
 
 // How far into the value a part is, where it is kept in it as it is; or -1.
@@ -544,7 +585,8 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
         lang::W_COLUMN,
         lang::W_DSOHANDLE,
         lang::W_ISOLATION,
-        lang::W_X_SOURCE_TEXT => return m->place_value(n.a, type)
+        lang::W_X_SOURCE_TEXT,
+        lang::W_X_SOURCE_NOTES => return m->place_value(n.a, type)
         lang::W_SELECTOR => {
             var at: u32 = m.w.node(m.w.p.tree.item(n.b, 0)).b
             for m.w.node(at).kind == lang::Nk.Cast || m.w.node(at).kind == lang::Nk.Paren {
@@ -567,68 +609,12 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
             }
             return m->text_literal(text, type)
         }
-        lang::W_EXPECT, lang::W_REQUIRE => {
-            if x.found {
+        _ => {
+            if x.found && m.w.decl(x.main.decl).kind == lang::Dk.Function {
                 return m->expectation(node, n, x)
             }
         }
-        _ => {}
     }
     m->unready("`#${m.w.name_of(n.a)}`")
     return Val.nothing(type)
-}
-
-// `#expect(a == b)`: a call of the function that stands for it. What both sides were is told if it doesn't hold.
-fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
-    let before: u32 = m.expecting
-    m.expecting = 0
-    if m.w.p.tree.count(n.b) > 0 {
-        let first: lang::Node = m.w.node(m.w.p.tree.item(n.b, 0))
-        if first.a == 0 && m.w.node(first.b).kind == lang::Nk.Infix {
-            m.expecting = first.b
-        }
-    }
-    let name = lang::Node{ kind: lang::Nk.Name, at: n.at, end: n.end, a: n.a, b: 0, c: 0 }
-    let v: Val = m->call_named(node, n, name, x, m.mark())
-    m.expecting = before
-    return v
-}
-
-// Where the operator of an expectation said no: what it was given.
-fn (m: mut Maker)->tell_sides(node: u32, nodes: []u32, args: []Val, v: Val) Val {
-    let n: lang::Node = m.w.node(node)
-    var decl: u32 = 0
-    for i in 0..<m.w.modules.len() {
-        let found: u32 = m.w.global_named(u32(i), lang::W_X_SIDES)
-        if found != 0 {
-            decl = found
-        }
-    }
-    if decl == 0 || nodes.len() != 2 || v.type != m.ids.truth {
-        return v
-    }
-    let held: Val = m->solid(v)
-    let no: u32 = m.c->label()
-    let done: u32 = m.c->label()
-    m.c->branch_number(code::NOT_EQUAL, held.v[0], 0, done, no)
-    m.c->put(no)
-    let mark: u32 = m.mark()
-    var all = List<Val>.new()
-    var types = List<u32>.new()
-    for one in args {
-        types->push(one.type)
-        all->push(one)
-    }
-    for i, one in nodes {
-        if i == 1 {
-            all->push(m->text_value(m.w.name_of(n.c).clone()))
-        }
-        all->push(m->text_value(m.w.text_of(one).clone()))
-    }
-    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
-    m->call(Request.of(decl, pack, 0, mark), own all, Val.nothing(lang::T_VOID))
-    m->close(mark)
-    m.c->jump(done)
-    m.c->put(done)
-    return held
 }

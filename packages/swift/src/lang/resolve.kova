@@ -198,7 +198,7 @@ pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
     var place: u32 = w.place_in(ctx)
-    // What a protocol asks of a type of ours: a name around that type goes before it.
+    // What a protocol asks of a type of ours: any other of that name goes before it.
     var asked: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
@@ -241,9 +241,6 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         place = w.place_around(at, place)
         at = d.parent
     }
-    if asked != 0 {
-        return asked
-    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -254,7 +251,7 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             return found
         }
     }
-    return 0
+    return asked
 }
 
 // What an extension sees beside what its type has: what `Self: P` in its `where` brings, and the
@@ -450,6 +447,9 @@ fn (w: Program).count_at(node: u32) i64 {
 }
 
 pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
+    if w->sinks(node) {
+        return T_ERROR
+    }
     let n: Node = w.node(node)
     let may_be_value: bool = w.wants_value
     w.wants_value = false
@@ -545,10 +545,11 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                     W_BIG_SENDABLE => flags |= FUN_SENDABLE
                     W_BIG_MAIN_ACTOR => flags |= FUN_MAIN
                     W_CONVENTION => {
-                        // `thin` is a closure like any other.
+                        // `thin` is called as C's are, with no more than its arguments.
                         if one.b != 0 {
                             let which: u32 = w.node(w.node(w.p.tree.item(one.b, 0)).b).a
-                            if w.p.atoms.name(which) == "c" {
+                            let how: String = w.p.atoms.name(which).clone()
+                            if how == "c" || how == "thin" {
                                 flags |= FUN_C
                             }
                             if w.p.atoms.name(which) == "block" {
@@ -883,6 +884,20 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
                 list->push(w->fresh_var())
                 if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 {
                     w.s.many->push(u32(w.vars.len()) - 1)
+                }
+            }
+            // `x as Measurement`: its unit is a `Unit` when nothing says which. What is made by
+            // `Measurement(…)` says it by what it is given.
+            let pack: u32 = w.types->make(Kd.Pack, 0, list.clone())
+            for i in 0..<w.generics[usize(g)].requirements.len() {
+                if w.node(node).kind != Nk.TypeName {
+                    break
+                }
+                let r: Requirement = w.generics[usize(g)].requirements[i]
+                if r.kind == Rk.Inherits {
+                    let a: u32 = w->substitute(r.a, g, pack, w.env)
+                    let b: u32 = w->substitute(r.b, g, pack, w.env)
+                    w->convert(a, b, node)
                 }
             }
         } else {
@@ -1605,7 +1620,7 @@ fn (w: Program).scope_of(decl: u32) u32 {
 // All protocols that a protocol refines.
 pub fn (w: mut Program)->refine(decl: u32) {
     let info: usize = usize(w.decl(decl).info)
-    if w.nominals[info].lineage != S_NEW {
+    if w.nominals[info].lineage != S_NEW || w->sinks(w.decl(decl).node) {
         return
     }
     w.nominals[info].lineage = S_BUSY
@@ -1632,7 +1647,8 @@ pub fn (w: mut Program)->refine(decl: u32) {
     }
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
-        if one == decl {
+        if one == decl || w.nominal(one).lineage == S_BUSY {
+            w->problem(d.node, "`${w.name_of(d.name)}` refines itself")
             continue
         }
         w->refine(one)

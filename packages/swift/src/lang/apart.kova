@@ -163,7 +163,7 @@ fn (w: Program).apart_groups() Groups {
             if !w.s.cons[i].done {
                 // One without a variable goes with the first.
                 out.cons[i] = 1
-                out.count = 1
+                out.count = math::max(out.count, 1)
             }
             continue
         }

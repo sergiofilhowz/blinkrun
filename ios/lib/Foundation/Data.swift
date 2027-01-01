@@ -52,6 +52,10 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     }
     public var isEmpty: Bool { startIndex == endIndex }
     public var indices: Range<Int> { startIndex..<endIndex }
+    public var span: Span<UInt8> { held.span.extracting(startIndex - base..<endIndex - base) }
+    public var bytes: RawSpan { span.bytes }
+    public var mutableSpan: MutableSpan<UInt8> { mutating get { own(); return held.mutableSpan } }
+    public var mutableBytes: MutableRawSpan { mutating get { own(); var all = held.mutableSpan; return all.mutableBytes } }
     public func index(after i: Int) -> Int { i + 1 }
     public func index(before i: Int) -> Int { i - 1 }
     public func index(_ i: Int, offsetBy n: Int) -> Int { i + n }
@@ -148,10 +152,6 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         own()
         return try held.withUnsafeMutableBytes(f)
     }
-    public var span: Span<UInt8> { withUnsafeBytes { Span(_unsafeElements: $0.assumingMemoryBound(to: UInt8.self)) } }
-    public var bytes: RawSpan { span.bytes }
-    public var mutableSpan: MutableSpan<UInt8> { mutating get { withUnsafeMutableBytes { MutableSpan(_unsafeElements: $0.assumingMemoryBound(to: UInt8.self)) } } }
-    public var mutableBytes: MutableRawSpan { mutating get { withUnsafeMutableBytes { MutableRawSpan(_unsafeBytes: $0) } } }
     public func withContiguousStorageIfAvailable<R>(_ f: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R? { try withUnsafeBytes { try f($0.assumingMemoryBound(to: UInt8.self)) } }
     public func enumerateBytes(_ f: (UnsafeBufferPointer<UInt8>, Int, inout Bool) -> Void) {
         var stop = false

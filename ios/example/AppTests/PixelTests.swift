@@ -88,6 +88,12 @@ import XCTest
             XCTAssertEqual(p.at(5, 2), [255, 255, 255, 255])
         }
     }
+    func testAPictureIsWrittenAwayFromTheMainActor() async throws {
+        let star = try XCTUnwrap(UIImage(systemName: "star.fill")), wide = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 20)) }
+        let (bytes, small) = await Task.detached { (star.pngData(), wide.preparingThumbnail(of: CGSize(width: 20, height: 10))?.size) }.value
+        XCTAssertGreaterThan(try XCTUnwrap(UIImage(data: XCTUnwrap(bytes))).size.width, 10)
+        XCTAssertEqual(small, CGSize(width: 20, height: 10))
+    }
     func testAPictureMayBeVeryLong() {
         let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 60_000, height: 4), format: .init(for: UITraitCollection(displayScale: 1))).image { c in
             UIColor.black.setFill()

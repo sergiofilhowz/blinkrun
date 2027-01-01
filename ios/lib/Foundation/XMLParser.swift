@@ -36,9 +36,9 @@ extension XMLParserDelegate {
 
 open class XMLParser: NSObject {
     public static let errorDomain = "NSXMLParserErrorDomain"
-    public enum ExternalEntityResolvingPolicy: UInt, Sendable { case never, noNetwork, sameOriginOnly, always }
+    @_foreign("NSXMLParserExternalEntityResolvingPolicy") public enum ExternalEntityResolvingPolicy: UInt, Sendable { case never, noNetwork, sameOriginOnly, always }
     /// The numbers are those of libxml2, which Apple's is made with.
-    public enum ErrorCode: Int, Sendable {
+    @_foreign("NSXMLParserError") public enum ErrorCode: Int, Sendable {
         case internalError = 1, outOfMemoryError, documentStartError, emptyDocumentError, prematureDocumentEndError, invalidHexCharacterRefError, invalidDecimalCharacterRefError, invalidCharacterRefError, invalidCharacterError, characterRefAtEOFError, characterRefInPrologError, characterRefInEpilogError, characterRefInDTDError, entityRefAtEOFError, entityRefInPrologError, entityRefInEpilogError, entityRefInDTDError
         case entityReferenceWithoutNameError = 22, entityReferenceMissingSemiError, undeclaredEntityError = 26, unparsedEntityError = 28, unknownEncodingError = 31, encodingNotSupportedError, stringNotStartedError, stringNotClosedError
         case lessThanSymbolInAttributeError = 38, attributeNotStartedError, attributeNotFinishedError, attributeHasNoValueError, attributeRedefinedError, literalNotStartedError, literalNotFinishedError, commentNotFinishedError, processingInstructionNotStartedError, processingInstructionNotFinishedError

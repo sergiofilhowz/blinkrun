@@ -3,7 +3,7 @@ import Native
 /// What is said in every language, and what is so whatever is spoken: the lines of `packages/text/data/locales.bin`, whose maker `tools/locale_table.py` says what
 /// each key is. A part of a language is unpacked when something of it is first asked for, and what is in it is found by halves.
 final class LocaleText: @unchecked Sendable {
-    enum Part: Int { case core, relative, units, languages, regions, money, zones, calendars, intervals, words, people }
+    enum Part: Int { case core, relative, units, languages, regions, money, zones, calendars, intervals, words, people, times, coins }
     private let bytes: [UInt8]
     /// Where the lines of each place that says something of its own begin and end.
     private var places: [String: Range<Int>] = [:]
@@ -73,13 +73,15 @@ final class LocaleText: @unchecked Sendable {
         return (true, seek(of, r, 124, 126).map(text))
     }
 
+    private static let times: Set<String> = ["year", "quarter", "month", "week", "day", "hour", "minute", "second", "millisecond", "microsecond", "nanosecond"]
+    private static let coins = Set("AED AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR JPY KRW MXN NOK NZD PLN RUB SAR SEK SGD THB TRY TWD USD ZAR".split(separator: " ").map { "c" + $0 })
     /// Where something is kept, by the first letters of its key.
     static func part(_ key: String) -> Part {
         let k = key.utf8
         switch k.first! {
-        case 99: return k.count == 4 || key == "cp" ? .money : .core
+        case 99: return key == "cp" || k.count == 4 && coins.contains(key) ? .coins : k.count == 4 ? .money : .core
         case 114: return .relative
-        case 117: return .units
+        case 117: return key == "ud" || times.contains(String(key.dropFirst(2))) ? .times : .units
         case 78: return key.hasPrefix("Nr") ? .regions : .languages
         case 122: return .zones
         case 121: return .calendars

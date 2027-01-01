@@ -134,6 +134,7 @@ fn (p: mut Parser)->reaches_declaration(member: bool) bool {
 
 fn (p: mut Parser)->modifiers() u32 {
     let at: u32 = p.tok.at
+    let before: u32 = p.last_end
     var bits: u32 = 0
     var access: u32 = 0
     var attributes = List<u32>.new()
@@ -191,6 +192,11 @@ fn (p: mut Parser)->modifiers() u32 {
     }
     if bits == 0 && access == 0 && attributes.len() == 0 {
         return 0
+    }
+    for one in attributes {
+        if p.tree.at(one).a == W_BIG_TEST || p.tree.at(one).a == W_BIG_SUITE {
+            p->keep_notes(at, before)
+        }
     }
     let list: u32 = p.tree->list(attributes)
     return p->node(Nk.Mods, at, bits, list, access)
@@ -271,7 +277,9 @@ pub fn (p: mut Parser)->attribute() u32 {
         name = p.tree.at(type).a
     }
     var given: u32 = 0
-    if p.touches(Tk.LeftParen) {
+    // `@autoclosure() -> Bool`: these take nothing, and a function's type begins right behind.
+    let bare: bool = ["autoclosure", "escaping", "Sendable"].contains(p.atoms.name(name))
+    if p.touches(Tk.LeftParen) && !bare {
         var raw = false
         match name {
             W_AVAILABLE, W_OBJC, W_ISOLATED => raw = true
@@ -285,6 +293,7 @@ pub fn (p: mut Parser)->attribute() u32 {
                         && text != "_native"
                         && text != "_c"
                         && text != "_layout"
+                        && text != "_alignment"
                         && text != "_foreign"
                     )
                     || text == "inline"

@@ -42,6 +42,8 @@ enum _Main {
     // Where a program may put what takes the pool's work to do elsewhere, which then is the main thread
     static var hook: UnsafeMutableRawPointer? = nil
     static var hasHook: Bool { if let hook { return hook.load(as: Int.self) != 0 }; return false }
+    // Whether the one that has the thread does the pool's work there
+    static var pooled = false
     static func add(_ entry: @escaping () -> Void) {
         entries.append(entry)
         if rests != 0 { _wake(rests) }
@@ -68,23 +70,39 @@ enum _Main {
     }
     // Until that stack gives it back
     static func lend(_ stack: Int, parked: Bool) {
-        let me = _currentStack()
+        let me = _currentStack(), was = pooled
         lenders.append(me)
+        pooled = false
         _setMainAt(stack)
         if parked { _wake(stack) }
         while _mainAt() != me { _park() }
+        pooled = was
     }
 }
 public func _setPoolHook(_ place: UnsafeMutableRawPointer) { _Main.hook = place }
 func _enterMain() {
-    let me = _currentStack()
-    if _mainAt() == me { return }
+    if _onMain() {
+        if !_Main.pooled { return }
+        _giveMain()
+        if _onMain() { _Main.pooled = false; return }
+    }
     _giveActor()
+    _lineUp()
+}
+func _lineUp() {
+    let me = _currentStack()
     _Main.add { _Main.lend(me, parked: true) }
     while _mainAt() != me { _park() }
 }
 // What isn't for the main actor begins, or goes on.
-func _leaveMain() { _giveActor(); if !_Main.hasHook { _giveMain() } }
+func _leaveMain() {
+    _giveActor()
+    if _Main.hasHook && _onMain() && _Main.pooled { return }
+    _giveMain()
+    if _Main.hasHook && !_onMain() { _lineUp(); _Main.pooled = true }
+}
+// What has waited goes on: where the pool's work is done by the main thread, at the end of its line.
+func _goOn() { if _Main.hasHook { _leaveMain() } }
 // Others may have the main thread, or the actor, while this one waits.
 func _giveMain() {
     _giveActor()
@@ -122,7 +140,9 @@ enum _Actors {
 func _enterActor(_ actor: AnyObject) {
     let it = unsafeBitCast(actor, to: Int.self)
     if _actorHere() == it { return }
-    _giveMain()
+    // Who is in the pool's place goes on there, if nobody is in the actor.
+    let stays = _onMain() && _Main.pooled && _Actors.holders[it] == nil
+    if stays { _giveActor() } else { _giveMain() }
     let me = _currentStack()
     if _Actors.holders[it] == nil { _Actors.holders[it] = me } else {
         _Actors.waiting[it, default: []].append(me)
@@ -130,6 +150,7 @@ func _enterActor(_ actor: AnyObject) {
     }
     _ = Unmanaged.passRetained(actor)
     _setActorHere(it)
+    if _Main.hasHook && !stays { _lineUp(); _Main.pooled = true }
 }
 func _giveActor() {
     let it = _actorHere()
@@ -228,6 +249,7 @@ class _Job {
         waiting.append(_currentStack())
         _giveMain()
         while !done { _park() }
+        _goOn()
     }
 }
 final class _Work<Success>: _Job {
@@ -240,7 +262,9 @@ final class _Work<Success>: _Job {
         }
         if let one = priority { work.priority = one }
         // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
-        if !_isMain(operation) { _ = _spawn { work.run(operation) } } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
+        if !_isMain(operation) {
+            if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
+        } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
             _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
         return work
@@ -320,7 +344,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { _giveMain(); _yieldStack() }
+    static func yield() async { _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -338,6 +362,7 @@ func _sleep(_ until: UInt64) throws {
         _giveMain()
         _park()
         job?.sleeping = 0
+        _goOn()
     }
     if job?.cancelled ?? false { throw CancellationError() }
 }
@@ -418,6 +443,7 @@ final class _Group<Child> {
             waiter = _currentStack()
             _giveMain()
             _park()
+            _goOn()
         }
         return finished.removeFirst()
     }
@@ -428,7 +454,9 @@ final class _Group<Child> {
     func drain() async {
         while !running.isEmpty {
             waiter = _currentStack()
+            _giveMain()
             _park()
+            _goOn()
         }
         finished = []
     }
@@ -569,6 +597,7 @@ final class _Resumer<T> {
             stack = _currentStack()
             _giveMain()
             while result == nil { _park() }
+            _goOn()
         }
         return result!
     }
@@ -1192,6 +1221,7 @@ final class _Stream<Element> {
             _giveMain()
             _park()
             job?.sleeping = 0
+            _goOn()
             waiters.removeAll(where: { $0 == me })
         }
         return items.removeFirst()

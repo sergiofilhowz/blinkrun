@@ -97,6 +97,8 @@ typealias CUnsignedLong = UInt
 typealias CLongLong = Int64
 typealias CUnsignedLongLong = UInt64
 typealias CFloat = Float
+typealias Float32 = Float
+typealias Float64 = Double
 /// Of eight bytes, as on every machine of Apple that is an arm64.
 typealias CLongDouble = Double
 typealias CDouble = Double
@@ -163,6 +165,11 @@ typealias ConcurrentValue = Sendable
 // The conformance of what is in it, looked for when it runs
 @_native("as_hashable") func _asHashable(_ value: Any) -> AnyHashable?
 
+// The same value under the other name of its type, which a generic function can't know to be the same
+func _identityCast<T, U>(_ value: T, to type: U.Type) -> U {
+    precondition(T.self == type, "_identityCast to wrong type")
+    return _bits(value, U.self)
+}
 @inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U {
     if MemoryLayout<T>.size == MemoryLayout<U>.size { return _bits(value, U.self) }
     return _blockCast(value, U.self)
@@ -172,9 +179,28 @@ final class _BlockObject {
     let function: Any
     init(_ function: Any) { self.function = function }
 }
+/// A block as the pointer that goes to C and comes back, `unsafeBitCast(box, to: UnsafeMutableRawPointer.self)`: to a place that has both
+/// words. Who made it keeps the block, as for Apple; the places stay, one for each function and what it holds.
+private enum _BlockPlaces {
+    struct Words: Hashable { let code: Int, holds: Int }
+    nonisolated(unsafe) static var all: [Words: UnsafeMutablePointer<Words>] = [:]
+    static func at(_ w: Words) -> UnsafeMutablePointer<Words> {
+        if let known = all[w] { return known }
+        let made = UnsafeMutablePointer<Words>.allocate(capacity: 1)
+        made.initialize(to: w)
+        all[w] = made
+        return made
+    }
+}
 func _blockCast<T, U>(_ value: T, _ type: U.Type) -> U {
-    if MemoryLayout<T>.size == 16, MemoryLayout<U>.size == 8 { return _bits(_BlockObject(value), U.self) }
-    if MemoryLayout<T>.size == 8, let block = _bits(value, AnyObject.self) as? _BlockObject, let function = block.function as? U { return function }
+    func isObject(_ t: Any.Type) -> Bool { t == AnyObject.self || t == AnyObject?.self }
+    if MemoryLayout<T>.size == 16, MemoryLayout<U>.size == 8 {
+        return isObject(U.self) ? _bits(_BlockObject(value), U.self) : _bits(_BlockPlaces.at(_bits(value, _BlockPlaces.Words.self)), U.self)
+    }
+    if MemoryLayout<T>.size == 8, MemoryLayout<U>.size == 16 {
+        if !isObject(T.self) { return _bits(_bits(value, UnsafeMutablePointer<_BlockPlaces.Words>.self).pointee, U.self) }
+        if let block = _bits(value, AnyObject.self) as? _BlockObject, let function = block.function as? U { return function }
+    }
     _trap("Fatal error: Can't unsafeBitCast between types of different sizes")
 }
 @inline(__always) func unsafeDowncast<T: AnyObject>(_ value: AnyObject, to type: T.Type) -> T { return _bits(value, T.self) }
@@ -284,6 +310,8 @@ func === (lhs: AnyObject?, rhs: AnyObject?) -> Bool {
 func !== (lhs: AnyObject?, rhs: AnyObject?) -> Bool { return !(lhs === rhs) }
 
 func ~= <T: Equatable>(a: T, b: T) -> Bool { return a == b }
+func ~= (a: Substring, b: String) -> Bool { return a == b }
+func ~= (a: String, b: Substring) -> Bool { return a == b }
 
 func min<T: Comparable>(_ x: T, _ y: T) -> T { return y < x ? y : x }
 func max<T: Comparable>(_ x: T, _ y: T) -> T { return y >= x ? y : x }
@@ -603,6 +631,17 @@ enum CommandLine {
         return out
     }()
     static var argc: Int32 { return Int32(arguments.count) }
+    static let unsafeArgv: UnsafeMutablePointer<UnsafeMutablePointer<Int8>?> = {
+        let all = UnsafeMutablePointer<UnsafeMutablePointer<Int8>?>.allocate(capacity: arguments.count + 1)
+        for (i, one) in arguments.enumerated() {
+            let text = UnsafeMutablePointer<Int8>.allocate(capacity: one.utf8.count + 1)
+            for (k, b) in one.utf8.enumerated() { (text + k).initialize(to: Int8(bitPattern: b)) }
+            (text + one.utf8.count).initialize(to: 0)
+            (all + i).initialize(to: text)
+        }
+        (all + arguments.count).initialize(to: nil)
+        return all
+    }()
 }
 
 // ---- hints, which say nothing here ----

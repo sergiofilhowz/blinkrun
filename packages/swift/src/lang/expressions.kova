@@ -2,6 +2,9 @@
 // are read.
 
 pub fn (p: mut Parser)->expression() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     let first: u32 = p->operand()
     if !p.goes_on() {
@@ -61,6 +64,9 @@ fn (p: Parser).goes_on() bool {
 
 // What stands between two operators. `try` and `await` take all that follows them.
 fn (p: mut Parser)->operand() u32 {
+    if p->sinks() {
+        return 0
+    }
     let at: u32 = p.tok.at
     match p.tok.kind {
         Tk.Name => {
@@ -299,9 +305,16 @@ fn (p: mut Parser)->past_module() bool {
 // Any word is a name after a dot.
 fn (p: mut Parser)->member_name() u32 {
     if p.is(Tk.Name) || p.is(Tk.Int) || p.is(Tk.Dollar) {
-        let atom: u32 = p.tok.atom
+        var atom: u32 = p.tok.atom
+        if atom == W_SELF && p.tok.quoted {
+            atom = NAMED_SELF
+        }
         p->next()
-        return atom
+        match atom {
+            W_DEINIT => return NAMED_DEINIT
+            W_SUBSCRIPT => return NAMED_SUBSCRIPT
+            _ => return atom
+        }
     }
     p->fail(p.tok.at, "the name of a member")
     return 0
@@ -572,6 +585,10 @@ fn (p: mut Parser)->argument() u32 {
         // as it follows an operator.
         if p.labels_next() {
             label = p.tok.atom
+            if label == W_WILD {
+                // `self.init(_: all)`
+                label = 0
+            }
             p->next()
             p->next()
         }
@@ -660,7 +677,15 @@ fn (p: mut Parser)->collection() u32 {
 fn (p: mut Parser)->macro_use() u32 {
     let at: u32 = p.tok.at
     let name: u32 = p.tok.atom
+    if name == W_EXPECT || name == W_REQUIRE {
+        p->keep_notes(at, p.before)
+    }
     p->next()
+    if name == W_X_SOURCE_LOCATION && !p.is(Tk.LeftParen) {
+        // One that is made of nothing is where it is made.
+        let made: u32 = p->node(Nk.Name, at, W_BIG_SOURCE_LOCATION, 0, 0)
+        return p->node(Nk.Call, at, made, 0, 0)
+    }
     if name == W_AVAILABLE || name == W_UNAVAILABLE {
         return p->available(at, u32(name == W_UNAVAILABLE))
     }

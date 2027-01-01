@@ -1,3 +1,4 @@
+import std::stack
 import std
 
 // Tokens, one at a time as the parser asks for them. `#if` is settled here: what isn't for this
@@ -266,6 +267,10 @@ pub fn (p: Parser).past_group(i: usize) usize {
 
 // The same; `overrides` gets where `override` is said in it.
 pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
+    if stack::is_low() {
+        // `"\("\("…")")"`: it ends nowhere.
+        return p.src.len()
+    }
     var at: usize = i
     var depth: usize = 0
     for at < p.src.len() {
@@ -478,6 +483,9 @@ fn (p: mut Parser)->condition_and(i: usize) Answer {
 }
 
 fn (p: mut Parser)->condition_one(i: usize) Answer {
+    if p->sinks() {
+        return Answer{ at: p.src.len(), yes: false }
+    }
     let at: usize = p.past_blanks(i)
     let b: u8 = p.byte(at)
     if b == '!' {
@@ -651,8 +659,26 @@ fn (p: mut Parser)->intern_range(at: usize, end: usize) u32 {
 
 // Reads the next token into `p.tok`.
 pub fn (p: mut Parser)->next() {
+    match p.tok.kind {
+        Tk.LeftParen, Tk.LeftBracket, Tk.LeftBrace => {
+            p.depth += 1
+            if p.depth > DEEPEST {
+                p->fail_deep()
+                return
+            }
+        }
+        Tk.RightParen, Tk.RightBracket, Tk.RightBrace => {
+            if p.depth > 0 {
+                p.depth -= 1
+            }
+        }
+        _ => {}
+    }
     let after_dot: bool = p.tok.kind == Tk.Dot
     p.last_end = p.tok.end
+    if p.tok.atom != W_TRY && p.tok.atom != W_AWAIT {
+        p.before = p.last_end
+    }
     var i: usize = p.at
     var fresh = false
     for i < p.src.len() {
@@ -679,6 +705,10 @@ pub fn (p: mut Parser)->next() {
         } else {
             break
         }
+    }
+    if i > p.limit {
+        // What follows is the next file's.
+        i = p.limit
     }
     p.tok = Token{
         kind: Tk.End,
@@ -778,6 +808,12 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
             p.tok.quoted = true
             p.tok.end = u32(end + 1)
             p.tok.atom = p->intern_range(i + 1, end)
+            match p.tok.atom {
+                W_INIT => p.tok.atom = NAMED_INIT
+                W_DEINIT => p.tok.atom = NAMED_DEINIT
+                W_SUBSCRIPT => p.tok.atom = NAMED_SUBSCRIPT
+                _ => {}
+            }
         }
         '#' => {
             if p.opens_string(i) {

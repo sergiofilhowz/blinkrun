@@ -52,5 +52,13 @@ struct ExampleApp: App {
     @State private var basket = Basket()
     /// What a test of the interface wants to see instead: `-screen asking`
     private let screen = UserDefaults.standard.string(forKey: "screen")
-    var body: some Scene { WindowGroup { if screen == "asking" { AskingView() } else { NavigationStack { BasketView(basket: basket) } } } }
+    var body: some Scene {
+        WindowGroup {
+            switch screen {
+            case "asking": AskingView()
+            case "rows": RowsView()
+            default: NavigationStack { BasketView(basket: basket) }
+            }
+        }
+    }
 }

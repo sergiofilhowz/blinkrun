@@ -56,7 +56,15 @@ public func _convertErrorToNSError(_ error: any Error) -> NSError {
     return NSError(of: error, error._domain, error._code, info)
 }
 /// And the other way.
-public func _convertNSErrorToError(_ error: NSError?) -> any Error { error?.origin ?? error ?? NSError(domain: "Foundation._GenericObjCError", code: 0) }
+public func _convertNSErrorToError(_ error: NSError?) -> any Error {
+    guard let error else { return NSError(domain: "Foundation._GenericObjCError", code: 0) }
+    if let origin = error.origin { return origin }
+    // Of its type by itself it would be asked for here once more.
+    let same: any Error & NSObjectProtocol = error
+    return same
+}
+/// The Swift error that an object stands for, if it is a `T`
+public func _originOfNSError<T>(_ error: AnyObject) -> T? { (error as? NSError)?.origin as? T }
 
 open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Sendable {
     public let domain: String, code: Int

@@ -216,7 +216,7 @@ extension Box {
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
-        case is RowsBox: break
+        case is RunBox: break
         case is LentBox: break
         case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
         case let b as Layered where (b.node as? any Told)?.toldName == "mask":
@@ -575,16 +575,14 @@ extension Image {
             let s = e.blankSymbol.side, r = symbolName == nil ? r : CGRect(x: r.midX - s / 2, y: r.midY - s / 2, width: s, height: s)
             return pen.list.fill(.rect(pen.snap(r)), ink.ink(r), blend: ink.blend.core, opacity: ink.share * 0.16)
         }
-        func symbol(_ name: String) {
-            if mode == .original { unready("a symbol in its own colours") as Void }
-            Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core, turned: e.isTurned)
-        }
+        // Nothing is where a symbol that there isn't would be.
+        func symbol() { if let s = sign(e) { paintSymbol(s, r, e, pen) } }
         func catalogued(_ u: UIImage) {
             let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
             picture(u, r, shape ? ink : nil, quality, pen)
         }
         switch own {
-        case .symbol(let name): symbol(name)
+        case .symbol: symbol()
         case .drawn(let size, let draw):
             var c = GraphicsContext()
             c.environment = e
@@ -595,11 +593,11 @@ extension Image {
             GraphicsContext.write(c.marks.all, pen, e)
             pen.list.restore()
         case .ui(let u):
-            if let name = u.symbolName, u.renderingMode != .alwaysOriginal { return symbol(name) }
+            if u.symbolName != nil, u.renderingMode != .alwaysOriginal { return symbol() }
             catalogued(u.seen(e.traits))
         case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
         // What lies between the edges is stretched, also where the catalogue says to lay it again and again.
-        case .named: if let u = kept?.seen(e.traits) { catalogued(u.resizingMode == .tile && u.isStretched ? u.resizableImage(withCapInsets: u.capInsets, resizingMode: .stretch) : u) }
+        case .named: if let u = kept?.seen(e.traits) { if u.symbolName != nil { return symbol() }; catalogued(u.resizingMode == .tile && u.isStretched ? u.resizableImage(withCapInsets: u.capInsets, resizingMode: .stretch) : u) }
         }
     }
     /// With an ink only where the picture is opaque counts.
@@ -625,13 +623,6 @@ extension EnvironmentValues {
     var blankSymbol: (room: CGFloat, side: CGFloat) {
         let l = symbolLook, (room, side): (CGFloat, CGFloat) = switch l.scale { case .small: (0.92, 0.78); case .medium: (1.162, 1); case .large: (1.51, 1.275) }
         return ((room * l.size * 3).rounded() / 3, (side * l.size * 3).rounded() / 3)
-    }
-    var symbolLook: Symbol.Look { if told["inSegment"] != nil { return Symbol.Look(size: 17, weight: UIFont.Weight.regular.rawValue, scale: .medium) }; let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
-    /// The symbol's name with what `symbolVariant` adds to it.
-    func varied(_ name: String) -> String {
-        guard let v: SymbolVariants = told("symbolVariant"), v != .none else { return name }
-        let more = [1: ".circle", 2: ".square", 3: ".fill", 4: ".slash"][v.own] ?? ""
-        return name.contains(more) || !Symbol.isKnown(name + more) ? name : name + more
     }
 }
 

@@ -1,0 +1,16 @@
+Base Optional<Ink>
+Base Optional<Ink>
+Label Optional<Face>
+Label Optional<Ink>
+Label Int
+2
+Base Int
+2
+Base Int
+4
+Base Int
+4
+Base Int
+3 true true
+["Optional<Ink>", "Optional<Ink>", "Int", "x1"]
+exit 0

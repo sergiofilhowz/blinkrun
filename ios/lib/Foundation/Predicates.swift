@@ -2,7 +2,7 @@
 // down again as Apple's are.
 
 open class NSExpression: NSObject, @unchecked Sendable {
-    public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
+    @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
     public indirect enum _Own {
         case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression])
         case block((Any?, [Any], NSMutableDictionary?) -> Any, [NSExpression]?), sub(NSExpression, String, NSPredicate), either(NSPredicate, NSExpression, NSExpression), sets(String, NSExpression, NSExpression), any
@@ -219,7 +219,7 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     /// What was read from a text, as what it is: a comparison, or several.
     fileprivate var itself: NSPredicate { read?.itself ?? self }
 
-    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? "BLOCKPREDICATE") }
+    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE") }
     open func evaluate(with object: Any?) -> Bool { evaluate(with: object, substitutionVariables: nil) }
     open func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool { read?.evaluate(with: object, substitutionVariables: bound) ?? asked?(object, bound) ?? always ?? false }
     open func withSubstitutionVariables(_ v: [String: Any]) -> Self { unsafeDowncast(_bound(v), to: Self.self) }
@@ -228,6 +228,10 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
         if let asked { return NSPredicate { asked($0, ($1 ?? [:]).merging(v) { $1 }) } }
         return self
     }
+    /// What a `#Predicate` says that this one was made of
+    public private(set) var _says: _Asked?
+    public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
+    public convenience init?<Input: NSObject>(_ p: Predicate<Input>) { self.init(_says: p._says) { try ($0 as? Input).map { try p.evaluate($0) } ?? false } }
     /// What it is, for who wants to ask in a way of their own
     public var _itself: NSPredicate { itself }
     public var _value: Bool? { itself.always }
@@ -237,7 +241,7 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     open override var hash: Int { predicateFormat.hash }
 }
 open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
-    public enum LogicalType: UInt, Sendable { case not, and, or }
+    @_foreign("NSCompoundPredicateType") public enum LogicalType: UInt, Sendable { case not, and, or }
     public let compoundPredicateType: LogicalType
     private let parts: [NSPredicate]
     open var subpredicates: [Any] { parts }
@@ -265,8 +269,8 @@ open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
 }
 open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
     public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let caseInsensitive = Self(rawValue: 1), diacriticInsensitive = Self(rawValue: 2), normalized = Self(rawValue: 4) }
-    public enum Modifier: UInt, Sendable { case direct, all, any }
-    public enum Operator: UInt, Sendable { case lessThan, lessThanOrEqualTo, greaterThan, greaterThanOrEqualTo, equalTo, notEqualTo, matches, like, beginsWith, endsWith, `in`, customSelector, contains = 99, between }
+    @_foreign("NSComparisonPredicateModifier") public enum Modifier: UInt, Sendable { case direct, all, any }
+    @_foreign("NSPredicateOperatorType") public enum Operator: UInt, Sendable { case lessThan, lessThanOrEqualTo, greaterThan, greaterThanOrEqualTo, equalTo, notEqualTo, matches, like, beginsWith, endsWith, `in`, customSelector, contains = 99, between }
     public let leftExpression: NSExpression, rightExpression: NSExpression, comparisonPredicateModifier: Modifier, predicateOperatorType: Operator, options: Options
     public init(leftExpression l: NSExpression, rightExpression r: NSExpression, modifier: Modifier, type: Operator, options: Options = []) {
         (leftExpression, rightExpression, comparisonPredicateModifier, predicateOperatorType, self.options) = (l, r, modifier, type, options)

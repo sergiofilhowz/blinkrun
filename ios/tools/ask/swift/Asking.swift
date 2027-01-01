@@ -40,6 +40,12 @@ import XCTest
     }
 }
 
+#if BLINKRUN_IOS
+private func attempt(_ work: () -> Void) -> Bool { work(); return true }
+#else
+@_silgen_name("asked_try") private func attempt(_ work: @convention(block) () -> Void) -> Bool
+#endif
+
 /// One launch of a question's app and the cases that it goes through.
 @MainActor struct Asking {
     /// `settle`: seconds until it's looked at; if nobody says so, as soon as nothing moves any more.
@@ -52,10 +58,14 @@ import XCTest
     func run(_ test: XCTestCase, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws {
         test.continueAfterFailure = true
         let device = XCUIDevice.shared
-        if dark { device.appearance = .dark }
+        #if BLINKRUN_IOS
+        if dark { device.appearance = .dark }  // at Apple's it has no effect: round.py does it from outside
+        #endif
         if turn == "left" { device.orientation = .landscapeLeft } else if turn == "right" { device.orientation = .landscapeRight }
         defer {
+            #if BLINKRUN_IOS
             if dark { device.appearance = .light }
+            #endif
             if !turn.isEmpty { device.orientation = .portrait }
         }
         // Whoever crashes or hangs takes nobody along: the app opens again for those after it.
@@ -88,7 +98,8 @@ import XCTest
             if shows || ask != nil, i > cases.startIndex, let wrong = wait(for: folder.appendingPathComponent("\(c.name).shown"), app, until: began.addingTimeInterval(20), 20) { return give(wrong) }
             if let ask {
                 still(c.settle)
-                do { try ask(app, answer) } catch { answer.say("thrown: \(error)"); XCTFail("\(c.name): ask threw: \(error)") }
+                let whole = attempt { do { try ask(app, answer) } catch { answer.say("thrown: \(error)"); XCTFail("\(c.name): ask threw: \(error)") } }
+                if !whole { return give("XCTest stopped it, tests.txt says why") }
             }
             if answers, let wrong = wait(for: folder.appendingPathComponent("\(c.name).done"), app, until: began.addingTimeInterval(c.limit), c.limit) { return give(wrong) }
             if ask == nil, shows { still(c.settle); answer.look() }

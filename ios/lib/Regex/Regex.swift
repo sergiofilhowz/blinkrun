@@ -220,10 +220,6 @@ extension Regex.Match where Output == AnyRegexOutput {
 
 // MARK: What texts have
 
-/// `case /a+/:`, of the whole text
-public func ~= <R: RegexComponent>(r: R, s: String) -> Bool { s.wholeMatch(of: r) != nil }
-public func ~= <R: RegexComponent>(r: R, s: Substring) -> Bool { s.wholeMatch(of: r) != nil }
-
 extension BidirectionalCollection where SubSequence == Substring {
     public func firstMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.firstMatch(in: self[...]) }
     public func wholeMatch<R: RegexComponent>(of r: R) -> Regex<R.RegexOutput>.Match? { try? r.regex.wholeMatch(in: self[...]) }
