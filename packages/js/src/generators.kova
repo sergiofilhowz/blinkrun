@@ -199,6 +199,18 @@ fn (vm: mut Vm)->continue_frame(host: mut Host, g: u32, how: i32, v: Value) Valu
         return vm->throw_too_deep()
     }
     let cell: u32 = vm.value_at(g + 3).cell()
+    if vm.realms.len() > 0 {
+        let realm: u32 = vm.realm_of(low(vm.w(cell + 3)))
+        if realm != vm.realm {
+            let here: u32 = vm->enter_realm(realm)
+            let r: Value!Thrown = vm->continue_frame(mut host, g, how, v)
+            vm->enter_realm(here)
+            if r.error != null {
+                return r.error
+            }
+            return r
+        }
+    }
     let count: u32 = high(vm.w(cell)) - 2
     let at: u32 = vm.sp + FRAME_HEAD
     if at + count + FRAME_ROOM > vm.stack_soft {

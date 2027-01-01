@@ -6,7 +6,7 @@ import Native
 /// What can be asked for.
 enum Ask: UInt8 {
     case machine = 1, end, context, endContext, run, get, set, delete, has, call, new, invoke, text, number, tree, list, record, keep, regexp, error
-    case promise, symbol, bigint, compare, what, called, nothing, whole, order
+    case promise, symbol, bigint, compare, what, called, nothing, whole, order, contextAgain
 }
 
 struct Wire {
@@ -35,11 +35,12 @@ struct Wire {
         guard let value, let value = flat(value) else { return byte(Tag.undefined) }
         switch value {
         case let v as JSValue: self.held(v, context)
+        // Before all that a number of Apple's can be cast to
+        case let v as NSObject: object(v, context)
         case let v as String: name(v)
         case let v as Bool: byte(v ? Tag.yes : Tag.no)
         case let v as Int: number(Double(v))
         case let v as Double: number(v)
-        case let v as NSObject: object(v, context)
         case let v as any FixedWidthInteger: number(Int64(exactly: v).map { Double($0) } ?? Double(UInt64(truncatingIfNeeded: v)))
         case let v as Float: number(Double(v))
         case let v as CGFloat: number(Double(v))
@@ -106,7 +107,7 @@ struct Wire {
         byte(known ? 0 : 1)
         if known { return }
         text(NSStringFromClass(type))
-        self.class(type == NSObject.self ? nil : class_getSuperclass(type), context)
+        self.class(type == NSObject.self ? nil : _native_superclass(type), context)
     }
 }
 

@@ -1,5 +1,7 @@
+import jslib
 import jslib::builtins
 import jsvm
+import std
 import std::math
 
 // What a program can ask for. After what it is and the machine come the context, the places that
@@ -9,7 +11,7 @@ const ASK_MACHINE: u8 = 1
 
 const ASK_END: u8 = 2
 
-// Gives a context's number and its global object.
+// Gives a context's number.
 const ASK_CONTEXT: u8 = 3
 
 const ASK_END_CONTEXT: u8 = 4
@@ -69,14 +71,16 @@ const ASK_WHAT: u8 = 25
 // What the function that runs was called with: `this`, itself, how many arguments, the arguments
 const ASK_CALLED: u8 = 26
 
-// Nothing but letting go
-const ASK_NOTHING: u8 = 27
+// 27: nothing but letting go
 
 // A value as a whole number: 1 and the lowest 64 bits of a BigInt, or 0 and a number
 const ASK_WHOLE: u8 = 28
 
 // How two values stand to each other: 1 the same, 2 the first is greater, 3 it is less, 0 neither
 const ASK_ORDER: u8 = 29
+
+// The program has a context again that it had let go of.
+const ASK_CONTEXT_AGAIN: u8 = 30
 
 const ORDER: String = "(function (a, b) { return a == b ? 1 : a > b ? 2 : a < b ? 3 : 0 })"
 
@@ -85,8 +89,7 @@ fn serve(vm: mut Vm, d: mut Desk) {
     var r = Reader{ bytes: take_list(mut d.request), at: 0 }
     let what: u8 = r->byte()
     r.at += 4
-    let before: u32 = d.context
-    d.context = r->word()
+    let before: u32 = vm->enter_realm(r->word())
     for _ in 0..<r->word() {
         d->let_go(r->word())
     }
@@ -100,8 +103,9 @@ fn serve(vm: mut Vm, d: mut Desk) {
     }
     if d.calls.len() == 0 {
         d->rest(mut vm, mut out)
+    } else {
+        vm->enter_realm(before)
     }
-    d.context = before
     d.reply = own out
     d.done = true
     go(mut d.away, d.main, mut vm)
@@ -119,7 +123,8 @@ fn (d: mut Desk)->rest(vm: mut Vm, out: mut List<u8>) {
             d->collect(mut vm, mut out)
         }
     }
-    if vm.wants_collection() {
+    if vm.wants_collection() || d.untidy {
+        d.untidy = false
         d->collect(mut vm, mut out)
     }
 }
@@ -182,9 +187,38 @@ fn (d: mut Desk)->take_object(vm: mut Vm, r: mut Reader) Value!Thrown {
 fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>) bool!Thrown {
     match what {
         ASK_CONTEXT => {
+            var n: u32 = 0
+            if d.begun {
+                n = jslib::add_realm(mut vm)
+                if d.contexts == 0 {
+                    // The first one went when there was no other that could run.
+                    vm->drop_realm(0)
+                    d.untidy = true
+                }
+            }
+            d.begun = true
+            d.contexts += 1
             out->push(R_DATA)
-            put_word(mut out, 0)
-            d->put(mut out, vm.global())
+            put_word(mut out, n)
+        }
+        ASK_CONTEXT_AGAIN => {
+            vm->keep_realm(vm.running_realm())
+            d.contexts += 1
+            out->push(R_NOTHING)
+        }
+        ASK_END_CONTEXT => {
+            let n: u32 = vm.running_realm()
+            vm->drop_realm(n)
+            d.classes->keep_where(fn(e: std::MapEntry<u64, Value>) bool {
+                return (e.key >> 32) != u64(n)
+            })
+            d.contexts -= 1
+            if d.contexts > 0 && d.calls.len() == 0 {
+                // It can't go while it is the one that runs.
+                vm->enter_realm(vm.wanted_realm())
+                d.untidy = true
+            }
+            out->push(R_NOTHING)
         }
         ASK_RUN => {
             let source: String = r->text()

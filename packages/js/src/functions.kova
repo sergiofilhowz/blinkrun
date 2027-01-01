@@ -77,6 +77,13 @@ fn (vm: mut Vm)->settle_with(c: u32, prototype: Value) {
     if (vm.w(lazy) & H_LAZY) == 0 {
         return
     }
+    let realm: u32 = vm.realm_of(c)
+    if realm != vm.realm {
+        let before: u32 = vm->enter_realm(realm)
+        vm->settle_with(c, prototype)
+        vm->enter_realm(before)
+        return
+    }
     var settled: u32 = 0
     for s in vm.function_shapes {
         if s.lazy == lazy {
@@ -123,6 +130,10 @@ fn (vm: mut Vm)->settle_with(c: u32, prototype: Value) {
 
 // Puts a function in the table of natives; its number makes function objects.
 pub fn (vm: mut Vm)->add_native(f: own NativeFn) u32 {
+    if vm.installing != 0 {
+        vm.installing += 1
+        return vm.installing - 2
+    }
     vm.natives->push(f)
     return u32(vm.natives.len() - 1)
 }
@@ -157,7 +168,7 @@ fn (vm: mut Vm)->new_native(id: u32, name: u32, length: u32, data: Value, flags:
     vm->put(c + 1, 0)
     vm->put(c + 2, pair(id, length))
     vm->put(c + 3, data.bits)
-    vm->put(c + 4, u64(name))
+    vm->put(c + 4, pair(name, vm.realm))
     return c
 }
 
@@ -411,6 +422,15 @@ fn (vm: mut Vm)->call_at(host: mut Host, at: u32, count: u32, constructing: bool
     if room::is_low() {
         return vm->throw_too_deep()
     }
+    if vm.realms.len() > 0 && vm.realm_of(f.cell()) != vm.realm {
+        let here: u32 = vm->enter_realm(vm.realm_of(f.cell()))
+        let r: Value!Thrown = vm->call_at(mut host, at, count, constructing)
+        vm->enter_realm(here)
+        if r.error != null {
+            return r.error
+        }
+        return r
+    }
     match kind_of(w) {
         T_FUNCTION => {
             var flags: u64 = FR_ENTRY
@@ -448,6 +468,15 @@ fn (vm: mut Vm)->call_native(
     count: u32,
     constructing: bool,
 ) Value!Thrown {
+    if vm.realms.len() > 0 && high(vm.w(c + 4)) != vm.realm {
+        let here: u32 = vm->enter_realm(high(vm.w(c + 4)))
+        let r: Value!Thrown = vm->call_native(mut host, c, at, count, constructing)
+        vm->enter_realm(here)
+        if r.error != null {
+            return r.error
+        }
+        return r
+    }
     var args = Args{ this: vm.on_stack(at + 1), base: at + 2, count: count, new_target: UNDEFINED }
     if constructing {
         args.new_target = vm.on_stack(at - 4)

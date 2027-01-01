@@ -77,7 +77,8 @@ private func next<A>(_ kind: UInt8, _ r: inout Reply, _ c: JSContext) throws -> 
         return fit(v.toRange())
     default:
         let found = r.tree(c.virtualMachine)
-        if A.self == Any.self || A.self == Any?.self { return found as! A }
+        if A.self == Any.self { return fit(found ?? NSNull()) }
+        if A.self == Any?.self { return fit(found) }
         if let it = found as? A, !(found is NSNull) { return it }
         if (found == nil || found is NSNull), let none = (Any?.none as Any) as? A { return none }
         throw Wrong(text: "Argument does not match Objective-C Class")
@@ -112,47 +113,87 @@ private func whole<T: FixedWidthInteger>(_ x: Double, _ type: T.Type) -> T {
 
 // One for each number of parameters: the runner opens the one that fits with the types of a function, which only it knows.
 
-func _shape0<R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! () -> R
+func _shape0<Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! () -> Out
     return Shape([]) { _, _ in f() }
 }
-func _shape1<A, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A) -> R
+func _shape1<A, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A) -> Out
     let k = [kind(A.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c)) }
 }
-func _shape2<A, B, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B) -> R
+func _shape2<A, B, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B) -> Out
     let k = [kind(A.self), kind(B.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c)) }
 }
-func _shape3<A, B, C, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C) -> R
+func _shape3<A, B, C, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c)) }
 }
-func _shape4<A, B, C, D, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C, D) -> R
+func _shape4<A, B, C, D, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c)) }
 }
-func _shape5<A, B, C, D, E, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C, D, E) -> R
+func _shape5<A, B, C, D, E, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c)) }
 }
-func _shape6<A, B, C, D, E, F, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C, D, E, F) -> R
+func _shape6<A, B, C, D, E, F, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c)) }
 }
-func _shape7<A, B, C, D, E, F, G, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C, D, E, F, G) -> R
+func _shape7<A, B, C, D, E, F, G, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c)) }
 }
-func _shape8<A, B, C, D, E, F, G, H, R>(_ f: Any, _ object: AnyObject) -> Any? {
-    let f = f as! (A, B, C, D, E, F, G, H) -> R
+func _shape8<A, B, C, D, E, F, G, H, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H) -> Out
     let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self)]
     return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c)) }
+}
+func _shape9<A, B, C, D, E, F, G, H, I, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c)) }
+}
+func _shape10<A, B, C, D, E, F, G, H, I, J, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c)) }
+}
+func _shape11<A, B, C, D, E, F, G, H, I, J, K, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c)) }
+}
+func _shape12<A, B, C, D, E, F, G, H, I, J, K, L, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K, L) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self), kind(L.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c), next(k[11], &r, c)) }
+}
+func _shape13<A, B, C, D, E, F, G, H, I, J, K, L, M, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K, L, M) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self), kind(L.self), kind(M.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c), next(k[11], &r, c), next(k[12], &r, c)) }
+}
+func _shape14<A, B, C, D, E, F, G, H, I, J, K, L, M, N, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K, L, M, N) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self), kind(L.self), kind(M.self), kind(N.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c), next(k[11], &r, c), next(k[12], &r, c), next(k[13], &r, c)) }
+}
+func _shape15<A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K, L, M, N, O) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self), kind(L.self), kind(M.self), kind(N.self), kind(O.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c), next(k[11], &r, c), next(k[12], &r, c), next(k[13], &r, c), next(k[14], &r, c)) }
+}
+func _shape16<A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Out>(_ f: Any, _ object: AnyObject) -> Any? {
+    let f = f as! (A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P) -> Out
+    let k = [kind(A.self), kind(B.self), kind(C.self), kind(D.self), kind(E.self), kind(F.self), kind(G.self), kind(H.self), kind(I.self), kind(J.self), kind(K.self), kind(L.self), kind(M.self), kind(N.self), kind(O.self), kind(P.self)]
+    return Shape(k) { r, c in try f(next(k[0], &r, c), next(k[1], &r, c), next(k[2], &r, c), next(k[3], &r, c), next(k[4], &r, c), next(k[5], &r, c), next(k[6], &r, c), next(k[7], &r, c), next(k[8], &r, c), next(k[9], &r, c), next(k[10], &r, c), next(k[11], &r, c), next(k[12], &r, c), next(k[13], &r, c), next(k[14], &r, c), next(k[15], &r, c)) }
 }

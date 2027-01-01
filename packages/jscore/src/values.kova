@@ -47,7 +47,7 @@ const V_ERROR: u8 = 15
 // The global object of the context
 const V_GLOBAL: u8 = 16
 
-// What an object of the program is to the engine: a host's object of the class `context`, whose
+// What an object of the program is to the engine: a host's object of the class "realm + 1", whose
 // data is its number.
 
 fn (d: mut Desk)->keep(v: Value) u32 {
@@ -155,8 +155,9 @@ fn (d: mut Desk)->take(vm: mut Vm, r: mut Reader) Value {
     }
 }
 
-fn (d: Desk).thing_at(id: u32) u64 {
-    return (u64(d.context) << 32) | u64(id)
+// What the realm that runs knows a number of the program's by.
+fn here(vm: Vm, id: u32) u64 {
+    return (u64(vm.running_realm()) << 32) | u64(id)
 }
 
 // A function of the program: the kinds of its parameters are kept until it dies.
@@ -167,19 +168,19 @@ fn (d: mut Desk)->take_function(vm: mut Vm, r: mut Reader) Value {
     for _ in 0..<count {
         kinds->push(r->byte())
     }
-    let known: ?Value = d.things.get(d.thing_at(id))
+    let known: ?Value = d.things.get(here(vm, id))
     if known != null {
         return known
     }
     d.kinds->put(id, own kinds)
-    let data: Value = vm->host_object(jsvm::NULL, d.context + 1, u64(id))
+    let data: Value = vm->host_object(jsvm::NULL, vm.running_realm() + 1, u64(id))
     let f: Value = vm->native_closure(N_CALL, "", 0, data)
-    d->know(id, f)
+    d->know(vm, id, f)
     return f
 }
 
-fn (d: mut Desk)->know(id: u32, v: Value) {
-    d.things->put(d.thing_at(id), v)
+fn (d: mut Desk)->know(vm: Vm, id: u32, v: Value) {
+    d.things->put(here(vm, id), v)
     d.faces->put(id, (d.faces.get(id) ?? 0) + 1)
 }
 
@@ -187,12 +188,12 @@ fn (d: mut Desk)->know(id: u32, v: Value) {
 fn (d: mut Desk)->take_thing(vm: mut Vm, r: mut Reader) Value {
     let id: u32 = r->word()
     let class: Value = d->take_class(mut vm, mut r)
-    let known: ?Value = d.things.get(d.thing_at(id))
+    let known: ?Value = d.things.get(here(vm, id))
     if known != null {
         return known
     }
-    let o: Value = vm->host_object(class, d.context + 1, u64(id))
-    d->know(id, o)
+    let o: Value = vm->host_object(class, vm.running_realm() + 1, u64(id))
+    d->know(vm, id, o)
     return o
 }
 
@@ -204,7 +205,7 @@ fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
         return vm.intrinsic(jsvm::Intrinsic.ObjectPrototype)
     }
     if r->byte() == 0 {
-        return d.classes.get(d.thing_at(id)) ?? jsvm::NULL
+        return d.classes.get(here(vm, id)) ?? jsvm::NULL
     }
     let name: String = r->text()
     let above: Value = d->take_class(mut vm, mut r)
@@ -216,7 +217,7 @@ fn (d: mut Desk)->take_class(vm: mut Vm, r: mut Reader) Value {
     vm->define(maker, Key.atom(jsvm::SYM_TO_STRING_TAG), called, jsvm::CONFIGURABLE)
     vm->define(maker, vm->key("prototype"), proto, jsvm::FROZEN)
     vm->define(proto, vm->key("constructor"), maker, jsvm::HIDDEN)
-    d.classes->put(d.thing_at(id), proto)
+    d.classes->put(here(vm, id), proto)
     return proto
 }
 
@@ -226,9 +227,8 @@ const T_NOTHING: u8 = 0
 
 const T_NULL: u8 = 1
 
+// `true` is the one after it.
 const T_FALSE: u8 = 2
-
-const T_TRUE: u8 = 3
 
 const T_NUMBER: u8 = 4
 

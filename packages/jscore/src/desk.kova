@@ -24,8 +24,11 @@ struct Desk implements jsvm::Host {
     // Which fiber runs, and whether it is done with its request.
     fiber: u32,
     done: bool,
-    // The context that something is done in now.
-    context: u32,
+    // How many contexts the program has, and whether it has ever had one; whether there is garbage
+    // that is worth a collection by itself.
+    contexts: u32,
+    begun: bool,
+    untidy: bool,
     // Values that the program has, and which of the places are empty.
     held: List<Value>,
     spaces: List<u32>,
@@ -43,7 +46,6 @@ struct Desk implements jsvm::Host {
 struct Call {
     args: Args,
     callee: Value,
-    context: u32,
 }
 
 fn Desk.new() Desk {
@@ -54,7 +56,9 @@ fn Desk.new() Desk {
         reply: List<u8>.new(),
         fiber: 0,
         done: false,
-        context: 0,
+        contexts: 0,
+        begun: false,
+        untidy: false,
         held: List<Value>.new(),
         spaces: List<u32>.new(),
         things: Map<u64, Value>.new(),
@@ -66,9 +70,7 @@ fn Desk.new() Desk {
     }
 }
 
-// What a parameter wants of a value, so that it goes over with the call.
-const K_VALUE: u8 = 0
-
+// What a parameter wants of a value, so that it goes over with the call; 0: the value itself.
 const K_TEXT: u8 = 1
 
 const K_NUMBER: u8 = 2
@@ -106,24 +108,21 @@ pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
     if !args.new_target.is_undefined() {
         return vm->throw_type("Objective-C blocks called as constructors must return an object.")
     }
-    let before: u32 = d.context
-    d.context = vm.host_class(data) - 1
     let kinds: List<u8> = d.kinds.at(id).clone()
     var t = Tree{ out: List<u8>.new(), seen: List<Value>.new() }
     put_word(mut t.out, 0)
     t.out->push(R_CALL)
     put_word(mut t.out, d.fiber)
-    put_word(mut t.out, d.context)
+    put_word(mut t.out, vm.running_realm())
     put_word(mut t.out, id)
     for i, kind in kinds {
         try d->put_argument(mut vm, mut t, vm.arg(args, u32(i)), kind)
     }
-    d.calls->push(Call{ args: args, callee: callee, context: d.context })
+    d.calls->push(Call{ args: args, callee: callee })
     d.reply = own t.out
     d.done = false
     go(mut d.away, d.main, mut vm)
     d.calls->pop()
-    d.context = before
     var r = Reader{ bytes: take_list(mut d.request), at: RESULT_AT }
     let threw: bool = r->byte() != 0
     let v: Value = d->take(mut vm, mut r)

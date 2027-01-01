@@ -9,7 +9,7 @@ pub fn (vm: mut Vm)->run_script(host: mut Host, code: Code) Value!Thrown {
         // Its instructions would look for the variables of a module.
         return vm->throw_syntax("Internal error: a module isn't a script")
     }
-    let u: u32 = vm->add_unit(code)
+    let u: u32 = vm->add_script(code)
     try vm->declare_globals(mut host, u, false)
     return try vm->run_unit(mut host, u, 0, 0)
 }
@@ -147,7 +147,7 @@ pub fn (vm: mut Vm)->evaluate(host: mut Host, source: String, url: String) Value
     if code.error != null {
         return vm->throw_compile(code.error)
     }
-    let u: u32 = vm->add_unit(code)
+    let u: u32 = vm->add_script(code)
     if name == NO_URL {
         vm->note_origin(u)
     }
@@ -217,7 +217,7 @@ fn (vm: mut Vm)->call_eval(host: mut Host, i: u64) !Thrown {
     if code.error != null {
         return vm->throw_compile(code.error)
     }
-    let u: u32 = vm->add_unit(code)
+    let u: u32 = vm->add_script(code)
     vm->note_origin(u)
     let home: u32 = low(vm.w(vm.on_stack(vm.fp).cell() + 3))
     let info: u32 = vm->info_of(u, 0)
@@ -294,7 +294,7 @@ pub fn (vm: mut Vm)->make_function(
         return vm->throw_compile(code.error)
     }
     let proto: Value = try vm->prototype_for(mut host, new_target, fallback)
-    let u: u32 = vm->add_unit(code)
+    let u: u32 = vm->add_script(code)
     vm->note_origin(u)
     let f: Value = try vm->run_unit(mut host, u, 0, 0)
     if vm.shape_proto(high(vm.w(f.cell()))) != proto.cell() {

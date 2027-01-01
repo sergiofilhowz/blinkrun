@@ -29,11 +29,6 @@ fn (all: mut All)->new_fiber() ?Fiber {
     return Fiber{ at: at, pointer: c::jc_lay_out(at + STACK_BYTES, run_engine, mut all) }
 }
 
-#c(never_blocks)
-fn (f: Fiber).give_back() {
-    c::jc_give_back(f.at, STACK_BYTES)
-}
-
 // Goes from where this runs to where `to` stands, and is back when somebody goes to `from`. What is
 // behind `vm` and `desk` may have changed by then.
 #c(never_blocks)

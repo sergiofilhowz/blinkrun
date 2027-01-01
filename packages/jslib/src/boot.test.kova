@@ -310,3 +310,157 @@ test "an object whose prototype the host fixed refuses another one" {
     let text: String = "Immutable prototype object '#<Window>' cannot have their prototype set"
     testing::expect(script(mut vm, source) == "false|true|${text}|${text}")
 }
+
+fn run_in(vm: mut jsvm::Vm, host: mut QuietHost, realm: u32, text: String) String {
+    let before: u32 = vm->enter_realm(realm)
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(text, "", jsvm::Options{ .. })
+    if code.error != null {
+        return "no program: ${code.error}"
+    }
+    let v: jsvm::Value!jsvm::Thrown = vm->run_script(mut host, code)
+    var said: String = ""
+    if v.error != null {
+        let e: jsvm::Value = vm->take_exception()
+        said = "threw ${shown(mut vm, mut host, e)}"
+    } else {
+        said = shown(mut vm, mut host, v)
+    }
+    vm->enter_realm(before)
+    return said
+}
+
+fn shown(vm: mut jsvm::Vm, host: mut QuietHost, v: jsvm::Value) String {
+    let text: String!jsvm::Thrown = vm->to_text(mut host, v)
+    if text.error != null {
+        vm->take_exception()
+        return "?"
+    }
+    return text
+}
+
+fn named(vm: mut jsvm::Vm, host: mut QuietHost, name: String) jsvm::Value {
+    let v: jsvm::Value!jsvm::Thrown = vm->get_named(mut host, vm.global(), name)
+    if v.error != null {
+        return jsvm::UNDEFINED
+    }
+    return v
+}
+
+test "two realms in one heap" {
+    var vm: jsvm::Vm = template()
+    var host = QuietHost{ clock: 0, .. }
+    testing::expect(
+        run_in(mut vm, mut host, 0, "var x = 1; function up(n) { return n + x } up(1)") == "2",
+    )
+    let other: u32 = add_realm(mut vm)
+    vm->enter_realm(0)
+    testing::expect(other == 1)
+    testing::expect(run_in(mut vm, mut host, 1, "typeof x + typeof up") == "undefinedundefined")
+    // What one has the other can have too, and it stays the first one's.
+    let up: jsvm::Value = named(mut vm, mut host, "up")
+    let array: jsvm::Value = named(mut vm, mut host, "Array")
+    vm->enter_realm(1)
+    vm->define(vm.global(), vm->key("up"), up, jsvm::PLAIN)
+    vm->define(vm.global(), vm->key("Other"), array, jsvm::PLAIN)
+    vm->enter_realm(0)
+    for _ in 0..<3 {
+        testing::expect(
+            run_in(
+                mut vm,
+                mut host,
+                1,
+                "var x = 100; var s = 0; for (var i = 0; i < 1000; i++) s += up(i); s",
+            )
+            == "500500",
+        )
+        testing::expect(
+            run_in(
+                mut vm,
+                mut host,
+                1,
+                "[new Other(1, 2) instanceof Array, Array.isArray(Other.of(1)), Other.of(3, 1, 2).sort().join()].join()",
+            )
+            == "false,true,1,2,3",
+        )
+        testing::expect(
+            run_in(
+                mut vm,
+                mut host,
+                1,
+                "[3, 1].map(up).concat([1, 2, 3].map(n => up(n) * 2)).join()",
+            )
+            == "4,2,4,6,8",
+        )
+        testing::expect(
+            run_in(
+                mut vm,
+                mut host,
+                1,
+                "up.name + up.length + Object.getPrototypeOf(up).constructor.name + (up instanceof Function)",
+            )
+            == "up1Functionfalse",
+        )
+        testing::expect(
+            run_in(
+                mut vm,
+                mut host,
+                1,
+                "try { new Other(-1) } catch (e) { [e instanceof RangeError, e.name].join() }",
+            )
+            == "false,RangeError",
+        )
+        vm->collect(mut host)
+    }
+    testing::expect(run_in(mut vm, mut host, 0, "x") == "1")
+    // The first realm goes, but its function is still there, and has all that it needs.
+    vm->enter_realm(1)
+    vm->drop_realm(0)
+    vm->collect(mut host)
+    testing::expect(run_in(mut vm, mut host, 1, "up(5) + '' + [1].map(up)") == "62")
+    let full: usize = vm.heap_bytes()
+    testing::expect(
+        run_in(mut vm, mut host, 1, "delete globalThis.up; delete globalThis.Other; 1") == "1",
+    )
+    vm->collect(mut host)
+    testing::expect(vm.heap_bytes() + 100_000 < full)
+    let third: u32 = add_realm(mut vm)
+    testing::expect(third == 0)
+    testing::expect(
+        run_in(mut vm, mut host, 0, "typeof x + [1, 2].map(n => n * 2).join()") == "undefined2,4",
+    )
+}
+
+test "a script that left nothing takes no room" {
+    var vm: jsvm::Vm = template()
+    var host = QuietHost{ clock: 0, .. }
+    run_in(mut vm, mut host, 0, "var all = []; function keep() { return 'kept' }")
+    for i in 0..<300 {
+        let said: String = run_in(
+            mut vm,
+            mut host,
+            0,
+            "(function (a) { if (a % 100 == 0) all.push(() => a); return a * 2 })(${i})",
+        )
+        testing::expect(said == "${i * 2}")
+        if i % 50 == 49 {
+            vm->collect(mut host)
+        }
+    }
+    let code: usize = vm.memory().code
+    for i in 0..<300 {
+        run_in(
+            mut vm,
+            mut host,
+            0,
+            "(function (a) { if (a % 100 == 0) all.push(() => a); return a * 2 })(${i})",
+        )
+        if i % 50 == 49 {
+            vm->collect(mut host)
+        }
+    }
+    testing::expect(vm.memory().code < code + 1000)
+    testing::expect(
+        run_in(mut vm, mut host, 0, "all.map(f => f()).join() + keep()")
+        == "0,100,200,0,100,200kept",
+    )
+}

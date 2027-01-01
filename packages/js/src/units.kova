@@ -22,6 +22,31 @@ struct Unit {
     // For the code of an `eval`: the info of the function that called it, or 0, and where.
     origin: u32,
     origin_place: u32,
+    // Which realm runs it, and whether it goes when none of its functions is there any more: a
+    // script does, a module has to stay for who imports it later.
+    realm: u32,
+    loose: bool,
+}
+
+// What stands where a file is gone.
+fn Unit.nothing() Unit {
+    let code: Code!SyntaxError = syntax::compile("", "", Options{ .. })
+    if code.error != null {
+        panic("no program is no program")
+    }
+    return Unit{
+        code: own code,
+        atoms: List<u32>.new(),
+        infos: List<u32>.new(),
+        templates: List<u32>.new(),
+        tables: List<u32>.new(),
+        scope: 0,
+        module: 0,
+        origin: 0,
+        origin_place: 0,
+        realm: 0,
+        loose: false,
+    }
 }
 
 // Flags of functions, as the compiler writes them.
@@ -84,6 +109,13 @@ const LINK_CACHE: u8 = 8
 
 const LINK_CASES: u8 = 9
 
+// Takes a script into the realm; gives the number of its unit.
+fn (vm: mut Vm)->add_script(code: Code) u32 {
+    let u: u32 = vm->add_unit(code)
+    vm.files[usize(u)].loose = true
+    return u
+}
+
 // Takes a compiled file into the realm; gives the number of its unit.
 fn (vm: mut Vm)->add_unit(code: Code) u32 {
     let p: Ptr<u64> = code.words()
@@ -91,19 +123,25 @@ fn (vm: mut Vm)->add_unit(code: Code) u32 {
     let strings: u64 = rd(p, u32(syntax::IMAGE_STRINGS))
     let templates: u64 = rd(p, u32(syntax::IMAGE_TEMPLATES))
     let tables: u64 = rd(p, u32(syntax::IMAGE_TABLES))
-    vm.files->push(
-        Unit{
-            code: code.clone(),
-            atoms: List<u32>.filled(usize(high(strings)), 0),
-            infos: List<u32>.filled(usize(high(functions) / RECORD_SIZE), 0),
-            templates: List<u32>.filled(usize(high(templates)), 0),
-            tables: List<u32>.filled(usize(high(tables)), 0),
-            scope: 0,
-            module: 0,
-            origin: 0,
-            origin_place: 0,
-        },
-    )
+    let unit = Unit{
+        code: code.clone(),
+        atoms: List<u32>.filled(usize(high(strings)), 0),
+        infos: List<u32>.filled(usize(high(functions) / RECORD_SIZE), 0),
+        templates: List<u32>.filled(usize(high(templates)), 0),
+        tables: List<u32>.filled(usize(high(tables)), 0),
+        scope: 0,
+        module: 0,
+        origin: 0,
+        origin_place: 0,
+        realm: vm.realm,
+        loose: false,
+    }
+    let free: ?u32 = vm.free_files->pop()
+    if free != null {
+        vm.files[usize(free)] = own unit
+        return free
+    }
+    vm.files->push(own unit)
     return u32(vm.files.len() - 1)
 }
 
@@ -237,18 +275,29 @@ fn (vm: mut Vm)->load_function(info: u32) u32 {
     let f: u32 = low(vm.w(info + 3))
     let code: u64 = vm.record(u, f, 0)
     let count: usize = usize(high(code))
-    let start: u32 = u32(vm.code.words.len())
-    if vm.code.words.len() + count > vm.code.room {
-        panic("JavaScript code out of memory")
+    var start: u32 = 0
+    if vm.gaps.len() > 0 {
+        start = vm->take_gap(u32(count))
     }
     let p: Ptr<u64> = vm.image(u)
     let from: u32 = part_at(p, syntax::IMAGE_CODE) + low(code)
-    for i in 0..<u32(count) {
-        vm.code.words->push(rd(p, from + i))
+    if start != 0 {
+        let k: Ptr<u64> = vm.code->at()
+        for i in 0..<u32(count) {
+            wr(k, start + i, rd(p, from + i))
+        }
+    } else {
+        start = u32(vm.code.words.len())
+        if vm.code.words.len() + count > vm.code.room {
+            panic("JavaScript code out of memory")
+        }
+        for i in 0..<u32(count) {
+            vm.code.words->push(rd(p, from + i))
+        }
     }
     vm->link_code(u, start, start + u32(count))
     vm->put(info + 5, u64(start))
-    if (low(vm.w(info + 2)) & FN_CLASS) == 0 {
+    if (low(vm.w(info + 2)) & FN_CLASS) == 0 && vm.realms.len() == 0 {
         // Classes are only for `new`, which reads w5; a call of one goes the long way.
         vm->put(info + 1, vm.w(info + 1) | u64(start))
     }
@@ -356,23 +405,30 @@ fn (vm: mut Vm)->link_cases(u: u32, k: Ptr<u64>, at: u32) {
     }
 }
 
-// What the units keep alive.
+// What the units keep alive that are there in any case; of the others see `mark_reached`.
 fn (vm: Vm).mark_units(m: mut Marker) {
     for u in vm.files {
-        for a in u.atoms {
-            m->reach(a)
+        if !u.loose {
+            u.mark(mut m)
         }
-        for i in u.infos {
-            m->reach(i)
-        }
-        for t in u.templates {
-            m->reach(t)
-        }
-        for t in u.tables {
-            m->reach(t)
-        }
-        m->reach(u.scope)
     }
+}
+
+fn (u: Unit).mark(m: mut Marker) {
+    for a in u.atoms {
+        m->reach(a)
+    }
+    for i in u.infos {
+        m->reach(i)
+    }
+    for t in u.templates {
+        m->reach(t)
+    }
+    for t in u.tables {
+        m->reach(t)
+    }
+    m->reach(u.scope)
+    m->reach(u.origin)
 }
 
 // Inline caches forget the shapes that are about to go. Everything that they know about other

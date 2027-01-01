@@ -57,8 +57,6 @@ static inline uint64_t jc_stack(uint64_t bytes) {
     return (uint64_t)at;
 }
 
-static inline void jc_give_back(uint64_t at, uint64_t bytes) { munmap((void *)at, bytes); }
-
 // Lays out a stack that calls `body(with)` for ever; gives where it stands.
 static inline uint64_t jc_lay_out(uint64_t top, jc_body body, void *with) {
     uint64_t *at = (uint64_t *)(top & ~(uint64_t)15);

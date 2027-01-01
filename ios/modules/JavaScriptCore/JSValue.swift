@@ -14,7 +14,6 @@ open class JSValue: NSObject {
         super.init()
     }
     deinit { if kind >= Tag.held, !isLent { context.virtualMachine.letGo(place) } }
-    static func place(_ reply: inout Reply) -> UInt32 { reply.at += 1; return reply.word() }
 
     /// The same value with a place of its own.
     func again() -> JSValue { context.ask(.keep) { $0.held(self, context) } }

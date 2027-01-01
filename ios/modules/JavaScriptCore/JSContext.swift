@@ -24,7 +24,6 @@ open class JSContext: NSObject {
         number = reply.word()
         super.init()
         machine.contexts[number] = .init(self)
-        machine.released.append(JSValue.place(&reply))
     }
     /// One more object for a context whose first one is gone, for a function of it that still runs.
     init(_ machine: JSVirtualMachine, again number: UInt32) {
@@ -32,6 +31,7 @@ open class JSContext: NSObject {
         self.number = number
         super.init()
         machine.contexts[number] = .init(self)
+        _ = machine.answer(machine.begin(.contextAgain, number))
     }
     deinit { _ = virtualMachine.answer(virtualMachine.begin(.endContext, number)) }
 

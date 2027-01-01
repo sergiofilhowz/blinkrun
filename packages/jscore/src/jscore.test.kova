@@ -79,11 +79,7 @@ test "a recursion without an end is an error" {
 test "a script calls a function of the program, which runs another script" {
     var c: Client = Client.new()
     var give: List<u8> = c.head(ASK_SET)
-    give->push(V_HELD)
-    let made: List<u8> = c.head(ASK_CONTEXT)
-    var r = Reader{ bytes: c.s->ask(own made), at: 9 }
-    same(r->byte(), V_OBJECT)
-    put_word(mut give, r->word())
+    give->push(V_GLOBAL)
     give->push(V_TEXT)
     put_text(mut give, "twice")
     give->push(V_FUNCTION)
