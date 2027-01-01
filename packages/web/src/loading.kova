@@ -679,7 +679,7 @@ fn (p: mut Page)->show_blank(vm: mut jsvm::Vm) {
         p->leave_out_secure(mut vm)
     }
     p->add_optional_members(mut vm)
-    p->enter_history(p.address.clone(), NavigationKind.Push, null)
+    p->enter_history(p.address.clone(), p.address.clone(), NavigationKind.Push, null)
     p.history.entries[p.history.index].is_aside = p.options.in_app
     p->run_outside_scripts(mut vm)
 }
@@ -865,6 +865,11 @@ fn (p: mut Page)->stop_loading() {
             p.io->push(IoRequest.Cancel{ id: load.id })
         }
     }
+    let source: u32 = p.loading.source
+    if p.options.in_app && source != 0 && p.loads.find(source) == null {
+        // Whoever answers for a scheme of the app's hears that the rest isn't wanted.
+        p.io->push(IoRequest.Cancel{ id: source })
+    }
     p.loads.items->clear()
     p.scripts->stop()
     p.sheets.open->clear()
@@ -876,6 +881,17 @@ fn (p: mut Page)->stop_loading() {
 }
 
 pub fn (p: mut Page)->window_stop(vm: mut jsvm::Vm) {
+    if p.options.in_app && !p.has_parent && !p.loading.is_over() && p.navigation.pending == null {
+        // The app waits for the end of what is there.
+        p.events->push(
+            PageEvent.NavigationFailed{
+                frame: p.frame,
+                navigation: 0,
+                url: p.url.clone(),
+                text: "net::ERR_ABORTED",
+            },
+        )
+    }
     p->drop_navigation()
     p.navigation_scripts->clear()
     p->cut_short(mut vm)

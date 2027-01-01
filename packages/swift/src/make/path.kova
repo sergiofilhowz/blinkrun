@@ -34,7 +34,10 @@ fn (m: mut Maker)->path_parts(node: u32, root: u32) List<Part> {
         var p = Part{ kind: kind, node: of, pick: x.main, found: false, base: root }
         if x.next != 0 {
             p.pick = m.w.picks[usize(x.next)]
-            p.found = p.pick.how != lang::HOW_DYNAMIC
+            p.found = true
+            if p.pick.how == lang::HOW_DYNAMIC {
+                p.node = m->deeper(of, x.next)
+            }
         }
         out->push(p)
         return out
@@ -53,6 +56,20 @@ fn (m: mut Maker)->path_parts(node: u32, root: u32) List<Part> {
         at = m->type_of_node(part)
     }
     return out
+}
+
+// `x.name` where the type of `x` takes a key path to one that takes a key path itself: a node for
+// what is found from there on.
+fn (m: mut Maker)->deeper(node: u32, pick: u32) u32 {
+    let known: ?u32 = m.deeper_to.get(node)
+    if known != null {
+        return known
+    }
+    let made: u32 = m.w.p.tree->push(m.w.node(node))
+    let type: u32 = m.w.facts.at(node).type
+    m.w.facts->add(made, lang::Fact{ type: type, pick: pick, flags: 0 })
+    m.deeper_to->put(node, made)
+    return made
 }
 
 // What a part has between its brackets
@@ -524,7 +541,7 @@ fn (m: mut Maker)->path_step(p: Part, v: Val) Val {
         return v
     }
     if p.pick.how == lang::HOW_DYNAMIC {
-        return m->dynamic_member(p.node, m.w.node(p.node).a, m.names_of(p.node), v)
+        return m->dynamic_member(p.node, m.member_name(p.node), m.names_of(p.node), v)
     }
     let r: Request = m->path_request(p)
     var self: Val = v
@@ -568,7 +585,7 @@ fn (m: mut Maker)->path_aim(p: Part, place: Val) Aim {
         return Aim.at(m->part_number(place, usize(p.pick.decl)))
     }
     if p.pick.how == lang::HOW_DYNAMIC {
-        return m->dynamic_aim(p.node, m.w.node(p.node).a, m.names_of(p.node), place)
+        return m->dynamic_aim(p.node, m.member_name(p.node), m.names_of(p.node), place)
     }
     let r: Request = m->path_request(p)
     var self: Val = place
@@ -650,6 +667,15 @@ fn (m: mut Maker)->write_path(path: Val, self: Val, v: Val) {
 }
 
 // ---- members by a key path or a name ----
+
+// The name of a member: of a path, or of a value
+fn (m: Maker).member_name(node: u32) u32 {
+    let n: lang::Node = m.w.node(node)
+    if n.kind == lang::Nk.Member {
+        return n.b
+    }
+    return n.a
+}
 
 // What `subscript(dynamicMember:)` is given for a member.
 fn (m: mut Maker)->dynamic_argument(node: u32, name: u32, r: Request) Val {

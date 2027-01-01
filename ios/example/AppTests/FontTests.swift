@@ -252,4 +252,34 @@ final class FontTests: XCTestCase {
         let first = unsafeBitCast(CFArrayGetValueAtIndex(runs, 0), to: CTRun.self)
         XCTAssertEqual(CTRunGetGlyphCount(first), 4)
     }
+    /// Words end at a tab from the right and have their middle at one in the middle; after the last tab they go on by the interval, or right there without one.
+    func testTabsOfCoreTextEndAndCentreWords() {
+        func style(_ tabs: [(CTTextAlignment, Double)], _ every: CGFloat) -> CTParagraphStyle {
+            var all = tabs.map { CTTextTabCreate($0.0, $0.1, nil) } as CFArray, step = every
+            return withUnsafePointer(to: &all) { a in withUnsafePointer(to: &step) { b in
+                CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .tabStops, valueSize: MemoryLayout<CFArray>.size, value: a), CTParagraphStyleSetting(spec: .defaultTabInterval, valueSize: MemoryLayout<CGFloat>.size, value: b)], 2) } }
+        }
+        for (tabs, every, places) in [([(.right, 60), (.right, 120)], 0, [0, 8.948, 39.979, 60, 92.757, 120, 120]), ([(.center, 60), (.center, 120)], 36, [0, 8.948, 49.989, 70.011, 106.378, 133.622, 156]), ([], 36, [0, 8.948, 36, 56.021, 72, 99.243, 108])] as [([(CTTextAlignment, Double)], CGFloat, [CGFloat])] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "a\tbb\tccc\t1", attributes: [.font: UIFont.systemFont(ofSize: 17), .init(kCTParagraphStyleAttributeName as String): style(tabs, every)]))
+            for (i, x) in zip([0, 1, 2, 4, 5, 8, 9], places) { XCTAssertEqual(CTLineGetOffsetForStringIndex(line, i, nil), x, accuracy: 0.01, "\(every) \(i)") }
+        }
+    }
+    /// Lines go on beside what is in the way, are as far from the edge as half of it is wide, and may go down one beside the other.
+    func testFramesOfCoreTextHaveHolesAndEdges() {
+        let words = "The quick brown fox jumps over the lazy dog and runs away from it because it can", set = CTFramesetterCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: 17)]))
+        func lines(_ path: CGPath, _ attributes: [CFString: Any] = [:]) -> [[Int]] {
+            let f = CTFramesetterCreateFrame(set, CFRange(), path, attributes as CFDictionary), all = CTFrameGetLines(f) as! [CTLine]
+            var at = [CGPoint](repeating: .zero, count: all.count)
+            CTFrameGetLineOrigins(f, CFRange(), &at)
+            return zip(all, at).map { [CTLineGetStringRange($0).length, Int($1.x.rounded()), Int($1.y.rounded())] }
+        }
+        let rect = CGPath(rect: CGRect(x: 0, y: 0, width: 220, height: 80), transform: nil), hole = CGPath(rect: CGRect(x: 90, y: 40, width: 40, height: 20), transform: nil), both = CGMutablePath()
+        both.addPath(rect)
+        both.addPath(hole)
+        let around = [[26, 0, 64], [9, 0, 44], [9, 130, 44], [22, 0, 24], [14, 0, 4]]
+        XCTAssertEqual(lines(both), around)
+        XCTAssertEqual(lines(rect, [kCTFrameClippingPathsAttributeName: [[kCTFramePathClippingPathAttributeName: hole]]]), around)
+        XCTAssertEqual(lines(rect, [kCTFramePathWidthAttributeName: 20]), [[20, 10, 54], [24, 10, 34]])
+        XCTAssertEqual(lines(CGPath(rect: CGRect(x: 0, y: 0, width: 60, height: 200), transform: nil), [kCTFrameProgressionAttributeName: CTFrameProgression.rightToLeft.rawValue]), [[20, 44, 200], [24, 24, 200]])
+    }
 }

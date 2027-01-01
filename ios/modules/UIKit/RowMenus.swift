@@ -15,7 +15,8 @@ import CoreGraphics
 /// What is to happen while a menu comes or goes, and after that.
 final class MenuMoves: NSObject, UIContextMenuInteractionCommitAnimating {
     var preferredCommitStyle = UIContextMenuInteractionCommitStyle.dismiss
-    var previewViewController: UIViewController? { nil }
+    let previewViewController: UIViewController?
+    init(_ c: UIViewController? = nil) { previewViewController = c }
     private var along: [() -> Void] = [], after: [() -> Void] = []
     func addAnimations(_ a: @escaping () -> Void) { along.append(a) }
     func addCompletion(_ c: @escaping () -> Void) { after.append(c) }
@@ -26,6 +27,15 @@ final class MenuMoves: NSObject, UIContextMenuInteractionCommitAnimating {
     }
 }
 
+extension UIContextMenuConfiguration {
+    /// What is to be seen over the menu, if the app makes that.
+    func shows() -> UIViewController? { let c = previewProvider?(); c?.loadViewIfNeeded(); return c }
+}
+extension UIViewController {
+    /// How it lies over a menu: as large as it says it prefers to be.
+    func onPlate(_ tapped: @escaping () -> Void) -> Menus.Shown { let s = preferredContentSize; var p = Menus.Shown(self, s.width > 0 && s.height > 0 ? s : nil); p.tapped = tapped; return p }
+}
+
 /// Who has rows with menus.
 @MainActor protocol Menued: Rowed {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration?
@@ -33,6 +43,8 @@ final class MenuMoves: NSObject, UIContextMenuInteractionCommitAnimating {
     func rowsLetGo()
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview?
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves)
+    /// What the app shows over the menu was tapped.
+    func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves)
 }
 @MainActor final class RowMenus: NSObject, UIGestureRecognizerDelegate {
     private unowned let table: any Menued
@@ -61,18 +73,22 @@ final class MenuMoves: NSObject, UIContextMenuInteractionCommitAnimating {
         table.rowsLetGo()
         asked = nil
         let m = c.actionProvider?([])
-        if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
         guard let m else { return }
-        let shown = table.rowPreview(i, c)?.view ?? cell, moves = MenuMoves()
+        let own = c.shows(), shown = table.rowPreview(i, c) ?? UITargetedPreview(view: cell), moves = MenuMoves(own)
         open = i
         table.rowMenu(c, comes: true, moves)
         moves.go()
-        Menus.open(m, at: shown.bounds, of: shown, by: shown, lift: { [weak shown] list, scale in shown?.layer.writeOwn(into: list, scale: scale) }, lifted: { [weak shown] in shown.map { [$0] } ?? [] }) { [weak self] in
+        Menus.open(m, of: shown, by: shown.view, shown: own.map { o in o.onPlate { [weak self] in
+            let moves = MenuMoves(o)
+            self?.table.rowMenu(c, tapped: moves)
+            Menus.close()
+            moves.go()
+        } }) { [weak self] in
             self?.open = nil
             // What was chosen happens first.
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
-                let moves = MenuMoves()
+                let moves = MenuMoves(own)
                 self.table.rowMenu(c, comes: false, moves)
                 moves.go()
             } }

@@ -1,0 +1,200 @@
+import net
+import net::fetch
+import net::login
+import net::url
+import std::mem
+import web
+
+// Who somebody is for a server, and whether a server is who it says it is: the app is asked, by its
+// navigation delegate's `didReceive challenge`, or that of its download. The request waits.
+
+const ASKS_NAME: u8 = 0
+const ASKS_TRUST: u8 = 1
+
+// Beside SAYS_YES, for as if nobody had been asked: a name follows, or the server is trusted.
+const SAYS_TAKE: u8 = 4
+
+// What waits for a word on a server.
+enum Unsure {
+    Flight {
+        id: u32,
+        request: net::Request,
+    },
+    Socket {
+        view: u32,
+        id: u32,
+        address: String,
+        protocols: List<String>,
+    },
+}
+
+// Whether the app thinks about a name, or is asked now, as `event` is a 401: nothing that comes for
+// the request is looked at until it has said so.
+fn (e: mut Engine)->asks_name(store: u32, id: u32, event: net::Event) bool {
+    let home: ?Store = e.stores.get(store)
+    let flight: ?Flight = e.flight(store, id)
+    if home == null || flight == null || flight.fetch == null || flight.is_settled {
+        return false
+    }
+    if flight.is_asleep {
+        return true
+    }
+    let response: net::Response
+    match event {
+        net::Event.Responded => response = event.response.clone()
+        _ => return false
+    }
+    let target: url::Url = flight.fetch.hop.url.clone()
+    // A part of a page is asked for only where the page is from, as in WebKit.
+    if !flight.request.navigation && flight.saved_as == 0 {
+        let origin: ?url::Origin = flight.request.ask.origin.clone()
+        if origin == null || !origin.is_same(target.origin()) {
+            return false
+        }
+    }
+    let offer: ?login::Offer = home.session.wants_name(
+        flight.fetch,
+        response.status,
+        response.headers,
+    )
+    if offer == null {
+        return false
+    }
+    let refused: bool = flight.fetch.was_refused()
+    let view: u32 = flight.view
+    let saved: u32 = flight.saved_as
+    let again: ?mut Flight = mut e->flight_mut(store, id)
+    if again == null {
+        return false
+    }
+    if refused {
+        again.tries += 1
+    }
+    again.is_asleep = true
+    let tries: u32 = again.tries
+    let question: u32 = e->ask_question(Question.Name{ store: store, id: id })
+    var note: Note = challenge_note(question, view, saved, ASKS_NAME, target)
+    note->flag(offer.is_digest)
+    note->text(offer.realm)
+    note->word(tries)
+    let answer = fetch::Answer{
+        kind: fetch::Kind.Basic,
+        status: response.status,
+        reason: response.reason.clone(),
+        headers: response.headers.clone(),
+        url: target.clone(),
+        is_redirected: false,
+        from_cache: false,
+        body: null,
+        ..
+    }
+    note->answer(answer, -1)
+    e.say_note(note)
+    return true
+}
+
+fn challenge_note(question: u32, view: u32, saved: u32, what: u8, target: url::Url) Note {
+    var note: Note = Note.new(SAYS_CHALLENGE, view)
+    note->word(question)
+    note->word(saved)
+    note->byte(what)
+    note->text(target.hostname())
+    note->word(u32(target.connection_port() ?? 0))
+    note->text(target.scheme())
+    return note
+}
+
+fn (e: mut Engine)->decide_name(store: u32, id: u32, word: u8, r: mut Reader) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    flight.is_asleep = false
+    var asleep: List<net::Event> = mem::replace(mut flight.asleep, List<net::Event>.new())
+    match word {
+        SAYS_TAKE => {
+            let who = login::Login{ username: r->text(), password: r->text(), .. }
+            if flight.fetch != null {
+                flight.fetch->takes_name(own who, r->flag())
+            }
+            // What came after the head is of no use.
+            for asleep.len() > 1 {
+                asleep->pop()
+            }
+        }
+        SAYS_YES => flight.is_settled = true
+        _ => {
+            e->break_off(store, id, "net::ERR_ABORTED")
+            return
+        }
+    }
+    for let event = asleep->pop_first() {
+        e->hear_net(own event)
+    }
+}
+
+// ---- servers -----------------------------------------------------------------------------------
+
+// Whether somebody waits now until the app has looked at a server's certificates. An app that
+// doesn't look at any isn't asked.
+fn (e: mut Engine)->asks_trust(store: u32, view: u32, target: url::Url, who: own Unsure) bool {
+    let it: ?View = e.views.get(view)
+    if it == null || !it.judges || (target.scheme() != "https" && target.scheme() != "wss") {
+        return false
+    }
+    let place: String = server_name(target)
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null || home.judged.contains(place) {
+        return false
+    }
+    let others: ?mut List<Unsure> = mut home.unsure->get(place)
+    if others != null {
+        others->push(own who)
+        return true
+    }
+    var first = List<Unsure>.new()
+    first->push(own who)
+    home.unsure->put(place.clone(), own first)
+    let question: u32 = e->ask_question(Question.Trust{ store: store, place: own place })
+    e.say_note(challenge_note(question, view, 0, ASKS_TRUST, target))
+    return true
+}
+
+fn server_name(target: url::Url) String {
+    return "${target.hostname()}:${target.connection_port() ?? 443}"
+}
+
+fn (e: Engine).takes_any_certificate(store: u32, target: url::Url) bool {
+    let home: ?Store = e.stores.get(store)
+    return home != null && (home.judged.get(server_name(target)) ?? false)
+}
+
+fn (e: mut Engine)->decide_trust(store: u32, place: String, word: u8) {
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let waiting: List<Unsure> = home.unsure->remove(place) ?? List<Unsure>.new()
+    // Who is refused is asked for again with the next request.
+    if word != SAYS_NO {
+        home.judged->put(place.clone(), word == SAYS_TAKE)
+    }
+    for who in waiting {
+        match who {
+            Unsure.Flight => {
+                if word == SAYS_NO {
+                    e->break_off(store, who.id, "net::ERR_ABORTED")
+                } else {
+                    e->send(store, who.id, who.request.clone())
+                }
+            }
+            Unsure.Socket => {
+                if word == SAYS_NO {
+                    e->deliver(who.view, web::IoEvent.SocketFailed{ id: who.id })
+                } else {
+                    e->open_socket(store, who.view, who.id, who.address, who.protocols.clone())
+                }
+            }
+        }
+    }
+}

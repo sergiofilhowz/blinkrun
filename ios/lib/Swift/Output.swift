@@ -209,8 +209,12 @@ func _structure(_ value: Any, _ out: inout String, _ whole: Bool = false) {
 }
 func _typeName(_ type: Any.Type, qualified: Bool = true) -> String { return _typeName(type, qualified) }
 @_native("rt.class_named") func _typeNamed(_ name: String) -> Int
-/// Of a name as symbols have it, a type of a module inside of others or not: `3App5ThingV`. Nil for what isn't such a name, or none of the program's.
+/// Of a name as symbols have it, a type of a module inside of others or not: `3App5ThingV`; or a class as `App.Thing`. Nil for what isn't such a name, or none of the program's.
 func _typeByName(_ name: String) -> Any.Type? {
+    if name.utf8.filter({ $0 == 46 }).count == 1 {
+        let found = _typeNamed(name)
+        return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
+    }
     var left = name.utf8[...], path: [String] = [], kind = ""
     if left.starts(with: "$s".utf8) { left = left.dropFirst(2) }
     while let first = left.first {

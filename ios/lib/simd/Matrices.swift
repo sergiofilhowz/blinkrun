@@ -527,9 +527,8 @@ public func simd_determinant(_ m: simd_float2x2) -> Float { less(m.columns.0.x, 
 public func simd_determinant(_ m: simd_float3x3) -> Float { simd_dot(m.columns.0, simd_cross(m.columns.1, m.columns.2)) }
 public func simd_determinant(_ m: simd_float4x4) -> Float {
     let (a, b, c, d) = m.columns
-    let s0 = less(a.x, b.y, b.x, a.y), s1 = less(a.x, b.z, b.x, a.z), s2 = less(a.x, b.w, b.x, a.w), s3 = less(a.y, b.z, b.y, a.z), s4 = less(a.y, b.w, b.y, a.w), s5 = less(a.z, b.w, b.z, a.w)
-    let c5 = less(c.z, d.w, d.z, c.w), c4 = less(c.y, d.w, d.y, c.w), c3 = less(c.y, d.z, d.y, c.z), c2 = less(c.x, d.w, d.x, c.w), c1 = less(c.x, d.z, d.x, c.z), c0 = less(c.x, d.y, d.x, c.y)
-    return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    func part(_ o: Int, _ i: Int, _ j: Int, _ k: Int) -> Float { a[o] * (b[j] * less(c[k], d[i], c[i], d[k])).addingProduct(b[i], less(c[j], d[k], c[k], d[j])).addingProduct(b[k], less(c[i], d[j], c[j], d[i])) }
+    return (part(0, 1, 2, 3) - part(1, 2, 3, 0)) + (part(2, 3, 0, 1) - part(3, 0, 1, 2))
 }
 // One that has no inverse gives what dividing by nothing does.
 public func simd_inverse(_ m: simd_float2x2) -> simd_float2x2 {
@@ -537,7 +536,7 @@ public func simd_inverse(_ m: simd_float2x2) -> simd_float2x2 {
     return simd_float2x2(SIMD2(b.y * r, -a.y * r), SIMD2(-b.x * r, a.x * r))
 }
 public func simd_inverse(_ m: simd_float3x3) -> simd_float3x3 {
-    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / simd_dot(a, x)
+    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / (b.x * y.x).addingProduct(a.x, x.x).addingProduct(c.x, z.x)
     return simd_transpose(simd_float3x3(x * r, y * r, z * r))
 }
 public func simd_inverse(_ m: simd_float4x4) -> simd_float4x4 {
@@ -1078,9 +1077,8 @@ public func simd_determinant(_ m: simd_double2x2) -> Double { less(m.columns.0.x
 public func simd_determinant(_ m: simd_double3x3) -> Double { simd_dot(m.columns.0, simd_cross(m.columns.1, m.columns.2)) }
 public func simd_determinant(_ m: simd_double4x4) -> Double {
     let (a, b, c, d) = m.columns
-    let s0 = less(a.x, b.y, b.x, a.y), s1 = less(a.x, b.z, b.x, a.z), s2 = less(a.x, b.w, b.x, a.w), s3 = less(a.y, b.z, b.y, a.z), s4 = less(a.y, b.w, b.y, a.w), s5 = less(a.z, b.w, b.z, a.w)
-    let c5 = less(c.z, d.w, d.z, c.w), c4 = less(c.y, d.w, d.y, c.w), c3 = less(c.y, d.z, d.y, c.z), c2 = less(c.x, d.w, d.x, c.w), c1 = less(c.x, d.z, d.x, c.z), c0 = less(c.x, d.y, d.x, c.y)
-    return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    func part(_ o: Int, _ i: Int, _ j: Int, _ k: Int) -> Double { a[o] * (b[j] * less(c[k], d[i], c[i], d[k])).addingProduct(b[i], less(c[j], d[k], c[k], d[j])).addingProduct(b[k], less(c[i], d[j], c[j], d[i])) }
+    return (part(0, 1, 2, 3) - part(1, 2, 3, 0)) + (part(2, 3, 0, 1) - part(3, 0, 1, 2))
 }
 // One that has no inverse gives what dividing by nothing does.
 public func simd_inverse(_ m: simd_double2x2) -> simd_double2x2 {
@@ -1088,7 +1086,7 @@ public func simd_inverse(_ m: simd_double2x2) -> simd_double2x2 {
     return simd_double2x2(SIMD2(b.y * r, -a.y * r), SIMD2(-b.x * r, a.x * r))
 }
 public func simd_inverse(_ m: simd_double3x3) -> simd_double3x3 {
-    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / simd_dot(a, x)
+    let (a, b, c) = m.columns, x = simd_cross(b, c), y = simd_cross(c, a), z = simd_cross(a, b), r = 1 / (b.x * y.x).addingProduct(a.x, x.x).addingProduct(c.x, z.x)
     return simd_transpose(simd_double3x3(x * r, y * r, z * r))
 }
 public func simd_inverse(_ m: simd_double4x4) -> simd_double4x4 {

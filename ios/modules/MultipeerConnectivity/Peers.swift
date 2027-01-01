@@ -5,10 +5,11 @@ import Network
 // Phones near each other. Near are the programs that run on this machine at the same time, and the parts of one program: they find and
 // reach each other over 127.0.0.1, and nothing of it leaves the machine. Begun without a network, a program finds only its own.
 //
-// In which order and on which queue Apple's says what is from its documentation, and wasn't compared with a phone: see UNMEASURED below.
+// As on Apple's simulator: who was invited and who invites hear `connecting` once that was accepted, and `connectedPeers` has the other
+// from `connected` on; the one who calls `disconnect` hears `notConnected` first, then the other; a session's delegate isn't called on the
+// main thread; that an advertiser has gone is heard after that.
 //
-// UNMEASURED: the delegates of an advertiser and a browser are called on the main queue, a session's on one of its own; who calls
-// `disconnect` hears `notConnected` of each peer too; who is declined, or waits too long, hears `notConnected` without a `connecting`;
+// UNMEASURED, from the documentation: the delegates of an advertiser and a browser are called on the main queue; who is declined, or waits too long, hears `notConnected` without a `connecting`;
 // a browser isn't told of an advertiser with its own peer; what the errors say, and what the sheet and the question look like.
 
 /// A phone, or whoever speaks for one. Two are the same if one came from the other, by whatever way: not by the name.
@@ -115,7 +116,7 @@ struct Weak<T: AnyObject> { weak var it: T? }
 /// Where the others reach what this program has: one port for all of it, which is open as long as there is something to be reached.
 enum Door {
     nonisolated(unsafe) static var advertisers: [UInt64: Weak<MCNearbyServiceAdvertiser>] = [:], sessions: [UInt64: Weak<MCSession>] = [:], browsers: [UInt64: Weak<MCNearbyServiceBrowser>] = [:]
-    nonisolated(unsafe) private static var listener: NWListener?, air: Air?, watches = false
+    nonisolated(unsafe) private static var listener: NWListener?, air: _Air?, watches = false
 
     /// The port; 0 if there can't be one
     static var port: UInt16 {
@@ -141,7 +142,7 @@ enum Door {
     /// What goes to all programs of this machine, if they can be reached
     static func call(_ words: [String]) {
         if _isOffline { return }
-        if air == nil { air = Air() }
+        if air == nil { air = _Air("blinkrun nearby 1") { w in Line.queue.async { heard(w) } } }
         air?.say(words)
     }
     static func began(_ a: MCNearbyServiceAdvertiser) {
@@ -187,31 +188,4 @@ enum Door {
             for b in browsers.values { b.it?.goOn() }
         }
     }
-}
-
-/// Words to every program of this machine that listens for them, over the address of 127.0.0.0/8 that is everybody's. They say who is
-/// there and where; that one has gone is known by its connection, which ends with it however that came about.
-private final class Air {
-    private static let port: UInt16 = 27353, greeting = "blinkrun nearby 1"
-    private let file = _socket(2, 2), me = "\(UInt64.random(in: 1 ... .max))"
-    private var stack = 0, over = false
-    init?() {
-        let all = _Address(v4: [127, 255, 255, 255], port: Air.port)
-        guard file >= 0, _setOption(file, 1, 2, 1) == 0, _setOption(file, 1, 6, 1) == 0, _bind(file, all) == 0 else { if file >= 0 { _ = _native_close(file) }; return nil }
-        stack = _spawn { [self] in
-            var room = [UInt8](repeating: 0, count: 1024)
-            while !over {
-                let n = room.withUnsafeMutableBytes { _receive(file, $0.baseAddress!, 1024) }
-                if n < 0 { _ = _waitFiles([(file, 1)]); continue }
-                let w = String(decoding: room[..<n], as: UTF8.self).split(separator: "\n").map(String.init)
-                if w.count > 2, w[0] == Air.greeting, w[1] != me { Line.queue.async { Door.heard(Array(w[2...])) } }
-            }
-            _ = _native_close(file)
-        }
-    }
-    func say(_ words: [String]) {
-        let b = Array(([Air.greeting, me] + words).joined(separator: "\n").utf8)
-        _ = b.withUnsafeBytes { _send(file, $0.baseAddress!, b.count, to: _Address(v4: [127, 255, 255, 255], port: Air.port)) }
-    }
-    func close() { over = true; _wake(stack) }
 }

@@ -2,7 +2,7 @@
 
     python3 -I tools/rules_table.py <ICU's source/data/translit> data/rules.bin
 
-Parts are frames of Zstandard as in kinds.bin. Part 0 has a line for each name in small letters: `latin-ascii 12 >`, file 12 as it stands or backwards, or `cyrillic-latin
+Parts are frames of Zstandard as in kinds.bin. Part 0 has a line for each name in small letters: `latin-ascii 12 >`, file 12 as it stands or backwards (with a dash at the end for what only other rules ask for), or `cyrillic-latin
 cyrl-latn`, another name for it. File n is the (n % 1000)th of part n / 1000 + 1, each ending with U+0001: the first part has what programs ask for, and Han
 is a part of its own for its size."""
 import re, sys
@@ -33,8 +33,9 @@ def number(f):
         files[f] = k * 1000 + len(parts[k]); parts[k].append(rules(f))
     return files[f]
 for name, body in re.findall(r'^        ([^\s{}"]+)\{(.*?)^        \}', root, re.M | re.S):
+    if name.count('-') > 1: continue # `und-Latn-t-und-cyrl`: ICU itself does not find these by that name
     if m := re.search(r'alias\{"([^"]+)"\}', body): index.append(f'{name.lower()} {m[1].lower()}')
-    else: index.append(f'{name.lower()} {number(re.search(r'\(transliterator\)\{"([^"]+)"', body)[1])} {"<" if "REVERSE" in body else ">"}')
+    else: index.append(f'{name.lower()} {number(re.search(r'\(transliterator\)\{"([^"]+)"', body)[1])} {"<" if "REVERSE" in body else ">"}{" -" if "internal{" in body else ""}')
 texts = ['\n'.join(index)] + ['\x01'.join(p) for p in parts]
 pack = lambda s: zstd.compress(s.encode(), options={zstd.CompressionParameter.compression_level: 22, zstd.CompressionParameter.content_size_flag: 1, zstd.CompressionParameter.checksum_flag: 0})[4:]
 packed = [pack(t) for t in texts]

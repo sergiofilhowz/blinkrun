@@ -212,6 +212,9 @@ pub struct Generics {
     pub count_around: u32,
     // All requirements are there
     pub ready: bool,
+    // What its parameters are to be is being read, which sees nothing of what is in the type:
+    // `struct Box<T: Kept> { typealias Kept = T.Kept }`
+    pub heads: bool,
     pub requirements: List<Requirement>,
 }
 
@@ -334,6 +337,14 @@ fn (f: mut Facts)->of(node: u32) mut Fact in f {
     return f.all[usize(f.places[n / TOGETHER]) - 1 + n % TOGETHER]
 }
 
+// For a node that was made after the others
+pub fn (f: mut Facts)->add(node: u32, fact: Fact) {
+    f->reach(usize(node) + 1)
+    f->of(node).type = fact.type
+    f->of(node).pick = fact.pick
+    f->of(node).flags = fact.flags
+}
+
 fn (f: mut Facts)->reach(count: usize) {
     f.count = math::max(f.count, count)
     for f.places.len() * TOGETHER < f.count {
@@ -409,6 +420,8 @@ pub struct Problem {
     pub follows: bool = false,
     // It is wrong whatever the types around it are, as a name that isn't there.
     pub sure: bool = false,
+    // The types of ours that the expression is about
+    pub about: List<u32> = List<u32>.new(),
 }
 
 pub struct Program {
@@ -511,6 +524,8 @@ pub struct Program {
     pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
+    // The protocols that are `@dynamicMemberLookup`
+    dynamic: List<u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -544,6 +559,8 @@ pub struct Program {
     names_change: bool,
     // The scope that a local function is in
     pub outside: Map<u32, u32>,
+    // What a function of a body sees of the names that the body gives after it, as a scope
+    pub comes_after: Map<u32, u32>,
     // Where what a declaration does is done, as far as it was asked
     homes: Map<u32, Home>,
     // The names of the types with `@globalActor`
@@ -607,7 +624,7 @@ const NO_CUT: usize = 0xFFFFFFFF
 pub fn (w: Program).standing() u64 {
     var n: u64 = w.c.standing()
     for one in [_]usize([
-        w.p.tree.nodes.len(),
+        w.p.tree.len(),
         w.p.tree.lists.len(),
         w.p.atoms.spans.len(),
         w.types.items.len(),
@@ -698,6 +715,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
+        dynamic: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         applied: List<Written>.new(),
@@ -716,6 +734,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         self_changes: false,
         names_change: false,
         outside: Map<u32, u32>.new(),
+        comes_after: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
         changers: Map<u64, u32>.new(),
@@ -746,6 +765,17 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         rules: Rules.new(),
         system: "iOS",
     }
+    // Room that isn't used costs nothing. To move what is there does, and after a fork also to have
+    // it twice.
+    w.p.src->reserve(1 << 26)
+    w.p.tree->reserve(1 << 22, 1 << 23)
+    w.types.items->reserve(1 << 20)
+    w.types.lists->reserve(1 << 21)
+    w.facts.all->reserve(1 << 22)
+    w.decls->reserve(1 << 19)
+    w.params->reserve(1 << 18)
+    w.scopes->reserve(1 << 18)
+    w.picks->reserve(1 << 21)
     w.decls->push(Decl{ .. })
     w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })
     w.picks->push(Pick{ decl: 0, pack: 0, base: 0, next: 0, how: 0 })
@@ -775,6 +805,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
                 all: List<u32>.new(),
                 count_around: 0,
                 ready: true,
+                heads: false,
                 requirements: List<Requirement>.new(),
             },
         )
@@ -812,7 +843,7 @@ pub fn (w: Program).decl(id: u32) Decl {
 }
 
 pub fn (w: Program).node(id: u32) Node {
-    return w.p.tree.nodes[usize(id)]
+    return w.p.tree.at(id)
 }
 
 pub fn (w: Program).name_of(atom: u32) String in w {
@@ -849,7 +880,7 @@ pub fn (w: mut Program)->surface() {
 pub const TOO_DEEP: String = "this goes too deep: in what is nested in it, or in what rests on something else one after the other"
 
 pub fn (w: mut Program)->problem(node: u32, text: String) {
-    let at: u32 = w.p.tree.nodes[usize(node)].at
+    let at: u32 = w.p.tree.at(node).at
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
     }

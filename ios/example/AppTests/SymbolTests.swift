@@ -66,7 +66,9 @@ import XCTest
         func colours(_ n: String) throws -> Set<[UInt8]> {
             let p = try picture(Image(systemName: n).symbolRenderingMode(.multicolor).foregroundStyle(Color(red: 1, green: 0, blue: 1)))
             let all = Dictionary(grouping: stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) }) { $0 }
-            return Set(all.filter { $0.value.count > 20 }.keys)
+            // One off is the same: where a line of a colour ends on that colour it is rounded.
+            let many = all.filter { $0.value.count > 20 }
+            return Set(many.keys.filter { one in !many.contains { more in more.value.count > many[one]!.count && zip(more.key, one).allSatisfy { max($0, $1) - min($0, $1) <= 1 } } })
         }
         let given: [UInt8] = [255, 0, 255], white: [UInt8] = [255, 255, 255], red: [UInt8] = [255, 56, 60], green: [UInt8] = [52, 199, 89], yellow: [UInt8] = [255, 204, 0]
         XCTAssertEqual(try colours("folder.badge.plus"), [given, white, green])
@@ -163,6 +165,66 @@ import XCTest
         _ = await withCheckedContinuation { c in v.setSymbolImage(circle, contentTransition: .replace) { c.resume(returning: $0.isFinished) } }
         XCTAssertEqual(v.image, circle)
         XCTAssertNotEqual(look(), still)
+    }
+
+    /// A second one waits for the first. What goes on until it is taken away tells that it was cut short, and what had nothing to do says so.
+    func testWhoAskedForAMoveIsTold() async throws {
+        let w = UIWindow.ofThePhone(), v = UIImageView(image: try symbol("star.fill", 60)), start = CACurrentMediaTime()
+        w.addSubview(v); w.isHidden = false
+        defer { w.isHidden = true }
+        var told: [String] = [], at: [String: Double] = [:]
+        func tell(_ n: String) -> UISymbolEffectCompletion { { told.append("\(n) \($0.isFinished)"); at[n] = CACurrentMediaTime() - start } }
+        v.addSymbolEffect(.appear, completion: tell("appear"))
+        v.addSymbolEffect(.pulse, completion: tell("pulse"))
+        v.addSymbolEffect(.bounce, options: .speed(4), completion: tell("first"))
+        v.addSymbolEffect(.bounce, options: .speed(4), completion: tell("second"))
+        try await Task.sleep(for: .milliseconds(450))
+        v.removeSymbolEffect(ofType: .pulse, animated: false, completion: tell("no pulse"))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(told, ["appear false", "first true", "second true", "pulse false", "no pulse false"])
+        XCTAssertEqual(try XCTUnwrap(at["second"]) - XCTUnwrap(at["first"]), 0.175, accuracy: 0.06)
+    }
+
+    /// Another symbol, and one that comes, go their own way without an animation, but not where that is forbidden.
+    func testASymbolNeedsNoAnimationToMove() async throws {
+        final class Now: ObservableObject { @Published var on = false }
+        struct Two: View {
+            @ObservedObject var now: Now
+            let calm: Bool
+            var body: some View {
+                HStack {
+                    Image(systemName: now.on ? "circle.fill" : "square.fill").contentTransition(.symbolEffect(.replace))
+                    if now.on { Image(systemName: "star.fill").transition(.symbolEffect(.appear)) }
+                }.font(.system(size: 50)).frame(width: 200, height: 100).transaction { if calm { $0.disablesAnimations = true } }
+            }
+        }
+        for calm in [false, true] {
+            let now = Now(), c = UIHostingController(rootView: Two(now: now, calm: calm)), w = UIWindow.ofThePhone()
+            w.rootViewController = c; w.isHidden = false; w.layoutIfNeeded()
+            defer { w.isHidden = true }
+            func look() -> [UInt8] { Pixels(UIGraphicsImageRenderer(size: w.bounds.size).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }).bytes }
+            _ = look(); now.on = true
+            try await Task.sleep(for: .milliseconds(120))
+            let mid = look()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertEqual(mid == look(), calm)
+        }
+    }
+
+    /// What is written isn't there before, and is all there in the end; halfway some of its lines are.
+    func testASymbolIsWritten() async throws {
+        let w = UIWindow.ofThePhone(), v = UIImageView(image: try symbol("square.and.arrow.up", 60))
+        v.sizeToFit(); w.addSubview(v); w.isHidden = false
+        defer { w.isHidden = true }
+        func ink() -> Int { Pixels(UIGraphicsImageRenderer(size: v.bounds.size).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }).bytes.reduce(0) { $0 + Int($1) } }
+        let whole = ink()
+        v.addSymbolEffect(.drawOff, animated: false); XCTAssertEqual(ink(), 0)
+        v.addSymbolEffect(.drawOn)
+        try await Task.sleep(for: .milliseconds(150))
+        let some = ink()
+        XCTAssertGreaterThan(some, whole / 20); XCTAssertLessThan(some, whole * 3 / 4)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(ink(), whole)
     }
 
     func testAPictureIsLinedUpByItsLineOfLetters() throws {

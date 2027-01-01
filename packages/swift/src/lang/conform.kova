@@ -31,6 +31,13 @@ pub fn (w: mut Program)->trace(decl: u32) {
     if d.kind == Dk.Actor {
         w->conform(decl, w.core_type(W_BIG_ACTOR), decl)
     }
+    if (
+        d.mods != 0
+        && w.has_attribute(d.mods, W_GLOBAL_ACTOR)
+        && w.core_type(W_BIG_GLOBAL_ACTOR) != 0
+    ) {
+        w->conform(decl, w.core_type(W_BIG_GLOBAL_ACTOR), decl)
+    }
     if w.is_observable(decl) {
         let protocol: u32 = w->type_named(W_BIG_OBSERVABLE, 0, d.file)
         if w.decl(protocol).kind == Dk.Protocol {

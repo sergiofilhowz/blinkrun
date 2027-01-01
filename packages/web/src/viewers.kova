@@ -38,7 +38,7 @@ fn (p: mut Page)->begin_answer(
     p.loading.is_undecided = true
     p.loading.is_declared = declared != null || is_json(kind)
     if !is_html {
-        if is_json(kind) {
+        if is_json(kind) && !p.options.in_app {
             p.loading.tail = "</pre><div class=\"json-formatter-container\"></div>"
             p->feed_text(
                 "<!doctype html><html><head><meta name=\"color-scheme\" content=\"light dark\"><meta charset=\"utf-8\"></head><body><pre>",

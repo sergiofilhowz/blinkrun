@@ -21,6 +21,8 @@ nonisolated struct HtmlReader {
     private var i = 0, open: [HtmlNode]
     /// The sheets in it, one after the other.
     private(set) var sheet = "", title = ""
+    /// Whether it doesn't say what it is, as pages did of old: words in tables don't look as those around them then.
+    private(set) var isOld = true
     let root = HtmlNode("html"), body = HtmlNode("body")
     private static let empty: Set<String> = ["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr", "param", "basefont", "frame"]
     private static let inline: Set<String> = ["b", "i", "u", "s", "a", "em", "strong", "small", "big", "font", "tt", "code", "strike", "nobr"]
@@ -42,6 +44,7 @@ nonisolated struct HtmlReader {
             if i > from { put(Self.plain(text(from..<i))) }
             guard i < u.count else { break }
             if u[i + 1] == "!" || u[i + 1] == "?" {
+                if has("<!doctype", at: i) { isOld = false }
                 if has("<!--", at: i) { i = min(u.count, find("-->", from: i + 4) + 3) } else { i = min(u.count, find(">", from: i) + 1) }
             } else if u[i + 1] == "/" { i += 2; let n = name(); i = min(u.count, find(">", from: i) + 1); end(n) } else { i += 1; tag() }
         }
@@ -83,6 +86,8 @@ nonisolated struct HtmlReader {
             return
         default: break
         }
+        // Parts of a table that there is none around are nothing.
+        if ["tr", "td", "th", "thead", "tbody", "tfoot", "caption", "col", "colgroup"].contains(n), !open.contains(where: { $0.name == "table" }) { return }
         if Self.blocks.contains(n) { close(["p"], until: ["table", "td", "th", "button", "caption"]) }
         switch n {
         case "li": close(["li"], until: ["ul", "ol", "menu", "dir"])

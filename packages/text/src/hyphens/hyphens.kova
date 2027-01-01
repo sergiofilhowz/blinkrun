@@ -134,7 +134,7 @@ fn place_of(language: String) ?usize {
         _ => {}
     }
     for i, one in trees::CUT {
-        if one == name {
+        if one == name && trees::has(trees::BURMESE + 1 + i) {
             return trees::BURMESE + 1 + i
         }
     }
