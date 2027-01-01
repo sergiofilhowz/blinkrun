@@ -33,6 +33,8 @@ extension UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     @_foreign public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     @_foreign public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }
@@ -243,6 +245,8 @@ extension UIScrollViewDelegate {
 // MARK: Controls
 
 @MainActor @preconcurrency open class UIControl: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     @_foreign("UIControlEvents") public nonisolated struct Event: OptionSet, Sendable, Hashable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -264,12 +268,14 @@ extension UIScrollViewDelegate {
     open func removeTarget(_ target: Any?, action: Selector?, for events: Event) { told.removeAll { (target == nil || $0.target === target as AnyObject?) && (action == nil || $0.action == action) && !$0.events.isDisjoint(with: events) } }
     open func addAction(_ a: UIAction, for events: Event) { actions.append((a, events)) }
     open func removeAction(_ a: UIAction, for events: Event) { actions.removeAll { $0.0 === a } }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event as Any) } }
+    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
         for (action, on) in actions where !on.isDisjoint(with: events) { action.from = self; action.handler(action) }
     }
+    open func actions(forTarget t: Any?, forControlEvent e: Event) -> [String]? { let all = told.filter { !$0.events.isDisjoint(with: e) && $0.target === t as AnyObject? }.map(\.action.name); return all.isEmpty ? nil : all }
+    open var allControlEvents: Event { Event(told.map(\.events) + actions.map(\.1)) }
     open var allTargets: Set<AnyHashable> { Set(told.compactMap { $0.target as? AnyHashable }) }
     open func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { true }
     open func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { true }

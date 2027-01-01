@@ -172,6 +172,8 @@ final class BarButton: UIControl {
 }
 
 @MainActor @preconcurrency open class UINavigationBar: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var prefersLargeTitles = false { didSet { changed() } }
     open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
@@ -353,6 +355,8 @@ final class BarButton: UIControl {
 }
 
 @MainActor @preconcurrency open class UIToolbar: UIView {
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var items: [UIBarButtonItem]? { didSet { dressed = false; setNeedsLayout() } }
     open func setItems(_ all: [UIBarButtonItem]?, animated: Bool) { items = all }
     open var isTranslucent = true, barTintColor: UIColor?, standardAppearance = UIToolbarAppearance(), scrollEdgeAppearance: UIToolbarAppearance?
@@ -457,7 +461,7 @@ extension UINavigationControllerDelegate {
     open weak var delegate: (any UINavigationControllerDelegate)?
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
-    public let navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
+    public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
     open var isNavigationBarHidden = false { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
@@ -465,7 +469,7 @@ extension UINavigationControllerDelegate {
     open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override func loadView() { navigationBar.stack = self; view = Screens(self) }
     open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
     /// Keeps how it looks before another controller comes.

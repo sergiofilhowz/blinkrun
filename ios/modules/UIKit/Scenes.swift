@@ -6,7 +6,7 @@ import Foundation
     public let name: String?, role: UISceneSession.Role
     public var delegateClass: AnyClass?, sceneClass: AnyClass?
     /// The storyboard that the scene begins in
-    var board: String?
+    public var storyboard: UIStoryboard?
     /// What the Info.plist has under this name. Without a name it's the first of that role.
     public init(name: String?, sessionRole: UISceneSession.Role) {
         let all = Self.manifest?["UISceneConfigurations"] as? [String: Any], own = all?[sessionRole.rawValue] as? [[String: Any]] ?? []
@@ -21,7 +21,7 @@ import Foundation
             NSLog("%@", "[SceneConfiguration] Info.plist configuration \(words) for \(sessionRole.rawValue) contained \(key) key, but could not load class with name \"\(n)\".")
             return nil
         }
-        (delegateClass, sceneClass, board) = (type("UISceneDelegateClassName"), type("UISceneClassName"), said?["UISceneStoryboardFile"] as? String)
+        (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), (said?["UISceneStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) })
     }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
@@ -93,8 +93,13 @@ extension UIApplication {
     public static func open(_ own: any UIApplicationDelegate) {
         shared.own = own
         open(scenes: UISceneConfiguration.manifest != nil) { scene in
-            guard let board = shared.hasScenes ? scene.session.configuration.board : Bundle.main.infoDictionary?["UIMainStoryboardFile"] as? String else { return nil }
-            return unready("the storyboard \(board), which the app begins in")
+            // An app's own, where its Info.plist says nothing of scenes.
+            let board = shared.hasScenes ? scene.session.configuration.storyboard : (Bundle.main.infoDictionary?["UIMainStoryboardFile"] as? String).map { UIStoryboard(name: $0, bundle: nil) }
+            guard let board else { return nil }
+            let window = UIWindow(windowScene: scene)
+            if shared.hasScenes { scene.delegate?.keeps(window) } else { own.keeps(window) }
+            window.rootViewController = board.instantiateInitialViewController()
+            return window
         }
     }
 }

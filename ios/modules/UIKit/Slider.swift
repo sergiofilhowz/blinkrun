@@ -65,7 +65,7 @@ import CoreGraphics
     /// Where it is on its way to a value that it goes to slowly.
     private var shown: CGFloat?, moves: Timer?
     public override init(frame: CGRect) { super.init(frame: frame); starts() }
-    public required init?(coder: NSCoder) { super.init(coder: coder); starts() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); starts(); coder.nib?.read(self) }
     private func starts() {
         thumb.told = { [weak self] p in
             guard let self else { return }

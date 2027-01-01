@@ -41,7 +41,7 @@ extension UIPageViewControllerDelegate {
         (transitionStyle, navigationOrientation, gap) = (s, o, CGFloat(number(options?[.interPageSpacing]) ?? 0))
         super.init(nibName: nil, bundle: nil)
     }
-    public required init?(coder: NSCoder) { unready("pages out of a nib") }
+    public required init?(coder: NSCoder) { (transitionStyle, navigationOrientation, gap) = coder.nib?.turns ?? (.scroll, .horizontal, 0); super.init(coder: coder) }
     open var spineLocation: SpineLocation { .none }
     open var isDoubleSided = false
     open weak var delegate: (any UIPageViewControllerDelegate)?

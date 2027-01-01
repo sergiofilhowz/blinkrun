@@ -22,6 +22,8 @@ extension UICollectionViewDelegateFlowLayout {
 @MainActor @preconcurrency open class UICollectionViewFlowLayoutInvalidationContext: UICollectionViewLayoutInvalidationContext { open var invalidateFlowLayoutDelegateMetrics = true, invalidateFlowLayoutAttributes = true }
 
 @MainActor @preconcurrency open class UICollectionViewFlowLayout: UICollectionViewLayout {
+    public override init() { super.init() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     public static let automaticSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
     @_foreign public nonisolated enum SectionInsetReference: Int, Sendable { case fromContentInset, fromSafeArea, fromLayoutMargins }
     open var minimumLineSpacing: CGFloat = 10 { didSet { if minimumLineSpacing != oldValue { invalidateLayout() } } }

@@ -1547,6 +1547,24 @@ static const uint8_t modules_UIKit_AskedApp_swift[] = {
 static const uint8_t modules_UIKit_Bars_swift[] = {
 #embed "../../ios/modules/UIKit/Bars.swift"
 };
+static const uint8_t modules_UIKit_BoardCells_swift[] = {
+#embed "../../ios/modules/UIKit/BoardCells.swift"
+};
+static const uint8_t modules_UIKit_BoardControllers_swift[] = {
+#embed "../../ios/modules/UIKit/BoardControllers.swift"
+};
+static const uint8_t modules_UIKit_BoardControls_swift[] = {
+#embed "../../ios/modules/UIKit/BoardControls.swift"
+};
+static const uint8_t modules_UIKit_BoardFile_swift[] = {
+#embed "../../ios/modules/UIKit/BoardFile.swift"
+};
+static const uint8_t modules_UIKit_BoardViews_swift[] = {
+#embed "../../ios/modules/UIKit/BoardViews.swift"
+};
+static const uint8_t modules_UIKit_Boards_swift[] = {
+#embed "../../ios/modules/UIKit/Boards.swift"
+};
 static const uint8_t modules_UIKit_ButtonLook_swift[] = {
 #embed "../../ios/modules/UIKit/ButtonLook.swift"
 };
@@ -2314,6 +2332,12 @@ static const struct {
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift},
+    {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift},
+    {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift},
+    {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift},
+    {"modules/UIKit/BoardFile.swift", modules_UIKit_BoardFile_swift, sizeof modules_UIKit_BoardFile_swift},
+    {"modules/UIKit/BoardViews.swift", modules_UIKit_BoardViews_swift, sizeof modules_UIKit_BoardViews_swift},
+    {"modules/UIKit/Boards.swift", modules_UIKit_Boards_swift, sizeof modules_UIKit_Boards_swift},
     {"modules/UIKit/ButtonLook.swift", modules_UIKit_ButtonLook_swift, sizeof modules_UIKit_ButtonLook_swift},
     {"modules/UIKit/Calendar.swift", modules_UIKit_Calendar_swift, sizeof modules_UIKit_Calendar_swift},
     {"modules/UIKit/Catalogue.swift", modules_UIKit_Catalogue_swift, sizeof modules_UIKit_Catalogue_swift},

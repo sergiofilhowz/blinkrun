@@ -52,10 +52,12 @@ import CoreGraphics
     open override func didMoveToSuperview() { super.didMoveToSuperview(); if superview != nil, look != nil { update() } }
     open var subtitleLabel: UILabel? { look?.more }
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
     public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    public convenience init(type: ButtonType) {
-        self.init(frame: .zero)
+    public required init?(coder: NSCoder) { super.init(coder: coder); if let b = coder.nib { takes(b.buttonType); b.read(self) } }
+    public convenience init(type: ButtonType) { self.init(frame: .zero); takes(type) }
+    private func takes(_ type: ButtonType) {
         buttonType = type
         if type != .custom { titleLabel?.font = .systemFont(ofSize: 15) }
         switch type {
@@ -116,8 +118,11 @@ import CoreGraphics
         let (i, t) = parts(), room = bounds.inset(by: contentEdgeInsets), w = min(t.width, max(0, room.width - i.width)), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         func snap(_ v: CGFloat) -> CGFloat { (v * px).rounded() / px }
         let left = room.midX - (i.width + w) / 2
-        imageView?.frame = CGRect(x: snap(left), y: snap(room.midY - i.height / 2), width: i.width, height: i.height)
-        titleLabel?.frame = CGRect(x: snap(left + i.width), y: snap(room.midY - t.height / 2), width: w, height: t.height)
+        // What only one of them is moved by changes nothing for the other.
+        func off(_ e: UIEdgeInsets) -> (x: CGFloat, y: CGFloat) { ((e.left - e.right) / 2, (e.top - e.bottom) / 2) }
+        let (p, q) = (off(imageEdgeInsets), off(titleEdgeInsets))
+        imageView?.frame = CGRect(x: snap(left + p.x), y: snap(room.midY - i.height / 2 + p.y), width: i.width, height: i.height)
+        titleLabel?.frame = CGRect(x: snap(left + i.width + q.x), y: snap(room.midY - t.height / 2 + q.y), width: w, height: t.height)
     }
     open override var intrinsicContentSize: CGSize {
         update()
@@ -183,7 +188,7 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.switchSize)) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -209,7 +214,7 @@ import CoreGraphics
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
     public init(style: Style) { self.style = style; super.init(frame: .zero) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

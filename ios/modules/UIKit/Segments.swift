@@ -24,7 +24,7 @@ import CoreGraphics
     private var took: Int?, carries = false, isHeld = false
 
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     public convenience init(items: [Any]?) {
         self.init(frame: .zero)
         for one in items ?? [] { if let s = one as? String { put(ones.count) { $0.words.text = s } } else if let i = one as? UIImage { put(ones.count) { $0.image = i } } else if let a = one as? UIAction { insertSegment(action: a, at: ones.count, animated: false) } }

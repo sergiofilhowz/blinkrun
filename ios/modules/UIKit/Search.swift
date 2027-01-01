@@ -153,7 +153,7 @@ final class EndButton: UIControl {
     private lazy var found = icon("list.bullet.circle", "results list") { [weak self] in guard let self else { return }; delegate?.searchBarResultsListButtonClicked(self) }
 
     public override init(frame: CGRect) { super.init(frame: frame); sets() }
-    public required init?(coder: NSCoder) { super.init(coder: coder); sets() }
+    public required init?(coder: NSCoder) { super.init(coder: coder); sets(); coder.nib?.read(self) }
     private func sets() {
         (searchTextField.bar, searchTextField.bed, searchTextField.clearButtonMode) = (self, .glass, .always)
         addSubview(searchTextField)
