@@ -368,6 +368,8 @@ pub struct Program {
     // Of each closure where it begins and ends, and those that the main queue is given
     closures: List<[2]u32>,
     pub on_main: Set<u32>,
+    // The names of result builders
+    builders: Set<u32>,
     // Closures after a call go to the first parameter that takes one: to the last, it was wrong.
     forward: bool,
     // Those closures that did
@@ -454,6 +456,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         actors: Set<u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),
+        builders: Set<u32>.new(),
         forward: false,
         forwards: Set<u32>.new(),
         open_holes: false,

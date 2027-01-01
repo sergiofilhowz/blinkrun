@@ -436,7 +436,8 @@ fn (m: mut Maker)->field_from(f: FieldAt, v: Val, r: Request) Val {
         }
         if m.w.types.result(v.type) == kept {
             // `@ViewBuilder let content: V`
-            return m->to_kept(m->call_value(v, List<Val>.new(), r.mark), f.type)
+            let mark: u32 = m.mark()
+            return m->to_kept(m->call_value(v, List<Val>.new(), mark), f.type)
         }
     }
     if (d.flags & lang::D_WRAPPED) != 0 && v.type != f.type {
