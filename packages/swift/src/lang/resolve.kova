@@ -198,7 +198,7 @@ pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
     var place: u32 = w.place_in(ctx)
-    // What a protocol asks of a type of ours: a name around that type goes before it.
+    // What a protocol asks of a type of ours: any other of that name goes before it.
     var asked: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
@@ -241,9 +241,6 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         place = w.place_around(at, place)
         at = d.parent
     }
-    if asked != 0 {
-        return asked
-    }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
@@ -254,7 +251,7 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             return found
         }
     }
-    return 0
+    return asked
 }
 
 // What an extension sees beside what its type has: what `Self: P` in its `where` brings, and the

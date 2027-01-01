@@ -1,0 +1,11 @@
+[1, 2] [3, 3]
+Failed()
+["a"]
+[main.Rule.named("x")]
+[main.Rule.named("y")]
+[main.Rule.named("z")]
+[["a": 1], [:]]
+[(1, [1]), (2, [])]
+[Set([1]), Set([])]
+[["a", "b"]]
+exit 0

@@ -11,8 +11,9 @@ pub struct Shape {
     pub single: bool,
     pub throws: bool,
     pub awaits: bool,
-    // It says `return`
+    // It says `return`; some of something else than a list as it is written
     pub returns: bool,
+    pub others: bool,
 }
 
 fn Program.plain(kind: Ck, a: u32, b: u32, c: u32, d: u32, node: u32) Con {
@@ -1650,6 +1651,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         throws: false,
         awaits: false,
         returns: false,
+        others: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
     let list: u32 = w.node(block).a
@@ -1794,7 +1796,10 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
             }
         }
         Nk.Await => shape.awaits = true
-        Nk.Return => shape.returns = true
+        Nk.Return => {
+            shape.returns = true
+            shape.others = shape.others || w.node(n.a).kind != Nk.ArrayLiteral
+        }
         Nk.Do => {
             var all = false
             for x in w.p.tree.items(n.b) {
@@ -2240,7 +2245,14 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             }
         }
         if w.types.kind(head) == Kd.Var {
-            let goal: u32 = w->clear(w->whole_goal(head, 0))
+            var goal: u32 = w->clear(w->whole_goal(head, 0))
+            if goal == 0 && w.node(c.node).kind == Nk.Closure {
+                // `flatMap { if …  { return [] }; return [.small] }` where a `[Size]` is wanted
+                let shape: Shape = w->shape_of(c.node)
+                if shape.returns && !shape.others {
+                    goal = w->asked_list(head)
+                }
+            }
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {

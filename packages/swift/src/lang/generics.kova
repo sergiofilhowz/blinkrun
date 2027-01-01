@@ -94,9 +94,85 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->constrain(g, type, one.b, at)
         }
     }
+    if params != 0 && requirements != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
+        // `func f<V>(_ all: Table<V>) where V.Key == Int`: what a `Table` asks of its `V` says that
+        // there is a `V.Key`.
+        for p in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
+            w->ask_before(g, w.field(w.node(p).c, PA_TYPE), at)
+        }
+        w->ask_before(g, w.field(n.c, FN_RESULT), at)
+    }
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
     return g
+}
+
+// Asks of a function's own parameters, by name, what the types ask that take them as they are.
+fn (w: mut Program)->ask_before(g: u32, node: u32, at: Where) {
+    if node == 0 {
+        return
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeArray, Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked, Nk.TypeMeta => {
+            w->ask_before(g, n.a, at)
+        }
+        Nk.TypeDictionary => {
+            w->ask_before(g, n.a, at)
+            w->ask_before(g, n.b, at)
+        }
+        Nk.TypeTuple, Nk.TypeFunction => {
+            for x in w.p.tree.items(n.a).clone() {
+                w->ask_before(g, w.node(x).b, at)
+            }
+            if n.kind == Nk.TypeFunction {
+                w->ask_before(g, n.b, at)
+            }
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                w->ask_before(g, n.c, at)
+            }
+            let args: List<u32> = w.p.tree.items(n.b).clone()
+            var decl: u32 = 0
+            if args.len() > 0 && n.c == 0 {
+                decl = w->type_named(n.a, at.ctx, at.file)
+            }
+            if decl != 0 && w.decl(decl).kind.is_type() && w.decl(decl).kind != Dk.Protocol {
+                let of: u32 = w->generics_of(decl)
+                let first: usize = usize(w.generics[usize(of)].count_around)
+                for i, one in args {
+                    let own_one: u32 = w.own_param(one, at.ctx)
+                    if own_one == 0 || first + i >= w.generics[usize(of)].all.len() {
+                        continue
+                    }
+                    let theirs: u32 = w.generics[usize(of)].all[first + i]
+                    for r in w.generics[usize(of)].requirements.clone() {
+                        if (
+                            r.kind == Rk.Conforms
+                            && w.types.kind(r.a) == Kd.Param
+                            && w.types.at(r.a).a == theirs
+                        ) {
+                            w->ask_one(g, w.types->make(Kd.Param, own_one, []), r.b)
+                        }
+                    }
+                }
+            }
+            for one in args {
+                w->ask_before(g, one, at)
+            }
+        }
+        _ => {}
+    }
+}
+
+// The parameter of a function itself that a type names, or 0
+fn (w: Program).own_param(node: u32, ctx: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 {
+        return 0
+    }
+    return w.param_named(ctx, n.a)
 }
 
 fn (w: mut Program)->new_generics(decl: u32, around: u32) u32 {
@@ -183,6 +259,23 @@ fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
     }
     if args.len() == 0 {
         return
+    }
+    if n.kind == Nk.TypeName {
+        let protocol: u32 = w->extended(subject, at.file)
+        if protocol != 0 && w.decl(protocol).kind == Dk.Protocol {
+            // `extension Collection<Int>` is `extension Collection where Element == Int`.
+            let self: u32 = w.types->make(Kd.Param, protocol, [])
+            let names: List<u32> = w.p.tree.items(w.primary_names(protocol)).clone()
+            for i, node in args {
+                if i < names.len() {
+                    let type: u32 = w->read_type(node, at)
+                    let member: u32 = w.types->make(Kd.Member, self, [names[i]])
+                    w->require_same(g, member, type)
+                    w->follow_same(g, member)
+                }
+            }
+            return
+        }
     }
     var first: usize = 0
     if n.kind == Nk.TypeName && n.c != 0 {
