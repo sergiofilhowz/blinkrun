@@ -25,6 +25,7 @@ public struct cmsghdr {
 }
 public struct sf_hdtr {
     public var headers: UnsafeMutablePointer<iovec>!, hdr_cnt: Int32, trailers: UnsafeMutablePointer<iovec>!, trl_cnt: Int32
+    private var pad: Int32 = 0
     public init() { (headers, hdr_cnt, trailers, trl_cnt) = (nil, 0, nil, 0) }
     public init(headers: UnsafeMutablePointer<iovec>!, hdr_cnt: Int32, trailers: UnsafeMutablePointer<iovec>!, trl_cnt: Int32) { (self.headers, self.hdr_cnt, self.trailers, self.trl_cnt) = (headers, hdr_cnt, trailers, trl_cnt) }
 }
