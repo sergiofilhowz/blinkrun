@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
@@ -91,6 +91,7 @@ def split(s):
     return [p.strip() for p in parts if p.strip()]
 
 
+TIMED = re.compile(r"CADisplayLink|CACurrentMediaTime|ContinuousClock|SuspendingClock|CABasicAnimation|CASpringAnimation|CAKeyframe|UIViewPropertyAnimator|UIView\.animate|withAnimation")
 STATE = re.compile(r"""\b(?:static|class)\s+(?:private\(set\)\s+)?var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*=          # what a type keeps
     | ^(?:(?:@\w+(?:\([^)]*\))?|private|fileprivate|nonisolated(?:\(unsafe\))?|public|weak)\s+)*var\s+\w+(?:\s*:\s*[^={;\n]+)?\s*(?:=|$)   # what the file keeps
     | \bstatic\s+let\s+\w+(?:\s*:\s*\w+)?\s*=\s*[A-Z]\w*\(\)                                   # an object that all share
@@ -170,6 +171,8 @@ class Question:
         # Cases share a launch if nothing of one can be left over for the next, or if their author says that nothing is.
         self.together = len(self.cases) > 1 and self.kind != "app" and "apart" not in self.settings and (
             "together" in self.settings or not self.has["Ask"] and not STATE.search(code))
+        # What measures time or looks at something that moves has the machine to itself.
+        self.quiet = "quiet" in self.settings or bool(TIMED.search(code))
         self.packages = []
         at = os.path.join(folder, "Packages")
         for p in sorted(os.listdir(at)) if os.path.isdir(at) else []:

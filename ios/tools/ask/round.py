@@ -3,7 +3,7 @@ for a slot and keeps it for as long as this goes on, so that several builds and 
 
 What is in incoming/ when the slot is ours goes along, and what comes while there is time left, too. Each question's answer is put together
 in out/<name>/, and is whole when out/<name>.whole is there. What had no time left goes back to incoming/."""
-import fnmatch, glob, json, os, re, shutil, signal, subprocess, sys, threading, time
+import fnmatch, glob, json, os, plistlib, re, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 BUILD = os.path.expanduser("~/claude-builds/blinkrun-ask")
@@ -15,10 +15,9 @@ BEGAN = time.time()
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
-DEVICE = "claude-blinkrun-ask iPhone 17"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+RUNTIME, MODEL = "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports")
-running = None
+RUNNING = []
 
 
 def say(s):
@@ -31,10 +30,10 @@ def passed():
 
 def run(args, log=None, limit=None, env=None):
     """Runs to its end, or to the end of its time; gives the exit code and what it said."""
-    global running
     limit = max(5, min(limit or HARD, HARD - passed()))
     to = open(log, "wb") if log else subprocess.PIPE
-    p = running = subprocess.Popen(args, stdout=to, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=dict(os.environ, **(env or {})), cwd=BUILD)
+    p = subprocess.Popen(args, stdout=to, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=dict(os.environ, **(env or {})), cwd=BUILD)
+    RUNNING.append(p)
     try:
         said = p.communicate(timeout=limit)[0]
     except subprocess.TimeoutExpired:
@@ -46,7 +45,7 @@ def run(args, log=None, limit=None, env=None):
             except subprocess.TimeoutExpired:
                 said = b""
         p.returncode = 124
-    running = None
+    RUNNING.remove(p)
     if log:
         to.close()
         with open(log, encoding="utf-8", errors="replace") as f:
@@ -55,17 +54,21 @@ def run(args, log=None, limit=None, env=None):
 
 
 def over(*_):
-    if running:
-        running.send_signal(signal.SIGINT)
+    all = list(RUNNING)
+    for p in all:
+        p.send_signal(signal.SIGINT)
+    for p in all:
         try:
-            running.wait(15)
+            p.wait(15)
         except subprocess.TimeoutExpired:
-            running.kill()
-    sys.exit(143)
+            p.kill()
+    os._exit(143)
 
 
 def simctl(*args, limit=120):
-    """Not by `run`: the simulator opens while something else is built."""
+    """Not by `run`: the simulators open while something else is built. Only ever with a phone of ours."""
+    if not any(p.udid == args[1] and p.is_ours() for p in PHONES):
+        raise SystemExit("not a simulator of ours: simctl " + " ".join(args))
     try:
         r = subprocess.run(["/usr/bin/xcrun", "simctl"] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return r.returncode, r.stdout.decode(errors="replace")
@@ -79,39 +82,72 @@ def together(*calls):
         return list(all.map(lambda c: simctl(*c), calls))
 
 
-def device():
-    """The simulator, and whether it's new. Its number is kept: to ask for it costs as much as anything else."""
-    known = os.path.join(BUILD, "device.txt")
-    if os.path.exists(known) and os.path.isdir(os.path.expanduser("~/Library/Developer/CoreSimulator/Devices/" + read(known).strip())):
-        return read(known).strip(), False
-    code, said = simctl("list", "devices", "-j")
-    udid = next((d["udid"] for all in json.loads(said)["devices"].values() for d in all if d["name"] == DEVICE), None)
-    fresh = udid is None
-    if fresh:
-        code, said = simctl("create", DEVICE, "iPhone 17", RUNTIME)
-        if code:
-            raise SystemExit("no simulator: " + said)
-        udid = said.strip().split()[-1]
-    write(known, udid + "\n")
-    return udid, fresh
+class Phone:
+    """One of our simulators."""
+    def __init__(self, letter, udid, name):
+        self.letter, self.udid, self.name = letter, udid, name
+        self.dark = self.anew = self.resting = False
+        self.falls, self.has, self.opening = 0, set(), None
+
+    def is_ours(self):
+        """Whether what has this number still is what we made: nobody else's is ever touched."""
+        at = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices/%s/device.plist" % self.udid)
+        try:
+            with open(at, "rb") as f:
+                d = plistlib.load(f)
+        except (OSError, ValueError):
+            return False
+        return (d.get("UDID"), d.get("name"), d.get("runtime"), d.get("deviceType")) == (self.udid, self.name, RUNTIME, MODEL) and not d.get("isDeleted")
+
+    def bar(self):
+        return "status_bar", self.udid, "override", "--time", "9:41", "--batteryState", "discharging", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4"
+
+    def look(self):
+        """Light, with letters as they come, whatever was there before."""
+        self.dark = False
+        return ("ui", self.udid, "appearance", "light"), ("ui", self.udid, "content_size", "large"), self.bar()
+
+    def open(self):
+        simctl("bootstatus", self.udid, "-b", limit=400)
+        if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
+            simctl("bootstatus", self.udid, "-b", limit=400)
+        there = together(("listapps", self.udid), *self.look())[0][1]
+        together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
+        say("simulator %s is open" % self.letter)
+
+    def turn(self, dark):
+        """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
+        if dark != self.dark:
+            code, said = simctl("ui", self.udid, "appearance", "dark" if dark else "light")
+            self.dark = dark
+            say("%s is %s%s" % (self.letter, "dark" if dark else "light", ", they say: " + said.strip() if code else ""))
+
+    def again(self):
+        """It starts anew, as it was."""
+        self.anew = True
+        simctl("shutdown", self.udid)
+        simctl("bootstatus", self.udid, "-b", limit=400)
+        together(("ui", self.udid, "appearance", "dark" if self.dark else "light"), self.bar())
 
 
-def bar(u):
-    return "status_bar", u, "override", "--time", "9:41", "--batteryState", "discharging", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4"
+PHONES = []
 
 
-def boot(u, fresh):
-    simctl("bootstatus", u, "-b", limit=400)
-    if fresh:
-        together(("spawn", u, "defaults", "write", "-g", "AppleLocale", "en_US"), ("spawn", u, "defaults", "write", "-g", "AppleLanguages", "-array", "en-US"),
-                 ("spawn", u, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true"))
-        simctl("shutdown", u)
-        simctl("bootstatus", u, "-b", limit=400)
-    if simctl("getenv", u, "HOME")[0]:  # it was just about to close
-        simctl("bootstatus", u, "-b", limit=400)
-    there = together(("listapps", u), ("ui", u, "appearance", "light"), ("ui", u, "content_size", "large"), bar(u))[0][1]
-    together(*[("uninstall", u, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of a round that was cut off
-    say("the simulator is open")
+def phones():
+    """The simulators of phones.txt that are there: a letter, the number, whether it only gets what asks for it by name (`trial`), the name. The
+    second one was made from the first by `simctl clone`, so that they have the same keyboards, languages and settings."""
+    for l in read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phones.txt")).splitlines():
+        if l.strip() and not l.startswith("#"):
+            letter, udid, how, name = l.split(None, 3)
+            p = Phone(letter, udid, name.strip())
+            p.trial = how == "trial"
+            if p.is_ours():
+                PHONES.append(p)
+            else:
+                say("there is no simulator %s (%s, %s)" % (letter, name.strip(), udid))
+    if not PHONES:
+        raise SystemExit("none of our simulators is there; phones.txt names them")
+    return PHONES
 
 
 def xcodebuild(*args):
@@ -132,7 +168,7 @@ def errors(log, q):
     mine = re.compile(r"(?<!\w)%s(_Ask|_Tests|_UITests)?(?!\w)" % q.module)
     while i < len(lines):
         l = lines[i]
-        if re.search(r"(^|: |\s)(fatal )?error: ", l) and mine.search(l):
+        if re.search(r"(^|: |\s)(fatal )?error: ", l) and mine.search(l) and not re.match(r"error: The file “Q_.*no such file", l):  # which only follows from another
             part = [l]
             while i + 1 < len(lines) and lines[i + 1].strip() and not re.match(r"/|[A-Z][A-Za-z]+ .*\(in target|note: |\*\* ", lines[i + 1]) and len(part) < 12:
                 i += 1
@@ -188,13 +224,13 @@ def stuck(log, over, seen):
         now = os.path.getsize(log) if os.path.exists(log) else 0
         if now != size:
             size, since = now, time.time()
-        elif time.time() - since > 60 and running:
+        elif time.time() - since > 60 and RUNNING:
             all = [l.split(None, 2) for l in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines()]
             if any(DERIVED in c and "/xcodebuild " not in c and "SWBBuildService" not in c for _, _, c in all):
                 continue
             seen.append("it waited for itself")
             for pid, parent, c in all:
-                if int(parent) == running.pid and "SWBBuildService" in c:  # ours, not that of another build
+                if int(parent) in [p.pid for p in RUNNING] and "SWBBuildService" in c:  # ours, not that of another build
                     os.kill(int(pid), signal.SIGTERM)
             since = time.time()
 
@@ -213,7 +249,7 @@ def build(questions, falls=0):
         if HALVED > 5:  # the others have to wait for a round that goes better
             return build(left[:half], 1)
         good = build(left[:half], 1) + build(left[half:], 1)
-        return build(good) if len(good) > half else good
+        return build(good) if good else []  # once more all together: what is run is what was built last
     while left:
         generate(left, ROOT)
         log, over, fell = os.path.join(BUILD, "build.log"), threading.Event(), []
@@ -221,7 +257,7 @@ def build(questions, falls=0):
             os.unlink(log)
         threading.Thread(target=stuck, args=(log, over, fell), daemon=True).start()
         # The scan of explicit modules happens inside Apple's build service, and what overflows the stack there takes the whole build along.
-        code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES",
+        code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + PHONES[0].udid, "-IDEBuildingContinueBuildingAfterErrors=YES",
                                    "SWIFT_ENABLE_EXPLICIT_MODULES=NO"), log, limit=600)
         over.set()
         if code == 0:
@@ -341,19 +377,7 @@ def nights(q):
     return {"Asks/%s/%s" % (q.module, t) for t, cs, _ in q.launches() if "dark" in cs[0][1]}
 
 
-def phone(dark):
-    """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
-    global DARK
-    if dark != DARK:
-        code, said = simctl("ui", UDID, "appearance", "dark" if dark else "light")
-        DARK = dark
-        say("the phone is %s%s" % ("dark" if dark else "light", ", they say: " + said.strip() if code else ""))
-
-
-DARK = REBOOTED = False
-
-
-def strange(part):
+def strange(phone, part):
     """The cases that saw another phone than they asked for: one that has been open for hours may go on being light, whatever is asked of it."""
     all = []
     for q, us in part:
@@ -361,12 +385,12 @@ def strange(part):
             if "Asks/%s/%s" % (q.module, t) in us:
                 for c, _ in cs:
                     at = os.path.join(OUT, q.name, c + ".shown")
-                    if os.path.exists(at) and read(at).strip() == ("1" if DARK else "2"):
+                    if os.path.exists(at) and read(at).strip() == ("1" if phone.dark else "2"):
                         all.append((q, c))
     return all
 
 
-def watch(log, questions, over):
+def watch(phone, log, questions, over):
     """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
     with the process that runs the tests, and xcodebuild goes on with the next by another one."""
     limits = {"%s %s" % (q.module, t): allowed(cs) for q in questions for t, cs, _ in q.launches()}
@@ -383,42 +407,40 @@ def watch(log, questions, over):
         if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
             done.add(now)
             say("%s holds everybody up, so it's ended" % now[1])
-            simctl("terminate", UDID, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
-            simctl("terminate", UDID, "dev.blinkrun.ask.xctrunner")
+            simctl("terminate", phone.udid, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
+            simctl("terminate", phone.udid, "dev.blinkrun.ask.xctrunner")
 
 
-def chunk(part):
-    """Runs some launches of some questions in one go: a list of a question and the names of its units. Gives whether anything ran."""
+def chunk(phone, part):
+    """Runs some launches of some questions on a phone in one go: a list of a question and the names of its units. Gives whether anything ran."""
     began, questions = time.time(), [q for q, _ in part]
-    bundle, log = os.path.join(BUILD, "test.xcresult"), os.path.join(BUILD, "test.log")
+    bundle, log = os.path.join(BUILD, "test-%s.xcresult" % phone.letter), os.path.join(BUILD, "test-%s.log" % phone.letter)
     shutil.rmtree(bundle, ignore_errors=True)
     longest = max([allowed(cs) for q in questions for _, cs, _ in q.launches()] + [120])
     over = threading.Event()
     if os.path.exists(log):
         os.unlink(log)
-    threading.Thread(target=watch, args=(log, questions, over), daemon=True).start()
-    code, said = run(xcodebuild("test-without-building", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-resultBundlePath", bundle,
-                                "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 60)),
-                                "-collect-test-diagnostics", "never", *["-only-testing:" + u for _, us in part for u in us]), log, env={"TEST_RUNNER_ASK_OUT": OUT})
+    threading.Thread(target=watch, args=(phone, log, questions, over), daemon=True).start()
+    args = xcodebuild("test-without-building", "-xctestrun", max(glob.glob(os.path.join(DERIVED, "Build/Products/*.xctestrun")), key=os.path.getmtime), "-destination", "id=" + phone.udid,
+                      "-resultBundlePath", bundle, "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", str(int(longest + 60)),
+                      "-collect-test-diagnostics", "never", *["-only-testing:" + u for _, us in part for u in us])
+    args[args.index(DERIVED)] = os.path.join(BUILD, "DerivedTests-" + phone.letter)  # both may run at once
+    code, said = run(args, log, env={"TEST_RUNNER_ASK_OUT": OUT})
     over.set()
     all, _ = results(bundle)
     if not re.search(r"(?m)^Test (Case|Suite) |^. Test ", said):
         say("TROUBLE, no test ran: " + " | ".join(said.strip().splitlines()[-8:])[-900:])
         return False
-    global REBOOTED
-    wrong = strange(part)
-    if wrong and not REBOOTED:
-        REBOOTED = True
-        say("the phone isn't %s for %s: it starts anew" % ("dark" if DARK else "light", ", ".join(q.name for q, _ in wrong)))
-        simctl("shutdown", UDID)
-        simctl("bootstatus", UDID, "-b", limit=400)
-        together(("ui", UDID, "appearance", "dark" if DARK else "light"), bar(UDID))
+    wrong = strange(phone, part)
+    if wrong and not phone.anew:
+        say("%s isn't %s for %s: it starts anew" % (phone.letter, "dark" if phone.dark else "light", ", ".join(sorted({q.name for q, _ in wrong}))))
+        phone.again()
         for q, us in part:
             for t, cs, _ in q.launches():
                 for f in os.listdir(os.path.join(OUT, q.name)) if "Asks/%s/%s" % (q.module, t) in us and os.path.isdir(os.path.join(OUT, q.name)) else ():
                     if owner(f, [c for c, _ in q.cases]) in [c for c, _ in cs]:
                         os.unlink(os.path.join(OUT, q.name, f))
-        return chunk(part)
+        return chunk(phone, part)
     for q, us in part:
         to = os.path.join(OUT, q.name)
         os.makedirs(to, exist_ok=True)
@@ -446,7 +468,7 @@ def chunk(part):
         write(at, json.dumps((json.loads(read(at)) if os.path.exists(at) else []) + list(us)))
         for c in [c for w, c in wrong if w is q]:
             with open(os.path.join(to, "asked.cases"), "a", encoding="utf-8") as f:
-                f.write("%s: the phone was %s, against what it asked for\n" % (c, "light" if DARK else "dark"))
+                f.write("%s: the phone was %s, against what it asked for\n" % (c, "light" if phone.dark else "dark"))
         nothing = finish(q, to, more=bool(units(q)))
         if units(q):
             write(os.path.join(OUT, q.name + ".part"), "")
@@ -454,18 +476,17 @@ def chunk(part):
             if nothing:
                 write(os.path.join(to, "failed.txt"), "no answer, or not all of it, came of: %s\ncases.txt, tests.txt, log.txt and crash.txt may say why\n" % ", ".join(nothing))
             whole(q)
-    say("%d launches of %d questions in %d s, exit code %d: %s" % (sum(len(us) for _, us in part), len(part), time.time() - began, code, ", ".join(q.name for q in questions)))
+    say("%s: %d launches of %d questions in %d s, exit code %d: %s" % (phone.letter, sum(len(us) for _, us in part), len(part), time.time() - began, code, ", ".join(q.name for q in questions)))
     return True
 
 
-def project(q):
+def project(phone, q):
     """A whole project, with its own tests."""
-    opening.join()
     began, to, bundle = time.time(), os.path.join(OUT, q.name), os.path.join(BUILD, "project.xcresult")
     os.makedirs(to, exist_ok=True)
     shutil.rmtree(bundle, ignore_errors=True)
     only = ["-only-testing:" + x.strip() for x in q.settings.get("only", "").split(",") if x.strip()]
-    args = xcodebuild("test", "-project", os.path.join(q.project, q.settings["project"]), "-scheme", q.settings["scheme"], "-destination", "id=" + UDID, "-resultBundlePath", bundle,
+    args = xcodebuild("test", "-project", os.path.join(q.project, q.settings["project"]), "-scheme", q.settings["scheme"], "-destination", "id=" + phone.udid, "-resultBundlePath", bundle,
                       "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "60", "-maximum-test-execution-time-allowance", "180", *only)
     args[args.index(DERIVED)] = os.path.join(BUILD, "DerivedProjects", q.name)
     limit = float(q.settings.get("limit", 20 * 60))
@@ -494,8 +515,8 @@ def project(q):
         write(os.path.join(to, "crash.txt"), plain(fell, q))
     whole(q)
     DURATIONS[q.name] = time.time() - began
-    together(("ui", UDID, "appearance", "light"), ("ui", UDID, "content_size", "large"), bar(UDID))  # whatever its tests left behind
-    say("%s: %d tests in %d s, exit code %d" % (q.name, len(all), time.time() - began, code))
+    together(*phone.look())  # whatever its tests left behind
+    say("%s: %s: %d tests in %d s, exit code %d" % (phone.letter, q.name, len(all), time.time() - began, code))
     return True
 
 
@@ -595,16 +616,134 @@ def choose(questions, seconds, first):
     return plan
 
 
+def cost(errand):
+    return sum(sec for _, sec in errand[1])
+
+
+class Errands:
+    """What the phones have to do until `until`, each taking the next that waits. An errand is a question, its units that want the same phone, and what that is like."""
+    def __init__(self, plan, until, first):
+        self.all, self.until, self.first, self.lock = [], until, first, threading.Condition()
+        self.at = {}  # which phone a question is on: on one only, as all that it says goes into one folder
+        for quiet in False, True:
+            for dark in False, True:
+                for q, us in plan:
+                    mine = [u for u in us if (u[0] in nights(q)) == dark]
+                    if mine and q.quiet == quiet:
+                        self.all.append((q, mine, dark, quiet))
+
+    def next(self, phone):
+        """About a minute and a half of work for this phone, or None when there's no more for it."""
+        with self.lock:
+            while True:
+                fits = [e for e in self.all if e[0].settings.get("phone", "" if phone.trial else phone.letter) == phone.letter]
+                # Who measures time has the machine to itself: the first phone, once the others are done.
+                if phone is not PHONES[0]:
+                    fits = [e for e in fits if not e[3]]
+                elif fits and all(e[3] for e in fits) and any(p for p in self.at.values() if p is not phone):
+                    fits = [e for e in fits if not e[3]]
+                    if not phone.busy:
+                        self.lock.wait(2)
+                        continue
+                if not fits or phone.resting or phone.falls > 2:
+                    return None
+                free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
+                if not free:
+                    if phone.busy:  # it asks ahead: there may be something by the time that it's done
+                        return None
+                    self.lock.wait(2)
+                    continue
+                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until]
+                if not free:
+                    return None
+                kind = next((e for e in free if e[2] == phone.wants), free[0])
+                part, sum_ = [], 0
+                for e in [e for e in free if e[2:] == kind[2:]]:
+                    if part and (sum_ + cost(e) > 90 or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                        break
+                    part.append(e)
+                    sum_ += cost(e)
+                self.first = False
+                phone.wants = kind[2]
+                for e in part:
+                    self.all.remove(e)
+                    self.at[e[0].name] = phone
+                return part, sum_, kind[2]
+
+    def done(self, part, phone, still):
+        with self.lock:
+            for e in part:
+                if e[0].name not in still:
+                    self.at.pop(e[0].name, None)
+            self.lock.notify_all()
+
+
+def ready(phone, errand):
+    """Its apps are put on the phone."""
+    if errand:
+        new = [q for q, _, _, _ in errand[0] if q.module not in phone.has]
+        for q, (code, said) in zip(new, together(*[("install", phone.udid, os.path.join(PRODUCTS, q.module + ".app")) for q in new])):
+            if code:
+                fail(q, "it can't be installed: " + said)
+                whole(q)
+            phone.has.add(q.module)
+    return errand
+
+
+def serve(phone, errands):
+    """One phone's work. While it does one part, the apps of the next one are put on it."""
+    phone.opening.join()
+    phone.busy, phone.ahead, phone.wants = False, 0, phone.dark
+    with ThreadPoolExecutor(1) as beside:
+        now = ready(phone, errands.next(phone))
+        while now:
+            part, seconds, dark = now
+            phone.busy, phone.ahead = True, seconds
+            following = beside.submit(lambda: ready(phone, errands.next(phone)))
+            todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+            if todo:
+                phone.turn(dark)
+                phone.falls += not chunk(phone, todo)
+            now = following.result()
+            phone.busy, phone.ahead = False, 0
+            errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
+            now = now or ready(phone, errands.next(phone))
+
+
+def load(over):
+    """Two phones are fine as long as the machine has something left. If it hasn't for two minutes, the second one takes no more."""
+    idle, full = [], 0
+    while not over.wait(5):
+        r = subprocess.run(["/usr/bin/top", "-l", "2", "-s", "5", "-n", "0"], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+        m = re.findall(r"([\d.]+)% idle", r)
+        if m:
+            idle.append(float(m[-1]))
+            full = full + 1 if idle[-1] < 5 else 0
+            if full >= 12 and len(PHONES) > 1 and not PHONES[1].resting:
+                PHONES[1].resting = True
+                say("the machine has been full for two minutes: %s takes no more in this round" % PHONES[1].letter)
+    if idle:
+        say("the machine was %d %% busy, at most %d %%; load %s" % (100 - sum(idle) / len(idle), 100 - min(idle), " ".join("%.0f" % l for l in os.getloadavg())))
+
+
 def work(questions):
     """Answers what there's time for, and gives the rest."""
-    rest, first, falls = [], True, 0
-    # Whole projects that have waited for long get up to half of the round, but after what costs little: many wait for that.
+    rest, first, one = [], True, PHONES[0]
+    # Whole projects that have waited for long get up to half of the first phone's round, but after what costs little: many wait for that.
     urgent, theirs = [], 0
     for q in sorted([q for q in questions if q.project and late(q)], key=turn):
         if not urgent or theirs + expected(q) <= SOFT / 2:
             urgent.append(q)
             theirs += expected(q)
+    others = [q for q in questions if q.project and q not in urgent]
     soft = SOFT - min(theirs, SOFT / 2)
+
+    def projects():
+        one.turn(False)
+        for q in urgent + others:
+            if not first and passed() + expected(q) > (HARD - 90 if q in urgent else SOFT + 60) or not project(one, q):
+                rest.append(q)
+        urgent.clear(), others.clear()
     for group in groups([q for q in questions if not q.project]):
         if passed() > soft:
             rest += group
@@ -617,44 +756,39 @@ def work(questions):
                 whole(q)
             elif q not in good:
                 rest.append(q)
-        opening.join()
-        while good and falls < 3 and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < soft + 60):
-            plan = choose(sorted(good, key=turn), soft + 30 - passed(), first)
+        one.opening.join()
+        over = threading.Event()
+        watching = threading.Thread(target=load, args=(over,))
+        watching.start()
+        for p in PHONES:
+            p.has = set()
+        while good and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
+            able = [p for p in PHONES if not p.resting and not p.trial and p.falls < 3]
+            time_ = sum(max(0, (soft if p is one else SOFT) + 30 - passed()) for p in able)
+            plan = choose(sorted(good, key=turn), time_, first) + [(q, units(q)) for q in good if "phone" in q.settings]
+            plan = [x for i, x in enumerate(plan) if x[0] not in [y[0] for y in plan[:i]]]
             if not plan:
                 break
-            for (q, _), (code, said) in zip(list(plan), together(*[("install", UDID, os.path.join(PRODUCTS, q.module + ".app")) for q, _ in plan])):
-                if code:
-                    fail(q, "it can't be installed: " + said)
-                    whole(q)
-                    plan = [x for x in plan if x[0] is not q]
-            good = [q for q in good if q not in [x for x, _ in plan]]
-            if not plan:
-                continue
-            say("installed %d, %d have to wait" % (len(plan), len(good)))
-            installed = [q for q, _ in plan]
-            for dark in False, True:
-                left = [(q, mine) for q, us in plan for mine in [[u for u in us if (u[0] in nights(q)) == dark]] if mine]
-                while left:
-                    part, sum_ = [], 0
-                    while left and (not part or sum_ + sum(sec for _, sec in left[0][1]) < 300):
-                        part.append((left[0][0], [u for u, _ in left[0][1]]))
-                        sum_ += sum(sec for _, sec in left.pop(0)[1])
-                    if not first and passed() + sum_ > soft + 180 or falls > 2:
-                        break
-                    phone(dark)
-                    falls += not chunk(part)
-                    first = False
-            good += [q for q in installed if units(q)]
-            together(*[("uninstall", UDID, q.bundle) for q in installed])
-        rest += good
-    phone(False)
-    for q in urgent + [q for q in questions if q.project and q not in urgent]:
-        if not first and passed() + expected(q) > (HARD - 90 if q in urgent else SOFT + 60):
-            rest.append(q)
-        else:
-            if not project(q):
-                rest.append(q)
+            say("%d questions are next, %d have to wait" % (len(plan), len(good) - len(plan)))
+            errands, had = Errands(plan, SOFT + 120, first), sum(len(units(q)) for q in good)
             first = False
+            hands = [threading.Thread(target=serve, args=(p, errands)) for p in PHONES]
+            for h in hands:
+                h.start()
+            hands[0].join()
+            if theirs:  # the other phone goes on meanwhile
+                projects()
+            for h in hands:
+                h.join()
+            good = [q for q in good if units(q)]
+            if sum(len(units(q)) for q in good) == had:
+                break
+        over.set()
+        watching.join()
+        rest += good
+    if urgent or others:
+        one.opening.join()
+        projects()
     return rest
 
 
@@ -671,9 +805,9 @@ if __name__ == "__main__":
     memory = os.path.join(BUILD, "durations.json")
     DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
     say("the slot is ours")
-    UDID, fresh = device()
-    opening = threading.Thread(target=boot, args=(UDID, fresh), daemon=True)
-    opening.start()
+    for p in phones():
+        p.opening = threading.Thread(target=p.open, daemon=True)
+        p.opening.start()
     try:
         rest = []
         while True:
@@ -699,5 +833,6 @@ if __name__ == "__main__":
     finally:
         write(memory, json.dumps(DURATIONS, indent=1, sort_keys=True))
         if not os.listdir(INCOMING):
-            subprocess.Popen(["/usr/bin/xcrun", "simctl", "shutdown", UDID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            for p in [p for p in PHONES if p.is_ours()]:
+                subprocess.Popen(["/usr/bin/xcrun", "simctl", "shutdown", p.udid], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         say("the slot is free")
