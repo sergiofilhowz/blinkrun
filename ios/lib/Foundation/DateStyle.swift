@@ -43,11 +43,11 @@ extension Date {
         private var all: [Int: String] { fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields }
         private static func letters(_ f: [Int: String]) -> String { f.sorted { $0.key < $1.key }.map { $0.value }.joined() }
         /// Both ends of a time in one text.
-        func between(_ a: Date, _ b: Date) -> String { locale.held.between(FormatStyle.letters(all)).text(a, b, used, locale) }
+        func between(_ a: Date, _ b: Date) -> String { locale.held.dated(calendar.identifier).between(FormatStyle.letters(all)).text(a, b, used, locale) }
         private var pattern: DatePattern {
             // An hour alone that says no half of the day is only its number.
-            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
-            return DatePattern.held(locale.held.pattern(FormatStyle.letters(all), exact: true))
+            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.dated(calendar.identifier).pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
+            return DatePattern.held(locale.held.dated(calendar.identifier).pattern(FormatStyle.letters(all), exact: true))
         }
         private var used: Calendar {
             var c = calendar

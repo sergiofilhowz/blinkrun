@@ -38,13 +38,23 @@ struct DatePattern {
     typealias Names = [String: [String]]
 
     func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:]) -> String {
-        let l = locale.held, w = cal.wall(d), p = cal.parts(w.day)
-        if cal.identifier != .gregorian, cal.identifier != .iso8601 { unready("dates as text in the calendar \(cal.identifier.rawValue)") }
+        let l = locale.held.dated(cal.identifier), w = cal.wall(d), p = cal.parts(w.day), month = cal.month(p), leaps = cal.identifier == .hebrew && cal.length(p.year, 6) > 0
         var out: [UInt8] = []
         out.reserveCapacity(24)
         let digits = l.digits
         var named = false
         func name(_ key: String, _ other: String, _ i: Int) { named = true; let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
+        /// A month by its name. The Hebrew Adar is another in a leap year, and the Chinese leap months say that they are.
+        func monthly(_ key: String, _ other: String, _ width: Int) {
+            let from = out.count
+            name(key, other, leaps && p.month == 7 ? 13 : month.number - 1)
+            if month.leap { leap(from, width) }
+        }
+        func leap(_ from: Int, _ width: Int) {
+            let forms = l.list("leap"), said = String(decoding: out[from...], as: UTF8.self)
+            out.removeLast(out.count - from); out += (width < forms.count ? forms[width] : "{0}bis").replacingOccurrences(of: "{0}", with: said).utf8
+        }
+        func monthNumber(_ n: Int) { let from = out.count; Civil.put(cal.identifier == .hebrew && !leaps && p.month > 6 ? p.month - 1 : month.number, n, &out); if month.leap { leap(from, 3) } }
         func more(_ c: Calendar.Component) -> Int { cal.component(c, from: d) }
         for piece in pieces {
             guard case let .field(c, n) = piece else { if case let .text(s) = piece { out += s.utf8 }; continue }
@@ -56,9 +66,10 @@ struct DatePattern {
                 let y = c == 117 ? p.year : more(.year)
                 if n == 2, c == 121 { Civil.put(abs(y) % 100, 2, &out) } else { Civil.put(y, n, &out) }
             case 89: let y = more(.yearForWeekOfYear); if n == 2 { Civil.put(abs(y) % 100, 2, &out) } else { Civil.put(y, n, &out) }
-            case 114, 85: Civil.put(p.year, n, &out) // r U
-            case 77: n > 2 ? name(n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", "Mw", p.month - 1) : Civil.put(p.month, n, &out)
-            case 76: n > 2 ? name(n == 3 ? "La" : n == 4 ? "Lw" : "Ln", n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", p.month - 1) : Civil.put(p.month, n, &out)
+            case 114: Civil.put(cal.related(p.year), n, &out) // the year of ours in which it begins
+            case 85: if let all = l.find("cycleyears"), all.count == 60 { named = true; out += all[(more(.year) - 1) % 60].utf8 } else { Civil.put(more(.year), n, &out) }
+            case 77: n > 2 ? monthly(n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", "Mw", n == 3 ? 1 : n == 4 ? 0 : 2) : monthNumber(n)
+            case 76: n > 2 ? monthly(n == 3 ? "La" : n == 4 ? "Lw" : "Ln", n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", n == 3 ? 1 : n == 4 ? 0 : 2) : monthNumber(n)
             case 100: Civil.put(p.day, n, &out)
             case 68: Civil.put(p.ofYear, n, &out)
             case 69: name(n <= 3 ? "Ea" : n == 4 ? "Ew" : n == 5 ? "En" : "Es", "Ea", p.weekday - 1)
@@ -82,7 +93,7 @@ struct DatePattern {
                 let part = c == 98 ? w.second / 3600 == 12 && sharp ? "noon" : "" : DatePattern.part(w.second / 3600, sharp, locale)
                 if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { named = true; out += s.utf8 } else { fallthrough }
             case 97: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aw", w.second >= 43200 ? 1 : 0)
-            case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", more(.era))
+            case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", cal.identifier == .japanese ? cal.modern(more(.era)) : more(.era))
             case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
             case 113: n > 2 ? name(n == 3 ? "qa" : n == 4 ? "qw" : "qn", n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
             case 119: Civil.put(more(.weekOfYear), n, &out)
@@ -136,7 +147,7 @@ struct DatePattern {
 
     /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March. `exact`: what is between the fields has to be just so.
     func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, exact: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
-        let l = locale.held, b = Array(said.utf8)
+        let l = locale.held.dated(cal.identifier), b = Array(said.utf8)
         var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?
 
         func white(_ k: Int) -> Int { // how long the space there is

@@ -177,7 +177,7 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
         get {
             if let template { return template }
             let f = DateFormatter()
-            f.locale = locale; f.dateStyle = .init(rawValue: dateStyle.rawValue)!; f.timeStyle = .init(rawValue: timeStyle.rawValue)!
+            f.locale = locale; f.calendar = calendar ?? .current; f.dateStyle = .init(rawValue: dateStyle.rawValue)!; f.timeStyle = .init(rawValue: timeStyle.rawValue)!
             return f.dateFormat
         }
         set { template = newValue }
@@ -187,7 +187,7 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
     public override init() { super.init() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open func string(from: Date, to: Date) -> String {
-        let locale = locale ?? .current, l = locale.held, fields = template ?? l.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue))
+        let locale = locale ?? .current, l = locale.held.dated((calendar ?? .current).identifier), fields = template ?? l.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue))
         if fields.isEmpty { return "" }
         var c = calendar ?? .current
         (c.timeZone, c.locale) = (timeZone ?? .current, locale)
