@@ -196,6 +196,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: back)
+        turn?.marks()
     }
     private var view: NavigationStack<C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.

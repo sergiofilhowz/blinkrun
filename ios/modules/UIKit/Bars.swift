@@ -560,6 +560,7 @@ extension UINavigationControllerDelegate {
         private func run(_ turn: PageTurn?, _ done: @escaping () -> Void) {
             self.turn = turn
             guard let turn else { return done() }
+            turn.marks()
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()
             turn.swing.after { [weak self] in
