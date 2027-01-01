@@ -1941,6 +1941,9 @@ IN_A_ROW lib_Foundation_Permissions_swift[] = {
 IN_A_ROW lib_Foundation_Paths_swift[] = {
 #embed "../../ios/lib/Foundation/Paths.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_PKCS12_swift[] = {
+#embed "../../ios/lib/Foundation/PKCS12.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Operation_swift[] = {
 #embed "../../ios/lib/Foundation/Operation.swift" suffix(,)
 10};
@@ -3355,6 +3358,7 @@ static const struct {
     {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift - 1},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift - 1},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift - 1},
+    {"lib/Foundation/PKCS12.swift", lib_Foundation_PKCS12_swift, sizeof lib_Foundation_PKCS12_swift - 1},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift - 1},
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift - 1},
     {"lib/Foundation/PersonNames.swift", lib_Foundation_PersonNames_swift, sizeof lib_Foundation_PersonNames_swift - 1},

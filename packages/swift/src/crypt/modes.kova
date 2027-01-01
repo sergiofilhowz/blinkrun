@@ -29,13 +29,18 @@ pub struct Blocks {
     size: u64,
     aes: ?Aes,
     des: ?Des,
+    rc2: ?Rc2,
 }
 
 pub fn Blocks.new(is_aes: bool, key: []u8) Blocks {
     if is_aes {
-        return Blocks{ size: 16, aes: Aes.new(key), des: null }
+        return Blocks{ size: 16, aes: Aes.new(key), des: null, rc2: null }
     }
-    return Blocks{ size: 8, aes: null, des: Des.new(key) }
+    return Blocks{ size: 8, aes: null, des: Des.new(key), rc2: null }
+}
+
+pub fn Blocks.of_rc2(key: []u8) Blocks {
+    return Blocks{ size: 8, aes: null, des: null, rc2: Rc2.new(key) }
 }
 
 fn turned(x: u64) u64 {
@@ -46,6 +51,10 @@ fn turned(x: u64) u64 {
 fn (b: Blocks).one(at: u64, back: bool) {
     if b.des != null {
         raw::set64(at, turned(b.des.block(turned(raw::get64(at)), back)))
+        return
+    }
+    if b.rc2 != null {
+        raw::set64(at, turned(b.rc2.block(turned(raw::get64(at)), back)))
         return
     }
     if b.aes != null {

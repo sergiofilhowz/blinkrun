@@ -245,33 +245,44 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private var ip: NWProtocolIP.Options.Version { (parameters.defaultProtocolStack.internetProtocol as! NWProtocolIP.Options).version }
 
     private func secure(_ o: sec_protocol_options_t, _ host: String) throws {
-        let w = wire!, name = o.name ?? host, s = _Secure(w.file, name, o.protocols, old: o.least.rawValue < 0x304, new: o.most == .TLSv13)
+        let w = wire!, name = o.name ?? host
+        let s = _Secure(w.file, name, o.protocols, suites: o.suites, old: o.least.rawValue < 0x304, new: o.most == .TLSv13, serves: listened, asks: o.asks ?? false, needs: o.needs)
+        if let i = o.identity { i.identity._show(s, i.others) }
+        for k in o.known { s.share(k.name, k.key) }
         w.secure = s
+        /// What was agreed on, as far as it is known
+        func agreed() -> [SecCertificate] {
+            let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }, name = listened ? s.host : name
+            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty || (IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)?) != nil ? nil : name))
+            return chain
+        }
+        /// Waits for the app's word.
+        func asked<T>(_ q: DispatchQueue, _ ask: @escaping (@escaping (T) -> Void) -> Void) throws -> T {
+            var said: T?
+            let me = stack
+            q.async { ask { if said == nil { said = $0; _wake(me) } } }
+            while said == nil { try check(); _park() }
+            try check()
+            return said!
+        }
         while true {
             let (p, n) = s.shake()
             switch p {
-            case .shaking:
+            case .shaking, .signing:
                 if n != -35 { throw NWError.tls(OSStatus(s.problem)) }
                 try wait(s.owes ? 5 : 1)
             case .judging:
-                let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }
-                let m = sec_protocol_metadata_t(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite), chain, s.protocol, IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)? == nil ? name : nil)
-                tls = NWProtocolTLS.Metadata(m)
+                let chain = agreed(), m = tls!.securityProtocolMetadata
                 var t: SecTrust?
-                guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
+                guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(!listened, listened ? nil : name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
                 var problem: OSStatus = 0
-                if let (judge, on) = o.judge {
-                    var said: Bool?
-                    let me = stack
-                    on.async { judge(m, OS_sec_trust(t!)) { if said == nil { said = $0; _wake(me) } } }
-                    while said == nil { try check(); _park() }
-                    try check()
-                    if !said! { problem = -9808 }
-                } else if o.asks, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
+                if let (judge, on) = o.judge { if try !asked(on, { judge(m, OS_sec_trust(t!), $0) }) { problem = -9808 } } else if o.asks ?? true, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
+                if problem == 0, !listened, s.isAsked, let (choose, on) = o.choose, let i = try asked(on, { choose(m, $0) }) { i.identity._show(s, i.others) }
                 s.trust(problem == 0, asked: o.judge != nil)
                 if problem != 0 { _ = s.flush(); throw NWError.tls(problem) }
             case .open:
                 while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } }
+                if tls == nil { _ = agreed() }
                 return
             case .over, .failed: throw NWError.tls(OSStatus(s.problem))
             }
@@ -685,7 +696,7 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     public func start(queue q: DispatchQueue) {
         guard queue == nil else { return }
         queue = q
-        if parameters.tls != nil { unready("NWListener with TLS") }
+        if parameters.tls != nil, parameters.udp { unready("TLS for datagrams") }
         guard newConnectionHandler != nil else { return become(.failed(posix(22))) }
         let (f, e) = bound()
         if e != 0 { return become(.failed(posix(e))) }
