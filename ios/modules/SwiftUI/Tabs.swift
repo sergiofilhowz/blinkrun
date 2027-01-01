@@ -118,7 +118,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling {
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "column", "stackName"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName"] { inner[told: name] = nil }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })

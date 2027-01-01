@@ -91,7 +91,9 @@ extension ScreenBox {
         if let bar { all.append(piece(.navigationBar, name: bar.name, at: seen(bar.frame), in: bar.inside, byPlace: true)) }
         all.append(piece(.other, in: content, byPlace: true))
         all.append(piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: low))
-        return [piece(.other, in: all)]
+        // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.
+        let more = env.told("oldStack") == false || env.told["column"] != nil ? hasBack ? 2 : 1 : 0
+        return [piece(.other, in: all)] + (0..<more).map { _ in piece(.toolbar, "Toolbar", name: "Toolbar", at: whole) }
     }
 }
 extension PressBox {

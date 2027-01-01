@@ -109,6 +109,28 @@ public struct EnvironmentValues: CustomStringConvertible {
         new.looks = before.looks
         return same ? before : new
     }
+    /// What it says otherwise than `e`, by name; nil for what it says no more.
+    func beyond(_ e: EnvironmentValues) -> Beyond? {
+        guard stamp != e.stamp else { return nil }
+        var out = Beyond()
+        for k in Set(own.keys).union(e.own.keys) { if let a = own[k], let b = e.own[k], alikeAny(a, b) { continue }; out.own[k] = .some(own[k]) }
+        for k in Set(told.keys).union(e.told.keys) { if let a = told[k], let b = e.told[k], alikeAll(a, b) { continue }; out.told[k] = .some(told[k]) }
+        return out.own.isEmpty && out.told.isEmpty ? nil : out
+    }
+    /// The same for who was in `e` and is where `b` came from now. What was said on the way from `e` to this one counts more.
+    mutating func take(_ b: Beyond, from e: EnvironmentValues) {
+        for (k, v) in b.own { switch (own[k], e.own[k]) { case (nil, nil): own[k] = v; case (let x?, let y?) where alikeAny(x, y): own[k] = v; default: break } }
+        for (k, v) in b.told { switch (told[k], e.told[k]) { case (nil, nil): told[k] = v; case (let x?, let y?) where alikeAll(x, y): told[k] = v; default: break } }
+        changed()
+    }
+    struct Beyond {
+        var own: [ObjectIdentifier: Any?] = [:], told: [String: [Any]?] = [:]
+        func says(_ b: Beyond) -> Bool {
+            own.count == b.own.count && told.count == b.told.count
+                && own.allSatisfy { k, v in b.own[k].map { w in v == nil && w == nil || v != nil && w != nil && alikeAny(v!, w!) } == true }
+                && told.allSatisfy { k, v in b.told[k].map { w in v == nil && w == nil || v != nil && w != nil && alikeAll(v!, w!) } == true }
+        }
+    }
     subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { put(ObjectIdentifier(name), self[own: name], newValue) } }
 }
 final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual = u } }

@@ -255,7 +255,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private var relinked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
-    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, scheme: ColorScheme?, named: Called.Same? }
+    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, named: Called.Same? }
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
@@ -339,7 +339,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
             for _ in 0..<2 {
                 var e = inner
                 e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall] : nil
-                e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0] } : nil
+                e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0, heads[i].closes] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
                 if i > 0 { e.dismiss = goesBack; e.isPresented = true }
                 func open<V: View>(_ v: V) { had = grow(had, v, e, self) }
@@ -418,11 +418,13 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, scheme: n.scheme, named: n.named?.same)
+        return Head(large: large, tall: large ? ScreenBox.tall + n.more : 0, tight: large || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true, scheme: n.scheme, named: n.named?.same)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
         if env.verticalSizeClass == .compact { return false }
+        // A screen that is pushed on an old `NavigationView` and has no title leaves no room for one.
+        if i > 0, n.title == nil, env.told["oldStack"] != nil { return false }
         guard n.title != nil || !n.items.isEmpty || i > 0 else { return false }
         return switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].large }
     }
@@ -519,6 +521,8 @@ final class ScreenBox: Box, Drawn {
     /// Those that lie on one piece of glass, or on none.
     final class Piece {
         var cells: [Box] = [], rooms: [CGRect] = [], frame = CGRect.zero, glass = true, prominent = false, isField = false
+        /// A space that doesn't grow is before it.
+        var isApart = false
         init(_ c: [Box]) { cells = c }
     }
     /// Over the keys there is nothing else.
@@ -555,7 +559,7 @@ final class ScreenBox: Box, Drawn {
         middle = at(.principal).flatMap(\.boxes)
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
         self.large = large && shows
-        (self.called, name) = (shows && middle.isEmpty ? called : nil, shows ? notes.title : nil)
+        (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek.map { $0.on && $0.at != .bottom } == true ? notes.title : nil)
         title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .systemFont(ofSize: notes.hasUnder ? 15 : 17, weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
         big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: 34, weight: .bold), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
@@ -584,12 +588,13 @@ final class ScreenBox: Box, Drawn {
         if let seek, sought || seek.at != .bottom { lone = [seek.field] + (seek.end.map { [$0] } ?? []) }
         if !notes.noBottom, !sought {
             if let seek, seek.at == .bottom, !notes.items.contains(where: \.isSeek) { low.append(seek.field) }
+            var apart = false
             for (k, one) in notes.items.enumerated().filter({ $0.element.at == .bottom }).map({ ($0.offset, items[$0.offset]) }) {
                 if notes.items[k].isSeek { if let seek { low.append(seek.field) }; continue }
-                if one.parts { low.append(nil); continue }
+                if one.parts { if ((notes.items[k].node as? any Told)?.toldValues[1] as? SpacerSizing) == .fixed { apart = true } else { low.append(nil); apart = false }; continue }
                 for b in one.boxes {
                     let loud = Self.isLoud(b, one.at)
-                    if b.isSpacer { low.append(nil) } else if !loud, !one.bare, case let last?? = low.last, !last.prominent, last.glass { last.cells.append(b) } else { let p = Piece([b]); (p.prominent, p.glass) = (loud, !one.bare); low.append(p) }
+                    if b.isSpacer { low.append(nil); apart = false } else if !loud, !one.bare, !apart, case let last?? = low.last, !last.prominent, last.glass { last.cells.append(b) } else { let p = Piece([b]); (p.prominent, p.glass, p.isApart, apart) = (loud, !one.bare, apart && low.last.map { $0 != nil } == true, false); low.append(p) }
                 }
             }
             let all = at(.status).flatMap(\.boxes)
@@ -614,7 +619,7 @@ final class ScreenBox: Box, Drawn {
             p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
                 let all = c.spoken(), isBack = c === back
                 guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
-                var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - 36) / 2)
+                var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - (r.height == 48 && Self.isPicture(c) ? 38 : 36)) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
                 if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = c.size(.unspecified).width + (r.height == 44 ? 4 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
                 // The one that ends a search is as large as its glass lets it.
@@ -635,7 +640,7 @@ final class ScreenBox: Box, Drawn {
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (bare || shows && title == nil && (lies || seek.map { $0.at != .bottom } == true) ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
+        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (bare || shows && title == nil && (lies || seek.map { $0.at != .bottom } == true) ? "_TtGC7SwiftUI32NavigationStackHosting" : shows && title == nil && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
@@ -721,12 +726,13 @@ final class ScreenBox: Box, Drawn {
                 x = p.frame.maxX + 12
             }
         } else if !low.isEmpty {
-            let y = isKeys ? frame.minY : end - lower.up, side: CGFloat = isKeys ? 16 : lower.side, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, lower.high) }, gaps = low.filter { $0 == nil }.count
+            let y = isKeys ? frame.minY : end - lower.up, side: CGFloat = isKeys ? 16 : lower.side, all = low.compactMap { $0 }, taken = all.reduce(0) { $0 + width($1, lower.high) + ($1.isApart ? 12 : 0) }, gaps = low.filter { $0 == nil }.count
             let room = max(0, span.width - 2 * side - taken), one = gaps > 0 ? room / CGFloat(gaps) : 0
             var x = gaps > 0 ? span.minX + side : span.midX - (taken + 12 * CGFloat(max(0, all.count - 1))) / 2
             for (i, p) in low.enumerated() {
                 guard let p else { x += one; continue }
                 let w = width(p, lower.high)
+                if p.isApart { x += 12 }
                 // One alone between two gaps is in the middle of the screen.
                 if gaps == 2, i > 0, low[i - 1] == nil, i + 1 < low.count, low[i + 1] == nil { lay(p, span.midX - w / 2, y, lower.high) } else { lay(p, x, y, lower.high) }
                 x += w
