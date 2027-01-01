@@ -72,14 +72,15 @@ extension EnvironmentValues {
             default: d.shadows.append(c.change.values[0] as! ShadowStyle)
             }
             return d
+        // What was said for the second level is for the second colour of a symbol: words of that level are a paler first.
         case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
-        case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: foregrounds))
+        case let h as HierarchicalShapeStyle: return dye(Deeper(level: h.level, of: Array(foregrounds.prefix(1))))
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
-            case is ForegroundStyle: return dye(Deeper(level: d.level, of: foregrounds))
-            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: foregrounds))
+            case is ForegroundStyle: return dye(Deeper(level: d.level, of: Array(foregrounds.prefix(1))))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: Array(foregrounds.prefix(1))))
             case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
             case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
             // The system's own, each with its name

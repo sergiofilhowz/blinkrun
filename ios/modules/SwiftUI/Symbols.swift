@@ -118,7 +118,7 @@ extension Image {
         case .hierarchical: (dye, share) = (.tiers(ink.ink(at)), ink.share)
         case .multicolor: (dye, share) = (.own(ink.ink(at)), ink.share)
         // The last style that is said is also for what stands further back.
-        case .palette: (dye, share) = (.each([HierarchicalShapeStyle.primary, .secondary, .tertiary][...min(2, last)].map { let d = pen.dye($0, e); return (d.ink(at), d.share) }), 1)
+        case .palette: (dye, share) = (.each((0...min(2, last)).map { let d = pen.dye(Deeper(level: $0, of: e.foregrounds), e); return (d.ink(at), d.share) }), 1)
         default: (dye, share) = (.one(ink.ink(at)), ink.share)
         }
         s.write(into: pen.list, in: r, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: draws, opacity: share, blend: ink.blend.core, turned: e.isTurned)

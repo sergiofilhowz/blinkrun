@@ -33,7 +33,7 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     }
     private static let mine = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
     /// `-name value` of the command line.
-    private static let said: [String: Any] = {
+    nonisolated(unsafe) private static var said: [String: Any] = {
         var out: [String: Any] = [:]
         let all = _native_arguments()
         for i in all.indices.dropFirst() where i + 1 < all.count && all[i].hasPrefix("-") && all[i].utf8.count > 1 && !all[i + 1].hasPrefix("-") { out[String(all[i].dropFirst())] = (try? PropertyListSerialization.propertyList(from: Data(all[i + 1].utf8), format: nil)) ?? all[i + 1] }
@@ -140,7 +140,7 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     open func removePersistentDomain(forName n: String) { let d = UserDefaults.domain(n); let had = !d.values.isEmpty; d.values = [:]; if had || d.path.map(Files.there) ?? false { d.touch(); NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self) } }
     open var volatileDomainNames: [String] { [UserDefaults.argumentDomain, UserDefaults.registrationDomain] + volatile.keys }
     open func volatileDomain(forName n: String) -> [String: Any] { n == UserDefaults.argumentDomain ? UserDefaults.said : n == UserDefaults.registrationDomain ? UserDefaults.domain(n).values : volatile[n] ?? [:] }
-    open func setVolatileDomain(_ v: [String: Any], forName n: String) { volatile[n] = v }
-    open func removeVolatileDomain(forName n: String) { volatile[n] = nil }
+    open func setVolatileDomain(_ v: [String: Any], forName n: String) { if n == UserDefaults.argumentDomain { UserDefaults.said = v } else { volatile[n] = v } }
+    open func removeVolatileDomain(forName n: String) { if n == UserDefaults.argumentDomain { UserDefaults.said = [:] } else { volatile[n] = nil } }
     open func objectIsForced(forKey k: String) -> Bool { false }
 }

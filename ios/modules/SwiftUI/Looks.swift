@@ -241,4 +241,4 @@ extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
     var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { self[told: "scopes"] != nil ? .systemFont(ofSize: 15) : .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
-extension LabeledContent: Made { func made(_ n: Node) -> some View { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } }
+extension LabeledContent: Made { func made(_ n: Node) -> some View { if n.inColumns { NamedRow(name: label, control: content).kept("worth") } else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } } }

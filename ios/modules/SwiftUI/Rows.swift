@@ -58,6 +58,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var inner = env
         inner[told: "inList"] = [look.side]
         inner[told: "inForm"] = v is any Filled ? [true] : nil
+        inner[told: "listTint"] = env.told["tint"]
         let choice = (v as? any Choosing)?.choice
         inner[told: "chooses"] = choice.map { !$0.many } == true ? [true] : nil
         super.take(v, inner)
