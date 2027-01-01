@@ -146,9 +146,17 @@ final class _Buffer<Element> {
         _buffer.count = n + 1
     }
     mutating func append<S: Sequence>(contentsOf newElements: S) where S.Element == Element {
+        // Plain ones that lie side by side go as one piece.
+        if _isPlain(Element.self), newElements.withContiguousStorageIfAvailable({ _append($0._from, $0.count) }) != nil { return }
         let more = newElements.underestimatedCount
         if more > 0 { _own(count + more, count > 0) }
         for one in newElements { append(one) }
+    }
+    private mutating func _append(_ from: Int, _ more: Int) {
+        let n = _buffer.count
+        if more > 0 { _own(n + more, n > 0) }
+        _copyBytes(_tail(_buffer) + n * _stride(Element.self), from, more * _stride(Element.self))
+        if more > 0 { _buffer.count = n + more }
     }
     mutating func insert(_ newElement: Element, at i: Int) {
         let n = _buffer.count
@@ -172,6 +180,7 @@ final class _Buffer<Element> {
         while i < high { _destroy(base + i * size, Element.self); i = i + 1 }
         _copyBytes(base + (low + more) * size, base + high * size, (n - high) * size)
         i = 0
+        if _isPlain(Element.self) { _copyBytes(base + low * size, _tail(items._buffer), more * size); _keep(items._buffer); i = more }
         while i < more { _store(base + (low + i) * size, items[i]); i = i + 1 }
         _buffer.count = n - (high - low) + more
     }
@@ -329,9 +338,7 @@ extension Array: Decodable where Element: Decodable {
     // Its own buffer, with its elements alone
     mutating func _unshare() {
         if _isUnique(&_buffer) && startIndex + _shift == 0 && endIndex + _shift == _buffer.count { return }
-        var all = [Element]()
-        all.reserveCapacity(count)
-        for one in self { all.append(one) }
+        let all = Array(self)
         _buffer = all._buffer
         _shift = 0 - startIndex
     }

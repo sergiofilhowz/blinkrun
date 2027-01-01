@@ -326,7 +326,7 @@ final class Load {
         try pause()
         let n = piece.count, task = task, session = session
         task.countOfBytesReceived += Int64(n)
-        if keep != nil { if keep!.count + n > keepMost { keep = nil } else { keep! += piece } }
+        if keep != nil { if max(keep!.count, whole.count) + n > keepMost { keep = nil } else if (task as? URLSessionDataTask)?.handler == nil { keep! += piece } }
         if let download = task as? URLSessionDownloadTask {
             var at = 0
             while at < n {
@@ -350,7 +350,11 @@ final class Load {
             if let f = d.feed {
                 f.add(piece)
                 while f.size > 1 << 20 { f.room.wait(until: limit); try check() }
-            } else if d.handler != nil { if whole.isEmpty, whole.capacity < n { whole = piece } else { whole += piece } }
+            } else if d.handler != nil {
+                // Room for all of it at once, where it is said how much that is
+                let all = Int(d.countOfBytesExpectedToReceive)
+                if whole.isEmpty, all <= n { whole = piece } else { if whole.isEmpty { whole.reserveCapacity(min(all, 1 << 28)) }; whole += piece }
+            }
             else if hasDelegate {
                 let bytes = Data(whole: piece)
                 handed += n

@@ -89,7 +89,8 @@ open class URLCache: NSObject, @unchecked Sendable {
         if (try? all.write(to: URL(fileURLWithPath: file(k)))) != nil { onDisk! += all.count; shrinkDisk() }
     }
     private func read(_ k: String) -> Entry? {
-        guard let d = try? Data(contentsOf: URL(fileURLWithPath: file(k))), let end = d.firstIndex(of: 10), let h = (try? JSONSerialization.jsonObject(with: d[..<end])) as? [String: Any], h["key"] as? String == k, let url = URL(string: h["url"] as? String ?? "") else { return nil }
+        let f = file(k)
+        guard _native_access(f, 0) == 0, let d = try? Data(contentsOf: URL(fileURLWithPath: f)), let end = d.firstIndex(of: 10), let h = (try? JSONSerialization.jsonObject(with: d[..<end])) as? [String: Any], h["key"] as? String == k, let url = URL(string: h["url"] as? String ?? "") else { return nil }
         let code = h["code"] as? Int ?? 0, type = h["type"] as? String ?? "", encoding = h["encoding"] as? String ?? "", length = h["length"] as? Int ?? -1
         let r = code == 0 ? URLResponse(url: url, mimeType: type, expectedContentLength: length, textEncodingName: nil) : HTTPURLResponse(url, code, h["version"] as? String ?? "", ((h["fields"] as? [[String]]) ?? []).map { ($0[0], $0[1]) })
         (r.mimeType, r.textEncodingName, r.expectedContentLength) = (type.isEmpty ? nil : type, encoding.isEmpty ? nil : encoding, Int64(length))
