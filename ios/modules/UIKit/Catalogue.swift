@@ -59,7 +59,7 @@ import Foundation
             let own = places["imageset:" + name], sign = own == nil ? places["symbolset:" + name] : nil
             guard files || own != nil || sign != nil else { return nil }
             if let p = pictures[name] { return p }
-            let p = own.map(set) ?? sign.map { _ in unready("the symbol \"\(name)\" of an app's catalogue") } ?? file(name)
+            let p = own.map(set) ?? sign.flatMap { f in SymbolTemplate.of(f) == nil ? nil : UIImage(.symbol(f), points: nil, scale: 3) } ?? file(name)
             p?.named = (name, title)
             pictures[name] = .some(p)
             return p

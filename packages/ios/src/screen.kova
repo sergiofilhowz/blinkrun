@@ -52,6 +52,9 @@ fn Screen.new(environment: []String) Screen {
 }
 
 fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
+    if kind == paint::ASKS_SYMBOL {
+        return paint::symbol(bytes)
+    }
     if s.easel == null {
         let easel: paint::Easel!std::IoError = paint::Easel.open(
             ["/usr/share/fonts", "/usr/local/share/fonts"],

@@ -1841,8 +1841,8 @@ static const uint8_t modules_UIKit_Stack_swift[] = {
 static const uint8_t modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift"
 };
-static const uint8_t modules_UIKit_SymbolDrawings_swift[] = {
-#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
+static const uint8_t modules_UIKit_SymbolLaw_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolLaw.swift"
 };
 static const uint8_t modules_UIKit_SymbolNames_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolNames.swift"
@@ -1853,8 +1853,8 @@ static const uint8_t modules_UIKit_SymbolPaint_swift[] = {
 static const uint8_t modules_UIKit_SymbolParts_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolParts.swift"
 };
-static const uint8_t modules_UIKit_SymbolSizes_swift[] = {
-#embed "../../ios/modules/UIKit/SymbolSizes.swift"
+static const uint8_t modules_UIKit_SymbolTemplate_swift[] = {
+#embed "../../ios/modules/UIKit/SymbolTemplate.swift"
 };
 static const uint8_t modules_UIKit_SymbolWords_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolWords.swift"
@@ -2598,11 +2598,11 @@ static const struct {
     {"modules/UIKit/Split.swift", modules_UIKit_Split_swift, sizeof modules_UIKit_Split_swift},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift},
-    {"modules/UIKit/SymbolDrawings.swift", modules_UIKit_SymbolDrawings_swift, sizeof modules_UIKit_SymbolDrawings_swift},
+    {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift},
     {"modules/UIKit/SymbolNames.swift", modules_UIKit_SymbolNames_swift, sizeof modules_UIKit_SymbolNames_swift},
     {"modules/UIKit/SymbolPaint.swift", modules_UIKit_SymbolPaint_swift, sizeof modules_UIKit_SymbolPaint_swift},
     {"modules/UIKit/SymbolParts.swift", modules_UIKit_SymbolParts_swift, sizeof modules_UIKit_SymbolParts_swift},
-    {"modules/UIKit/SymbolSizes.swift", modules_UIKit_SymbolSizes_swift, sizeof modules_UIKit_SymbolSizes_swift},
+    {"modules/UIKit/SymbolTemplate.swift", modules_UIKit_SymbolTemplate_swift, sizeof modules_UIKit_SymbolTemplate_swift},
     {"modules/UIKit/SymbolWords.swift", modules_UIKit_SymbolWords_swift, sizeof modules_UIKit_SymbolWords_swift},
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/SystemAsks.swift", modules_UIKit_SystemAsks_swift, sizeof modules_UIKit_SystemAsks_swift},
