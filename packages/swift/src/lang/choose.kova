@@ -2684,8 +2684,12 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Apply => {
-                if c.d == 2 && best.rank > 62 {
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 62 }
+                // `d` may be from another way, where it was known what is called.
+                if c.d == 2 && !c.now && best.rank > 62 {
+                    let called: u32 = w->head(c.a)
+                    if w.types.kind(called) == Kd.Function {
+                        best = Step{ kind: Sk.Body, at: u32(i), rank: 62 }
+                    }
                 }
             }
             Ck.Named => {
