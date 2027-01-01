@@ -597,17 +597,17 @@ fn (f: Fetch).may_log_in() bool {
 
 // What somebody may be asked for a name for: the server wants one, and nobody here has one that it
 // takes.
-pub fn (s: Session).wants_name(f: Fetch, response: net::Response) ?login::Offer {
+pub fn (s: Session).wants_name(f: Fetch, status: u16, answer: headers::Headers) ?login::Offer {
     if (
-        response.status != 401
+        status != 401
         || f.stage != Stage.Main
         || !f.uses_credentials()
         || f.ask.headers.has("authorization")
-        || (!f.tried_login && s.login_for(f, response.headers) != null)
+        || (!f.tried_login && s.login_for(f, answer) != null)
     ) {
         return null
     }
-    return login::offer_of(response.headers, f.hop.url)
+    return login::offer_of(answer, f.hop.url)
 }
 
 // Whether the server didn't take the name that it was given.

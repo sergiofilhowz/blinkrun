@@ -1,9 +1,7 @@
 import net
-import net::cookies
 import net::fetch
 import net::login
 import net::url
-import std
 import std::mem
 import web
 
@@ -54,7 +52,11 @@ fn (e: mut Engine)->asks_name(store: u32, id: u32, event: net::Event) bool {
             return false
         }
     }
-    let offer: ?login::Offer = home.session.wants_name(flight.fetch, response)
+    let offer: ?login::Offer = home.session.wants_name(
+        flight.fetch,
+        response.status,
+        response.headers,
+    )
     if offer == null {
         return false
     }
