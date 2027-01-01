@@ -292,25 +292,91 @@ fn (w: mut Program)->require(g: u32, list: u32, at: Where) {
             }
         }
     }
+    var done = List<bool>.new()
     for i in 0..<w.p.tree.count(list) {
-        let r: Node = w.node(w.p.tree.item(list, i))
-        if w.is_plain_bound(r) {
-            continue
-        }
-        w.wants_value = true
-        let left: u32 = w->read_type(r.a, at)
-        if left == T_ERROR {
-            continue
-        }
-        if r.c != 0 {
-            w.wants_value = true
-            let right: u32 = w->read_type(r.b, at)
-            w->require_same(g, left, right)
-            w->follow_same(g, left)
-        } else {
-            w->constrain(g, left, r.b, at)
+        done->push(w.is_plain_bound(w.node(w.p.tree.item(list, i))))
+    }
+    for i in 0..<w.p.tree.count(list) {
+        w->require_one(g, list, i, mut done, at)
+    }
+}
+
+// One of `where …`, after those that say what the types in it are: `C.Element: Identifiable` before
+// what names a `C.Element.ID`.
+fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<bool>, at: Where) {
+    if done[i] {
+        return
+    }
+    done[i] = true
+    let r: Node = w.node(w.p.tree.item(list, i))
+    for k in 0..<w.p.tree.count(list) {
+        if !done[k] {
+            let bound: Node = w.node(w.p.tree.item(list, k))
+            if bound.c == 0 && (w.names_within(r.a, bound.a) || w.names_within(r.b, bound.a)) {
+                w->require_one(g, list, k, mut done, at)
+            }
         }
     }
+    w.wants_value = true
+    let left: u32 = w->read_type(r.a, at)
+    if left == T_ERROR {
+        return
+    }
+    if r.c != 0 {
+        w.wants_value = true
+        let right: u32 = w->read_type(r.b, at)
+        w->require_same(g, left, right)
+        w->follow_same(g, left)
+    } else {
+        w->constrain(g, left, r.b, at)
+    }
+}
+
+// Whether a type names something in what `path` names: `C.Element.ID` something in `C.Element`.
+fn (w: Program).names_within(node: u32, path: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TypeArray, Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked, Nk.TypeMeta, Nk.TypeRepeat => {
+            return w.names_within(n.a, path)
+        }
+        Nk.TypeDictionary => return w.names_within(n.a, path) || w.names_within(n.b, path)
+        Nk.TypeName => {
+            if n.c != 0 && (w.is_same_path(n.c, path) || w.names_within(n.c, path)) {
+                return true
+            }
+            for x in w.p.tree.items(n.b) {
+                if w.names_within(x, path) {
+                    return true
+                }
+            }
+            return false
+        }
+        Nk.TypeTuple, Nk.TypeFunction => {
+            if n.kind == Nk.TypeFunction && w.names_within(n.b, path) {
+                return true
+            }
+            for x in w.p.tree.items(n.a) {
+                if w.names_within(w.node(x).b, path) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return false
+    }
+}
+
+// The same names, one in the other.
+fn (w: Program).is_same_path(a: u32, b: u32) bool {
+    let x: Node = w.node(a)
+    let y: Node = w.node(b)
+    if x.kind != Nk.TypeName || y.kind != Nk.TypeName || x.a != y.a {
+        return false
+    }
+    if x.c == 0 || y.c == 0 {
+        return x.c == y.c
+    }
+    return w.is_same_path(x.c, y.c)
 }
 
 // `T: P`
