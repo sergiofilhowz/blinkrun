@@ -6,8 +6,12 @@ import CoreGraphics
 @_foreign public nonisolated enum NSWritingDirection: Int, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public nonisolated enum NSLineBreakMode: Int, Sendable { case byWordWrapping, byCharWrapping, byClipping, byTruncatingHead, byTruncatingTail, byTruncatingMiddle }
 @_foreign public nonisolated struct NSUnderlineStyle: OptionSet, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400), byWord = Self(rawValue: 0x8000) }
-@_foreign public nonisolated struct NSStringDrawingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let usesLineFragmentOrigin = Self(rawValue: 1), usesFontLeading = Self(rawValue: 2), truncatesLastVisibleLine = Self(rawValue: 32) }
-public nonisolated final class NSStringDrawingContext: NSObject {}
+@_foreign public nonisolated struct NSStringDrawingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let usesLineFragmentOrigin = Self(rawValue: 1), usesFontLeading = Self(rawValue: 2), truncatesLastVisibleLine = Self(rawValue: 32), usesDeviceMetrics = Self(rawValue: 8) }
+/// How much smaller words may be drawn than they are where there is too little room, and what came of it.
+open nonisolated class NSStringDrawingContext: NSObject {
+    open var minimumScaleFactor: CGFloat = 0
+    open fileprivate(set) var actualScaleFactor: CGFloat = 1, totalBounds = CGRect.zero
+}
 
 extension NSAttributedString.Key {
     public nonisolated static let font = Self(rawValue: "NSFont"), foregroundColor = Self(rawValue: "NSColor"), backgroundColor = Self(rawValue: "NSBackgroundColor"), paragraphStyle = Self(rawValue: "NSParagraphStyle"), attachment = Self(rawValue: "NSAttachment"), link = Self(rawValue: "NSLink"), kern = Self(rawValue: "NSKern"), tracking = Self(rawValue: "CTTracking")
@@ -114,6 +118,26 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
 
 @MainActor @preconcurrency open class NSTextAttachment: NSObject {
     open var image: UIImage?, bounds = CGRect.zero, contents: Data?, fileType: String?, lineLayoutPadding: CGFloat = 0, allowsTextAttachmentView = true
+    /// Whether a view shows it, which a class that is registered for its type says how to make.
+    open var usesTextAttachmentView: Bool { allowsTextAttachmentView && fileType.flatMap { Self.textAttachmentViewProviderClass(forFileType: $0) } != nil }
+    private static var makers: [String: AnyClass] = [:]
+    open class func registerViewProviderClass(_ c: AnyClass, forFileType t: String) { makers[t] = c }
+    open class func textAttachmentViewProviderClass(forFileType t: String) -> AnyClass? { makers[t] }
+    static var hasViews: Bool { !makers.isEmpty }
+    /// Who makes its view, which one attachment has one of.
+    private var maker: NSTextAttachmentViewProvider?
+    func maker(_ parent: UIView?, _ l: any NSTextLocation, _ c: NSTextContainer?) -> NSTextAttachmentViewProvider? { if maker == nil { maker = viewProvider(for: parent, location: l, textContainer: c) }; return maker }
+    /// How much room it has in a line.
+    func room(_ a: [NSAttributedString.Key: Any], _ i: Int, _ width: CGFloat) -> CGRect {
+        let r = CGRect(x: 0, y: 0, width: width, height: 0), l = Mark(i)
+        return maker(nil, l, nil)?.attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero) ?? attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero)
+    }
+    open func viewProvider(for parent: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider? {
+        guard usesTextAttachmentView, let c = fileType.flatMap({ Self.textAttachmentViewProviderClass(forFileType: $0) }) as? NSTextAttachmentViewProvider.Type else { return nil }
+        return c.init(textAttachment: self, parentView: parent, textLayoutManager: textContainer?.textLayoutManager, location: location)
+    }
+    open func image(for b: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?) -> UIImage? { image(forBounds: b, textContainer: c, characterIndex: 0) }
+    open func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?, proposedLineFragment r: CGRect, position p: CGPoint) -> CGRect { attachmentBounds(for: c, proposedLineFragment: r, glyphPosition: p, characterIndex: (location as? Mark)?.at ?? 0) }
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
     public init(data: Data?, ofType type: String?) { (contents, fileType) = (data, type) }
     public required init?(coder: NSCoder) { unready("an attachment out of an archive") }
@@ -122,13 +146,16 @@ public nonisolated final class NSShadow: NSObject, @unchecked Sendable { public 
     open func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { bounds != .zero ? bounds : CGRect(origin: .zero, size: image?.size ?? .zero) }
     public nonisolated static let character = 0xFFFC
 }
-extension NSAttributedString { @MainActor public convenience init(attachment: NSTextAttachment) { self.init(string: "\u{FFFC}", attributes: [.attachment: attachment]) } }
+extension NSAttributedString {
+    @MainActor public convenience init(attachment: NSTextAttachment) { self.init(string: "\u{FFFC}", attributes: [.attachment: attachment]) }
+    @MainActor public convenience init(attachment: NSTextAttachment, attributes: [NSAttributedString.Key: Any]) { self.init(string: "\u{FFFC}", attributes: attributes.merging([.attachment: attachment]) { $1 }) }
+}
 
 extension NSString {
     @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines(font: a?[.font] as? UIFont ?? .systemFont(ofSize: 12)).whole }
     @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(at: p) }
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .systemFont(ofSize: 12)) }
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .systemFont(ofSize: 12), context) }
 }
 /// A `String` has what Objective-C gives its `NSString`.
 extension String {
@@ -148,7 +175,27 @@ extension NSAttributedString {
         if r.height > 0, let fit = Optional(t.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count), fit < t.lines.count, fit > 0 { t = lines(width: r.width, atMost: fit); return drawLines(t, at: r.origin, mode: .byClipping, room: r.width) }
         drawLines(t, at: r.origin, mode: mode, room: r.width)
     }
+    /// As it is, or so much smaller that it fits, as far as a context lets it.
+    @MainActor private func fitted(_ s: CGSize, _ font: UIFont, _ c: NSStringDrawingContext?) -> NSAttributedString {
+        c?.actualScaleFactor = 1
+        guard let c, c.minimumScaleFactor > 0, c.minimumScaleFactor < 1, s.width > 0, s.height > 0, length > 0 else { return self }
+        func fits(_ t: NSAttributedString) -> Bool { let w = t.lines(width: s.width, font: font); return w.size.height <= s.height + 0.5 && w.size.width <= s.width + 0.5 }
+        var k: CGFloat = 1, out: NSAttributedString = self
+        while k > c.minimumScaleFactor, !fits(out) { k = max(c.minimumScaleFactor, k - 0.02); out = smaller(k, font) }
+        c.actualScaleFactor = k
+        return out
+    }
+    @MainActor private func smaller(_ k: CGFloat, _ usual: UIFont) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: self)
+        enumerateAttribute(.font, in: NSRange(location: 0, length: length)) { f, r, _ in let f = f as? UIFont ?? usual; m.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) }
+        return m
+    }
     @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) {
+        if let context, context.minimumScaleFactor > 0 {
+            let own = fitted(r.size, .systemFont(ofSize: 12), context)
+            context.totalBounds = own.rect(r.size, options, .systemFont(ofSize: 12), nil)
+            return own.draw(with: r, options: options, context: nil)
+        }
         guard options.contains(.usesLineFragmentOrigin) else {
             // One line, that stands on the point.
             let one = lines(atMost: 1)
@@ -158,8 +205,10 @@ extension NSAttributedString {
         let all = lines(width: r.width), fit = max(1, all.lines.prefix { $0.top + $0.height <= r.height + 0.5 }.count)
         drawLines(fit < all.lines.count ? lines(width: r.width, atMost: fit) : all, at: r.origin, mode: .byTruncatingTail, room: r.width)
     }
-    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .systemFont(ofSize: 12)) }
-    @MainActor fileprivate func rect(_ s: CGSize, _ options: NSStringDrawingOptions, _ font: UIFont) -> CGRect {
+    @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], context: NSStringDrawingContext?) -> CGRect { rect(s, options, .systemFont(ofSize: 12), context) }
+    @MainActor fileprivate func rect(_ s: CGSize, _ options: NSStringDrawingOptions, _ font: UIFont, _ context: NSStringDrawingContext?) -> CGRect {
+        if let context { let own = fitted(s, font, context).rect(s, options, font, nil); context.totalBounds = own; return own }
+        if options.contains(.usesDeviceMetrics) { unready("a text measured by the ink of its letters") }
         // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
         guard options.contains(.usesLineFragmentOrigin) else {
             let first = string.utf16.firstIndex { [10, 13, 0x2028, 0x2029].contains($0) }.map { string.utf16.distance(from: string.utf16.startIndex, to: $0) }
@@ -190,6 +239,9 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     @MainActor open private(set) var layoutManagers: [NSLayoutManager] { get { layouts } set { layouts = newValue } }
     nonisolated(unsafe) private var layouts: [NSLayoutManager] = []
     private var open = 0, processing = false
+    /// The newer text layout's text, which hears of every edit too.
+    @MainActor open var textStorageObserver: (any NSTextStorageObserving)? { get { watcher } set { watcher = newValue } }
+    nonisolated(unsafe) private weak var watcher: (any NSTextStorageObserving)?
     public private(set) var editedMask: EditActions = [], editedRange = NSRange(location: NSNotFound, length: 0), changeInLength = 0
     @MainActor open func addLayoutManager(_ m: NSLayoutManager) { layouts.append(m); m.textStorage = self }
     /// From where the last of a view is let go too, which says no actor.
@@ -215,6 +267,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
             own.told?.textStorage(own, willProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
             own.told?.textStorage(own, didProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
             for one in own.layouts { one.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange) }
+            own.watcher?.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange)
             own.processing = false
         }
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
@@ -228,9 +281,19 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
 // MARK: The layout
 
 @MainActor @preconcurrency open class NSTextContainer: NSObject {
-    open var size: CGSize, lineFragmentPadding: CGFloat = 5, maximumNumberOfLines = 0, lineBreakMode = NSLineBreakMode.byWordWrapping, widthTracksTextView = false, heightTracksTextView = false
-    open var exclusionPaths: [UIBezierPath] = [] { didSet { layoutManager?.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil) } }
+    open var size: CGSize, widthTracksTextView = false, heightTracksTextView = false
+    open var lineFragmentPadding: CGFloat = 5 { didSet { if lineFragmentPadding != oldValue { changed() } } }
+    open var maximumNumberOfLines = 0 { didSet { if maximumNumberOfLines != oldValue { changed() } } }
+    open var lineBreakMode = NSLineBreakMode.byWordWrapping { didSet { if lineBreakMode != oldValue { changed() } } }
+    open var exclusionPaths: [UIBezierPath] = [] { didSet { changed() } }
+    private func changed() { layoutManager?.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); textLayoutManager?.changed() }
     open weak var layoutManager: NSLayoutManager?
+    open internal(set) weak var textLayoutManager: NSTextLayoutManager?
+    open func replaceLayoutManager(_ m: NSLayoutManager) {
+        guard let old = layoutManager, old !== m else { return }
+        if let s = old.textStorage { s.removeLayoutManager(old); s.addLayoutManager(m) }
+        while let c = old.textContainers.first { old.removeTextContainer(at: 0); m.addTextContainer(c) }
+    }
     public init(size: CGSize) { self.size = size }
     @MainActor public override convenience init() { self.init(size: .zero) }
     open var isSimpleRectangular: Bool { exclusionPaths.isEmpty }
@@ -240,11 +303,28 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs: UnsafePointer<CGGlyph>, properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) -> Int
     func layoutManager(_ m: NSLayoutManager, shouldSetLineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in: NSTextContainer, forGlyphRange: NSRange) -> Bool
     func layoutManager(_ m: NSLayoutManager, shouldUse: NSLayoutManager.ControlCharacterAction, forControlCharacterAt: Int) -> NSLayoutManager.ControlCharacterAction
+    func layoutManager(_ m: NSLayoutManager, lineSpacingAfterGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat
+    func layoutManager(_ m: NSLayoutManager, paragraphSpacingBeforeGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat
+    func layoutManager(_ m: NSLayoutManager, paragraphSpacingAfterGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat
+    func layoutManager(_ m: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt: Int) -> Bool
+    func layoutManager(_ m: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt: Int) -> Bool
+    func layoutManagerDidInvalidateLayout(_ m: NSLayoutManager)
+    func layoutManager(_ m: NSLayoutManager, didCompleteLayoutFor: NSTextContainer?, atEnd: Bool)
+    func layoutManager(_ m: NSLayoutManager, textContainer: NSTextContainer, didChangeGeometryFrom: CGSize)
 }
 extension NSLayoutManagerDelegate {
     public func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs: UnsafePointer<CGGlyph>, properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange: NSRange) -> Int { 0 }
     public func layoutManager(_ m: NSLayoutManager, shouldSetLineFragmentRect: UnsafeMutablePointer<CGRect>, lineFragmentUsedRect: UnsafeMutablePointer<CGRect>, baselineOffset: UnsafeMutablePointer<CGFloat>, in: NSTextContainer, forGlyphRange: NSRange) -> Bool { false }
     public func layoutManager(_ m: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt: Int) -> NSLayoutManager.ControlCharacterAction { a }
+    // No number is: as the paragraph's style says.
+    public func layoutManager(_ m: NSLayoutManager, lineSpacingAfterGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat { .nan }
+    public func layoutManager(_ m: NSLayoutManager, paragraphSpacingBeforeGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat { .nan }
+    public func layoutManager(_ m: NSLayoutManager, paragraphSpacingAfterGlyphAt: Int, withProposedLineFragmentRect: CGRect) -> CGFloat { .nan }
+    public func layoutManager(_ m: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt: Int) -> Bool { true }
+    public func layoutManager(_ m: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt: Int) -> Bool { true }
+    public func layoutManagerDidInvalidateLayout(_ m: NSLayoutManager) {}
+    public func layoutManager(_ m: NSLayoutManager, didCompleteLayoutFor: NSTextContainer?, atEnd: Bool) {}
+    public func layoutManager(_ m: NSLayoutManager, textContainer: NSTextContainer, didChangeGeometryFrom: CGSize) {}
 }
 @_foreign public nonisolated struct NSGlyphProperty: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let null = Self(rawValue: 1), controlCharacter = Self(rawValue: 2), elastic = Self(rawValue: 4), nonBaseCharacter = Self(rawValue: 8) }
 @_foreign public nonisolated struct NSControlCharacterAction: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let zeroAdvancement = Self(rawValue: 1), whitespace = Self(rawValue: 2), horizontalTab = Self(rawValue: 4), lineBreak = Self(rawValue: 8), paragraphBreak = Self(rawValue: 16), containerBreak = Self(rawValue: 32) }
@@ -257,28 +337,56 @@ extension NSLayoutManagerDelegate {
     open var allowsNonContiguousLayout = false, usesFontLeading = true, showsInvisibleCharacters = false, showsControlCharacters = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
     open var hasNonContiguousLayout: Bool { false }
     @MainActor public override init() { super.init() }
-    open func addTextContainer(_ c: NSTextContainer) { textContainers.append(c); c.layoutManager = self }
-    open func removeTextContainer(at i: Int) { textContainers.remove(at: i).layoutManager = nil }
+    /// Words go on into the next container where one is full; that isn't here, and a second one that is asked for anything says so.
+    open func addTextContainer(_ c: NSTextContainer) { textContainers.append(c); c.layoutManager = self; laid = nil }
+    open func insertTextContainer(_ c: NSTextContainer, at i: Int) { textContainers.insert(c, at: i); c.layoutManager = self; laid = nil }
+    open func removeTextContainer(at i: Int) { textContainers.remove(at: i).layoutManager = nil; laid = nil }
+    open func textContainerChangedGeometry(_ c: NSTextContainer) { laid = nil }
+    /// A container of the newer text layout, which isn't told of this one.
+    func adopt(_ c: NSTextContainer?) { textContainers = c.map { [$0] } ?? [] }
     // MARK: The lines. A glyph for each UTF-16 unit, and one container.
 
+    /// What no line has to do with: how letters look only as long as somebody says so, and paragraphs that aren't shown.
+    var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
+    private var painted: NSTextStorage?
+    var folds: [NSRange] = []
+    private var looks: NSTextStorage? {
+        guard !overlay.isEmpty, let s = textStorage else { return textStorage }
+        if let painted { return painted }
+        let all = NSTextStorage(attributedString: s), whole = NSRange(location: 0, length: s.length)
+        for one in overlay { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
+        painted = all
+        return all
+    }
     private struct Laid { var text: TextLines, rects: [CGRect], used: [CGRect], bases: [CGFloat], size: CGSize, whole: CGRect, count: Int }
     private var laid: Laid?, properties: [GlyphProperty]?
     /// Around shapes, whether a paragraph begins under the one before it, as in the newer of Apple's two ways to lay out text.
     var startsParagraphsApart = false
-    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { laid = nil }
-    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
+    open func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange, changeInLength: Int, invalidatedRange: NSRange) { (laid, painted) = (nil, nil) }
+    open func invalidateLayout(forCharacterRange: NSRange, actualCharacterRange a: NSRangePointer?) { let was = laid != nil; (laid, painted) = (nil, nil); a?.pointee = forCharacterRange; if was { delegate?.layoutManagerDidInvalidateLayout(self) } }
     open func invalidateGlyphs(forCharacterRange: NSRange, changeInLength: Int, actualCharacterRange a: NSRangePointer?) { laid = nil; a?.pointee = forCharacterRange }
     open func invalidateDisplay(forCharacterRange: NSRange) {}
     open func invalidateDisplay(forGlyphRange: NSRange) {}
     /// Whether it lays out what somebody writes: what is read from the right then stands there.
     var writes = false
+    /// The newer text layout sees to it that the text is there.
+    var before: (() -> Void)?
     private var lines: Laid {
+        before?()
         let size = textContainers.first?.size ?? .zero
         if let laid, laid.size == size { return laid }
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), rects: [], used: [], bases: [], size: .zero, whole: .zero, count: 0) }
         let storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = size.width <= 0 || size.width > 1e6, count = storage.length
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .systemFont(ofSize: 12), hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (writes, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
+            if let delegate {
+                way.mayEnd = { $1 ? delegate.layoutManager(self, shouldBreakLineByHyphenatingBeforeCharacterAt: $0) : delegate.layoutManager(self, shouldBreakLineByWordBeforeCharacterAt: $0) }
+                way.gaps = { r, rect in
+                    let end = max(r.lowerBound, r.upperBound - 1), line = delegate.layoutManager(self, lineSpacingAfterGlyphAt: end, withProposedLineFragmentRect: rect), before = delegate.layoutManager(self, paragraphSpacingBeforeGlyphAt: r.lowerBound, withProposedLineFragmentRect: rect), after = delegate.layoutManager(self, paragraphSpacingAfterGlyphAt: end, withProposedLineFragmentRect: rect)
+                    return (line.isNaN ? nil : line, before.isNaN ? nil : before, after.isNaN ? nil : after)
+                }
+            }
+            if let mayEnd { way.mayEnd = mayEnd }
             if c.exclusionPaths.isEmpty { return }
             let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }
             (way.pad, way.sharesRows) = (pad, !startsParagraphsApart)
@@ -292,13 +400,17 @@ extension NSLayoutManagerDelegate {
             var used = CGRect(x: line.x, y: rect.minY, width: line.space == nil ? line.full + 2 * pad : min(line.full + 2 * pad, rect.maxX - line.x), height: rect.height), base = line.baseline - line.top
             let was = rect.height
             if let delegate, !line.range.isEmpty { laid = Laid(text: text, rects: [], used: [], bases: [], size: size, whole: .zero, count: count); _ = delegate.layoutManager(self, shouldSetLineFragmentRect: &rect, lineFragmentUsedRect: &used, baselineOffset: &base, in: c, forGlyphRange: NSRange(line.range)) }
+            if folds.contains(where: { NSLocationInRange(line.range.lowerBound, $0) }) { rect.size.height = 0; used.size.height = 0 }
             down += rect.height - was
             out.rects.append(rect); out.used.append(used); out.bases.append(base)
             out.whole = out.whole.union(used)
         }
         laid = out
+        delegate?.layoutManager(self, didCompleteLayoutFor: c, atEnd: true)
         return out
     }
+    /// Whether the newer text layout's delegate lets a line end before a letter, with a hyphen or without.
+    var mayEnd: ((Int, Bool) -> Bool)?
     /// The units that a delegate says take no room.
     private func hidden(_ storage: NSTextStorage) -> [Bool]? {
         guard let delegate, storage.length > 0 else { return nil }
@@ -314,6 +426,39 @@ extension NSLayoutManagerDelegate {
         var all = properties ?? [GlyphProperty](repeating: [], count: textStorage?.length ?? 0)
         for i in 0..<r.length where characterIndexes[i] < all.count { all[characterIndexes[i]] = p[i] }
         properties = all
+    }
+    /// A line, as the newer text layout tells of it.
+    struct Row { var range = 0..<0, rect = CGRect.zero, x: CGFloat = 0, width: CGFloat = 0, base: CGFloat = 0 }
+    /// The lines of a paragraph; with `extra` the empty one under the last line break is the last paragraph's.
+    func rows(_ r: NSRange, extra wanted: Bool) -> [Row] {
+        let l = lines
+        guard !l.rects.isEmpty else { return [] }
+        return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - (wanted && NSMaxRange(r) == l.count ? 0 : 1)), l)).map { n in let one = l.text.lines[n]; return Row(range: one.range, rect: l.rects[n], x: pad + one.x, width: one.width, base: l.bases[n]) }
+    }
+    /// A piece for each line that the range is in, with the letters it has.
+    func segments(_ r: NSRange, toTheEdge: Bool) -> [(range: NSRange, rect: CGRect, base: CGFloat, line: NSRange)] {
+        let l = lines
+        guard !l.rects.isEmpty else { return [] }
+        return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l)).flatMap { n -> [(range: NSRange, rect: CGRect, base: CGFloat, line: NSRange)] in
+            let one = l.text.lines[n].range, from = max(one.lowerBound, r.location), own = NSRange(location: from, length: max(0, min(one.upperBound, NSMaxRange(r)) - from))
+            if own.length == 0 { return [(own, CGRect(x: pen(from), y: l.rects[n].minY, width: 0, height: l.rects[n].height), l.bases[n], NSRange(one))] }
+            return pieces(own, toTheEdge: toTheEdge && NSMaxRange(r) >= one.upperBound).map { (own, $0, l.bases[n], NSRange(one)) }
+        }
+    }
+    func isLeftward(paragraphAt i: Int) -> Bool { let l = lines; return l.text.ways.map { l.count > 0 && $0.level(ofParagraphAt: min(i, l.count - 1)) & 1 == 1 } ?? false }
+    func width(at i: Int) -> CGFloat { let l = lines; return l.text.advances.indices.contains(i) ? l.text.advances[i] : 0 }
+    /// The place so many lines under another, that far across.
+    func beside(_ i: Int, _ more: Int, _ x: CGFloat) -> Int {
+        let l = lines
+        guard !l.rects.isEmpty else { return i }
+        let n = line(of: i, l) + more
+        return n < 0 ? 0 : n >= l.rects.count ? l.count : place(CGPoint(x: x, y: l.rects[n].midY))
+    }
+    func draw(_ r: NSRange, at p: CGPoint, in ctx: CGContext) {
+        UIGraphicsPushContext(ctx)
+        drawBackground(forGlyphRange: r, at: p)
+        drawGlyphs(forGlyphRange: r, at: p)
+        UIGraphicsPopContext()
     }
     private func line(of i: Int, _ l: Laid) -> Int {
         var (low, high) = (0, l.text.lines.count - 1)
@@ -444,23 +589,62 @@ extension NSLayoutManagerDelegate {
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where !l.text.lines[n].range.isEmpty { f(l.rects[n], l.used[n], c, NSRange(l.text.lines[n].range), &stop); if stop.boolValue { return } }
     }
     open func drawBackground(forGlyphRange r: NSRange, at p: CGPoint) {
-        guard let ctx = UIGraphicsGetCurrentContext(), let storage = textStorage, r.length > 0 else { return }
+        guard let ctx = UIGraphicsGetCurrentContext(), let storage = looks, r.length > 0 else { return }
         storage.enumerateAttribute(.backgroundColor, in: r) { v, part, _ in
             guard let c = v as? UIColor else { return }
             ctx.saveGState()
             ctx.setFillColor(c.cgColor)
-            for one in self.pieces(part, toTheEdge: false) { ctx.fill(one.offsetBy(dx: p.x, dy: p.y)) }
+            let all = self.pieces(part, toTheEdge: false).map { $0.offsetBy(dx: p.x, dy: p.y) }
+            self.fillBackgroundRectArray(all, count: all.count, forCharacterRange: part, color: c)
             ctx.restoreGState()
         }
     }
+    open func fillBackgroundRectArray(_ all: UnsafePointer<CGRect>, count: Int, forCharacterRange: NSRange, color: UIColor) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; for i in 0..<count { ctx.fill(all[i]) } }
+    /// An app's own manager may draw the lines under words, and those through them, in its own way.
+    private func rules(_ r: NSRange, _ storage: NSTextStorage, at p: CGPoint, under: Bool) {
+        storage.enumerateAttribute(under ? .underlineStyle : .strikethroughStyle, in: r) { v, part, _ in
+            guard let style = CoreGraphics.number(v).map({ Int($0) }) ?? (v as? NSUnderlineStyle)?.rawValue, style & 0xF != 0 else { return }
+            for one in self.segments(part, toTheEdge: false) {
+                let rect = self.lineFragmentRect(forGlyphAt: one.line.location, effectiveRange: nil)
+                if under { self.underlineGlyphRange(one.range, underlineType: NSUnderlineStyle(rawValue: style), lineFragmentRect: rect, lineFragmentGlyphRange: one.line, containerOrigin: p) }
+                else { self.strikethroughGlyphRange(one.range, strikethroughType: NSUnderlineStyle(rawValue: style), lineFragmentRect: rect, lineFragmentGlyphRange: one.line, containerOrigin: p) }
+            }
+        }
+    }
+    private func rule(_ r: NSRange, _ k: NSAttributedString.Key, _ style: NSUnderlineStyle, at p: CGPoint) {
+        guard let storage = looks, r.length > 0 else { return }
+        // The line alone: the letters over it can't be seen.
+        let own = NSTextStorage(attributedString: storage), color: NSAttributedString.Key = k == .underlineStyle ? .underlineColor : .strikethroughColor
+        storage.enumerateAttributes(in: r) { a, part, _ in
+            own.addAttributes([color: a[color] ?? a[.foregroundColor] ?? UIColor.black, .foregroundColor: UIColor.clear, k: style.rawValue], range: part)
+            own.removeAttribute(k == .underlineStyle ? .strikethroughStyle : .underlineStyle, range: part)
+        }
+        write(r, own, at: p)
+    }
+    open func underlineGlyphRange(_ r: NSRange, underlineType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { drawUnderline(forGlyphRange: r, underlineType: t, lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) }
+    open func strikethroughGlyphRange(_ r: NSRange, strikethroughType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { drawStrikethrough(forGlyphRange: r, strikethroughType: t, lineFragmentRect: lineFragmentRect, lineFragmentGlyphRange: lineFragmentGlyphRange, containerOrigin: p) }
+    open func drawUnderline(forGlyphRange r: NSRange, underlineType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { rule(r, .underlineStyle, t, at: p) }
+    open func drawStrikethrough(forGlyphRange r: NSRange, strikethroughType t: NSUnderlineStyle, lineFragmentRect: CGRect, lineFragmentGlyphRange: NSRange, containerOrigin p: CGPoint) { rule(r, .strikethroughStyle, t, at: p) }
     open func drawGlyphs(forGlyphRange r: NSRange, at p: CGPoint) {
-        guard let ctx = UIGraphicsGetCurrentContext(), let storage = textStorage, r.length > 0 else { return }
+        guard let storage = looks, r.length > 0 else { return }
+        guard type(of: self) != NSLayoutManager.self else { return write(r, storage, at: p) }
+        let bare = NSTextStorage(attributedString: storage)
+        bare.beginEditing()
+        bare.removeAttribute(.underlineStyle, range: r)
+        bare.removeAttribute(.strikethroughStyle, range: r)
+        bare.endEditing()
+        rules(r, storage, at: p, under: true)
+        write(r, bare, at: p)
+        rules(r, storage, at: p, under: false)
+    }
+    private func write(_ r: NSRange, _ storage: NSTextStorage, at p: CGPoint) {
+        guard let ctx = UIGraphicsGetCurrentContext(), r.length > 0 else { return }
         let l = lines, list = DisplayList()
         guard !l.rects.isEmpty else { return }
         let px = max(1, UITraitCollection.current.displayScale)
         for n in line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l) {
             let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r))
-            guard to > from else { continue }
+            guard to > from, l.rects[n].height > 0 else { continue }
             var y = p.y + l.rects[n].minY + l.bases[n]
             if startsParagraphsApart {
                 // The newer text layout has a view for each paragraph, which begins on a whole px, and letters in it stand on the next one.
@@ -469,10 +653,46 @@ extension NSLayoutManagerDelegate {
                 let top = (p.y + l.rects[k].minY) * px
                 y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
             }
-            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), room: l.size.width - 2 * pad, mode: textContainers.first?.lineBreakMode == .byWordWrapping ? .byTruncatingTail : textContainers.first?.lineBreakMode ?? .byTruncatingTail, hides: properties, into: list)
+            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), room: l.size.width - 2 * pad, mode: textContainers.first?.lineBreakMode == .byWordWrapping ? .byTruncatingTail : textContainers.first?.lineBreakMode ?? .byTruncatingTail, hides: unshown.isEmpty ? properties : (0..<storage.length).map { i in unshown.contains(i) ? .null : properties?[i] ?? [] }, into: list)
         }
         ctx.add(.list(list))
     }
     open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
     open func setTemporaryAttributes(_ a: [NSAttributedString.Key: Any], forCharacterRange: NSRange) {}
+
+    // MARK: What an app asks of one letter, or says of it
+    private var unshown: Set<Int> = [], outside: Set<Int> = []
+    private func unit(_ i: Int) -> UInt16 { let s = (textStorage?.string ?? "") as NSString; return i >= 0 && i < s.length ? s.character(at: i) : 0 }
+    open func cgGlyph(at i: Int, isValidIndex v: UnsafeMutablePointer<ObjCBool>?) -> CGGlyph {
+        v?.pointee = ObjCBool(isValidGlyphIndex(i))
+        guard isValidGlyphIndex(i), let f = textStorage?.attribute(.font, at: i, effectiveRange: nil) as? UIFont ?? Optional(.systemFont(ofSize: 12)) else { return 0 }
+        var g: [CGGlyph] = [0]
+        CTFontGetGlyphsForCharacters(f, [unit(i)], &g, 1)
+        return g[0]
+    }
+    open func cgGlyph(at i: Int) -> CGGlyph { cgGlyph(at: i, isValidIndex: nil) }
+    open func notShownAttribute(forGlyphAt i: Int) -> Bool { unshown.contains(i) || unit(i) < 0x20 || propertyForGlyph(at: i).contains(.null) }
+    open func setNotShownAttribute(_ b: Bool, forGlyphAt i: Int) { if b { unshown.insert(i) } else { unshown.remove(i) } }
+    open func drawsOutsideLineFragment(forGlyphAt i: Int) -> Bool { outside.contains(i) }
+    open func setDrawsOutsideLineFragment(_ b: Bool, forGlyphAt i: Int) { if b { outside.insert(i) } else { outside.remove(i) } }
+    /// Less than nothing for what is no attachment.
+    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad)).size ?? CGSize(width: -1, height: -1) }
+    open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
+    open func firstUnlaidGlyphIndex() -> Int { numberOfGlyphs }
+    /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.
+    open func getLineFragmentInsertionPoints(forCharacterAt i: Int, alternatePositions: Bool, inDisplayOrder: Bool, positions: UnsafeMutablePointer<CGFloat>?, characterIndexes: UnsafeMutablePointer<Int>?) -> Int {
+        let l = lines
+        guard !l.rects.isEmpty else { return 0 }
+        let r = l.text.lines[line(of: i, l)].range, s = (textStorage?.string ?? "") as NSString
+        var all: [(CGFloat, Int)] = [], at = r.lowerBound
+        while at < r.upperBound { all.append((pen(at), at)); at = max(at + 1, NSMaxRange(s.rangeOfComposedCharacterSequence(at: at))) }
+        if r.upperBound == l.count, r.isEmpty || !ends(r.upperBound - 1) { all.append((pen(r.upperBound), r.upperBound)) }
+        if inDisplayOrder { all.sort { $0.0 < $1.0 } }
+        for (k, one) in all.enumerated() { positions?[k] = one.0; characterIndexes?[k] = one.1 }
+        return all.count
+    }
+    open func setLineFragmentRect(_ r: CGRect, forGlyphRange g: NSRange, usedRect: CGRect) { let l = lines; guard !l.rects.isEmpty else { return }; let n = line(of: g.location, l); laid?.rects[n] = r; laid?.used[n] = usedRect }
+    open func setLocation(_ p: CGPoint, forStartOfGlyphRange: NSRange) { unready("letters that an app puts into their places itself") }
+    open func setAttachmentSize(_ s: CGSize, forGlyphRange: NSRange) { unready("the size of an attachment that an app says to the layout") }
+    open func setTextContainer(_ c: NSTextContainer, forGlyphRange: NSRange) { if c !== textContainers.first { unready("a text in more than one container") } }
 }

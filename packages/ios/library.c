@@ -1667,6 +1667,9 @@ static const uint8_t modules_UIKit_Fingers_swift[] = {
 static const uint8_t modules_UIKit_FlowLayout_swift[] = {
 #embed "../../ios/modules/UIKit/FlowLayout.swift"
 };
+static const uint8_t modules_UIKit_Fragments_swift[] = {
+#embed "../../ios/modules/UIKit/Fragments.swift"
+};
 static const uint8_t modules_UIKit_Gestures_swift[] = {
 #embed "../../ios/modules/UIKit/Gestures.swift"
 };
@@ -2441,6 +2444,7 @@ static const struct {
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift},
+    {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift},
     {"modules/UIKit/Ink.swift", modules_UIKit_Ink_swift, sizeof modules_UIKit_Ink_swift},

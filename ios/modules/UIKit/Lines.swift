@@ -34,6 +34,9 @@ import CoreGraphics
         public var strategy: NSParagraphStyle.LineBreakStrategy = []
         /// What a paragraph of one line ends in that had more. Labels have a mode of their own, and break lines by `standard` where no style says.
         public var ending: NSLineBreakMode?, isLabel = false
+        /// What somebody says of a line that isn't the style's: whether it may end before a letter, by a word or with a hyphen, and what is under it
+        /// and, of the first and the last line of a paragraph, over it and under it.
+        public var mayEnd: ((Int, Bool) -> Bool)?, gaps: ((Range<Int>, CGRect) -> (line: CGFloat?, before: CGFloat?, after: CGFloat?))?
         /// As TextKit 2 does it, and not the old one: a blank that doesn't fit begins the next line where lines end at any letter.
         public var isNewer = false
         private static let usual = (1...12).map { (CGFloat($0) * 28, NSTextAlignment.left, CharacterSet?.none) }
@@ -50,7 +53,7 @@ import CoreGraphics
         /// As a paragraph says that isn't the first, in the same room.
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             return w
@@ -100,9 +103,10 @@ import CoreGraphics
                 switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
                 (below, lead) = (h - size, 0)
             }
-            if fresh, from > 0 { top += way.before }
+            let said = way.gaps?(from..<to, CGRect(x: way.pad, y: top, width: way.width, height: h))
+            if fresh, from > 0 { top += said?.before ?? way.before }
             // What a paragraph says is between its lines takes the place of what the font does.
-            let gap = (way.spacing > 0 ? max(lead, way.spacing) : lead) + (last ? way.after : 0)
+            let gap = said?.line ?? (way.spacing > 0 ? max(lead, way.spacing) : lead) + (last ? said?.after ?? way.after : 0)
             lines.append(Line(range: from..<to, x: indent + (row.first?.from ?? 0), top: top, height: h, ascent: up, descent: down, width: width, below: below, gap: gap, full: max(width, min(more, room)), space: row.first, hyphen: hyphen, ending: ending))
             lying.append((way.alignment, (row.first?.from ?? 0) + indent + room - 0.001, last))
             widest = max(widest, lines.last!.x + width)
@@ -121,7 +125,7 @@ import CoreGraphics
             var end = from + 1
             while end < n, !may[end] || units[end - 1] == 0xAD, ![9, 10, 13, 0x20, 0x2028, 0x2029].contains(units[end]) { end += 1 }
             let cuts = run.language.flatMap { Breaks.hyphens(Array(units[from..<end]), $0) } ?? []
-            for k in stride(from: min(i, end - 1), to: from, by: -1) where units[k - 1] == 0xAD || !cuts.isEmpty && cuts[k - from] {
+            for k in stride(from: min(i, end - 1), to: from, by: -1) where units[k - 1] == 0xAD || !cuts.isEmpty && cuts[k - from] && way.mayEnd?(k, true) != false {
                 let w = sign(k)
                 if pens[k] + w <= room { return (k, w) }
             }
@@ -206,6 +210,12 @@ import CoreGraphics
                 while wrapped, to > at, w + dots > room { to -= 1; w -= advances[to] }
                 close(at, n, min(room, w + dots), indent, last: true, cut: true)
                 break
+            }
+            if wrapped, spot > at, let asks = way.mayEnd, !may.isEmpty, !asks(spot, false), let k = (at + 1..<spot).last(where: { may[$0] && breaks($0) && asks($0, false) }) {
+                // Somebody wants the line to end earlier.
+                var end = k
+                while end > at, units[end - 1] == 0x20 { end -= 1 }
+                (spot, spotWidth) = (k, pens[end])
             }
             if wrapped {
                 let asked = way.hyphens > 0 || soft > max(spot, at), sparse = asked && spot > at && spot != least && (soft > spot || pens[spot] < way.hyphens * room)
@@ -360,7 +370,7 @@ extension NSAttributedString {
         while at < units.count {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
-            let room = (a[.attachment] as? NSTextAttachment).map { $0.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: width.isFinite ? width : 1e7, height: 0), glyphPosition: .zero, characterIndex: at) }
+            let room = (a[.attachment] as? NSTextAttachment).map { $0.room(a, at, width.isFinite ? width : 1e7) }
             let font = a[.font] as? CTFont ?? usual
             runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: CGFloat(number(a[.baselineOffset]) ?? 0), room: room, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle))
             let style = a[.paragraphStyle] as? NSParagraphStyle

@@ -594,9 +594,6 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
     /// How words lie that an app gave no look of their own.
     private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
-    open var lineBreakStrategy: NSParagraphStyle.LineBreakStrategy = .standard { didSet { resized() } }
-    open var allowsDefaultTighteningForTruncation = false { didSet { setNeedsDisplay() } }
-    open var showsExpansionTextWhenTruncated = false
     private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])

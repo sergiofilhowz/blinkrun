@@ -106,8 +106,8 @@ extension NSAttributedString {
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.attachmentBounds(for: nil, proposedLineFragment: CGRect(x: 0, y: 0, width: 1e7, height: 0), glyphPosition: .zero, characterIndex: range.lowerBound)
-            one.image?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
+            let b = one.room(a, range.lowerBound, 1e7)
+            one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil)?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
         }
         let main = (a[.heldInk] as? HeldInk)?.make(HeldInk.room) ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         // Lines under words: as thick as the font says, to whole px, and below the letters.

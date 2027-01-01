@@ -117,8 +117,8 @@ the machine's files are 3 MB. A zone is found by halves and only that one is unp
 
 `data/trees.bin` has the 179,033 words of ICU's dictionaries of Thai, Lao, Khmer and Burmese, and the patterns by which TeX cuts
 words of 18 languages, as they were when Apple took them: 448 KB, where plain tables took 2 MB (`src/trees`). Of 20,100 usual words that an iPhone was asked
-for, 209 were cut otherwise and are in `cmd/trees/measured.txt`. A language's tree is unpacked when a text asks for it the first
-time, in less than 1 ms for Italian, some 10 for English, 30 for German, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
+for, 209 were cut otherwise and are in `cmd/trees/measured.txt` (735 before these patterns were taken). A language's tree is unpacked when a text asks for it the first
+time, in less than 1 ms for Italian, some 20 for English and German, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
 
 `data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 3,069 KB, of which the names of languages are
 659 KB, those of time zones 538, money 497, units 474, countries 345, numbers and dates 184, lengths of time 126, other calendars 125, numbers in words 50, intervals 48
