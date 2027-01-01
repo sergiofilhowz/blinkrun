@@ -84,4 +84,48 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
 }
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
 
+// MARK: Notifications
 
+public struct CFNotificationName: Hashable, RawRepresentable, @unchecked Sendable { public let rawValue: CFString; public init(_ s: CFString) { rawValue = s }; public init(rawValue s: CFString) { rawValue = s } }
+public enum CFNotificationSuspensionBehavior: Int, Sendable { case drop = 1, coalesce, hold, deliverImmediately }
+public typealias CFNotificationCallback = @convention(c) (CFNotificationCenter?, UnsafeMutableRawPointer?, CFNotificationName?, UnsafeRawPointer?, CFDictionary?) -> Void
+/// Those between processes have a name and nothing else, and are told of on the main run loop. Here they stay in the process, and go
+/// between a test of the interface and its app.
+public final class CFNotificationCenter: NSObject, @unchecked Sendable {
+    fileprivate static let darwin = CFNotificationCenter(), local = CFNotificationCenter()
+    fileprivate struct Who { let observer: UnsafeRawPointer?, name: String?, object: UnsafeRawPointer?, call: CFNotificationCallback }
+    private let lock = NSLock()
+    private var all: [Who] = []
+    fileprivate func add(_ w: Who) { lock.withLock { all.append(w) } }
+    fileprivate func remove(_ which: (Who) -> Bool) { lock.withLock { all.removeAll(where: which) } }
+    fileprivate func tell(_ name: String, _ object: UnsafeRawPointer?, _ info: CFDictionary?) {
+        for w in lock.withLock({ all }) where (w.name == nil || w.name == name) && (w.object == nil || w.object == object) { w.call(self, UnsafeMutableRawPointer(mutating: w.observer), CFNotificationName(name as CFString), object, info) }
+    }
+}
+public enum _DarwinNotes {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var counts: [String: Int] = [:], ears: [Int32: (String, DispatchQueue, (Int32) -> Void)] = [:], last: Int32 = 0
+    /// Who tells other processes of them
+    nonisolated(unsafe) public static var also: ((String) -> Void)?
+    /// How often one of this name was posted
+    public static func count(_ name: String) -> Int { lock.withLock { counts[name] ?? 0 } }
+    public static func post(_ name: String, here: Bool = false) {
+        let who = lock.withLock { counts[name, default: 0] += 1; return ears.filter { $0.value.0 == name } }
+        for (token, w) in who { w.1.async { w.2(token) } }
+        RunLoop.main.perform(inModes: [.common]) { CFNotificationCenter.darwin.tell(name, nil, nil) }
+        if !here { also?(name) }
+    }
+    static func add(_ name: String, _ q: DispatchQueue, _ f: @escaping (Int32) -> Void) -> Int32 { lock.withLock { last += 1; ears[last] = (name, q, f); return last } }
+    static func remove(_ t: Int32) -> Bool { lock.withLock { ears.removeValue(forKey: t) != nil } }
+}
+public func CFNotificationCenterGetDarwinNotifyCenter() -> CFNotificationCenter! { .darwin }
+public func CFNotificationCenterGetLocalCenter() -> CFNotificationCenter! { .local }
+public func CFNotificationCenterAddObserver(_ c: CFNotificationCenter!, _ observer: UnsafeRawPointer!, _ call: CFNotificationCallback!, _ name: CFString!, _ object: UnsafeRawPointer!, _ how: CFNotificationSuspensionBehavior) { c.add(.init(observer: observer, name: name.map { $0 as String }, object: object, call: call)) }
+public func CFNotificationCenterRemoveObserver(_ c: CFNotificationCenter!, _ observer: UnsafeRawPointer!, _ name: CFNotificationName!, _ object: UnsafeRawPointer!) { c.remove { $0.observer == observer && (name == nil || $0.name == name.rawValue as String) && (object == nil || $0.object == object) } }
+public func CFNotificationCenterRemoveEveryObserver(_ c: CFNotificationCenter!, _ observer: UnsafeRawPointer!) { c.remove { $0.observer == observer } }
+public func CFNotificationCenterPostNotification(_ c: CFNotificationCenter!, _ name: CFNotificationName!, _ object: UnsafeRawPointer!, _ info: CFDictionary!, _ now: Bool) { if c === CFNotificationCenter.darwin { _DarwinNotes.post(name.rawValue as String) } else { c.tell(name.rawValue as String, object, info) } }
+public func CFNotificationCenterPostNotificationWithOptions(_ c: CFNotificationCenter!, _ name: CFNotificationName!, _ object: UnsafeRawPointer!, _ info: CFDictionary!, _ options: CFOptionFlags) { CFNotificationCenterPostNotification(c, name, object, info, true) }
+@discardableResult public func notify_post(_ name: UnsafePointer<CChar>!) -> UInt32 { _DarwinNotes.post(String(cString: name)); return 0 }
+public typealias notify_handler_t = @convention(block) (Int32) -> Void
+public func notify_register_dispatch(_ name: UnsafePointer<CChar>!, _ token: UnsafeMutablePointer<Int32>!, _ q: DispatchQueue!, _ f: notify_handler_t!) -> UInt32 { token.pointee = _DarwinNotes.add(String(cString: name), q, f); return 0 }
+@discardableResult public func notify_cancel(_ token: Int32) -> UInt32 { _DarwinNotes.remove(token) ? 0 : 2 }
