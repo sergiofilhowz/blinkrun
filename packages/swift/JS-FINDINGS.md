@@ -51,3 +51,12 @@ The shortest program for each, and what it does now. Apple's Swift 6.4.4 takes a
    let block: @convention(block) (Int) -> Int = { $0 + 1 }
    print(type(of: block), type(of: plain))    // on a Mac @convention(block) (Int) -> Int (Int) -> Int
    ```
+
+7. A literal of a list that stands in an expectation which fails is gone when what both sides were is told. The test ends there, and nobody reads what was wrong (`ios test`):
+
+   ```swift
+   import Testing
+   struct Lists {
+       @Test func ints() { let all = [2, 1]; #expect(all == [1, 3]) }   // nothing answers `count` (make::Qk.Getter) for what is at 0
+   }                                                                    // with `let b = [1, 3]; #expect(all == b)` it is told
+   ```
