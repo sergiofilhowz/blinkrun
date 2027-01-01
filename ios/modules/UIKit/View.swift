@@ -593,13 +593,11 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// Moves that are on: SymbolEffects.swift
     var effects: [SymbolEffectConfiguration] = [] { didSet { setNeedsDisplay() } }
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
-    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image.map(Self.room) ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { startAnimating() } }
+    public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { startAnimating() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
     open var adjustsImageSizeForAccessibilityContentSizeCategory = false
     open var preferredImageDynamicRange = UIImage.DynamicRange.unspecified
     open var imageDynamicRange: UIImage.DynamicRange { .standard }
-    /// What a picture takes without what its maker says is beside it
-    private static func room(_ i: UIImage) -> CGSize { i.isSymbolImage ? i.size : CGSize(width: i.size.width - i.alignmentRectInsets.left - i.alignmentRectInsets.right, height: i.size.height - i.alignmentRectInsets.top - i.alignmentRectInsets.bottom) }
 
     // MARK: One after the other
     open var animationImages: [UIImage]? { didSet { if runs != nil { stopAnimating() } } }
@@ -630,7 +628,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var shown: UIImage? { if let now, animationImages != nil { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
-    open override var intrinsicContentSize: CGSize { shown.map(Self.room) ?? super.intrinsicContentSize }
+    /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
+    open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
+    open override var intrinsicContentSize: CGSize { shown.map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.

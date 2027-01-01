@@ -129,6 +129,28 @@ import XCTest
         v.addSymbolEffect(.appear, animated: false); XCTAssertEqual(ink(), whole)
     }
 
+    func testAPictureIsLinedUpByItsLineOfLetters() throws {
+        let i = try XCTUnwrap(UIImage(systemName: "person.crop.circle.badge.plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30))), v = UIImageView(image: i), e = i.alignmentRectInsets
+        XCTAssertEqual(v.frame.size, i.size); XCTAssertEqual(v.alignmentRectInsets, e); XCTAssertEqual(e.left, 5, accuracy: 0.4)
+        XCTAssertEqual(v.intrinsicContentSize.width, i.size.width - e.left - e.right, accuracy: 0.01)
+        let s = UIStackView(arrangedSubviews: [v, UIImageView(image: UIImage(systemName: "star"))]); (s.axis, s.alignment) = (.vertical, .leading)
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)); s.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(s)
+        NSLayoutConstraint.activate([s.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 20), s.topAnchor.constraint(equalTo: box.topAnchor, constant: 20)])
+        box.layoutIfNeeded(); s.layoutIfNeeded()
+        XCTAssertEqual(v.convert(v.bounds, to: box).minX, 20 - e.left, accuracy: 0.01)
+    }
+    func testPicturesOfTheSameSymbolAreEqual() throws {
+        typealias C = UIImage.SymbolConfiguration
+        func star(_ c: C? = nil) -> UIImage { UIImage(systemName: "star", withConfiguration: c)! }
+        XCTAssertEqual(star(), star(.unspecified)); XCTAssertEqual(star(C(pointSize: 20)), star(C(pointSize: 20)))
+        XCTAssertNotEqual(star(), star(C(pointSize: 17))); XCTAssertNotEqual(star(), star(C(weight: .regular))); XCTAssertNotEqual(star(), star().withRenderingMode(.alwaysTemplate))
+        // A font says how bold it is, also when that is the usual.
+        XCTAssertEqual(star(C(pointSize: 17, weight: .bold).applying(C(font: .systemFont(ofSize: 17)))).size, star().size)
+        XCTAssertEqual(star().accessibilityLabel, "favorite"); XCTAssertEqual(star().accessibilityIdentifier, "star")
+        let c = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }.cgImage)
+        XCTAssertEqual(UIImage(cgImage: c), UIImage(cgImage: c)); XCTAssertNotEqual(UIImage(cgImage: c), UIImage(cgImage: c, scale: 2, orientation: .up))
+    }
+
     // MARK: An app's own
 
     private func own(_ w: UIImage.SymbolWeight = .regular, _ s: UIImage.SymbolScale = .medium, _ size: CGFloat = 17) throws -> UIImage { try XCTUnwrap(UIImage(named: "frame", in: Bundle(for: Self.self), with: UIImage.SymbolConfiguration(pointSize: size, weight: w, scale: s))) }

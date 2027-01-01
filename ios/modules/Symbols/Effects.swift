@@ -17,6 +17,11 @@ public struct SymbolEffectConfiguration: Hashable, Sendable {
     @_spi(Modules) public var rest: Rest
     /// What it is called, and how it was asked to be
     private var said: [String]
+    @_spi(Modules) public func says(_ s: String) -> Bool { said.contains(s) }
+    /// The last of these that was said
+    @_spi(Modules) public func last(of some: [String]) -> String? { said.last { some.contains($0) } }
+    /// The angle that it was asked to go by, in degrees
+    @_spi(Modules) public var angle: Double? { said.last { $0.hasPrefix("custom ") }.flatMap { Double($0.dropFirst(7)) } }
     init(_ name: String, rest: Rest = .none) { (said, self.rest) = ([name], rest) }
     @_spi(Modules) public static let gone = Self("disappear", rest: .gone)
     func with(_ more: String, rest r: Rest? = nil) -> Self { var c = self; c.said.append(more); if let r { c.rest = r }; return c }
@@ -25,12 +30,12 @@ public struct SymbolEffectConfiguration: Hashable, Sendable {
 
 public struct SymbolEffectOptions: Hashable, Sendable {
     public struct RepeatBehavior: Hashable, Sendable {
-        private var times: Int?, wait: Double?, flows = false
+        @_spi(Modules) public private(set) var times: Int?, wait: Double?, flows = false
         public static var continuous: Self { var b = Self(); b.flows = true; return b }
         public static var periodic: Self { Self() }
         public static func periodic(_ count: Int? = nil, delay: Double? = nil) -> Self { var b = Self(); (b.times, b.wait) = (count, delay); return b }
     }
-    private var often: RepeatBehavior?, once = false, pace = 1.0
+    @_spi(Modules) public private(set) var often: RepeatBehavior?, once = false, pace = 1.0
     public static var `default`: Self { Self() }
     public static var repeating: Self { Self().repeating }
     public static var nonRepeating: Self { Self().nonRepeating }
@@ -141,7 +146,7 @@ public struct VariableColorSymbolEffect: SymbolEffect, DiscreteSymbolEffect, Ind
     public var nonReversing: Self { with("nonReversing") }
 }
 public struct ReplaceSymbolEffect: SymbolEffect, ContentTransitionSymbolEffect, Hashable {
-    public struct MagicReplace: SymbolEffect, ContentTransitionSymbolEffect, Hashable { public let configuration = SymbolEffectConfiguration("magic replace") }
+    public struct MagicReplace: SymbolEffect, ContentTransitionSymbolEffect, Hashable { public let configuration: SymbolEffectConfiguration }
     public private(set) var configuration = SymbolEffectConfiguration("replace")
     private func with(_ s: String) -> Self { var e = self; e.configuration = configuration.with(s); return e }
     public var downUp: Self { with("downUp") }
@@ -152,7 +157,7 @@ public struct ReplaceSymbolEffect: SymbolEffect, ContentTransitionSymbolEffect, 
     public static var offUp: Self { Self().offUp }
     public var byLayer: Self { with("byLayer") }
     public var wholeSymbol: Self { with("wholeSymbol") }
-    public func magic(fallback: Self) -> MagicReplace { MagicReplace() }
+    public func magic(fallback: Self) -> MagicReplace { MagicReplace(configuration: fallback.configuration.with("magic")) }
 }
 public struct AutomaticSymbolEffect: SymbolEffect, TransitionSymbolEffect, ContentTransitionSymbolEffect, Hashable { public let configuration = SymbolEffectConfiguration("automatic") }
 
