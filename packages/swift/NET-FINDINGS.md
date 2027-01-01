@@ -94,7 +94,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 
 18. ~~`_runtime(_multithreaded)` and `_runtime(_ObjC)` aren't true.~~ Done in 696839d.
 
-19. Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. What C leaves empty at the end is a private variable in ours (`timeval`, `dirent`, `sf_hdtr`), which `print` and `Mirror` show.
+19. Nothing says where a structure may begin or how it ends. C packs `kevent` and `mach_task_basic_info` (alignment 4, here 8) and `sockaddr_vm` (1, here 4); sizes and places of fields are Apple's (`programs/sys-shapes`), but a structure that has one of them after four bytes differs. (`@_layout` says it for the module of C and for Darwin's own; what C leaves empty at the end is nobody's now, and `print` and `Mirror` show what Apple's do: `programs/c-shown`.)
 
 20. ~~Headers of C (`ios/lib/C/include`) have Linux's structures.~~ Done on ios-net: they have Apple's, with its numbers (`programs/c/apple-shapes`, `apple-numbers`), and so have the `pthread_…` of Darwin in Swift (`programs/c-locks`, `sys-pthread`).
 
@@ -116,3 +116,17 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 26. A variable of C that is called as its structure (`struct shared { int turn; }; extern struct shared shared;`) is only the type in Swift: `shared.turn` says "`shared.Type` has no member `turn`".
 
 27. ~~A property of a class with `get` and `_modify` can't be set or changed where Foundation is imported: "`value` has no place in `Box`". Without Foundation (or with only Darwin or Dispatch), and in a structure, it is right. swift-nio ends an event loop group that way, in any app that imports SwiftUI or Testing.~~ Done in bcfec0d.
+
+28. A key path whose type is written with the module Darwin: "there is no type `Darwin` here". With Swift, Foundation or Dispatch it is right, and so is `Darwin.timeval` everywhere else.
+
+   ```swift
+   import Darwin
+   print(\Darwin.timeval.tv_sec)
+   ```
+
+29. A function of two parameters, kept in a name, can't be handed to who calls one of a single pair: "`Optional<([String], Int)>` can't be called". A closure written there is right.
+
+   ```swift
+   func find(_ fits: (String, Int) -> Bool) -> Int? { return [("a", 1), ("b", 2)].first(where: fits)?.1 }
+   print(find { name, _ in name == "b" } as Any)   // Optional(2)
+   ```
