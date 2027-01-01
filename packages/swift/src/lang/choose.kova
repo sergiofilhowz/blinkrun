@@ -742,6 +742,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if (d.flags & D_DISFAVORED) != 0 {
         w->cost(SC_DISFAVORED)
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_UNAVAILABLE) {
+        w->cost(SC_BARRED)
+    }
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
     }

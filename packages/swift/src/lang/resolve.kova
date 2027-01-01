@@ -672,6 +672,7 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
         return T_ANY
     }
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
+    w->check_available(found, node, at.ctx)
     if found == 0 {
         var more = ""
         if n.a == W_BIG_ENTRY {

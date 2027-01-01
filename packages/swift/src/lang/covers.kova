@@ -521,14 +521,5 @@ fn (w: mut Program)->way_left(
 // `@available(*, unavailable)`: nobody can write it.
 fn (w: Program).is_unavailable(decl: u32) bool {
     let mods: u32 = w.decl(decl).mods
-    if mods == 0 {
-        return false
-    }
-    let a: u32 = w.attribute_of(mods, W_AVAILABLE)
-    if a == 0 {
-        return false
-    }
-    let n: Node = w.node(a)
-    let said: String = w.p.src[usize(n.at)..<usize(n.end)]
-    return said.contains("unavailable") && (said.contains("*") || said.contains("iOS"))
+    return mods != 0 && w.has_attribute(mods, W_UNAVAILABLE)
 }
