@@ -117,15 +117,15 @@ extension EnvironmentValues {
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
         case let a as AnyShapeStyle: return dye(a.own)
         case let c as any Changed: return changed(c, dye(c.base))
-        // Of several that were said it is the second, and the last one for all levels below.
-        case is ForegroundStyle: return dye(HierarchicalShapeStyle.primary)
+        case is ForegroundStyle: return dye(Deeper(level: 0, of: foregrounds))
+        // What is filled with `.secondary` has the second of several that were said, and the last one for all levels below.
         case let h as HierarchicalShapeStyle: return foregrounds.count > 1 ? dye(foregrounds[min(h.level, foregrounds.count - 1)]) : dye(named(h.level))
         case let d as Deeper:
             // What is said in a row of a list is black made paler, elsewhere the words' own colours.
             guard let first = d.of.first ?? (told["inList"] != nil && told["inHead"] == nil ? Color(uiColor: .label) : nil) else { return plain(Self.words[min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
-            case is ForegroundStyle: return dye(HierarchicalShapeStyle(level: d.level))
+            case is ForegroundStyle: return foregrounds.count > 1 ? dye(foregrounds[min(d.level, foregrounds.count - 1)]) : dye(Deeper(level: d.level, of: foregrounds))
             // A level is said once: `.secondary.tertiary` is the third.
             case is HierarchicalShapeStyle: return dye(HierarchicalShapeStyle(level: d.level))
             case is PlaceholderTextShapeStyle: return dye(HierarchicalShapeStyle(level: max(d.level, 1)))
