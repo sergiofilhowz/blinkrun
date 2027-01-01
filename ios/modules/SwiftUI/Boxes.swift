@@ -35,6 +35,8 @@ struct Ground {
     var canvas: Board, whole: CGRect, safe: CGRect, own: CGFloat? = nil, alpha: CGFloat = 1, hidden = false
     /// What was clear of bars before somebody said that he goes on under them
     var bare: CGRect?
+    /// How high the buttons at the bottom are that what scrolls goes on under.
+    var tools: CGFloat = 0
 }
 
 @MainActor class Box {
@@ -88,7 +90,7 @@ struct Ground {
         let s = size(p)
         var at = at
         // Everything is laid out from the leading edge: where that is the right one, it is turned over here.
-        if let over, over.turned { let r = over.canvas === g.canvas ? over.frame : g.whole; at.x = r.minX + r.maxX - at.x - s.width }
+        if let over, over.turned { at.x = over.mirrored(CGRect(origin: at, size: s), g).minX }
         if let host = node?.host {
             host.count()
             if turn != host.turn {
@@ -99,6 +101,12 @@ struct Ground {
         }
         (spot, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
         place(g)
+    }
+    /// Where a room in this box is, that was counted from the leading edge
+    final func mirrored(_ r: CGRect, _ g: Ground) -> CGRect {
+        guard turned else { return r }
+        let all = canvas === g.canvas ? frame : g.whole
+        return CGRect(x: all.minX + all.maxX - r.maxX, y: r.minY, width: r.width, height: r.height)
     }
     /// Puts those inside it, by its `frame`.
     func place(_ g: Ground) {}
@@ -216,7 +224,11 @@ final class Stack: Arranged {
         super.init(all, node)
         for one in all { one.along = axis }
     }
-    override var rims: ViewSpacing { .row(axis, all.map(\.rims)) }
+    override var rims: ViewSpacing {
+        // One of spacers alone has nothing only at the ends, where they are.
+        if !all.isEmpty, all.allSatisfy(\.isSpacer) { var s = ViewSpacing(); if axis == .vertical { (s.top, s.bottom) = ([], []) } else { (s.leading, s.trailing) = ([], []) }; return s }
+        return .row(axis, all.map(\.rims))
+    }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }

@@ -173,11 +173,20 @@ extension StringProtocol {
 
     public func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? {
         switch (t, reverse) {
-        case (.stripCombiningMarks, false), (.stripDiacritics, false): return _native_fold(String(self), 2)
+        case (.stripCombiningMarks, false): return _native_fold(String(self), 2)
+        case (.stripDiacritics, false):
+            // Only the marks over and under a letter: what joins letters in India, the tones of Thai and the voice of a kana stay, and so do the hamza and madda of Arabic.
+            func isMark(_ c: Unicode.Scalar) -> Bool { let k = c.properties.canonicalCombiningClass.rawValue; return (k == 1 || k == 7 || k >= 10 && k < 84 || k >= 200) && c.properties.isDiacritic }
+            var out = String.UnicodeScalarView()
+            for c in unicodeScalars {
+                let all = c.isASCII ? [c] : Array(_native_normalize(String(c), 0).unicodeScalars), kept = all.filter { !isMark($0) }
+                out.append(contentsOf: kept.count == all.count ? [c] : kept)
+            }
+            return _native_normalize(String(out), 1)
         case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
         case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
         case (.toLatin, false) where withBytes(self, isASCII): return String(self)
-        default: return TransformNames.all.ask(t.rawValue, reverse: reverse).map { Transform.string($0.apply(unicodeScalars.map { $0.value })) }
+        default: return TransformNames.all.ask(t.meant, reverse: reverse).map { Transform.string($0.apply(unicodeScalars.map { $0.value })) }
         }
     }
 }
@@ -185,10 +194,17 @@ public struct StringTransform: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let toLatin = Self("Any-Latin"), latinToKatakana = Self("Latin-Katakana"), latinToHiragana = Self("Latin-Hiragana"), hiraganaToKatakana = Self("Hiragana-Katakana"), mandarinToLatin = Self("Han-Latin")
-    public static let latinToHangul = Self("Latin-Hangul"), latinToArabic = Self("Latin-Arabic"), latinToHebrew = Self("Latin-Hebrew"), latinToThai = Self("Latin-Thai"), latinToCyrillic = Self("Latin-Cyrillic"), latinToGreek = Self("Latin-Greek")
-    public static let stripCombiningMarks = Self("NFD; [:nonspacing mark:]Remove; NFC"), stripDiacritics = Self("NFD; [:Diacritic:]Remove; NFC"), fullwidthToHalfwidth = Self("Fullwidth-Halfwidth")
-    public static let toUnicodeName = Self("Any-Name"), toXMLHex = Self("Any-Hex/XML")
+    /// The names of these are not ICU's: each is the name of its constant in CoreFoundation, after a parenthesis.
+    private init(own: String) { rawValue = ")kCFStringTransform" + own }
+    public static let toLatin = Self(own: "ToLatin"), latinToKatakana = Self(own: "LatinKatakana"), latinToHiragana = Self(own: "LatinHiragana"), hiraganaToKatakana = Self(own: "HiraganaKatakana"), mandarinToLatin = Self(own: "MandarinLatin")
+    public static let latinToHangul = Self(own: "LatinHangul"), latinToArabic = Self(own: "LatinArabic"), latinToHebrew = Self(own: "LatinHebrew"), latinToThai = Self(own: "LatinThai"), latinToCyrillic = Self(own: "LatinCyrillic"), latinToGreek = Self(own: "LatinGreek")
+    public static let stripCombiningMarks = Self(own: "StripCombiningMarks"), stripDiacritics = Self(own: "StripDiacritics"), fullwidthToHalfwidth = Self(own: "FullwidthHalfwidth")
+    public static let toUnicodeName = Self(own: "ToUnicodeName"), toXMLHex = Self(own: "ToXMLHex")
+    private static let meanings = [toLatin: "Any-Latin", latinToKatakana: "Latin-Katakana", latinToHiragana: "Latin-Hiragana", hiraganaToKatakana: "Hiragana-Katakana", mandarinToLatin: "Han-Latin", latinToHangul: "Latin-Hangul", latinToArabic: "Latin-Arabic",
+        latinToHebrew: "Latin-Hebrew", latinToThai: "Latin-Thai", latinToCyrillic: "Latin-Cyrillic", latinToGreek: "Latin-Greek", stripCombiningMarks: "NFD; [:Nonspacing Mark:] Remove; NFC", stripDiacritics: "NFD; [:Diacritic:] Remove; NFC",
+        fullwidthToHalfwidth: "Fullwidth-Halfwidth", toUnicodeName: "Any-Name", toXMLHex: "Any-Hex/XML"]
+    /// What ICU is asked for
+    var meant: String { rawValue.utf8.first == 41 ? StringTransform.meanings[self] ?? rawValue : rawValue }
 }
 
 func hexDigit(_ c: UInt8) -> UInt8? { c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : nil }

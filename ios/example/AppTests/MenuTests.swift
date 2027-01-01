@@ -65,6 +65,10 @@ import XCTest
         (item.accessibilityIdentifier, item.accessibilityLabel, item.accessibilityHint, says.accessibilityIdentifier) = ("item", "Said", "Does it", "ok")
         XCTAssertEqual([a.accessibilityIdentifier, item.accessibilityIdentifier, item.accessibilityLabel, item.accessibilityHint, says.accessibilityIdentifier], ["first", "item", "Said", "Does it", "ok"])
         XCTAssertNil(b.accessibilityIdentifier)
+        // An item says what it is called even if nobody told it, a tab too, and an action doesn't.
+        let star = UIBarButtonItem(image: UIImage(systemName: "star"), primaryAction: act("")), tab = UITabBarItem(title: "Home", image: nil, tag: 0)
+        XCTAssertEqual([star.accessibilityLabel, UIBarButtonItem(title: "Go").accessibilityLabel, tab.accessibilityLabel, a.accessibilityLabel], ["favorite", "Go", "Home", nil])
+        XCTAssertTrue(star.isAccessibilityElement && star.accessibilityTraits == .button && !tab.isAccessibilityElement)
         await open(UIMenu(children: [a, b, under]), at: CGRect(x: 100, y: 300, width: 120, height: 44))
         XCTAssertNotNil(find(.button, "Second"))
         XCTAssertNil(find(.button, "Two"))
@@ -91,6 +95,16 @@ import XCTest
         XCTAssertEqual(["a", "b", "c", "s", "v", "Row"].map { find(.button, $0) }, [CGRect(x: 107, y: 160.33, width: 62.67, height: 54), CGRect(x: 169.67, y: 160.33, width: 62.67, height: 54), CGRect(x: 232.33, y: 160.33, width: 62.67, height: 54), CGRect(x: 84, y: 214.33, width: 58.33, height: 51.67), CGRect(x: 259, y: 214.33, width: 59, height: 51.67), CGRect(x: 76, y: 277, width: 250, height: 42)])
         XCTAssertEqual(Asked.tree().filter { $0.kind == .scrollView }.count, 1)
         XCTAssertEqual(find(.image, "remove")?.width, 12.67)
+    }
+    func testAClassOfItemsSaysItItself() {
+        final class Named: UIBarButtonItem { override var accessibilityLabel: String? { get { "By itself" } set {} } }
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 60, width: 402, height: 44)), item = UINavigationItem(title: "Here")
+        item.rightBarButtonItem = Named(title: "Words", style: .plain, target: nil, action: nil)
+        bar.items = [item]
+        window.rootViewController!.view.addSubview(bar)
+        window.layoutIfNeeded()
+        XCTAssertNotNil(find(.button, "By itself"))
+        XCTAssertNil(find(.button, "Words"))
     }
     func testWhatIsChosenHappensOnce() async {
         var said: [String] = []

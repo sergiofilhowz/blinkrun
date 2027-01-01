@@ -238,10 +238,18 @@ final class RowBox: Around {
         own.put(CGPoint(x: frame.minX - max(0, own.size(proposal).width - frame.width) / 2, y: (frame.minY * k + 1e-4).rounded() / k), proposal, g, by: self)
         for one in under ?? [] { one.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
     }
-    /// Where its line starts: under the first words.
+    /// Where its line starts: under the first words, on the side that one reads from.
     private var text: CGFloat {
-        func look(_ b: Box) -> CGFloat? { if b is TextBox || b is HostedBox { return b.frame.minX }; for one in b.inside { if let x = look(one) { return x } }; return nil }
-        return look(own) ?? frame.minX + insets.leading
+        func look(_ b: Box) -> CGFloat? {
+            if b is TextBox || b is HostedBox { return turned ? b.frame.maxX : b.frame.minX }
+            // The words on the parts of a control are its own.
+            if let m = b as? Marked, m.name == "kind", m.values.first as? Kind == .segmentedControl { return nil }
+            for one in b.inside { if let x = look(one) { return x } }
+            return nil
+        }
+        // While rows are chosen it goes on under the circle where one reads from the right, as at Apple's.
+        if turned, asks || deletes { return frame.maxX - 16 }
+        return look(own) ?? (turned ? frame.maxX - insets.leading : frame.minX + insets.leading)
     }
     /// The buttons that it is: those with no style of their own, also where they can't be seen. They all hear a finger on any part of it.
     var buttons: [PressBox] {
@@ -268,12 +276,6 @@ final class RowBox: Around {
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
     var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 0.667 : frame.maxX - insets.trailing - 22, y: frame.midY - 5.333, width: 21.333, height: 10.667) : nil }
-    /// Its `ForEach`, and which of that it is.
-    var place: (of: Node, at: Int)? {
-        var from = sequence(first: of, next: { ($0 as? Around)?.own }).reversed().first?.node
-        while let n = from, let up = n.up { if let e = up as? any Named { return e.all.firstIndex { $0 === n }.map { (up, e.awake[$0]) } }; from = up }
-        return nil
-    }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
         func look(_ b: Box) -> Bool { if let m = b as? Marked, m.name == name { return v == nil || m.values[0] as? Bool == v }; return b.inside.contains(where: look) }
         return look(own)
@@ -322,8 +324,9 @@ final class RowBox: Around {
         // The line goes with what is next to it too.
         let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
         if lined, !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
-            if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
-            else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
+            let gap = kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)
+            if !last || kind == .plain { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.maxY - 1) }
+            else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }
         }
         if round { list.restore() }
     }

@@ -50,6 +50,7 @@ const uint8_t *ios_page(size_t *length);
 size_t ios_library_count(void);
 const uint8_t *ios_library_name(size_t which, size_t *length);
 const uint8_t *ios_library_text(size_t which, size_t *length);
+uint64_t ios_library_place(size_t which);
 
 extern volatile sig_atomic_t ios_told_to_stop, ios_beside;
 
@@ -93,6 +94,18 @@ static inline int32_t ios_begin(ios_worker *w, const char *folder) {
   w->pid = pid, w->events = events[0], w->output = output[0];
   return 1;
 }
+
+// Starts one that makes macros: what is asked goes into `events`, and what it answers comes out of `output`, in the worker its files 0
+// and 1. What it says besides comes out of `said`. As `ios_begin`.
+int32_t ios_begin_maker(ios_worker *w, int32_t *said);
+
+// Shuts this process in, for good, before somebody else's code runs in it: from here on it can read and write the files that it has
+// open, which are `keep` and those before it, and has `memory` bytes more and `seconds` of the processor. It can't open a file or a
+// socket, start a program or a process, or end one. 0 when that can't be had: then nothing of it may run.
+int32_t ios_shut_in(int32_t keep, uint64_t memory, uint32_t seconds);
+
+// Writes all of it, or fails once `ms` have passed without room. Whether it did.
+int32_t ios_send(int32_t file, const uint8_t *from, size_t count, int32_t ms);
 
 // Waits until one of the files has something, or until `ms` have passed. How many have.
 static inline int32_t ios_wait(const int32_t *files, size_t count, int32_t ms) {

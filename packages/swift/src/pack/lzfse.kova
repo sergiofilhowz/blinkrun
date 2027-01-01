@@ -643,6 +643,8 @@ fn (s: mut Steps)->push_fse(raw: usize, out: mut List<u8>) {
     }
     let literal_unused: u32 = bits->finish()
     let literal_bytes: usize = bits.out.len()
+    // A reader takes eight bytes at a time and may begin before the first bit that counts.
+    bits.out->append([0, 0, 0, 0, 0, 0, 0, 0])
     let count_turns: List<Turn> = turns_of(f[..<20], COUNT_STATES)
     let length_turns: List<Turn> = turns_of(f[20..<40], LENGTH_STATES)
     let distance_turns: List<Turn> = turns_of(f[40..<104], DISTANCE_STATES)
@@ -814,6 +816,10 @@ pub fn (w: mut LzfseWriter)->finish(out: mut List<u8>) {
         } else {
             w->run(mut out)
         }
+    } else if w.fresh {
+        // Nothing at all is a block of nothing.
+        push_word(mut out, PLAIN_BLOCK)
+        push_word(mut out, 0)
     }
     w.input->clear()
     w.at = 0

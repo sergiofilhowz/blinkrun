@@ -37,7 +37,7 @@
     public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification"), newValueUserInfoKey = "UIContentSizeCategoryNewValueKey"
     /// By the end of its name, or as AX1 to AX5
     init?(short s: String) { let n = s.uppercased(), i = ["AX1", "AX2", "AX3", "AX4", "AX5"].firstIndex(of: n).map { $0 + 7 } ?? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"].firstIndex(of: n); guard let i else { return nil }; self = Self.all[i] }
-    fileprivate var place: Int { Self.all.firstIndex(of: self) ?? 3 }
+    var place: Int { Self.all.firstIndex(of: self) ?? 3 }
 }
 
 // MARK: Traits
@@ -361,10 +361,17 @@ extension CTFont {
     /// With the room between lines that a text style has.
     @_spi(Modules) public nonisolated func leaded(_ s: TextStyle, _ c: UIContentSizeCategory = .large) -> CTFont {
         let usual = c == .large ? CTFont.room(ofStyle: s.rawValue) : 0
-        return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : (s.line(c) * size / s.points(c) - ascentOfFile - descentOfFile) / size]), size: size)
+        return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : s.line(c) / s.points(c) - 2444 / 2048, CTFont.styleKey: String(s.rawValue.dropFirst(17))]), size: size)
+    }
+    /// The one of a style in another weight, or with its lines nearer to each other: it goes with the size of the text as the style does.
+    nonisolated class func of(_ s: TextStyle, _ w: Weight? = nil, near: Bool = false) -> CTFont {
+        let c = UITraitCollection.current.preferredContentSizeCategory, f = preferredFont(forTextStyle: s)
+        if w == nil && !near { return f }
+        let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
+        return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
     }
     /// With lines so much further from each other.
-    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
+    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size, CTFont.spreadKey: by / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }
     public nonisolated var fontDescriptor: CTFontDescriptor { CTFontCopyFontDescriptor(self) }
@@ -674,9 +681,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
     @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
     @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .lines: MainActor.assumeIsolated { pixels() }
-        // Without what is free around a symbol
-        case .symbol(let n): MainActor.assumeIsolated { let f = Symbol(n).free(symbolLook); return pixels().flatMap { $0.cropping(to: CGRect(x: f.left * scale, y: f.top * scale, width: CGFloat($0.width) - (f.left + f.right) * scale, height: CGFloat($0.height) - (f.top + f.bottom) * scale)) } } } }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol(let name): MainActor.assumeIsolated { bare(Symbol(name)) }; case .lines: MainActor.assumeIsolated { pixels() } } }
+    /// Its px as it is seen: a symbol has its colours and its room there.
+    @_spi(Modules) public var seenImage: CGImage? { symbolName == nil ? cgImage : MainActor.assumeIsolated { pixels() } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { m == renderingMode ? self : with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); i.isCopy = true; return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
@@ -715,7 +722,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality, drawn: true, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }
@@ -747,23 +754,4 @@ extension NSCoder {
     public class func uiEdgeInsets(for s: String) -> UIEdgeInsets { let n = numbers(s, 4); return UIEdgeInsets(top: n[0], left: n[1], bottom: n[2], right: n[3]) }
     public class func nsDirectionalEdgeInsets(for s: String) -> NSDirectionalEdgeInsets { let n = numbers(s, 4); return NSDirectionalEdgeInsets(top: n[0], leading: n[1], bottom: n[2], trailing: n[3]) }
     public class func cgAffineTransform(for s: String) -> CGAffineTransform { let n = numbers(s, 6); return CGAffineTransform(a: n[0], b: n[1], c: n[2], d: n[3], tx: n[4], ty: n[5]) }
-}
-extension CTFont {
-    /// What a language's letters need over and under the lines of a text style besides the usual: points at each size, and how much of a line then stands over its foot.
-    private nonisolated static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
-        (["ar", "fa", "ps", "ckb", "ug", "sd", "or", "ta", "ml", "vi"], [(22, 2), (28, 4), (34, 2)], 0.7565),
-        (["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "th", "lo"], [(15, 3), (16, 4), (20, 4), (22, 6), (28, 8), (34, 8)], 0.7565),
-        (["te", "kn", "bo", "dz", "my", "km"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.7565),
-        (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
-        (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
-    ]
-    nonisolated func room(for language: String) -> (up: CGFloat, down: CGFloat)? {
-        guard isOfStyle, let n = Self.needs.first(where: { $0.of.contains(language) }) else { return nil }
-        var add = Self.between(size, n.most)
-        // All of a line is said, so nearer lines need more.
-        if let s = descriptor.attributes[CTFontDescriptor.usage] as? String { add += CTFont.room(ofStyle: s) * size - leadingOfFile }
-        guard add > 0 else { return nil }
-        let high = ascentOfFile + descentOfFile + add, up = high * (language != "si" && language != "hy" && weight > 0.25 ? 0.753 : n.over)
-        return (up - ascentOfFile, high - up - descentOfFile)
-    }
 }

@@ -9,7 +9,7 @@ nonisolated struct RtfReader {
     private struct Look {
         var font: Int?, size: CGFloat = 12, isBold = false, isItalic = false, under = 0, struck = 0, color = 0, ground = 0, lift: CGFloat = 0, kern: CGFloat?, raised = 0, underInk: Int?, struckInk: Int?, stroke: CGFloat = 0, alone = 1, isHidden = false
         /// Whether anything was said of its letters, and of its paragraph: what wasn't isn't among its attributes.
-        var hasFont = false, hasStyle = false
+        var hasFont = false, hasStyle = false, isCell = false
         var p = NSMutableParagraphStyle(), link: String?, to = Target.text, tab = NSTextAlignment.left, list = 0, level = 0
     }
     private enum Target { case text, none, fonts, colors, exact, field, info, lists, mark }
@@ -55,8 +55,8 @@ nonisolated struct RtfReader {
             }
         }
         flush()
-        for (k, v) in zip(["TopMargin", "LeftMargin", "BottomMargin", "RightMargin"], margins) { known[k] = Double(v) }
-        (known["PaperSize"], known["DefaultTabInterval"], known["HyphenationFactor"], known["TextScaling"]) = (paper, Double(every), 0, 1)
+        for (k, v) in zip(["TopMargin", "LeftMargin", "BottomMargin", "RightMargin"], margins) { known[k] = NSNumber(value: Double(v)) }
+        (known["PaperSize"], known["DefaultTabInterval"], known["HyphenationFactor"], known["TextScaling"]) = (paper, NSNumber(value: Double(every)), 0, 1)
         if known["CocoaRTFVersion"] == nil { known["CocoaRTFVersion"] = 80 }
         known["PaperMargin"] = UIEdgeInsets(top: margins[0], left: margins[1], bottom: margins[2], right: margins[3])
     }
@@ -82,7 +82,8 @@ nonisolated struct RtfReader {
     private var attributes: [NSAttributedString.Key: Any] {
         var a: [NSAttributedString.Key: Any] = [:]
         func ink(_ n: Int) -> UIColor { colors.indices.contains(n) ? colors[n] ?? .black : .black }
-        if now.hasFont || fonts[usual] != nil { a[.font] = letters }
+        // A font that no table has isn't one, however large it is said to be.
+        if fonts[now.font ?? usual] != nil { a[.font] = letters }
         if now.hasStyle {
             let p = now.p.mutableCopy() as! NSMutableParagraphStyle
             if let all = uses[now.list] { p.textLists = Array(all.prefix(now.level + 1)) }
@@ -145,6 +146,11 @@ nonisolated struct RtfReader {
         i = k
         say(name, n)
     }
+    /// A paragraph of which nothing was said yet.
+    private mutating func begin() {
+        now.p = NSMutableParagraphStyle()
+        (now.p.tabStops, now.p.defaultTabInterval, now.p.alignment, now.p.baseWritingDirection) = ([], isCocoa ? 0 : every, .left, .leftToRight)
+    }
     private static let quiet: Set<String> = ["stylesheet", "pict", "rsidtbl", "header", "footer", "headerl", "headerr", "footerl", "footerr", "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "generator", "object", "bkmkstart", "bkmkend", "NeXTGraphic", "listtext", "pntext"]
     private static let ofLetters: Set<String> = ["f", "fs", "fsmilli", "b", "i"], ofParagraphs: Set<String> = ["pard", "ql", "qr", "qc", "qj", "li", "fi", "ri", "sb", "sa", "sl", "slmult", "slleading", "slminimum", "slmaximum", "tx", "pardeftab", "rtlpar", "ltrpar", "ls"]
     private mutating func say(_ w: String, _ n: Int?) {
@@ -170,7 +176,7 @@ nonisolated struct RtfReader {
             }
             return
         }
-        if Self.ofLetters.contains(w) { now.hasFont = true } else if Self.ofParagraphs.contains(w) { now.hasStyle = true }
+        if Self.ofLetters.contains(w) { now.hasFont = true } else if Self.ofParagraphs.contains(w) { if !now.hasStyle { begin() }; now.hasStyle = true }
         switch w {
         case "listtable", "listoverridetable": now.to = .lists
         case "ls": now.list = n ?? 0
@@ -219,8 +225,8 @@ nonisolated struct RtfReader {
         case "expnd": now.kern = CGFloat(n ?? 0) / 4
         case "strokewidth": now.stroke = points
         case "pard":
-            (now.p, now.list, now.level) = (NSMutableParagraphStyle(), 0, 0)
-            (now.p.tabStops, now.p.defaultTabInterval, now.p.alignment, now.p.baseWritingDirection) = ([], isCocoa ? 0 : every, .left, .leftToRight)
+            begin()
+            (now.list, now.level, now.isCell) = (0, 0, false)
         case "ql": now.p.alignment = .left
         case "qr": now.p.alignment = .right
         case "qc": now.p.alignment = .center
@@ -252,8 +258,11 @@ nonisolated struct RtfReader {
         case "margr": margins[3] = points
         case "viewkind": known["ViewMode"] = n ?? 0
         case "cocoartf": known["CocoaRTFVersion"] = n ?? 0; isCocoa = true
-        case "par", "sect", "row": put("\n"); flush()
-        case "cell": put("\n"); flush()
+        case "par": put("\n"); flush()
+        case "intbl": now.isCell = true
+        // The cells of a table are paragraphs; without one around them they are as if they weren't there.
+        case "cell": if now.isCell { put("\n"); flush() } else if !now.hasStyle { begin(); now.hasStyle = true }
+        case "row": if !now.isCell { put("\n"); flush() }
         case "line": put("\u{2028}")
         case "page": put("\u{c}")
         case "tab": put("\t")
@@ -273,7 +282,7 @@ nonisolated struct RtfReader {
 
 /// Each look is said where it begins, as it differs from the one before it.
 nonisolated struct RtfWriter {
-    private var fonts: [String] = [], colors = [(255, 255, 255)], lists: [[NSTextList]] = []
+    private var fonts: [String] = [], colors: [(Int, Int, Int, Int)] = [(255, 255, 255, 100_000)], lists: [[NSTextList]] = []
     private(set) var page = ""
 
     init(_ t: NSAttributedString, _ a: [NSAttributedString.DocumentAttributeKey: Any]) {
@@ -286,7 +295,7 @@ nonisolated struct RtfWriter {
             if p != style { body += p; was["color"] = nil; if list == nil || style == nil || !p.contains("\\ls") || p != style { item = 0 }; style = p }
             item += 1
             // Who doesn't know lists reads what stands before an item here.
-            var before = list.map { "{\\listtext\t\($0.marker(forItemNumber: $0.startingItemNumber + item - 1))\t}" } ?? ""
+            var before = list.map { "{\\listtext\t\(Self.plain($0.marker(forItemNumber: $0.startingItemNumber + item - 1)))\t}" } ?? ""
             t.enumerateAttributes(in: r, options: []) { a, r, _ in
                 let now = look(a), words = before + Self.plain(s.substring(with: r)), new = now.filter { was[$0.key] != $0.value }, gone = was.keys.filter { now[$0] == nil }, held = was
                 (was, before) = (now, "")
@@ -298,7 +307,7 @@ nonisolated struct RtfWriter {
         }
         let table = fonts.enumerated().map { i, f in (i > 0 && i % 3 == 0 ? "\n" : "") + "\\f\(i)\\\(f.hasPrefix(".") ? "fnil" : f.hasPrefix("Times") ? "froman" : f.hasPrefix("Courier") || f.hasPrefix("Menlo") ? "fmodern" : f.hasPrefix("Helvetica") || f.hasPrefix("Arial") ? "fswiss" : "fnil")\\fcharset0 \(f);" }.joined()
         let known = lists.isEmpty ? "" : "{\\*\\listtable" + lists.enumerated().map { i, l in "{\\list\\listtemplateid\(i + 1)\\listhybrid" + l.enumerated().map { Self.level($1, $0, 100 * i + $0 + 1) }.joined() + "{\\listname ;}\\listid\(i + 1)}" }.joined() + "}\n{\\*\\listoverridetable" + lists.indices.map { "{\\listoverride\\listid\($0 + 1)\\listoverridecount0\\ls\($0 + 1)}" }.joined() + "}\n"
-        page = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2908\n\\cocoatextscaling1\\cocoaplatform1{\\fonttbl\(table)}\n{\\colortbl;" + colors.map { "\\red\($0.0)\\green\($0.1)\\blue\($0.2);" }.joined() + "}\n{\\*\\expandedcolortbl;" + colors.enumerated().map { i, c in i == 0 ? ";" : "\\cssrgb\\c\(Self.part(c.0))\\c\(Self.part(c.1))\\c\(Self.part(c.2));" }.joined() + "}\n" + known + body + "}"
+        page = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2908\n\\cocoatextscaling1\\cocoaplatform1{\\fonttbl\(table)}\n{\\colortbl;" + colors.map { "\\red\($0.0)\\green\($0.1)\\blue\($0.2);" }.joined() + "}\n{\\*\\expandedcolortbl;" + colors.enumerated().map { i, c in i == 0 ? ";" : "\\cssrgb\\c\(Self.part(c.0))\\c\(Self.part(c.1))\\c\(Self.part(c.2))" + (c.3 < 100_000 ? "\\c\(c.3)" : "") + ";" }.joined() + "}\n" + known + body + "}"
     }
     private static func part(_ x: Int) -> Int { Int((Double(x) / 255 * 100_000).rounded()) }
     /// What a paragraph says of the list that it is in: one that begins as another one did is that one.
@@ -312,8 +321,8 @@ nonisolated struct RtfWriter {
         let words = kind == nil ? "\\'01\\uc0\\u\(l.marker(forItemNumber: 1).utf16.first ?? 8226) ;" : "\\'01\\'0\(deep);", to = 720 * (deep + 1)
         return "{\\listlevel\\levelnfc\(kind ?? 23)\\levelnfcn\(kind ?? 23)\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat\(l.startingItemNumber)\\levelspace360\\levelindent0{\\*\\levelmarker \(plain(l.markerFormat.rawValue))}{\\leveltext\\leveltemplateid\(id)\(words)}{\\levelnumbers\(kind == nil ? "" : "\\'01");}\\fi-360\\li\(to)\\lin\(to) }"
     }
-    private static let order = ["font", "italic", "bold", "size", "color", "ground", "kern", "lift", "raised", "under", "struck"]
-    private static let ends = ["bold": "\\b0", "italic": "\\i0", "color": "\\cf0 ", "ground": "\\cb1 ", "lift": "\\up0 ", "raised": "\\nosupersub ", "kern": "\\kerning1\\expnd0\\expndtw0 ", "under": "\\ulnone ", "struck": "\\strike0\\striked0 "]
+    private static let order = ["font", "italic", "bold", "size", "color", "ground", "kern", "lift", "raised", "under", "struck", "stroke"]
+    private static let ends = ["bold": "\\b0", "italic": "\\i0", "color": "\\cf0 ", "ground": "\\cb1 ", "lift": "\\up0 ", "raised": "\\nosupersub ", "kern": "\\kerning1\\expnd0\\expndtw0 ", "under": "\\ulnone ", "struck": "\\strike0\\striked0 ", "stroke": "\\outl0\\strokewidth0 "]
     private mutating func look(_ a: [NSAttributedString.Key: Any]) -> [String: String] {
         let f = a[.font] as? UIFont ?? HtmlWriter.plain, signs = f.fontDescriptor.symbolicTraits
         func number(_ k: NSAttributedString.Key) -> Double { (a[k] as? NSNumber)?.doubleValue ?? 0 }
@@ -328,8 +337,9 @@ nonisolated struct RtfWriter {
         if kern != 0 { o["kern"] = "\\kerning1\\expnd\(Int((kern * 4).rounded()))\\expndtw\(Int((kern * 20).rounded()))\n" }
         if number(.superscript) != 0 { o["raised"] = number(.superscript) > 0 ? "\\super " : "\\sub " }
         func line(_ key: NSAttributedString.Key) -> Int { a[key].map { ink($0) } ?? 0 }
-        if number(.underlineStyle) != 0 { o["under"] = "\\ul \\ulc\(line(.underlineColor)) " }
+        if number(.underlineStyle) != 0 { o["under"] = "\\\([2: "ulth", 9: "uldb", 0x101: "uld", 0x201: "uldash", 0x8001: "ulw"][Int(number(.underlineStyle))] ?? "ul") \\ulc\(line(.underlineColor)) " }
         if number(.strikethroughStyle) != 0 { o["struck"] = "\\strike \\strikec\(line(.strikethroughColor)) " }
+        if number(.strokeWidth) != 0 { o["stroke"] = "\\outl\\strokewidth\(Int((number(.strokeWidth) * 20).rounded())) \\strokec\(line(.strokeColor)) " }
         return o
     }
     private mutating func ink(_ x: Any) -> Int {
@@ -337,7 +347,7 @@ nonisolated struct RtfWriter {
         var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
         func byte(_ x: CGFloat) -> Int { Int((max(0, min(1, x)) * 255).rounded()) }
-        let one = (byte(r), byte(g), byte(b))
+        let one = (byte(r), byte(g), byte(b), Int((a * 100_000).rounded()))
         if let i = colors.dropFirst().firstIndex(where: { $0 == one }) { return i + 1 }
         colors.append(one)
         return colors.count

@@ -249,3 +249,44 @@ final class OverTests: XCTestCase {
     }
     func testUnderACover() throws { try look(under: "Cover", "On the cover") }
 }
+/// What scrolls has one thing in it that is as large as it can scroll over, and a lazy stack is one more around its rows.
+final class RollingTests: XCTestCase {
+    func testWhatIsInWhatScrolls() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "rolling"]
+        app.launch()
+        func inside(_ name: String) throws -> any XCUIElementSnapshot { try XCTUnwrap(app.scrollViews[name].snapshot().children.first) }
+        let plain = try inside("plain"), lazy = try inside("lazy"), silent = try inside("silent")
+        XCTAssertEqual([plain, lazy, silent].map(\.elementType), [.other, .other, .other])
+        XCTAssertEqual([plain, lazy, silent].map(\.frame.size), [CGSize(width: 402, height: 450), CGSize(width: 402, height: 450), CGSize(width: 900, height: 40)])
+        XCTAssertEqual(plain.children.map(\.label), (0..<9).map { "plain \($0)" })
+        XCTAssertEqual(silent.children.count, 0)
+        // The stack is as large as what is told of its rows.
+        XCTAssertEqual(lazy.children.map(\.elementType), [.other])
+        let rows = lazy.children[0]
+        XCTAssertEqual(rows.children.first?.label, "lazy 0")
+        XCTAssertEqual(rows.frame, rows.children.reduce(CGRect.null) { $0.union($1.frame) })
+        let first = app.staticTexts["plain 0"], was = first.frame.minY
+        app.scrollViews["plain"].swipeUp()
+        XCTAssertLessThan(first.frame.minY, was)
+    }
+}
+
+/// A picture of the screen has its px as the phone is held upright, and says how the app stands on it.
+final class ShotTests: XCTestCase {
+    func testAPictureOfAPhoneOnItsSide() {
+        let app = XCUIApplication(), phone = XCUIDevice.shared
+        app.launchArguments = ["-screen", "items"]
+        defer { phone.orientation = .portrait }
+        for (held, way) in [(UIDeviceOrientation.landscapeLeft, UIImage.Orientation.left), (.landscapeRight, .right)] {
+            phone.orientation = held
+            app.launch()
+            let one = XCUIScreen.main.screenshot(), i = one.image
+            XCTAssertEqual(i.imageOrientation, way)
+            XCTAssertEqual(i.size, CGSize(width: 874, height: 402))
+            XCTAssertEqual([i.cgImage?.width, i.cgImage?.height], [1206, 2622])
+            // Width and height stand at the head of a PNG.
+            XCTAssertEqual([UInt8](one.pngRepresentation[16..<24]), [0, 0, 4, 0xB6, 0, 0, 10, 0x3E])
+        }
+    }
+}

@@ -29,7 +29,7 @@ for l in open(folder + '/ppucd.txt', encoding='utf-8'):
     span = lambda: (lambda a: (int(a[0], 16), int(a[-1], 16) + 1))(f[1].split('..'))
     if f[0] == 'property': names[loose(f[2])] = list(dict.fromkeys(loose(x) for x in f[2:] if x)); kinds[loose(f[2])] = f[1]
     elif f[0] == 'value': values.setdefault(loose(f[1]), {})[f[2]] = list(dict.fromkeys(loose(x) for x in f[2:] if x and x != 'n/a'))
-    elif f[0] == 'defaults': defaults = read(f[2:], {})
+    elif f[0] == 'defaults': defaults = read(f[2:], {'ccc': '0'}) # which that line leaves out
     elif f[0] == 'block': blocks.append((*span(), read(f[2:], defaults)))
     elif f[0] in ('cp', 'unassigned'):
         a, b = span(); base = next((p for x, y, p in blocks if x <= a < y), defaults)

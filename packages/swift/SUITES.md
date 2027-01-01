@@ -18,7 +18,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
 | [PathKit](https://github.com/kylef/PathKit) | 1.0.1 | 1 | 1 | 0 | |
 | [Plot](https://github.com/JohnSundell/Plot) | 0.14.0 | 198 | 198 | 0 | |
-| [PromiseKit](https://github.com/mxcl/PromiseKit) | 8.2.0 | 169 | 168 | 1 | It calls `resolve(nil, nil)`, which may be either of two functions, and counts on the one that we don't take |
+| [PromiseKit](https://github.com/mxcl/PromiseKit) | 8.2.0 | 169 | 169 | 0 | |
 | [ReSwift](https://github.com/ReSwift/ReSwift) | 6.1.1 | 59 | 59 | 0 | |
 | [Splash](https://github.com/JohnSundell/Splash) | 0.16.0 | 169 | 169 | 0 | |
 | [Stencil](https://github.com/stencilproject/Stencil) | 0.15.1 | 124 | 124 | 0 | |
@@ -44,5 +44,5 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [SwiftyJSON](https://github.com/SwiftyJSON/SwiftyJSON) | 5.0.2 | 146 | 146 | 0 | |
 | [Swinject](https://github.com/Swinject/Swinject) | v2.10.0 | 172 | 172 | 0 | |
 | [SWXMLHash](https://github.com/drmohundro/SWXMLHash) | 8.1.1 | 109 | 109 | 0 | |
-| [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 321 | 319 | 2 | One looks at the place that the parser names in a document that is wrong; the other wants no `URL` of a text of two lines |
+| [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 321 | 320 | 1 | It wants no `URL` of a text of two lines |
 | [Yams](https://github.com/jpsim/Yams) | 6.4.1 | 218 | 218 | 0 | |

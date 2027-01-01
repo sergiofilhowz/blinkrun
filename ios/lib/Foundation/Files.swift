@@ -280,7 +280,7 @@ extension FileHandle {
     public func readInBackgroundAndNotify() { readInBackgroundAndNotify(forModes: nil) }
     public func readToEndOfFileInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(.NSFileHandleReadToEndOfFileCompletion, modes) { [NSFileHandleNotificationDataItem: self.readDataToEndOfFile()] } }
     public func readToEndOfFileInBackgroundAndNotify() { readToEndOfFileInBackgroundAndNotify(forModes: nil) }
-    public func waitForDataInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(.NSFileHandleDataAvailable, modes) { _ = _waitFile(self.fileDescriptor, 1); return nil } }
+    public func waitForDataInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) { beside(.NSFileHandleDataAvailable, modes) { _ = _waitFile(self.fileDescriptor, 1); return [:] } }
     public func waitForDataInBackgroundAndNotify() { waitForDataInBackgroundAndNotify(forModes: nil) }
     public func acceptConnectionInBackgroundAndNotify(forModes modes: [RunLoop.Mode]?) {
         beside(.NSFileHandleConnectionAccepted, modes) {

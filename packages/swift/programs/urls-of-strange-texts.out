@@ -1,0 +1,50 @@
+"foo\nbar" foo%0Abar nil foo%0Abar nil foo%0Abar
+"" nil nil   
+" " %20 nil %20 nil %20
+"\n" %0A nil %0A nil %0A
+"a b" a%20b nil a%20b nil a%20b
+"a\tb" a%09b nil a%09b nil a%09b
+"\0" %00 nil %00 nil %00
+"a\0b" a%00b nil a%00b nil a%00b
+"\u{7F}" %7F nil %7F nil %7F
+"http://a.b/c\nd" http://a.b/c%0Ad nil http://a.b/c%0Ad nil http://a.b/c%0Ad
+"http://a\nb/c" nil nil nil nil nil
+"http://a b/c" nil nil nil nil nil
+"http://a.b:x/" nil nil nil nil nil
+"http://a.b:80 /" nil nil nil nil nil
+"a%b" a%25b nil a%25b nil a%25b
+"a%zz" a%25zz nil a%25zz nil a%25zz
+"a%2" a%252 nil a%252 nil a%252
+"%" %25 nil %25 nil %25
+"http://[::1" nil nil nil nil nil
+"http://[::1]/é" http://[::1]/%C3%A9 nil http://[::1]/%C3%A9 nil http://[::1]/%C3%A9
+"é" %C3%A9 nil %C3%A9 nil %C3%A9
+"http://é.com/é?é#é" http://xn--9ca.com/%C3%A9?%C3%A9#%C3%A9 nil http://xn--9ca.com/%C3%A9?%C3%A9#%C3%A9 nil http://xn--9ca.com/%C3%A9?%C3%A9#%C3%A9
+"a#b#c" a#b%23c nil a#b%23c nil a#b%23c
+"http://a.b/[c]" http://a.b/%5Bc%5D nil http://a.b/%5Bc%5D nil http://a.b/%5Bc%5D
+"http://a.b/?[c]" http://a.b/?%5Bc%5D nil http://a.b/?%5Bc%5D nil http://a.b/?%5Bc%5D
+"//" // // // // //
+":" : : : : :
+":a" :a :a :a :a :a
+"1:a" nil nil nil nil 1:a
+"a:b c" a:b%20c nil a:b%20c nil a:b%20c
+"mailto:a b" mailto:a%20b nil mailto:a%20b nil mailto:a%20b
+"\\" %5C nil %5C nil %5C
+"http://a\\b" nil nil nil nil nil
+"<>" %3C%3E nil %3C%3E nil %3C%3E
+"\"" %22 nil %22 nil %22
+"{}" %7B%7D nil %7B%7D nil %7B%7D
+"|" %7C nil %7C nil %7C
+"^" %5E nil %5E nil %5E
+"`" %60 nil %60 nil %60
+"http://a.b/{c}?{d}#{e}" http://a.b/%7Bc%7D?%7Bd%7D#%7Be%7D nil http://a.b/%7Bc%7D?%7Bd%7D#%7Be%7D nil http://a.b/%7Bc%7D?%7Bd%7D#%7Be%7D
+"http://us er@a.b/" http://us%20er@a.b/ nil http://us%20er@a.b/ nil http://us%20er@a.b/
+"http://a.b /" nil nil nil nil nil
+"a\r\nb" a%0D%0Ab nil a%0D%0Ab nil a%0D%0Ab
+"​" %E2%80%8B nil %E2%80%8B nil %E2%80%8B
+"http://a..b/" http://a..b/ http://a..b/ http://a..b/ http://a..b/ http://a..b/
+"http:///a" http:///a http:///a http:///a http:///a http:///a
+"http:a" http:a http:a http:a http:a http:a
+"file:///a b" file:///a%20b nil file:///a%20b nil file:///a%20b
+"http://a.b?c d=e f" http://a.b?c%20d=e%20f nil http://a.b?c%20d=e%20f nil http://a.b?c%20d=e%20f
+exit 0

@@ -9,6 +9,17 @@ public enum Outline {
     /// The radii of the corners from the top left clockwise, and whether they bend as the system's do.
     case rounded(CGRect, [CGFloat], smooth: Bool)
     public static func rounded(_ r: CGRect, _ radius: CGFloat, smooth: Bool = true) -> Outline { radius > 0 ? .rounded(r, [radius, radius, radius, radius], smooth: smooth) : .rect(r) }
+    /// As a path, whose beginning is seen in dashes.
+    @_spi(Modules) public var path: CGPath {
+        let p = CGMutablePath()
+        switch self {
+        case .rect(let r): p.addRect(r)
+        case .ellipse(let r): p.addEllipse(in: r)
+        case .path(let own): return own
+        case .rounded(let r, let radii, let smooth): if smooth { p.addSmoothRect(r, radii: radii, middle: true) } else if radii.allSatisfy({ $0 == radii[0] }) { p.addRoundedRect(in: r, cornerWidth: radii[0], cornerHeight: radii[0]) } else { p.addCorners(r, radii) }
+        }
+        return p
+    }
     public var bounds: CGRect { switch self { case .rect(let r), .ellipse(let r), .rounded(let r, _, _): r; case .path(let p): p.boundingBoxOfPath } }
 }
 /// What something is filled with.
@@ -23,6 +34,21 @@ public enum Ink {
     case tiles(CGImage, CGAffineTransform)
     /// What was painted so far, through filters that see it mirrored at the edges of a room.
     case below([ListFilter], CGRect)
+}
+/// How the px between the px of a picture are found.
+public enum ListSampling {
+    case nearest
+    /// Mixed from the four around, however small the picture gets: as layers do it.
+    case linear
+    /// Each px weighs all that it covers when the picture gets smaller, and goes by `steps` otherwise: as contexts do it.
+    case weighed
+    /// The mean of four places in each px when the picture gets smaller.
+    case four
+    /// Between the sizes of the picture halved over and over when it gets smaller, and from sizes so many halves further down.
+    case halves(CGFloat)
+    /// Mixed from the four around in the steps of Core Graphics: eight from px to px, smaller near one than half way between two. And the same with the mean of all that a px covers when the picture gets smaller.
+    case steps, mean
+    var number: UInt32 { switch self { case .nearest: 0; case .linear: 1; case .weighed: 2; case .four: 3; case .halves: 4; case .steps: 5; case .mean: 6 } }
 }
 public enum ListFilter {
     case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
@@ -161,7 +187,7 @@ public final class DisplayList: @unchecked Sendable {
         case .linear(let stops, let a, let b, let before, let after, let t): words.append(1); put(a.x, a.y, b.x, b.y); rest(stops, before, after, t)
         case .radial(let stops, let a, let r, let b, let s, let before, let after, let t): words.append(2); put(a.x, a.y, r); put(b.x, b.y, s); rest(stops, before, after, t)
         case .angular(let stops, let c, let from, let t): words.append(3); put(c.x, c.y, from); rest(stops, true, true, t)
-        case .tiles(let image, let t): words += [4, name(image), 4]; put(t)
+        case .tiles(let image, let t): words += [4, name(image), ListSampling.steps.number]; put(t)
         case .below(let filters, let room): words.append(5); put(filters); put(room)
         }
     }
@@ -217,6 +243,7 @@ public final class DisplayList: @unchecked Sendable {
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
     public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard line.width > 0 else { return }
+        let s = line.dash.isEmpty ? s : .path(s.path)
         op(9) {
             put(line.width, line.miter)
             words += [UInt32(line.cap.rawValue), UInt32(line.join.rawValue)]
@@ -228,19 +255,19 @@ public final class DisplayList: @unchecked Sendable {
     }
     /// `hollow` leaves out what lies under the shape.
     public func shadow(_ s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor, hollow: Bool = false, rule: CGPathFillRule = .winding) { op(10) { put(by.width, by.height, sigma); put(c); words.append(hollow ? 1 : 0); put(rule); put(s) } }
-    /// `from` counts in px of the image. With a `tint` only the image's opacity counts.
     /// What of a picture is shown where what lies between its edges is stretched to so many of its px: from the middle of the first one to that of the last, so that they get no wider at the ends.
     @_spi(Modules) public static func stretched(_ from: CGRect, of whole: CGRect, to s: CGSize) -> CGRect {
         func cut(_ part: CGFloat, _ all: CGFloat, _ to: CGFloat) -> CGFloat { part > 1 && part < all && abs(to - part) > 0.01 ? 0.5 : 0 }
         return from.insetBy(dx: cut(from.width, whole.width, s.width), dy: cut(from.height, whole.height, s.height))
     }
-    /// `drawn` is a picture that Core Graphics draws, which makes other px of it than the screen does.
-    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, quality: CGInterpolationQuality = .default, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, drawn: Bool = false, smooth: Bool = true) {
+    /// `from` counts in px of the image. With a `tint` only the image's opacity counts. `larger` is for a picture that doesn't get smaller, if that goes another way. With `beyond` it goes on past its edges with its last px, for a clip that lies on them and makes them smooth by itself.
+    public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, by way: ListSampling = .linear, larger: ListSampling? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true, beyond: Bool = false) {
         let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
         op(11) {
             words.append(name(image)); put(from); put(to)
-            words.append((quality == .none ? 0 : drawn ? quality == .low ? 4 : 3 : quality == .low ? 1 : 2) | (smooth ? 0 : 0x100))
+            words.append(way.number | (smooth ? 0 : 0x100) | (beyond ? 0x200 : 0) | (larger.map { ($0.number + 1) << 16 } ?? 0))
+            if case .halves(let further) = way { put(further) }
             put(blend); put(opacity)
             words.append(tint == nil ? 0 : 1)
             if let tint { put(tint) }

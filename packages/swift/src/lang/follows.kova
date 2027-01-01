@@ -22,6 +22,62 @@ fn (w: mut Program)->tell(node: u32, text: String, whole: u32) {
         }
         w.problems[before].whole = all
         w.problems[before].follows = w.s.spoilt || w->has_lost()
+        if w.whole {
+            w.problems[before].about = w->types_in_hand()
+        }
+    }
+}
+
+// The types of ours that what is being solved is about
+fn (w: mut Program)->types_in_hand() List<u32> {
+    var out = List<u32>.new()
+    for i in 0..<w.s.args.len() {
+        let type: u32 = w->clear(w.s.args[i].type)
+        w.find_ours(type, mut out)
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        match c.kind {
+            Ck.Convert, Ck.Argument, Ck.Equal => {
+                let a: u32 = w->clear(c.a)
+                w.find_ours(a, mut out)
+                let b: u32 = w->clear(c.b)
+                w.find_ours(b, mut out)
+            }
+            Ck.Conforms, Ck.Member, Ck.Unwrap => {
+                let a: u32 = w->clear(c.a)
+                w.find_ours(a, mut out)
+            }
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn (w: Program).find_ours(type: u32, out: mut List<u32>) {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Meta, Kd.Inout => w.find_ours(t.a, mut out)
+        Kd.Nominal => {
+            if !out.contains(t.a) && !w.modules[usize(w.module_of(t.a))].library {
+                out->push(t.a)
+            }
+            for x in w.types.list_of(type) {
+                w.find_ours(x, mut out)
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                w.find_ours(w.types.part(type, 2 * i + 1), mut out)
+            }
+        }
+        Kd.Function => {
+            w.find_ours(w.types.result(type), mut out)
+            for i in 0..<w.types.arity(type) {
+                w.find_ours(w.types.param(type, i), mut out)
+            }
+        }
+        _ => {}
     }
 }
 
@@ -88,15 +144,22 @@ fn (w: Program).has_lost_part(type: u32) bool {
     if type == T_ERROR || w.types.has(type, HAS_ERROR) {
         return true
     }
+    if w.types.kind(type) == Kd.Nominal {
+        for x in w.types.list_of(type) {
+            if w.has_lost_part(x) {
+                return true
+            }
+        }
+    }
     if w.types.kind(type) != Kd.Function {
         return false
     }
     for i in 0..<w.types.arity(type) {
-        if w.types.param(type, i) == T_ERROR {
+        if w.has_lost_part(w.types.param(type, i)) {
             return true
         }
     }
-    return w.types.result(type) == T_ERROR
+    return w.has_lost_part(w.types.result(type))
 }
 
 // Whether a text says only that the types couldn't be found.
@@ -155,7 +218,10 @@ fn (w: mut Program)->drop_followers() {
         let written: bool = w.file_with(p.at) != NO_FILE
         w.problems[i].follows = (
             !written
-            || (!p.is_lost_name() && (spoilt || p.text.contains("<<error>>") || w.is_of_lost(p)))
+            || (
+                !p.is_lost_name()
+                && (spoilt || p.text.contains("<<error>>") || w.is_of_lost(p) || w.is_about_lost(p))
+            )
         )
         w.rules.wrong = w.rules.wrong || (!w.problems[i].follows && !p.mild)
     }
@@ -211,6 +277,17 @@ fn (w: Program).is_of_lost(p: Problem) bool {
             }
         }
         from = i + 1
+    }
+    return false
+}
+
+// Whether it is in an expression with a type that lacks what its head says: `case \.bar.int:` needs
+// what a macro writes.
+fn (w: Program).is_about_lost(p: Problem) bool {
+    for one in p.about {
+        if w.rules.lost_types.contains(one) {
+            return true
+        }
     }
     return false
 }

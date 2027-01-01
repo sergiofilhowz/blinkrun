@@ -209,10 +209,44 @@ func _structure(_ value: Any, _ out: inout String, _ whole: Bool = false) {
 }
 func _typeName(_ type: Any.Type, qualified: Bool = true) -> String { return _typeName(type, qualified) }
 @_native("rt.class_named") func _typeNamed(_ name: String) -> Int
-/// Of a name as symbols have it, a type of a module inside of others or not: `3App5ThingV`. Nil for what isn't such a name, or none of the program's.
+/// `Si`, `SaySSG`, `SiSg`: a type of the standard library, for what symbols have short names
+private func _typeOfSwifts(_ left: inout Substring.UTF8View) -> Any.Type? {
+    func list<T>(_ of: T.Type) -> Any.Type { [T].self }
+    func maybe<T>(_ of: T.Type) -> Any.Type { T?.self }
+    guard left.popFirst() == 83, let what = left.popFirst() else { return nil }
+    var out: Any.Type
+    switch what {
+    case 105: out = Int.self
+    case 117: out = UInt.self
+    case 83: out = String.self
+    case 115: out = Substring.self
+    case 74: out = Character.self
+    case 100: out = Double.self
+    case 102: out = Float.self
+    case 98: out = Bool.self
+    case 97:
+        guard left.popFirst() == 121, let of = _typeOfSwifts(&left), left.popFirst() == 71 else { return nil }
+        out = list(of)
+    default:
+        _write("blinkrun: not ready yet: _typeByName of S\(String(UnicodeScalar(what)))\n", 2)
+        _end(86)
+        return nil
+    }
+    while left.starts(with: "Sg".utf8) { left = left.dropFirst(2); out = maybe(out) }
+    return out
+}
+/// Of a name as symbols have it, a type of a module inside of others or not: `3App5ThingV`; or a class as `App.Thing`. Nil for what isn't such a name, or none of the program's.
 func _typeByName(_ name: String) -> Any.Type? {
+    if name.utf8.filter({ $0 == 46 }).count == 1 {
+        let found = _typeNamed(name)
+        return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
+    }
     var left = name.utf8[...], path: [String] = [], kind = ""
     if left.starts(with: "$s".utf8) { left = left.dropFirst(2) }
+    if left.first == 83 {
+        let found = _typeOfSwifts(&left)
+        return left.isEmpty ? found : nil
+    }
     while let first = left.first {
         if first < 48 || first > 57 { return nil }
         var n = 0

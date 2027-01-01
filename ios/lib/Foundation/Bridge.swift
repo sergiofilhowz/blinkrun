@@ -46,9 +46,22 @@ extension IndexSet: ObjectBridged { public func _bridgeToObjectiveC() -> NSIndex
 extension CharacterSet: ObjectBridged { public func _bridgeToObjectiveC() -> NSCharacterSet { NSCharacterSet(set: self) }; public static func from(_ o: NSCharacterSet) -> CharacterSet? { o.held } }
 extension Decimal: ObjectBridged { public func _bridgeToObjectiveC() -> NSDecimalNumber { NSDecimalNumber(decimal: self) }; public static func from(_ o: NSDecimalNumber) -> Decimal? { o.decimalValue } }
 /// What a collection of objects has, which may be kept as the value that its object stands for: a text may be wanted as one of `NamedText`.
-private func taken<T>(_ x: Any, as type: T.Type) -> T? { (x as? T) ?? ((x as AnyObject) as? T) }
+private func taken<T>(_ x: Any, as type: T.Type) -> T? {
+    if let it = x as? T { return it }
+    if x is NSNull, let maybe = type as? any MaybeObject.Type { return maybe.missing as? T }
+    return (x as AnyObject) as? T
+}
+/// An optional as a collection of objects has it: without that, or an `NSNull`
+private protocol MaybeObject { var solid: Any { get }; static var missing: Any { get } }
+extension Optional: MaybeObject {
+    fileprivate var solid: Any { if let it = self { (it as? any MaybeObject)?.solid ?? it } else { _nullObject() } }
+    fileprivate static var missing: Any { Self.none as Any }
+}
+func solid(_ x: Any) -> Any { (x as? any MaybeObject)?.solid ?? x }
+func solids(_ all: [Any]) -> [Any] { all.contains { $0 is any MaybeObject } ? all.map(solid) : all }
+func solids<K>(_ all: [K: Any]) -> [K: Any] { all.values.contains { $0 is any MaybeObject } ? all.mapValues(solid) : all }
 extension Array: ObjectBridged {
-    public func _bridgeToObjectiveC() -> NSArray { NSArray(array: self) }
+    public func _bridgeToObjectiveC() -> NSArray { Element.self is any MaybeObject.Type ? NSArray(array: map { ($0 as! any MaybeObject).solid }) : NSArray(array: self) }
     public static func from(_ o: NSArray) -> [Element]? {
         if let all = o.held as? [Element] { return all }
         var out = Self(); out.reserveCapacity(o.held.count)
@@ -58,6 +71,7 @@ extension Array: ObjectBridged {
 }
 extension Dictionary: ObjectBridged {
     public func _bridgeToObjectiveC() -> NSDictionary {
+        if Value.self is any MaybeObject.Type { return mapValues { ($0 as! any MaybeObject).solid }._bridgeToObjectiveC() }
         if let plain = self as? [String: Any] { return NSDictionary(plain) }
         return NSDictionary(held: Swift.Dictionary<AnyHashable, Any>(uniqueKeysWithValues: map { (plainKey($0.key), $0.value) }))
     }

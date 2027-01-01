@@ -307,3 +307,87 @@ fn (f: mut Film)->tell(
     }
     return others
 }
+
+// A picture as somebody would be told of it who has none, mostly a hundredth of what its px take
+pub fn pack(now: gfx::Surface) List<u8> {
+    var film: Film = Film.new()
+    var out = List<u8>.new()
+    if film->turn_over(now, [], 0, usize(now.height), mut out) {}
+    // Without the room that it was given to grow
+    return out.clone()
+}
+
+// The px that `pack` was given. `room` is empty, and best has room for them.
+pub fn unpack(bytes: []u8, room: own List<u32>) List<u32> {
+    var px: List<u32> = own room
+    let width: usize = usize(bytes[0]) | (usize(bytes[1]) << 8)
+    let count: usize = width * (usize(bytes[2]) | (usize(bytes[3]) << 8))
+    var at: usize = 5
+    var last: u32 = BLACK
+    var seen = [64]u32.filled(0)
+    for px.len() < count {
+        at += 1
+        if bytes[at - 1] == ABOVE {
+            let above: List<u32> = px[(px.len() - width)..].clone()
+            let row: []u32 = above
+            for _ in 0..<read_number(bytes, mut at) {
+                px->append(row)
+            }
+            continue
+        }
+        let end: usize = px.len() + width
+        for px.len() < end {
+            let b: u32 = u32(bytes[at])
+            at += 1
+            if b >= 0xC0 && b < 0xFE {
+                for _ in 0..<(b - 0xBF) {
+                    px->push(last)
+                }
+                continue
+            }
+            if b < 0x40 {
+                last = seen[usize(b)]
+                px->push(last)
+                continue
+            }
+            if b == 0xFE {
+                last = (
+                    u32(bytes[at]) | (u32(bytes[at + 1]) << 8) | (u32(bytes[at + 2]) << 16) | BLACK
+                )
+                at += 3
+            } else if b < 0x80 {
+                last = shifted(last, ((b >> 4) & 3) -% 2, ((b >> 2) & 3) -% 2, (b & 3) -% 2)
+            } else {
+                let green: u32 = (b & 63) -% 32
+                let two: u32 = u32(bytes[at])
+                at += 1
+                last = shifted(last, green +% (two >> 4) -% 8, green, green +% (two & 15) -% 8)
+            }
+            seen[place_of(last)] = last
+            px->push(last)
+        }
+    }
+    return px
+}
+
+fn read_number(bytes: []u8, at: mut usize) usize {
+    var n: usize = 0
+    var shift: usize = 0
+    for {
+        let b: usize = usize(bytes[at])
+        at.* += 1
+        n = n | ((b & 127) << shift)
+        if b < 128 {
+            return n
+        }
+        shift += 7
+    }
+}
+
+// Colours go around the corner, as in `step`.
+fn shifted(px: u32, red: u32, green: u32, blue: u32) u32 {
+    let r: u32 = (px +% red) & 0xFF
+    let g: u32 = ((px >> 8) +% green) & 0xFF
+    let b: u32 = ((px >> 16) +% blue) & 0xFF
+    return r | (g << 8) | (b << 16) | BLACK
+}

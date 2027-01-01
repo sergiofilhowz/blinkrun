@@ -224,6 +224,14 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
         // Those are in `Swift` here.
         return w.module_of(w.core_type(W_BIG_INT))
     }
+    if said == "ObjectiveC" || said == "CoreFoundation" {
+        // So are these in `Foundation`, which has them seen at Apple's.
+        for m in w.files[usize(file)].sees {
+            if w.modules[usize(m)].name == W_BIG_FOUNDATION {
+                return m
+            }
+        }
+    }
     return 0xFFFFFFFF
 }
 
@@ -250,8 +258,11 @@ pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
     var place: u32 = w.place_in(ctx)
-    // What a protocol asks of a type of ours: any other of that name goes before it.
+    // What a protocol itself says for a type, and not an extension of it: any other of that name
+    // goes before it, also one from further out.
     var asked: u32 = 0
+    // What is in the very type whose `where` this is in goes after what is around it.
+    var inside: u32 = 0
     for at != 0 {
         let d: Decl = w.decl(at)
         var found: u32 = w.type_inside(at, name, file, place)
@@ -263,6 +274,12 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             && !w.generics[usize(d.generics)].ready
             && w.generics[usize(d.generics)].owner == at
         )
+        if found != 0 && early && w.decl(found).kind != Dk.Generic {
+            if !w.generics[usize(d.generics)].heads {
+                inside = found
+            }
+            found = 0
+        }
         if found == 0 && !early && (d.kind.is_type() || d.kind == Dk.Extension) {
             let subject: u32 = w.subject(at)
             found = w->nested_type(subject, name, file)
@@ -271,8 +288,8 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             }
             if (
                 found != 0
-                && w.decl(found).kind == Dk.Associated
                 && w.decl(subject).kind != Dk.Protocol
+                && w.decl(w.decl(found).parent).kind == Dk.Protocol
             ) {
                 if asked == 0 {
                     asked = found
@@ -309,6 +326,9 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if found != 0 {
             return found
         }
+    }
+    if inside != 0 {
+        return inside
     }
     return asked
 }
@@ -925,7 +945,7 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             whole = w->named_by_alias(decl)
         }
         if whole != 0 {
-            return w->apply_name(node, whole, 0, args, at)
+            return w->apply_name(node, whole, w->base_of_alias(decl, base), args, at)
         }
     }
     let g: u32 = w->generics_of(decl)
@@ -1110,16 +1130,19 @@ pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
     }
 }
 
-// Adds to what a function asks of its own parameters, and of those of what is around it.
+// Adds to what a function asks of its own parameters, and of those of what is around it: that one
+// conforms to a protocol.
 fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
+    w->ask_more(g, type, Rk.Conforms, protocol)
+}
+
+fn (w: mut Program)->ask_more(g: u32, type: u32, kind: Rk, what: u32) {
     var root: u32 = type
     for w.types.kind(root) == Kd.Member {
         root = w.types.at(root).a
     }
     if w.types.kind(root) == Kd.Param && w.generics[usize(g)].all.contains(w.types.at(root).a) {
-        w.generics[usize(g)].requirements->push(
-            Requirement{ kind: Rk.Conforms, a: type, b: protocol },
-        )
+        w.generics[usize(g)].requirements->push(Requirement{ kind: kind, a: type, b: what })
         w.bounds->remove(pair(g, type))
     }
 }
@@ -1128,10 +1151,14 @@ fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
 fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
     for i in 0..<w.generics[usize(of)].requirements.len() {
         let r: Requirement = w.generics[usize(of)].requirements[i]
+        let a: u32 = w->demanded(r.a, of, pack, g)
         if r.kind == Rk.Inherits {
+            let b: u32 = w->reduce(w->substitute(r.b, of, pack, g), g)
+            if w.types.kind(b) == Kd.Nominal && w->as_type(a, w.types.at(b).a, g) == 0 {
+                w->ask_more(g, a, Rk.Inherits, b)
+            }
             continue
         }
-        let a: u32 = w->demanded(r.a, of, pack, g)
         if w.types.kind(a) == Kd.Pack && r.kind == Rk.Conforms {
             // `func put<each K>(_ one: Cache<repeat each K>)`
             for k in 0..<usize(w.types.at(a).count) {
@@ -1325,7 +1352,18 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
         // `Self.B` where `Self == X`
         base = w->reduce(base, w->generics_of(at.ctx))
     }
-    let found: u32 = w->type_in(base, n.a, at)
+    var found: u32 = w->type_in(base, n.a, at)
+    let kind: Kd = w.types.kind(base)
+    if found == T_ERROR && (kind == Kd.Param || kind == Kd.Member || kind == Kd.Opaque) {
+        // `T.ID`, where the class that `T` is made of has an `ID`
+        let above: u32 = w->superclass(base, w->generics_of(at.ctx))
+        if above != 0 {
+            found = w->type_in(above, n.a, at)
+        }
+        if found != T_ERROR {
+            base = above
+        }
+    }
     if found == T_ERROR {
         let of: String = w->told_whole(base)
         w->problem(node, "'${w.name_of(n.a)}' is not a member type of ${of}")
@@ -1334,8 +1372,18 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
     if found != T_VOID {
         return found
     }
-    // A declaration that wants its own arguments
+    // A declaration that wants its own arguments, or `Void` itself: `P.Output` where
+    // `P.Output == Void`
+    for w.types.kind(base) == Kd.Dynamic {
+        base = w.types.at(base).a
+    }
+    if w.types.kind(base) != Kd.Nominal {
+        return T_VOID
+    }
     let decl: u32 = w->nested_type(w.types.at(base).a, n.a, at.file)
+    if decl == 0 || w.decl(decl).kind == Dk.Associated || w.decl(decl).kind == Dk.Generic {
+        return T_VOID
+    }
     return w->apply_name(node, decl, base, n.b, at)
 }
 
@@ -1418,11 +1466,18 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
         found = w->type_named(n.a, decl, d.file)
     } else {
         let base: Node = w.node(n.c)
-        if base.kind != Nk.TypeName || base.c != 0 {
+        if base.kind != Nk.TypeName {
             return 0
         }
-        let outer: u32 = w->type_named(base.a, decl, d.file)
-        if outer == 0 {
+        var outer: u32 = 0
+        if base.c == 0 && base.b == 0 {
+            outer = w->type_named(base.a, decl, d.file)
+        }
+        if base.c != 0 || base.b != 0 {
+            // `typealias Change = Outer.Lists<T>.Change`
+            let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
+            found = w->decl_written(w.field(w.node(d.node).c, AL_TYPE), at)
+        } else if outer == 0 {
             // `typealias Always = Parsing.Always`: one of a module
             let module: u32 = w.module_seen(base.a, d.file)
             if module == 0xFFFFFFFF {
@@ -1447,13 +1502,36 @@ fn (w: mut Program)->named_by_alias(decl: u32) u32 {
     return found
 }
 
+// What the type that a `typealias` names without its arguments is in, `Lists<T>` of
+// `typealias Change = Lists<T>.Change`, where the `typealias` itself is in `within`; or 0
+fn (w: mut Program)->base_of_alias(decl: u32, within: u32) u32 {
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
+    if n.c == 0 || (w.node(n.c).b == 0 && w.node(n.c).c == 0) {
+        return 0
+    }
+    let holes: bool = w.open_holes
+    w.open_holes = false
+    let base: u32 = w->type_at(n.c, decl)
+    w.open_holes = holes
+    if w.types.kind(base) != Kd.Nominal {
+        return 0
+    }
+    if within == 0 || w.types.kind(within) != Kd.Nominal || !w.types.has(base, HAS_PARAM) {
+        return base
+    }
+    let list: List<u32> = w.types.list_of(within).clone()
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    return w->substitute(base, w->generics_of(w.types.at(within).a), pack, w.env)
+}
+
 pub fn (w: mut Program)->alias_type(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     if d.state == S_KNOWN {
         return d.type
     }
     if d.state == S_BUSY {
-        w->problem(d.node, "`${w.name_of(d.name)}` stands for itself")
+        w->problem_at_name(decl, "type alias '${w.name_of(d.name)}' references itself")
         return T_ERROR
     }
     let open: u32 = w->open_alias(decl)
@@ -1774,10 +1852,19 @@ pub fn (w: mut Program)->refine(decl: u32) {
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
         if one == decl || w.nominal(one).lineage == S_BUSY {
-            w->problem(d.node, "`${w.name_of(d.name)}` refines itself")
+            // Where it goes around, the one that the first of them refines is meant.
+            var named: u32 = decl
+            for k, two in w.refining {
+                if two == one && k + 1 < w.refining.len() {
+                    named = w.refining[k + 1]
+                }
+            }
+            w->problem_at_name(named, "protocol '${w.name_of(w.decl(named).name)}' refines itself")
             continue
         }
+        w.refining->push(decl)
         w->refine(one)
+        w.refining->pop()
         if !w.nominals[info].refines.contains(one) {
             w.nominals[info].refines->push(one)
         }

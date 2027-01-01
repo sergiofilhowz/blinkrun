@@ -37,6 +37,8 @@ pub struct Ways {
 pub struct File {
     pub path: String,
     pub text: String,
+    // Where this program itself has the same text in its file, in memory from that address on, or 0
+    pub held: u64 = 0,
 }
 
 pub struct Sources {
@@ -45,6 +47,8 @@ pub struct Sources {
     pub system: String,
     // Modules in C
     pub c: cc::World,
+    // What the macros of packages wrote, by `lang::Wish.key`
+    pub expansions: Map<String, lang::Expansion>,
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
@@ -82,6 +86,7 @@ pub fn Sources.new() Sources {
         modules: List<Module>.new(),
         system: "iOS",
         c: own c,
+        expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
     }
@@ -233,7 +238,7 @@ fn (s: mut Sources)->show_c(name: String) ?usize {
     let text: String = s.c->swift_of(id)
     s->add_module_with(
         name,
-        List<File>.from([File{ path: "${name}.h.swift", text: own text }]),
+        List<File>.from([File{ path: "${name}.h.swift", text: own text, .. }]),
         Ways{ .. },
     )
     return s.modules.len() - 1
@@ -281,7 +286,7 @@ fn read_folder(folder: String, files: mut List<File>, io: std::Io) !std::IoError
 
 pub fn File.read(at: String, io: std::Io) File!std::IoError {
     var file: fs::FileReader = try fs::FileReader.open(at, io)
-    return File{ path: at.clone(), text: try file->read_all(MOST_BYTES, io) }
+    return File{ path: at.clone(), text: try file->read_all(MOST_BYTES, io), .. }
 }
 
 // The modules that a file's `import` lines name.
@@ -428,7 +433,7 @@ fn (s: mut Sources)->show_library(order: List<usize>) {
     let id: ?u32 = s.c.module_named(IN_C)
     if t.count > 0 && id != null {
         let text: String = "import Darwin\n${s.c->swift_of_library(id, mut t)}"
-        s.modules[i].files->push(File{ path: "Darwin.h.swift", text: own text })
+        s.modules[i].files->push(File{ path: "Darwin.h.swift", text: own text, .. })
     }
 }
 
@@ -464,6 +469,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     }
     s->show_library(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
+    w.expansions = s.expansions.clone()
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)
         w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
@@ -492,10 +498,19 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         for one in s.modules[i].files {
             w->note_attributes(one.text)
         }
+        // Macros are known before they are used.
         for one in s.modules[i].files {
-            w->add_file(one.path, one.text, module)
+            if one.text.contains("#externalMacro") {
+                w->add_file(one.path, one.text, module, one.held)
+            }
+        }
+        for one in s.modules[i].files {
+            if !one.text.contains("#externalMacro") {
+                w->add_file(one.path, one.text, module, one.held)
+            }
         }
     }
+    w.p->share_held()
     for one in s.c.problems {
         w.problems->push(
             lang::Problem{ node: 0, at: 0, text: "${s.c.r.place_of(one.at)}: ${one.text}", .. },

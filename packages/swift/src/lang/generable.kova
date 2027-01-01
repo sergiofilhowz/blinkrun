@@ -2,7 +2,7 @@
 // is read out of what the model says, and the same type with only what has been said so far.
 
 // What an attribute has between its parentheses
-fn (w: Program).between_parentheses(attribute: u32) String {
+fn (w: Program).words_in(attribute: u32) String {
     let all: String = w.text_of(attribute)
     let from: usize = all.index_of("(") ?? all.len()
     if from == all.len() || !all.ends_with(")") {
@@ -13,7 +13,7 @@ fn (w: Program).between_parentheses(attribute: u32) String {
 
 fn (w: mut Program)->generable_text(decl: u32) String {
     let d: Decl = w.decl(decl)
-    var about: String = w.between_parentheses(w.attribute_of(d.mods, W_BIG_GENERABLE))
+    var about: String = w.words_in(w.attribute_of(d.mods, W_BIG_GENERABLE))
     if about == "" {
         about = "description: nil"
     }
@@ -40,7 +40,7 @@ fn (w: mut Program)->generable_text(decl: u32) String {
         }
         let x: String = w.name_of(f.name).clone()
         let type: String = w.text_of(name.b).clone()
-        var guide: String = w.between_parentheses(w.attribute_of(f.mods, W_BIG_GUIDE))
+        var guide: String = w.words_in(w.attribute_of(f.mods, W_BIG_GUIDE))
         if guide != "" {
             guide = ", ${guide}"
         }

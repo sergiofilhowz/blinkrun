@@ -23,6 +23,7 @@ import Foundation
     }
 }
 @_foreign public enum CGInterpolationQuality: Int32, Sendable { case `default`, none, low, high, medium }
+extension CGInterpolationQuality { @_spi(Modules) public var way: ListSampling { self == .none ? .nearest : self == .low ? .steps : self == .medium ? .mean : .weighed } }
 @_foreign public enum CGBlendMode: Int32, Sendable {
     case normal, multiply, screen, overlay, darken, lighten, colorDodge, colorBurn, softLight, hardLight, difference, exclusion, hue, saturation, color, luminosity
     case clear, copy, sourceIn, sourceOut, sourceAtop, destinationOver, destinationIn, destinationOut, destinationAtop, xor, plusDarker, plusLighter
@@ -164,7 +165,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
         o.lies(to, row: ((o.width * to.each + 7) / 8 + 15) / 16 * 16)
         return o
     }
-    private func redrawn(anew: Bool) -> CGImage { let list = DisplayList(); list.image(self, to: CGRect(x: 0, y: 0, width: width, height: height), quality: .none); return list.image(width: width, height: height, scale: 1) }
+    private func redrawn(anew: Bool) -> CGImage { let list = DisplayList(); list.image(self, to: CGRect(x: 0, y: 0, width: width, height: height), by: .nearest); return list.image(width: width, height: height, scale: 1) }
     /// The file that it is as it is.
     var file: Data? { times == 1 ? encoded : nil }
     /// The number it has in lists.
@@ -203,7 +204,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
         // The painter has the colours of a screen: what has more, or other ones, is cut as the numbers that it has.
         if k.bits == 8, k.each == 32, k.space == nil || k.space?.name == CGColorSpace.sRGB, lock.withLock({ given == nil }) {
             let list = DisplayList()
-            list.image(self, from: r, to: CGRect(x: 0, y: 0, width: r.width, height: r.height), quality: .none)
+            list.image(self, from: r, to: CGRect(x: 0, y: 0, width: r.width, height: r.height), by: .nearest)
             let i = list.image(width: Int(r.width), height: Int(r.height), scale: 1)
             if !k.isPainted { i.lies(k, row: 4 * Int(r.width)) }
             return i
@@ -269,7 +270,7 @@ extension CGImage {
     @_spi(Modules) public func laid(on c: CGColor) -> CGImage {
         let list = DisplayList(), whole = CGRect(x: 0, y: 0, width: width, height: height)
         list.fill(.rect(whole), .color(c))
-        list.image(self, to: whole, quality: .none)
+        list.image(self, to: whole, by: .nearest)
         return list.image(width: width, height: height, scale: 1, opaque: true)
     }
     /// The picture with another number of px, counted before it is turned.
@@ -277,7 +278,7 @@ extension CGImage {
         if w == width, h == height, orientation == 1 { return self }
         let list = DisplayList(), (x, y) = orientation > 4 ? (h, w) : (w, h)
         list.transform(CGAffineTransform(scaleX: 1 / CGFloat(w), y: 1 / CGFloat(h)).concatenating(Self.upright(orientation)).concatenating(CGAffineTransform(scaleX: CGFloat(x), y: CGFloat(y))))
-        list.image(self, to: CGRect(x: 0, y: 0, width: w, height: h), quality: .high)
+        list.image(self, to: CGRect(x: 0, y: 0, width: w, height: h), by: .weighed)
         return list.image(width: x, height: y, scale: 1)
     }
 }

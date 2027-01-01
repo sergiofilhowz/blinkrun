@@ -31,7 +31,7 @@ extension UIImage {
     public func imageFlippedForRightToLeftLayoutDirection() -> UIImage { with { $0.flips = true } }
     public func withHorizontallyFlippedOrientation() -> UIImage {
         guard case .pixels(let c) = own else { return cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .upMirrored) } ?? self }
-        let o: Orientation = switch imageOrientation { case .up: .upMirrored; case .upMirrored: .up; case .down: .downMirrored; case .downMirrored: .down; case .left: .rightMirrored; case .rightMirrored: .left; case .right: .leftMirrored; case .leftMirrored: .right }
+        let o: Orientation = switch imageOrientation { case .up: .upMirrored; case .upMirrored: .up; case .down: .downMirrored; case .downMirrored: .down; case .left: .leftMirrored; case .leftMirrored: .left; case .right: .rightMirrored; case .rightMirrored: .right }
         let i = UIImage(.pixels(c), points: size, scale: scale, orientation: o, mode: renderingMode)
         i.more = more
         return i

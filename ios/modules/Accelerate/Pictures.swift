@@ -1,5 +1,6 @@
-import CoreGraphics
-import Foundation
+@_exported import CoreVideo
+@_exported import Foundation
+@_exported import os
 
 // vImage: px in memory that an app works on by itself. Each function says by a number whether it could.
 
