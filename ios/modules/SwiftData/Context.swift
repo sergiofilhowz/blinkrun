@@ -38,6 +38,8 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public let _core: NSManagedObjectContext
     var core: NSManagedObjectContext { _core }
     private var listener: (any NSObjectProtocol)?, isPlanned = false
+    /// Who works with it from afar goes to where it was made.
+    let isOfMain = Thread.isMainThread
 
     public convenience required init(_ container: ModelContainer) { self.init(container, main: false) }
     init(_ c: ModelContainer, main: Bool) {
@@ -144,8 +146,9 @@ public protocol ModelExecutor: Executor { var modelContext: ModelContext { get }
 public protocol SerialModelExecutor: ModelExecutor, SerialExecutor {}
 public final class DefaultSerialModelExecutor: SerialModelExecutor, @unchecked Sendable {
     public let modelContext: ModelContext
-    public init(modelContext: ModelContext) { self.modelContext = modelContext }
-    public func enqueue(_ job: consuming ExecutorJob) { let j = UnownedJob(job), e = asUnownedSerialExecutor(); DispatchQueue.global().async { j.runSynchronously(on: e) } }
+    private let queue: DispatchQueue
+    public init(modelContext: ModelContext) { (self.modelContext, queue) = (modelContext, modelContext.isOfMain ? .main : DispatchQueue(label: "SwiftData.ModelContext")) }
+    public func enqueue(_ job: consuming ExecutorJob) { let j = UnownedJob(job), e = asUnownedSerialExecutor(); queue.async { j.runSynchronously(on: e) } }
     public func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
 }
 public protocol ModelActor: Actor {

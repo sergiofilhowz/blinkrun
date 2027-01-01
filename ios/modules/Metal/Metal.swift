@@ -146,9 +146,7 @@ public class MTLRenderPipelineDescriptor: NSObject {
     public let colorAttachments = MTLRenderPipelineColorAttachmentDescriptorArray()
     public var rasterSampleCount = 1, depthAttachmentPixelFormat = MTLPixelFormat.invalid, stencilAttachmentPixelFormat = MTLPixelFormat.invalid
 }
-public class MTLRenderPassColorAttachmentDescriptor: NSObject {
-    public var texture: (any MTLTexture)?, loadAction = MTLLoadAction.dontCare, storeAction = MTLStoreAction.store, clearColor = MTLClearColor()
-}
+public class MTLRenderPassColorAttachmentDescriptor: MTLRenderPassAttachmentDescriptor { public var clearColor = MTLClearColor() }
 public class MTLRenderPassColorAttachmentDescriptorArray: NSObject {
     private var all: [MTLRenderPassColorAttachmentDescriptor] = []
     public subscript(i: Int) -> MTLRenderPassColorAttachmentDescriptor! {
@@ -156,7 +154,16 @@ public class MTLRenderPassColorAttachmentDescriptorArray: NSObject {
         set { _ = self[i]; all[i] = newValue ?? MTLRenderPassColorAttachmentDescriptor() }
     }
 }
-public class MTLRenderPassDescriptor: NSObject { public let colorAttachments = MTLRenderPassColorAttachmentDescriptorArray() }
+public class MTLRenderPassAttachmentDescriptor: NSObject {
+    public var texture: (any MTLTexture)?, level = 0, slice = 0, depthPlane = 0, resolveTexture: (any MTLTexture)?, loadAction = MTLLoadAction.dontCare, storeAction = MTLStoreAction.store
+}
+public class MTLRenderPassDepthAttachmentDescriptor: MTLRenderPassAttachmentDescriptor { public var clearDepth = 1.0 }
+public class MTLRenderPassStencilAttachmentDescriptor: MTLRenderPassAttachmentDescriptor { public var clearStencil: UInt32 = 0 }
+public class MTLRenderPassDescriptor: NSObject {
+    public let colorAttachments = MTLRenderPassColorAttachmentDescriptorArray()
+    public var depthAttachment: MTLRenderPassDepthAttachmentDescriptor! = MTLRenderPassDepthAttachmentDescriptor(), stencilAttachment: MTLRenderPassStencilAttachmentDescriptor! = MTLRenderPassStencilAttachmentDescriptor()
+    public var renderTargetWidth = 0, renderTargetHeight = 0
+}
 
 // MARK: Places
 
@@ -177,6 +184,11 @@ public func MTLClearColorMake(_ r: Double, _ g: Double, _ b: Double, _ a: Double
 
 // MARK: Kinds
 
+@_foreign public enum MTLVertexFormat: UInt, Sendable {
+    case invalid = 0, uchar2, uchar3, uchar4, char2, char3, char4, uchar2Normalized, uchar3Normalized, uchar4Normalized, char2Normalized, char3Normalized, char4Normalized
+    case ushort2, ushort3, ushort4, short2, short3, short4, ushort2Normalized, ushort3Normalized, ushort4Normalized, short2Normalized, short3Normalized, short4Normalized, half2, half3, half4
+    case float, float2, float3, float4, int, int2, int3, int4, uint, uint2, uint3, uint4, int1010102Normalized, uint1010102Normalized, uchar4Normalized_bgra, uchar = 45, char, ucharNormalized, charNormalized, ushort, short, ushortNormalized, shortNormalized, half
+}
 @_foreign public enum MTLPixelFormat: UInt, Sendable {
     case invalid = 0, a8Unorm = 1, r8Unorm = 10, r8Unorm_srgb = 11, r8Uint = 13, r16Unorm = 20, r16Uint = 23, r16Float = 25, rg8Unorm = 30, r32Uint = 53, r32Float = 55, rg16Float = 65
     case rgba8Unorm = 70, rgba8Unorm_srgb = 71, rgba8Uint = 73, bgra8Unorm = 80, bgra8Unorm_srgb = 81, rgb10a2Unorm = 90, rg11b10Float = 92, bgr10a2Unorm = 94

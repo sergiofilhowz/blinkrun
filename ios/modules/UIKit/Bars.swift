@@ -339,11 +339,11 @@ final class BarButton: UIControl {
     /// Each piece of its buttons, where it is in the bar's superview.
     func buttons(_ scale: CGFloat) -> PageTurn.Buttons {
         (lead + trail).map { p in
-            let l = DisplayList()
-            l.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
-            if p.cells.first?.item.customView == nil { p.paint(self, into: l) }
-            for c in p.cells { l.save(); l.transform(CGAffineTransform(translationX: c.frame.minX, y: c.frame.minY)); c.layer.writeOwn(into: l, scale: scale); l.restore() }
-            return (p.frame, l)
+            let plate = DisplayList(), sign = DisplayList()
+            for l in [plate, sign] { l.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY)) }
+            if p.cells.first?.item.customView == nil { p.paint(self, into: plate) }
+            for c in p.cells { sign.save(); sign.transform(CGAffineTransform(translationX: c.frame.minX, y: c.frame.minY)); c.layer.writeOwn(into: sign, scale: scale); sign.restore() }
+            return PageTurn.Button(at: p.frame.offsetBy(dx: frame.minX, dy: frame.minY), plate: plate, sign: sign)
         }
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
@@ -597,7 +597,7 @@ extension UINavigationControllerDelegate {
             // The time is over, and the word of it is yet to come.
             guard turn.isMoving else {
                 list.append(page(scale))
-                if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.list) } }
+                if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.plate); list.append(b.sign) } }
                 return
             }
             turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }

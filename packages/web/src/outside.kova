@@ -11,10 +11,16 @@ struct OutsideCall {
 pub struct Outside {
     calls: List<OutsideCall>,
     next_call: u32,
+    // `window.webkit.messageHandlers`, see app_handlers.kova.
+    handlers: jsvm::Value = jsvm::UNDEFINED,
+    // See worlds.kova.
+    worlds: List<World> = List<World>.new(),
+    // How many properties the window had before any script.
+    built_ins: u32 = 0,
 }
 
 pub fn Outside.new() Outside {
-    return Outside{ calls: List<OutsideCall>.new(), next_call: 1 }
+    return Outside{ calls: List<OutsideCall>.new(), next_call: 1, .. }
 }
 
 fn (p: Page).expose_function(vm: mut jsvm::Vm, name: String) {
@@ -37,6 +43,9 @@ fn (p: mut Page)->call_internal_outside(
     internal: u32,
     args: jsvm::Args,
 ) jsvm::Value!jsvm::Thrown {
+    if internal == INTERNAL_APP_MESSAGE {
+        return try p->post_to_app(mut vm, args)
+    }
     if internal != INTERNAL_OUTSIDE {
         return jsvm::UNDEFINED
     }
@@ -80,6 +89,11 @@ fn (p: mut Page)->answer_call(vm: mut jsvm::Vm, call: u32, ok: bool, value: jsvm
 fn (o: Outside).mark(marker: mut jsvm::Marker) {
     for it in o.calls {
         marker->mark(it.promise)
+    }
+    marker->mark(o.handlers)
+    for it in o.worlds {
+        marker->mark(it.global)
+        marker->mark(it.handlers)
     }
 }
 

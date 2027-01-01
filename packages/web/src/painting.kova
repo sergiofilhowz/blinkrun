@@ -110,7 +110,7 @@ fn (area: Rect).part_of() raster::Rect {
 }
 
 // All that can be scrolled to, at least the viewport.
-fn (p: Page).page_extent() Size {
+pub fn (p: Page).page_extent() Size {
     let all: layout::ScrollRange = p.page_range()
     return Size{
         width: math::max(f64(all.w), p.options.viewport.width),

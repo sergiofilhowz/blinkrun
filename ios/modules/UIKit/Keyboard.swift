@@ -6,6 +6,7 @@ import CoreGraphics
 
 @_spi(Modules) @MainActor public enum Keyboard {
     /// Whether keys show on the glass. Whoever has a keyboard of plastic switches them off; what an app puts over them stays.
+    static var isPassedBy = false
     public static var isOn = ProcessInfo.processInfo.environment["BLINKRUN_IOS_KEYS"] != "off" { didSet { if oldValue != isOn { update() } } }
     /// Over all other windows, while there is something in it.
     public private(set) static var window: UIWindow?
@@ -170,7 +171,7 @@ final class KeysView: UIView {
     /// The next letter is large at the start of the text, of a sentence or of a word, as the field wants.
     func look() {
         defer { setNeedsLayout(); setNeedsDisplay() }
-        guard shift != .locked, let input else { return }
+        guard shift != .locked, !Keyboard.isPassedBy, let input else { return }
         let s = before, end = s.last { $0 != " " }
         switch isLogin ? .none : input.autocapitalizationType {
         case .none: shift = .off
@@ -209,11 +210,11 @@ final class KeysView: UIView {
     /// The finger is on another key, or on none.
     private func hold(_ k: Key?) {
         wait?.invalidate()
-        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
+        guard !isPad, let k, !k.plain, case .write(let s) = k.does, s.count == 1 else { stays = nil; if k?.does == .space, let i = input as? any UITextInput { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.glide(i) } } }; return }
         var rows = Self.kin[s] ?? []
         if rows.isEmpty, let like = Self.kin[s.lowercased()] { rows = like.map { $0.map { $0.uppercased() } } }
         stays = Held(key: k, rows: rows)
-        if !rows.isEmpty { wait = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
+        if !rows.isEmpty { wait = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.open() } } }
     }
     private func open() {
         guard var h = stays, case .write(let s) = h.key.does else { return }
@@ -382,8 +383,8 @@ final class KeysView: UIView {
         setNeedsDisplay()
         if k.does == .delete {
             input?.deleteBackward()
-            again = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
-                self?.again = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+            again = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
+                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
             } }
         }
     }
@@ -537,8 +538,10 @@ final class KeysView: UIView {
     private static let names: [UIReturnKeyType: String] = [.go: "Go", .google: "Google", .join: "Join", .next: "Next", .route: "Route", .search: "Search", .send: "Send", .yahoo: "Yahoo", .done: "Done", .emergencyCall: "Emergency call", .continue: "Continue"]
 
     // Pictures.
+    /// Keys are drawn along paths, whose corners aren't quite those of layers.
+    private static func cap(_ r: CGRect) -> Outline { let p = CGMutablePath(); p.addSmoothRect(r, radii: [8.5, 8.5, 8.5, 8.5]); return .path(p) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: 1, alpha: dark ? 0.161 : 1)
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1)
         Looks.keys(into: list, bounds, dark: dark)
         if hasRow {
             let ends: [CGFloat] = lies ? isLogin ? [bounds.midX - 332, bounds.midX + 331] : [bounds.midX - 121.333, bounds.midX + 120] : isLogin ? [30, 371] : [133, 267]
@@ -549,13 +552,18 @@ final class KeysView: UIView {
             s.write(l, at: CGPoint(x: x, y: 31 - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
             KeySign.key.draw(into: list, in: CGRect(x: x - 20.33, y: 14, width: 13.33, height: 23), c)
         }
+        // Most keys let through a little of the colour that they lie on.
+        func isGround(_ k: Key) -> Bool { !k.plain && pad == nil && k.does != down && (k.does != .enter || (!isBlue && isOn)) }
+        let caps = CGMutablePath()
+        for k in all where isGround(k) { caps.addSmoothRect(k.r, radii: [8.5, 8.5, 8.5, 8.5]) }
+        if !caps.isEmpty { list.backdrop([.tone(dark ? ListTone(0.76, [0.163, 0.825, 0, 0]) : ListTone(0.63, [0.737, 0.304, 0, 0]))], in: .path(caps)) }
         for k in all {
             // Held long, the space bar makes a pad of all the keys.
             if pad != nil {
-                if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(dark ? CGColor(gray: 1, alpha: 0.099) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
+                if !k.plain { list.fill(Self.cap(k.r), .color(dark ? CGColor(gray: 1, alpha: 0.099) : CGColor(red: 242.0 / 255, green: 242.0 / 255, blue: 247.0 / 255, alpha: 1))); continue }
             }
-            let isDown = k.does == down && !k.plain, blue = !isDown && k.does == .enter && Self.blue.contains(input?.returnKeyType ?? .default), on = k.does != .enter || input?.enablesReturnKeyAutomatically != true || input?.hasText == true
-            if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(!on ? CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.398 : 0.152) : blue ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
+            let isDown = k.does == down && !k.plain, blue = !isDown && k.does == .enter && isBlue, on = k.does != .enter || isOn
+            if !k.plain, !isGround(k) { list.fill(Self.cap(k.r), .color(!on ? CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.398 : 0.152) : blue ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : pressed(k, dark))) }
             let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.1)!
             switch k.does {
             case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19, height: 16.33) : CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
@@ -567,11 +575,13 @@ final class KeysView: UIView {
             }
         }
     }
+    private var isBlue: Bool { Self.blue.contains(input?.returnKeyType ?? .default) }
+    private var isOn: Bool { input?.enablesReturnKeyAutomatically != true || input?.hasText == true }
     /// In the dark the keys let through what they lie on. The ground of a key under a finger: those that write are hardly darker, for their letter is over them.
     private func pressed(_ k: Key, _ dark: Bool) -> CGColor {
         if isPad { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(red: 232.0 / 255, green: 232.0 / 255, blue: 238.0 / 255, alpha: 1) }
         if case .write = k.does { return dark ? CGColor(gray: 1, alpha: 0.323) : CGColor(gray: 229.0 / 255, alpha: 1) }
-        if k.does == .enter, Self.blue.contains(input?.returnKeyType ?? .default) { return CGColor(gray: 1, alpha: dark ? 0.161 : 1) }
+        if k.does == .enter, isBlue { return CGColor(gray: 1, alpha: dark ? 0.161 : 1) }
         return dark ? CGColor(gray: 1, alpha: 0.44) : CGColor(red: 197.0 / 255, green: 197.0 / 255, blue: 201.0 / 255, alpha: 1)
     }
     private static let blue: Set<UIReturnKeyType> = [.go, .google, .join, .route, .search, .send, .yahoo, .done]

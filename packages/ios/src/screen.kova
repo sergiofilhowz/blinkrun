@@ -5,6 +5,7 @@ import std
 import std::math
 import swiftc::raw
 import swiftc::run
+import webview
 
 // What an app finds outside of itself on an iPhone: a screen that paints, and what reads pictures.
 // An app that runs in here shares its memory with the painter, so that px are copied once at most.
@@ -14,6 +15,11 @@ import swiftc::run
 //   14 px, a list: paints it over them where they are
 //   20 a list: the screen from now on, for who looks at it
 //   21 something in words for them, as JSON
+//   23 nothing has changed for a while: what was only kept for the next picture goes
+//   40 something for the web pages, packages/webview, whose thread begins with it; gives the descriptor that says when they say
+//      something
+//   41 nothing: what they have said, whose pictures have their numbers here from then on
+//   42 the answer to a question of theirs
 // The px of 13 and 14 are the app's own, as: the bytes of a row, where red, green, blue and alpha
 // are in a px (a byte each), what alpha is to the colours (0 they are multiplied by it, 1 it says
 // nothing, 2 they aren't multiplied), an address. An address has eight bytes.
@@ -26,18 +32,24 @@ struct Screen implements run::Host {
     page: ?Page,
     // A picture of the whole screen that nobody needs, for the next one
     spare: ?gfx::Surface,
+    // Made when an app first loads a web page
+    web: ?webview::Door,
+    // The app can't reach any other program
+    is_offline: bool,
 }
 
 // Before its file, where an app is told of everything else around it
 const SYSTEM_FONT: String = "BLINKRUN_IOS_FONT="
+
+const FONT_FOLDERS: [2]String = ["/usr/share/fonts", "/usr/local/share/fonts"]
 
 // The page that shows the screen
 struct Page {
     shown: std::Sender<live::Shown>,
     // Pictures of the whole screen come back from there, one for each,
     spares: std::Receiver<gfx::Surface>,
-    // as is still to happen with the last one
-    owed: bool,
+    // as is still to happen with so many
+    owed: u32,
 }
 
 // For an app with these variables.
@@ -48,19 +60,30 @@ fn Screen.new(environment: []String) Screen {
             font = one.trim_prefix(SYSTEM_FONT).clone()
         }
     }
-    return Screen{ font: own font, easel: null, page: null, spare: null }
+    return Screen{
+        font: own font,
+        easel: null,
+        page: null,
+        spare: null,
+        web: null,
+        is_offline: environment.contains("BLINKRUN_NETWORK=off"),
+    }
 }
 
 fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
     if kind == paint::ASKS_SYMBOL {
         return paint::symbol(bytes)
     }
+    if kind == 40 {
+        let cpu: std::Cpu = io.cpu()
+        return s->tell_web(bytes, cpu)
+    }
+    if kind == 42 && s.web != null {
+        s.web.answer(bytes)
+        return List<u8>.new()
+    }
     if s.easel == null {
-        let easel: paint::Easel!std::IoError = paint::Easel.open(
-            ["/usr/share/fonts", "/usr/local/share/fonts"],
-            s.font,
-            io,
-        )
+        let easel: paint::Easel!std::IoError = paint::Easel.open(FONT_FOLDERS, s.font, io)
         if easel.error != null {
             problem.* = "the machine's fonts: ${easel.error}"
             return List<u8>.new()
@@ -77,10 +100,40 @@ fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io
         }
         14 => paint_there(mut s.easel, bytes, mut problem, io)
         20 => s->paint(bytes, mut problem, io)
+        41 => return s->hear_web(cpu)
         21 => s.show(live::Shown.Word{ text: String.from(bytes.clone()) }, cpu)
+        23 => s->rest(io)
         _ => return s.easel->answer(kind, bytes, mut problem, io)
     }
     return List<u8>.new()
+}
+
+fn (s: mut Screen)->tell_web(bytes: []u8, cpu: std::Cpu) List<u8> {
+    if s.web == null {
+        s.web = webview::Door.open(List<String>.from(FONT_FOLDERS), s.font, s.is_offline)
+    }
+    s.web.tell(bytes, cpu)
+    return List<u8>.from(i32.to_little_endian(s.web.bell()))
+}
+
+// The pictures are moved to the painter as they are.
+fn (s: mut Screen)->hear_web(cpu: std::Cpu) List<u8> {
+    if s.web == null || s.easel == null {
+        return List<u8>.new()
+    }
+    var pictures = List<webview::Moved>.new()
+    let said: List<u8> = s.web.take(mut pictures, cpu)
+    for let one = pictures->pop_first() {
+        s.easel->keep(one.number, own one.picture)
+    }
+    return said
+}
+
+// The app is over.
+fn (s: Screen).end(cpu: std::Cpu) {
+    if s.web != null {
+        s.web.close(cpu)
+    }
 }
 
 fn (s: Screen).show(what: own live::Shown, cpu: std::Cpu) {
@@ -89,14 +142,11 @@ fn (s: Screen).show(what: own live::Shown, cpu: std::Cpu) {
 
 // Paints what changed of the screen.
 fn (s: mut Screen)->paint(list: []u8, problem: mut String, io: std::Io) {
+    s->take_spares(io)
     if s.easel == null || s.page == null {
         return
     }
     let cpu: std::Cpu = io.cpu()
-    if s.page.owed {
-        s.spare = s.page.spares.receive(cpu)
-        s.page.owed = false
-    }
     let parts: List<paint::Part>!paint::ListError = s.easel->paint_next(list, mut s.spare, io)
     if parts.error != null {
         problem.* = "${parts.error}"
@@ -105,12 +155,35 @@ fn (s: mut Screen)->paint(list: []u8, problem: mut String, io: std::Io) {
     // The third and fourth word of a list are its width and height.
     let width: u32 = paint::word_at(list, 8)
     let height: u32 = paint::word_at(list, 12)
-    if parts.len() == 1 && parts[0].height == height {
-        s.page.owed = true
-    } else {
-        s.spare = null
+    if parts.len() == 1 && parts[0].is_whole(height) {
+        s.page.owed += 1
     }
     s.show(live::Shown.Picture{ width: width, height: height, parts: own parts }, cpu)
+}
+
+// As long as it may take until one comes back, which is there by the time that the next is asked
+// for.
+const FOR_A_SPARE: std::Duration = 20ms
+
+// One is enough.
+fn (s: mut Screen)->take_spares(io: std::Io) {
+    if s.page == null {
+        return
+    }
+    let io_soon: std::Io = io.within(FOR_A_SPARE)
+    for s.page.owed > 0 {
+        let one: ?gfx::Surface = s.page.spares.receive(io_soon)
+        if one == null {
+            return
+        }
+        s.page.owed -= 1
+        s.spare = own one
+    }
+}
+
+fn (s: mut Screen)->rest(io: std::Io) {
+    s->take_spares(io)
+    s.spare = null
 }
 
 fn address_at(bytes: []u8, at: usize) u64 {

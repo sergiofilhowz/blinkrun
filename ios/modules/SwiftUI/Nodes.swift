@@ -541,6 +541,7 @@ extension Leaf where Self: ShapeStyle { func begins(_ n: Node, _ was: Environmen
 extension Color: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
+extension EllipticalGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension Canvas: Leaf {
     private var named: (any View)? { Symbols.self == EmptyView.self ? nil : symbols }
@@ -555,7 +556,7 @@ extension _ShapeView: Leaf {
     }
     func box(_ n: Node) -> Box {
         let s = shape, fill = fill, line = line
-        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
+        return Filling(n, outline: { [weak n] room, p in let path = s.lies(in: room, n?.env.layoutDirection ?? .leftToRight, by: n?.boxes.first); return line.map { path.strokedPath($0).contains(p) } ?? path.contains(p, eoFill: fill.isEOFilled) }) { s.sizeThatFits($0) }
     }
 }
 extension Text: Leaf {

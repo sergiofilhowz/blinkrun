@@ -4,43 +4,63 @@ import Foundation
 // said that he looks after such things is asked first; what nobody wants is answered as the phone's owner would who just wants it gone.
 
 @MainActor enum Monitors {
-    final class One: NSObject {
-        let said: String, answers: (XCUIElement) -> Bool
+    final class One {
+        let token = NSUUID(), said: String, answers: (XCUIElement) -> Bool
         weak var test: XCTestCase?
         init(_ t: XCTestCase, _ s: String, _ f: @escaping (XCUIElement) -> Bool) { (test, said, answers) = (t, s, f) }
     }
     private static var all: [One] = []
-    /// One of them is at work: what it touches is what lies over the rest.
-    private static var isOn = false
+    /// One of them is at work, that deep in the steps of the test: what it touches is what lies over the rest. Where the test ended meanwhile, it
+    /// is no more.
+    private static var on: Int?
     static func add(_ one: One) { all.removeAll { $0.test == nil }; all.append(one) }
-    static func remove(_ one: any NSObjectProtocol) { all.removeAll { $0 === one } }
+    static func remove(_ one: any NSObjectProtocol) { all.removeAll { $0.token === one } }
 
     /// Has what lies over an element answered. Whether there was something
-    static func clear(_ e: XCUIElement, _ s: Seen) -> Bool {
-        guard !isOn else { return false }
-        isOn = true
-        defer { isOn = false }
-        return _step("Check for interrupting elements affecting \(e)") {
-            var any = false
-            // One question may come after the other.
-            for _ in 0..<5 {
-                guard let (whose, name, way) = e.app.over(s) else { break }
-                any = true
-                let alert = whose.alerts[name], mine = all.filter { $0.test === _testNow }
-                _step("Found 1 interrupting element:") { _step("\(alert) from Application '\(whose.name)'") }
-                let did = !mine.isEmpty && _step("Invoking UI interruption monitors for \(alert)") {
-                    mine.reversed().contains { one in _step("Invoking UI interruption monitor \"\(one.said)\"") { one.answers(alert) } }
+    static func clear(_ e: XCUIElement, _ s: Seen) throws -> Bool {
+        _step("Check for interrupting elements affecting \(s.words)")
+        // A finger that is for the whole app goes to what lies over it.
+        let depth = XCTContext._deeper(0)
+        guard on.map({ depth <= $0 }) ?? true, s.elementType != .application else { return false }
+        on = depth
+        defer { on = nil }
+        var any = false
+        // One question may come after the other.
+        while let it = e.app.over(s) {
+            any = true
+            if it.whose !== e.app { XCTContext._deeper(1); it.whose.settle(); XCTContext._deeper(-1) }
+            let all = Way.below(.app, .alert), way = it.name.isEmpty || it.name.utf16.count > 128 ? Way.first(all) : .named(all, .any, it.name)
+            let words = it.name.isEmpty ? "Alert" : "\"\(it.name)\" Alert", whose = "\(words) from \(it.whose)", alert = XCUIElement(it.whose, way, words)
+            _step("Found 1 interrupting element:") { _step("Find the \(words)") }
+            _step(whose, flat: true)
+            var turn = 0
+            while true {
+                turn += 1
+                if turn > 1 { _step("Find the \(words)") }
+                let isGone = _step("Invoking UI interruption monitors for \(whose)") {
+                    let mine = Self.all.filter { $0.test === _testNow }
+                    if !mine.reversed().contains(where: { one in _step("Invoking \(one.said)", flat: true); XCTContext._deeper(1); defer { XCTContext._deeper(-1) }; return one.answers(alert) }) { usual(it, alert, way) }
+                    _step("Verifying handling...")
+                    let isGone = e.app.over(s).map { $0.name != it.name } ?? true
+                    if !isGone { _step("Failed to handle interruption") }
+                    return isGone
                 }
-                if did {
-                    e.app.settle()
-                    // Who says that it is gone is believed.
-                    if let (_, now, _) = e.app.over(s), now == name { break }
-                } else {
-                    _step("No UI interruption monitor took \(alert), it is answered with \"\(way)\"") { alert.buttons[way].tap() }
-                }
+                if isGone { _step("Confirmed successful handling of interrupting element", flat: true); break }
+                if turn == 10 { throw Trouble(.covered, "Handler claimed to have handled \(words) but it's still interrupting \(s.line())") }
             }
-            return any
         }
+        return any
+    }
+    /// What nobody looks after: a question of the app's is answered with its no, one of the phone's with what it suggests.
+    private static func usual(_ it: XCUIApplication.Over, _ alert: XCUIElement, _ way: Way) {
+        let no = "Button (Elements matching predicate 'userTestingAttributes CONTAINS \"cancel-button\"')", words = it.isNo ? no : "\"\(it.answer)\" Button"
+        _step("Find the \(alert)")
+        _step("Checking existence of `\(no)`")
+        if !it.isNo { _step("Get all elements bound by accessibility element for: Elements matching predicate 'userTestingAttributes CONTAINS \"default-button\"'") }
+        _step("Checking existence of `\(words)`")
+        _step("Default interruption handler attempting to dismiss alert by tapping \(words).", flat: true)
+        XCUIElement(it.whose, .first(.named(.below(way, .button), .any, it.answer)), words).tap()
+        XCUIElement(it.whose, way, it.isNamed ? alert.words : "Alert").waitForNonExistence(timeout: 1)
     }
 }
 extension XCTestCase {
@@ -48,7 +68,7 @@ extension XCTestCase {
     public func addUIInterruptionMonitor(withDescription d: String, handler: @escaping (XCUIElement) -> Bool) -> any NSObjectProtocol {
         let one = Monitors.One(self, d, handler)
         Monitors.add(one)
-        return one
+        return one.token
     }
     public func removeUIInterruptionMonitor(_ m: any NSObjectProtocol) { Monitors.remove(m) }
 }
@@ -72,10 +92,7 @@ extension XCUIApplication {
     /// The app asks again. One that is open is ended, as the phone does it with an app whose rights change.
     public func resetAuthorizationStatus(for resource: XCUIProtectedResource) {
         guard isOwn else { unready("the permissions of another app than the one under test: \(name)") }
-        _step("Reset authorization status for \(resource.name) of \(name)") {
-            let was = state != .notRunning
-            if was { terminate() }
-            _Permissions.forget(resource.name, home: NSHomeDirectory() + "/app")
-        }
+        if state != .notRunning { end() }
+        _Permissions.forget(resource.name, home: NSHomeDirectory() + "/app")
     }
 }

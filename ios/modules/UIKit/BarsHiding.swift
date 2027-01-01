@@ -30,7 +30,10 @@ final class BarHands: NSObject, UIGestureRecognizerDelegate {
     func hides(_ h: Bool) {
         guard h != own.isNavigationBarHidden else { return }
         // The one at the bottom stays: measured.
+        UIScrollView.isByHand = true
+        defer { UIScrollView.isByHand = false }
         own.setNavigationBarHidden(h, animated: true)
+        own.view.layoutIfNeeded()
     }
     /// A phone that lies has little room.
     func turned() { if low, let v = own.viewIfLoaded { let l = v.traitCollection.verticalSizeClass == .compact; if l != own.isNavigationBarHidden { own.isNavigationBarHidden = l } } }

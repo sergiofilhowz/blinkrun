@@ -411,7 +411,9 @@ fn (p: mut Page)->compile_attribute(vm: mut jsvm::Vm, target: Target, kind: u32)
         }
         scopes = vm->array([p->wrap_node(mut vm, p.document), form, p->wrap_node(mut vm, node)])
     }
+    let before: u32 = vm->enter_realm(0)
     let outer: jsvm::Value!jsvm::Thrown = vm->run_script(mut p, code)
+    vm->enter_realm(before)
     if outer.error != null {
         p->report_thrown(mut vm, outer.error)
         return jsvm::NULL

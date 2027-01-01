@@ -13,6 +13,7 @@ import CoreGraphics
     public override convenience init() { self.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
     private var made: UIView?
+    var blank: Blank?
     open var view: UIView! {
         get {
             if made == nil { loadView(); made!.controller = self; viewDidLoad() }
@@ -43,6 +44,8 @@ import CoreGraphics
     open func viewWillDisappear(_ animated: Bool) {}
     open func viewDidDisappear(_ animated: Bool) {}
     open func viewWillLayoutSubviews() {}
+    /// What it shows where there is nothing to show is for the app to say here.
+    open func updateContentUnavailableConfiguration(using state: UIContentUnavailableConfigurationState) {}
     /// What it shows is brought up to what there is, before anything is laid out.
     open func updateProperties() {}
     open func setNeedsUpdateProperties() { viewIfLoaded?.setNeedsUpdateProperties() }
@@ -619,17 +622,4 @@ extension UIDocumentPickerDelegate { public func documentPicker(_ c: UIDocumentP
     public init(forOpeningContentTypes: [UTType], asCopy: Bool = false) { (types, exported) = (forOpeningContentTypes, []); super.init(nibName: nil, bundle: nil) }
     public init(forExporting: [URL], asCopy: Bool = false) { (types, exported) = ([], forExporting); super.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { (types, exported) = ([], []); super.init(coder: coder) }
-}
-@MainActor @preconcurrency public protocol UIImagePickerControllerDelegate: NSObjectProtocol { func imagePickerController(_ c: UIImagePickerController, didFinishPickingMediaWithInfo: [UIImagePickerController.InfoKey: Any]); func imagePickerControllerDidCancel(_ c: UIImagePickerController) }
-extension UIImagePickerControllerDelegate { public func imagePickerController(_ c: UIImagePickerController, didFinishPickingMediaWithInfo: [UIImagePickerController.InfoKey: Any]) {}; public func imagePickerControllerDidCancel(_ c: UIImagePickerController) {} }
-@MainActor @preconcurrency open class UIImagePickerController: UINavigationController {
-    @_foreign public nonisolated enum SourceType: Int, Sendable { case photoLibrary, camera, savedPhotosAlbum }
-    @_foreign public nonisolated enum CameraCaptureMode: Int, Sendable { case photo, video }
-    @_foreign public nonisolated enum CameraDevice: Int, Sendable { case rear, front }
-    @_foreign public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow }
-    @_foreign public nonisolated struct InfoKey: Hashable, Sendable { public let rawValue: String; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL") }
-    open var sourceType = SourceType.photoLibrary, mediaTypes = [UTType.image.identifier], cameraCaptureMode = CameraCaptureMode.photo, cameraDevice = CameraDevice.rear, videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
-    public init() { super.init(rootViewController: UIViewController()) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    public class func isSourceTypeAvailable(_ t: SourceType) -> Bool { t != .camera }
 }
