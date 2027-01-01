@@ -129,6 +129,29 @@ import XCTest
         v.addSymbolEffect(.appear, animated: false); XCTAssertEqual(ink(), whole)
     }
 
+    /// Who asked for it is told when it is over, it looks as before then, and what was asked to go on goes on until it is taken away.
+    func testASymbolMovesAndComesToRest() async throws {
+        let w = UIWindow.ofThePhone(), v = UIImageView(image: try symbol("star.fill", 60))
+        v.sizeToFit(); w.addSubview(v); w.isHidden = false
+        defer { w.isHidden = true }
+        func look() -> [UInt8] { Pixels(UIGraphicsImageRenderer(size: v.bounds.size).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) }).bytes }
+        let still = look()
+        let told = await withCheckedContinuation { c in
+            v.addSymbolEffect(.bounce) { c.resume(returning: $0.isFinished && $0.effect is BounceSymbolEffect && $0.sender as? UIImageView === v) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { XCTAssertNotEqual(look(), still) }
+        }
+        XCTAssertTrue(told)
+        XCTAssertEqual(look(), still)
+        v.addSymbolEffect(.scale.up, animated: false)
+        XCTAssertNotEqual(look(), still)
+        v.removeSymbolEffect(ofType: .scale, animated: false)
+        XCTAssertEqual(look(), still)
+        let circle = try symbol("circle.fill", 60)
+        _ = await withCheckedContinuation { c in v.setSymbolImage(circle, contentTransition: .replace) { c.resume(returning: $0.isFinished) } }
+        XCTAssertEqual(v.image, circle)
+        XCTAssertNotEqual(look(), still)
+    }
+
     func testAPictureIsLinedUpByItsLineOfLetters() throws {
         let i = try XCTUnwrap(UIImage(systemName: "person.crop.circle.badge.plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30))), v = UIImageView(image: i), e = i.alignmentRectInsets
         XCTAssertEqual(v.frame.size, i.size); XCTAssertEqual(v.alignmentRectInsets, e); XCTAssertEqual(e.left, 5, accuracy: 0.4)
