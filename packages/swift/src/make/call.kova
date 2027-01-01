@@ -1086,6 +1086,20 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
         }
         at = m->plain_type(above)
     }
+    if best.decl == 0 && m.w.is_operator(m.w.decl(decl).name) {
+        // `func == (a: X, b: X)` beside the type, or beside what says that it conforms
+        let protocol: u32 = m.w.subject(m.w.holder(decl))
+        let c: u32 = m.w->conformance(type, protocol, lang::NO_GENERICS)
+        if c >= 2 && m.w.conformances[usize(c - 2)].place != 0 {
+            let place: u32 = m.w.conformances[usize(c - 2)].place
+            for one in m.w.globals_beside(place, m.w.decl(decl).name) {
+                let made: Found = m->answers(one, decl, pack, type, type)
+                if made.decl != 0 {
+                    return made
+                }
+            }
+        }
+    }
     // What protocols have for all that conform to them
     let nearest: Found = best
     rank = 0
@@ -1145,12 +1159,13 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     if one == asked {
         return none
     }
+    let beside: bool = m.w.holder(one) == 0
     let both_static: bool = (a.flags & lang::D_STATIC) == (d.flags & lang::D_STATIC)
     if d.kind == lang::Dk.Case {
         if !is_static(a) {
             return none
         }
-    } else if d.kind != a.kind || !both_static {
+    } else if d.kind != a.kind || (!both_static && !beside) {
         return none
     }
     if d.kind != lang::Dk.Var && d.kind != lang::Dk.Case {
@@ -1167,7 +1182,7 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     let subject: u32 = m.w.subject(m.w.holder(one))
     if m.w.decl(subject).kind == lang::Dk.Protocol {
         args->push(type)
-    } else {
+    } else if !beside {
         args->append(m.w.types.list_of(holder))
     }
     let place: u32 = d.parent

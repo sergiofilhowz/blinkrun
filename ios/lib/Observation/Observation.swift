@@ -109,6 +109,9 @@ public struct Observations<Element: Sendable, Failure: Error>: AsyncSequence, Se
             done = true
             return nil
         }
+        public mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
+            do { return try await next() } catch { throw error as! Failure }
+        }
     }
     public func makeAsyncIterator() -> Iterator { Iterator(emit: emit) }
 }

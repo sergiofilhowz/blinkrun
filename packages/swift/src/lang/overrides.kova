@@ -1,0 +1,570 @@
+import std::mem
+
+// What the members of a class have to do with those of the classes above it: who stands for one of
+// them says `override`, who says so stands for one, and a `required init` is there in every class.
+
+// How near a member is to one above.
+const NEAR_LABELS: u32 = 0
+
+const NEAR_TYPE: u32 = 1
+
+const NEAR_SELF: u32 = 2
+
+const STANDS: u32 = 3
+
+// Looks at a class or at a member, whatever else it gets is none of its business.
+fn (w: mut Program)->check_override(one: u32) {
+    let d: Decl = w.decl(one)
+    if d.node == 0 || (d.flags & D_SYNTHETIC) != 0 {
+        return
+    }
+    if d.kind == Dk.Class {
+        w->check_class(one)
+        return
+    }
+    if d.kind == Dk.Actor {
+        return
+    }
+    let says: bool = (d.flags & D_OVERRIDE) != 0
+    let holder: u32 = w.holder(one)
+    let subject: u32 = w.subject(holder)
+    if holder == 0 || !w.decl(subject).kind.is_class() {
+        if says {
+            w->problem(d.node, "`override` is for what is in a class")
+        } else if (d.flags & D_REQUIRED) != 0 {
+            w->problem(d.node, "`required` is for the `init` of a class")
+        } else if d.mods != 0 && (w.node(d.mods).a & (MOD_CLASS | MOD_FINAL)) != 0 {
+            w->problem(d.node, "`class` and `final` are for what is in a class")
+        }
+        return
+    }
+    match d.kind {
+        Dk.Function, Dk.Var, Dk.Subscript => {}
+        Dk.Init => {
+            w->check_init(one, subject)
+            return
+        }
+        _ => {
+            if says {
+                w->problem(d.node, "this can't be an `override`")
+            }
+            return
+        }
+    }
+    let env: u32 = w->generics_of(holder)
+    var at: u32 = w->superclass(w->own_type(subject), env)
+    var nearest: u32 = 0
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        for above in w->members_of(w.types.at(at).a, d.name) {
+            if w.decl(above).kind != d.kind || !w.is_seen_by(above, one) {
+                continue
+            }
+            if ((w.decl(above).flags ^ d.flags) & D_STATIC) != 0 {
+                continue
+            }
+            let near: u32 = w->nearness(one, above, at, env)
+            if near >= NEAR_SELF {
+                if near == NEAR_SELF {
+                    w->problem(d.node, "the one above, in ${w.whose(above)}, gives `Self`")
+                } else {
+                    w->check_over(one, above, at, env)
+                }
+                return
+            }
+            if nearest == 0 {
+                nearest = above
+            }
+        }
+        at = w->superclass(at, env)
+    }
+    if !says {
+        return
+    }
+    let name: String = w.name_of(d.name).clone()
+    if nearest == 0 {
+        w->problem(d.node, "there is no `${name}` above to override")
+        return
+    }
+    let type: String = w->show_type(w->type_of(nearest))
+    w->problem(
+        d.node,
+        "this overrides nothing: the `${name}` of ${w.whose(nearest)} is `${w.labels_of(nearest)}${type}`",
+    )
+}
+
+fn (w: Program).whose(one: u32) String {
+    return "`${w.name_of(w.decl(w.subject(w.holder(one))).name)}`"
+}
+
+// `(a:_:) `
+fn (w: Program).labels_of(one: u32) String {
+    let d: Decl = w.decl(one)
+    if d.kind == Dk.Var || d.count == 0 {
+        return ""
+    }
+    var out = "("
+    for i in 0..<d.count {
+        let label: u32 = w.params[usize(d.info + i)].label
+        if label == 0 {
+            out->append("_:")
+        } else {
+            out->append("${w.name_of(label)}:")
+        }
+    }
+    out->append(") ")
+    return out
+}
+
+// What `one` may not do where it stands for `above`, a member of `at`.
+fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
+    let d: Decl = w.decl(one)
+    let a: Decl = w.decl(above)
+    let whose: String = w.whose(above)
+    let name: String = w.name_of(d.name).clone()
+    let library: bool = w.modules[usize(w.module_of(above))].library
+    if (a.flags & D_FINAL) != 0 {
+        w->problem(d.node, "the `${name}` of ${whose} is `final` or `static`: none stands for it")
+        return
+    }
+    if (d.flags & D_OVERRIDE) == 0 {
+        w->problem(d.node, "${whose} has this `${name}` too: say `override`")
+        return
+    }
+    if !library {
+        if w.decl(a.parent).kind == Dk.Extension && !w->is_objc(above) {
+            w->problem(d.node, "the `${name}` of ${whose} is in an extension: none stands for it")
+            return
+        }
+        if w.decl(d.parent).kind == Dk.Extension {
+            w->problem(d.node, "an extension can't override")
+            return
+        }
+    }
+    if d.kind != Dk.Function && !w->check_kept(one, above, at, env) {
+        return
+    }
+    if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
+        w->problem(d.node, "the `${name}` of ${whose} doesn't throw")
+        return
+    }
+    if d.kind == Dk.Function && !w->throws_no_more(one, above, at, env) {
+        w->problem(d.node, "the `${name}` of ${whose} throws something else")
+        return
+    }
+    w->check_reach(one, above)
+}
+
+// A variable or a subscript that stands for another
+fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
+    let d: Decl = w.decl(one)
+    let a: Decl = w.decl(above)
+    let whose: String = w.whose(above)
+    let name: String = w.name_of(d.name).clone()
+    let watches: bool = (d.flags & D_OBSERVED) != 0
+    let computed: bool = (d.flags & D_COMPUTED) != 0
+    let value: bool = d.kind == Dk.Var && w.node(d.node).kind == Nk.Bind && w.node(d.node).b != 0
+    if d.kind == Dk.Var {
+        let kept: bool = !computed && !watches
+        if kept || value || (d.flags & (D_LAZY | D_WRAPPED | D_LET)) != 0 {
+            w->problem(
+                d.node,
+                "what stands for the `${name}` of ${whose} keeps no value of its own",
+            )
+            return false
+        }
+        if (a.flags & D_LET) != 0 {
+            w->problem(d.node, "the `${name}` of ${whose} is a `let`: none stands for it")
+            return false
+        }
+        let given: u32 = w->type_of(one)
+        let asked: u32 = w->type_above(above, at, env)
+        let settable: bool = w.is_settable(above, one)
+        var same: bool = w->clear(given) == w->clear(asked)
+        if !same && w.modules[usize(w.module_of(one))].library {
+            // Apple's own may ask for more: the `delegate` of a table is one of a table.
+            same = w->may_go(given, asked, env)
+        }
+        if !same && (settable || !w->takes_place_of(given, asked, false)) {
+            let other: String = w->show_type(asked)
+            w->problem(d.node, "the `${name}` of ${whose} is `${other}`")
+            return false
+        }
+    }
+    if !w.is_settable(above, one) {
+        if watches {
+            w->problem(
+                d.node,
+                "the `${name}` of ${whose} can't be set: there is nothing to observe",
+            )
+            return false
+        }
+    } else if computed && (d.flags & D_SETTABLE) == 0 {
+        w->problem(d.node, "the `${name}` of ${whose} can be set, and this one can't")
+        return false
+    }
+    return true
+}
+
+// Whether a member is seen in another class: what is private is so in its own, and in what is
+// inside of that.
+fn (w: Program).is_seen_by(one: u32, other: u32) bool {
+    if u32(w.decl(one).access) == ACCESS_PRIVATE {
+        return w.is_inside(other, w.subject(w.holder(one)))
+    }
+    return w.visible(one, w.decl(other).file)
+}
+
+// Whether another class can set a variable.
+fn (w: Program).is_settable(one: u32, other: u32) bool {
+    let d: Decl = w.decl(one)
+    if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
+        return false
+    }
+    if d.mods == 0 {
+        return true
+    }
+    let file: u32 = w.decl(other).file
+    match w.node(d.mods).c / 16 {
+        ACCESS_PRIVATE => return w.is_inside(other, w.subject(w.holder(one)))
+        ACCESS_FILE => return d.file == file
+        ACCESS_INTERNAL => return w.module_of(one) == w.module_of(other)
+        _ => return true
+    }
+}
+
+// Who stands for something is seen by all who see that, and the class.
+fn (w: mut Program)->check_reach(one: u32, above: u32) {
+    let d: Decl = w.decl(one)
+    let whole: u32 = w.reach_of(w.subject(w.holder(one)))
+    let other: u32 = w.reach_of(above)
+    var least: u32 = other
+    if whole < least {
+        least = whole
+    }
+    let reach: u32 = w.said_reach(one)
+    if reach < least {
+        let name: String = w.name_of(d.name).clone()
+        w->problem(d.node, "fewer see this `${name}` than that of ${w.whose(above)}")
+    }
+}
+
+// How far a declaration is seen, with what is around it; what is said to be open is public here.
+fn (w: Program).reach_of(one: u32) u32 {
+    var least: u32 = ACCESS_PUBLIC
+    var at: u32 = one
+    for at != 0 && w.decl(at).kind != Dk.Module {
+        let d: Decl = w.decl(at)
+        var own_reach: u32 = w.said_reach(at)
+        if own_reach == ACCESS_PRIVATE {
+            own_reach = ACCESS_FILE
+        }
+        if own_reach < least && d.kind != Dk.Extension {
+            least = own_reach
+        }
+        at = d.parent
+    }
+    return least
+}
+
+// The same by what is written at it, or at the extension that it is in. All of the standard library
+// says nothing of it.
+fn (w: Program).said_reach(one: u32) u32 {
+    let d: Decl = w.decl(one)
+    if d.access != 0 {
+        return u32(d.access)
+    }
+    if w.decl(d.parent).kind == Dk.Extension && w.decl(d.parent).access != 0 {
+        return u32(w.decl(d.parent).access)
+    }
+    if w.module_of(one) == w.core {
+        return ACCESS_PUBLIC
+    }
+    return ACCESS_INTERNAL
+}
+
+// ---- `init` ----
+
+fn (w: mut Program)->check_init(one: u32, subject: u32) {
+    let d: Decl = w.decl(one)
+    let says: bool = (d.flags & D_OVERRIDE) != 0
+    let env: u32 = w->generics_of(w.holder(one))
+    let all: List<[2]u32> = w->inits_above(subject, env)
+    for each in all {
+        let above: u32 = each[0]
+        let a: Decl = w.decl(above)
+        if !w.is_seen_by(above, one) || w->nearness(one, above, each[1], env) != STANDS {
+            continue
+        }
+        let whose: String = w.whose(above)
+        if (a.flags & D_REQUIRED) != 0 {
+            if (d.flags & D_REQUIRED) == 0 {
+                w->problem(d.node, "this `init` of ${whose} is `required`: say so here too")
+                return
+            }
+        } else if (a.flags & D_CONVENIENCE) != 0 {
+            if says {
+                w->problem(d.node, "this `init` of ${whose} is a `convenience`: none overrides it")
+            }
+            return
+        } else if !says {
+            w->problem(d.node, "${whose} has this `init` too: say `override`")
+            return
+        }
+        if (d.flags & (D_FAILABLE | D_FORCED)) == D_FAILABLE && (a.flags & D_FAILABLE) == 0 {
+            w->problem(d.node, "this `init` of ${whose} always makes something")
+            return
+        }
+        if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
+            w->problem(d.node, "this `init` of ${whose} doesn't throw")
+            return
+        }
+        return
+    }
+    if says {
+        w->problem(d.node, "there is no such `init` above to override")
+    }
+}
+
+// The `init`s that the class above has, whoever they are of, each with that class: as a type is
+// made with them.
+fn (w: mut Program)->inits_above(subject: u32, env: u32) List<[2]u32> {
+    var out = List<[2]u32>.new()
+    var at: u32 = w->superclass(w->own_type(subject), env)
+    var delegating = false
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        let decl: u32 = w.types.at(at).a
+        for one in w->members_of(decl, W_INIT) {
+            if !delegating || (w.decl(one).flags & D_CONVENIENCE) != 0 {
+                out->push([one, at])
+            }
+        }
+        if w.has_designated(decl) {
+            if !w->has_all_above(decl, at) {
+                break
+            }
+            delegating = true
+        }
+        at = w->superclass(at, env)
+    }
+    return out
+}
+
+fn (w: mut Program)->check_class(class: u32) {
+    w->open(class)
+    let d: Decl = w.decl(class)
+    let type: u32 = w->own_type(class)
+    let env: u32 = w->generics_of(class)
+    let above: u32 = w->superclass(type, env)
+    if above != 0 && (w.decl(w.types.at(above).a).flags & D_FINAL) != 0 {
+        w->problem(d.node, "`${w->show_type(above)}` is `final`: no class is under it")
+        return
+    }
+    let name: String = w.name_of(d.name).clone()
+    // What is made by the `init` of the class above has all that that one has.
+    var owns: bool = w.has_designated(class)
+    if !owns {
+        let info: usize = usize(d.info)
+        for i in 0..<w.nominals[info].fields.len() {
+            let f: u32 = w.nominals[info].fields[i]
+            if w->starts_alone(f) {
+                continue
+            }
+            let field: String = w.name_of(w.decl(f).name).clone()
+            w->problem(d.node, "`${name}` has no `init`, and nothing gives its `${field}` a value")
+            owns = true
+            break
+        }
+    }
+    if above == 0 || !owns {
+        return
+    }
+    // What another one makes is there for a class that has all that it is made with.
+    let whole: bool = w->has_all_above(class, type)
+    let all: List<[2]u32> = w->inits_above(class, env)
+    for each in all {
+        let asked: Decl = w.decl(each[0])
+        if (asked.flags & D_REQUIRED) == 0 || ((asked.flags & D_CONVENIENCE) != 0 && whole) {
+            continue
+        }
+        var found = false
+        for one in w->members_of(class, W_INIT) {
+            if w->nearness(one, each[0], each[1], env) == STANDS {
+                found = true
+                break
+            }
+        }
+        if !found {
+            let whose: String = w.whose(each[0])
+            let labels: String = w.labels_of(each[0])
+            let text = "`${name}` needs the `required init${labels.trim()}` of ${whose}"
+            w.problems->push(Problem{ node: d.node, at: w.node(d.node).end - 1, text: own text })
+            return
+        }
+    }
+}
+
+// ---- types ----
+
+// Whether `one` is a member that can stand for `above`, which is one of the class `at`; if not, how
+// near it is.
+fn (w: mut Program)->nearness(one: u32, above: u32, at: u32, env: u32) u32 {
+    let d: Decl = w.decl(one)
+    if d.kind == Dk.Var {
+        return STANDS
+    }
+    let given: u32 = w->type_of(one)
+    let said: u32 = w->type_of(above)
+    if !w.same_labels(one, above) {
+        return NEAR_LABELS
+    }
+    if !w.waits_alike(one, above) || w->own_count(one) != w->own_count(above) {
+        return NEAR_TYPE
+    }
+    let g: u32 = w->env_with(w.types.list_of(at).clone(), env, above)
+    let asked: u32 = w->type_above(above, at, g)
+    let own_type: u32 = w->own_type(w.subject(w.holder(one)))
+    var args: List<u32> = w.types.list_of(own_type).clone()
+    let of: u32 = w->generics_of(one)
+    let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
+    w.s.ctx = one
+    let before: u32 = w.env
+    w.env = g
+    for _ in args.len()..<w.generics[usize(of)].all.len() {
+        args->push(w->new_var(0))
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    let open: u32 = w->clear(w->substitute_self(given, of, pack, g, own_type))
+    if w->own_count(one) > 0 {
+        w->ask_requirements(of, pack, 0)
+    }
+    let fits: bool = w->calls_alike(open, asked, d.kind == Dk.Init) && w->search_plain()
+    w.vars->keep_first(usize(w.s.base))
+    w.member_vars->clear()
+    w.new_members->clear()
+    w.s = own saved
+    w.env = before
+    if !fits {
+        return NEAR_TYPE
+    }
+    if d.kind == Dk.Function && w.types.kind(w.types.result(said)) == Kd.Dynamic {
+        let class: Decl = w.decl(w.subject(w.holder(one)))
+        if w.types.kind(w.types.result(given)) != Kd.Dynamic && (class.flags & D_FINAL) == 0 {
+            return NEAR_SELF
+        }
+    }
+    return STANDS
+}
+
+// How many types of its own a function takes.
+fn (w: mut Program)->own_count(one: u32) usize {
+    let g: usize = usize(w->generics_of(one))
+    if g <= usize(NO_GENERICS) || w.generics[g].owner != one {
+        return 0
+    }
+    return w.generics[g].all.len() - usize(w.generics[g].count_around)
+}
+
+// The type of a member of the class `at`, for the classes that are made of that one.
+fn (w: mut Program)->type_above(above: u32, at: u32, env: u32) u32 {
+    let of: u32 = w->generics_of(above)
+    var args: List<u32> = w.types.list_of(at).clone()
+    for i in args.len()..<w.generics[usize(of)].all.len() {
+        args->push(w.types->make(Kd.Param, w.generics[usize(of)].all[i], []))
+    }
+    let pack: u32 = w.types->make(Kd.Pack, 0, args)
+    let type: u32 = w->type_of(above)
+    return w->reduce(w->substitute_self(type, of, pack, env, at), env)
+}
+
+// Whether what `asked` is called with can be given to `given` too, and what that gives is what is
+// waited for.
+fn (w: mut Program)->calls_alike(given: u32, asked: u32, init: bool) bool {
+    let x: Ty = w.types.at(given)
+    let y: Ty = w.types.at(asked)
+    if x.kind != Kd.Function || y.kind != Kd.Function || x.count != y.count {
+        return false
+    }
+    for i in 0..<w.types.arity(given) {
+        let from: u32 = w.types.param(asked, i)
+        let to: u32 = w.types.param(given, i)
+        let flags: u32 = w.types.param_flags(given, i)
+        if ((flags ^ w.types.param_flags(asked, i)) & (ARG_INOUT | ARG_VARIADIC)) != 0 {
+            return false
+        }
+        if (flags & ARG_INOUT) != 0 {
+            if !w->relate_heads(from, to, Ck.Equal, 0) {
+                return false
+            }
+        } else if !w->takes_place_of(from, to, false) {
+            return false
+        }
+    }
+    return init || w->takes_place_of(w.types.result(given), w.types.result(asked), false)
+}
+
+// Whether a value of the first type may be where the second one is waited for, for who overrides: a
+// `T` for a `T?`, and a class for one above it. `deep` is said of what is in an optional.
+fn (w: mut Program)->takes_place_of(given: u32, asked: u32, deep: bool) bool {
+    let x: u32 = w->head(given)
+    let y: u32 = w->head(asked)
+    let a: Ty = w.types.at(x)
+    let b: Ty = w.types.at(y)
+    if x == y {
+        return true
+    }
+    if a.kind == Kd.Var || b.kind == Kd.Var {
+        return w->relate_heads(x, y, Ck.Equal, 0)
+    }
+    let inside: u32 = w.unwrapped(y)
+    if inside != 0 && !deep {
+        let own_inside: u32 = w.unwrapped(x)
+        if own_inside != 0 {
+            return w->takes_place_of(own_inside, inside, true)
+        }
+        return w->takes_place_of(x, inside, true)
+    }
+    if a.kind == Kd.Tuple && b.kind == Kd.Tuple && a.count == b.count {
+        for i in 0..<(usize(a.count) / 2) {
+            if w.types.part(x, 2 * i) != w.types.part(y, 2 * i) {
+                return false
+            }
+            let one: u32 = w.types.part(x, 2 * i + 1)
+            if !w->takes_place_of(one, w.types.part(y, 2 * i + 1), false) {
+                return false
+            }
+        }
+        return true
+    }
+    if a.kind == Kd.Function && b.kind == Kd.Function {
+        let same: u32 = FUN_ESCAPING | FUN_ASYNC
+        if ((a.a ^ b.a) & same) != 0 || (a.a & ~b.a & FUN_THROWS) != 0 {
+            return false
+        }
+        return w->calls_alike(x, y, false)
+    }
+    if b.kind == Kd.Nominal && w.decl(b.a).kind.is_class() {
+        if a.kind == Kd.Dynamic || (a.kind == Kd.Nominal && w.decl(a.a).kind.is_class()) {
+            let above: u32 = w->as_type(x, b.a, w.env)
+            return above != 0 && w->relate_heads(above, y, Ck.Equal, 0)
+        }
+    }
+    return w->relate_heads(x, y, Ck.Equal, 0)
+}
+
+// Whether it throws nothing that the one above, `throws(E)`, doesn't.
+fn (w: mut Program)->throws_no_more(one: u32, above: u32, at: u32, env: u32) bool {
+    if (w.decl(one).flags & D_THROWS) == 0 {
+        return true
+    }
+    let other: u32 = w->type_above(above, at, env)
+    let asked: u32 = w.types.thrown(other)
+    if asked == 0 || w.types.has(asked, HAS_PARAM) {
+        return true
+    }
+    let type: u32 = w->type_of(one)
+    let given: u32 = w.types.thrown(type)
+    if given == 0 {
+        return w.types.kind(asked) == Kd.Any
+    }
+    return w->clear(given) == w->clear(asked) || w.types.kind(asked) == Kd.Any
+}

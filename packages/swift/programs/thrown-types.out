@@ -1,0 +1,19 @@
+E1 Int Never Int Error Int
+E1()
+Never Never Error Error E1 E1 Never Never Error Error
+1
+2
+3
+2
+1
+0
+E1()
+2
+1
+0
+E1()
+Never Never
+1
+Error Error
+1
+exit 0

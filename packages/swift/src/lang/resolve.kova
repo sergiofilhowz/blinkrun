@@ -671,7 +671,13 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         Dk.Generic => {
             if base != 0 && w.types.kind(base) == Kd.Nominal {
                 // `[Int].Element`
-                let g: u32 = w->generics_of(w.types.at(base).a)
+                let of: u32 = w.types.at(base).a
+                // (By itself, inside of the type, it is the parameter.)
+                let alone: bool = w.node(node).kind == Nk.Name
+                if d.name == W_BIG_FAILURE && !alone && w->goes_over_time(of) {
+                    return w->member_type(base, d.name, w->generics_of(at.ctx))
+                }
+                let g: u32 = w->generics_of(of)
                 for i, one in w.generics[usize(g)].all {
                     if one == decl && i < usize(w.types.at(base).count) {
                         return w.types.part(base, i)
@@ -893,10 +899,18 @@ fn (w: mut Program)->outer_args(
             list->push(base)
             return
         }
-        let b: Ty = w.types.at(base)
+        // `S.Row`, which `class S: Table<Int>` has from the class above it
+        var holder: u32 = base
+        if around != 0 && w.decl(around).kind == Dk.Class && w.types.kind(base) == Kd.Nominal {
+            let above: u32 = w->as_type(base, around, w->generics_of(at.ctx))
+            if above != 0 {
+                holder = above
+            }
+        }
+        let b: Ty = w.types.at(holder)
         if b.kind == Kd.Nominal && usize(b.count) >= count {
             for i in 0..<count {
-                list->push(w.types.part(base, i))
+                list->push(w.types.part(holder, i))
             }
             return
         }
@@ -994,6 +1008,10 @@ fn (w: mut Program)->type_in(base: u32, name: u32, at: Where) u32 {
     let b: Ty = w.types.at(base)
     match b.kind {
         Kd.Nominal => {
+            let apart: u32 = w->alias_for(base, name, g, at.file)
+            if apart != 0 {
+                return apart
+            }
             let decl: u32 = w->nested_type(b.a, name, at.file)
             if decl != 0 && w.decl(decl).kind != Dk.Associated && w.decl(decl).kind != Dk.Generic {
                 return T_VOID

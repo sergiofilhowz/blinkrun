@@ -44,6 +44,10 @@ protocol Strideable<Stride>: Comparable {
     func distance(to other: Self) -> Stride
     func advanced(by n: Stride) -> Self
 }
+extension Strideable {
+    static func < (x: Self, y: Self) -> Bool { return x.distance(to: y) > 0 }
+    static func == (x: Self, y: Self) -> Bool { return x.distance(to: y) == 0 }
+}
 
 protocol BinaryInteger: Hashable, Numeric, CustomStringConvertible, Strideable where Magnitude: BinaryInteger, Magnitude.Magnitude == Magnitude, Stride == Int {
     associatedtype Words: RandomAccessCollection where Words.Element == UInt, Words.Index == Int

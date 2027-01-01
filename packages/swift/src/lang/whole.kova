@@ -32,6 +32,8 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         }
         w->check(one)
         w->check_repeat(one)
+        w->check_owed_by(one)
+        w->check_override(one)
         count += 1
         // What is local to it, and local to that
         for w.inner.len() > 0 {
@@ -55,6 +57,8 @@ fn (w: mut Program)->check_inner(id: u32) usize {
         if w.decl(one).kind.is_type() {
             w->open(one)
         }
+        w->check_owed_by(one)
+        w->check_override(one)
         w->check(one)
         count += 1
     }
@@ -63,7 +67,8 @@ fn (w: mut Program)->check_inner(id: u32) usize {
 
 // ---- what is declared twice ----
 
-// What is declared twice in a module, next to its types.
+// What is wrong with the declarations of a module before any of them is used: what is declared
+// twice, and what a type doesn't have though it says so.
 pub fn (w: mut Program)->check_repeats(modules: []u32) {
     for one in u32(1)..<u32(w.decls.len()) {
         let d: Decl = w.decl(one)
@@ -82,6 +87,7 @@ pub fn (w: mut Program)->check_repeats(modules: []u32) {
             w->check_blocks(from, usize(w.files[i].block))
         }
     }
+    w->check_owed(modules)
 }
 
 // Says of a declaration that there is one like it before.

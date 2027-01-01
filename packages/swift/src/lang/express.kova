@@ -815,6 +815,10 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
             if w.types.kind(base) != Kd.Nominal {
                 return w->type_of_param(base, n.b)
             }
+            let apart: u32 = w->alias_for(base, n.b, w.env, file)
+            if apart != 0 {
+                return apart
+            }
             let found: u32 = w->nested_type(w.types.at(base).a, n.b, file)
             if found == 0 {
                 return 0
