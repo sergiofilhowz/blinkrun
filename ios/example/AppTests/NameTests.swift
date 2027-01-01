@@ -8,10 +8,13 @@ import XCTest
         XCTAssertEqual("\(UIControl.State([.selected, .disabled]))", "UIControlState(rawValue: 6)")
         XCTAssertEqual("\(UIFont.Weight.bold)", "UIFontWeight(rawValue: 0.4000000059604645)")
         XCTAssertEqual("\(UIFont.TextStyle.body)", "UIFontTextStyle(_rawValue: UICTFontTextStyleBody)")
-        XCTAssertEqual("\(UIView.ContentMode.scaleAspectFit)", "UIViewContentMode")
-        XCTAssertEqual("\(NSLayoutConstraint.Axis.vertical) \(NSLayoutConstraint.Attribute.top)", "UILayoutConstraintAxis NSLayoutAttribute")
+        XCTAssertEqual("\(UIView.ContentMode.scaleAspectFit)", "UIViewContentMode(rawValue: 1)")
+        XCTAssertEqual("\(NSLayoutConstraint.Axis.vertical) \(NSLayoutConstraint.Attribute.top)", "UILayoutConstraintAxis(rawValue: 1) NSLayoutAttribute(rawValue: 3)")
         XCTAssertEqual("\(UIEdgeInsets(top: 1, left: 2, bottom: 3, right: 4.5))", "UIEdgeInsets(top: 1.0, left: 2.0, bottom: 3.0, right: 4.5)")
-        XCTAssertEqual("\(AVMediaType.video) \(AVPlayer.Status.unknown)", "AVMediaType(_rawValue: vide) AVPlayerStatus")
+        XCTAssertEqual("\(AVMediaType.video) \(AVPlayer.Status.unknown)", "AVMediaType(_rawValue: vide) AVPlayerStatus(rawValue: 0)")
+        // Where only `Any` is known of an enum it says its type alone.
+        XCTAssertEqual("\(NSTextAlignment.center as Any) \([NSTextAlignment.center]) \(Optional(NSTextAlignment.center) as Any)", "NSTextAlignment [__C.NSTextAlignment] Optional(__C.NSTextAlignment)")
+        XCTAssertEqual(String(reflecting: NSTextAlignment.center), "__C.NSTextAlignment(rawValue: 1)")
         XCTAssertEqual("\([UIControl.State.normal])", "[__C.UIControlState(rawValue: 0)]")
         XCTAssertEqual("\(CAFrameRateRange(minimum: 1, maximum: 2))", "CAFrameRateRange(minimum: 1.0, maximum: 2.0, __preferred: 0.0)")
     }

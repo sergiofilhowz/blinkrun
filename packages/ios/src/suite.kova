@@ -29,6 +29,12 @@ pub struct Order {
     pub all: bool,
     // Each process says where its time went, in `profile` of the output's folder.
     pub profiles: bool,
+    // Of `shot`: the picture, the hour at the top of the screen, and whether it is dark
+    pub file: String,
+    pub hour: String,
+    pub dark: bool,
+    // Where the app finds what it left the last time; empty for a place that is gone after it
+    pub home: String,
 }
 
 // How many tests a worker gets at most, and how many seconds of them, by what each took last time

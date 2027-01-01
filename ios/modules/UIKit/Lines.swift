@@ -53,10 +53,10 @@ import CoreGraphics
             if way.multiple > 0 { h *= way.multiple }
             if way.least > 0 { h = max(h, way.least) }
             if way.most > 0 { h = min(h, way.most) }
-            // The letters stand as far from the top as they would, and what is under them gets smaller or larger.
+            // The letters stand as far from the top as they are large, and what is under them gets smaller or larger.
             if let pitch = way.pitch {
                 switch pitch { case .exact(let p): h = p; case .sizes(let k, let more): h = k * size + more }
-                (below, lead) = (h - up, 0)
+                (below, lead) = (h - size, 0)
             }
             if fresh, from > 0 { top += way.before }
             // What a paragraph says is between its lines takes the place of what the font does.

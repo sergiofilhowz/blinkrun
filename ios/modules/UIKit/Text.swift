@@ -364,10 +364,19 @@ extension NSLayoutManagerDelegate {
         guard let ctx = UIGraphicsGetCurrentContext(), let storage = textStorage, r.length > 0 else { return }
         let l = lines, list = DisplayList()
         guard !l.rects.isEmpty else { return }
+        let px = max(1, UITraitCollection.current.displayScale)
         for n in line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l) {
             let one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r))
             guard to > from else { continue }
-            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: p.y + l.rects[n].minY + l.bases[n]), room: l.size.width - 2 * pad, hides: properties, into: list)
+            var y = p.y + l.rects[n].minY + l.bases[n]
+            if startsParagraphsApart {
+                // The newer text layout has a view for each paragraph, which begins on a whole px, and letters in it stand on the next one.
+                var k = n
+                while k > 0, !l.text.lines[k].range.isEmpty, (storage.string as NSString).character(at: l.text.lines[k].range.lowerBound - 1) != 10 { k -= 1 }
+                let top = (p.y + l.rects[k].minY) * px
+                y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
+            }
+            storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad + one.x, y: y), room: l.size.width - 2 * pad, hides: properties, into: list)
         }
         ctx.add(.list(list))
     }

@@ -1,4 +1,3 @@
-import std
 import std::testing
 
 fn (verdict: Verdict).one_of(said: String) TestResult {

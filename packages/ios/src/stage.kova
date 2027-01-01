@@ -1,0 +1,141 @@
+import ios::project
+import ios::workers
+import std
+import std::env
+import swiftc::lang
+import swiftc::run
+import swiftc::sources
+
+// Opens an app outside of its tests. What is done with it there is in
+// ios/modules/UIKit/OpenApp.swift.
+
+// The plan without what is only there for tests
+fn without_tests(plan: own project::Plan) project::Plan {
+    var p: project::Plan = own plan
+    var left = List<project::Module>.new()
+    for m in p.modules {
+        if !p.tests.contains(m.name) {
+            left->push(m.clone())
+        }
+    }
+    p.modules = own left
+    p.tests->clear()
+    return p
+}
+
+fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
+    var all: sources::Sources = try sources_of(plan, io)
+    all->add_module(
+        "main",
+        List<sources::File>.from([
+            sources::File{
+                path: "main.swift",
+                text: "@testable import ${plan.app}\n_open_${plan.app}()\n",
+            },
+        ]),
+    )
+    var names = List<String>.from(["main"])
+    for one in plan.modules {
+        names->push(one.name.clone())
+    }
+    var w: lang::Program = all->program(names)
+    w->link()
+    if !w->add_opening(w->module_named(plan.app)) {
+        return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
+    }
+    if w.problems.len() > 0 {
+        return Failure{ message: problems_of(w, 50) }
+    }
+    let folder: String = try lay_app(plan, output, io)
+    let app = App{
+        cases: List<lang::TestCase>.new(),
+        folder: folder.clone(),
+        executable: "${folder}/${plan.product}",
+    }
+    return Built{ program: own w, app: own app }
+}
+
+// Reads the app's project and lays down its folder.
+fn (o: Order).ready_app(io: std::Io) Built!Failure {
+    let plan: project::Plan = without_tests(try o.read_plan(io))
+    if plan.app == "" {
+        return Failure{ message: "${o.project} has no app for an iPhone" }
+    }
+    try make_folder(o.output, io)
+    if !workers::keep_file("${o.output}/lock", false) {
+        try say("waiting for the `blinkrun ios` that writes ${o.output}\n", io)
+        if !workers::keep_file("${o.output}/lock", true) {}
+    }
+    return try build_app(plan, o.output, io)
+}
+
+fn make_home(home: String, io: std::Io) !Failure {
+    for folder in ["Documents", "Library/Caches", "Library/Preferences", "tmp"] {
+        try make_folder("${home}/${folder}", io)
+    }
+}
+
+// Runs the app in this very process until it ends; its exit code.
+fn (built: own Built).open(home: String, around: []String, io: std::Io) u8!Failure {
+    var given = List<String>.from([
+        "HOME=${home}",
+        "CFFIXED_USER_HOME=${home}",
+        "TMPDIR=${home}/tmp/",
+        "BLINKRUN_BUNDLE=${built.app.folder}",
+        "SIMULATOR_DEVICE_NAME=iPhone 17",
+        "TZ=${env::get("TZ", io) ?? "UTC"}",
+    ])
+    for e in env::all(io).entries() {
+        if e.key.starts_with("BLINKRUN_IOS_") {
+            given->push("${e.key}=${e.value}")
+        }
+    }
+    for one in around {
+        given->push(one.clone())
+    }
+    let executable: String = built.app.executable.clone()
+    var r: run::Runner = run::Runner.new(own built.program)
+    r.program = executable.clone()
+    r.arguments->clear()
+    r.arguments->push(own executable)
+    r.environment = own given
+    var screen = Screen{ easel: null }
+    let code: u8!std::IoError = r->run_in(mut screen, io)
+    if code.error != null {
+        return Failure{ message: "${code.error}" }
+    }
+    return code
+}
+
+// A picture of the app, after steps that fingers and keys do in it
+pub fn (o: Order).run_shot(io: std::Io) u8!Failure {
+    let built: Built = try o.ready_app(io)
+    let file: String = try absolute(o.file, io)
+    var home: String = o.home.clone()
+    let own_home: bool = home != ""
+    if !own_home {
+        home = "${env::get("TMPDIR", io) ?? "/tmp"}/blinkrun-ios-${workers::own_id()}"
+    }
+    home = try absolute(home, io)
+    try make_home(home, io)
+    var around: List<String> = o.variables.clone()
+    around->push("BLINKRUN_STAGE=shot")
+    around->push("BLINKRUN_SHOT=${file}")
+    around->push("BLINKRUN_HOUR=${o.hour}")
+    if o.dark {
+        around->push("BLINKRUN_LOOK=dark")
+    }
+    var steps = ""
+    for one in o.wanted {
+        steps->append("${one}\n")
+    }
+    around->push("BLINKRUN_STEPS=${steps}")
+    let code: u8!Failure = (own built).open(home, around, io)
+    if !own_home {
+        try remove_folder(home, io)
+    }
+    if code.error != null {
+        return code.error
+    }
+    return code
+}

@@ -15,21 +15,40 @@ const HELP: String = """
 
     Commands:
       test [project] [Class[/test]…]   run the unit tests, some at a time in processes of their own
+      shot [project] [step…]           open the app, do the steps and take a picture of its screen
       check [project] [Module…]        check the types of every line, without running any
+
+    Steps of shot, each in quotes; a <thing> is what somebody who listens to the screen hears it called, or x,y:
+      "tap <thing>"  "double <thing>"  "hold <thing>"     a finger on it
+      "swipe up|down|left|right [<thing>]"                a quick one, from the middle of it or of the screen
+      "drag <thing> to <thing>"                           a slow one
+      "type <text>"  "key return|escape|delete|tab|up…"   keys, for who has the focus
+      "wait <seconds>"  "wait <thing>"                    the second until it is there
+      "look dark|light"  "shot <file>"                    a picture on the way
+
+    Options of shot:
+      -o, --file <file>                the picture (default: shot.png)
+      --dark                           in dark colours
+      --time <hour>                    the hour at the top of the screen (default: 9:41)
+      --home <folder>                  where the app keeps its files (default: a place that is gone after it)
 
     Options of check:
       --all                            the modules of packages too
+
+    Options of all that open the app:
+      --target <name>                  the app, where the project has several
+      --configuration <name>           (default: Debug)
+      --output <folder>                the app's folder, and what comes of tests (default: test-results/ios)
+      -e <NAME=value>                  a variable around the app
 
     Options of test:
       -j, --workers <n>                processes at once (default: as many as processors)
       -g, --grep <pattern>             only tests whose class or name has this
       --list                           only say which tests there are
       --timeout <seconds>              limit of a test (default: 60)
-      --output <folder>                results.json, junit.xml and the app's folder (default: test-results/ios)
+      --output <folder>                results.json and junit.xml go there too
       --profile                        say in the output's folder where the time of each process went
-      --target <name>                  the app, where the project has several
-      --configuration <name>           (default: Debug)
-      -e <NAME=value>                  a variable around the app; TEST_RUNNER_<NAME> does it too, as with xcodebuild
+      TEST_RUNNER_<NAME>=value         around the command does what -e does, as with xcodebuild
 
     """
 
@@ -74,6 +93,10 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             lists: false,
             all: false,
             profiles: false,
+            file: "shot.png",
+            hour: "9:41",
+            dark: false,
+            home: "",
         },
         plain: List<String>.new(),
         helps: false,
@@ -105,6 +128,10 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                         )
                     }
                     "--output" => w.order.output = try value_of(mut parser)
+                    "-o", "--file" => w.order.file = try value_of(mut parser)
+                    "--time" => w.order.hour = try value_of(mut parser)
+                    "--dark" => w.order.dark = true
+                    "--home" => w.order.home = try value_of(mut parser)
                     "--target" => w.order.target = try value_of(mut parser)
                     "--configuration" => w.order.configuration = try value_of(mut parser)
                     "-e" => w.order.variables->push(try value_of(mut parser))
@@ -142,6 +169,10 @@ fn run_command(args: []String, io: std::Io) u8!Failure {
         "test" => {
             w->take_project(io)
             return try w.order.run_tests(io)
+        }
+        "shot" => {
+            w->take_project(io)
+            return try w.order.run_shot(io)
         }
         "check" => {
             w->take_project(io)

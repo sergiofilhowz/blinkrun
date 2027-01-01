@@ -205,8 +205,9 @@ extension View {
 
     // MARK: Scrolling
     public nonisolated func scrollIndicators(_ v: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { kept("scrollIndicators", v, axes) }
-    public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", onAppear) }
-    public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", trigger) }
+    public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", Flashes(0, first: onAppear)) }
+    public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", Self.flashes(trigger)) }
+    private nonisolated static func flashes<V: Equatable>(_ v: V) -> Doing { Flashes(v, first: false) }
     public nonisolated func scrollDisabled(_ d: Bool) -> some View { kept("scrollDisabled", d) }
     public nonisolated func scrollClipDisabled(_ d: Bool = true) -> some View { kept("scrollClipDisabled", d) }
     public nonisolated func scrollBounceBehavior(_ b: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { kept("scrollBounceBehavior", b, axes) }
@@ -288,6 +289,10 @@ extension View {
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
     public nonisolated func toolbar(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
     public nonisolated func toolbarVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
+    public nonisolated func toolbarBackground<S: ShapeStyle>(_ s: S, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", s, all) }
+    @_disfavoredOverload public nonisolated func toolbarBackground(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", v, all) }
+    public nonisolated func toolbarBackgroundVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", v, all) }
+    public nonisolated func toolbarColorScheme(_ s: ColorScheme?, for all: ToolbarPlacement...) -> some View { kept("toolbarColorScheme", s as Any, all) }
     public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
 }
 public struct HingeContext: Equatable, Sendable { public struct Hinge: Equatable, Sendable { public enum Status: Sendable { case closed, partiallyOpen, open }; public let status: Status, angle: Angle }; public let hinge: Hinge? }

@@ -217,6 +217,39 @@ test "a JPEG looks like what it was made of" {
     }
 }
 
+test "a JPEG whose parts don't fit each other isn't one" {
+    var file: List<u8> = encode_jpeg(40, 30, sample_px(3, 40, 30), 80)
+    var at: usize = 0
+    for at + 1 < file.len() && !(file[at] == 0xFF && file[at + 1] == 0xC0) {
+        at += 1
+    }
+    testing::expect(decode(file) != null)
+    // Three across beside two.
+    file[at + 11] = 0x31
+    file[at + 14] = 0x21
+    testing::expect(decode(file) == null)
+}
+
+test "a JPEG that says it is huge and has little is made small in little memory" {
+    var file: List<u8> = encode_jpeg(40, 30, sample_px(3, 40, 30), 80)
+    var at: usize = 0
+    for at + 1 < file.len() && !(file[at] == 0xFF && file[at + 1] == 0xC0) {
+        at += 1
+    }
+    for i in [usize(5), 7] {
+        file[at + i] = 0x1F
+        file[at + i + 1] = 0x40
+    }
+    let small: ?Picture = decode_smaller(file, 8)
+    testing::expect(small != null)
+    if small != null {
+        testing::expect(small.width == 1000)
+        testing::expect(small.height == 1000)
+        // What didn't come is grey.
+        testing::expect(small.pixels[999 * 1000] == 0xFF808080)
+    }
+}
+
 test "files cut short or spoilt do no harm" {
     let px: List<u32> = sample_px(3, 40, 30)
     var files = List<List<u8>>.new()

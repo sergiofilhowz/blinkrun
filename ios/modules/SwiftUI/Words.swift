@@ -194,6 +194,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); p.lineSpacing = env.lineSpacing; m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
+        if k == 1, env.isBlank, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
         return t
@@ -204,6 +205,25 @@ final class TextBox: Box {
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
         return l
+    }
+    /// What is taken out counts its letters and nothing else about them: each is as wide as the others, and a line ends wherever it is full.
+    private func blank(_ t: NSAttributedString) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: t.length)
+        t.enumerateAttribute(.font, in: all) { f, r, _ in
+            let size = ((f as? UIFont) ?? env.words).pointSize, one = NSTextAttachment()
+            one.bounds = CGRect(x: 0, y: 0, width: 0.4881 * size + Self.apart(size), height: 0.001)
+            for i in r.location..<NSMaxRange(r) where (t.string as NSString).character(at: i) != 10 { m.addAttribute(.attachment, value: one, range: NSRange(location: i, length: 1)) }
+        }
+        let words = (t.string as NSString), line: unichar = 10
+        for i in 0..<t.length where words.character(at: i) != line { m.replaceCharacters(in: NSRange(location: i, length: 1), with: "\u{FFFC}") }
+        return m
+    }
+    /// How far apart the system's letters stand at each size more than their widths say, as Apple's guidelines have it.
+    private static func apart(_ size: CGFloat) -> CGFloat {
+        let all: [CGFloat] = [0.24, 0.23, 0.21, 0.17, 0.12, 0.06, 0, -0.08, -0.15, -0.23, -0.31, -0.43, -0.44, -0.45, -0.45, -0.36, -0.26, -0.1, 0.07, 0.15, 0.22, 0.29, 0.38, 0.4, 0.4, 0.39, 0.41, 0.4, 0.4, 0.38, 0.37], at = max(0, size - 6)
+        guard at < CGFloat(all.count - 1) else { return size < 48 ? 0.37 : max(0, 0.37 * (80 - size) / 32) }
+        let i = Int(at)
+        return all[i] + (all[i + 1] - all[i]) * (at - CGFloat(i))
     }
     /// How the words are set for a proposal: how much smaller, how wide and on how many lines at most: no more than the limit, nor than fit.
     private func fit(_ p: ProposedViewSize) -> (k: CGFloat, width: CGFloat, lines: Int) {
@@ -233,10 +253,13 @@ final class TextBox: Box {
     func plain(_ p: ProposedViewSize) -> CGSize {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
+        if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
         return CGSize(width: (s.width * scale - 0.001).rounded(.up) / scale, height: (s.height * scale - 0.001).rounded(.up) / scale)
     }
+    /// A line that goes on in the next one.
+    func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
     override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : env.words; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         if id == VerticalAlignment.firstTextBaseline.id { return laid(p).lines.first?.baseline }
@@ -248,7 +271,7 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if let n = symbolName { return Symbol(e.varied(n)).size(e.symbolLook) }
+        if let n = symbolName { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return Symbol(e.varied(n)).size(e.symbolLook) }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)
