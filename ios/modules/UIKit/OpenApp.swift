@@ -14,7 +14,7 @@ import CoreGraphics
         case "asked": AskedApp.go(around["BLINKRUN_ASKS"] ?? "")
         default: break
         }
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
 
     // MARK: Live
@@ -44,7 +44,7 @@ import CoreGraphics
         Blink.isOn = true
         nextMinute()
         defer { _ = (copies, eye) }
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
     /// What there is to look at until the app has a picture of its own
     static func launch() {

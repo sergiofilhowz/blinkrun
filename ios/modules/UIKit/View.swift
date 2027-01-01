@@ -253,6 +253,7 @@ import CoreGraphics
     private func lays() {
         isLaying = true
         defer { isLaying = false }
+        if controller?.blank != nil { controller?.blanks() }
         (controller?.viewWillLayoutSubviews)?()
         if wantsRules || asksRules { bringRules() }
         if rare?.corners != nil { rounds() }
@@ -457,7 +458,7 @@ import CoreGraphics
     open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
     open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         let reach = layer.reach
-        guard isUserInteractionEnabled, !isHidden, reach == .going ? alpha >= 0.01 : layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
         for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : one.layer.presentation()!.convert(p, from: layer), with: event) { return hit } }
         return self
@@ -601,6 +602,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
     private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    /// How dark it is while the button that it is in is pressed
+    var shade: CGFloat? { didSet { if shade != oldValue { setNeedsDisplay() } } }
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
     var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
@@ -641,7 +644,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var shown: UIImage? { if let now, animationImages != nil { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
-    open override var intrinsicContentSize: CGSize { shown.map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
+    open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
@@ -650,7 +653,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes, smooth: layer.isSmooth) }
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && (i.flipsForRightToLeftLayoutDirection || i.symbolName.map { Symbol($0).turns } == true)
         if turned { list.save(); list.mirror(in: r) }
+        if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
         seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth) }
+        if shade != nil { list.restore() }
         if turned { list.restore() }
     }
 }
@@ -693,9 +698,15 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    /// How wide its one line is where there is only so much room
+    func cut(to room: CGFloat) -> CGFloat {
+        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style]), t = all.lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true }
+        guard t.truncated, let l = t.lines.last else { return t.size.width }
+        return all.ending(t, l, lineBreakMode, room, font).1.lines.first?.width ?? 0
+    }
     open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
-    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY, width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()

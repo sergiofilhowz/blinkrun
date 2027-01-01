@@ -54,7 +54,9 @@ import CoreGraphics
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
     open var titleEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
     open var imageEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
-    open var adjustsImageWhenHighlighted = true, adjustsImageWhenDisabled = true, showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
+    open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
+    open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
+    open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
     open var adjustsImageSizeForAccessibilityContentSizeCategory = false
     open var preferredMenuElementOrder = UIContextMenuConfiguration.ElementOrder.automatic
     // A phone has no pointer, and its buttons look as on a tablet.
@@ -64,11 +66,12 @@ import CoreGraphics
     open var behavioralStyle: UIBehavioralStyle { .pad }
     open var isHovered: Bool { false }
     open var isHeld: Bool { false }
-    public override init(frame: CGRect) { super.init(frame: frame); titleLabel?.font = .systemFont(ofSize: 18) }
+    public override init(frame: CGRect) { super.init(frame: frame); plainLabel.font = .systemFont(ofSize: 18); (plainLabel.lineBreakMode, plainLabel.textAlignment) = (.byTruncatingMiddle, .left) }
     public required init?(coder: NSCoder) { super.init(coder: coder); if let b = coder.nib { takes(b.buttonType); b.read(self) } }
     public convenience init(type: ButtonType) { self.init(frame: .zero); takes(type) }
     private func takes(_ type: ButtonType) {
         buttonType = type
+        if type != .custom { (adjustsImageWhenHighlighted, adjustsImageWhenDisabled) = (false, false) }
         if type != .custom { titleLabel?.font = .systemFont(ofSize: 15) }
         switch type {
         case .detailDisclosure, .infoLight, .infoDark: images[.normal] = UIImage(systemName: "info.circle")
@@ -105,67 +108,111 @@ import CoreGraphics
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }
     open override var isSelected: Bool { didSet { changed() } }
+    /// How much of its looks the system's button keeps while it is pressed
+    private var pale: CGFloat { isHighlighted && buttonType != .custom ? traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2 : 1 }
+    /// Measured: the picture of any other is darker then, and half there while it is off.
+    private var shade: CGFloat? { buttonType == .custom && isHighlighted && adjustsImageWhenHighlighted ? 0.533 : nil }
+    private var fades: Bool { buttonType == .custom && !isEnabled && adjustsImageWhenDisabled }
+    /// What the system's button has under its words while it is chosen: they are as what lies behind it then.
+    private var isPicked: Bool { isSelected && buttonType == .system }
     /// Brings the label and the picture to what this state says.
     private func dress() {
         guard let titleLabel, let imageView else { return }
         let system = buttonType != .custom
         if let a = attributedTitle(for: state) { titleLabel.attributedText = a } else { titleLabel.text = currentTitle }
-        titleLabel.textColor = currentTitleColor
+        titleLabel.textColor = isPicked && colors[state] == nil ? .systemBackground : currentTitleColor
         titleLabel.shadowColor = currentTitleShadowColor
-        titleLabel.alpha = isHighlighted && system ? 0.2 : 1
+        titleLabel.alpha = isPicked ? 1 : pale
         // The system's button shows a symbol large, unless the app said how.
         func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
         let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }
         imageView.image = system ? sized.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } ?? currentImage.map(large) : sized ?? currentImage
-        imageView.tintColor = system && !isEnabled ? .tertiaryLabel : tintColor
-        imageView.alpha = isHighlighted && system ? 0.2 : 1
+        imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
+        imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
+        imageView.shade = shade
         func put(_ v: UIView, _ shown: Bool) { if shown, v.superview == nil { v.isUserInteractionEnabled = false; addSubview(v) } else if !shown, v.superview != nil { v.removeFromSuperview() } }
         put(titleLabel, !(titleLabel.text ?? "").isEmpty)
         put(imageView, imageView.image != nil)
     }
-    /// A title has the lines that it says, and one that is empty is as high as one line.
-    private func title() -> CGSize {
-        guard let l = titleLabel, l.superview != nil else { return currentTitle != nil && currentImage == nil && titleLabel != nil ? CGSize(width: 0, height: px(titleLabel!.font.lineHeight)) : .zero }
-        return l.numberOfLines == 1 && l.text?.contains("\n") == true ? l.textRect(forBounds: CGRect(x: 0, y: 0, width: CGFloat.infinity, height: .infinity), limitedToNumberOfLines: 0).size : l.intrinsicContentSize
-    }
     private func px(_ v: CGFloat) -> CGFloat { let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3; return (v * px - 0.001).rounded(.up) / px }
-    private func parts() -> (image: CGSize, title: CGSize) { dress(); return (imageView?.superview == nil ? .zero : imageView!.image!.size, title()) }
+    /// A title takes whole points: all of its lines, or what it is cut to where there is less room.
+    private func title(_ room: CGFloat? = nil) -> CGSize {
+        guard let l = titleLabel, l.superview != nil else { return .zero }
+        func whole(_ s: CGSize) -> CGSize { CGSize(width: (s.width - 0.001).rounded(.up), height: (s.height - 0.001).rounded(.up)) }
+        let all = whole(l.numberOfLines == 1 && l.text?.contains("\n") == true && room == nil ? l.textRect(forBounds: CGRect(x: 0, y: 0, width: CGFloat.infinity, height: .infinity), limitedToNumberOfLines: 0).size : l.intrinsicContentSize)
+        guard let room, all.width > room else { return all }
+        let cut = l.numberOfLines == 1 ? CGSize(width: l.cut(to: room), height: all.height) : whole(l.sizeThatFits(CGSize(width: room, height: 0)))
+        return CGSize(width: max(0, min(room, cut.width.rounded(.up))), height: cut.height)
+    }
+    private var picture: CGSize { imageView?.superview == nil ? .zero : imageView!.image!.size }
     open func backgroundRect(forBounds b: CGRect) -> CGRect { b }
-    open func contentRect(forBounds b: CGRect) -> CGRect { b.inset(by: contentEdgeInsets) }
-    /// The picture comes before the title, each pushed by insets of its own.
-    open func imageRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(i, in: c.inset(by: imageEdgeInsets), before: 0, after: t.width, gives: false) }
-    open func titleRect(forContentRect c: CGRect) -> CGRect { let (i, t) = parts(); return spot(t, in: c.inset(by: titleEdgeInsets), before: i.width, after: 0, gives: true) }
-    /// Where one of the two stands, with the room of the other one beside it. A title gives way to the picture.
-    private func spot(_ size: CGSize, in r: CGRect, before: CGFloat, after: CGFloat, gives: Bool) -> CGRect {
-        let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        func snap(_ v: CGFloat) -> CGFloat { (v * px).rounded() / px }
-        let high = contentVerticalAlignment == .fill ? max(0, r.height) : min(size.height, max(0, r.height)), (left, right) = turned ? (after, before) : (before, after)
-        let alone = left + right == 0, h = effectiveContentHorizontalAlignment, wide = h == .fill && alone ? max(0, r.width) : min(size.width, max(0, r.width - (gives ? before : 0)))
-        let y = switch contentVerticalAlignment { case .top, .fill: r.minY; case .bottom: r.maxY - high; default: r.midY - high / 2 }
-        let x = switch h { case .left, .fill: r.minX + left; case .right: r.maxX - right - wide; default: r.midX + (left - right - wide) / 2 }
-        return CGRect(x: snap(x), y: snap(y), width: wide, height: high)
+    /// Words alone have some room over them and under them that nobody asked for.
+    open func contentRect(forBounds b: CGRect) -> CGRect {
+        dress()
+        return contentEdgeInsets == .zero && imageView?.superview == nil && titleLabel?.superview != nil ? b.insetBy(dx: 0, dy: min(6, b.height / 2)) : b.inset(by: contentEdgeInsets)
+    }
+    /// The picture comes before the title, each pushed by insets of its own: together they are in the middle of the room that each of them has.
+    open func imageRect(forContentRect c: CGRect) -> CGRect { spots(c).image }
+    open func titleRect(forContentRect c: CGRect) -> CGRect { spots(c).title }
+    private func spots(_ c: CGRect) -> (image: CGRect, title: CGRect) {
+        dress()
+        let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft, h = effectiveContentHorizontalAlignment, v = contentVerticalAlignment
+        let ir = c.inset(by: imageEdgeInsets), tr = c.inset(by: titleEdgeInsets), i = CGSize(width: max(0, min(picture.width, ir.width)), height: max(0, min(picture.height, ir.height))), t = title(max(0, tr.width - min(picture.width, max(0, c.width))))
+        // Measured: half a pixel goes up for the words, and down for the picture.
+        func snap(_ x: CGFloat, _ up: Bool) -> CGFloat { (up ? (x * px).rounded(.toNearestOrAwayFromZero) : ((x * px) - 0.5 - 1e-6).rounded(.up)) / px }
+        func spot(_ r: CGRect, _ s: CGSize, _ before: CGFloat, _ after: CGFloat, _ up: Bool) -> CGRect {
+            var w = s.width, x: CGFloat
+            let (before, after) = turned ? (after, before) : (before, after), all = before + w + after, free = max(0, r.width - all)
+            switch h {
+            case .left: x = before
+            case .right: x = free + before
+            case .fill: let k = all > 0 ? max(0, r.width) / all : 1; (x, w) = (before * k, w * k)
+            default: x = free / 2 + before
+            }
+            let high = v == .fill ? max(0, r.height) : s.height, y = v == .top || v == .fill ? 0 : v == .bottom ? r.height - high : (r.height - high) / 2
+            return CGRect(x: r.minX + snap(x, up), y: r.minY + snap(y, up), width: w, height: high)
+        }
+        return (spot(ir, i, 0, t.width, false), titleLabel?.superview == nil ? .zero : spot(tr, t, i.width, 0, true))
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
         update()
         if let look { return look.lay() }
-        let c = contentRect(forBounds: bounds)
+        let c = bounds.inset(by: contentEdgeInsets)
         dress()
-        if imageView?.superview != nil { imageView?.frame = imageRect(forContentRect: c) }
+        imageView?.frame = imageRect(forContentRect: c)
         if titleLabel?.superview != nil { titleLabel?.frame = titleRect(forContentRect: c) }
     }
     open override var intrinsicContentSize: CGSize {
         update()
         if let look { return look.places(nil).size }
-        // Words alone have some room over them and under them, beside a picture they have none. In whole points, the more the better.
-        let (i, t) = parts(), e = contentEdgeInsets, both = i.width > 0 && t.height > 0, high = max(i.height, t.height + (t.height > 0 && !both ? 12 : 0))
-        return CGSize(width: (max(t.height > 0 ? 30 : 0, i.width + (both ? t.width.rounded(.up) : t.width)) + e.left + e.right - 0.001).rounded(.up), height: (high + e.top + e.bottom - 0.001).rounded(.up))
+        dress()
+        // Words alone have some room over them and under them, beside a picture they have none, nor over one.
+        let i = picture, t = title(), e = contentEdgeInsets, font = titleLabel!.font!, line = t.height > 0 ? t.height : font.lineHeight.rounded(.up), ground = currentBackgroundImage?.size ?? .zero
+        var s = CGSize(width: i.width + t.width, height: line)
+        if i.width > 0 {
+            // A symbol stands on the line that the words stand on, whether there are any or not.
+            if let low = imageView!.image!.baselineOffsetFromBottom { let px = max(1, traitCollection.displayScale); s.height = ((max(font.ascender, i.height - low) + max(line - font.ascender, low)) * px).rounded() / px } else { s.height = max(i.height, line) }
+        } else { if e == .zero, ground == .zero { s.height += 12 }; s.width = max(30, s.width) }
+        return CGSize(width: max(ground.width, s.width + e.left + e.right), height: max(ground.height, s.height + e.top + e.bottom))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }
     open override func tintColorDidChange() { super.tintColorDidChange(); changed() }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { titleLabel!.font.middle(traitCollection.displayScale) }
-    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; if let i = currentBackgroundImage { seen { i.write(into: list, in: backgroundRect(forBounds: bounds)) } } }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { if let look { return look.paint(into: list) }; ground(into: list) }
+    private func ground(into list: DisplayList) {
+        if let i = currentBackgroundImage {
+            let much = fades ? 0.5 : pale
+            if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
+            seen { i.write(into: list, in: backgroundRect(forBounds: bounds), opacity: much) }
+            if shade != nil { list.restore() }
+        }
+        // Around the words, or the picture if there are none
+        guard isPicked, currentBackgroundImage == nil || isHighlighted else { return }
+        let r = titleLabel?.superview != nil ? titleLabel!.frame.insetBy(dx: -14 / 3, dy: 0) : imageView?.superview != nil ? imageView!.frame.insetBy(dx: -5, dy: -13 / 3) : .null
+        if !r.isNull { list.fill(.rounded(CGRect(x: r.minX, y: r.minY - 11 / 3, width: r.width, height: r.height + 25 / 3), 4, smooth: true), .color(tintColor.resolvedColor(with: traitCollection).cgColor.copy(alpha: isHighlighted ? 0.8 : 1)!)) }
+    }
 }
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false

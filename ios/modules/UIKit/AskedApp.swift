@@ -40,7 +40,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         ears.resume()
         let eye = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_000) { _, _ in MainActor.assumeIsolated { look() } }
         CFRunLoopAddObserver(CFRunLoopGetMain(), eye, .commonModes)
-        while true { RunLoop.main.run(until: .distantFuture) }
+        MainLoop.go()
     }
     /// A picture of the screen is asked of it as if it were to be seen: that is when things are laid out, and go on. As for who looks
     /// at an app (`OpenApp.live`), that is once the loop has done something, and while anything moves.
