@@ -268,6 +268,33 @@ fn (w: mut Program)->solve_open(node: u32, to: u32, open: []u32, scope: u32) u32
     return out
 }
 
+// Whether two types are tuples, or optional ones, that differ by names: the first `return` says
+// them.
+fn (w: Program).names_differ_in(a: u32, b: u32) bool {
+    let p: u32 = w.unwrapped(a)
+    let q: u32 = w.unwrapped(b)
+    if p != 0 && q != 0 {
+        return w.names_differ_in(p, q)
+    }
+    if p != 0 {
+        return w.names_differ_in(p, b)
+    }
+    return w.types.kind(a) == Kd.Tuple && w.types.kind(b) == Kd.Tuple && w.names_differ(a, b)
+}
+
+// Whether what an expression is can't be known by itself: `(a, nil)`
+fn (w: Program).needs_goal(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Tuple {
+        for one in w.p.tree.items(n.a) {
+            if w.needs_goal(w.node(one).b) {
+                return true
+            }
+        }
+    }
+    return n.kind == Nk.NilLiteral
+}
+
 // Solves what a loop goes through where the type of its elements is written:
 // `for c: UInt8 in 1..<9`.
 fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
@@ -1090,11 +1117,16 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 }
                 return scope
             }
+            // `return ("a", nil)` after one that gives a `(String, String?)`
+            if f.result == 0 && w.needs_goal(n.a) && f.found > T_VOID {
+                w->solve(n.a, f.found, scope)
+                return scope
+            }
             let type: u32 = w->solve(n.a, f.result, scope)
             if f.result == 0 {
                 if f.found == 0 {
                     f.found = type
-                } else {
+                } else if !w.names_differ_in(f.found, type) {
                     f.found = w->join(f.found, type)
                 }
             }

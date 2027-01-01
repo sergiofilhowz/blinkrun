@@ -742,6 +742,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     if (d.flags & D_DISFAVORED) != 0 {
         w->cost(SC_DISFAVORED)
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_UNAVAILABLE) {
+        w->cost(SC_BARRED)
+    }
     if c.how == HOW_OPTIONAL {
         w->cost(SC_VIA_OPTIONAL)
     }
@@ -2630,6 +2633,21 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
             return w.types->make(Kd.Meta, whole, [])
         }
     }
+    if w.types.kind(a) == Kd.Tuple && w.types.kind(b) == Kd.Tuple && w.names_differ(a, b) {
+        // `[(x: 1, y: 2), (3, 4)]`: names that not all have are of none.
+        var list = List<u32>.new()
+        for i in 0..<(usize(w.types.at(a).count) / 2) {
+            var name: u32 = w.types.part(a, 2 * i)
+            if name != w.types.part(b, 2 * i) {
+                name = 0
+            }
+            list->push(name)
+            let one: u32 = w.types.part(a, 2 * i + 1)
+            let other: u32 = w.types.part(b, 2 * i + 1)
+            list->push(w->join(one, other))
+        }
+        return w.types->make(Kd.Tuple, 0, list)
+    }
     if w->may_go(a, b, NO_GENERICS) {
         return b
     }
@@ -2964,6 +2982,10 @@ fn (w: mut Program)->next_step() Step {
             // `f(["a": one])` with more than one `f`: the one that is chosen may take it as an
             // `Any`.
             rank = 90
+        }
+        if rank == 10 && info.kind == V_PLAIN && w->is_in_asked(v) {
+            // `[One.self].names()`, where what has it may ask for an `any P.Type`
+            rank = 29
         }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
@@ -3318,6 +3340,21 @@ fn (w: mut Program)->is_asked_member(v: u32) bool {
         let c: Con = w.s.cons[i]
         if c.kind == Ck.Assoc && !c.done && w->head(w.types.at(c.a).a) == v {
             return true
+        }
+    }
+    return false
+}
+
+// Whether it is what a literal of a list has, of which a member is used.
+fn (w: mut Program)->is_in_asked(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Literal || (w->head(c.c) != v && w->head(c.d) != v) {
+            continue
+        }
+        let list: u32 = w->head(c.a)
+        if w.types.kind(list) == Kd.Var {
+            return w->is_member_base(usize(w.types.at(list).a - w.s.base))
         }
     }
     return false
@@ -3799,9 +3836,10 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
         w->undo(m)
     }
-    if !found && info.kind == V_PLAIN && b.lower != 0 && w.is_of_class(b.lower) {
+    if !found && info.kind == V_PLAIN && b.lower != 0 && (b.torn || w.is_of_class(b.lower)) {
         // `views.map { … }.withUnsafeBufferPointer { f($0.baseAddress) }`, where `f` takes those of
-        // an `AnyObject`: the closure that is given them says what they are.
+        // an `AnyObject`: the closure that is given them says what they are. So it does in
+        // `[A.self, B.self].compactMap { $0 }` where a list of `any P.Type` is wanted.
         for i in 0..<w.s.cons.len() {
             var c: Con = w.s.cons[i]
             if c.kind != Ck.Body || c.done || c.now || w.node(c.node).kind != Nk.Closure {

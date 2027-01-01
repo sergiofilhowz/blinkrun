@@ -354,6 +354,12 @@ fn (w: mut Program)->run_literal(con: u32, c: Con) bool {
         let text: String = w->show_type(w->clear(type))
         return w->fail(c.node, "`${text}` can't be written like this")
     }
+    let now: u32 = w->clear(type)
+    if w.types.has(now, HAS_VAR) {
+        // `let a: Keyed = [1, 2]`: what it is written by may say the rest, as
+        // `where ID == Element.ID`.
+        w->check_conforms(type, w.literal_protocol(c.b), c.node)
+    }
     match c.b {
         LIT_INT => {
             if !w.is_core(type, W_BIG_INT) {

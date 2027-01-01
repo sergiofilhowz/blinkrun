@@ -1227,10 +1227,11 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
             }
         }
     }
-    // From what a protocol says is the same: `AsyncIterator.Element == Element`
+    // From what a protocol says is the same: `AsyncIterator.Element == Element`, also of what one
+    // that it refines asks for
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
-        if w->asks_as(c.protocol, name, asker) {
+        if w->asker_from(c.protocol, name) != 0 && (asker == 0 || w->goes_with(c.protocol, asker)) {
             let more: u32 = w->same_witness(decl, c.protocol, name)
             if more != 0 {
                 return more
@@ -1482,9 +1483,7 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
             return found
         }
         // From what a protocol's extension has for everyone
-        let own_info: usize = usize(w.decl(decl).info)
-        for k in 0..<w.nominals[own_info].conforms.len() {
-            let c: u32 = w.conformances[usize(w.nominals[own_info].conforms[k])].protocol
+        for c in w->finest_first(decl) {
             w->open(c)
             let more: u32 = w->infer_from(decl, c, ask, pattern, wanted)
             if more != 0 {
@@ -1504,6 +1503,23 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
     return 0
 }
 
+// The protocols that a type is said to conform to, each before those that it refines: what goes
+// anywhere says more of itself than what only goes on.
+fn (w: mut Program)->finest_first(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+        w->refine(c)
+        var at: usize = 0
+        for at < out.len() && !w.nominal(c).refines.contains(out[at]) {
+            at += 1
+        }
+        out->insert_at(at, c)
+    }
+    return out
+}
+
 // What a function of this type may throw: `Never`, where it doesn't.
 fn (w: mut Program)->thrown_by_type(type: u32) u32 {
     if (w.types.at(type).a & FUN_THROWS) == 0 {
@@ -1515,9 +1531,9 @@ fn (w: mut Program)->thrown_by_type(type: u32) u32 {
     return w->any_error()
 }
 
-// Whether an extension of a protocol is for a type: what its `where` says of `Self` alone. The rest
-// may hang on what is being found out.
-fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32) bool {
+// Whether an extension of a protocol is for a type: what its `where` says of `Self` and of what is
+// known of it. The rest may hang on `wanted`, which is being found out.
+fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32, wanted: u32) bool {
     if !w.is_conditional(place) {
         return true
     }
@@ -1526,10 +1542,26 @@ fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32) bool {
     let own_id: u32 = w->own_type(decl)
     for i in 0..<w.generics[usize(g)].requirements.len() {
         let r: Requirement = w.generics[usize(g)].requirements[i]
-        if r.a != self {
+        if r.kind != Rk.Conforms || r.a == wanted {
             continue
         }
-        if r.kind == Rk.Conforms && !w->satisfies(own_id, r.b, w->generics_of(decl)) {
+        var type: u32 = own_id
+        if r.a != self {
+            let t: Ty = w.types.at(r.a)
+            if t.kind != Kd.Member || t.a != self {
+                continue
+            }
+            let pack: u32 = w.types->make(Kd.Pack, 0, [own_id])
+            type = w->substitute(r.a, g, pack, w->generics_of(decl))
+            if (
+                type == 0
+                || w.types.has(type, HAS_ERROR)
+                || (w.types.kind(type) == Kd.Member && w.types.at(type).a == own_id)
+            ) {
+                continue
+            }
+        }
+        if !w->satisfies(type, r.b, w->generics_of(decl)) {
             return false
         }
     }
@@ -1547,7 +1579,7 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
             && ((d.flags ^ a.flags) & D_STATIC) == 0
             && d.state != S_BUSY
             && w.same_labels(at, ask)
-            && (holder == decl || w->is_for(d.parent, decl, holder))
+            && (holder == decl || w->is_for(d.parent, decl, holder, wanted))
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)
