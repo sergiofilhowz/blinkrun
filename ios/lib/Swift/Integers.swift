@@ -91,10 +91,7 @@
     func signum() -> Int { return self < 0 ? -1 : (self == 0 ? 0 : 1) }
     @_native("same_bits") init(bitPattern x: UInt)
     init(bitPattern pointer: OpaquePointer?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
-    init(bitPattern pointer: UnsafeRawPointer?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
-    init(bitPattern pointer: UnsafeMutableRawPointer?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
-    init<P>(bitPattern pointer: UnsafePointer<P>?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
-    init<P>(bitPattern pointer: UnsafeMutablePointer<P>?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
+    init<P: _Pointer>(bitPattern pointer: P?) { self = Int(bitPattern: _bits(pointer, UInt.self)) }
 }
 
 @frozen @_native("u64") struct UInt: FixedWidthInteger, UnsignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {
@@ -186,10 +183,7 @@
     var littleEndian: UInt { return self }
     @_native("same_bits") init(bitPattern x: Int)
     init(bitPattern pointer: OpaquePointer?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
-    init(bitPattern pointer: UnsafeRawPointer?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
-    init(bitPattern pointer: UnsafeMutableRawPointer?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
-    init<P>(bitPattern pointer: UnsafePointer<P>?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
-    init<P>(bitPattern pointer: UnsafeMutablePointer<P>?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
+    init<P: _Pointer>(bitPattern pointer: P?) { self = UInt(bitPattern: _bits(pointer, Int.self)) }
 }
 
 @frozen @_native("i8") struct Int8: FixedWidthInteger, SignedInteger, _ExpressibleByBuiltinIntegerLiteral, CVarArg {

@@ -349,6 +349,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             if (
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
+                && ((w.decl(own_one).flags ^ w.decl(above).flags) & D_STATIC) == 0
             ) {
                 if (
                     w.same_labels(own_one, above)

@@ -112,10 +112,7 @@ for name, bits, signed in INTS:
     out.append(f'''    @_native("same_bits") init(bitPattern x: {other})''')
     if name in ('Int', 'UInt'):
         out.append('''    init(bitPattern pointer: OpaquePointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init(bitPattern pointer: UnsafeRawPointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init(bitPattern pointer: UnsafeMutableRawPointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init<P>(bitPattern pointer: UnsafePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init<P>(bitPattern pointer: UnsafeMutablePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }''' % ((name, other) * 5))
+    init<P: _Pointer>(bitPattern pointer: P?) { self = %s(bitPattern: _bits(pointer, %s.self)) }''' % ((name, other) * 2))
     out.append('}\n')
 out.append('\nfunc numericCast<T: BinaryInteger, U: BinaryInteger>(_ x: T) -> U { return U(x) }\n')
 open(os.path.join(HERE, 'Integers.swift'), 'w').write('\n'.join(out))

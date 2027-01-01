@@ -124,57 +124,82 @@ fn (w: mut Program)->open_extension(decl: u32) u32 {
     }
     let around: u32 = w->generics_of(d.info)
     let record: u32 = w.node(d.node).c
-    let subject: Node = w.node(w.field(record, TY_SUBJECT))
+    let subject: u32 = w.field(record, TY_SUBJECT)
     let requirements: u32 = w.field(record, TY_WHERE)
-    let bound_args: bool = subject.kind != Nk.TypeName || subject.b != 0
-    // `extension Names`, those being an `[String]`, is one of these only.
-    var alias: u32 = 0
-    if !bound_args && around != NO_GENERICS {
-        alias = w->alias_extended(w.field(record, TY_SUBJECT), d.file)
-    }
-    if requirements == 0 && !bound_args && alias == 0 {
+    if requirements == 0 && (around == NO_GENERICS || !w->says_which(subject, d.file)) {
         w.decls[usize(decl)].generics = around
         return around
     }
     let g: u32 = w->new_generics(decl, around)
     let at = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
-    if bound_args {
-        // `extension [Int]` is `extension Array where Element == Int`
-        var args = List<u32>.new()
-        match subject.kind {
-            Nk.TypeArray, Nk.TypeOptional => {
-                if subject.b != 0 {
-                    args->push(subject.b)
-                }
-                args->push(subject.a)
-            }
-            Nk.TypeDictionary => {
-                args->push(subject.a)
-                args->push(subject.b)
-            }
-            _ => args->append(w.p.tree.items(subject.b))
-        }
-        for i, node in args {
-            let type: u32 = w->read_type(node, at)
-            if i < w.generics[usize(g)].all.len() {
-                let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
-                w->require_same(g, param, type)
-            }
-        }
-    }
-    if alias != 0 {
-        let type: u32 = w->alias_type(alias)
-        let count: usize = usize(w.types.at(type).count)
-        if w.types.kind(type) == Kd.Nominal && count == w.generics[usize(g)].all.len() {
-            for i in 0..<count {
-                let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
-                w->require_same(g, param, w.types.part(type, i))
-            }
-        }
-    }
+    w->bind_subject(g, subject, at)
     w->require(g, requirements, at)
     w.generics[usize(g)].ready = true
     return g
+}
+
+// Whether an extension is of some of a type only, by what it names: `[Int]`, `Names`, those being
+// an `[String]`, or `Tree<Int>.Node`.
+fn (w: mut Program)->says_which(subject: u32, file: u32) bool {
+    let n: Node = w.node(subject)
+    if n.kind != Nk.TypeName || n.b != 0 || w->alias_extended(subject, file) != 0 {
+        return true
+    }
+    return n.c != 0 && w->says_which(n.c, file)
+}
+
+// `extension [Int]` is `extension Array where Element == Int`.
+fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
+    let n: Node = w.node(subject)
+    var args = List<u32>.new()
+    match n.kind {
+        Nk.TypeArray, Nk.TypeOptional => {
+            if n.b != 0 {
+                args->push(n.b)
+            }
+            args->push(n.a)
+        }
+        Nk.TypeDictionary => {
+            args->push(n.a)
+            args->push(n.b)
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                w->bind_subject(g, n.c, at)
+            }
+            let alias: u32 = w->alias_extended(subject, at.file)
+            if alias != 0 {
+                let type: u32 = w->alias_type(alias)
+                if w.types.kind(type) == Kd.Nominal {
+                    for i in 0..<usize(w.types.at(type).count) {
+                        w->bind_param(g, i, w.types.part(type, i))
+                    }
+                }
+                return
+            }
+            args->append(w.p.tree.items(n.b))
+        }
+        _ => {}
+    }
+    if args.len() == 0 {
+        return
+    }
+    var first: usize = 0
+    if n.kind == Nk.TypeName && n.c != 0 {
+        // Those of what it is in come before its own.
+        let of: u32 = w->generics_of(w->extended(subject, at.file))
+        first = usize(w.generics[usize(of)].count_around)
+    }
+    for i, node in args {
+        w->bind_param(g, first + i, w->read_type(node, at))
+    }
+}
+
+fn (w: mut Program)->bind_param(g: u32, i: usize, type: u32) {
+    if i < w.generics[usize(g)].all.len() {
+        let param: u32 = w.types->make(Kd.Param, w.generics[usize(g)].all[i], [])
+        w->require_same(g, param, type)
+    }
 }
 
 // The `typealias` that an extension names, if it says which ones of a type are meant: one with
@@ -191,7 +216,7 @@ fn (w: mut Program)->alias_extended(node: u32, file: u32) u32 {
         }
         found = w.nested.get(pair(outer, n.a)) ?? 0
     }
-    if found == 0 || w.decl(found).kind != Dk.Alias {
+    if found == 0 || w.decl(found).kind != Dk.Alias || w->open_alias(found) != 0 {
         return 0
     }
     let g: u32 = w->generics_of(found)

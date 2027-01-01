@@ -61,7 +61,7 @@ pub fn (t: TestResult).message() String {
         if first == "" && line.trim() != "" && !line.trim().starts_with("Test Case '") {
             first = line.trim().clone()
         }
-        if line.starts_with("not ready: ") || line.contains("Fatal error") {
+        if ends_it(line) {
             first = line.trim().clone()
             break
         }
@@ -71,6 +71,20 @@ pub fn (t: TestResult).message() String {
     }
     // Where it was asked for stays in the whole.
     return "${without_place(first):.300}"
+}
+
+// Whether a line is what a program said last, or of something that it expected, whatever it wrote
+// before.
+fn ends_it(line: String) bool {
+    if line.starts_with("not ready: ") {
+        return true
+    }
+    for word in [": not ready: ", "Fatal error", ": Assertion failed", ": Precondition failed"] {
+        if line.contains(word) {
+            return true
+        }
+    }
+    return false
 }
 
 // A line without the `file.swift:12:3: ` before it.
