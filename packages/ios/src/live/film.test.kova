@@ -25,13 +25,6 @@ fn (r: mut Reader)->number() usize {
     }
 }
 
-fn moved(px: u32, red: i64, green: i64, blue: i64) u32 {
-    let r: u32 = u32((i64(px & 0xFF) + red) & 0xFF)
-    let g: u32 = u32((i64((px >> 8) & 0xFF) + green) & 0xFF)
-    let b: u32 = u32((i64((px >> 16) & 0xFF) + blue) & 0xFF)
-    return r | (g << 8) | (b << 16) | BLACK
-}
-
 fn read_film(was: gfx::Surface, bytes: []u8) gfx::Surface {
     var r = Reader{ bytes: bytes.clone(), at: 0 }
     let width: usize = r->byte() | (r->byte() << 8)
@@ -78,12 +71,22 @@ fn read_film(was: gfx::Surface, bytes: []u8) gfx::Surface {
             } else if b < 0x40 {
                 last = seen[b]
             } else if b < 0x80 {
-                last = moved(last, i64((b >> 4) & 3) - 2, i64((b >> 2) & 3) - 2, i64(b & 3) - 2)
+                last = shifted(
+                    last,
+                    u32((b >> 4) & 3) -% 2,
+                    u32((b >> 2) & 3) -% 2,
+                    u32(b & 3) -% 2,
+                )
                 seen[place_of(last)] = last
             } else if b < 0xC0 {
-                let green: i64 = i64(b & 63) - 32
+                let green: u32 = u32(b & 63) -% 32
                 let two: usize = r->byte()
-                last = moved(last, green + i64(two >> 4) - 8, green, green + i64(two & 15) - 8)
+                last = shifted(
+                    last,
+                    green +% u32(two >> 4) -% 8,
+                    green,
+                    green +% u32(two & 15) -% 8,
+                )
                 seen[place_of(last)] = last
             } else {
                 count = (b & 63) + 1
@@ -133,7 +136,7 @@ test "a film shows each picture as it is" {
                 for i in (top * width)..<((top + 9) * width) {
                     now.pixels[i] = px
                     if near {
-                        now.pixels[i] = moved(px, i64(i % 23), i64(i % 31) - 9, i64(i % 7) - 3)
+                        now.pixels[i] = shifted(px, u32(i % 23), u32(i % 31) -% 9, u32(i % 7) -% 3)
                     }
                 }
             }
@@ -175,6 +178,7 @@ test "a film shows each picture as it is" {
             testing::expect(bytes.len() == 0)
         }
         testing::expect(shown.width == now.width && shown.pixels == now.pixels)
+        testing::expect(unpack(pack(now), List<u32>.new()) == now.pixels)
     }
 }
 

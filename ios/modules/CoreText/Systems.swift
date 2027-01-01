@@ -100,9 +100,13 @@ extension CTFont {
     private static let rooms: [String: CGFloat] = ["Title0": 0.4257812499999978 / 34, "Title1": 0.5859374999999973 / 28, "Title2": 1.7460937499999996 / 22, "Title3": 1.1328125 / 20, "Headline": 1.712890625 / 17, "Body": 1.712890625 / 17, "Callout": 1.90625 / 16, "Subhead": 2.099609375 / 15, "Footnote": 2.486328125 / 13, "Caption1": 1.6796875 / 12, "Caption2": -0.126953125 / 11]
     var ownLeading: CGFloat {
         guard system == .usual, let style = descriptor.style, let k = Self.rooms[style] else { return 0 }
-        // Two points nearer to each other, or farther, which some small ones can't be.
         let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : k * size
-        return usual + (s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 && style != "Subhead" && style != "Footnote" ? 2 : 0)
+        return usual + nearer
+    }
+    /// Two points nearer to each other, or farther, which some small ones can't be
+    @_spi(Modules) public var nearer: CGFloat {
+        let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0)
+        return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 && descriptor.style != "Subhead" && descriptor.style != "Footnote" ? 2 : 0
     }
     /// Between which two widths this one is: compressed, condensed, expanded and, as none, the usual one; and how much of the second.
     private var steps: (a: Int?, b: Int?, part: CGFloat) {

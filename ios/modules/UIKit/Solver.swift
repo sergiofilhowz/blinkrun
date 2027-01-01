@@ -112,6 +112,13 @@ nonisolated final class Simplex {
         put(p.of, s)
         return true
     }
+    /// A bound of what may be anything else is where that is, until something takes it from there: `v.top <= 10` puts it at 10.
+    private func lean(_ s: Sum, _ y: Int32, _ less: Int32? = nil) -> Bool {
+        var s = s
+        s.add(y, -1)
+        if let less { s.add(less, 1) }
+        return settle(s)
+    }
     /// What has to be: this sum is zero, or not below it. False if that can't be.
     func require(_ s: Sum, equal: Bool) -> Bool {
         var s = known(s)
@@ -121,6 +128,7 @@ nonisolated final class Simplex {
             if s.n > 0 { s.scale(-1) }
         }
         let y = unknown(free: false)
+        if !equal, lean(s, y) { return true }
         put(y, s)
         guard raise(y) else { removeRow(Int(home[Int(y)])); return false }
         if equal {
@@ -148,8 +156,9 @@ nonisolated final class Simplex {
                 missing += [more, less]
             } else {
                 let y = unknown(free: false), less = unknown(free: false)
-                if s.n >= 0 { s.add(less, 1); goal.add(less, 1); put(y, s) } else { s.scale(-1); s.add(y, 1); goal.add(s); put(less, s) }
                 missing.append(less)
+                if lean(s, y, less) { goal.add(less, 1); continue }
+                if s.n >= 0 { s.add(less, 1); goal.add(less, 1); put(y, s) } else { s.scale(-1); s.add(y, 1); goal.add(s); put(less, s) }
             }
         }
         lower()

@@ -81,7 +81,7 @@ open class SCNNode: _Movable, NSCopying, NSSecureCoding, SCNBoundingVolume {
     open var simdWorldPosition: SIMD3<Float> { get { simdWorldTransform.columns.3.xyz } set { simdPosition = parent.map { Mat.point(Mat.back($0.simdWorldTransform), newValue) } ?? newValue } }
     open var worldPosition: SCNVector3 { get { SCNVector3(simdWorldPosition) } set { simdWorldPosition = V3(newValue) } }
     private func worldTurn() -> simd_quatf { parent.map { $0.worldTurn() * simdOrientation } ?? simdOrientation }
-    open var simdWorldOrientation: simd_quatf { get { worldTurn() } set { simdOrientation = parent.map { $0.worldTurn().inverse * newValue } ?? newValue } }
+    open var simdWorldOrientation: simd_quatf { get { worldTurn() } set { simdOrientation = parent.map { Mat.parts(Mat.then(M4(newValue), Mat.back($0.simdWorldTransform))).1 } ?? newValue } }
     open var worldOrientation: SCNQuaternion { get { SCNQuaternion(simdWorldOrientation.vector) } set { simdWorldOrientation = simd_quatf(vector: V4(newValue)) } }
 
     open class var simdLocalUp: SIMD3<Float> { V3(0, 1, 0) }
@@ -276,7 +276,23 @@ open class SCNNode: _Movable, NSCopying, NSSecureCoding, SCNBoundingVolume {
         for k in childNodes { add(k.extent().map { Mat.box($0, k.local) }) }
         return out
     }
-    open var boundingSphere: (center: SCNVector3, radius: Float) { let b = boundingBox, (x, y) = (V3(b.min), V3(b.max)); return (SCNVector3((x + y) / 2), simd_length(y - x) / 2) }
+    open var boundingSphere: (center: SCNVector3, radius: Float) { let b = ball() ?? (V3(), 0); return (SCNVector3(b.0), b.1) }
+    /// The ball around that of its surface and those of all nodes in it.
+    private func ball() -> (V3, Float)? {
+        if let b = box { return ((b.0 + b.1) / 2, simd_length(b.1 - b.0) / 2) }
+        var out = geometry?.ball
+        for k in childNodes {
+            guard let b = k.ball() else { continue }
+            let s = simd_abs(k.size), c = Mat.point(k.local, b.0), r = b.1 * max(s.x, s.y, s.z)
+            guard let o = out else { out = (c, r); continue }
+            let d = simd_distance(o.0, c)
+            if d + r <= o.1 { continue }
+            if d + o.1 <= r { out = (c, r); continue }
+            let all = (d + r + o.1) / 2
+            out = (o.0 + (c - o.0) * ((all - o.1) / d), all)
+        }
+        return out
+    }
     open func hitTestWithSegment(from a: SCNVector3, to b: SCNVector3, options: [String: Any]? = nil) -> [SCNHitTestResult] {
         let m = shownWorld
         var o: [SCNHitTestOption: Any] = [:]
@@ -298,7 +314,11 @@ open class SCNNode: _Movable, NSCopying, NSSecureCoding, SCNBoundingVolume {
     open override func value(forUndefinedKey key: String) -> Any? { given[key] }
     open override func setValue(_ v: Any?, forUndefinedKey key: String) { given[key] = v }
     private var given: [String: Any] = [:]
-    open override var description: String { "<\(type(of: self)): \(Unmanaged.passUnretained(self).toOpaque())\(name.map { " '\($0)'" } ?? "")>" }
+    open override var description: String {
+        func all(_ v: V3) -> String { "(" + [v.x, v.y, v.z].map { String(format: "%f", $0) }.joined(separator: " ") + ")" }
+        let n = childNodes.count, has: [String?] = [geometry.map { "geometry=\($0)" }, light.map { "light=\($0)" }, camera.map { "camera=\($0)" }, n == 0 ? "no child" : n == 1 ? "1 child" : "\(n) children"]
+        return "<\(type(of: self)): \(at(self))\(called(name))\(place == V3() ? "" : " pos\(all(place))") | " + has.compactMap { $0 }.joined(separator: " | ") + ">"
+    }
 }
 extension Mat {
     /// The box around a box that went through a matrix.
@@ -309,19 +329,22 @@ extension Mat {
     }
 }
 extension Turn {
-    /// The turn that brings `front` to go along d, and the up of the world as near to `up` as that allows.
+    /// The turn that brings `front` to go along d, and the up of the world as near to `up` as that allows. An iPhone finds none
+    /// for what is straight behind.
     static func looking(_ d: V3, up: V3, front: V3) -> simd_quatf? {
         let n = simd_length(d)
         guard n > 0 else { return nil }
         let z = d / n
+        if simd_dot(z, simd_normalize(front)) < -0.999999 { return simd_quatf(vector: V4()) }
         func base(_ z: V3, _ up: V3) -> simd_float3x3 {
             var x = simd_cross(z, up)
-            if simd_length(x) < 1e-6 { x = simd_cross(z, abs(z.x) < 0.9 ? V3(1, 0, 0) : V3(0, 1, 0)) }
+            if simd_length(x) < 1e-6 { x = simd_cross(z, abs(z.x) < 0.9 ? V3(-1, 0, 0) : V3(0, 1, 0)) }
             x = simd_normalize(x)
             return simd_float3x3(x, simd_cross(x, z), z)
         }
         let to = base(z, up), from = base(simd_normalize(front), abs(front.y) > 0.9 ? V3(0, 0, 1) : V3(0, 1, 0))
-        return simd_quatf(to * from.transpose).normalized
+        let m = (to * from.transpose).columns, q = of(m.0, m.1, m.2)
+        return q.real < 0 ? simd_quatf(vector: -q.vector) : q
     }
 }
 

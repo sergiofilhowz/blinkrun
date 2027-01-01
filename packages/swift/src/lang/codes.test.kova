@@ -1,0 +1,7 @@
+import std::testing
+
+test "each kind of node is found again by its number" {
+    for i, one in KINDS {
+        testing::expect(usize(one.code()) == i)
+    }
+}

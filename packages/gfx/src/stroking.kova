@@ -56,6 +56,11 @@ pub fn (p: mut Painter)->stroke_path(path: raster::Path, stroke: raster::Stroke,
     if !(scale > 0.0) || !math::is_finite(scale) {
         scale = 1.0
     }
+    if p.filler.is_exact() && stroke.width > 0.0 {
+        // By what the line covers, however thin it is, and so its curves have to be true as well.
+        p->fill_path(path.stroked_truly(stroke, scale), raster::FillRule.NonZero, paint)
+        return
+    }
     if !paint.smooth && stroke.width > 0.0 && math::min(wide, high) * stroke.width < NEARLY_ONE {
         // Chromium smooths lines of less than a px in spite of `shape-rendering: crispEdges`,
         // unless they are that thin both ways and have the caps and joins a stroke has by itself.

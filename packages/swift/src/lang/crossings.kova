@@ -166,6 +166,7 @@ pub fn (w: mut Program)->check_crossings() {
             }
         }
         w->cross_from(b, d, up)
+        w->surface()
     }
     w.entry_accessor = 0
     w.entry_self = 0
@@ -192,6 +193,8 @@ fn (w: mut Program)->cross_from(b: Body, d: Decl, up: u32) Domain {
     }
     let out: Domain = w->cross_body(b, d, up)
     w.rules.instead = 0
+    // (What goes too deep for this is left alone: it was solved.)
+    w.sunk = 0
     return out
 }
 
@@ -450,7 +453,7 @@ struct Site {
 }
 
 fn (w: mut Program)->cross(node: u32, use: u8, c: mut Crosser) {
-    if node == 0 {
+    if node == 0 || w->sinks(node) {
         return
     }
     if c.anchor != 0 || !w.node(node).kind.is_value() {
@@ -797,7 +800,7 @@ fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Cross
     var domain: Domain = here.domain
     var actor: u32 = 0
     var named: u32 = w->actor_of_closure(mods, type)
-    let given: u32 = w.given_to_closure(n, type)
+    let given: u32 = w.given_to_closure(node, n, type)
     if named == 0 && w.on_main.contains(node) {
         named = w.main_actor()
     }
@@ -871,7 +874,7 @@ fn (w: mut Program)->actor_of_closure(mods: u32, type: u32) u32 {
 }
 
 // `{ (a: isolated A) in … }`: the local `a`, or 0
-fn (w: Program).given_to_closure(n: Node, type: u32) u32 {
+fn (w: Program).given_to_closure(node: u32, n: Node, type: u32) u32 {
     if w.types.kind(type) != Kd.Function {
         return 0
     }
@@ -891,6 +894,15 @@ fn (w: Program).given_to_closure(n: Node, type: u32) u32 {
             return w.bound_at(w.p.tree.item(list, i))
         }
         // `$0`, or `_`
+        let name = "$${i}"
+        var at: u32 = w.facts.at(node).pick
+        for at != 0 {
+            let x: Pick = w.picks[usize(at)]
+            if x.how == HOW_LOCAL && w.p.atoms.name(w.decl(x.decl).name) == name {
+                return x.decl
+            }
+            at = x.next
+        }
         return 1
     }
     return 0

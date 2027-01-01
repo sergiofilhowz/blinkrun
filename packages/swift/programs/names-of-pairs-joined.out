@@ -1,6 +1,6 @@
 Array<(Int, Int)> Array<(Int, Int)> (Int, Int)
 3 (x: Int, y: Int) (Int, Int)
-KeyPath<Sealed, Int>
+ReferenceWritableKeyPath<Sealed, Int>
 ReferenceWritableKeyPath<Sealed, Int>
 ReferenceWritableKeyPath<Sealed, Int> 4 Quoted(self: 4)
 exit 0

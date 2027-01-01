@@ -90,7 +90,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     public override init() { own = "" }
     convenience init(holding s: String) { self.init(); own = s }
-    public required convenience init(string: String) { self.init(); own = string }
+    public convenience init(string: String) { self.init(); own = string }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }

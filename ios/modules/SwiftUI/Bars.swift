@@ -366,14 +366,14 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
                 if i > 0 { e.dismiss = goesBack; e.isPresented = true }
                 func open<V: View>(_ v: V) { had = grow(had, v, e, self) }
                 open(v)
-                let now = head(i, Notes(under: had))
+                let now = head(i, notes(i, had))
                 if i < heads.count { if heads[i] == now { break }; heads[i] = now } else { heads.append(now); if !now.tight, now.drawer == nil, now.scheme == nil { break } }
             }
             return had!
         }
         let begins = root == nil
         // A link that says its screen anew is under the first one: that one made again would say it again, without end.
-        if !(relinked && root != nil && heads.first == head(0, Notes(under: root))) { root = grown(root, 0, view.content, inner) }
+        if !(relinked && root != nil && heads.first == head(0, notes(0, root))) { root = grown(root, 0, view.content, inner) }
         relinked = false
         if begins, let root { host?.begins(root, .first) }
         var i = 0
@@ -454,7 +454,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
         e.dress(forBar: .leading)
         // It is called by the screen that it leads to.
         let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
-        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.left") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
+        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     /// The title, if it can be touched.
     private func title() {
@@ -467,6 +467,16 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     private func drop(to count: Int) {
         while over.count > count { over.removeLast().node.end() }
+    }
+    /// What a screen wants of the bars. The first one has the field of a search that is asked for around the whole stack.
+    private func notes(_ i: Int, _ n: Node?) -> Notes {
+        var all = Notes(under: n)
+        guard i == 0, all.seek == nil else { return all }
+        for n in ups() where n !== self {
+            if n is any Tabbed || n is any Navigates { break }
+            if let t = n as? any Told, t.toldName == "searchable", let ask = t.toldValues[1] as? Seek, let field = (n as? any Sided)?.sides.first { all.seek = (ask, field); break }
+        }
+        return all
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
@@ -528,7 +538,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits {
     }
     override func makeBoxes() -> [Box] {
         if merges != nil { return root?.boxes ?? [] }
-        let notes = Notes(under: top), i = deep
+        let notes = notes(deep, top), i = deep
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }
         let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, called: called?.boxes.first, large: i < heads.count && heads[i].large, self)
@@ -684,7 +694,8 @@ final class ScreenBox: Box, Drawn {
     private static func isLoud(_ b: Box, _ at: ToolbarItemPlacement.Own) -> Bool { (button(b) as? PressBox)?.pressed?.role == .confirm || at == .confirm && !says(b) }
     private static func isOn(_ b: Box) -> Bool { button(b)?.env.isEnabled != false }
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
-    private static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0]) }
+    /// What lies over or under a picture doesn't matter.
+    private static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Layered).map { isPicture($0.own) } ?? ((b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0])) }
     /// Whether there are words in it.
     private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
@@ -757,6 +768,7 @@ final class ScreenBox: Box, Drawn {
         var g2 = g
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
+        g2.tools = hasLow && !keys ? max(0, g.safe.maxY - room.maxY) : 0
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
         var place = room
         if let n = own.first?.node, let screen = (node as? any Covers)?.screen(of: n), let (how, step) = screen.host?.step(of: screen, large || lies) {
@@ -827,6 +839,8 @@ final class ScreenBox: Box, Drawn {
                 x += w
             }
         }
+        // The glass goes where what lies on it is.
+        if turned { for p in pieces { p.frame = mirrored(p.frame, g); p.rooms = p.rooms.map { mirrored($0, g) } } }
     }
     /// The room of a button: words have some on both sides, a picture is no narrower than the glass is high.
     private func wide(_ b: Box, alone: Bool, _ high: CGFloat) -> CGFloat {
@@ -859,7 +873,7 @@ final class ScreenBox: Box, Drawn {
         let safe = canvas?.view.safeAreaInsets ?? .zero, top = frame.minY <= whole.minY + safe.top + 0.5 ? whole.minY : frame.minY, end = frame.maxY >= whole.maxY - safe.bottom - 0.5 ? whole.maxY : frame.maxY
         var t = t, away: ZoomKey?
         if t.back, t.pull == nil, let k = (node as? any Turns)?.zoomed, let n = own.first?.node, let v = canvas?.view, let s = ZoomSource(k, under: n) { (t.zoom, away) = (s.zoom(in: v, pen.scale), k) }
-        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, buttons: parts(pen.scale)) { ZoomSource.without(away) { page(pen) } }
+        t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, turned: turned, buttons: parts(pen.scale)) { ZoomSource.without(away) { page(pen) } }
     }
     /// What there is of it only as long as one doesn't search, or as one does.
     func leftover(_ scale: CGFloat) -> DisplayList {

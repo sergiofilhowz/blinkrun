@@ -190,7 +190,15 @@ extension Marked {
             return all
         case "one":
             // One element, with a smaller one for what moves in it.
-            let k = values[0] as! Kind, value = values[2] as? String, high: CGFloat = k == .progressIndicator ? 24 : 0
+            let k = values[0] as! Kind, value = values[2] as? String
+            func told() -> String { all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: ", ") }
+            // In a style of the app's nothing moves that is known of: all its words are in it.
+            if values.count > 3, values[3] as? String == "styled" {
+                let said = told()
+                for case let v as Voiced in all { v.more = AskedPart(frame: .zero) }
+                return [voice { $0.accessibilityLabel = said; $0.accessibilityValue = value; $0.more = AskedPart(k, all.count > 1 ? all : []) }]
+            }
+            let high: CGFloat = k == .progressIndicator ? 24 : 0
             let bar = all.first { ($0 as? Voiced)?.more?.symbol == "bar" }, r = bar?.accessibilityFrame ?? frame
             let inner = piece(k, value: value, at: k == .progressIndicator ? CGRect(x: r.minX, y: r.midY - high / 2, width: r.width, height: high) : r)
             let others = all.filter { $0 !== bar }

@@ -1,0 +1,31 @@
+latin: say Ana x
+arab: say <2068><645><631><62d><2069> x
+only: <2068><645><631><62d><2069>
+two: <2068><645><631><62d><2069> <2068>Ana<2069>
+digits: say 5 <2068><645><631><62d><2069>
+right: <645> <2068>Ana<2069> <2068><645><631><62d><2069> 5 <2068><2069>
+format: say <645><631><62d> x
+format right: <645> Ana
+format here: say <2068><645><631><62d><2069> x
+format there: <645> <2068>Ana<2069> <665>
+localized format: <645> <2068>Ana<2069> <2068><645><631><62d><2069>
+old format: <645> Ana
+en_US latin: Ana and b
+en_US arab: <2068><645><631><62d><2069> and <2068><645><631><62d><2069>
+en_US mixed: Ana, <2068><645><631><62d><2069>, and c
+en_US one: <2068><645><631><62d><2069>
+en_US digits: 1 and 2
+en_US old: Ana and <2068><645><631><62d><2069>
+ar_EG latin: <2068>Ana<2069> <648><2068>b<2069>
+ar_EG arab: <645><631><62d> <648><645><631><62d>
+ar_EG mixed: <2068>Ana<2069> <648><645><631><62d> <648><2068>c<2069>
+ar_EG one: <645><631><62d>
+ar_EG digits: 1 <648>2
+ar_EG old: <2068>Ana<2069> <648><645><631><62d>
+he_IL latin: <2068>Ana<2069> <5d5>-<2068>b<2069>
+he_IL arab: <645><631><62d> <5d5>-<645><631><62d>
+he_IL mixed: <2068>Ana<2069>, <645><631><62d> <5d5>-<2068>c<2069>
+he_IL one: <645><631><62d>
+he_IL digits: 1 <5d5>-2
+he_IL old: <2068>Ana<2069> <5d5>-<645><631><62d>
+exit 0

@@ -112,7 +112,7 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
 
     private func phrase(_ text: String) -> String {
         // What is written from the right stands apart in a phrase that isn't.
-        let s = !(includesTimeRemainingPhrase || includesApproximationPhrase) || LocaleData.startsFromLeft(text) ? text : "\u{2068}\(text)\u{2069}"
+        let s = !(includesTimeRemainingPhrase || includesApproximationPhrase) || text.beginsFromRight != true ? text : "\u{2068}\(text)\u{2069}"
         let s = includesTimeRemainingPhrase ? s + " remaining" : s
         return includesApproximationPhrase ? "About " + s : s
     }

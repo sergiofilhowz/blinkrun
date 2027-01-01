@@ -8,6 +8,7 @@ import CoreGraphics
     public internal(set) var reuseIdentifier: String?
     /// Which one of the collection it is, and how it was last told to look.
     weak var collection: UICollectionView?
+    override var madeFor: UIView? { collection }
     var key: Kept?, look: UICollectionViewLayoutAttributes?
     /// Where it waits to be used again; over which others it is; whether its corners are round.
     var pool: String?, height = 0, isShaped = false, kind = UIListEnvironment.none
@@ -95,7 +96,7 @@ import CoreGraphics
     }
     private func apply(_ c: any UIContentConfiguration) {
         let c = automaticallyUpdatesContentConfiguration ? c.updated(for: configurationState) : c
-        least = (c as? UIListContentConfiguration)?.least ?? 0
+        least = (c as? UIListContentConfiguration)?.least(traitCollection) ?? 0
         if let shown, shown.supports(c) { shown.configuration = c } else {
             shown?.removeFromSuperview()
             let v = c.makeContentView()
