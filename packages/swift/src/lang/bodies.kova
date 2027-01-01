@@ -26,8 +26,8 @@ struct Frame {
     empties: List<u32>,
     // What is given where another one gives something that it has nothing in common with, or 0
     apart: u32,
-    // Whether it goes to an optional of what nobody knows yet: `compactMap { … }`
-    maybe: bool,
+    // The optional of what nobody knows yet that it goes to, or 0: `compactMap { … }`
+    maybe: u32,
 }
 
 // `[]` or `[:]`
@@ -419,6 +419,23 @@ fn (w: Program).needs_goal(node: u32) bool {
         }
     }
     return n.kind == Nk.NilLiteral || w.is_empty_list(node)
+}
+
+// Whether what a value is depends on where it goes: `2` after a `1.5`, `[]` after a `[1]`.
+fn (w: Program).takes_goal(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.IntLiteral, Nk.FloatLiteral, Nk.TextLiteral => return true
+        Nk.Tuple => {
+            for one in w.p.tree.items(n.a) {
+                if w.takes_goal(w.node(one).b) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return w.needs_goal(node)
 }
 
 // Whether an expression begins with what only its place says: `.b(1, 2)`, `old ? nil : .c`
@@ -1012,12 +1029,12 @@ fn (w: mut Program)->check_inside(
     result: u32,
     partly: u32,
     builder: u32,
-    maybe: bool,
+    maybe: u32,
 ) u32 {
     // What it is asked to give is part of what it is known by.
     var list: List<u32> = w.types.list_of(type).clone()
     list[0] = result
-    if maybe {
+    if maybe != 0 {
         list[0] = w->optional(T_ERROR)
     }
     if partly != 0 {
@@ -1025,6 +1042,7 @@ fn (w: mut Program)->check_inside(
     }
     var open = List<u32>.new()
     w.open_in(partly, mut open)
+    w.open_in(maybe, mut open)
     let key_type: u32 = w.types->make(Kd.Function, w.types.at(type).a, list)
     let key: u64 = pair(node, scope)
     let first: u32 = w.checked_at.get(key) ?? 0
@@ -1196,7 +1214,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 nils: List<u32>.new(),
                 empties: List<u32>.new(),
                 apart: 0,
-                maybe: false,
+                maybe: 0,
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1318,7 +1336,7 @@ fn (w: mut Program)->main_statements(node: u32) {
         nils: List<u32>.new(),
         empties: List<u32>.new(),
         apart: 0,
-        maybe: false,
+        maybe: 0,
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1459,9 +1477,19 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             // `E`
             w->fold(n.a)
             let implied: bool = w.leaves_implied(n.a)
-            if f.result == 0 && f.found > T_VOID && (implied || w.needs_goal(n.a)) {
+            if (
+                f.result == 0
+                && f.found == 0
+                && f.maybe != 0
+                && w.node(n.a).kind == Nk.Call
+                && w.is_case_of_optional(n.a)
+            ) {
+                f.found = w->solve_open(n.a, f.maybe, f.open, scope)
+                return scope
+            }
+            if f.result == 0 && f.found > T_VOID && (implied || w.takes_goal(n.a)) {
                 var goal: u32 = f.found
-                if implied && f.maybe && w.unwrapped(goal) == 0 {
+                if implied && f.maybe != 0 && w.unwrapped(goal) == 0 {
                     goal = w->optional(goal)
                 }
                 w->solve(n.a, goal, scope)
@@ -2764,7 +2792,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         nils: List<u32>.new(),
         empties: List<u32>.new(),
         apart: 0,
-        maybe: false,
+        maybe: 0,
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
