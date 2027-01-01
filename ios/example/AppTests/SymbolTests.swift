@@ -96,6 +96,16 @@ import XCTest
         XCTAssertLessThan(all.max()!, 1.04 * all.min()!)
     }
 
+    /// What is cut out around a badge and a stroke belongs to the room, and nothing is painted there: in 300ths of the letters' size from the left, the top, the right and the bottom, as on a phone.
+    func testWhatIsPaintedLeavesRoomForTheCut() throws {
+        for (n, all) in [("square.and.pencil", [52, 50, 24, 26]), ("folder.badge.plus", [37, 46, 21, 27]), ("person.crop.circle.badge.plus", [20, 27, 26, 46]), ("pin.slash", [23, 27, 34, 27]), ("square.stack.3d.up.fill", [37, 58, 37, 26]), ("trash", [22, 27, 23, 26])] {
+            let p = try Pixels(symbol(n, 100).withTintColor(.black, renderingMode: .alwaysOriginal))
+            var x = [Int](), y = [Int]()
+            for j in 0..<p.height { for i in 0..<p.width where p.bytes[(j * p.width + i) * 4 + 3] > 100 { x.append(i); y.append(j) } }
+            for (a, b) in zip([x.min()!, y.min()!, p.width - 1 - x.max()!, p.height - 1 - y.max()!], all) { XCTAssertEqual(Double(a), Double(b), accuracy: 3, n) }
+        }
+    }
+
     func testAValueLightsAsManySteps() throws {
         func strong(_ v: Double) throws -> Int { let p = try picture(Image(systemName: "wifi", variableValue: v)); return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] == 255 }.count }
         let all = try [0, 0.3, 0.6, 1].map(strong)

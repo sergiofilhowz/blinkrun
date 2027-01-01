@@ -91,9 +91,10 @@ public nonisolated struct Symbol: Sendable {
     func pieces(size: CGSize, look: Look) -> [SymbolPiece] {
         let key = Made(name: name, size: size, look: look)
         if let p = Self.lock.withLock({ Self.made[key] }) { return p }
-        let box = drawn(in: CGRect(origin: .zero, size: size), look: look), k = look.size / 100 * size.width / max(0.01, room(look).size.width), line = thick(look) * k
-        let all = SymbolMaker(line: line, per: k * SymbolMix(look).scale, weight: look.weight).pieces(plain, in: box) ?? undrawn(box, line, k * SymbolMix(look).scale, look)
-        let suited = SymbolMaker.suited(all, line, facts.colours)
+        let m = SymbolMix(look), own = room(look).size, k = look.size / 100 * size.width / max(0.01, own.width), line = thick(look) * k
+        let outer = drawn(in: CGRect(origin: .zero, size: size), look: look), box = facts.covered(outer, m, 100 * k, look.size * size.height / max(0.01, own.height))
+        let all = SymbolMaker(line: line, per: k * m.scale, weight: look.weight).pieces(plain, in: box, outer: outer) ?? undrawn(box, line, k * m.scale, look)
+        let suited = SymbolMaker.suited(SymbolMaker.fitted(all, box), line, facts.colours)
         Self.lock.withLock { if Self.made.count > 300 { Self.made = [:] }; Self.made[key] = suited }
         return suited
     }
@@ -109,12 +110,22 @@ nonisolated struct SymbolFacts: Sendable {
     var turn = 0
     /// Its ranks: a letter for the colour that each has by itself, and for the sign in a badge (sizes.txt)
     var colours: [UInt8] = []
+    /// How far what is covered stays away from the outline's left, top, right and bottom, in the thinnest, the usual and the boldest weight: an
+    /// outline has room in it for what is cut out around a badge or a stroke
+    var free: [CGFloat]?
     var thin: SymbolExtent, usual: SymbolExtent, bold: SymbolExtent
     /// How much more is free at the sides than the law says, for the few whose small and large scale have margins of their own: in the thinnest, the
     /// usual and the boldest weight, first of the small scale and then of the large one, at the left and then at the right
     var apart: [CGFloat]?
     /// What sticks out at the left and at the right of what it is lined up by, in the usual, the thinnest and the boldest weight
     var out: [CGFloat]?
+    /// Where in an outline it is covered, when a letter is so wide and so high.
+    func covered(_ r: CGRect, _ m: SymbolMix, _ x: CGFloat, _ y: CGFloat) -> CGRect {
+        guard let free else { return r }
+        func side(_ i: Int) -> CGFloat { max(0, m(free[i], free[i + 4], free[i + 8])) }
+        let l = side(0) * x, t = side(1) * y
+        return CGRect(x: r.minX + l, y: r.minY + t, width: max(r.width / 4, r.width - l - side(2) * x), height: max(r.height / 4, r.height - t - side(3) * y))
+    }
     /// About as large as most are, for what isn't known
     static let usual: SymbolFacts = {
         func e(_ w: CGFloat) -> SymbolExtent { SymbolExtent(left: 0.0873, width: w, right: 0.0873, up: w / 2, down: w / 2) }
@@ -134,13 +145,13 @@ nonisolated struct SymbolFacts: Sendable {
         let b = Painter.symbol(0, name)
         // An old name has the one of now after a 2.
         if b.first == 2 { return of(String(decoding: b[1...], as: UTF8.self)) }
-        guard b.count >= 67 else { return nil }
-        func n(_ i: Int) -> CGFloat { let at = 7 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 30000 }
+        guard b.count >= 79 else { return nil }
+        func n(_ i: Int) -> CGFloat { let at = 19 + 4 * i; return CGFloat(Int32(bitPattern: UInt32(b[at]) | UInt32(b[at + 1]) << 8 | UInt32(b[at + 2]) << 16 | UInt32(b[at + 3]) << 24)) / 30000 }
         // Widths and heights were rounded up.
         let half: CGFloat = 0.5 / 30000
         func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i) - half, right: n(i + 4), up: n(i + 1) - half - down, down: down) }
-        let more = b.count > 67 ? (15..<33).map(n) : nil
-        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
+        let more = b.count > 79 ? (15..<33).map(n) : nil
+        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), free: b[7..<19].contains { $0 > 0 } ? b[7..<19].map { CGFloat($0) / 300 } : nil, thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
     }
     /// How we draw it, in the language of SymbolParts.swift, if it has a drawing of its own.
     static func drawing(_ name: String) -> [UInt8]? {

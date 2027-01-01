@@ -8,16 +8,22 @@ nonisolated struct SymbolMaker {
 
     /// What an ink box of a name is in hundredths of the letter's size, for how large parts are beside each other.
     private func ink(_ name: String) -> CGSize {
-        if let u = SymbolFacts.of(name)?.usual { return CGSize(width: u.width * 100 * per, height: (u.up + u.down) * 100 * per) }
+        if let f = SymbolFacts.of(name) { let u = SymbolExtent.mixed(mix, f.thin, f.usual, f.bold); return CGSize(width: u.width * 100 * per, height: (u.up + u.down) * 100 * per) }
         // What is no symbol by itself, such as a number of a circle, is as large as it is drawn.
         let s = (drawn(name) ?? letters(name.split(separator: ".")))?.natural ?? CGSize(width: 99.6, height: 99.6)
         return CGSize(width: s.width * per, height: s.height * per)
     }
+    /// What is covered of the room of one that is a part of another.
+    private func covered(_ name: String, _ b: CGRect) -> CGRect { SymbolFacts.of(name)?.covered(b, mix, 100 * per, 100 * per) ?? b }
+    private var mix: SymbolMix { SymbolMix(Symbol.Look(weight: weight)) }
+    /// How much is cut out around a badge and a stroke: measured.
+    private var gap: CGFloat { mix(3.83, 6.8, 8.23) * per }
     private func drawn(_ name: some StringProtocol) -> SymbolSketch? { SymbolSketch.read(name, weight: stem) }
     /// The weight of letters whose lines are as thick, when a capital is as high as seven tenths of a small circle.
     private var stem: CGFloat { max(-0.4, min(0.62, weight + 0.15)) }
 
-    func pieces(_ name: String, in box: CGRect, depth: Int = 0) -> [SymbolPiece]? {
+    /// `outer` is the outline that the box of what is covered lies in, if that is known: it has room for what is cut out around a badge.
+    func pieces(_ name: String, in box: CGRect, outer: CGRect? = nil, depth: Int = 0) -> [SymbolPiece]? {
         guard depth < 6, !name.isEmpty else { return nil }
         func part(_ n: String, _ b: CGRect) -> [SymbolPiece]? { pieces(n, in: b, depth: depth + 1) }
         func put(_ s: SymbolSketch) -> [SymbolPiece] { s.pieces(in: box, line: line, part) }
@@ -31,14 +37,14 @@ nonisolated struct SymbolMaker {
         if let p = spoken(words, box, depth) { return p }
         // x.badge.y, unless all of it is in a circle
         if name.contains(".badge."), let last = words.last(where: { $0 != "fill" }), last != "seal", Self.around.contains(last), Symbol.isKnown(name.hasSuffix(".fill") ? String(name.dropLast(6 + last.count)) : String(name.dropLast(1 + last.count))), let e = ring(words, box, depth) { return e }
-        if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, depth) }
-        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, depth) }
-        if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, depth) }
-        if name.hasSuffix(".slash.fill") { return slashed(name, name.dropLast(11) + ".fill", box, depth) }
+        if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, outer ?? box, depth) }
+        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, outer ?? box, depth) }
+        if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, outer ?? box, depth) }
+        if name.hasSuffix(".slash.fill") { return slashed(name, name.dropLast(11) + ".fill", box, outer ?? box, depth) }
         if let e = ring(words, box, depth) { return e }
         if words.last == "fill", words.count > 1, let p = part(String(name.dropLast(5)), box) { return Self.filled(p, line) }
         if let t = letters(words) { return put(t) }
-        return halved(words, box, depth) ?? pair(name, box, depth) ?? neighbours(words, box, depth)
+        return halved(words, box, depth) ?? pair(name, box, outer ?? box, depth) ?? neighbours(words, box, depth)
     }
     private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
         all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
@@ -155,15 +161,15 @@ nonisolated struct SymbolMaker {
 
     // MARK: A stroke through it
 
-    private func slashed(_ name: String, _ bare: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+    private func slashed(_ name: String, _ bare: String, _ box: CGRect, _ all: CGRect, _ depth: Int) -> [SymbolPiece]? {
         // What is below is as large as by itself, in the middle; where the stroke is longer it goes past it.
-        let s = ink(bare), b = CGRect(x: box.midX - min(s.width, box.width) / 2, y: box.midY - min(s.height, box.height) / 2, width: min(s.width, box.width), height: min(s.height, box.height))
-        guard let below = pieces(bare, in: b, depth: depth + 1) else { return nil }
+        let s = ink(bare), w = min(s.width, all.width), h = min(s.height, all.height), b = CGRect(x: all.midX - w / 2, y: all.midY - h / 2, width: w, height: h)
+        guard let below = pieces(bare, in: covered(bare, b), depth: depth + 1) else { return nil }
         let long = max(b.width, b.height) * 0.47, r = min(long, min(box.width, box.height) / 2 - line / 2)
         let p = CGMutablePath(), cut = CGMutablePath(), d = line * 1.15
         p.move(to: CGPoint(x: box.midX - r, y: box.midY - r)); p.addLine(to: CGPoint(x: box.midX + r, y: box.midY + r))
         cut.move(to: CGPoint(x: box.midX - r + d * 0.7, y: box.midY - r - d * 0.7)); cut.addLine(to: CGPoint(x: box.midX + r + d * 0.7, y: box.midY + r - d * 0.7))
-        return Self.flat(below, 1) + [SymbolPiece(path: p, line: line * 3, filled: false, cut: .always), SymbolPiece(path: p, line: line, filled: false)]
+        return Self.flat(below, 1) + [SymbolPiece(path: p, line: line + 2 * gap, filled: false, cut: .always), SymbolPiece(path: p, line: line, filled: false)]
     }
 
     // MARK: A badge
@@ -180,21 +186,26 @@ nonisolated struct SymbolMaker {
         }
         return all
     }()
-    private func badge(_ base: String, _ mark: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+    private func badge(_ base: String, _ mark: String, _ box: CGRect, _ all: CGRect, _ depth: Int) -> [SymbolPiece]? {
         var base = base, mark = mark
         if mark == "fill" { base += ".fill"; mark = "" } else if mark.hasSuffix(".fill"), !base.hasSuffix(".fill"), Symbol.isKnown(base + ".fill") { base += ".fill"; mark = String(mark.dropLast(5)) } else if mark.hasSuffix(".fill"), !Symbol.isKnown(mark) { mark = String(mark.dropLast(5)) }
         // What these are called where they stand by themselves
         mark = ["shield.checkmark": "checkmark.shield", "shield.exclamationmark": "exclamationmark.shield", "shield.half.filled": "shield.lefthalf.filled", "shield.leadinghalf": "shield.lefthalf.filled", "shield.trailinghalf": "shield.righthalf.filled", "person.crop": "person.crop.circle"][mark] ?? mark
-        let plain = Symbol(base).plain, bare = plain.hasSuffix(".fill") ? plain.dropLast(5) : plain[...], it = Self.corners[bare] ?? (false, mark.isEmpty, 0, 0)
-        let s = ink(base), w = min(s.width, box.width), h = min(s.height, box.height), u = 100 * per
-        let b = CGRect(x: it.left ? box.maxX - w : box.minX, y: it.top ? box.maxY - h : box.minY, width: w, height: h)
-        guard let below = pieces(base, in: b, depth: depth + 1) else { return nil }
+        let plain = Symbol(base).plain, bare = plain.hasSuffix(".fill") ? plain.dropLast(5) : plain[...]
+        var it = Self.corners[bare] ?? (false, mark.isEmpty, 0, 0)
+        // More is free at the side where it is.
+        let x = (box.minX - all.minX) - (all.maxX - box.maxX), y = (box.minY - all.minY) - (all.maxY - box.maxY)
+        if abs(x) > gap * 0.4 { it.left = x > 0 }
+        if abs(y) > gap * 0.4 { it.top = y > 0 }
+        let s = ink(base), w = min(s.width, all.width), h = min(s.height, all.height), u = 100 * per
+        let b = CGRect(x: it.left ? all.maxX - w : all.minX, y: it.top ? all.maxY - h : all.minY, width: w, height: h)
+        guard let below = pieces(base, in: covered(base, b), depth: depth + 1) else { return nil }
         // A disc is half as large as a letter, and a third where there is nothing in it.
         let r = min((mark.isEmpty ? 0.17 : 0.248) * u, box.width * 0.3), dx = r + it.dx * per, dy = r + it.dy * per
         let c = CGPoint(x: it.left ? box.minX + dx : box.maxX - dx, y: it.top ? box.minY + dy : box.maxY - dy)
         let disc = CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil)
         var out = Self.flat(below, 1)
-        out.append(SymbolPiece(path: disc, line: line * 1.5, filled: true, cut: .always))
+        out.append(SymbolPiece(path: disc, line: 2 * gap, filled: true, cut: .always))
         if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
         // A sign is cut out of a disc, as are the hands of a clock; what is more than a sign stands by itself, and is full if there is such a one.
         let m = ink(mark), k = r * (mark == "clock" ? 1.8 : 1.05) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
@@ -207,6 +218,25 @@ nonisolated struct SymbolMaker {
         }
         let g = CGRect(x: c.x - m.width * k * 0.95, y: c.y - m.height * k * 0.95, width: m.width * k * 1.9, height: m.height * k * 1.9)
         return out + Self.flat((Symbol.isKnown(mark + ".fill") ? pieces(mark + ".fill", in: g, depth: depth + 1) : nil) ?? pieces(mark, in: g, depth: depth + 1) ?? [SymbolPiece(path: disc, line: 0, filled: true)], 0).map { p in var p = p; if p.cut == .always { p.cut = .sign }; return p }
+    }
+
+    /// Where the parts that were put together don't fill the box, or go past it, they do so now; but what is round stays so. Of what is cut out of it nothing is known.
+    static func fitted(_ all: [SymbolPiece], _ box: CGRect) -> [SymbolPiece] {
+        guard !all.contains(where: { $0.cut == .always && $0.counts }) else { return all }
+        var all = all
+        for _ in 0..<2 {
+            let r = all.reduce(CGRect.null) { $1.cut == .always || $1.path.isEmpty ? $0 : $0.union($1.path.boundingBoxOfPath.insetBy(dx: -$1.line / 2, dy: -$1.line / 2)) }
+            guard r.width > 0, r.height > 0, max(abs(r.minX - box.minX), abs(r.maxX - box.maxX)) > box.width * 0.03 || max(abs(r.minY - box.minY), abs(r.maxY - box.maxY)) > box.height * 0.03 else { return all }
+            var x = box.width / r.width, y = box.height / r.height
+            // By little, or a narrow one by its width.
+            if max(abs(box.width - r.width), abs(box.height - r.height)) > 0.14 * max(box.width, box.height) {
+                x = min(x, y); y = x
+                if x > 0.97 { return all }
+            }
+            var t = CGAffineTransform(a: x, b: 0, c: 0, d: y, tx: box.midX - r.midX * x, ty: box.midY - r.midY * y)
+            for i in all.indices { if let p = all[i].path.copy(using: &t) { all[i].path = p } }
+        }
+        return all
     }
 
     // MARK: Its ranks
@@ -241,8 +271,9 @@ nonisolated struct SymbolMaker {
 
     // MARK: Two beside or behind each other
 
-    /// `a.on.b` is b behind, to the left and above; `a.and.b` are beside each other, or above each other where the box is high.
-    private func pair(_ name: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+    /// `a.on.b` is b behind, to the left and above; `a.and.b` are beside each other, or above each other where the box is high. Where that would make
+    /// them small, b is at a's corner: the one below to the right, unless more is free at the other side.
+    private func pair(_ name: String, _ box: CGRect, _ all: CGRect, _ depth: Int) -> [SymbolPiece]? {
         let full = name.hasSuffix(".fill")
         for (word, behind) in [(".on.", true), (".and.", false)] {
             guard let r = name.range(of: word) else { continue }
@@ -260,6 +291,13 @@ nonisolated struct SymbolMaker {
             }
             let beside = (p.width + q.width) / max(p.height, q.height) < box.width / box.height * 2.4, gap = line * 1.1
             let k = beside ? (box.width - gap) / (p.width + q.width) : (box.height - gap) / (p.height + q.height)
+            if k < 0.72, p.width < all.width * 1.1, p.height < all.height * 1.1 {
+                let w = min(p.width, all.width), h = min(p.height, all.height), left = box.minX - all.minX > all.maxX - box.maxX + gap / 2, top = box.minY - all.minY > all.maxY - box.maxY + gap / 2
+                let s = min(0.8, box.width * 0.58 / q.width, box.height * 0.58 / q.height), size = CGSize(width: q.width * s, height: q.height * s)
+                let first = CGRect(x: left ? all.maxX - w : all.minX, y: top ? all.maxY - h : all.minY, width: w, height: h)
+                guard let under = pieces(a, in: covered(a, first), depth: depth + 1), let over = pieces(b, in: CGRect(origin: CGPoint(x: left ? box.minX : box.maxX - size.width, y: top ? box.minY : box.maxY - size.height), size: size), depth: depth + 1) else { return nil }
+                return Self.flat(under, 1) + Self.rim(over, gap * 1.2) + Self.flat(over, 0)
+            }
             let one = CGSize(width: min(box.width, p.width * k), height: min(box.height, p.height * k)), two = CGSize(width: min(box.width, q.width * k), height: min(box.height, q.height * k))
             let first = beside ? CGRect(x: box.minX, y: box.midY - one.height / 2, width: one.width, height: one.height) : CGRect(x: box.midX - one.width / 2, y: box.minY, width: one.width, height: one.height)
             let second = beside ? CGRect(x: box.maxX - two.width, y: box.midY - two.height / 2, width: two.width, height: two.height) : CGRect(x: box.midX - two.width / 2, y: box.maxY - two.height, width: two.width, height: two.height)
