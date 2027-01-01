@@ -18,7 +18,7 @@ public func NSStringFromSelector(_ selector: Selector) -> String { selector.name
 
 extension NSObject {
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
-        selector.send(to: self, a, b).map { Unmanaged.passUnretained($0 as AnyObject) }
+        selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
     public func perform(_ selector: Selector, with a: Any?, afterDelay delay: TimeInterval, inModes modes: [RunLoop.Mode] = [.default]) {
         let timer = Timer(timeInterval: delay, repeats: false) { [self] timer in

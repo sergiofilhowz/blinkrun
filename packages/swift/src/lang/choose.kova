@@ -3287,8 +3287,8 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         return w->is_nearer(holder_x, holder_y, x.decl, y.decl)
     }
     if given_x != given_y && w->has_own_types(x.decl) == w->has_own_types(y.decl) {
-        // What an extension of a protocol has for everyone goes after what a type has, and after what
-        // a protocol asks for, be it one that this one refines.
+        // What an extension of a protocol has for everyone goes after what a type has, and after
+        // what a protocol asks for, be it one that this one refines.
         return given_y
     }
     if given_x && given_y {

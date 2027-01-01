@@ -496,7 +496,20 @@ func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: (T) throws(E) -> R) th
 @inline(never) func _keep<T>(_ x: T) {}
 
 func withoutActuallyEscaping<C, R>(_ closure: C, do body: (C) throws -> R) rethrows -> R { return try body(closure) }
-func autoreleasepool<R>(invoking body: () throws -> R) rethrows -> R { return try body() }
+
+// Objects that somebody was given without having to keep them: they are let go of when a loop goes round, or at the end
+// of a pool.
+public enum _Lent {
+    nonisolated(unsafe) static var all: [AnyObject] = []
+    public static var count: Int { return all.count }
+    public static func add(_ one: AnyObject) { all.append(one) }
+    public static func keepFirst(_ n: Int) { if all.count > n { let gone = Array(all[n...]); all.removeLast(all.count - n); _keep(gone) } }
+}
+public func autoreleasepool<R>(invoking body: () throws -> R) rethrows -> R {
+    let n = _Lent.count
+    defer { _Lent.keepFirst(n) }
+    return try body()
+}
 
 func isKnownUniquelyReferenced<T: AnyObject>(_ object: inout T) -> Bool { return _isUnique(&object) }
 func isKnownUniquelyReferenced<T: AnyObject>(_ object: inout T?) -> Bool {

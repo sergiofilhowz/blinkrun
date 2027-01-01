@@ -76,4 +76,4 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
 }
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
 
-@discardableResult public func autoreleasepool<Result>(invoking body: () throws -> Result) rethrows -> Result { try body() }
+

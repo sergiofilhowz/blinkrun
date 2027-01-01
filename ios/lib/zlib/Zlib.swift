@@ -61,6 +61,14 @@ public func compressBound(_ sourceLen: uLong) -> uLong { return sourceLen + (sou
     guard let made = one.push(UnsafeRawBufferPointer(start: source, count: Int(sourceLen))) else { return Z_DATA_ERROR }
     if made.count > Int(destLen.pointee) { return Z_BUF_ERROR }
     if !one.isOver { return Z_BUF_ERROR }
+    // Its sum comes after it, and may have something after it in turn.
+    let sum = made.withUnsafeBufferPointer { adler32(1, $0.baseAddress, uInt($0.count)) }
+    var last: uLong = 0, fits = false
+    for i in 0..<Int(sourceLen) where !fits {
+        last = (last << 8 | uLong(source[i])) & 0xFFFF_FFFF
+        fits = i >= 5 && last == sum
+    }
+    if !fits { return Z_DATA_ERROR }
     made.withUnsafeBufferPointer { if let from = $0.baseAddress { memcpy(dest, from, $0.count) } }
     destLen.pointee = uLong(made.count)
     return Z_OK

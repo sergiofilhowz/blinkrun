@@ -94,7 +94,11 @@ public struct ObjCBool: ExpressibleByBooleanLiteral, CustomStringConvertible, Se
     public var description: String { held.description }
 }
 
-@discardableResult public func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
+@discardableResult public func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T {
+    let n = _Lent.count
+    defer { _Lent.keepFirst(n) }
+    return try body()
+}
 
 open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public override init() {}

@@ -1139,8 +1139,8 @@ fn (m: mut Maker)->call_own_init(
         m->write_back(writes)
         return v
     }
-    let forced: bool = m.forced
-    m.forced = false
+    let forced: bool = m.must
+    m.must = false
     let frame: Frame = m.frames[own_self]
     let self: Val = m->local_value(frame.self_decl)
     let writes: usize = m.writes.len()

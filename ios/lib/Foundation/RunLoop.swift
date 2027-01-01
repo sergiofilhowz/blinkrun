@@ -77,7 +77,9 @@ open class RunLoop: NSObject, @unchecked Sendable {
         tell(.entry, mode)
         defer { tell(.exit, mode) }
         justServed = false
+        let lent = _Lent.count
         while true {
+            _Lent.keepFirst(lent)
             tell(.beforeTimers, mode)
             tell(.beforeSources, mode)
             var served = false

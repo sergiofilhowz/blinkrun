@@ -192,7 +192,7 @@ fn (m: mut Maker)->lay(type: u32) Layout {
             return l
         }
         lang::Kd.Any => {
-            if m.is_bare(type) {
+            if m.is_any_object(type) {
                 return Layout.object(type)
             }
             var l: Layout = Layout.pair(type, Lk.Any)

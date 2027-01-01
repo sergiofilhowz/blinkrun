@@ -42,10 +42,10 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         if m.w.is_object_type(to) && !m->is_object(v.type) {
             return m->unwrap(m->cast(v, to), code::TRAP_CAST)
         }
-        if m.is_bare(to) {
+        if m.is_any_object(to) {
             return m->seen_as(v, to)
         }
-        if from.kind == lang::Kd.Any && !m.is_bare(v.type) {
+        if from.kind == lang::Kd.Any && !m.is_any_object(v.type) {
             return v.as_type(to)
         }
         return m->to_any(v, to)
@@ -121,11 +121,11 @@ fn (m: mut Maker)->same_form(a: u32, b: u32) bool {
     if m.is_class(a) && m.is_class(b) {
         return m.w->as_type(a, y.a, lang::NO_GENERICS) != 0
     }
-    if m.is_bare(b) && (m.is_class(a) || m.is_bare(a)) {
+    if m.is_any_object(b) && (m.is_class(a) || m.is_any_object(a)) {
         return true
     }
     if x.kind == lang::Kd.Any && y.kind == lang::Kd.Any {
-        return !m.is_bare(a) && !m.is_bare(b)
+        return !m.is_any_object(a) && !m.is_any_object(b)
     }
     if x.kind == lang::Kd.Function && y.kind == lang::Kd.Function {
         return m->same_calls(a, b)
@@ -377,7 +377,7 @@ pub fn (m: mut Maker)->to_any(v: Val, to: u32) Val {
     let one: Val = m->take(m->solid(v))
     let info: i64 = i64(m->info(v.type))
     let l: Layout = m->layout(v.type)
-    if m.is_class(v.type) || m.is_bare(v.type) {
+    if m.is_class(v.type) || m.is_any_object(v.type) {
         // Its own class, which may be below the one that is known
         let of: Val = m->loaded(one)
         let word: u32 = m.c->operate(
@@ -435,7 +435,7 @@ fn (m: mut Maker)->dynamic_type(v: Val) Val {
     let kind: lang::Kd = m.kind_of(v.type)
     let of: u32 = m.w.types->make(lang::Kd.Meta, v.type, [])
     let one: Val = m->loaded(v)
-    if m.is_bare(v.type) {
+    if m.is_any_object(v.type) {
         return Val.words(of, [m->class_word(one.v[0])])
     }
     if kind == lang::Kd.Any {
@@ -455,7 +455,7 @@ pub fn (m: mut Maker)->cast(v: Val, to: u32) Val {
     let one: Val = m->solid(v)
     let kind: lang::Kd = m.kind_of(one.type)
     let out: u32 = m.w->optional(to)
-    let bare: bool = m.is_bare(one.type)
+    let bare: bool = m.is_any_object(one.type)
     if !bare && m.w.unwrapped(one.type) == 0 && kind == lang::Kd.Any && to != lang::T_ANY {
         return m->ask_cast(m->loaded(one), to)
     }

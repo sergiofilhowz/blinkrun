@@ -241,9 +241,9 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->chain_link(n.a)
         }
         lang::Nk.Force => {
-            m.forced = m.w.node(n.a).kind == lang::Nk.Call
+            m.must = m.w.node(n.a).kind == lang::Nk.Call
             let v: Val = m->link(n.a)
-            m.forced = false
+            m.must = false
             if v.type == lang::T_VOID {
                 // `self.init(…)!`
                 return v

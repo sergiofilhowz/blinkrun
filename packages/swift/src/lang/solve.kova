@@ -664,8 +664,27 @@ fn (w: mut Program)->later(con: u32) bool {
     w->wait_on(con, c.a)
     if c.kind == Ck.Convert || c.kind == Ck.Argument || c.kind == Ck.Equal {
         w->wait_on(con, c.b)
+        if c.kind != Ck.Equal {
+            w->wake_operator(w->head(c.a))
+        }
     }
     return true
+}
+
+// The operator that gives `type`, which may have waited for where that goes: `{ own ?? .current }`.
+fn (w: mut Program)->wake_operator(type: u32) {
+    if w.types.kind(type) != Kd.Var {
+        return
+    }
+    var at: u32 = w.info(type).wait
+    for at != 0 {
+        let wait: Wait = w.s.waits[usize(at)]
+        at = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        if c.kind == Ck.Operator && !c.done && w->head(c.b) == type {
+            w->wake(wait.con)
+        }
+    }
 }
 
 fn (w: mut Program)->run(con: u32) bool {
