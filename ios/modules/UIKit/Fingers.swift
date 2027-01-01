@@ -136,7 +136,14 @@ extension UIWindow {
             let both = first.delegate?.gestureRecognizer(first, shouldRecognizeSimultaneouslyWith: other) == true || other.delegate?.gestureRecognizer(other, shouldRecognizeSimultaneouslyWith: first) == true
             if !both, first.canPrevent(other), other.canBePrevented(by: first), !(other.state == .ended) { other.state = other.state == .possible ? .failed : .cancelled }
         }
-        if first.cancelsTouchesInView, !h.taken { h.taken = true; if h.touch.phase != .began { h.view.touchesCancelled([h.touch], with: event) } }
+        guard first.cancelsTouchesInView, !h.taken else { return }
+        h.taken = true
+        guard h.touch.phase != .began else { return }
+        // The finger goes on for the recognizer, and is over for the view.
+        let step = h.touch.step
+        h.touch.step = .cancelled
+        h.view.touchesCancelled([h.touch], with: event)
+        h.touch.step = step
     }
 }
 
