@@ -381,8 +381,9 @@ extension LinearGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension RadialGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension AngularGradient: Leaf { func box(_ n: Node) -> Box { Filling(n) } }
 extension Canvas: Leaf {
-    func box(_ n: Node) -> Box { InkBox(n, renderer) }
-    func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer) != nil }
+    private var named: (any View)? { Symbols.self == EmptyView.self ? nil : symbols }
+    func box(_ n: Node) -> Box { InkBox(n, renderer, named) }
+    func takes(_ box: Box) -> Bool { (box as? InkBox)?.take(renderer, named) != nil }
 }
 extension _ShapeView: Leaf {
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {

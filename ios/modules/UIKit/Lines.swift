@@ -1,4 +1,6 @@
 import CoreGraphics
+@_spi(Modules) import CoreText
+@_spi(Modules) import QuartzCore
 
 // The lines of a text: where each one breaks, how long it is and where it sits.
 
@@ -314,3 +316,17 @@ extension NSAttributedString {
         return TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
     }
 }
+
+/// What the lines of Core Text and a layer of words make of UIKit's things.
+extension NSParagraphStyle: ParagraphSaying {
+    @_spi(Modules) public nonisolated var look: ParagraphLook {
+        var l = ParagraphLook()
+        l.alignment = switch alignment { case .left: .left; case .right: .right; case .center: .center; case .justified: .justified; default: .natural }
+        l.wrap = CTLineBreakMode(rawValue: UInt8(lineBreakMode.rawValue)) ?? .byWordWrapping
+        l.isLeftward = baseWritingDirection == .rightToLeft
+        (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)
+        (l.least, l.most, l.spacing, l.after, l.before) = (minimumLineHeight, maximumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore)
+        return l
+    }
+}
+extension UIColor: CoreColored {}
