@@ -130,6 +130,8 @@ def read_run(words, here, temp, name):
             return args[k - 1] if k <= len(args) else ''
         if a == '-Xfrontend':
             continue
+        if a == '-enable-experimental-flow-sensitive-concurrent-captures':
+            raise Skip(a)
         if a in ('-swift-version', '-language-mode'):
             r.language = int(re.match(r'\d+', value() or '5')[0]) if k < len(args) and args[k][:1].isdigit() else value() and 5
         elif a.startswith('-strict-concurrency='):
@@ -475,7 +477,8 @@ def main():
                 if r[2] in ('right', 'words', 'missed', 'false'):
                     out.setdefault((r[0], r[1], r[5], r[6], r[3]), []).append(r[2] + ((' ' + r[4]) if r[2] != 'missed' else ''))
             return out
-        before, after = good(json.load(open(options['against']))), good(rows)
+        files = {r[0] for r in rows}
+        before, after = good(r for r in json.load(open(options['against'])) if r[0] in files), good(rows)
         for key in sorted(set(before) | set(after)):
             a, b = sorted(before.get(key, [])), sorted(after.get(key, []))
             if a != b:

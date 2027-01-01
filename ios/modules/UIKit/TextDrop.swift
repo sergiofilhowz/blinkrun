@@ -37,23 +37,41 @@ import CoreGraphics
         if let v = droppable { v.textDropDelegate?.textDroppableView(v, willPerformDrop: self) }
         guard how.dropPerformer == .view else { return }
         d.figure?.sinks(at: caret(i))
-        d.loadObjects(ofClass: NSString.self) { [own, home] all in
+        // For the app the text is written in for a moment. There is no keyboard.
+        let wrote = own.isFirstResponder
+        Keyboard.moves += 1
+        defer { Keyboard.moves -= 1 }
+        if how.operation == .move, how.dropAction == .insert, let home {
+            if !wrote { own.becomeFirstResponder(); own.resignFirstResponder() }
+            // As they are, without a space more or less. Who lets them go over themselves leaves them there.
+            let inside = i >= home.location && i <= NSMaxRange(home)
+            if inside { own.moves(to: NSRange(location: NSMaxRange(home), length: 0)) } else { own.carry(home, to: i) }
+            (moved, d.words) = (!inside, nil)
+            rests(NSRange(location: own.chosen.location - home.length, length: home.length), d)
+            return
+        }
+        d.loadObjects(ofClass: NSString.self) { [own, self] all in
             var to: NSRange
             switch how.dropAction { case .insert: to = NSRange(location: min(i, own.whole.length), length: 0); case .replaceSelection: to = own.chosen; case .replaceAll: to = NSRange(location: 0, length: own.whole.length) }
-            if how.operation == .move, let home {
-                // They leave their place first. Who lets them go over it leaves them there.
-                if i >= home.location, i <= NSMaxRange(home) { return }
-                own.chosen = home
-                own.insertText("")
-                if to.location > home.location { to.location -= home.length }
-            }
+            Keyboard.moves += 1
+            defer { Keyboard.moves -= 1 }
+            if !wrote { own.becomeFirstResponder() }
             own.chosen = to
             let words = all.map { $0 as String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
             own.insertText(set)
             let here = NSRange(location: to.location + (set as NSString).range(of: words).location, length: words.utf16.count)
-            if NSMaxRange(here) <= own.whole.length, let r = own.parts(here).first { d.figure?.rests(in: self.inWindow(r)) }
+            if NSMaxRange(here) <= own.whole.length { own.chosen = NSRange(location: NSMaxRange(here), length: 0); self.rests(here, d) }
+            if !wrote { own.resignFirstResponder() }
         }
     }
+    /// An app hears of words that were moved within its text once their picture is at rest.
+    private var moved: Bool?
+    func concludes(_ d: Dragging) {
+        guard let moved else { return }
+        own.tells(change: false)
+        if moved { own.tells(change: true) }
+    }
+    private func rests(_ r: NSRange, _ d: Dragging) { if let one = own.parts(r).first { d.figure?.rests(in: inWindow(one)) } }
     /// Words don't run into the ones beside them.
     private static func apart(_ s: String, _ r: NSRange, in all: NSString, _ smart: Bool) -> String {
         func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }

@@ -5,7 +5,7 @@ import fcntl, json, os, re, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from project import Question, Wrong, read, write
+from project import read, write
 
 Q = os.environ.get("ASK_QUESTIONS") or os.path.dirname(HERE)
 THERE = "claude-builds/blinkrun-ask"
@@ -74,11 +74,12 @@ def push():
         if answered(name) >= when or sent(name) == when:
             continue
         folder = os.path.join(Q, name)
-        try:
-            q = Question(folder)
-        except (Wrong, ValueError) as e:
-            no(name, "not a question yet: %s" % e, when)
+        # By the reader as it is now, not as it was when this began.
+        r = subprocess.run([sys.executable, os.path.join(HERE, "ask"), "check", folder], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            no(name, r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "not a question yet", when)
             continue
+        what = r.stdout
         tar = subprocess.run(["tar", "-C", folder, "-czf", "-"] + ["--exclude=./" + x if x not in ("DerivedData", "test-results", ".build") else "--exclude=" + x for x in LEAVE] + ["."], capture_output=True)
         if tar.returncode or len(tar.stdout) > 100 << 20:
             no(name, "it can't be sent: %d MB, %s" % (len(tar.stdout) >> 20, tar.stderr.decode(errors="replace")), when)
@@ -88,17 +89,21 @@ def push():
             say("%s didn't get there: %s" % (name, r.stderr.decode(errors="replace").strip()[:300]))
             raise OSError("no way to the mini")
         write(os.path.join(folder, ".sent"), str(when))
-        say("%s is there, %d cases" % (q.name, len(q.cases)))
+        say("there: " + what.strip())
     for name in os.listdir(Q):
         if not name.startswith(".") and name not in all and os.path.exists(os.path.join(Q, name, ".sent")):
             there("rm -rf 'incoming/%s'" % name)
             os.unlink(os.path.join(Q, name, ".sent"))
 
 
+def newest():
+    return max(os.path.getmtime(os.path.join(d, f)) for d, _, fs in os.walk(HERE) for f in fs if "__pycache__" not in d)
+
+
 def tools():
     """The scripts as they are now: round.py is read over there when the slot is ours, not before."""
     global TOOLS
-    now = max(os.path.getmtime(os.path.join(d, f)) for d, _, fs in os.walk(HERE) for f in fs)
+    now = newest()
     if now != TOOLS:
         subprocess.run(["rsync", "-a", "--delete", "--exclude", "__pycache__", "-e", " ".join(SSH[:-1]), HERE + "/", "mini:%s/tools/" % THERE], check=True, stdin=subprocess.DEVNULL)
         TOOLS = now
@@ -177,7 +182,11 @@ if __name__ == "__main__":
     os.makedirs(os.path.join(Q, ".coming"), exist_ok=True)
     subprocess.run(SSH + ["mkdir -p %s/incoming %s/out %s/tools && touch %s/.manter" % ((THERE,) * 4)], check=True)
     say("serving")
+    began = newest()
     while True:
+        if newest() != began:
+            say("there are newer scripts")
+            os.execv(sys.executable, [sys.executable] + sys.argv)
         try:
             tools()
             push()

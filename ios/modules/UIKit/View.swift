@@ -136,6 +136,7 @@ import CoreGraphics
         guard inWindow !== new else { return }
         willMove(toWindow: new)
         inWindow = new
+        if new != nil { Stamps.press(self) }
         for one in subviews { one.enter(new) }
         didMoveToWindow()
         controller?.moved(in: new != nil)
@@ -157,8 +158,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
     private var ownTint: UIColor?
+    final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
@@ -443,7 +445,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
@@ -594,11 +596,13 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var preferredVibrancy = UILabelVibrancy.none
     open var isEnabled = true { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (text, nil, .staticText) }
+    /// How words lie that an app gave no look of their own.
+    private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
     private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
         let numberOfLines = most ?? numberOfLines
-        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
+        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
@@ -619,12 +623,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         guard given.length > 0, r.width > 0 else { return }
         let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
         // An alignment of the label holds where the text has none of its own.
-        if rich == nil { let p = NSMutableParagraphStyle(); (p.alignment, p.lineBreakMode) = (textAlignment, numberOfLines == 1 ? .byWordWrapping : lineBreakMode == .byCharWrapping ? .byCharWrapping : .byWordWrapping); m.addAttribute(.paragraphStyle, value: p, range: all) }
-        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font)
+        if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
+        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true }
         if adjustsFontSizeToFitWidth, t.truncated, rich == nil {
             let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
             var k: CGFloat = 1
-            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) }
+            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true } }
         }
         // One line begins on a whole px.
         let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
@@ -649,7 +653,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
-        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)
+        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any, .paragraphStyle: style]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font) { $0.isLabel = true }, px = max(1, traitCollection.displayScale)
         guard let one = l.lines.first, let end = l.lines.last else { return (last ? 1 : 0, 0) }
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)

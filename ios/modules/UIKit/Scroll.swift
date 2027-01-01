@@ -160,9 +160,10 @@ extension UIScrollViewDelegate {
         gliding = t
         RunLoop.main.add(t, forMode: .common)
     }
+    var isBelowItsTop: Bool { isScrollEnabled && contentOffset.y > ends.y.lowerBound + 0.5 }
     /// To its top, as for a tap on the clock: fast first, and a second in all.
     func goesToTop() {
-        guard isScrollEnabled, contentOffset.y > ends.y.lowerBound + 0.5, delegate?.scrollViewShouldScrollToTop(self) != false else { return }
+        guard isBelowItsTop, delegate?.scrollViewShouldScrollToTop(self) != false else { return }
         glide(1, along: { 1 - 0.7915 * exp(-8.9 * $0) - 0.2085 * exp(-15.8 * $0) }, says: false, to: { [weak self] in self.map { CGPoint(x: $0.contentOffset.x, y: $0.ends.y.lowerBound) } }) { [weak self] in if let self { self.delegate?.scrollViewDidScrollToTop(self) } }
     }
     @_spi(Modules) public func stops() {

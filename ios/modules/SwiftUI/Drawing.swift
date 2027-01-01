@@ -216,6 +216,7 @@ extension Box {
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
+        case is RowsBox: break
         case is LentBox: break
         case let b as Layered where (b.node as? any Told)?.toldName == "listRowBackground": b.own.write(pen)
         case let b as Layered where (b.node as? any Told)?.toldName == "mask":
@@ -647,13 +648,21 @@ extension GraphicsContext {
         let list = pen.list
         for one in all {
             list.save()
+            var layers: [([Drawn], CGAffineTransform, Double, inverse: Bool)] = []
             for c in one.clips {
-                if c.inverse { let p = CGMutablePath(); p.addRect(CGRect(x: -1e5, y: -1e5, width: 2e5, height: 2e5)); p.addPath(c.path.cgPath); list.clip(.path(p), .evenOdd) } else { list.clip(.path(c.path.cgPath), c.evenOdd ? .evenOdd : .winding) }
+                switch c {
+                case .path(let path, let evenOdd, false): list.clip(.path(path.cgPath), evenOdd ? .evenOdd : .winding)
+                case .path(let path, _, true): let p = CGMutablePath(); p.addRect(CGRect(x: -1e5, y: -1e5, width: 2e5, height: 2e5)); p.addPath(path.cgPath); list.clip(.path(p), .evenOdd)
+                case .layer(let marks, let t, let share, let inverse): layers.append((marks, t, share, inverse))
+                }
             }
+            // How it is mixed with what is there is for what the layers leave of it.
+            if !layers.isEmpty { list.layer(blend: one.blend.own) }
             // One shape alone needs no layer to be faint or to be mixed with what is there.
             let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; default: false }
-            let blend = one.blend.own.core, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
-            if layer { list.layer(opacity: one.opacity, blend: blend, filters: one.filters.map { $0.list(e) }) }
+            let blend = layers.isEmpty ? one.blend.own : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
+            if layer { list.layer(opacity: one.opacity, blend: blend, filters: one.filters.flatMap { $0.parts(e) }) }
+            else if !layers.isEmpty { list.save() }
             list.transform(one.transform)
             let share = layer ? 1 : CGFloat(one.opacity), mix = layer ? CGBlendMode.normal : blend
             switch one.mark {
@@ -675,15 +684,62 @@ extension GraphicsContext {
                 i.own.paint(to, e, pen)
                 if share < 1 || mix != .normal { list.restore() }
             case .layer(let marks): write(marks, pen, e)
+            case .symbol(let s, let r):
+                guard s.size.width > 0, s.size.height > 0 else { break }
+                list.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
+                list.append(s.list)
             case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }
-            if layer { list.restore() }
+            if layer || !layers.isEmpty { list.restore() }
+            if !layers.isEmpty {
+                for (marks, t, share, inverse) in layers {
+                    list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
+                    list.transform(t)
+                    write(marks, pen, e)
+                    list.restore()
+                }
+                list.restore()
+            }
             list.restore()
         }
     }
     /// A shading as a style, for what asks for one.
     struct Shaded: ShapeStyle { let shading: Shading; func resolve(in e: EnvironmentValues) -> AnyShapeStyle { if case .color(let c) = shading.own { AnyShapeStyle(c) } else if case .style(let s) = shading.own { AnyShapeStyle(s) } else { AnyShapeStyle(ForegroundStyle()) } } }
+    /// The colours of a gradient. In linear light there are more of them between two that are far apart.
+    private static func stops(_ g: Gradient, _ how: GradientOptions, _ e: EnvironmentValues) -> [Ink.Stop] {
+        let all = e.straight(g)
+        guard how.contains(.linearColor), all.count > 1 else { return all }
+        func light(_ x: CGFloat) -> CGFloat { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        func dark(_ x: CGFloat) -> CGFloat { x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1 / 2.4) - 0.055 }
+        var out = [all[0]]
+        for i in 1..<all.count {
+            let (a, b) = (all[i - 1].color.rgba, all[i].color.rgba), from = all[i - 1].at, long = all[i].at - from
+            for k in 1...16 {
+                let t = CGFloat(k) / 16
+                func part(_ x: CGFloat, _ y: CGFloat) -> CGFloat { dark(light(x) * (1 - t) + light(y) * t) }
+                out.append((CGColor(srgbRed: part(a.0, b.0), green: part(a.1, b.1), blue: part(a.2, b.2), alpha: a.3 * (1 - t) + b.3 * t), from + long * t))
+            }
+        }
+        return out
+    }
+    /// The colour of a gradient at a place.
+    private static func mixed(_ all: [Ink.Stop], _ at: CGFloat) -> CGColor {
+        guard let i = all.firstIndex(where: { $0.at >= at }) else { return all.last!.color }
+        guard i > 0, all[i].at > all[i - 1].at else { return all[i].color }
+        let (a, b) = (all[i - 1].color.rgba, all[i].color.rgba), t = (at - all[i - 1].at) / (all[i].at - all[i - 1].at)
+        return CGColor(srgbRed: a.0 + (b.0 - a.0) * t, green: a.1 + (b.1 - a.1) * t, blue: a.2 + (b.2 - a.2) * t, alpha: a.3 + (b.3 - a.3) * t)
+    }
+    /// A gradient from 0 to 1 that goes on again and again, from one whole number before `low` to one after `high`.
+    private static func again(_ stops: [Ink.Stop], _ low: CGFloat, _ high: CGFloat, _ how: GradientOptions) -> (all: [Ink.Stop], from: CGFloat, to: CGFloat) {
+        let from = max(-500, low.rounded(.down)), to = min(500, max(high.rounded(.up), from + 1)), long = to - from
+        var all: [Ink.Stop] = []
+        for n in Int(from)..<Int(to) {
+            let back = how.contains(.mirror) && n % 2 != 0, one = back ? stops.reversed().map { ($0.color, 1 - $0.at) } : stops.map { ($0.color, $0.at) }
+            all += one.map { ($0.0, (CGFloat(n) + $0.1 - from) / long) }
+        }
+        return (all, from, to)
+    }
     @MainActor private static func dye(_ s: Shading, _ e: EnvironmentValues) -> Dye {
         switch s.own {
         case .foreground: e.dye(ForegroundStyle())
@@ -691,26 +747,31 @@ extension GraphicsContext {
         case .color(let c): e.dye(c)
         case .style(let s): e.dye(s)
         case .palette(let all): all.first.map { dye($0, e) } ?? e.dye(ForegroundStyle())
-        case .linear(let g, let a, let b): { let stops = e.straight(g); return Dye(own: .room { _ in .linear(stops, a, b) }) }()
-        case .radial(let g, let c, let a, let b): { let stops = e.straight(g); return Dye(own: .room { _ in .radial(stops, c, a, c, b) }) }()
-        case .conic(let g, let c, let a): { let stops = e.straight(g); return Dye(own: .room { _ in .angular(stops, c, a.radians) }) }()
+        case .linear(let g, let a, let b, let how):
+            { let stops = stops(g, how, e); return Dye(own: .room { r in
+                let d = CGPoint(x: b.x - a.x, y: b.y - a.y), long = d.x * d.x + d.y * d.y
+                guard how.again, long > 0 else { return .linear(stops, a, b) }
+                // As often as the room is long along it.
+                let at = [(r.minX, r.minY), (r.maxX, r.minY), (r.minX, r.maxY), (r.maxX, r.maxY)].map { (($0.0 - a.x) * d.x + ($0.1 - a.y) * d.y) / long }
+                let (all, from, to) = again(stops, at.min()!, at.max()!, how)
+                return .linear(all, CGPoint(x: a.x + d.x * from, y: a.y + d.y * from), CGPoint(x: a.x + d.x * to, y: a.y + d.y * to))
+            }) }()
+        case .radial(let g, let c, let a, let b, let how):
+            { let stops = stops(g, how, e); return Dye(own: .room { r in
+                guard how.again, b > a else { return .radial(stops, c, a, c, b) }
+                let far = hypot(max(abs(r.minX - c.x), abs(r.maxX - c.x)), max(abs(r.minY - c.y), abs(r.maxY - c.y)))
+                // Towards the middle too, until there is no circle left.
+                let (all, from, to) = again(stops, -a / (b - a), (far - a) / (b - a), how), k = b - a, first = a + k * from
+                guard first < 0 else { return .radial(all, c, first, c, a + k * to) }
+                let last = a + k * to, cut = -first / (last - first)
+                return .radial([(mixed(all, cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, c, 0, c, last)
+            }) }()
+        case .conic(let g, let c, let a, let how): { let stops = stops(g, how, e); return Dye(own: .room { _ in .angular(stops, c, a.radians) }) }()
         case .tiled(let i, let p, let r, let k): Dye(own: .room { _ in e.tiles(i, at: p, r, k) })
         }
     }
 }
-extension GraphicsContext.Filter {
-    func list(_ e: EnvironmentValues) -> ListFilter {
-        func number(_ i: Int) -> CGFloat { values[i] as? CGFloat ?? CGFloat(values[i] as! Double) }
-        switch name {
-        case "blur": return .blur(number(0))
-        case "shadow": return .shadow(CGSize(width: number(2), height: number(3)), number(1), (values[0] as! Color).resolve(in: e).cgColor)
-        case "colorMultiply": let c = (values[0] as! Color).resolve(in: e); return .colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0])
-        case "brightness": let b = number(0); return .colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0])
-        case "saturation": return .saturation(number(0))
-        default: unready("the filter \(name) of a canvas")
-        }
-    }
-}
+extension GraphicsContext.GradientOptions { var again: Bool { contains(.repeat) || contains(.mirror) } }
 extension ListFilter {
     /// The colours turned around the greys, as style sheets do it too.
     static func hue(_ a: CGFloat) -> ListFilter {

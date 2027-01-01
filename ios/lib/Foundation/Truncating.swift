@@ -18,13 +18,14 @@ extension UInt32 { public init(truncating n: NSNumber) { self = n.uint32Value };
 extension UInt64 { public init(truncating n: NSNumber) { self = n.uint64Value }; public init?(exactly n: NSNumber) { self.init(whole: n) } }
 extension Double {
     public init(truncating n: NSNumber) { self = n.doubleValue }
-    public init?(exactly n: NSNumber) { let d = n.doubleValue; guard n.isReal || NSNumber(value: d) == n else { return nil }; self = d }
+    // Unlike what `as?` gives, and unlike a CGFloat, no NaN
+    public init?(exactly n: NSNumber) { guard let d = Double.from(n), !d.isNaN else { return nil }; self = d }
 }
 extension Float {
     public init(truncating n: NSNumber) { self = n.floatValue }
-    public init?(exactly n: NSNumber) { let f = n.floatValue; guard Double(f) == n.doubleValue || n.doubleValue.isNaN else { return nil }; self = f }
+    public init?(exactly n: NSNumber) { guard let f = Float.from(n), !f.isNaN else { return nil }; self = f }
 }
-extension CGFloat { public init(truncating n: NSNumber) { self.init(n.doubleValue) }; public init?(exactly n: NSNumber) { guard let d = Double(exactly: n) else { return nil }; self.init(d) } }
+extension CGFloat { public init(truncating n: NSNumber) { self.init(n.doubleValue) }; public init?(exactly n: NSNumber) { guard let d = CGFloat.from(n) else { return nil }; self = d } }
 extension Bool {
     public init(truncating n: NSNumber) { self = n.boolValue }
     public init?(exactly n: NSNumber) { if n == 0 { self = false } else if n == 1 { self = true } else { return nil } }

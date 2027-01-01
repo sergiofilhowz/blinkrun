@@ -10,8 +10,7 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
-out=${OUT:-$(mktemp -d)}
-mkdir -p "$out"
+. tools/out.sh
 names=("$@")
 if [ $# -eq 0 ]; then
     for file in programs/*.swift; do names+=("$(basename "$file" .swift)"); done
