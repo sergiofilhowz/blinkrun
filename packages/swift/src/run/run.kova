@@ -521,6 +521,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.size", raw::at1(rt_size))
     r->name("rt.resize", raw::at2(rt_resize))
     r->name("rt.tell", raw::at1(rt_tell))
+    r->name("rt.at_ends", raw::at1(rt_at_ends))
     r->name("rt.now", raw::at1(clock_now))
     r->name("rt.reflect_kind", raw::at2(reflect_kind))
     r->name("rt.co_current", raw::at1(co_current))

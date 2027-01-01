@@ -1037,6 +1037,9 @@ static const uint8_t lib_Foundation_StringSearch_swift[] = {
 static const uint8_t lib_Foundation_Thread_swift[] = {
 #embed "../../ios/lib/Foundation/Thread.swift"
 };
+static const uint8_t lib_Foundation_Ties_swift[] = {
+#embed "../../ios/lib/Foundation/Ties.swift"
+};
 static const uint8_t lib_Foundation_TimeZone_swift[] = {
 #embed "../../ios/lib/Foundation/TimeZone.swift"
 };
@@ -2156,6 +2159,7 @@ static const struct {
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift},
+    {"lib/Foundation/Ties.swift", lib_Foundation_Ties_swift, sizeof lib_Foundation_Ties_swift},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift},
     {"lib/Foundation/Trust.swift", lib_Foundation_Trust_swift, sizeof lib_Foundation_Trust_swift},
     {"lib/Foundation/URL.swift", lib_Foundation_URL_swift, sizeof lib_Foundation_URL_swift},

@@ -63,7 +63,7 @@ request: URLRequest struct
   cachePolicy: UInt - = 0
   timeoutInterval: Double - = 60.0
   mainDocumentURL: Optional<URL> optional = nil
-  networkServiceType: NetworkServiceType enum = default
+  networkServiceType: NSURLRequestNetworkServiceType enum = NSURLRequestNetworkServiceType
   allowsCellularAccess: Bool - = true
   httpMethod: Optional<String> optional
     some: String - = GET

@@ -149,11 +149,24 @@ fn (w: Program).path_of(decl: u32) String {
     if d.kind == Dk.Extension {
         return w.path_of(d.info)
     }
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.written_name(d.name)
     if d.parent != 0 && w.decl(d.parent).kind != Dk.Module {
         return "${w.path_of(d.parent)}.${name}"
     }
     return name
+}
+
+// A name as a file has to write it: `` `it opens` ``
+fn (w: Program).written_name(name: u32) String {
+    let text: String = w.name_of(name)
+    for i, c in text.bytes() {
+        let digit: bool = c >= '0' && c <= '9'
+        let letter: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+        if !letter && c < 0x80 && (!digit || i == 0) {
+            return "`${text}`"
+        }
+    }
+    return text.clone()
 }
 
 // ---- XCTest ----
@@ -382,7 +395,7 @@ fn (w: Program).attribute_words(node: u32) String {
 fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: mut Testing) String {
     w->type_of(decl)
     let d: Decl = w.decl(decl)
-    let name: String = w.name_of(d.name).clone()
+    let name: String = w.written_name(d.name)
     var labels = ""
     for i in 0..<usize(d.count) {
         let label: u32 = w.params[usize(d.info) + i].label
@@ -453,7 +466,9 @@ fn (w: mut Program)->write_test(decl: u32, suite: String, around: []String, t: m
     }
     one.group = group.clone()
     t.found->push(own one)
-    return "_add(&all, \"${id}\", \"${group}\", [${traits}], _WrittenTest(\"${shown}\"${said}) {${head} ${call} })\n"
+    let told: String = id.replace_all("\"", "\\\"")
+    let as_shown: String = shown.replace_all("\"", "\\\"")
+    return "_add(&all, \"${told}\", \"${group.replace_all("\"", "\\\"")}\", [${traits}], _WrittenTest(\"${as_shown}\"${said}) {${head} ${call} })\n"
 }
 
 // `File` of `a/b/File.swift`

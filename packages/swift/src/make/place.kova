@@ -1317,7 +1317,12 @@ fn (m: mut Maker)->read_global(decl: u32) Val {
 // `&x` where a pointer is asked for.
 fn (m: mut Maker)->pointer_to(node: u32, to: u32) Val {
     let place: Val = m->open_place(node)
-    if m.w.is_core(place.type, lang::W_BIG_ARRAY) {
+    var pointer: u32 = to
+    for m.w.unwrapped(pointer) != 0 {
+        pointer = m.w.unwrapped(pointer)
+    }
+    let whole: bool = m.w.types.at(pointer).count > 0 && m.w.types.part(pointer, 0) == place.type
+    if m.w.is_core(place.type, lang::W_BIG_ARRAY) && !whole {
         // To its elements, which no one else has then
         let own_decl: u32 = m.w->member_named(m.decl_of(place.type), lang::W_X_UNSHARE)
         let pack: u32 = m->pack_of(place.type)

@@ -1,6 +1,6 @@
 open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
-    public enum Context: Int, Sendable { case unknown, dynamic, standalone, listItem, beginningOfSentence, middleOfSentence }
-    public enum UnitStyle: Int, Sendable { case short = 1, medium, long }
+    @_foreign("NSFormattingContext") public enum Context: Int, Sendable { case unknown, dynamic, standalone, listItem, beginningOfSentence, middleOfSentence }
+    @_foreign("NSFormattingUnitStyle") public enum UnitStyle: Int, Sendable { case short = 1, medium, long }
     public override init() {}
     public required init?(coder: NSCoder) {}
     open func encode(with coder: NSCoder) {}
@@ -12,7 +12,7 @@ open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
 
 open class DateFormatter: Formatter, @unchecked Sendable {
     @_foreign("NSDateFormatterStyle") public enum Style: UInt, Sendable { case none, short, medium, long, full }
-    public enum Behavior: UInt, Sendable { case `default` = 0, behavior10_4 = 1040 }
+    @_foreign("NSDateFormatterBehavior") public enum Behavior: UInt, Sendable { case `default` = 0, behavior10_4 = 1040 }
     private var said: String?, template: String?, ready: (String, DatePattern)?, ownNames: DatePattern.Names = [:]
     private var ownLocale: Locale?, ownZone: TimeZone?, ownCalendar: Calendar?
     public override init() { super.init() }

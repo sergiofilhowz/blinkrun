@@ -63,6 +63,8 @@ pub struct CaseAt {
     pub type: u32,
     // Where a niche is used: which of its numbers, from 0
     pub order: u32,
+    // The number that says that it is this one, where all have one
+    pub number: i64,
 }
 
 // Values that never are in a word of it
@@ -527,7 +529,7 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
             // What takes no room is as if it weren't there, but for its type.
             let of: Layout = m->layout(held)
             if of.size == 0 {
-                cases->push(CaseAt{ decl: one, type: held, order: 0 })
+                cases->push(CaseAt{ decl: one, type: held, order: 0, number: i64(i) })
                 continue
             }
         }
@@ -535,7 +537,7 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
             holding += 1
             full = i
         }
-        cases->push(CaseAt{ decl: one, type: held, order: 0 })
+        cases->push(CaseAt{ decl: one, type: held, order: 0, number: i64(i) })
     }
     var l: Layout = Layout.empty(type)
     l.kind = Lk.Enum
@@ -548,6 +550,21 @@ fn (m: mut Maker)->lay_enum(type: u32, decl: u32) Layout {
     }
     if cases.len() == 0 {
         l.kind = Lk.Empty
+        return l
+    }
+    if holding == 0 && m.w.is_c_enum(decl) {
+        let raw: Layout = m->layout(m.w.nominals[info].raw)
+        let numbers: List<i64> = m.w.raw_numbers(decl)
+        for i in 0..<cases.len() {
+            cases[i].number = numbers[i]
+        }
+        l.how = Ek.Tag
+        l.size = raw.size
+        l.align = raw.align
+        l.count = 1
+        l.leaves[0] = raw.leaves[0]
+        l.tag = l.leaves[0]
+        m.cases->append(own cases)
         return l
     }
     if holding == 0 {

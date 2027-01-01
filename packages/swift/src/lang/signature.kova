@@ -331,7 +331,11 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         return T_ERROR
     }
     let type: u32 = w->type_of_value(decl, bind.b, 0)
-    return w->part_of_var(d, bind.a, type)
+    let own_type: u32 = w->part_of_var(d, bind.a, type)
+    if (d.flags & D_WEAK) != 0 && own_type != T_ERROR && w.unwrapped(own_type) == 0 {
+        return w->optional(own_type)
+    }
+    return own_type
 }
 
 // What a variable has of its pattern's: all of it for one without a name.

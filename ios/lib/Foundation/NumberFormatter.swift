@@ -1,6 +1,6 @@
 open class NumberFormatter: Formatter, @unchecked Sendable {
     @_foreign("NSNumberFormatterStyle") public enum Style: UInt, Sendable { case none, decimal, currency, percent, scientific, spellOut, ordinal, currencyISOCode = 8, currencyPlural, currencyAccounting }
-    public enum Behavior: UInt, Sendable { case `default` = 0, behavior10_4 = 1040 }
+    @_foreign("NSNumberFormatterBehavior") public enum Behavior: UInt, Sendable { case `default` = 0, behavior10_4 = 1040 }
     @_foreign("NSNumberFormatterPadPosition") public enum PadPosition: UInt, Sendable { case beforePrefix, afterPrefix, beforeSuffix, afterSuffix }
     @_foreign("NSNumberFormatterRoundingMode") public enum RoundingMode: UInt, Sendable { case ceiling, floor, down, up, halfEven, halfDown, halfUp }
 

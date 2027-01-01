@@ -9,7 +9,7 @@ import UIKit
 @MainActor func rest(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
 @MainActor @preconcurrency public final class XCUIApplication: XCUIElement {
-    public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
+    @_foreign("XCUIApplicationState") public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
     public var launchArguments: [String] = [], launchEnvironment: [String: String] = [:]
     let bundle: String
     private let isOwn: Bool

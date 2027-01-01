@@ -949,6 +949,7 @@ struct DefaultStringInterpolation: StringInterpolationProtocol, Sendable {
     var debugDescription: String { return _quoted(_text) }
     var utf8CodeUnitCount: Int { return _text._count }
     var hasPointerRepresentation: Bool { return true }
+    var unicodeScalar: Unicode.Scalar { fatalError("StaticString should have Unicode scalar representation") }
     var isASCII: Bool { return _text._isASCII }
     var utf8Start: UnsafePointer<UInt8> { return UnsafePointer(_address: _staticBytes(_text)) }
     func withUTF8Buffer<R>(_ body: (UnsafeBufferPointer<UInt8>) -> R) -> R { return body(UnsafeBufferPointer(start: utf8Start, count: utf8CodeUnitCount)) }

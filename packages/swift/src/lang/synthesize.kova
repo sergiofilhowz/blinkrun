@@ -1020,10 +1020,26 @@ fn (w: Program).raw_name(decl: u32) String in w {
     return w.text_of(w.p.tree.item(list, 0))
 }
 
+// Whether an enum is one of C, which is the number that it is there: also one that no case is.
+pub fn (w: Program).is_c_enum(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Enum || w.nominal(decl).raw == 0 || w.nominal(decl).cases.len() == 0 {
+        return false
+    }
+    return w.has_attribute(d.mods, W_X_FOREIGN)
+}
+
 fn (w: Program).raw_text(decl: u32) String {
     let raw: String = w.raw_name(decl)
     if w.decl(decl).kind != Dk.Enum || raw.len() == 0 || w.keeps(decl, W_RAW_VALUE) {
         return ""
+    }
+    if w.is_c_enum(decl) {
+        return """
+            typealias RawValue = ${raw}
+            var rawValue: ${raw} { return Swift.unsafeBitCast(self, to: ${raw}.self) }
+            init?(rawValue: ${raw}) { self = Swift.unsafeBitCast(rawValue, to: Self.self) }
+            """.clone()
     }
     let is_text: bool = (
         w.is_core(w.nominal(decl).raw, W_BIG_STRING)
@@ -1031,13 +1047,36 @@ fn (w: Program).raw_text(decl: u32) String {
     )
     var values = ""
     var names = ""
+    let numbers: List<i64> = w.raw_numbers(decl)
+    for i, one in w.nominal(decl).cases {
+        let item: Node = w.node(w.decl(one).node)
+        let name: String = w.name_of(w.decl(one).name)
+        var value = "${numbers[i]}"
+        if item.c != 0 {
+            value = w.text_of(item.c).clone()
+        } else if is_text {
+            value = "\"${name}\""
+        }
+        values->append("case .`${name}`: return ${value}\n")
+        names->append("case ${value}: self = .`${name}`\n")
+    }
+    var out = "typealias RawValue = ${raw}\nvar rawValue: ${raw} {\nswitch self {\n${values}}\n}\n"
+    if !w.member_is(decl, W_INIT, W_RAW_VALUE) {
+        out->append(
+            "init?(rawValue: ${raw}) {\nswitch rawValue {\n${names}default: return nil\n}\n}",
+        )
+    }
+    return out
+}
+
+// The raw value of each case of an enum, where they are whole numbers
+pub fn (w: Program).raw_numbers(decl: u32) List<i64> {
+    var out = List<i64>.new()
     var next: i64 = 0
     for one in w.nominal(decl).cases {
         let item: Node = w.node(w.decl(one).node)
-        let name: String = w.name_of(w.decl(one).name)
-        var value = ""
         if item.c != 0 {
-            value = w.text_of(item.c).clone()
+            let value: String = w.text_of(item.c)
             var number: i64 = 0
             var base: i64 = 10
             let minus: bool = value.len() > 0 && value[0] == '-'
@@ -1059,21 +1098,10 @@ fn (w: Program).raw_text(decl: u32) String {
             if minus {
                 number = 0 -% number
             }
-            next = number +% 1
-        } else if is_text {
-            value = "\"${name}\""
-        } else {
-            value = "${next}"
-            next = next +% 1
+            next = number
         }
-        values->append("case .`${name}`: return ${value}\n")
-        names->append("case ${value}: self = .`${name}`\n")
-    }
-    var out = "typealias RawValue = ${raw}\nvar rawValue: ${raw} {\nswitch self {\n${values}}\n}\n"
-    if !w.member_is(decl, W_INIT, W_RAW_VALUE) {
-        out->append(
-            "init?(rawValue: ${raw}) {\nswitch rawValue {\n${names}default: return nil\n}\n}",
-        )
+        out->push(next)
+        next = next +% 1
     }
     return out
 }

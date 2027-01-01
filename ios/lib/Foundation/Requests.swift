@@ -1,9 +1,9 @@
 // What is asked of a server and what it answers, as values. What sends them is with the runtime.
 
 open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
-    public enum CachePolicy: UInt, Sendable { case useProtocolCachePolicy, reloadIgnoringLocalCacheData, returnCacheDataElseLoad, returnCacheDataDontLoad, reloadIgnoringLocalAndRemoteCacheData, reloadRevalidatingCacheData; public static let reloadIgnoringCacheData = Self.reloadIgnoringLocalCacheData }
-    public enum NetworkServiceType: UInt, Sendable { case `default` = 0, voip, video, background, voice, responsiveData = 6, avStreaming = 8, responsiveAV, callSignaling = 11 }
-    public enum Attribution: UInt, Sendable { case developer, user }
+    @_foreign("NSURLRequestCachePolicy") public enum CachePolicy: UInt, Sendable { case useProtocolCachePolicy, reloadIgnoringLocalCacheData, returnCacheDataElseLoad, returnCacheDataDontLoad, reloadIgnoringLocalAndRemoteCacheData, reloadRevalidatingCacheData; public static let reloadIgnoringCacheData = Self.reloadIgnoringLocalCacheData }
+    @_foreign("NSURLRequestNetworkServiceType") public enum NetworkServiceType: UInt, Sendable { case `default` = 0, voip, video, background, voice, responsiveData = 6, avStreaming = 8, responsiveAV, callSignaling = 11 }
+    @_foreign("NSURLRequestAttribution") public enum Attribution: UInt, Sendable { case developer, user }
     var held: URLRequest
     init(_ r: URLRequest) { held = r; super.init() }
     public convenience init(url: URL, cachePolicy: CachePolicy = .useProtocolCachePolicy, timeoutInterval: TimeInterval = 60) { self.init(URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutInterval)) }

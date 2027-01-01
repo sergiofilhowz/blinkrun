@@ -129,7 +129,7 @@ extension XCTWaiterDelegate {
 }
 /// Waits, without a test that it would fail.
 open class XCTWaiter: NSObject, @unchecked Sendable {
-    public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
+    @_foreign("XCTWaiterResult") public enum Result: Int, Sendable { case completed = 1, timedOut, incorrectOrder, invertedFulfillment, interrupted }
     open private(set) var fulfilledExpectations: [XCTestExpectation] = []
     open weak var delegate: (any XCTWaiterDelegate)?
     public init(delegate: (any XCTWaiterDelegate)?) { self.delegate = delegate }

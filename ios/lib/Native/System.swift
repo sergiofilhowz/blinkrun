@@ -22,6 +22,7 @@
 @_native("rt.size") func _size(_ at: Int) -> Int
 @_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
 @_native("rt.tell") func _tell(_ place: Int)
+@_native("rt.at_ends") func _atEnds(_ who: Int)
 @_native("rt.is_offline") func _flies(_ x: Int) -> Int
 
 func system(_ call: Int, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int {
@@ -59,6 +60,8 @@ public func _native_block_room(_ at: Int) -> Int { return at == 0 ? 0 : _room(at
 public func _native_block_resize(_ at: Int, _ bytes: Int) { _resize(at, bytes) }
 /// The function whose address will be at `place` is told of each block that is given out or back, as `malloc_logger` is.
 public func _native_tell_blocks(_ place: Int) { _tell(place) }
+/// Who is told the address of each object that ends with something tied to it, when nothing of its own is left.
+public func _native_at_ends(_ who: @convention(c) (Int) -> Void) { _atEnds(unsafeBitCast(who, to: Int.self)) }
 /// Bytes of address space, of memory, and of what of it is shared with files
 public func _native_memory() -> [Int] {
     let all = (_native_text("/proc/self/statm") ?? "").split(separator: " ").compactMap { Int($0) }

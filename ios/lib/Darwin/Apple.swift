@@ -124,8 +124,8 @@ public func dlopen(_ path: UnsafePointer<CChar>!, _ mode: Int32) -> UnsafeMutabl
     guard let path else { return wholeProgram }
     return String(cString: path).hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
-// Who would have a say in where tasks run puts a function in one of these. All of them run here in one thread, in the order in
-// which they can go on, which is what such a function is for: it is kept, and never called.
+// Who would have a say in where tasks run puts a function in one of these. It is kept and never called: what such a function
+// is for is to have the pool's work done by the main thread, and that is done while there is one.
 private var hooks: [String: UnsafeMutableRawPointer] = [:]
 private func hook(_ name: String) -> UnsafeMutableRawPointer {
     if let it = hooks[name] { return it }

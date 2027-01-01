@@ -422,7 +422,7 @@ final class Zone: @unchecked Sendable {
 }
 
 open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
-    public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
+    @_foreign("NSTimeZoneNameStyle") public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
     let held: TimeZone
     init(_ t: TimeZone) { held = t }
     public convenience init?(name: String) { guard let t = TimeZone(identifier: name) else { return nil }; self.init(t) }

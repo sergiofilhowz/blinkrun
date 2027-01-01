@@ -32,7 +32,7 @@ public final class XCTSourceCodeContext: NSObject, @unchecked Sendable {
 
 open class XCTIssueReference: NSObject, NSCopying, @unchecked Sendable {
     /// `_automation` is what the tests of the interface say, which Apple's has no name for.
-    public enum IssueType: Int, Sendable {
+    @_foreign("XCTIssueType") public enum IssueType: Int, Sendable {
         case assertionFailure, thrownError, uncaughtException, performanceRegression, system, unmatchedExpectedFailure, _automation = 103
         var words: String {
             switch self {

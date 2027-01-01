@@ -97,6 +97,8 @@ typealias CUnsignedLong = UInt
 typealias CLongLong = Int64
 typealias CUnsignedLongLong = UInt64
 typealias CFloat = Float
+typealias Float32 = Float
+typealias Float64 = Double
 /// Of eight bytes, as on every machine of Apple that is an arm64.
 typealias CLongDouble = Double
 typealias CDouble = Double

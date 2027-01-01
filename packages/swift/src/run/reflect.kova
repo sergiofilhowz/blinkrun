@@ -51,6 +51,14 @@ fn (r: mut Runner)->case_of(type: u32, at: u64) usize {
         return 0
     }
     let tag: u64 = read_as(l.tag.w, at + u64(l.tag.at))
+    if l.how == make::Ek.Tag && r.m.w.is_c_enum(r.m.w.types.at(type).a) {
+        for i in 0..<usize(l.fields) {
+            if read_number(l.tag.w, r.m.case_at(l, i).number) == tag {
+                return i
+            }
+        }
+        return 0
+    }
     if l.how != make::Ek.Niche {
         return usize(tag)
     }
@@ -69,6 +77,16 @@ fn read_as(w: u8, at: u64) u64 {
         4 => return u64(raw::get32(at))
         _ => return raw::get64(at)
     }
+}
+
+// What `read_as` reads where a number is
+fn read_number(w: u8, number: i64) u64 {
+    let bits: u64 = u64.wrap(number)
+    let size: u32 = code::size_of(w)
+    if size == 8 {
+        return bits
+    }
+    return bits & ((u64(1) << u64(size * 8)) - 1)
 }
 
 struct Part {

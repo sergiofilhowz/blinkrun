@@ -96,7 +96,7 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
         }
     }
 }
-public enum NSItemProviderRepresentationVisibility: Int, Sendable { case all, team = 1, group, ownProcess }
+@_foreign public enum NSItemProviderRepresentationVisibility: Int, Sendable { case all, team = 1, group, ownProcess }
 
 public class NSUserActivity: NSObject, @unchecked Sendable {
     public let activityType: String

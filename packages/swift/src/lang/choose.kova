@@ -2154,6 +2154,18 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             c.node,
         )
     }
+    if literals && known == 1 && call.count == 2 && equals {
+        // `number == 0` of a class that has its `==` from the one above it, which no literal is of
+        for i in 0..<usize(call.count) {
+            var type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+            if w.unwrapped(type) != 0 {
+                type = w->head(w.unwrapped(type))
+            }
+            if w.types.kind(type) == Kd.Nominal && w->superclass(type, NO_GENERICS) != 0 {
+                w->look_in_protocol(w.core_type(W_BIG_EQUATABLE), type, c.c, true, file)
+            }
+        }
+    }
     if known > 0 && texts != 0 {
         w->look_in(texts, c.c, true, file)
     }
@@ -2882,6 +2894,11 @@ fn (w: mut Program)->next_step() Step {
                 let goal: u32 = w->head(c.b)
                 if best.rank > 440 && w.types.kind(goal) != Kd.Var {
                     best = Step{ kind: Sk.Wrap, at: u32(i), rank: 440 }
+                }
+            }
+            Ck.Address => {
+                if best.rank > 445 {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 445 }
                 }
             }
             Ck.Give => {
