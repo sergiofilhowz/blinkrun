@@ -4,6 +4,7 @@
 // README.md of this package is the embedder's guide.
 
 import jsvm::syntax
+import text::room
 
 // Natives with numbers from here on are the host's: `Host->native` runs them.
 pub const HOST_NATIVES: u32 = 1 << 20
@@ -24,6 +25,12 @@ pub type SyntaxError = syntax::SyntaxError
 // that stack traces give the file.
 pub fn compile(source: String, url: String, options: Options) Code!SyntaxError {
     return try syntax::compile(source, url, options)
+}
+
+// For an embedder that runs the engine on a stack of its own making: where that one ends, which the
+// thread can't say. 0: on the thread's again. Gives what it was before.
+pub fn use_stack(end: u64) u64 {
+    return room::use_stack(end)
 }
 
 // What a realm lives in. Every function that can run JavaScript takes the host beside the `Vm`; the

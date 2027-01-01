@@ -1,9 +1,9 @@
-import std::stack
+import text::room
 
 // Statements, classes and the forms of modules.
 
 fn (p: mut Parser)->statement() u32 {
-    if stack::is_low() {
+    if room::is_low() {
         p->fail(p.start, "Maximum call stack size exceeded")
         return 0
     }

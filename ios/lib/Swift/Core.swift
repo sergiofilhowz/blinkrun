@@ -157,7 +157,20 @@ typealias ConcurrentValue = Sendable
 // The conformance of what is in it, looked for when it runs
 @_native("as_hashable") func _asHashable(_ value: Any) -> AnyHashable?
 
-@inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U { return _bits(value, U.self) }
+@inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U {
+    if MemoryLayout<T>.size == MemoryLayout<U>.size { return _bits(value, U.self) }
+    return _blockCast(value, U.self)
+}
+/// For Apple a block is an object of one word, and here every function is two: this is the object that a block becomes, and is again a block of.
+final class _BlockObject {
+    let function: Any
+    init(_ function: Any) { self.function = function }
+}
+func _blockCast<T, U>(_ value: T, _ type: U.Type) -> U {
+    if MemoryLayout<T>.size == 16, MemoryLayout<U>.size == 8 { return _bits(_BlockObject(value), U.self) }
+    if MemoryLayout<T>.size == 8, let block = _bits(value, AnyObject.self) as? _BlockObject, let function = block.function as? U { return function }
+    _trap("Fatal error: Can't unsafeBitCast between types of different sizes")
+}
 @inline(__always) func unsafeDowncast<T: AnyObject>(_ value: AnyObject, to type: T.Type) -> T { return _bits(value, T.self) }
 
 func fatalError(_ message: @autoclosure () -> String = String(), file: StaticString = #file, line: UInt = #line) -> Never {

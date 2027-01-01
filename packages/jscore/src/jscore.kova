@@ -1,0 +1,160 @@
+import jslib
+import jsvm
+import std::mem
+
+// `jscore`: our JavaScript engine for programs that know it as Apple's JavaScriptCore, which has
+// virtual machines with contexts in them. A program sends requests in bytes and gets answers in
+// bytes; ios/modules/JavaScriptCore is the other side. An answer begins with the numbers of the
+// program's objects that no script has any more, how many before them; then it says what it is:
+
+const R_VALUE: u8 = 0
+
+// A value was thrown.
+const R_THREW: u8 = 1
+
+// "Call this function and come back with `resume`": a fiber, a context, its number, its arguments.
+const R_CALL: u8 = 2
+
+const R_NOTHING: u8 = 3
+
+// What was asked for, in a form of its own.
+const R_DATA: u8 = 4
+
+// Where the result of a function is in what the program sends: after the machine and the fiber.
+const RESULT_AT: usize = 8
+
+// Nothing is made before the first request comes.
+pub struct Scripts {
+    all: List<Whole>,
+}
+
+struct Whole {
+    it: indirect All,
+}
+
+struct All {
+    machines: List<Machine>,
+    fibers: List<Fiber>,
+    // Fibers that wait for a request, and the machine that one is for now.
+    idle: List<u32>,
+    machine: usize,
+}
+
+struct Machine {
+    // None when the program has let go of it
+    rooms: List<Room>,
+}
+
+// Where the two are never changes: fibers have them open while the lists around grow.
+struct Room {
+    vm: indirect Vm,
+    desk: indirect Desk,
+}
+
+pub fn Scripts.new() Scripts {
+    return Scripts{ all: List<Whole>.new() }
+}
+
+// Answers a request: what it is, a machine, and the rest as `perform` reads it.
+pub fn (s: mut Scripts)->ask(request: own List<u8>) List<u8> {
+    if s.all.len() == 0 {
+        s.all->push(
+            Whole{
+                it: All{
+                    machines: List<Machine>.new(),
+                    fibers: List<Fiber>.new(),
+                    idle: List<u32>.new(),
+                    machine: 0,
+                },
+            },
+        )
+    }
+    return s.all[0].it->start(own request)
+}
+
+// Goes on with a fiber that waits for what a function gave: a machine, the fiber, whether it threw,
+// and the value.
+pub fn (s: mut Scripts)->resume(request: own List<u8>) List<u8> {
+    var r = Reader{ bytes: own request, at: 0 }
+    let machine: usize = usize(r->word())
+    let fiber: u32 = r->word()
+    return s.all[0].it->run(machine, fiber, own r.bytes)
+}
+
+fn (all: mut All)->start(request: own List<u8>) List<u8> {
+    var r = Reader{ bytes: own request, at: 0 }
+    let what: u8 = r->byte()
+    let machine: usize = usize(r->word())
+    if what == ASK_MACHINE {
+        // The locale and the time zone that it has
+        r.at += 8
+        var vm: Vm = jslib::template()
+        vm.library.locale = r->text()
+        vm.library.time_zone = r->text()
+        let room = Room{ vm: own vm, desk: Desk.new() }
+        all.machines->push(Machine{ rooms: List<Room>.from([own room]) })
+        var out = List<u8>.new()
+        put_word(mut out, 0)
+        out->push(R_DATA)
+        put_word(mut out, u32(all.machines.len() - 1))
+        return out
+    }
+    if what == ASK_END {
+        all.machines[machine].rooms->clear()
+        return nothing()
+    }
+    var fiber: ?u32 = all.idle->pop()
+    if fiber == null {
+        let made: ?Fiber = all->new_fiber()
+        if made == null {
+            return nothing()
+        }
+        all.fibers->push(made)
+        fiber = u32(all.fibers.len() - 1)
+    }
+    return all->run(machine, fiber, own r.bytes)
+}
+
+// Lets a fiber run until it is done or calls a function of the program.
+fn (all: mut All)->run(machine: usize, fiber: u32, request: own List<u8>) List<u8> {
+    let f: Fiber = all.fibers[usize(fiber)]
+    all.machine = machine
+    var reply: List<u8> = nothing()
+    var away: u64 = f.pointer
+    var done = true
+    let before: u64 = jsvm::use_stack(f.at + GUARD)
+    if all.machines[machine].rooms.len() > 0 {
+        all.machines[machine].rooms[0].desk.request = own request
+        all.machines[machine].rooms[0].desk.fiber = fiber
+        go(
+            mut all.machines[machine].rooms[0].desk.main,
+            f.pointer,
+            mut all.machines[machine].rooms[0].vm,
+        )
+        away = all.machines[machine].rooms[0].desk.away
+        done = all.machines[machine].rooms[0].desk.done
+        reply = take_list(mut all.machines[machine].rooms[0].desk.reply)
+    }
+    jsvm::use_stack(before)
+    all.fibers[usize(fiber)].pointer = away
+    if done {
+        all.idle->push(fiber)
+    }
+    return reply
+}
+
+fn nothing() List<u8> {
+    return List<u8>.from([0, 0, 0, 0, R_NOTHING])
+}
+
+fn take_list(from: mut List<u8>) List<u8> {
+    return mem::replace(mut from, List<u8>.new())
+}
+
+// What a fiber does for each request.
+c fn run_engine(all: mut All) {
+    let i: usize = all.machine
+    if all.machines[i].rooms.len() > 0 {
+        serve(mut all.machines[i].rooms[0].vm, mut all.machines[i].rooms[0].desk)
+    }
+}

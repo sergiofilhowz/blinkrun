@@ -1,0 +1,115 @@
+import std
+import std::testing
+
+// A program that asks as Swift does.
+struct Client {
+    s: Scripts,
+    machine: u32,
+}
+
+fn Client.new() Client {
+    var s = Scripts.new()
+    var first: List<u8> = List<u8>.from([ASK_MACHINE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    put_text(mut first, "en-US")
+    put_text(mut first, "UTC")
+    let made: List<u8> = s->ask(own first)
+    var r = Reader{ bytes: own made, at: 5 }
+    return Client{ s: own s, machine: r->word() }
+}
+
+fn (c: Client).head(what: u8) List<u8> {
+    var out = List<u8>.new()
+    out->push(what)
+    put_word(mut out, c.machine)
+    put_word(mut out, 0)
+    put_word(mut out, 0)
+    return out
+}
+
+fn (c: Client).source(text: String) List<u8> {
+    var out: List<u8> = c.head(ASK_RUN)
+    put_text(mut out, text)
+    put_text(mut out, "")
+    put_word(mut out, 1)
+    return out
+}
+
+fn same<T: std::Equality>(got: T, want: T) {
+    testing::expect(got == want)
+}
+
+// What a script gives, which is a number.
+fn (c: mut Client)->number(text: String) f64 {
+    var r = Reader{ bytes: c.s->ask(c.source(text)), at: 4 }
+    if r->byte() == R_THREW {
+        var ask: List<u8> = c.head(ASK_TEXT)
+        r->byte()
+        ask->push(V_HELD)
+        put_word(mut ask, r->word())
+        r = Reader{ bytes: c.s->ask(own ask), at: 5 }
+        same(r->text(), "")
+    }
+    same(r->byte(), V_NUMBER)
+    return r->real()
+}
+
+test "a script runs on a stack of its own" {
+    var c: Client = Client.new()
+    same(c->number("var a = 1; a + 1"), 2)
+    same(c->number("a + 5"), 6)
+    same(c->number("(function f(n) { return n ? f(n - 1) + 1 : 0 })(1000)"), 1000)
+}
+
+test "a recursion without an end is an error" {
+    var c: Client = Client.new()
+    same(
+        c->number(
+            "function f() { return f() } try { f() } catch (e) { e instanceof RangeError ? 1 : 2 }",
+        ),
+        1,
+    )
+    same(
+        c->number(
+            "function g() { return [1].map(g) } try { g() } catch (e) { e instanceof RangeError ? 1 : 2 }",
+        ),
+        1,
+    )
+}
+
+test "a script calls a function of the program, which runs another script" {
+    var c: Client = Client.new()
+    var give: List<u8> = c.head(ASK_SET)
+    give->push(V_GLOBAL)
+    give->push(V_TEXT)
+    put_text(mut give, "twice")
+    give->push(V_FUNCTION)
+    put_word(mut give, 7)
+    give->push(1)
+    give->push(K_NUMBER)
+    same(c.s->ask(own give)[4], R_NOTHING)
+
+    var reply: List<u8> = c.s->ask(
+        c.source("var seen = []; for (const n of [1, 2, 3]) seen.push(twice(n)); seen[2] + inner"),
+    )
+    for _ in 0..<3 {
+        var call = Reader{ bytes: own reply, at: 4 }
+        same(call->byte(), R_CALL)
+        let fiber: u32 = call->word()
+        same(call->word(), 0)
+        same(call->word(), 7)
+        let n: f64 = call->real()
+        // The same realm again, while the first script waits
+        same(c->number("var inner = ${n} * 2; inner"), n * 2)
+        var back = List<u8>.new()
+        put_word(mut back, c.machine)
+        put_word(mut back, fiber)
+        back->push(0)
+        back->push(V_NUMBER)
+        put_real(mut back, n * 2)
+        reply = c.s->resume(own back)
+    }
+    var end = Reader{ bytes: own reply, at: 4 }
+    same(end->byte(), R_VALUE)
+    same(end->byte(), V_NUMBER)
+    same(end->real(), 12)
+}

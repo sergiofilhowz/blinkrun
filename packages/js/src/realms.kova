@@ -1,0 +1,344 @@
+import jsvm::syntax
+import std::mem
+
+// More than one realm in a heap, for an embedder whose global objects share values: a realm is what
+// a `Vm` has of its own beside the heap, and one of them runs. With one alone nothing here costs
+// anything. With more, no function has its code in the first word of its info any longer, so that
+// each call of one comes by `enter`, which sees whether it is another realm's: that one runs in an
+// interpreter of its own, in its realm.
+
+struct Realm {
+    intrinsics: [INTRINSICS]Value,
+    globals: u32,
+    lexicals: u32,
+    array_shape: u32,
+    object_shape: u32,
+    arguments_shape: u32,
+    strict_arguments_shape: u32,
+    result_shape: u32,
+    function_shapes: [FUNCTION_SHAPES]FunctionShapes,
+    plain_arrays: u32,
+    values_slot: u32,
+    next_slot: u32,
+    async_from_sync_prototype: Value,
+    stack_access: u32,
+    trace_name: u32,
+    roots: List<Value>,
+    // The embedder has it. One that it has let go of stays for as long as something leads to one of
+    // its functions.
+    wanted: bool,
+}
+
+// What is there of a realm before it has anything.
+fn Realm.nothing() Realm {
+    return Realm{
+        intrinsics: [INTRINSICS]Value.filled(UNDEFINED),
+        globals: 0,
+        lexicals: 0,
+        array_shape: 0,
+        object_shape: 0,
+        arguments_shape: 0,
+        strict_arguments_shape: 0,
+        result_shape: 0,
+        function_shapes: [FUNCTION_SHAPES]FunctionShapes.filled(
+            FunctionShapes{ lazy: 0, settled: 0 },
+        ),
+        plain_arrays: 0,
+        values_slot: 0,
+        next_slot: 0,
+        async_from_sync_prototype: UNDEFINED,
+        stack_access: 0,
+        trace_name: 0,
+        roots: List<Value>.new(),
+        wanted: false,
+    }
+}
+
+// Puts `r` in the place of what runs, and that into `r`.
+fn (vm: mut Vm)->swap_realm(r: mut Realm) {
+    mem::swap(mut vm.intrinsics, mut r.intrinsics)
+    mem::swap(mut vm.globals, mut r.globals)
+    mem::swap(mut vm.lexicals, mut r.lexicals)
+    mem::swap(mut vm.array_shape, mut r.array_shape)
+    mem::swap(mut vm.object_shape, mut r.object_shape)
+    mem::swap(mut vm.arguments_shape, mut r.arguments_shape)
+    mem::swap(mut vm.strict_arguments_shape, mut r.strict_arguments_shape)
+    mem::swap(mut vm.result_shape, mut r.result_shape)
+    mem::swap(mut vm.function_shapes, mut r.function_shapes)
+    mem::swap(mut vm.plain_arrays, mut r.plain_arrays)
+    mem::swap(mut vm.values_slot, mut r.values_slot)
+    mem::swap(mut vm.next_slot, mut r.next_slot)
+    mem::swap(mut vm.async_from_sync_prototype, mut r.async_from_sync_prototype)
+    mem::swap(mut vm.stack_access, mut r.stack_access)
+    mem::swap(mut vm.trace_name, mut r.trace_name)
+    mem::swap(mut vm.library.roots, mut r.roots)
+}
+
+// Exchanges what runs with the place `n` of the list.
+fn (vm: mut Vm)->exchange_realm(n: u32) {
+    var r: Realm = Realm.nothing()
+    mem::swap(mut r, mut vm.realms[usize(n)])
+    vm->swap_realm(mut r)
+    mem::swap(mut r, mut vm.realms[usize(n)])
+}
+
+// The number of the realm that runs: 0 for the one that the `Vm` was made with.
+pub fn (vm: Vm).running_realm() u32 {
+    return vm.realm
+}
+
+// Runs another realm from now on, for as long as it takes to ask it something; gives the one that
+// did, to go back to.
+pub fn (vm: mut Vm)->enter_realm(n: u32) u32 {
+    let before: u32 = vm.realm
+    if n != before {
+        // Each but the one that runs is in its own place of the list.
+        vm->exchange_realm(before)
+        vm->exchange_realm(n)
+        vm.realm = n
+    }
+    return before
+}
+
+// Makes one more realm, with empty intrinsics, and goes into it: the same built-ins have to be
+// installed in the same order as in the first one, and then comes `end_realm`.
+pub fn (vm: mut Vm)->begin_realm() u32 {
+    if vm.realms.len() == 0 {
+        vm.realms->push(Realm.nothing())
+        vm.realms[0].wanted = true
+        for i in 0..<vm.files.len() {
+            for f in 0..<vm.files[i].infos.len() {
+                let info: u32 = vm.files[i].infos[f]
+                if info != 0 {
+                    vm->put(info + 1, vm.w(info + 1) & 0xFFFF_FFFF_0000_0000)
+                }
+            }
+        }
+    }
+    var n: usize = 0
+    for n < vm.realms.len() && (vm.realms[n].wanted || vm.realms[n].globals != 0) {
+        n += 1
+    }
+    if n == usize(vm.realm) {
+        n = vm.realms.len()
+    }
+    if n == vm.realms.len() {
+        vm.realms->push(Realm.nothing())
+    }
+    vm.realms[n].wanted = true
+    vm->enter_realm(u32(n))
+    vm.installing = 1
+    vm->make_intrinsics()
+    return u32(n)
+}
+
+pub fn (vm: mut Vm)->end_realm() {
+    vm.installing = 0
+}
+
+// The embedder is done with a realm: it goes with the last thing that leads to it. One that runs
+// stays until another does.
+pub fn (vm: mut Vm)->drop_realm(n: u32) {
+    if usize(n) < vm.realms.len() {
+        vm.realms[usize(n)].wanted = false
+    }
+}
+
+// A realm that the embedder has.
+pub fn (vm: Vm).wanted_realm() u32 {
+    for i, r in vm.realms {
+        if r.wanted {
+            return u32(i)
+        }
+    }
+    return vm.realm
+}
+
+// The embedder has use for a realm after all.
+pub fn (vm: mut Vm)->keep_realm(n: u32) {
+    if usize(n) < vm.realms.len() {
+        vm.realms[usize(n)].wanted = true
+    }
+}
+
+// Whose realm a function runs in.
+fn (vm: Vm).realm_of(c: u32) u32 {
+    let w: u64 = vm.w(c)
+    if kind_of(w) == T_FUNCTION {
+        return vm.files[usize(high(vm.w(low(vm.w(c + 2)) + 2)))].realm
+    }
+    if kind_of(w) == T_NATIVE {
+        return high(vm.w(c + 4))
+    }
+    return vm.realm
+}
+
+// The call that `enter` was to begin, when the function is another realm's: it runs whole.
+fn (vm: mut Vm)->call_across(
+    host: mut Host,
+    at: u32,
+    count: u32,
+    constructing: bool,
+    result: u32,
+) !Thrown {
+    let before: u32 = vm.sp
+    if before < at + 2 + count {
+        vm.sp = at + 2 + count
+    }
+    let r: Value!Thrown = vm->call_at(mut host, at, count, constructing)
+    vm.sp = before
+    if r.error != null {
+        return r.error
+    }
+    wr(vm.stack->at(), vm.fp + result, r.bits)
+}
+
+// ---- collecting ----
+
+fn (r: Realm).mark(m: mut Marker) {
+    for v in r.intrinsics {
+        m->mark(v)
+    }
+    for v in r.roots {
+        m->mark(v)
+    }
+    m->mark(r.async_from_sync_prototype)
+    for c in [
+        r.globals,
+        r.lexicals,
+        r.array_shape,
+        r.object_shape,
+        r.arguments_shape,
+        r.strict_arguments_shape,
+        r.result_shape,
+        r.stack_access,
+        r.trace_name,
+    ] {
+        m->reach(c)
+    }
+    for s in r.function_shapes {
+        m->reach(s.lazy)
+        m->reach(s.settled)
+    }
+}
+
+// Marks what is only kept for the functions that were reached: the files of scripts, and realms
+// that nobody asks for any more. Whether there was anything new.
+fn (vm: Vm).mark_reached(m: mut Marker) bool {
+    var found = false
+    for i, u in vm.files {
+        if !u.loose || m.units[i] {
+            continue
+        }
+        for info in u.infos {
+            if info != 0 && (rd(m.cells.words(), info) & F_MARK) != 0 {
+                u.mark(mut m)
+                m.units[i] = true
+                found = true
+                if usize(u.realm) < m.realms.len() {
+                    m.realms[usize(u.realm)] = true
+                }
+                break
+            }
+        }
+    }
+    for i, r in vm.realms {
+        if m.realms[i] && !m.marked_realms[i] {
+            m.marked_realms[i] = true
+            r.mark(mut m)
+            found = true
+        }
+    }
+    return found
+}
+
+// Lets go of the files and realms that weren't reached.
+fn (vm: mut Vm)->sweep_units(m: Marker) {
+    for i in 0..<vm.files.len() {
+        if vm.files[i].loose && !m.units[i] {
+            vm->free_unit(u32(i))
+        }
+    }
+    if vm.gaps.len() > 1 {
+        vm->join_gaps()
+    }
+    for i in 0..<vm.realms.len() {
+        if !m.marked_realms[i] && i != usize(vm.realm) {
+            vm.realms[i] = Realm.nothing()
+        }
+    }
+}
+
+// A run of instructions that no function has any more, which is all zeros: an instruction of one
+// word, for who walks over it.
+struct Gap {
+    at: u32,
+    count: u32,
+}
+
+fn (vm: mut Vm)->free_unit(u: u32) {
+    let k: Ptr<u64> = vm.code->at()
+    for f, info in vm.files[usize(u)].infos {
+        if info == 0 {
+            continue
+        }
+        let at: u32 = low(vm.w(info + 5))
+        if at == 0 {
+            continue
+        }
+        let count: u32 = high(vm.record(u, u32(f), 0))
+        for i in at..<(at + count) {
+            wr(k, i, 0)
+        }
+        vm.gaps->push(Gap{ at: at, count: count })
+    }
+    if vm.thrown.unit == u + 1 {
+        vm.thrown.unit = 0
+    }
+    if vm.sites.len() > 0 {
+        var sites = Map<u64, syntax::Site>.new()
+        mem::swap(mut sites, mut vm.sites)
+        for e in sites.entries() {
+            if (high(e.key) & 0x3FFF_FFFF) != u {
+                vm.sites->put(e.key, e.value.clone())
+            }
+        }
+    }
+    vm.files[usize(u)] = Unit.nothing()
+    vm.free_files->push(u)
+}
+
+// Room for the instructions of a function where others were; 0: there is none.
+fn (vm: mut Vm)->take_gap(count: u32) u32 {
+    for i in 0..<vm.gaps.len() {
+        let gap: Gap = vm.gaps[i]
+        if gap.count < count {
+            continue
+        }
+        if gap.count == count {
+            vm.gaps[i] = vm.gaps[vm.gaps.len() - 1]
+            vm.gaps->pop()
+        } else {
+            vm.gaps[i] = Gap{ at: gap.at + count, count: gap.count - count }
+        }
+        return gap.at
+    }
+    return 0
+}
+
+// Makes one of gaps that touch.
+fn (vm: mut Vm)->join_gaps() {
+    vm.gaps->sort_by(fn(a: Gap, b: Gap) bool {
+        return a.at < b.at
+    })
+    var joined = List<Gap>.new()
+    for gap in vm.gaps {
+        let last: usize = joined.len()
+        if last > 0 && joined[last - 1].at + joined[last - 1].count == gap.at {
+            joined[last - 1].count += gap.count
+        } else {
+            joined->push(gap)
+        }
+    }
+    vm.gaps = own joined
+}

@@ -16,6 +16,11 @@ pub struct Marker {
     tables: List<u32>,
     // Weak cells that were reached.
     refs: List<u32>,
+    // Which scripts have a function that was reached, which realms do, and which of those have been
+    // marked: see realms.kova. The last two are empty while there is one realm.
+    units: List<bool>,
+    realms: List<bool>,
+    marked_realms: List<bool>,
 }
 
 // Keeps `v` and all it leads to alive.
@@ -219,7 +224,11 @@ fn (m: mut Marker)->scan_object(c: u32, w: u64) {
         }
         T_NATIVE => {
             m->reach_bits(rd(h, c + 3))
-            m->reach(low(rd(h, c + 4)))
+            let name: u64 = rd(h, c + 4)
+            m->reach(low(name))
+            if m.realms.len() > 0 {
+                m.realms[usize(high(name))] = true
+            }
         }
         T_BUFFER => {}
         T_TYPED_ARRAY, T_DATA_VIEW => m->reach_bits(rd(h, c + 2))
@@ -311,6 +320,9 @@ fn (vm: mut Vm)->collect_from(host: mut Host, end: u32) {
         grey: List<u32>.new(),
         tables: List<u32>.new(),
         refs: List<u32>.new(),
+        units: List<bool>.filled(vm.files.len(), false),
+        realms: List<bool>.filled(vm.realms.len(), false),
+        marked_realms: List<bool>.filled(vm.realms.len(), false),
     }
     mem::swap(mut m.cells, mut vm.cells)
     vm->mark_roots(mut m, end)
@@ -318,12 +330,14 @@ fn (vm: mut Vm)->collect_from(host: mut Host, end: u32) {
     m->drain()
     for {
         host->trace(mut m)
-        if m.grey.len() == 0 {
+        let more: bool = vm.mark_reached(mut m)
+        if m.grey.len() == 0 && !more {
             break
         }
         m->drain()
     }
     mem::swap(mut m.cells, mut vm.cells)
+    vm->sweep_units(m)
     vm->sweep_weak(m.tables)
     vm->sweep_code()
     for c in m.refs {
@@ -358,6 +372,14 @@ fn (vm: mut Vm)->mark_roots(m: mut Marker, end: u32) {
         }
     }
     m->mark(vm.async_from_sync_prototype)
+    m->reach(vm.stack_access)
+    m->reach(vm.trace_name)
+    for i, r in vm.realms {
+        if r.wanted || i == usize(vm.realm) {
+            m.marked_realms[i] = true
+            r.mark(mut m)
+        }
+    }
     for v in vm.intrinsics {
         m->mark(v)
     }
@@ -370,8 +392,11 @@ fn (vm: mut Vm)->mark_roots(m: mut Marker, end: u32) {
     for v in vm.kept {
         m->mark(v)
     }
-    for v in vm.fixed_prototypes {
-        m->mark(v)
+    if vm.realms.len() == 0 {
+        // With more, those of a realm that is gone go too.
+        for v in vm.fixed_prototypes {
+            m->mark(v)
+        }
     }
     m->reach(vm.globals)
     m->reach(vm.lexicals)
@@ -451,6 +476,13 @@ fn (vm: mut Vm)->sweep_weak(tables: []u32) {
             }
         }
     }
+    var fixed = List<Value>.new()
+    for v in vm.fixed_prototypes {
+        if vm.lives(v.bits) {
+            fixed->push(v)
+        }
+    }
+    vm.fixed_prototypes = own fixed
     var pairs = List<u32>.new()
     for i in 0..<(vm.roots.len() / 2) {
         let proto: u32 = vm.roots[i * 2]

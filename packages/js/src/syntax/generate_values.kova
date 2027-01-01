@@ -1,5 +1,5 @@
 import std::math
-import std::stack
+import text::room
 
 // The code of expressions. `value` puts the value of one into a register, and writes it last: until
 // then the register keeps what it had, unless `is_direct` says otherwise. `operand` gives a
@@ -335,7 +335,7 @@ fn (g: mut Generator)->store_resolved(n: Node, place: u32, from: u32) {
 
 // Puts the value of an expression into register `to`.
 fn (g: mut Generator)->value(node: u32, to: u32) {
-    if stack::is_low() {
+    if room::is_low() {
         g.p->fail(g.p.nodes[usize(node)].pos, "Maximum call stack size exceeded")
         return
     }
@@ -555,7 +555,7 @@ fn (g: mut Generator)->branch(node: u32, sense: bool, label: u32) {
         g->branch(n.a, !sense, label)
         return
     }
-    if n.kind == E_LOGICAL && n.op != TK_NULLISH && !stack::is_low() {
+    if n.kind == E_LOGICAL && n.op != TK_NULLISH && !room::is_low() {
         let all: bool = n.op == TK_AND
         if all != sense {
             // One side decides.
