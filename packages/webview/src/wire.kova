@@ -9,6 +9,7 @@ const APP_SIZES: u8 = 3
 const APP_SCROLLS: u8 = 4
 const APP_LOOKS: u8 = 5
 const APP_STORES: u8 = 6
+const APP_LETTERS: u8 = 7
 const APP_LOADS: u8 = 10
 const APP_SHOWS: u8 = 11
 const APP_GOES: u8 = 12

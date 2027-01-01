@@ -65,6 +65,7 @@ struct Stand {
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
         let c = configuration, size = room, screen = UIScreen.main.bounds.size
+        Pages.tellLetters()
         c.websiteDataStore.opens(agent)
         var n = Note(.opens, id)
         n.word(c.websiteDataStore.id)

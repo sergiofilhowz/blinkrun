@@ -93,6 +93,8 @@ pub struct Font implements std::Equality {
     pub style: RenderStyle,
     // See `FontSystem->adjusted_face`; 0 changes nothing.
     pub adjustment: u32,
+    // What was asked for, where widths go by it: see phone.kova.
+    weight: f32 = 0.0,
 }
 
 pub enum Hinting implements std::Equality {
@@ -203,6 +205,9 @@ pub struct FontSystem {
     cache: ShapeCache,
     glyph_cache: GlyphCache,
     fitters: Fitters,
+    // Names mean what they do on an iPhone.
+    phone: ?Phone,
+    letters: ?LetterWidths,
 }
 
 // Opens the fonts under `dirs`, as `/usr/share/fonts`. Directories that aren't there are skipped.
@@ -227,6 +232,8 @@ pub fn FontSystem.open(dirs: []String, io: std::Io) FontSystem!std::IoError {
         cache: ShapeCache.new(),
         glyph_cache: GlyphCache.new(),
         fitters: Fitters.new(),
+        phone: null,
+        letters: null,
     }
     fonts.feature_sets->push(List<shape::Feature>.new())
     fonts.places->push(List<f32>.new())
@@ -337,7 +344,11 @@ pub fn (f: FontSystem).font_family(id: u32) String in f {
     return f.faces[usize(f.fonts[usize(id)].face)].names[0]
 }
 
-fn (f: mut FontSystem)->intern_font(font: Font) u32 {
+fn (f: mut FontSystem)->intern_font(asked: Font) u32 {
+    var font: Font = asked
+    if f.phone != null {
+        font.style = PHONE_STYLE
+    }
     for i, known in f.fonts {
         if known == font {
             return u32(i)
@@ -479,8 +490,11 @@ pub fn (f: mut FontSystem)->font_metrics(id: u32, css_size: f32) Metrics {
     } else {
         em_ascent = size
     }
-    let zero_width: f32 = f32(advance_of(entry.face, coords, font.style, size, zero)) / 65536.0
-    let space_width: f32 = f32(advance_of(entry.face, coords, font.style, size, space)) / 65536.0
+    var zero_width: f32 = f32(advance_of(entry.face, coords, font.style, size, zero)) / 65536.0
+    var space_width: f32 = f32(advance_of(entry.face, coords, font.style, size, space)) / 65536.0
+    zero_width = stand_in_advance(f.phone, f.letters, font, 0x30, css_size) ?? zero_width
+    space_width = stand_in_advance(f.phone, f.letters, font, 0x20, css_size) ?? space_width
+    average = stand_in_advance(f.phone, f.letters, font, 0x78, css_size) ?? average
     if entry.face.only_bitmaps {
         x_height = 0.0
         cap_height = 0.0

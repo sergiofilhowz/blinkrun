@@ -14,8 +14,8 @@ import text::utf16
 // The fonts of the lists. Letters are drawn as shapes: an iPhone has two or three px for each point
 // and fits nothing to them, so a letter is the same shape wherever it stands.
 
-const SANS: usize = 0
-const MONO: usize = 1
+pub const SANS: usize = 0
+pub const MONO: usize = 1
 const SERIF: usize = 2
 // Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
 const KEPT_SIZE: f32 = 1024.0
@@ -89,8 +89,9 @@ struct Fonts {
     given: bool,
 }
 
+// The bytes of one of ours, SANS or MONO.
 #c(never_blocks)
-fn own_font(which: usize) List<u8> {
+pub fn own_font(which: usize) List<u8> {
     var length: usize = 0
     let at: ?Ptr<u8> = c::ios_font(u32(which), mut length)
     if at == null {

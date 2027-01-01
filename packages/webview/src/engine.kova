@@ -4,6 +4,7 @@ import jsvm
 import net
 import net::ws
 import std
+import std::fs
 import std::math
 import std::mem
 import web
@@ -100,11 +101,61 @@ fn Engine.new(line: own Line) Engine {
     }
 }
 
+const MOST_OF_A_FONT: usize = 1 << 28
+
+fn read_font(at: String, io: std::Io) List<u8>!std::IoError {
+    var input: fs::FileReader = try fs::FileReader.open(at, io)
+    let text: String = try input->read_all(MOST_OF_A_FONT, io)
+    return List<u8>.from(text.bytes())
+}
+
 fn (e: mut Engine)->open_fonts(io: std::Io) {
-    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(e.line.fonts, io)
+    let fonts: gfx::FontSystem!std::IoError = gfx::FontSystem.open(e.line.fonts.folders, io)
     if fonts.error == null {
         e.machine.fonts = own fonts
     }
+    if e.line.fonts.given != "" {
+        let file: List<u8>!std::IoError = read_font(e.line.fonts.given, io)
+        if file.error == null {
+            e.line.fonts.sans = own file
+        } else {
+            e.line.fonts.given = ""
+        }
+    }
+}
+
+// The app says how wide the letters of the system's font are, which its own texts go by too.
+fn (e: mut Engine)->take_letters(r: mut Reader) {
+    var letters = gfx::LetterWidths{
+        ranges: List<u32>.new(),
+        widths: List<u16>.new(),
+        sizes: List<[3]f32>.new(),
+        pairs: Map<u32, [4]i16>.new(),
+    }
+    for _ in 0..<r->word() {
+        letters.ranges->push(r->word())
+    }
+    for part in r->data().chunks(2) {
+        letters.widths->push(u16.from_little_endian(part))
+    }
+    for _ in 0..<r->word() {
+        letters.sizes->push([f32(r->real()), f32(r->real()), f32(r->real())])
+    }
+    for _ in 0..<r->word() {
+        let pair: u32 = r->word()
+        var by: [4]i16 = [0, 0, 0, 0]
+        for i in 0..<4 {
+            by[i] = i16.wrap(u16(r->byte()) | (u16(r->byte()) << 8))
+        }
+        letters.pairs->put(pair, by)
+    }
+    let sans: List<u8> = mem::replace(mut e.line.fonts.sans, List<u8>.new())
+    let mono: List<u8> = mem::replace(mut e.line.fonts.mono, List<u8>.new())
+    var widths: ?gfx::LetterWidths = null
+    if e.line.fonts.given == "" {
+        widths = own letters
+    }
+    if e.machine.fonts != null && e.machine.fonts->be_phone(own sans, own mono, own widths) {}
 }
 
 fn (e: mut Engine)->serve(io: std::Io) {
@@ -311,6 +362,7 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_FEEDS => e->take_feed(mut r)
         APP_ENDS => e->take_end(mut r)
         APP_STORES => e->open_store(mut r)
+        APP_LETTERS => e->take_letters(mut r)
         APP_COOKIES, APP_SETS_COOKIE, APP_DROPS_COOKIE, APP_RECORDS, APP_CLEARS => {
             var at: Reader = Reader.new(word.clone())
             at.at = 5

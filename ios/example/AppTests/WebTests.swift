@@ -223,4 +223,18 @@ import WebKit
         #expect((heights.all.last ?? 0) >= 800)
     }
     final class Heights { var all: [CGFloat] = [] }
+
+    /// A page's letters of the system are those of the app, and it finds no font that an iPhone hasn't.
+    @Test func lettersOfAPage() async throws {
+        let e = Ears(), words = "Hamburgefonstiv AVATAR 0123, To you."
+        await e.show("<meta name=viewport content='width=device-width'><span id=s style='white-space:nowrap'>\(words)</span>")
+        func wide(_ font: String) async throws -> Double { try await e.web.callAsyncJavaScript("s.style.font = font; return s.getBoundingClientRect().width", arguments: ["font": font], contentWorld: .page) as! Double }
+        for (size, weight, css) in [(13, UIFont.Weight.regular, 400), (17, .regular, 400), (17, .bold, 700), (28, .regular, 400)] {
+            let ours = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: CGFloat(size), weight: weight)]).width
+            #expect(abs(try await wide("\(css) \(size)px -apple-system") - ours) < 1, "\(size) \(css)")
+        }
+        #expect(try await wide("16px nobody") == wide("16px Times"))
+        #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
+        #expect(try await wide("16px Courier") > wide("16px Helvetica"))
+    }
 }
