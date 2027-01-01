@@ -206,6 +206,28 @@ pub struct Maker {
     // Where calls go to code that isn't made yet: a few bytes for each, which say which it is
     pub doors: Store,
     pub make_stub: u64,
+    // Another process makes the same, in which nothing of the program has run: what was set already
+    // is of no account.
+    pub tells: bool,
+}
+
+// A number that is another one once anything was made: see `lang::Program.standing`.
+pub fn (m: Maker).standing() u64 {
+    var n: u64 = m.w.standing()
+    for one in [_]u64([
+        u64(m.insts.len()),
+        u64(m.layouts.len()),
+        u64(m.fields.len()),
+        u64(m.cases.len()),
+        u64(m.questions.len()),
+        u64(m.lists.len()),
+        u64(m.problems.len()),
+        m.data.at,
+        m.doors.at,
+    ]) {
+        n = (n ^ one) *% 0x9E3779B97F4A7C15
+    }
+    return n ^ (n >> 29)
 }
 
 // The types that are asked for again and again
@@ -352,6 +374,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         empties: Map<u32, u64>.new(),
         doors: doors,
         make_stub: 0,
+        tells: false,
     }
     m.lists->push(0)
     m.ids.int = m->core(lang::W_BIG_INT)

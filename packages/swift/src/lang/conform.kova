@@ -95,14 +95,14 @@ fn (w: mut Program)->conform(decl: u32, protocol: u32, place: u32) {
     if protocol == 0 {
         return
     }
-    w->conform_one(decl, protocol, place)
+    w->conform_one(decl, protocol, place, protocol)
     w->refine(protocol)
     for i in 0..<w.nominal(protocol).refines.len() {
-        w->conform_one(decl, w.nominal(protocol).refines[i], place)
+        w->conform_one(decl, w.nominal(protocol).refines[i], place, protocol)
     }
 }
 
-fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32) {
+fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32, by: u32) {
     let key: u64 = pair(decl, protocol)
     let known: ?u32 = w.conforming.get(key)
     if known != null {
@@ -110,10 +110,13 @@ fn (w: mut Program)->conform_one(decl: u32, protocol: u32, place: u32) {
         if w.conformances[usize(known)].place != decl && place == decl {
             w.conformances[usize(known)].place = decl
         }
+        if by == protocol && place == w.conformances[usize(known)].place {
+            w.conformances[usize(known)].by = by
+        }
         return
     }
     let id: u32 = u32(w.conformances.len())
-    w.conformances->push(Conformance{ type: decl, protocol: protocol, place: place })
+    w.conformances->push(Conformance{ type: decl, protocol: protocol, place: place, by: by })
     w.conforming->put(key, id)
     w.nominals[usize(w.decl(decl).info)].conforms->push(id)
 }
@@ -137,11 +140,14 @@ pub fn (w: mut Program)->conformance(type: u32, protocol: u32, g: u32) u32 {
         }
         Kd.Dynamic => return w->conformance(t.a, protocol, g)
         Kd.Any => {
-            // An `any P` isn't a `P`, but for errors.
+            // An `any P` isn't a `P`, but for errors and for the protocols of Objective-C.
             if protocol == w.core_type(W_BIG_ANY_OBJECT) {
                 return u32(w->is_object(type, g))
             }
-            if protocol != w.core_type(W_BIG_ERROR) {
+            if (
+                protocol != w.core_type(W_BIG_ERROR)
+                && w.attribute_of(w.decl(protocol).mods, W_OBJC) == 0
+            ) {
                 return 0
             }
             return u32(w->promises(type, protocol))

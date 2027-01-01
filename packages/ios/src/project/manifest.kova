@@ -155,7 +155,7 @@ fn read_manifests(folders: []String, names: []String, io: std::Io) List<Manifest
     for one in asked {
         var said = List<u8>.new()
         for !one.worker.read_output(mut said) {
-            workers::wait([one.worker], 1000)
+            workers::wait([one.worker], -1, 1000)
         }
         let end: workers::End = one.worker.end()
         let text: String = String.from(own said)

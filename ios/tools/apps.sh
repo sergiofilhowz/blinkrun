@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ios=${IOS:-$PWD/packages/ios/kova-out/release/ios}
 from=${APPS:-$HOME/.cache/blinkrun/ios/apps}
-out=${OUT:-$(mktemp -d)}
+out=${OUT:-$HOME/.cache/blinkrun/apps}
 steps=${DO:-check shot test}
 limit=${LIMIT:-300}
 mkdir -p "$from" "$out"
