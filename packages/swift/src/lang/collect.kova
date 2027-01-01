@@ -453,8 +453,26 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             // Who watches it by its name is told.
             flags |= D_OBSERVED
         }
+        if (
+            (flags & (D_COMPUTED | D_LET | D_WRAPPED | D_REQUIREMENT)) == 0
+            && w.is_observable(w.subject(parent))
+            && (n.b == 0 || !w.is_untracked(n.b))
+        ) {
+            flags |= D_TRACKED
+        }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
     }
+}
+
+// `@Observable class`
+pub fn (w: Program).is_observable(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    return d.kind == Dk.Class && d.mods != 0 && w.has_attribute(d.mods, W_BIG_OBSERVABLE)
+}
+
+fn (w: Program).is_untracked(mods: u32) bool {
+    let out: u32 = MOD_STATIC | MOD_CLASS | MOD_LAZY
+    return (w.node(mods).a & out) != 0 || w.has_attribute(mods, W_BIG_OBSERVATION_IGNORED)
 }
 
 // `dynamic`

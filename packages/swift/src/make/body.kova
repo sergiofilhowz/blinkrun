@@ -337,6 +337,7 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
         m->close(f.base)
         return v
     }
+    m->say_read(decl, self, f.self_type)
     let v: Val = m->take(m->read_member(decl, f.pack, self, f.self_type, true))
     m->close(f.base)
     return v
@@ -456,6 +457,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
             m->set_member(one, [], self, new)
         }
     } else {
+        m->say_set(decl, self, f.self_type, new)
         m->fire(m->plain_aim(r, self), new)
     }
     m->write_back(writes)

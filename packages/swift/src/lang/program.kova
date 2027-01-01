@@ -99,6 +99,9 @@ pub const D_ARGUMENT: u32 = 536870912
 
 pub const D_RETHROWS: u32 = 1073741824
 
+// A variable of an `@Observable` class: who reads it is told when it changes
+pub const D_TRACKED: u32 = 2147483648
+
 // How far its type is known: `state`
 pub const S_NEW: u8 = 0
 

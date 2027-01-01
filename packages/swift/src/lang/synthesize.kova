@@ -19,6 +19,9 @@ fn (w: mut Program)->synthesize(decl: u32) {
     if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) {
         w->declare_member_inits(decl, own_file)
     }
+    if w.is_observable(decl) {
+        w->add_text(decl, decl, w.observable_text(decl))
+    }
     for i in 0..<w.nominals[info].conforms.len() {
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
         var text = ""
@@ -84,6 +87,18 @@ fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
         // Who writes them says nothing of the main actor.
         w.decls[i].flags |= D_NONISOLATED
     }
+}
+
+// What `@Observable` writes into a class. That its variables are watched is for who makes the code.
+fn (w: Program).observable_text(decl: u32) String {
+    let name: String = w.name_of(w.decl(decl).name)
+    var out = "private let _$observationRegistrar = ObservationRegistrar()\n"
+    out->append("func access<Member>(keyPath: KeyPath<${name}, Member>) {")
+    out->append(" _$observationRegistrar.access(self, keyPath: keyPath) }\n")
+    out->append("func withMutation<Member, R>(keyPath: KeyPath<${name}, Member>,")
+    out->append(" _ mutation: () throws -> R) rethrows -> R {")
+    out->append(" try _$observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation) }")
+    return out
 }
 
 // ---- wrapped variables ----

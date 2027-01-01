@@ -204,6 +204,15 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
     if m->modifies(a.r) {
         return m->open_modify(a.r, a.args, a.self)
     }
+    if (
+        (d.flags & (lang::D_TRACKED | lang::D_OBSERVED)) == lang::D_TRACKED
+        && (a.r.above || !m->may_be_overridden(a.r.decl))
+    ) {
+        // Changed where it is, once all have been told that it will be.
+        m->say_read(a.r.decl, a.self, a.r.self_type)
+        m->tell(a.r.decl, lang::W_X_CHANGING, a.self, a.r.self_type, [])
+        return m->opened_at(Aim.at(m->field_of(a.self, a.r.decl, a.r.self_type)))
+    }
     let mark: u32 = m.mark()
     var now: Val = Val.nothing(type)
     var kept = List<Val>.new()
@@ -582,7 +591,7 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return at
     }
     let its_own: bool = r.above || !m->may_be_overridden(r.decl)
-    if plain && (d.flags & lang::D_OBSERVED) == 0 && its_own {
+    if plain && (d.flags & (lang::D_OBSERVED | lang::D_TRACKED)) == 0 && its_own {
         if is_static(d) {
             return Aim.at(m->global_place(r.decl))
         }

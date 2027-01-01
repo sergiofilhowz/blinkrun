@@ -590,7 +590,13 @@ fn (w: mut Program)->outer_args(
     count: usize,
     at: Where,
 ) {
+    let around: u32 = w.type_around(w.decl(decl).parent)
     if base != 0 {
+        if around != 0 && w.decl(around).kind == Dk.Protocol && count == 1 {
+            // `V.Context`
+            list->push(base)
+            return
+        }
         let b: Ty = w.types.at(base)
         if b.kind == Kd.Nominal && usize(b.count) >= count {
             for i in 0..<count {
@@ -604,7 +610,6 @@ fn (w: mut Program)->outer_args(
         // Named through a class below: what that one's superclass has.
         list->push(w.types->make(Kd.Param, w.generics[usize(g)].all[i], []))
     }
-    let around: u32 = w.type_around(w.decl(decl).parent)
     var from: u32 = w.type_around(at.ctx)
     if around != 0 && w.decl(around).kind == Dk.Protocol {
         // `Context` of a protocol that this type conforms to

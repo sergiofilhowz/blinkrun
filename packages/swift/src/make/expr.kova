@@ -911,9 +911,66 @@ pub fn (m: mut Maker)->read_member(
         if is_static(d) {
             return m->read_global(decl)
         }
+        if !direct {
+            m->say_read(decl, self, self_type)
+        }
         return m->from_kept(m->field_of(self, decl, self_type))
     }
     return m->run_getter(Request.of(decl, pack, self_type, mark), self)
+}
+
+// ---- `@Observable` ----
+
+// Calls one of the functions that the registrar of an object has for the compiler.
+fn (m: mut Maker)->tell(decl: u32, name: u32, self: Val, self_type: u32, more: []Val) {
+    let holder: u32 = m.w.subject(m.w.holder(decl))
+    let field: u32 = m.w->member_named(holder, lang::W_X_S_OBSERVATION_REGISTRAR)
+    if field == 0 {
+        return
+    }
+    let mark: u32 = m.mark()
+    let to: Val = m->from_kept(m->field_of(self, field, self_type))
+    let of: u32 = m.w->member_named(m.decl_of(to.type), name)
+    var args = List<Val>.new()
+    // The number that a key path has for it too
+    args->push(m->int(i64(decl)))
+    args->append(more)
+    var pack = List<u32>.new()
+    if name == lang::W_X_CHANGES {
+        pack->push(more[0].type)
+    }
+    let types: u32 = m.w.types->make(lang::Kd.Pack, 0, pack)
+    m->call(Request.of(of, types, to.type, mark), own args, to)
+    m->close(mark)
+}
+
+// A variable of an object is about to be read.
+pub fn (m: mut Maker)->say_read(decl: u32, self: Val, self_type: u32) {
+    if (m.w.decl(decl).flags & lang::D_TRACKED) != 0 {
+        m->tell(decl, lang::W_X_OBSERVED, self, self_type, [])
+    }
+}
+
+// It is about to be `new`: nobody is told if it is that already.
+pub fn (m: mut Maker)->say_set(decl: u32, self: Val, self_type: u32, new: Val) {
+    if (m.w.decl(decl).flags & lang::D_TRACKED) == 0 {
+        return
+    }
+    let equatable: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_EQUATABLE))
+    let same: bool = m->holds(new.type, equatable)
+    if !same && !m.is_class(new.type) {
+        m->tell(decl, lang::W_X_CHANGING, self, self_type, [])
+        return
+    }
+    let old: Val = m->from_kept(m->field_of(self, decl, self_type))
+    if same {
+        m->tell(decl, lang::W_X_CHANGES, self, self_type, [old, new])
+        return
+    }
+    let object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    let before: Val = m->convert(old, object)
+    let after: Val = m->convert(new, object)
+    m->tell(decl, lang::W_X_MOVES, self, self_type, [before, after])
 }
 
 // Where a wrapped variable is kept
