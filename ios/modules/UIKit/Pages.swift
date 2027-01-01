@@ -127,10 +127,12 @@ extension UIPageViewControllerDelegate {
         place()
     }
     /// They are asked for once a finger wants to go there, and not before.
-    private func ask() {
+    private func ask(_ on: Bool, other: Bool) {
         guard let now, let source = dataSource else { return }
-        if !asked.after { asked.after = true; after = source.pageViewController(self, viewControllerAfter: now) }
-        if !asked.before { asked.before = true; before = source.pageViewController(self, viewControllerBefore: now) }
+        func forward() { if !asked.after { asked.after = true; after = source.pageViewController(self, viewControllerAfter: now) } }
+        func back() { if !asked.before { asked.before = true; before = source.pageViewController(self, viewControllerBefore: now) } }
+        if on { forward() } else { back() }
+        if other { if on { back() } else { forward() } }
     }
     /// Lays the pages beside each other, the one that shows in the middle.
     private func place() {
@@ -151,9 +153,10 @@ extension UIPageViewControllerDelegate {
         edges()
         if coming == nil { scroll.contentOffset = offset(0) }
     }
-    /// There is nothing to go to where there is no page.
+    /// There is nothing to go to where there is no page; where nobody asked yet there may be one.
     private func edges() {
-        let a = (turned ? after : before) == nil ? -step : 0, b = (turned ? before : after) == nil ? -step : 0
+        let some = (before: before != nil || !asked.before && dataSource != nil, after: after != nil || !asked.after && dataSource != nil)
+        let a = (turned ? some.after : some.before) ? 0 : -step, b = (turned ? some.before : some.after) ? 0 : -step
         scroll.contentInset = flat ? UIEdgeInsets(top: 0, left: a, bottom: 0, right: b) : UIEdgeInsets(top: a, left: 0, bottom: b, right: 0)
     }
 
@@ -163,11 +166,21 @@ extension UIPageViewControllerDelegate {
         place()
         c.appear(true, .infinity)
     }
-    open func scrollViewWillBeginDragging(_ s: UIScrollView) { if coming == nil { ask(); place() } }
+    /// How far it is turned to the next one
+    private func far(_ s: UIScrollView) -> CGFloat { ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1) }
+    open func scrollViewWillBeginDragging(_ s: UIScrollView) {
+        guard coming == nil else { return }
+        let p = s.panGestureRecognizer.translation(in: s), on = (flat ? p.x : p.y) * (turned ? -1 : 1) <= 0
+        ask(on, other: before == nil && after == nil)
+        edges()
+    }
     open func scrollViewDidScroll(_ s: UIScrollView) {
         guard coming == nil, s.isTracking || s.isDecelerating else { return }
-        let far = ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1)
-        guard abs(far) > 0.01, let c = far > 0 ? after : before else { return }
+        let far = far(s)
+        guard abs(far) > 0.01 else { return }
+        // The finger went back over where it began.
+        if !(far > 0 ? asked.after : asked.before) { ask(far > 0, other: false); edges() }
+        guard let c = far > 0 ? after : before else { return }
         delegate?.pageViewController(self, willTransitionTo: [c])
         begins(c)
     }
@@ -176,7 +189,7 @@ extension UIPageViewControllerDelegate {
     open func scrollViewDidEndScrollingAnimation(_ s: UIScrollView) { ends() }
     private func ends() {
         guard let c = coming else { return }
-        let far = ((flat ? scroll.contentOffset.x : scroll.contentOffset.y) - step) * (turned ? -1 : 1)
+        let far = far(scroll)
         rest(at: abs(far) > step / 2 ? (far > 0 ? after : before) ?? c : now, told: !byApp)
     }
     private func rest(at c: UIViewController?, told: Bool) {
@@ -196,7 +209,6 @@ extension UIPageViewControllerDelegate {
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
             c.came(true)
         }
-        if wants, told { ask() }
         place()
         // It counts by itself, and only asks for a page that the app put there.
         if turned { if byApp { point() } else { shownDot += before === was ? 1 : -1; dots?.currentPage = shownDot } }
@@ -204,6 +216,7 @@ extension UIPageViewControllerDelegate {
         let then = done
         done = nil
         if told { delegate?.pageViewController(self, didFinishAnimating: true, previousViewControllers: [was], transitionCompleted: turned) }
+        if wants, told { ask(before != nil, other: false); edges() }
         then?(true)
     }
     /// A dot is pressed.

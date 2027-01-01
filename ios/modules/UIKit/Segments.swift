@@ -14,6 +14,7 @@ import CoreGraphics
         init(_ a: UISegmentedControl) { all = a; super.init(frame: .zero); isUserInteractionEnabled = false; words.textAlignment = .center; addSubview(words) }
         required init?(coder: NSCoder) { nil }
         override var part: AskedPart? { all.part(of: self) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words.text ?? image?.accessibilityLabel ?? image?.symbolName.map(SymbolWords.low), nil, all.ones.indices.contains(all.chosen) && all.ones[all.chosen] === self ? [.button, .selected] : isOn && all.isEnabled ? .button : [.button, .notEnabled]) }
     }
     /// The scopes of a search bar: on glass, with a darker plate under the one that is chosen.
     var isScopes = false { didSet { changed() } }
@@ -205,5 +206,5 @@ import CoreGraphics
 
     // MARK: Who asks
     open override var part: AskedPart? { AskedPart(.segmentedControl, ones) }
-    private func part(of o: One) -> AskedPart? { AskedPart(.button, []) }
+    private func part(of o: One) -> AskedPart? { AskedPart(.button, o.image == nil ? [] : [o.picture]) }
 }

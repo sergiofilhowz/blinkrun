@@ -449,6 +449,7 @@ extension UISearchControllerDelegate {
     // MARK: What is found
     private final class Veil: UIControl {
         override var part: AskedPart? { AskedPart(.other, subviews) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Activate to dismiss", nil, []) : nil }
     }
     open override func loadView() { let v = Veil(frame: UIScreen.main.bounds); v.addAction(UIAction { [weak self] _ in self?.ends() }, for: .touchUpInside); view = v }
     /// Over the screen, under its bars: a shade as long as nothing is typed, then what was found.

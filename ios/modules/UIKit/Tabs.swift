@@ -38,11 +38,10 @@ import CoreGraphics
     open func setBadgeTextAttributes(_ a: [NSAttributedString.Key: Any]?, for s: UIControl.State) { badges[s] = a; changed() }
     open func badgeTextAttributes(for s: UIControl.State) -> [NSAttributedString.Key: Any]? { badges[s] }
     var words: String { title ?? kind.map { ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"][$0.rawValue] } ?? "" }
-    /// The picture, a symbol as its filled one where there is one.
+    /// The picture, a symbol as large as those of tabs are.
     func picture(_ on: Bool) -> UIImage? {
         let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star", "star", "star", "clock", "person.crop.circle", "clock", "book", "magnifyingglass", "arrow.down.circle", "clock", "list.number"][$0.rawValue])! }
-        guard let own, let name = own.symbolName, own.symbolLook == Symbol.Look() else { return own }
-        return UIImage(systemName: Symbol.isKnown(name + ".fill") ? name + ".fill" : name)?.with(look: Looks.tabPicture)
+        return own.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Looks.tabPicture) : $0 }
     }
 }
 
@@ -71,9 +70,9 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         init(_ i: UITabBarItem, _ b: UITabBar) { (item, bar) = (i, b); super.init(frame: .zero); isUserInteractionEnabled = false }
         required init?(coder: NSCoder) { nil }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue, bar.selectedItem === item ? [.button, .selected] : .button) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
-            let p = item.picture(true).map { i -> NSObject in let s = i.size; return AskedPiece(self, .image, i.symbolName.map { SymbolWords.low($0.hasSuffix(".fill") ? String($0.dropLast(5)) : $0) }, name: i.symbolName, CGRect(x: bounds.midX - s.width / 2, y: Looks.tabMiddle - s.height / 2, width: s.width, height: s.height)) }
+            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.midX - s.width / 2) * px).rounded() / px, y: ((Looks.tabMiddle - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
             return AskedPart(.button, p.map { [$0] } ?? [])
         }
     }
@@ -215,6 +214,7 @@ extension UITabBarControllerDelegate {
         let was = selectedViewController
         own = []
         all = c ?? []
+        customizableViewControllers = all
         for one in children where !all.contains(one) && one !== more { leaves(one) }
         for one in all where one.parent !== self { addChild(one); one.didMove(toParent: self) }
         now = all.isEmpty ? NSNotFound : was.flatMap { all.firstIndex(of: $0) } ?? 0
@@ -250,7 +250,7 @@ extension UITabBarControllerDelegate {
     private var count: Int { own.isEmpty ? all.count : shown.count }
     /// The last of five tabs leads to those that have no room.
     private var most: Int { count > 5 ? 4 : count }
-    private lazy var more = UINavigationController(rootViewController: MoreTabs(self))
+    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = "More"; return n }()
     open var moreNavigationController: UINavigationController { more }
     private func controller(_ i: Int) -> UIViewController? { own.isEmpty ? all.indices.contains(i) ? all[i] : nil : shown.indices.contains(i) ? shown[i].viewController : nil }
     fileprivate var rest: [UIViewController] { (most..<max(most, count)).compactMap(controller) }
@@ -337,13 +337,27 @@ extension UITabBarControllerDelegate {
 private final class MoreTabs: UITableViewController {
     private weak var tabs: UITabBarController?
     init(_ t: UITabBarController) { tabs = t; super.init(style: .plain); title = "More" }
+    /// Their pictures take the same room, that of the widest.
+    private final class Row: UITableViewCell {
+        var wide: CGFloat = 0
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard wide > 0, let i = imageView, let t = textLabel else { return }
+            i.frame = CGRect(x: 15, y: ((contentView.bounds.height - i.frame.height) / 2 * 3).rounded() / 3, width: wide, height: i.frame.height)
+            t.frame = CGRect(x: 30 + wide, y: t.frame.minY, width: t.frame.maxX - 30 - wide, height: t.frame.height)
+        }
+    }
+    func dress() {
+        navigationItem.rightBarButtonItem = tabs?.customizableViewControllers?.isEmpty ?? true ? nil : UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { _ in unready("tabs that somebody puts in another order") })
+    }
     required init?(coder: NSCoder) { nil }
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); tableView.reloadData() }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); dress(); tableView.reloadData() }
     override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { tabs?.rest.count ?? 0 }
     override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
-        let c = UITableViewCell(style: .default, reuseIdentifier: nil), item = tabs!.rest[i.row].tabBarItem!
+        let c = Row(style: .default, reuseIdentifier: nil), all = tabs!.rest.map { $0.tabBarItem! }, item = all[i.row]
         c.textLabel?.text = item.words
         c.imageView?.image = item.image
+        c.wide = item.image == nil ? 0 : all.compactMap { $0.image?.size.width }.max() ?? 0
         c.accessoryType = .disclosureIndicator
         return c
     }

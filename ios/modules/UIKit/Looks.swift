@@ -198,11 +198,11 @@ import CoreGraphics
         if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
     }
     // The tabs at the bottom: each is as wide as the longest of their names asks, and they lie a little over each other.
-    public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue), tabMiddle: CGFloat = 20
+    public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
     public static func tabs(_ names: [String]) -> (one: CGFloat, step: CGFloat) {
         let font = UIFont.systemFont(ofSize: 10, weight: .medium), widest = names.map { NSAttributedString(string: $0, attributes: [.font: font]).lines(font: font).size.width }.max() ?? 0, n = CGFloat(names.count)
         if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
-        let one = max(94, widest + 56)
+        let one = max(94, widest.rounded(.up) + 56)
         return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
     }
     /// What lies under the one that shows

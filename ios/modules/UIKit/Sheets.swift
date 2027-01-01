@@ -394,8 +394,7 @@ private final class Pulls: UIGestureRecognizer {
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
-    var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { tell(self) } } }
-    private func tell(_ v: UIView) { v.safeAreaInsetsDidChange(); v.subviews.forEach(tell) }
+    var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
 }

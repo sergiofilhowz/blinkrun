@@ -202,7 +202,10 @@ final class BarButton: UIControl {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
         if inPlace {} else if let v = topItem?.titleView { all.append(v) } else if let title, !title.isEmpty {
             let big = isLarge && gone < Self.tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
-            all.append(AskedPiece(self, .staticText, title, big ? CGRect(x: 16, y: Self.high + 3.67 - gone, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s)))
+            let r = big ? CGRect(x: 16, y: Self.high + 3.67 - gone, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            // Whole pixels around it, as a label has
+            let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
+            all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
         }
         if isStacked, let b = seeker?.searchBar { all += b.subviews }
         return AskedPart(.navigationBar, all, byPlace: true, frame: convert(CGRect(x: 0, y: 0, width: bounds.width, height: full - min(max(0, gone), isLarge ? Self.tall : 0)), to: nil), symbol: title ?? "")

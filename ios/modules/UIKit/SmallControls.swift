@@ -192,6 +192,6 @@ import CoreGraphics
     }
     open override func cancelTracking(with event: UIEvent?) { interactionState = .none }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "page \(now + 1) of \(many)", .adjustable) }
-    open override var part: AskedPart? { AskedPart(.pageIndicator, [], frame: convert(bounds.insetBy(dx: 0, dy: -2.5), to: nil)) }
+    open override var part: AskedPart? { AskedPart(.pageIndicator, [], frame: convert(CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 5), to: nil)) }
 }
 @MainActor @preconcurrency open class UIPageControlProgress: NSObject { open var currentProgress: Float = 0, isProgressVisible = true }
