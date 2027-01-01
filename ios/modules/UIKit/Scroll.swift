@@ -191,8 +191,8 @@ extension UIScrollViewDelegate {
     public private(set) lazy var pinchGestureRecognizer: UIPinchGestureRecognizer? = { let g = UIPinchGestureRecognizer(); addGestureRecognizer(g); return g }()
     open func touchesShouldBegin(_ touches: Set<UITouch>, with event: UIEvent?, in view: UIView) -> Bool { true }
     open func touchesShouldCancel(in view: UIView) -> Bool { true }
-    public private(set) lazy var contentLayoutGuide = UILayoutGuide(self) { v in CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
-    public private(set) lazy var frameLayoutGuide = UILayoutGuide(self) { v in v.bounds }
+    public var contentLayoutGuide: UILayoutGuide { guide("UIScrollView-contentLayoutGuide", .content) }
+    public var frameLayoutGuide: UILayoutGuide { guide("UIScrollView-frameLayoutGuide", .frame) }
     open func stopScrollingAndZooming() { stops() }
 }
 

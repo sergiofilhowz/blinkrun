@@ -29,7 +29,10 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     open func viewWillTransition(to: CGSize, with: any UIViewControllerTransitionCoordinator) {}
-    open func updateViewConstraints() {}
+    open func updateViewConstraints() { view.updateConstraints() }
+    /// What its view keeps free at the sides at least, unless it says that it doesn't want that.
+    open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let w = viewIfLoaded?.bounds.width ?? 0, n: CGFloat = w >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
+    open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private var seen = false
     /// `lasts`: how long it takes to get there.
