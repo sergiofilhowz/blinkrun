@@ -53,6 +53,7 @@ const HELP: String = """
       --offline                        without a network: the app reaches nobody, not even this machine, as an
                                        iPhone in flight mode
       -e <NAME=value>                  a variable around the app
+      --profile                        say in the output's folder, in `profile`, where the time of each process went
 
     Options of test:
       -j, --workers <n>                processes at once (default: as many as processors)
@@ -65,7 +66,6 @@ const HELP: String = """
       --output <folder>                results.json and junit.xml go there too, and what tests attach: to
                                        attachments/<Class.test>, where a test that passed leaves only what it
                                        keeps always
-      --profile                        say in the output's folder where the time of each process went
       TEST_RUNNER_<NAME>=value         around the command does what -e does, as with xcodebuild
 
     """

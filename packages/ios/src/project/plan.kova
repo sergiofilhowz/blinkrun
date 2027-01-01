@@ -2,6 +2,7 @@ import ios::plist
 import std
 import std::fs
 import std::path
+import std::unicode
 
 // What there is to compile, whoever wrote it down: an Xcode project or a Package.swift.
 
@@ -143,6 +144,23 @@ fn entries(folder: String, io: std::Io) List<fs::DirEntry> {
     return out
 }
 
+// A Mac's disk doesn't tell `a` from `A`, so what a project says may be written otherwise than what
+// is there: the path as it is here, or as it was when nothing is like it.
+fn as_it_is(at: String, io: std::Io) String {
+    let found: ?fs::Stat!std::IoError = fs::stat(at, io)
+    if (found.error == null && found != null) || !at.starts_with("/") || at == "/" {
+        return at.clone()
+    }
+    let around: String = as_it_is(path::dirname(at), io)
+    let name: String = unicode::lower(path::basename(at))
+    for one in entries(around, io) {
+        if unicode::lower(one.name) == name {
+            return "${around.trim_suffix("/")}/${one.name}"
+        }
+    }
+    return at.clone()
+}
+
 fn is_folder(at: String, io: std::Io) bool {
     let found: ?fs::Stat!std::IoError = fs::stat(at, io)
     if found.error != null || found == null {
@@ -160,13 +178,14 @@ fn is_file(at: String, io: std::Io) bool {
 }
 
 // Folders that are one thing, with a name of their own
-const WHOLE: [9]String = [
+const WHOLE: [10]String = [
     ".lproj",
     ".bundle",
     ".xcassets",
     ".icon",
     ".docc",
     ".xcdatamodeld",
+    ".xcdatamodel",
     ".xcmappingmodel",
     ".framework",
     ".xcframework",

@@ -1,0 +1,426 @@
+import std
+
+// How Apple's compiler names declarations and types where it refuses something. What is said in its
+// words can be looked up, and is what people know from Xcode.
+
+// How sure a refusal is of being an error.
+pub enum How implements std::Equality {
+    // An error in every language.
+    Hard,
+    // In Swift 5 a warning, which says so.
+    Six,
+    // A warning, which says that it won't stay one.
+    Later,
+    // A warning.
+    Mild,
+}
+
+// Refuses what is at `at`, in the words of Apple's compiler.
+fn (w: mut Program)->refuse_at(node: u32, place: u32, text: String, how: How) {
+    if w.rules.quiet {
+        return
+    }
+    var at: u32 = place
+    if w.rules.instead != 0 {
+        at = w.rules.instead
+    }
+    var mild = false
+    var more = ""
+    match how {
+        How.Hard => {}
+        How.Six => {
+            if !w.modules[usize(w.module_at(at))].six {
+                mild = true
+                more = "; this is an error in the Swift 6 language mode"
+            }
+        }
+        How.Later => {
+            mild = true
+            more = "; this will be an error in a future Swift language mode"
+        }
+        How.Mild => mild = true
+    }
+    if (mild && !w.warns) || w.problems.len() >= 10000 {
+        return
+    }
+    for i in 0..<w.problems.len() {
+        let j: usize = w.problems.len() - 1 - i
+        if i > 50 {
+            break
+        }
+        if (
+            w.problems[j].at == at
+            && w.problems[j].mild == mild
+            && w.problems[j].text.starts_with(text)
+        ) {
+            return
+        }
+    }
+    w.problems->push(Problem{ node: node, at: at, text: "${text}${more}", mild: mild, .. })
+}
+
+fn (w: mut Program)->refuse(node: u32, text: String, how: How) {
+    w->refuse_at(node, w.name_place(node), text, how)
+}
+
+fn (w: Program).module_at(at: u32) u32 {
+    for f in w.files {
+        if at >= f.from && at <= f.to {
+            return f.module
+        }
+    }
+    return 0
+}
+
+// Where the name of something begins: of `a.b` it is `b`.
+fn (w: Program).name_place(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Member => {
+            if n.a == 0 {
+                return n.at
+            }
+            return w.last_name(n)
+        }
+        Nk.Call, Nk.Specialized, Nk.Labelled => return w.name_place(n.a)
+        _ => return n.at
+    }
+}
+
+fn (w: Program).last_name(n: Node) u32 {
+    let base: Node = w.node(n.a)
+    var i: u32 = base.end
+    for i < n.end {
+        let b: u8 = w.p.src[usize(i)]
+        if b != '.' && b != '?' && b != '!' && !is_space(b) {
+            if b == '/' {
+                // A comment between the two
+                for i < n.end && w.p.src[usize(i)] != '\n' {
+                    i += 1
+                }
+                continue
+            }
+            return i
+        }
+        i += 1
+    }
+    return n.at
+}
+
+// Where a declaration has its name.
+fn (w: Program).place_of_decl(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    var node: u32 = d.node
+    if w.node(node).kind == Nk.Bind {
+        node = w.node(node).a
+    }
+    let n: Node = w.node(node)
+    var word = ""
+    match n.kind {
+        Nk.Function => word = "func"
+        Nk.Struct => word = "struct"
+        Nk.Class => word = "class"
+        Nk.Enum => word = "enum"
+        Nk.Actor => word = "actor"
+        Nk.Protocol => word = "protocol"
+        Nk.TypeAlias => word = "typealias"
+        Nk.Init => word = "init"
+        Nk.Subscript => word = "subscript"
+        Nk.Deinit => word = "deinit"
+        Nk.Extension => word = "extension"
+        _ => return n.at
+    }
+    // Attributes and modifiers may stand on lines before it.
+    var i: usize = usize(n.at)
+    if d.mods != 0 && usize(w.node(d.mods).end) > i {
+        i = usize(w.node(d.mods).end)
+    }
+    let end: usize = usize(n.end)
+    for i + word.len() <= end {
+        if w.p.src[i..<(i + word.len())] == word {
+            if n.kind == Nk.Init || n.kind == Nk.Subscript || n.kind == Nk.Deinit {
+                return u32(i)
+            }
+            i += word.len()
+            for i < end && is_space(w.p.src[i]) {
+                i += 1
+            }
+            return u32(i)
+        }
+        i += 1
+    }
+    return n.at
+}
+
+// `instance method 'f(x:)'`
+fn (w: mut Program)->words_for(decl: u32) String {
+    return "${w.told_kind(decl)} '${w->told_name(decl)}'"
+}
+
+fn (w: Program).told_kind(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    let holder: u32 = w.holder(decl)
+    var of_type = ""
+    if (d.flags & D_STATIC) != 0 {
+        of_type = "static "
+        if d.mods != 0 && (w.node(d.mods).a & MOD_CLASS) != 0 {
+            of_type = "class "
+        }
+    }
+    match d.kind {
+        Dk.Function => {
+            if w.is_operator(d.name) {
+                return "operator function"
+            }
+            if (d.flags & D_LOCAL) != 0 {
+                return "local function"
+            }
+            if holder == 0 {
+                return "global function"
+            }
+            if of_type != "" {
+                return "${of_type}method"
+            }
+            return "instance method"
+        }
+        Dk.Init => return "initializer"
+        Dk.Deinit => return "deinitializer"
+        Dk.Subscript => return "${of_type}subscript"
+        Dk.Var => {
+            if holder != 0 {
+                return "${of_type}property"
+            }
+            if (d.flags & D_ARGUMENT) != 0 {
+                return "parameter"
+            }
+            if (d.flags & D_LET) != 0 {
+                return "let"
+            }
+            return "var"
+        }
+        Dk.Case => return "enum case"
+        Dk.Struct => return "struct"
+        Dk.Class => return "class"
+        Dk.Enum => return "enum"
+        Dk.Actor => return "actor"
+        Dk.Protocol => return "protocol"
+        Dk.Extension => return "extension"
+        Dk.Alias => return "type alias"
+        Dk.Associated => return "associated type"
+        Dk.Generic => return "generic parameter"
+        _ => return "declaration"
+    }
+}
+
+// `f(x:_:)`, `x`, `init()`
+fn (w: mut Program)->told_name(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    var out: String = w.name_of(d.name).clone()
+    match d.kind {
+        Dk.Init => out = "init"
+        Dk.Deinit => return "deinit"
+        Dk.Subscript => out = "subscript"
+        Dk.Function => {}
+        Dk.Case => {
+            if d.node == 0 || w.node(d.node).b == 0 {
+                return out
+            }
+        }
+        Dk.Extension => return w.name_of(w.decl(d.info).name).clone()
+        _ => return out
+    }
+    if w.is_operator(d.name) {
+        return out
+    }
+    w->type_of(decl)
+    let now: Decl = w.decl(decl)
+    if (d.kind == Dk.Function || d.kind == Dk.Case) && now.count > 0 {
+        // Where no argument has a label, the name is enough.
+        var plain = true
+        for i in 0..<now.count {
+            plain = plain && w.params[usize(now.info + i)].label == 0
+        }
+        if plain {
+            return out
+        }
+    }
+    out->append("(")
+    for i in 0..<now.count {
+        let label: u32 = w.params[usize(now.info + i)].label
+        if label == 0 {
+            out->append("_:")
+        } else {
+            out->append("${w.name_of(label)}:")
+        }
+    }
+    out->append(")")
+    return out
+}
+
+// A type as it is mostly written: `[Int]`, `String?`
+pub fn (w: mut Program)->told_type(type: u32) String {
+    var out = ""
+    w->tell_type(mut out, type)
+    return out
+}
+
+fn (w: mut Program)->tell_type(out: mut String, type: u32) {
+    let t: Ty = w.types.at(type)
+    match t.kind {
+        Kd.Nominal => {
+            let inner: u32 = w.unwrapped(type)
+            if inner != 0 {
+                let under: Ty = w.types.at(inner)
+                let wide: bool = (
+                    under.kind == Kd.Function || (under.kind == Kd.Any && inner != T_ANY)
+                )
+                if wide {
+                    out->append("(")
+                }
+                w->tell_type(mut out, inner)
+                if wide {
+                    out->append(")")
+                }
+                out->append("?")
+                return
+            }
+            if w.is_core(type, W_BIG_ARRAY) && t.count == 1 {
+                out->append("[")
+                w->tell_type(mut out, w.types.part(type, 0))
+                out->append("]")
+                return
+            }
+            if w.is_core(type, W_BIG_DICTIONARY) && t.count == 2 {
+                out->append("[")
+                w->tell_type(mut out, w.types.part(type, 0))
+                out->append(" : ")
+                w->tell_type(mut out, w.types.part(type, 1))
+                out->append("]")
+                return
+            }
+            w->tell_nominal(mut out, t.a, type)
+        }
+        Kd.Tuple => {
+            out->append("(")
+            for i in 0..<(usize(t.count) / 2) {
+                if i > 0 {
+                    out->append(", ")
+                }
+                if w.types.part(type, 2 * i) != 0 {
+                    out->append("${w.name_of(w.types.part(type, 2 * i))}: ")
+                }
+                w->tell_type(mut out, w.types.part(type, 2 * i + 1))
+            }
+            out->append(")")
+        }
+        Kd.Function => w->tell_function(mut out, type, t)
+        Kd.Meta => {
+            let wide: bool = w.types.kind(t.a) == Kd.Function
+            if wide {
+                out->append("(")
+            }
+            w->tell_type(mut out, t.a)
+            if wide {
+                out->append(")")
+            }
+            out->append(".Type")
+        }
+        Kd.Any => w->show_into(mut out, type, AS_WRITTEN)
+        Kd.Member => {
+            w->tell_type(mut out, t.a)
+            out->append(".")
+            out->append(w.name_of(w.types.part(type, 0)))
+        }
+        Kd.Inout => w->tell_type(mut out, t.a)
+        Kd.Dynamic => w->tell_type(mut out, t.a)
+        Kd.Each => {
+            out->append("repeat ")
+            w->tell_type(mut out, t.a)
+        }
+        Kd.Opened => w->tell_type(mut out, t.a)
+        _ => w->show_into(mut out, type, AS_WRITTEN)
+    }
+}
+
+fn (w: mut Program)->tell_function(out: mut String, type: u32, t: Ty) {
+    if (t.a & FUN_ERASED) != 0 {
+        out->append("@isolated(any) ")
+    }
+    let actor: u32 = w.actor_in(type)
+    if actor != 0 {
+        out->append("@${w.name_of(w.decl(actor).name)} ")
+    }
+    if (t.a & FUN_SENDABLE) != 0 {
+        out->append("@Sendable ")
+    }
+    if (t.a & FUN_C) != 0 {
+        out->append("@convention(c) ")
+    }
+    if (t.a & FUN_BLOCK) != 0 {
+        out->append("@convention(block) ")
+    }
+    out->append("(")
+    for i in 0..<w.types.arity(type) {
+        if i > 0 {
+            out->append(", ")
+        }
+        let marks: u32 = w.types.param_flags(type, i)
+        if (marks & ARG_ISOLATED) != 0 {
+            out->append("isolated ")
+        }
+        if (marks & ARG_INOUT) != 0 {
+            out->append("inout ")
+        }
+        let one: u32 = w.types.param(type, i)
+        if w.types.kind(one) == Kd.Function && (w.types.at(one).a & FUN_ESCAPING) != 0 {
+            out->append("@escaping ")
+        }
+        w->tell_type(mut out, one)
+        if (marks & ARG_VARIADIC) != 0 {
+            out->append("...")
+        }
+    }
+    out->append(")")
+    if (t.a & FUN_ASYNC) != 0 {
+        out->append(" async")
+    }
+    if (t.a & FUN_THROWS) != 0 {
+        out->append(" throws")
+        if w.types.thrown(type) != 0 {
+            out->append("(")
+            w->tell_type(mut out, w.types.thrown(type))
+            out->append(")")
+        }
+    }
+    out->append(" -> ")
+    w->tell_type(mut out, w.types.result(type))
+}
+
+// A type declared somewhere: `type` has its arguments, those of what is around it first.
+fn (w: mut Program)->tell_nominal(out: mut String, decl: u32, type: u32) {
+    let d: Decl = w.decl(decl)
+    let around: u32 = w.type_around(d.parent)
+    if around != 0 && (d.flags & D_LOCAL) == 0 {
+        w->tell_nominal(mut out, around, type)
+        out->append(".")
+    }
+    out->append(w.name_of(d.name))
+    let g: usize = usize(w->generics_of(decl))
+    let count: usize = usize(w.types.at(type).count)
+    if w.generics[g].owner != decl || count == 0 {
+        return
+    }
+    let first: usize = usize(w.generics[g].count_around)
+    let last: usize = w.generics[g].all.len()
+    if first >= last || last > count {
+        return
+    }
+    out->append("<")
+    for i in first..<last {
+        if i > first {
+            out->append(", ")
+        }
+        w->tell_type(mut out, w.types.part(type, i))
+    }
+    out->append(">")
+}

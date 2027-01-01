@@ -153,7 +153,7 @@ final class KeysView: UIView {
         return i + 1 < all.count && all[i + 1].isSecureTextEntry
     }
     /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
-    private var hasRow: Bool { !isPad && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
+    private var hasRow: Bool { !isPad && Menus.list == nil && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
     var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : hasRow ? 328 : 301 }
     /// The phone lies on its side: the keys are wide and low.
     private var lies: Bool { Phone.current.isLying }

@@ -2182,6 +2182,10 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 if type == 0 && b.literals != 0 {
                     // `(x ? 1 : 0) | y`
                     type = w->type_of_literals(b.literals)
+                    if type != 0 && (b.literals & (u32(1) << LIT_NIL)) != 0 {
+                        // `[nil, 1].last! == 1`
+                        type = w->optional(type)
+                    }
                 }
                 if type == 0 {
                     // `(x ? [1] : []) + (y ? [2] : [])`
@@ -2634,6 +2638,13 @@ fn (b: Bounds).is_of_lists() bool {
     )
 }
 
+// Whether what goes into it is one literal of a list or of a dictionary, or some of the same kind.
+fn (b: Bounds).has_lists() bool {
+    return (
+        b.is_of_lists() || (b.below == 1 && b.lower == 0 && b.upper == 0 && b.lists + b.tables == 1)
+    )
+}
+
 // Whether it can only be the one thing that goes into it.
 fn (b: Bounds).is_direct() bool {
     return b.conforms && b.only != 0 && b.below == 1 && b.upper == 0
@@ -2737,6 +2748,8 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         }
                         if out.upper == 0 || w.types.kind(out.upper) == Kd.Any {
                             out.upper = up
+                        } else if !w.types.has(up, HAS_VAR) && !w.types.has(out.upper, HAS_VAR) {
+                            out.upper = w->meet(out.upper, up)
                         }
                     }
                 }
@@ -2748,6 +2761,26 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         }
     }
     return out
+}
+
+// Of two types that something goes to, the one that goes to the other: a `T: Base` that is to be a
+// `Sub?` is a `Sub`.
+fn (w: mut Program)->meet(a: u32, b: u32) u32 {
+    let p: u32 = w.unwrapped(a)
+    let q: u32 = w.unwrapped(b)
+    if (p == 0) != (q == 0) {
+        if p != 0 && w->may_go(p, b, NO_GENERICS) {
+            return p
+        }
+        if q != 0 && w->may_go(q, a, NO_GENERICS) {
+            return q
+        }
+        return a
+    }
+    if a != b && w->may_go(b, a, NO_GENERICS) && !w->may_go(a, b, NO_GENERICS) {
+        return b
+    }
+    return a
 }
 
 // The type that values of both types can go to.
@@ -2950,6 +2983,14 @@ fn (w: mut Program)->next_step() Step {
             Ck.Wrap => {
                 // `let x: Int? = try? f { throw Bad() }`: what it goes to says what is tried.
                 let goal: u32 = w->head(c.b)
+                let from: u32 = w->head(c.a)
+                if best.rank > 189 && w.types.kind(from) == Kd.Var {
+                    // `[[1]].first?[0] == x`: whichever number it is, it isn't an optional.
+                    let b: Bounds = w->bounds_of(from)
+                    if b.literals != 0 && b.lower == 0 && (b.literals & (u32(1) << LIT_NIL)) == 0 {
+                        best = Step{ kind: Sk.Wrap, at: u32(i), rank: 189 }
+                    }
+                }
                 if best.rank > 440 && w.types.kind(goal) != Kd.Var {
                     best = Step{ kind: Sk.Wrap, at: u32(i), rank: 440 }
                 }
@@ -3116,6 +3157,18 @@ fn (w: mut Program)->next_step() Step {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
             rank = 189
         }
+        if (
+            rank > 189
+            && info.kind == V_PLAIN
+            && b.lower == 0
+            && (b.literals != 0 || b.has_lists())
+            && best.rank > 189
+            && w->is_member_base(i)
+        ) {
+            // `["a"].first?.isEmpty == false`, `[[1]].first?.count == 1`: what is asked of the text
+            // or the list says what is compared.
+            rank = 189
+        }
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
@@ -3124,6 +3177,10 @@ fn (w: mut Program)->next_step() Step {
             // `f(["a": one])` with more than one `f`: the one that is chosen may take it as an
             // `Any`.
             rank = 90
+        }
+        if rank == 10 && info.kind == V_PLAIN && w->is_widened(v, b.lower) {
+            // `["a": one].merging(more) { … }` with a `more` of `Any`s: that is what both are of.
+            rank = 205
         }
         if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
@@ -3391,6 +3448,41 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
     return false
 }
 
+// Whether `v` is what a literal is of, and some call that isn't chosen yet has a list or the like
+// of something wider.
+fn (w: mut Program)->is_widened(v: u32, lower: u32) bool {
+    let kind: Nk = w.node(w.info(v).node).kind
+    if lower == 0 || (kind != Nk.ArrayLiteral && kind != Nk.DictionaryLiteral) {
+        return false
+    }
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        var call: u32 = 0
+        if !c.done && c.kind == Ck.Pick {
+            call = c.b
+        } else if !c.done && c.kind == Ck.Member {
+            call = c.d
+        }
+        if call == 0 {
+            continue
+        }
+        let info: CallInfo = w.s.calls[usize(call) - 1]
+        for k in 0..<usize(info.count) {
+            let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
+            if w.types.kind(given) != Kd.Nominal {
+                continue
+            }
+            for n in 0..<usize(w.types.at(given).count) {
+                let part: u32 = w->head(w.types.part(given, n))
+                if part != lower && w->may_go(lower, part, NO_GENERICS) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
 // Whether it is what a literal of a dictionary is of, and that is given away. A list goes to one of
 // wider types by itself, so it needn't wait.
 fn (w: mut Program)->is_in_given(v: u32) bool {
@@ -3497,12 +3589,13 @@ fn (w: mut Program)->is_asked_member(v: u32) bool {
     return false
 }
 
+// Whether something is asked of this variable: a member, or what is in it.
 fn (w: mut Program)->is_member_base(variable: usize) bool {
     var at: u32 = w.s.infos[variable].wait
     for at != 0 {
         let one: Wait = w.s.waits[usize(at)]
         let c: Con = w.s.cons[usize(one.con)]
-        if c.kind == Ck.Member && !c.done {
+        if (c.kind == Ck.Member || c.kind == Ck.Unwrap) && !c.done {
             let base: u32 = w->head(c.a)
             if w.types.kind(base) == Kd.Var && usize(w.types.at(base).a - w.s.base) == variable {
                 return true
@@ -3845,6 +3938,8 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
     } else if b.is_direct() && info.kind == V_PLAIN {
         ways->push(b.only)
+    } else if info.kind == V_PLAIN && b.has_lists() {
+        ways->push(w->default_type(b.only))
     } else if b.lower != 0 {
         var first: u32 = b.lower
         if (b.literals & (u32(1) << LIT_NIL)) != 0 && w.unwrapped(first) == 0 {
@@ -4302,8 +4397,13 @@ fn (w: mut Program)->is_better(made: Solution) bool {
             ) {
                 let x = Choice{ decl: n.a, base: n.c, how: n.how }
                 let y = Choice{ decl: o.a, base: o.c, how: o.how }
-                let up: bool = w->outranks(x, y)
-                let down: bool = w->outranks(y, x)
+                var up: bool = w->outranks(x, y)
+                var down: bool = w->outranks(y, x)
+                if up && down && w.decl(n.a).kind == Dk.Function {
+                    // They take the same: what they give tells, a `T?` before a `T`.
+                    up = w->types_go(n.a, o.a, As.Given)
+                    down = w->types_go(o.a, n.a, As.Given)
+                }
                 if up && !down {
                     better += 1
                 } else if down && !up {
@@ -4414,11 +4514,13 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     )
 }
 
-// What of two declarations is compared: all there is, the types that they are of, or what they take
+// What of two declarations is compared: all there is but results, the types that they are of, what
+// they take, or what they give
 enum As implements std::Equality {
     Whole,
     Selves,
     Taken,
+    Given,
 }
 
 // Whether the types of `x` go where those of `y` do, its own type parameters being whatever they
@@ -4449,13 +4551,17 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     var fits = true
     // What an operator is a member of says nothing: `+` of a `Self` and another, and the other way.
     let by_self: bool = how != As.Whole || !w.is_operator(w.decl(x).name)
-    if holder_x != 0 && holder_y != 0 && how != As.Taken && by_self {
+    if holder_x != 0 && holder_y != 0 && (how == As.Whole || how == As.Selves) && by_self {
         let from: u32 = w->self_type(x)
         let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)
     }
+    if how == As.Given {
+        // Not by conversion: a `T` would go into a `T?` too.
+        fits = w->relate_heads(w.types.result(p), w.types.result(open_type), Ck.Equal, 0)
+    }
     for i in 0..<w.types.arity(p) {
-        if fits && how != As.Selves {
+        if fits && (how == As.Whole || how == As.Taken) {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             fits = w->relate_heads(from, to, Ck.Convert, 0)

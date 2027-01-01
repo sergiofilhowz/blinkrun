@@ -537,7 +537,17 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                             }
                         }
                     }
-                    _ => {}
+                    W_ISOLATED => {
+                        if w.whole {
+                            flags |= FUN_ERASED
+                        }
+                    }
+                    _ => {
+                        if w.whole && w.actors.contains(one.a) {
+                            let actor: u32 = w->type_named(one.a, at.ctx, at.file)
+                            flags |= w->actor_bits(actor)
+                        }
+                    }
                 }
             }
             if (flags & FUN_MAIN) != 0 || w.has_attribute(n.b, W_CONCURRENT) {
@@ -1390,6 +1400,12 @@ fn (w: mut Program)->join_any(found: mut List<u32>, above: mut u32, node: u32, a
             return
         }
         Nk.TypeName => {
+            let hidden: u32 = w->protocol_behind(n, at)
+            if hidden != 0 {
+                found->push(hidden)
+                found->push(0)
+                return
+            }
             if n.b != 0 {
                 let decl: u32 = w->protocol_named(n, at)
                 if decl != 0 {
@@ -1417,6 +1433,23 @@ fn (w: mut Program)->join_any(found: mut List<u32>, above: mut u32, node: u32, a
     } else if type != T_ERROR {
         above.* = type
     }
+}
+
+// `C: Collection` in a type that answers a protocol with an associated type `Collection`: what that
+// is for this type isn't a protocol, so that the one of this name which everybody sees is meant.
+fn (w: mut Program)->protocol_behind(n: Node, at: Where) u32 {
+    if n.c != 0 || n.b != 0 {
+        return 0
+    }
+    let near: u32 = w->type_named(n.a, at.ctx, at.file)
+    if w.decl(near).kind != Dk.Associated {
+        return 0
+    }
+    let found: u32 = w->type_named(n.a, 0, at.file)
+    if w.decl(found).kind == Dk.Protocol {
+        return found
+    }
+    return 0
 }
 
 fn (w: mut Program)->protocol_named(n: Node, at: Where) u32 {

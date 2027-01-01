@@ -144,11 +144,11 @@ final class SidePan: UIPanGestureRecognizer {
     }
     /// One that stays although it was to be deleted is back where it was.
     private func press(_ s: RowSide, _ i: Int) {
-        let was = list?.rows.count
+        let was = list?.many
         s.buttons[i].press()
         paints()
         list?.host?.settled { [weak self, weak s] in
-            guard let self, let s, self.row(s) != nil, self.list?.rows.count == was else { return }
+            guard let self, let s, self.row(s) != nil, self.list?.many == was else { return }
             s.aside.go(0)
             self.paints()
         }

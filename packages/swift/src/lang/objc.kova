@@ -219,6 +219,15 @@ pub fn (w: mut Program)->class_by_name(name: String) u32 {
     let parts: ?std::Cut = name.cut(".")
     if parts != null {
         for i in 0..<w.modules.len() {
+            // `.Book` is the `Book` of whichever module of the app has one.
+            if parts.before == "" {
+                let atom: u32 = w.p.atoms->intern(parts.after.bytes())
+                let mine: u32 = w.global_named(u32(i), atom)
+                if !w.modules[i].library && mine != 0 && w.decl(mine).kind == Dk.Class {
+                    return mine
+                }
+                continue
+            }
             if w.name_of(w.modules[i].name) != parts.before {
                 continue
             }

@@ -1489,6 +1489,7 @@ fn (w: mut Program)->key_path(node: u32, n: Node) u32 {
             Nk.PathIndex => {
                 let call: u32 = w->arguments_of(part, p.a, 0)
                 let f: u32 = w->result_of(Ck.Member, at, W_SUBSCRIPT, call + 1, part)
+                w.s.keyed = true
                 at = w->result_of(Ck.Apply, f, call, 0, part)
             }
             Nk.PathChain => {
@@ -1812,7 +1813,7 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
                 shape.throws = true
             }
         }
-        Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Extension => return
+        Nk.Function, Nk.Accessor, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Extension => return
         _ => {}
     }
     let parts: String = n.kind.parts_of()
