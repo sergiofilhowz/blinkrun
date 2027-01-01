@@ -415,6 +415,7 @@ final class Hairline: UIView {
         arrange(CGSize(width: target.width, height: bounds.height))
         let wide = contentView.bounds.width
         if let shown {
+            if shown.frame != contentView.bounds { shown.frame = contentView.bounds }
             let s = shown.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
             return CGSize(width: target.width, height: (shown is UIListContentView ? max(52, s.height) : s.height) + 1)
         }

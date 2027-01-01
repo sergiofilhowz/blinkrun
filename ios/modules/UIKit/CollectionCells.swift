@@ -152,6 +152,8 @@ import CoreGraphics
         update()
         if !a.guesses.wide, bounds.width != a.size.width { bounds.size.width = a.size.width }
         arrange(CGSize(width: a.size.width, height: bounds.height))
+        // How far it is from the edges counts for what its margins are.
+        if let shown, shown.frame != contentView.bounds { shown.frame = contentView.bounds }
         let w = contentView.bounds.width, out = a.size.width - w, b = a.copy() as! UICollectionViewLayoutAttributes
         b.size.width = w
         guard let s = shown.map({ v in v.systemLayoutSizeFitting(CGSize(width: a.guesses.wide ? 0 : w, height: a.guesses.high ? 0 : a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required) }) ?? fit(contentView, b) else { return nil }
