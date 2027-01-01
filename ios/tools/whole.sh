@@ -159,7 +159,7 @@ wrong() {
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
     programs|c|refused) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;
-    tests) grep -E '^fail|error\[' "$out/$1.log" ;;
+    tests) grep -A1 -E '^FAIL|error\[' "$out/$1.log" ;;
     esac | grep . || tail -5 "$out/$1.log"
 }
 
@@ -201,10 +201,13 @@ else
         return 1
     }
     pids=()
+    # Tests of the packages read fonts/ (docs/SUITES.md), which git doesn't know and so isn't there: many pass without having looked.
     # shellcheck disable=SC2046
-    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused tests') & pids+=($!); }
+    { away vps $(of 'example suites') & pids+=($!); away vps2 $(of 'types c refused') & pids+=($!); }
     # shellcheck disable=SC2207
-    parts=($(of 'embedded programs offline'))
+    parts=($(of 'embedded programs offline tests'))
+    # The tests want some of this machine, too.
+    wants tests && export JOBS=${JOBS:-3}
     if [ ${#parts[@]} -gt 0 ]; then local_parts || bad=1; fi
     for one in "${pids[@]}"; do wait "$one" || bad=1; done
     parts=("${all[@]}")
