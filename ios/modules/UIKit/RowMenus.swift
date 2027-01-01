@@ -72,9 +72,10 @@ extension UIViewController {
         guard let cell = table.rowFace(i) else { return }
         table.rowsLetGo()
         asked = nil
-        let m = c.actionProvider?([])
-        guard let m else { return }
-        let own = c.shows(), shown = table.rowPreview(i, c) ?? UITargetedPreview(view: cell), moves = MenuMoves(own)
+        // A page can stand there without a menu.
+        let said = c.actionProvider?([]), own = c.shows()
+        guard let m = said ?? (own == nil ? nil : UIMenu()) else { return }
+        let shown = table.rowPreview(i, c) ?? UITargetedPreview(view: cell), moves = MenuMoves(own)
         open = i
         table.rowMenu(c, comes: true, moves)
         moves.go()

@@ -137,7 +137,9 @@ final class TitleTap: UIControl {
     required init?(coder: NSCoder) { nil }
     static let room: CGFloat = 7.333 + 17.333
     var words = ""
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words, nil, .button) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words + ", Actions Menu", nil, .button) }
+    /// The words of it alone are found, by whole pixels.
+    override var part: AskedPart? { AskedPart(.button, [], frame: convert(CGRect(x: 0, y: (bounds.midY * 3 - 31).rounded(.down) / 3, width: bounds.width - Self.room, height: 62 / 3), to: nil)) }
     override func accessibilityActivate() -> Bool { opens(); return true }
     override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { bar?.setNeedsDisplay(); setNeedsDisplay() } } }
     /// The system offers to give the screen another name, if an app hears of that.

@@ -55,6 +55,9 @@ extension UIScrollViewDelegate {
     }
     /// What was said of its edges: EdgeEffects.swift
     final var edges: EdgeEffects?
+    /// Whether that bar has a large title, folded away or not
+    final var isUnderLarge = false { didSet { if isUnderLarge != oldValue { roomChanged() } } }
+    func roomChanged() {}
     /// A bar over it that gets lower as it is scrolled, and higher again
     weak var bar: UINavigationBar?
     /// What is over it looks for what it goes with.
