@@ -96,7 +96,43 @@ final class MenuStage: UIView {
         }
         Frame.after(Growth.leaving.last!.at) { [self] in removeFromSuperview() }
     }
-    private func add(_ p: MenuPanel) { panels.append(p); addSubview(p); setNeedsLayout() }
+    private func add(_ p: MenuPanel) { panels.append(p); addSubview(p); setNeedsLayout(); asks(p) }
+
+    // MARK: What is there later
+    /// What came of the elements that are made when they are asked for, as long as this menu is open.
+    private var late: [ObjectIdentifier: [UIMenuElement]] = [:], waits: Set<ObjectIdentifier> = []
+    /// What stands for one of them, or none while it isn't there.
+    func made(of d: UIDeferredMenuElement) -> [UIMenuElement]? { d.kept ?? late[ObjectIdentifier(d)] }
+    private func asks(_ p: MenuPanel) {
+        for d in p.late where waits.insert(ObjectIdentifier(d)).inserted {
+            d.ask { [weak self] all in
+                guard let self else { return }
+                late[ObjectIdentifier(d)] = all
+                renew { $0.late.contains { $0 === d } }
+            }
+        }
+    }
+    /// Makes those again in which something is another than it was.
+    private func renew(_ which: (MenuPanel) -> Bool) {
+        for (i, old) in panels.enumerated() where which(old) {
+            // One that is still growing is ready first.
+            if old.isGrowing { old.once { [weak self, weak old] in self?.renew { $0 === old } }; return }
+            put(MenuPanel(old.menu, self, inside: old.isInside), for: i)
+        }
+    }
+    private func put(_ new: MenuPanel, for i: Int) {
+        let old = panels[i]
+        insertSubview(new, belowSubview: old)
+        new.opened = old.opened.flatMap { new.row(like: $0) }
+        old.removeFromSuperview()
+        panels[i] = new
+        (new.turned, new.frame) = (old.turned, old.frame)
+        setNeedsLayout()
+        layoutIfNeeded()
+        asks(new)
+    }
+    /// What an app makes of the menu that is seen: it takes its place.
+    func changes(_ f: (UIMenu) -> UIMenu) { if let p = panels.last { put(MenuPanel(f(p.menu), self, inside: p.isInside), for: panels.count - 1) } }
     override func layoutSubviews() { super.layoutSubviews(); place() }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
 
@@ -156,8 +192,10 @@ final class MenuStage: UIView {
     /// What was chosen happens once the menu is gone.
     func choose(_ e: UIMenuElement, _ row: MenuRow?) {
         if let m = e as? UIMenu, let row { return open(m, from: row) }
-        let stays = (e as? UIAction)?.attributes.contains(.keepsMenuPresented) == true, who = who
-        if !stays { Menus.close() }
+        let stays = e.flags.contains(.keepsMenuPresented), who = who
+        // Of a menu in which one alone is chosen, the one before isn't any more.
+        if let all = panels.last.flatMap({ $0.menu.only(e) }) { for o in all { o.mark = o === e ? .on : .off } }
+        if !stays { Menus.close() } else if panels.last?.late.isEmpty == true { renew { $0 === panels.last } }
         if let a = e as? UIAction { a.from = who; a.handler(a) }
         if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: nil, from: c, for: nil) }
     }
@@ -218,6 +256,9 @@ final class MenuPanel: UIView {
     private enum Part { case row(UIMenuElement), title(String, top: Bool), line, cells([UIMenuElement]), head(String) }
     private unowned let stage: MenuStage
     private let room = UIScrollView(), marked: Bool
+    let menu: UIMenu, isInside: Bool
+    /// What it asks for and doesn't have yet.
+    private(set) var late: [UIDeferredMenuElement] = []
     private var parts: [(part: Part, view: UIView?, high: CGFloat)] = [], isUnder = false
     /// The row that leads to the menu over this one.
     weak var opened: MenuRow?
@@ -225,11 +266,15 @@ final class MenuPanel: UIView {
     /// Over what it comes from, its rows go up from there: the first is the nearest.
     var turned = false { didSet { if oldValue != turned { setNeedsLayout() } } }
     init(_ m: UIMenu, _ s: MenuStage, inside: Bool = false) {
-        stage = s
-        var all: [Part] = []
+        (stage, menu, isInside) = (s, m, inside)
+        var all: [Part] = [], late: [UIDeferredMenuElement] = []
         func line() { if let last = all.last { if case .line = last { return }; all.append(.line) } }
         func gather(_ m: UIMenu) {
             for e in m.children {
+                if let d = e as? UIDeferredMenuElement {
+                    if let there = s.made(of: d) { gather(UIMenu(children: there)) } else { late.append(d); all.append(.row(d)) }
+                    continue
+                }
                 guard let one = e as? UIMenu, one.options.contains(.displayInline) else { if !e.isGone { all.append(.row(e)) }; continue }
                 if one.children.allSatisfy(\.isGone) { continue }
                 line()
@@ -256,7 +301,7 @@ final class MenuPanel: UIView {
             parts.append((p, v, h))
             y += h
         }
-        high = y
+        (high, self.late) = (y, late)
         super.init(frame: .zero)
         room.showsVerticalScrollIndicator = false
         room.layer.masksToBounds = true
@@ -266,6 +311,10 @@ final class MenuPanel: UIView {
     required init?(coder: NSCoder) { unready() }
     /// While it grows or goes: what out of, and whether back into it.
     private var growth: (swing: Swing, from: CGRect, goes: Bool)?
+    var isGrowing: Bool { growth?.goes == false }
+    func once(_ f: @escaping () -> Void) { growth?.swing.after(f) }
+    /// The row of this one for the same element as that of another.
+    func row(like r: MenuRow) -> MenuRow? { parts.lazy.compactMap { $0.view as? MenuRow }.first { $0.stands(for: r) } }
     func grow(_ r: CGRect, goes: Bool) {
         growth = (.menu, r, goes)
         room.layer.away = true
@@ -346,7 +395,10 @@ extension UIMenuElement {
     var isGone: Bool { flags.contains(.hidden) }
     var isOff: Bool { flags.contains(.disabled) }
     var isOn: Bool { mark != .off }
-    var mark: State { (self as? UIAction)?.state ?? (self as? UICommand)?.state ?? .off }
+    var mark: State {
+        get { (self as? UIAction)?.state ?? (self as? UICommand)?.state ?? .off }
+        set { (self as? UIAction)?.state = newValue; (self as? UICommand)?.state = newValue }
+    }
     var isRed: Bool { flags.contains(.destructive) || (self as? UIMenu)?.options.contains(.destructive) == true }
 }
 extension Looks {
@@ -381,6 +433,7 @@ final class MenuRow: UIControl {
         super.init(frame: .zero)
         isEnabled = !e.isOff
         addAction(UIAction { [weak self] _ in guard let self else { return }; stage.choose(e, self) }, for: .primaryActionTriggered)
+        if e is UIDeferredMenuElement { isEnabled = false; let w = UIActivityIndicatorView(style: .medium); wheel = w; w.startAnimating(); addSubview(w) }
     }
     init(head: String, _ s: MenuStage) {
         (own, title, stage, marked) = (nil, head, s, false)
@@ -388,6 +441,10 @@ final class MenuRow: UIControl {
         addAction(UIAction { [weak s] _ in s?.back() }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
+    /// What turns while nobody knows yet what is to be there.
+    private var wheel: UIActivityIndicatorView?
+    override func layoutSubviews() { super.layoutSubviews(); if let wheel { wheel.frame = CGRect(x: left, y: bounds.midY - 10, width: 20, height: 20) } }
+    func stands(for r: MenuRow) -> Bool { own != nil && own === r.own }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? {
         var t: UIAccessibilityTraits = .button
         if own?.isOn == true { t.insert(.selected) }
@@ -428,7 +485,7 @@ final class MenuRow: UIControl {
         let texts = texts, mid = bounds.midY
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
-        let image = own?.image, x = left + (image == nil ? 0 : 36)
+        let image = own?.seen, x = left + (image == nil && !(own is UIDeferredMenuElement) ? 0 : 36)
         if let image, image.symbolName == nil {
             let s = image.size, k = min(1, 24 / max(s.width, s.height))
             image.write(into: list, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k))
@@ -476,7 +533,7 @@ private final class MenuTile: UIControl {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let f = UIFont.systemFont(ofSize: 12, weight: .medium), s = NSAttributedString(string: own.title, attributes: [.font: f]), l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
         Looks.menu(own, traitCollection, into: list) { ink in
-            if let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: 18.167), ink, into: list, scale: scale) }
+            if let n = own.seen?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: 18.167), ink, into: list, scale: scale) }
             s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: 34.333), font: f, color: ink, into: list)
         }
     }
