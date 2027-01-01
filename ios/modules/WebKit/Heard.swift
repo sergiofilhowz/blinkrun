@@ -16,7 +16,7 @@ final class PagePiece: UIAccessibilityElement {
     init(_ page: WKContentView, _ r: inout Reader) {
         kind = Kind(rawValue: UInt(r.byte())) ?? .other
         let marks = r.byte(), on: UIView = page.parts[r.word()] ?? page
-        (hasFocus, isCovered, place) = (marks & 4 != 0, marks & 32 != 0, CGRect(x: r.real(), y: r.real(), width: r.real(), height: r.real()))
+        (hasFocus, isCovered, place) = (marks & 4 != 0, marks & 32 != 0, r.rect())
         let label = r.text(), value = r.text()
         placeholder = r.text()
         // A link is read by the text in it, and so is a block.

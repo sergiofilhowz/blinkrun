@@ -20,13 +20,14 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
         guard let u = m.unit as? Dimension else { return write(m.value, nil, m.unit.symbol) }
         let options = unitOptions
         if u is UnitTemperature, options.contains(.temperatureWithoutUnit) {
-            let to = options.contains(.providedUnit) ? u : natural(1, u).1
-            return write(u.isEqual(to) ? m.value : to.converter.value(fromBaseUnitValue: u.converter.baseUnitValue(fromValue: m.value)), "generic", "°")
+            return write(m.value, "generic", "°")
         }
         if options.contains(.providedUnit) {
             guard let to = MeasurementFormatter.others[u.symbol], to.isMember(of: type(of: u)) else { return write(m.value, u.name, u.symbol) }
             return write(to.converter.value(fromBaseUnitValue: u.converter.baseUnitValue(fromValue: m.value)), to.name, to.symbol)
         }
+        // Of a unit of an app's own it isn't known what a place has for it.
+        if u.name == nil { return "" }
         let (v, to) = natural(m.value, u)
         return write(v, to.name, to.symbol)
     }
@@ -48,6 +49,7 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
         case is UnitLength: to = miles ? UnitLength.miles : place == "SE" ? UnitLength.scandinavianMiles : UnitLength.kilometers
         case is UnitMass: to = us ? UnitMass.pounds : place == "GB" ? u : UnitMass.kilograms
         case is UnitTemperature: to = hot ? UnitTemperature.fahrenheit : UnitTemperature.celsius
+        case is UnitVolume: to = us ? UnitVolume.gallons : UnitVolume.liters
         case is UnitSpeed: to = miles ? UnitSpeed.milesPerHour : UnitSpeed.kilometersPerHour
         default: break
         }
@@ -100,25 +102,33 @@ open class LengthFormatter: Formatter, @unchecked Sendable {
         case .mile: return ("mile", "mi", 1609.344)
         }
     }
+    /// What is exactly one of a unit still has the smaller one, and what is less than nothing has the largest.
     private func fitting(_ m: Double) -> Unit {
-        let x = abs(m)
-        if numberFormatter.countsInPounds { return isForPersonHeightUse ? (x < 0.3048 ? .inch : .foot) : x < 0.3048 ? .inch : x < 0.9144 ? .foot : x < 1609.344 ? .yard : .mile }
-        return isForPersonHeightUse ? .centimeter : x < 0.01 ? .millimeter : x < 1 ? .centimeter : x < 1000 ? .meter : .kilometer
+        if numberFormatter.countsInPounds { return isForPersonHeightUse ? .foot : m == 0 ? .yard : m < 0 || m > 1609.344 ? .mile : m > 0.9144 ? .yard : m > 12 * 0.0254 ? .foot : .inch }
+        return isForPersonHeightUse ? .centimeter : m == 0 ? .millimeter : m < 0 || m > 1000 ? .kilometer : m > 1 ? .meter : m > 0.01 ? .centimeter : .millimeter
+    }
+    /// So many of a unit are a metre, with as many digits as Apple's has for it.
+    private static func counted(_ m: Double, in u: Unit) -> Double {
+        switch u {
+        case .inch: return m * 39.37
+        case .foot: return m * 3.2808
+        case .yard: return m * 1.0936
+        case .mile: return m * 0.00062137
+        default: return m / said(u).2
+        }
     }
     open func string(fromValue v: Double, unit: Unit) -> String { let u = LengthFormatter.said(unit); return numberFormatter.measure(v, u.0, u.1, unitStyle.width) }
     open func string(fromMeters m: Double) -> String {
         let unit = fitting(m)
-        if isForPersonHeightUse, unit == .foot {
-            let all = abs(m) / 0.0254, feet = (all / 12).rounded(.down), l = (numberFormatter.locale ?? .current).held
-            return l.joined([string(fromValue: m < 0 ? -feet : feet, unit: .foot), string(fromValue: all - feet * 12, unit: .inch)], ["luw", "lus", "lun"][unitStyle.width])
-        }
-        return string(fromValue: m / LengthFormatter.said(unit).2, unit: unit)
+        if isForPersonHeightUse, unit == .foot { let all = m / 0.0254, feet = (all / 12).rounded(.down); return numberFormatter.both(feet, "foot", "ft", all - feet * 12, "inch", "in", unitStyle.width) }
+        return string(fromValue: LengthFormatter.counted(m, in: unit), unit: unit)
     }
-    open func unitString(fromValue v: Double, unit: Unit) -> String { let u = LengthFormatter.said(unit); return unitAlone(v, u.0, u.1, unitStyle.width) }
+    open func unitString(fromValue v: Double, unit: Unit) -> String { let u = LengthFormatter.said(unit); return unitAlone(v, u.0, u.1, unitStyle.width, numberFormatter) }
     open func unitString(fromMeters m: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String {
-        let u = fitting(m)
+        // In Great Britain this says feet where the other writes centimetres.
+        let u = isForPersonHeightUse && (numberFormatter.locale ?? .current).held.measuredIn == "GB" ? .foot : fitting(m)
         usedUnit?.pointee = u
-        return unitString(fromValue: m / LengthFormatter.said(u).2, unit: u)
+        return unitString(fromValue: LengthFormatter.counted(m, in: u), unit: u)
     }
     open override func string(for v: Any?) -> String? { (v as? NSNumber).map { string(fromMeters: $0.doubleValue) } }
 }
@@ -140,13 +150,17 @@ open class MassFormatter: Formatter, @unchecked Sendable {
         }
     }
     private func fitting(_ kg: Double) -> Unit {
-        let x = abs(kg)
-        if numberFormatter.countsInPounds { return isForPersonMassUse || x >= 0.45359237 ? .pound : .ounce }
-        return isForPersonMassUse || x >= 1 ? .kilogram : .gram
+        let small = kg > 0 && kg <= (numberFormatter.countsInPounds ? 0.45359237 : 1)
+        return numberFormatter.countsInPounds ? (small ? .ounce : .pound) : small ? .gram : .kilogram
     }
-    open func string(fromValue v: Double, unit: Unit) -> String { let u = MassFormatter.said(unit); return numberFormatter.measure(v, u.0, u.1, unitStyle.width) }
+    open func string(fromValue v: Double, unit: Unit) -> String {
+        // Stones are whole, and the rest is in pounds.
+        let u = MassFormatter.said(unit), whole = v.rounded(.towardZero)
+        if unit == .stone, v != whole { return numberFormatter.both(whole, u.0, u.1, abs(v - whole) * 14, "pound", "lb", unitStyle.width) }
+        return numberFormatter.measure(v, u.0, u.1, unitStyle.width)
+    }
     open func string(fromKilograms kg: Double) -> String { let u = fitting(kg); return string(fromValue: kg / MassFormatter.said(u).2, unit: u) }
-    open func unitString(fromValue v: Double, unit: Unit) -> String { let u = MassFormatter.said(unit); return unitAlone(v, u.0, u.1, unitStyle.width) }
+    open func unitString(fromValue v: Double, unit: Unit) -> String { let u = MassFormatter.said(unit); return unit == .pound && unitStyle == .short ? "lb" : unitAlone(unit == .stone ? nil : v, u.0, u.1, unitStyle.width, numberFormatter) }
     open func unitString(fromKilograms kg: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String {
         let u = fitting(kg)
         usedUnit?.pointee = u
@@ -167,16 +181,20 @@ open class EnergyFormatter: Formatter, @unchecked Sendable {
         case .joule: return ("joule", "J", 1)
         case .kilojoule: return ("kilojoule", "kJ", 1000)
         case .calorie: return ("calorie", "cal", 4.184)
-        case .kilocalorie: return isForFoodEnergyUse && numberFormatter.countsInPounds ? ("foodcalorie", "Cal", 4184) : ("kilocalorie", "kcal", 4184)
+        case .kilocalorie: return isForFoodEnergyUse ? ("foodcalorie", "Cal", 4184) : ("kilocalorie", "kcal", 4184)
         }
     }
     private func fitting(_ j: Double) -> Unit {
-        if numberFormatter.countsInPounds { return isForFoodEnergyUse || abs(j) >= 4184 ? .kilocalorie : .calorie }
-        return isForFoodEnergyUse || abs(j) >= 1000 ? .kilojoule : .joule
+        let small = j > 0 && j <= (numberFormatter.countsInPounds ? 4184 : 1000)
+        return numberFormatter.countsInPounds ? (small ? .calorie : .kilocalorie) : small ? .joule : .kilojoule
     }
     open func string(fromValue v: Double, unit: Unit) -> String { let u = said(unit); return numberFormatter.measure(v, u.0, u.1, unitStyle.width) }
     open func string(fromJoules j: Double) -> String { let u = fitting(j); return string(fromValue: j / said(u).2, unit: u) }
-    open func unitString(fromValue v: Double, unit: Unit) -> String { let u = said(unit); return unitAlone(v, u.0, u.1, unitStyle.width) }
+    open func unitString(fromValue v: Double, unit: Unit) -> String {
+        if isForFoodEnergyUse, unit == .kilocalorie { return ["Calories", "Cal", "C"][unitStyle.width] }
+        let u = said(unit)
+        return unitAlone(v, u.0, u.1, unitStyle.width, numberFormatter)
+    }
     open func unitString(fromJoules j: Double, usedUnit: UnsafeMutablePointer<Unit>?) -> String {
         let u = fitting(j)
         usedUnit?.pointee = u
@@ -184,11 +202,19 @@ open class EnergyFormatter: Formatter, @unchecked Sendable {
     }
     open override func string(for v: Any?) -> String? { (v as? NSNumber).map { string(fromJoules: $0.doubleValue) } }
 }
+extension NumberFormatter {
+    /// Two measures that are one: feet and inches, stones and pounds.
+    fileprivate func both(_ a: Double, _ one: String, _ symbol: String, _ b: Double, _ other: String, _ symbol2: String, _ width: Int) -> String {
+        let plain = plain(); plain.locale = locale
+        return (locale ?? .current).held.joined([plain.measure(a, one, symbol, width), plain.measure(b, other, symbol2, width)], ["luw", "lus", "lun"][width])
+    }
+}
 private func plain() -> NumberFormatter { let n = NumberFormatter(); n.numberStyle = .decimal; return n }
-/// A unit without its number, in the language that the app is in, whatever that of the numbers is.
-private func unitAlone(_ v: Double, _ name: String, _ symbol: String, _ width: Int) -> String {
-    let l = Locale.current.held
-    return l.measure("", v, digits: 0, name, symbol, width).trimmingCharacters(in: .whitespaces)
+/// A unit without its number, in the language that the app is in, but one or more of it as that of the numbers counts: `feet` for one in Thai. Without a number it is one.
+private func unitAlone(_ v: Double?, _ name: String, _ symbol: String, _ width: Int, _ numbers: NumberFormatter) -> String {
+    let all = Locale.current.held.list(["uw", "us", "un"][width] + name), case_ = (v.map { (numbers.locale ?? .current).held.plural($0) } ?? "one") + "~"
+    guard let form = all.first(where: { $0.hasPrefix(case_) }) ?? all.first(where: { $0.hasPrefix("other~") }) ?? all.first(where: { !$0.hasPrefix("dnam~") }) else { return symbol }
+    return (form.hasPrefix("{0}") ? form[...] : form.drop { $0 != "~" }.dropFirst()).replacingOccurrences(of: "{0}", with: "").trimmingCharacters(in: .whitespaces)
 }
 extension Formatter.UnitStyle { fileprivate var width: Int { [2, 1, 0][rawValue - 1] } }
 extension NumberFormatter { fileprivate var countsInPounds: Bool { (locale ?? .current).held.measuredIn == "US" } }

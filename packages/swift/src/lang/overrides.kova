@@ -575,7 +575,7 @@ fn (w: mut Program)->nearness(one: u32, above: u32, at: u32, env: u32) u32 {
     if !w.waits_alike(one, above) || w->own_count(one) != w->own_count(above) {
         return NEAR_TYPE
     }
-    if w.p.tree.count(w.field(w.node(d.node).c, FN_WHERE)) > 0 {
+    if w->own_count(one) == 0 && w.p.tree.count(w.field(w.node(d.node).c, FN_WHERE)) > 0 {
         // `init() where T == Int` is there for some only.
         let a: Decl = w.decl(above)
         let theirs: bool = (a.flags & D_SYNTHETIC) == 0

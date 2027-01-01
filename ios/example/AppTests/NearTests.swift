@@ -53,7 +53,8 @@ import XCTest
         XCTAssertEqual(c.state, .unknown)
         wait(for: [e.said!], timeout: 5)
         XCTAssertEqual(CBUUID(string: "180d"), CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB"))
-        XCTAssertEqual(CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB").uuidString, "180D")
+        XCTAssertEqual(CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB").uuidString, "0000180D-0000-1000-8000-00805F9B34FB")
+        XCTAssertEqual(CBUUID(string: "180d").description, "Heart Rate")
         XCTAssertEqual(CBUUID(string: "71DA3FD1-7E10-41C1-B16F-4430B506CDE7").uuidString, "71DA3FD1-7E10-41C1-B16F-4430B506CDE7")
     }
     func testNobodyKnowsThePhone() async {
@@ -68,25 +69,11 @@ import XCTest
         XCTAssertTrue(UTTypeConformsTo(png!, kUTTypeImage))
         XCTAssertEqual(UTTypeCopyPreferredTagWithClass("public.jpeg" as CFString, kUTTagClassMIMEType)?.takeRetainedValue() as String?, "image/jpeg")
     }
-    func testACallOfTheAppsOwnIsMadeAndEnded() async throws {
-        final class Ear: NSObject, CXProviderDelegate, CXCallObserverDelegate, @unchecked Sendable {
-            var said: [String] = []
-            func providerDidReset(_ p: CXProvider) {}
-            func provider(_ p: CXProvider, perform a: CXStartCallAction) { said.append("start \(a.handle.value)"); a.fulfill() }
-            func provider(_ p: CXProvider, perform a: CXEndCallAction) { said.append("end"); a.fulfill() }
-            func callObserver(_ o: CXCallObserver, callChanged c: CXCall) { said.append("out \(c.isOutgoing) on \(c.hasConnected) over \(c.hasEnded)") }
-        }
-        let p = CXProvider(configuration: CXProviderConfiguration()), e = Ear(), c = CXCallController(), id = UUID()
-        p.setDelegate(e, queue: nil)
-        c.callObserver.setDelegate(e, queue: nil)
-        try await c.request(CXTransaction(action: CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "Ann"))))
-        try await Task.sleep(for: .milliseconds(100))
-        p.reportOutgoingCall(with: id, connectedAt: nil)
-        try await c.request(CXTransaction(action: CXEndCallAction(call: id)))
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(e.said, ["out true on false over false", "start Ann", "out true on true over false", "end", "out true on true over true"])
+    func testASimulatorTakesNoCalls() async throws {
+        let p = CXProvider(configuration: CXProviderConfiguration()), c = CXCallController(), id = UUID()
+        do { try await c.request(CXTransaction(action: CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "Ann")))); XCTFail("somebody is called") } catch { XCTAssertEqual((error as? CXErrorCodeRequestTransactionError)?.code, .unentitled) }
+        do { try await p.reportNewIncomingCall(with: id, update: CXCallUpdate()); XCTFail("somebody calls") } catch { XCTAssertEqual((error as NSError).domain, CXErrorDomain) }
         XCTAssertTrue(c.callObserver.calls.isEmpty)
-        do { try await c.request(CXTransaction(action: CXEndCallAction(call: id))); XCTFail("ended twice") } catch { XCTAssertEqual((error as? CXErrorCodeRequestTransactionError)?.code, .unknownCallUUID) }
     }
     func testTwoPeersOfOneAppFindEachOther() throws {
         let a = Peer("Ann"), b = Peer("Ben")

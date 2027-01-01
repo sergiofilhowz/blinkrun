@@ -69,6 +69,10 @@ final class Leads: Doing {
         guard !noTitle, let title, !title.isEmpty, rename != nil || menu != nil else { return nil }
         return Called(words: title, name: rename?.to, menu: menu?.view, turn: (rename?.turn ?? 0) + (menu?.turn ?? 0))
     }
+    /// The title is beside the first buttons, as an editor or a browser has it.
+    var leads: Bool?
+    /// The bar stays as it is while one searches under its title.
+    var keeps: Bool?
     /// The line under it.
     var under: String?
     var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
@@ -95,6 +99,8 @@ final class Leads: Doing {
         case "navigationSubtitle": if under == nil, let w = (v[0] as? Text)?.words, !w.isEmpty { under = w }
         case "toolbarTitleMenu": if menu == nil, let view = v[0] as? AnyView { menu = (view, n, t.toldTurn) }
         case "toolbarRemoving": if let k = v[0] as? ToolbarDefaultItemKind, k == .title { noTitle = true }
+        case "toolbarRole": if leads == nil { leads = (v[0] as? ToolbarRole)?.leads }
+        case "searchPresentationToolbarBehavior": if keeps == nil { keeps = (v[0] as? SearchPresentationToolbarBehavior)?.keeps }
         case "navigationBarTitleDisplayMode": if mode == nil { mode = v[0] as? NavigationBarItem.TitleDisplayMode }
         case "navigationBarHidden": hidden = hidden || v[0] as? Bool == true
         case "navigationBarBackButtonHidden": noBack = noBack || v[0] as? Bool == true
@@ -135,7 +141,7 @@ extension Notes {
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
         switch seek.ask.place {
-        case .drawer(let always): return always || !isScrolled ? .under : .pulled
+        case .drawer(let always): return always || !isScrolled || keeps == true && seek.ask.on ? .under : .pulled
         case .other(let what): unready("a search field in \(what)")
         default:
             if items.contains(where: \.isSeek) { return .bottom }
@@ -145,7 +151,8 @@ extension Notes {
     }
     /// Only what scrolls can take the field along; over anything else it stays.
     private var isScrolled: Bool { seek?.node.up?.firstScroll.map { $0.axes_.contains(.vertical) } == true }
-    var isSought: Bool { seek?.ask.on == true }
+    /// Somebody searches, and the bar makes room for that.
+    var isSought: Bool { seek.map { $0.ask.on && !(keeps == true && $0.ask.isUp) } == true }
 }
 
 // MARK: A stack of screens
@@ -601,6 +608,7 @@ final class ScreenBox: Box, Drawn {
     private let title: TitleBox?, big: TitleBox?, called: Box?, name: String?, middle: [Box], more: CGFloat,
         /// What is under the title, and under the large one: words, or a view of the app's own
         line: Box?, bigLine: Box?, shows: Bool, large: Bool
+    private let leads: Bool
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
     /// The field to search in, and the button that ends the search while there is one.
     private let seek: (at: Seek.At, on: Bool, field: Piece, end: Piece?, scopes: Piece?)?
@@ -616,6 +624,7 @@ final class ScreenBox: Box, Drawn {
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && large && gone < 36 }
     init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, large: Bool, keys: Bool = false, _ n: Node) {
         (self.own, isKeys, ground, stays, scheme) = (own, keys, notes.ground, notes.grounds == .visible, notes.scheme)
+        leads = notes.leads == true
         let items = notes.items.map { (bare: $0.isBare, at: $0.at, boxes: $0.isSeek ? [] : $0.node.boxes, parts: !$0.isSeek && ($0.node as? any Told)?.toldValues.count == 2) }
         if !keys, let at = notes.seeks(in: n), let b = notes.seek?.node.boxes, let first = b.first {
             if b.count > 2, at == .bottom { unready("the scopes of a search at the bottom of the screen") }
@@ -776,7 +785,7 @@ final class ScreenBox: Box, Drawn {
         // The title is in the middle if there is room for all of it, else right after the first buttons.
         for one in [title, called].compactMap({ $0 }) + middle {
             let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), wide = max(s.width, below?.width ?? 0)
-            var at = span.midX - wide / 2
+            var at = leads ? x : span.midX - wide / 2
             if at < x || at + wide > right { at = lead.isEmpty ? max(x, right - wide) : x }
             let top = y + 22 - (below.map { $0.height + 18 } ?? s.height) / 2
             one.put(CGPoint(x: at + (wide - s.width) / 2, y: top), p, g, by: self)
@@ -924,6 +933,7 @@ final class ScreenBox: Box, Drawn {
         if let b = seek?.field.cells[0] { prompt(b, isFlat ? nil : dark ? 0.35 : 0.44) }
         for p in pieces {
             if p.isField, isFlat { if signs { drawer(p.cells[0], pen) }; continue }
+            if isFlat, p === seek?.end { if signs { list.fill(Looks.capsule(pen.snap(p.frame)), .color(Looks.ink(.tertiarySystemFill, env.traits))); p.cells.forEach { $0.write(pen) } }; continue }
             guard p.glass else { if signs { p.cells.forEach { $0.write(pen) } }; continue }
             // The glass goes where what lies on it is on its way to.
             let first = p.cells[0], at = first.frame, to = first.spot

@@ -1,0 +1,104 @@
+import net::url
+
+// What an app keeps of where a tab has been, to go on there another day, in another process.
+
+pub struct KeptPlace {
+    pub url: String,
+    // Places within one document have one number.
+    pub document: u32,
+    pub scroll: Point,
+    // `scrollRestoration` is "manual".
+    pub manual: bool,
+    // `history.state` as its clone is written; empty for null, and for what is nothing outside of
+    // the page that it was made in.
+    pub state: List<u8>,
+}
+
+// All of them, in the order of `journey`.
+pub fn (t: mut Tab)->kept_places() List<KeptPlace> {
+    t.page->keep_scroll()
+    let p: Page = t.page
+    var out = List<KeptPlace>.new()
+    for stop in p.journey() {
+        let at: ?usize = p.history.find(stop.item)
+        if at == null {
+            continue
+        }
+        let entry: HistoryEntry = p.history.entries[at]
+        var state = List<u8>.new()
+        if entry.state.is_bytes_only() {
+            state = entry.state.bytes.clone()
+        }
+        out->push(
+            KeptPlace{
+                url: stop.url.clone(),
+                document: stop.document,
+                scroll: entry.scroll,
+                manual: entry.manual,
+                state: own state,
+            },
+        )
+    }
+    return out
+}
+
+fn (p: Parcel).is_bytes_only() bool {
+    return (
+        p.buffers.len() == 0
+        && p.ports.len() == 0
+        && p.adopted.len() == 0
+        && p.blobs.len() == 0
+        && p.keys.len() == 0
+        && p.surfaces.len() == 0
+        && p.streams.len() == 0
+        && p.files_of == ""
+    )
+}
+
+// The tab has been at these places now and at no others, and goes to that of them: the number of
+// the navigation, 0 when nothing came of it.
+pub fn (t: mut Tab)->recall(places: []KeptPlace, at: usize) u32 {
+    if at >= places.len() {
+        return 0
+    }
+    let p: mut Page = mut t.page
+    // What is shown until then has no place among them.
+    for i in (0..<p.history.entries.len()).reversed() {
+        if i != p.history.index {
+            p.history.entries->remove_at(i)
+        }
+    }
+    p.history.index = 0
+    p.trail = Trail{ .. }
+    let first: u32 = p.history.next_document
+    for it in places {
+        let address: ?url::Url = url::Url.parse(it.url, null)
+        if address == null {
+            return 0
+        }
+        let item: u32 = p.history.next_item
+        p.history.next_item += 1
+        p.history.entries->push(
+            HistoryEntry{
+                item: item,
+                address: address.clone(),
+                state: Parcel{ bytes: it.state.clone(), .. },
+                document: first + it.document,
+                scroll: it.scroll,
+                manual: it.manual,
+                ..
+            },
+        )
+        if first + it.document >= p.history.next_document {
+            p.history.next_document = first + it.document + 1
+        }
+        var step = TrailStep{ places: List<TrailPlace>.new() }
+        step->set(p.frame, item)
+        p.trail.steps->push(own step)
+    }
+    p.trail.at = at
+    let step: TrailStep = p.trail.steps[at].clone()
+    let id: u32 = t.page->take_stride(mut t.vm, step, Stride{ from: at, to: at }, true)
+    t.page->after_task(mut t.vm)
+    return id
+}

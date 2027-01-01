@@ -1,11 +1,11 @@
 // Measures as people write them: the unit that a place uses for a road, a person or the weather, as precise as it is useful, with the name that a language has for it.
 
 public struct MeasurementFormatUnitUsage<UnitType: Dimension>: Codable, Hashable, Sendable {
-    /// As CLDR calls it; nothing for the unit that the measure came with.
-    let usage: String?
-    init(_ s: String?) { usage = s }
+    /// As CLDR calls it, or `asProvided` for the unit that the measure came with.
+    let usage: String
+    init(_ s: String) { usage = s }
     public static var general: Self { Self("default") }
-    public static var asProvided: Self { Self(nil) }
+    public static var asProvided: Self { Self("asProvided") }
 }
 extension MeasurementFormatUnitUsage where UnitType == UnitLength {
     public static var person: Self { Self("person") }
@@ -65,6 +65,7 @@ extension Dimension {
         case is UnitPressure: return "pressure"
         case is UnitSpeed: return "speed"
         case is UnitPower: return "power"
+        case is UnitFuelEfficiency: return "consumption"
         default: return nil
         }
     }
@@ -105,6 +106,8 @@ private struct Measured {
             s.precision = .fractionLength(0...max(0, v == 0 ? 0 : 1 - Int(log10(abs(v)).rounded(.down))))
             return s
         }
+        // So many litres for a hundred kilometres everywhere, in the United States too.
+        if u is UnitFuelEfficiency { return one(base, "liter-per-100-kilometer", "", styled(base, last: true)) }
         var left = base / first
         guard choice.units.count > 1 else { return one(left, choice.units[0], "", styled(left, last: true)) }
         var out: [String] = [], counts: [Double] = []
@@ -120,7 +123,9 @@ private struct Measured {
         let full = (UnitChoice.size[choice.units[counts.count - 2]]! / UnitChoice.size[choice.units[counts.count - 1]]!).rounded()
         if abs(rounded) >= full { counts[counts.count - 1] = 0; counts[counts.count - 2] += rounded < 0 ? -1 : 1 }
         for (i, n) in counts.enumerated() { out.append(one(i == 0 ? n : abs(n), choice.units[i], "", styled(n, last: i == counts.count - 1))) }
-        return l.joined(out, ["luw", "lus", "lun"][width])
+        // Hebrew's `and` has a dash before figures here, and in lists of texts, but not in lengths of time.
+        let joined = l.joined(out, ["luw", "lus", "lun"][width])
+        return l.language == "he" && out.count == 2 ? joined.replacingOccurrences(of: " ו" + out[1], with: " ו-" + out[1]) : joined
     }
 }
 extension LocaleData {
@@ -134,27 +139,26 @@ extension LocaleData {
 extension Measurement where UnitType: Dimension {
     public struct FormatStyle: Foundation.FormatStyle, Sendable {
         public struct UnitWidth: Codable, Hashable, Sendable {
-            let how: Int
-            public static var wide: Self { Self(how: 0) }
-            public static var abbreviated: Self { Self(how: 1) }
-            public static var narrow: Self { Self(how: 2) }
+            let option: Int
+            public static var wide: Self { Self(option: 0) }
+            public static var abbreviated: Self { Self(option: 1) }
+            public static var narrow: Self { Self(option: 2) }
         }
         public var width: UnitWidth, locale: Locale
         public var numberFormatStyle: FloatingPointFormatStyle<Double>?
-        var usage: MeasurementFormatUnitUsage<UnitType>, hides = false
+        var usage: MeasurementFormatUnitUsage<UnitType>, _hidesScaleName = false
         public init(width: UnitWidth, locale: Locale = .autoupdatingCurrent, usage: MeasurementFormatUnitUsage<UnitType> = .general, numberFormatStyle: FloatingPointFormatStyle<Double>? = nil) {
             (self.width, self.locale, self.usage, self.numberFormatStyle) = (width, locale, usage, numberFormatStyle)
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func format(_ m: Measurement) -> String {
-            let l = locale.held, m_ = Measured(l: l, width: width.how, style: (numberFormatStyle ?? .number).locale(locale))
-            if hides {
-                let hot = usage.usage.map { UnitChoice.all("temperature", $0 == "person" ? "default" : $0, l.measuredIn).first?.units.first == "fahrenheit" }, to = hot.map { $0 ? UnitTemperature.fahrenheit : .celsius }
+            let l = locale.held, m_ = Measured(l: l, width: width.option, style: (numberFormatStyle ?? .number).locale(locale))
+            if _hidesScaleName {
+                let to = usage == .asProvided ? nil : UnitChoice.all("temperature", usage.usage == "person" ? "default" : usage.usage, l.measuredIn).first?.units.first == "fahrenheit" ? UnitTemperature.fahrenheit : .celsius
                 let bare = Measurement<UnitTemperature>(value: m.value, unit: m.unit as! UnitTemperature), there = to.map { bare.converted(to: $0).value } ?? m.value
                 return m_.asGiven((there * 1e9).rounded() / 1e9, UnitTemperature.bare)
             }
-            guard let u = usage.usage else { return m_.asGiven(m.value, m.unit) }
-            return m_.chosen(m.value, m.unit, u)
+            return usage == .asProvided ? m_.asGiven(m.value, m.unit) : m_.chosen(m.value, m.unit, usage.usage)
         }
     }
     public func formatted<S: Foundation.FormatStyle>(_ style: S) -> S.FormatOutput where S.FormatInput == Measurement { style.format(self) }
@@ -163,10 +167,10 @@ extension Measurement where UnitType: Dimension {
 extension UnitTemperature { fileprivate static let bare: UnitTemperature = of("°", 1, "generic") }
 extension Measurement.FormatStyle where UnitType == UnitTemperature {
     /// Only a degree sign, without whose degrees they are.
-    public var hidesScaleName: Bool { get { hides } set { hides = newValue } }
+    public var hidesScaleName: Bool { get { _hidesScaleName } set { _hidesScaleName = newValue } }
     public init(width: UnitWidth, locale: Locale = .autoupdatingCurrent, usage: MeasurementFormatUnitUsage<UnitType> = .general, hidesScaleName: Bool = false, numberFormatStyle: FloatingPointFormatStyle<Double>? = nil) {
         self.init(width: width, locale: locale, usage: usage, numberFormatStyle: numberFormatStyle)
-        hides = hidesScaleName
+        _hidesScaleName = hidesScaleName
     }
 }
 extension FormatStyle {

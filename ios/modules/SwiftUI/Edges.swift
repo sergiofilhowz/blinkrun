@@ -16,9 +16,9 @@ extension EnvironmentValues { var edges: EdgeLooks { get { told("edgeLooks") ?? 
 extension View {
     public nonisolated func scrollEdgeEffectStyle(_ s: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View { transformEnvironment(\.edges) { $0.say(s, edges) } }
     public nonisolated func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View { transformEnvironment(\.edges) { $0.hide(hidden, edges) } }
-    /// A bar of the app's own: as `safeAreaInset`, and what scrolls under it is seen as under one of the system's.
-    public nonisolated func safeAreaBar<V: View>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaBar", edge, alignment, spacing as Any, content()) }
-    public nonisolated func safeAreaBar<V: View>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaBar", edge, alignment, spacing as Any, content()) }
+    /// A bar of the app's own: as `safeAreaInset` with nothing between the two, and what scrolls under it is seen as under one of the system's.
+    public nonisolated func safeAreaBar<V: View>(edge: VerticalEdge, alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaBar", edge, alignment, spacing ?? 0, content()) }
+    public nonisolated func safeAreaBar<V: View>(edge: HorizontalEdge, alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> V) -> some View { kept("safeAreaBar", edge, alignment, spacing ?? 0, content()) }
 }
 extension Inset {
     /// Where the bar begins, as seen from what is inside

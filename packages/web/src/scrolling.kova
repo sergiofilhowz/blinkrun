@@ -40,6 +40,8 @@ pub struct ScrollState {
     // Where the document was scrolled when its markup had been read, to show what its address
     // names.
     first: Point = Point{ x: 0.0, y: 0.0 },
+    // Where it was left, when the history of an app brought it back.
+    back_to: ?Point = null,
 }
 
 pub fn ScrollState.new() ScrollState {
@@ -810,13 +812,21 @@ fn (p: mut Page)->restore_scroll() {
 }
 
 // What the address names is shown once the markup has been read, and again before `load`: an image
-// above it may have pushed it down meanwhile. Not when somebody has scrolled since.
+// above it may have pushed it down meanwhile. Not when somebody has scrolled since. A page that an
+// app comes back to is shown where it was left instead.
 fn (p: mut Page)->show_fragment(vm: mut jsvm::Vm, again: bool) {
-    if p.address.fragment() == null {
+    let back_to: ?Point = p.scrolling.back_to
+    if p.address.fragment() == null && back_to == null {
         return
     }
     if !again || p.scroll_offset(p.document) == p.scrolling.first {
-        p->scroll_to_fragment(mut vm)
+        if back_to == null || !again {
+            p->scroll_to_fragment(mut vm)
+        }
+        if back_to != null {
+            p->ensure_layout()
+            p->send_scroll(p.document, back_to, false)
+        }
         p.scrolling.first = p.scroll_offset(p.document)
     }
 }

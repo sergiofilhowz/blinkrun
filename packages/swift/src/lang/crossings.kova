@@ -547,6 +547,8 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
             room.sent = false
             room.from = n.at
             room.to = n.end
+            // It runs where what is around it ends, and nowhere else.
+            room.apart = false
             room.waits = room.waits && w.node(n.a).kind == Nk.Block && w.waits(w.node(n.a).a)
             if !room.waits && (room.domain.kind == Dm.Away || room.domain.kind == Dm.Stays) {
                 room.domain.kind = Dm.Free
