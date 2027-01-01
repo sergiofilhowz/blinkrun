@@ -497,7 +497,7 @@ open class NSLayoutManager: NSObject {
             let c = textContainers[line.page], size = c.size, pad = c.lineFragmentPadding, endless = isEndless(c)
             if i > 0, text.lines[i - 1].page != line.page { (down, end) = (0, 0) }
             // What is under a line is there where the text goes on, in another container too.
-            let more = (i + 1 < text.lines.count || text.unlaid < count) && (line.space == nil || text.lines.last!.top > line.top || text.lines.last!.page != line.page), top = line.edge ?? (line.space == nil ? end : line.top)
+            let more = (i + 1 < text.lines.count || text.unlaid < count) && (line.space == nil || text.unlaid < count || text.lines.last!.top > line.top || text.lines.last!.page != line.page), top = line.edge ?? (line.space == nil ? end : line.top)
             end = line.top + line.height + (more ? line.gap : 0)
             var rect = CGRect(x: 0, y: top + down, width: endless ? text.size.width + 2 * pad : size.width, height: end - top)
             if let s = line.space { (rect.origin.x, rect.size.width) = (s.from, s.to - s.from) }
@@ -755,7 +755,7 @@ open class NSLayoutManager: NSObject {
     open func glyphIndex(for p: CGPoint, in c: NSTextContainer, fractionOfDistanceThroughGlyph part: UnsafeMutablePointer<CGFloat>?) -> Int {
         let l = lines, some = own(c, l)
         part?.pointee = 0
-        guard !some.isEmpty, l.count > 0 else { return 0 }
+        guard !some.isEmpty, l.count > 0 else { return max(0, l.count - 1) }
         // Under the last line is its last letter.
         if p.y >= l.rects[some.upperBound - 1].maxY { return max(0, (l.text.lines[some.upperBound - 1].range.isEmpty ? l.count : l.text.lines[some.upperBound - 1].range.upperBound) - 1) }
         var n = line(at: p.y, l, some, x: p.x)

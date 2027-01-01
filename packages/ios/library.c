@@ -2558,6 +2558,9 @@ static const uint8_t modules_UIKit_Html_swift[] = {
 static const uint8_t modules_UIKit_HtmlStyles_swift[] = {
 #embed "../../ios/modules/UIKit/HtmlStyles.swift"
 };
+static const uint8_t modules_UIKit_HtmlTables_swift[] = {
+#embed "../../ios/modules/UIKit/HtmlTables.swift"
+};
 static const uint8_t modules_UIKit_HtmlText_swift[] = {
 #embed "../../ios/modules/UIKit/HtmlText.swift"
 };
@@ -2713,6 +2716,9 @@ static const uint8_t modules_UIKit_TableFar_swift[] = {
 };
 static const uint8_t modules_UIKit_TableTold_swift[] = {
 #embed "../../ios/modules/UIKit/TableTold.swift"
+};
+static const uint8_t modules_UIKit_Tables_swift[] = {
+#embed "../../ios/modules/UIKit/Tables.swift"
 };
 static const uint8_t modules_UIKit_Tabs_swift[] = {
 #embed "../../ios/modules/UIKit/Tabs.swift"
@@ -3743,6 +3749,7 @@ static const struct {
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift},
     {"modules/UIKit/HtmlStyles.swift", modules_UIKit_HtmlStyles_swift, sizeof modules_UIKit_HtmlStyles_swift},
+    {"modules/UIKit/HtmlTables.swift", modules_UIKit_HtmlTables_swift, sizeof modules_UIKit_HtmlTables_swift},
     {"modules/UIKit/HtmlText.swift", modules_UIKit_HtmlText_swift, sizeof modules_UIKit_HtmlText_swift},
     {"modules/UIKit/Ink.swift", modules_UIKit_Ink_swift, sizeof modules_UIKit_Ink_swift},
     {"modules/UIKit/Interactions.swift", modules_UIKit_Interactions_swift, sizeof modules_UIKit_Interactions_swift},
@@ -3795,6 +3802,7 @@ static const struct {
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
     {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
     {"modules/UIKit/TableTold.swift", modules_UIKit_TableTold_swift, sizeof modules_UIKit_TableTold_swift},
+    {"modules/UIKit/Tables.swift", modules_UIKit_Tables_swift, sizeof modules_UIKit_Tables_swift},
     {"modules/UIKit/Tabs.swift", modules_UIKit_Tabs_swift, sizeof modules_UIKit_Tabs_swift},
     {"modules/UIKit/Text.swift", modules_UIKit_Text_swift, sizeof modules_UIKit_Text_swift},
     {"modules/UIKit/TextChecker.swift", modules_UIKit_TextChecker_swift, sizeof modules_UIKit_TextChecker_swift},
