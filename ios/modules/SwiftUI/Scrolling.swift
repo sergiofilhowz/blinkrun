@@ -9,6 +9,10 @@ extension Scrolls {
         guard let v = scroll, let to = spot(r, anchor), to != v.contentOffset else { return }
         if let a { v.glide(a.rests, along: a.value) { to } } else { v.stops(); v.contentOffset = to }
     }
+    /// A place in what is seen, which is said from the leading edge, as it is counted from the left.
+    func facing(_ u: UnitPoint) -> UnitPoint { env.isTurned ? UnitPoint(x: 1 - u.x, y: u.y) : u }
+    /// A room in it, counted from the leading edge, and the other way round.
+    func led(_ r: CGRect) -> CGRect { env.isTurned ? CGRect(x: (scroll?.contentSize.width ?? 0) - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
 }
 
 final class HostingScrollView: UIScrollView {
@@ -159,11 +163,11 @@ class ScrollNode: OneNode, Scrolls {
         let room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
         func rect(_ p: CGPoint) -> CGRect { CGRect(x: p.x + i.left, y: p.y + i.top, width: room.width, height: room.height) }
         // Where it would go by itself, past its ends too.
-        var target = ScrollTarget(rect: rect(to))
+        var target = ScrollTarget(rect: led(rect(to)))
         ViewAlignedScrollTargetBehavior.aligns = { [weak self] in self?.starts ?? [] }
         defer { ViewAlignedScrollTargetBehavior.aligns = nil }
-        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(originalTarget: ScrollTarget(rect: rect(from)), velocity: CGVector(dx: speed.x, dy: speed.y), contentSize: view.contentSize, containerSize: room, axes: axes, env: env))
-        let a = target.anchor ?? .topLeading, r = target.rect
+        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(originalTarget: ScrollTarget(rect: led(rect(from))), velocity: CGVector(dx: env.isTurned ? -speed.x : speed.x, dy: speed.y), contentSize: view.contentSize, containerSize: room, axes: axes, env: env))
+        let a = facing(target.anchor ?? .topLeading), r = led(target.rect)
         return CGPoint(x: axes.contains(.horizontal) ? r.minX + (r.width - room.width) * a.x - i.left : to.x, y: axes.contains(.vertical) ? r.minY + (r.height - room.height) * a.y - i.top : to.y)
     }
     /// Where its targets start, in their order.
@@ -172,10 +176,10 @@ class ScrollNode: OneNode, Scrolls {
         for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout" { from = $0 } } }
         guard let from else { return [] }
         var all: [CGPoint] = []
-        func see(_ b: Box) { if b.canvas?.view === view { all.append(b.frame.origin) } }
+        func see(_ b: Box) { if b.canvas?.view === view { all.append(led(b.frame).origin) } }
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
-            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; for b in (n as? any Sleeper)?.sleeping ?? [] where b.canvas?.view === view { if let by = b.by { all += (0..<b.count).map { by.spot($0, of: b).origin } } }; return }
+            if let e = n as? any Named { e.all.forEach { $0.boxes.forEach(see) }; for b in (n as? any Sleeper)?.sleeping ?? [] where b.canvas?.view === view { if let by = b.by { all += (0..<b.count).map { led(by.spot($0, of: b)).origin } } }; return }
             n.kids.forEach(look)
         }
         look(from)
@@ -247,13 +251,13 @@ class ScrollNode: OneNode, Scrolls {
         func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + max(0, size.width - (room.width - i.left - i.right)) * u.x, y: -i.top + max(0, size.height - (room.height - i.top - i.bottom)) * u.y) }
         if fresh {
             if room.width > 0, room.height > 0 { fresh = false; Frame.after(0) { [weak self] in self?.isNew = false } }
-            view.contentOffset = end(size, room.size, under, anchor(.initialOffset) ?? (env.layoutDirection == .rightToLeft && axes.contains(.horizontal) ? .topTrailing : .topLeading))
+            view.contentOffset = end(size, room.size, under, facing(anchor(.initialOffset) ?? .topLeading))
             // A drawer is closed, and so is a large title over a field that stays, if the app says when one searches.
             let least = drawer - under.top + (env.told("drawer") == Seek.At.under && env.told("drawer", 1) == true ? tall : 0)
             if view.contentOffset.y < least { view.contentOffset.y = least }
         } else if was.size != size || was.inset != under || was.bounds != room.size {
             // Where it was, unless that was an end that it holds on to. Whoever heard of the new size or place meanwhile, and went elsewhere, stays there.
-            let hold = view.contentOffset == was.offset ? anchor(.sizeChanges) : nil
+            let hold = view.contentOffset == was.offset ? anchor(.sizeChanges).map(facing) : nil
             // Past an end, it is under way back by itself, or a finger holds it there.
             let free = view.isTracking || view.isDecelerating || view.refreshControl?.isRefreshing == true
             if let hold, let b = was.bounds, close(was.offset, end(was.size, b, was.inset, hold)) { view.contentOffset = end(size, room.size, under, hold) }
@@ -284,7 +288,7 @@ class ScrollNode: OneNode, Scrolls {
         let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
         if closes { i.top = -open - tall }
         let room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
-        if let a = anchor { to = CGPoint(x: r.minX + r.width * a.x - room.width * a.x - i.left, y: r.minY + r.height * a.y - room.height * a.y - i.top) }
+        if let a = anchor.map(facing) { to = CGPoint(x: r.minX + r.width * a.x - room.width * a.x - i.left, y: r.minY + r.height * a.y - room.height * a.y - i.top) }
         else {
             if r.minY < to.y + i.top { to.y = r.minY - i.top } else if r.maxY > to.y + i.top + room.height { to.y = min(r.minY, r.maxY - room.height) - i.top }
             if r.minX < to.x + i.left { to.x = r.minX - i.left } else if r.maxX > to.x + i.left + room.width { to.x = min(r.minX, r.maxX - room.width) - i.left }
@@ -319,10 +323,10 @@ extension Scrolls {
         }
         return out
     }
-    /// The elements that show something: where each is, what of the scroll view shows, and the name. False when no layout says that it has targets.
+    /// The elements that show something: where each is, what of the scroll view shows, both counted from the leading edge, and the name. False when no layout says that it has targets.
     @discardableResult private func eachTarget(_ f: (CGRect, CGRect, () -> Any?) -> Void) -> Bool {
         guard let v = scroll else { return false }
-        let i = (v as? HostingScrollView)?.shown ?? v.contentInset, seen = v.bounds.inset(by: i)
+        let i = (v as? HostingScrollView)?.shown ?? v.contentInset, all = v.bounds.inset(by: i), seen = led(all)
         var from: Node?
         for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout" { from = $0 } } }
         guard let from else { return false }
@@ -332,8 +336,8 @@ extension Scrolls {
                 for (k, own) in zip(e.awake, e.all) {
                     var r = CGRect.null
                     for b in own.boxes where b.canvas?.view === v { r = r.union(b.frame) }
-                    guard !r.isNull, r.intersects(seen) else { continue }
-                    f(r, seen) {
+                    guard !r.isNull, r.intersects(all) else { continue }
+                    f(led(r), seen) {
                         if e.isNamed { return e.id(at: k).base }
                         var name: Any?
                         own.each { if name == nil, let t = $0 as? any Told, t.toldName == "id" { name = (t.toldValues.first as? AnyHashable)?.base } }
