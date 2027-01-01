@@ -1,7 +1,8 @@
 @_exported import Foundation
 
-public struct UTTagClass: Hashable, Sendable {
+public struct UTTagClass: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
     public static let filenameExtension = Self(rawValue: "public.filename-extension"), mimeType = Self(rawValue: "public.mime-type")
 }
 
@@ -139,6 +140,11 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible {
     }
     public init?(tag: String, tagClass: UTTagClass, conformingTo kind: UTType?) {
         if tagClass == .mimeType { self.init(mimeType: tag, conformingTo: kind ?? .data) } else { self.init(filenameExtension: tag, conformingTo: kind ?? .data) }
+    }
+    /// All that are known by it, or else the one that is made for it
+    public static func types(tag: String, tagClass: UTTagClass, conformingTo kind: UTType?) -> [UTType] {
+        let t = tag.lowercased(), all = table.filter { (tagClass == .mimeType ? $0.mimes : $0.ends).contains(t) }.map { UTType(id: $0.id) }.filter { kind.map($0.conforms) ?? true }
+        return all.isEmpty ? UTType(tag: tag, tagClass: tagClass, conformingTo: kind).map { [$0] } ?? [] : all
     }
     public init(exportedAs id: String, conformingTo: UTType? = nil) { identifier = id }
     public init(importedAs id: String, conformingTo: UTType? = nil) { identifier = id }

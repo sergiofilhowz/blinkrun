@@ -1364,6 +1364,12 @@ static const uint8_t modules_Accessibility_Charts_swift[] = {
 static const uint8_t modules_ActivityKit_Activities_swift[] = {
 #embed "../../ios/modules/ActivityKit/Activities.swift"
 };
+static const uint8_t modules_AdServices_AdServices_swift[] = {
+#embed "../../ios/modules/AdServices/AdServices.swift"
+};
+static const uint8_t modules_AdSupport_AdSupport_swift[] = {
+#embed "../../ios/modules/AdSupport/AdSupport.swift"
+};
 static const uint8_t modules_AppIntents_Entities_swift[] = {
 #embed "../../ios/modules/AppIntents/Entities.swift"
 };
@@ -1379,6 +1385,9 @@ static const uint8_t modules_AppIntents_Views_swift[] = {
 static const uint8_t modules_AppIntents_Words_swift[] = {
 #embed "../../ios/modules/AppIntents/Words.swift"
 };
+static const uint8_t modules_AppTrackingTransparency_AppTrackingTransparency_swift[] = {
+#embed "../../ios/modules/AppTrackingTransparency/AppTrackingTransparency.swift"
+};
 static const uint8_t modules_AudioToolbox_AudioToolbox_swift[] = {
 #embed "../../ios/modules/AudioToolbox/AudioToolbox.swift"
 };
@@ -1390,6 +1399,9 @@ static const uint8_t modules_AuthenticationServices_Views_swift[] = {
 };
 static const uint8_t modules_BackgroundTasks_BackgroundTasks_swift[] = {
 #embed "../../ios/modules/BackgroundTasks/BackgroundTasks.swift"
+};
+static const uint8_t modules_CallKit_CallKit_swift[] = {
+#embed "../../ios/modules/CallKit/CallKit.swift"
 };
 static const uint8_t modules_Charts_Axis_swift[] = {
 #embed "../../ios/modules/Charts/Axis.swift"
@@ -1447,6 +1459,9 @@ static const uint8_t modules_Contacts_Store_swift[] = {
 };
 static const uint8_t modules_ContactsUI_ContactsUI_swift[] = {
 #embed "../../ios/modules/ContactsUI/ContactsUI.swift"
+};
+static const uint8_t modules_CoreBluetooth_CoreBluetooth_swift[] = {
+#embed "../../ios/modules/CoreBluetooth/CoreBluetooth.swift"
 };
 static const uint8_t modules_CoreData_Batch_swift[] = {
 #embed "../../ios/modules/CoreData/Batch.swift"
@@ -1586,14 +1601,23 @@ static const uint8_t modules_CoreLocation_Manager_swift[] = {
 static const uint8_t modules_CoreLocation_Values_swift[] = {
 #embed "../../ios/modules/CoreLocation/Values.swift"
 };
+static const uint8_t modules_CoreLocationUI_CoreLocationUI_swift[] = {
+#embed "../../ios/modules/CoreLocationUI/CoreLocationUI.swift"
+};
 static const uint8_t modules_CoreMedia_CoreMedia_swift[] = {
 #embed "../../ios/modules/CoreMedia/CoreMedia.swift"
 };
 static const uint8_t modules_CoreMotion_CoreMotion_swift[] = {
 #embed "../../ios/modules/CoreMotion/CoreMotion.swift"
 };
+static const uint8_t modules_CoreServices_CoreServices_swift[] = {
+#embed "../../ios/modules/CoreServices/CoreServices.swift"
+};
 static const uint8_t modules_CoreSpotlight_CoreSpotlight_swift[] = {
 #embed "../../ios/modules/CoreSpotlight/CoreSpotlight.swift"
+};
+static const uint8_t modules_CoreTelephony_CoreTelephony_swift[] = {
+#embed "../../ios/modules/CoreTelephony/CoreTelephony.swift"
 };
 static const uint8_t modules_CoreText_Breaks_swift[] = {
 #embed "../../ios/modules/CoreText/Breaks.swift"
@@ -1639,6 +1663,9 @@ static const uint8_t modules_CoreVideo_CoreVideo_swift[] = {
 };
 static const uint8_t modules_DeveloperToolsSupport_Resources_swift[] = {
 #embed "../../ios/modules/DeveloperToolsSupport/Resources.swift"
+};
+static const uint8_t modules_DeviceCheck_DeviceCheck_swift[] = {
+#embed "../../ios/modules/DeviceCheck/DeviceCheck.swift"
 };
 static const uint8_t modules_EventKit_Store_swift[] = {
 #embed "../../ios/modules/EventKit/Store.swift"
@@ -1748,6 +1775,15 @@ static const uint8_t modules_Metal_Metal_swift[] = {
 static const uint8_t modules_MetalKit_MetalKit_swift[] = {
 #embed "../../ios/modules/MetalKit/MetalKit.swift"
 };
+static const uint8_t modules_MetricKit_MetricKit_swift[] = {
+#embed "../../ios/modules/MetricKit/MetricKit.swift"
+};
+static const uint8_t modules_MobileCoreServices_MobileCoreServices_swift[] = {
+#embed "../../ios/modules/MobileCoreServices/MobileCoreServices.swift"
+};
+static const uint8_t modules_MultipeerConnectivity_MultipeerConnectivity_swift[] = {
+#embed "../../ios/modules/MultipeerConnectivity/MultipeerConnectivity.swift"
+};
 static const uint8_t modules_NaturalLanguage_NaturalLanguage_swift[] = {
 #embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
 };
@@ -1762,6 +1798,9 @@ static const uint8_t modules_Network_TLS_swift[] = {
 };
 static const uint8_t modules_Network_WebSocket_swift[] = {
 #embed "../../ios/modules/Network/WebSocket.swift"
+};
+static const uint8_t modules_NotificationCenter_NotificationCenter_swift[] = {
+#embed "../../ios/modules/NotificationCenter/NotificationCenter.swift"
 };
 static const uint8_t modules_PDFKit_Annotation_swift[] = {
 #embed "../../ios/modules/PDFKit/Annotation.swift"
@@ -1787,11 +1826,23 @@ static const uint8_t modules_PDFKit_Words_swift[] = {
 static const uint8_t modules_PDFKit_Writing_swift[] = {
 #embed "../../ios/modules/PDFKit/Writing.swift"
 };
+static const uint8_t modules_Photos_Changes_swift[] = {
+#embed "../../ios/modules/Photos/Changes.swift"
+};
+static const uint8_t modules_Photos_Images_swift[] = {
+#embed "../../ios/modules/Photos/Images.swift"
+};
+static const uint8_t modules_Photos_Photos_swift[] = {
+#embed "../../ios/modules/Photos/Photos.swift"
+};
 static const uint8_t modules_PhotosUI_Library_swift[] = {
 #embed "../../ios/modules/PhotosUI/Library.swift"
 };
 static const uint8_t modules_PhotosUI_PhotosUI_swift[] = {
 #embed "../../ios/modules/PhotosUI/PhotosUI.swift"
+};
+static const uint8_t modules_PushKit_PushKit_swift[] = {
+#embed "../../ios/modules/PushKit/PushKit.swift"
 };
 static const uint8_t modules_QuartzCore_Animations_swift[] = {
 #embed "../../ios/modules/QuartzCore/Animations.swift"
@@ -2252,6 +2303,9 @@ static const uint8_t modules_UIKit_Pages_swift[] = {
 static const uint8_t modules_UIKit_Paper_swift[] = {
 #embed "../../ios/modules/UIKit/Paper.swift"
 };
+static const uint8_t modules_UIKit_PictureLibrary_swift[] = {
+#embed "../../ios/modules/UIKit/PictureLibrary.swift"
+};
 static const uint8_t modules_UIKit_Pictures_swift[] = {
 #embed "../../ios/modules/UIKit/Pictures.swift"
 };
@@ -2416,6 +2470,9 @@ static const uint8_t modules_UserNotifications_UserNotifications_swift[] = {
 };
 static const uint8_t modules_VideoToolbox_VideoToolbox_swift[] = {
 #embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+};
+static const uint8_t modules_WatchConnectivity_WatchConnectivity_swift[] = {
+#embed "../../ios/modules/WatchConnectivity/WatchConnectivity.swift"
 };
 static const uint8_t modules_WeatherKit_WeatherKit_swift[] = {
 #embed "../../ios/modules/WeatherKit/WeatherKit.swift"
@@ -2934,15 +2991,19 @@ static const struct {
     {"modules/Accessibility/Accessibility.swift", modules_Accessibility_Accessibility_swift, sizeof modules_Accessibility_Accessibility_swift},
     {"modules/Accessibility/Charts.swift", modules_Accessibility_Charts_swift, sizeof modules_Accessibility_Charts_swift},
     {"modules/ActivityKit/Activities.swift", modules_ActivityKit_Activities_swift, sizeof modules_ActivityKit_Activities_swift},
+    {"modules/AdServices/AdServices.swift", modules_AdServices_AdServices_swift, sizeof modules_AdServices_AdServices_swift},
+    {"modules/AdSupport/AdSupport.swift", modules_AdSupport_AdSupport_swift, sizeof modules_AdSupport_AdSupport_swift},
     {"modules/AppIntents/Entities.swift", modules_AppIntents_Entities_swift, sizeof modules_AppIntents_Entities_swift},
     {"modules/AppIntents/Intents.swift", modules_AppIntents_Intents_swift, sizeof modules_AppIntents_Intents_swift},
     {"modules/AppIntents/Summaries.swift", modules_AppIntents_Summaries_swift, sizeof modules_AppIntents_Summaries_swift},
     {"modules/AppIntents/Views.swift", modules_AppIntents_Views_swift, sizeof modules_AppIntents_Views_swift},
     {"modules/AppIntents/Words.swift", modules_AppIntents_Words_swift, sizeof modules_AppIntents_Words_swift},
+    {"modules/AppTrackingTransparency/AppTrackingTransparency.swift", modules_AppTrackingTransparency_AppTrackingTransparency_swift, sizeof modules_AppTrackingTransparency_AppTrackingTransparency_swift},
     {"modules/AudioToolbox/AudioToolbox.swift", modules_AudioToolbox_AudioToolbox_swift, sizeof modules_AudioToolbox_AudioToolbox_swift},
     {"modules/AuthenticationServices/Authorization.swift", modules_AuthenticationServices_Authorization_swift, sizeof modules_AuthenticationServices_Authorization_swift},
     {"modules/AuthenticationServices/Views.swift", modules_AuthenticationServices_Views_swift, sizeof modules_AuthenticationServices_Views_swift},
     {"modules/BackgroundTasks/BackgroundTasks.swift", modules_BackgroundTasks_BackgroundTasks_swift, sizeof modules_BackgroundTasks_BackgroundTasks_swift},
+    {"modules/CallKit/CallKit.swift", modules_CallKit_CallKit_swift, sizeof modules_CallKit_CallKit_swift},
     {"modules/Charts/Axis.swift", modules_Charts_Axis_swift, sizeof modules_Charts_Axis_swift},
     {"modules/Charts/Chart.swift", modules_Charts_Chart_swift, sizeof modules_Charts_Chart_swift},
     {"modules/Charts/Content.swift", modules_Charts_Content_swift, sizeof modules_Charts_Content_swift},
@@ -2962,6 +3023,7 @@ static const struct {
     {"modules/Contacts/Contact.swift", modules_Contacts_Contact_swift, sizeof modules_Contacts_Contact_swift},
     {"modules/Contacts/Store.swift", modules_Contacts_Store_swift, sizeof modules_Contacts_Store_swift},
     {"modules/ContactsUI/ContactsUI.swift", modules_ContactsUI_ContactsUI_swift, sizeof modules_ContactsUI_ContactsUI_swift},
+    {"modules/CoreBluetooth/CoreBluetooth.swift", modules_CoreBluetooth_CoreBluetooth_swift, sizeof modules_CoreBluetooth_CoreBluetooth_swift},
     {"modules/CoreData/Batch.swift", modules_CoreData_Batch_swift, sizeof modules_CoreData_Batch_swift},
     {"modules/CoreData/Context.swift", modules_CoreData_Context_swift, sizeof modules_CoreData_Context_swift},
     {"modules/CoreData/Controller.swift", modules_CoreData_Controller_swift, sizeof modules_CoreData_Controller_swift},
@@ -3008,9 +3070,12 @@ static const struct {
     {"modules/CoreLocation/Live.swift", modules_CoreLocation_Live_swift, sizeof modules_CoreLocation_Live_swift},
     {"modules/CoreLocation/Manager.swift", modules_CoreLocation_Manager_swift, sizeof modules_CoreLocation_Manager_swift},
     {"modules/CoreLocation/Values.swift", modules_CoreLocation_Values_swift, sizeof modules_CoreLocation_Values_swift},
+    {"modules/CoreLocationUI/CoreLocationUI.swift", modules_CoreLocationUI_CoreLocationUI_swift, sizeof modules_CoreLocationUI_CoreLocationUI_swift},
     {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift},
     {"modules/CoreMotion/CoreMotion.swift", modules_CoreMotion_CoreMotion_swift, sizeof modules_CoreMotion_CoreMotion_swift},
+    {"modules/CoreServices/CoreServices.swift", modules_CoreServices_CoreServices_swift, sizeof modules_CoreServices_CoreServices_swift},
     {"modules/CoreSpotlight/CoreSpotlight.swift", modules_CoreSpotlight_CoreSpotlight_swift, sizeof modules_CoreSpotlight_CoreSpotlight_swift},
+    {"modules/CoreTelephony/CoreTelephony.swift", modules_CoreTelephony_CoreTelephony_swift, sizeof modules_CoreTelephony_CoreTelephony_swift},
     {"modules/CoreText/Breaks.swift", modules_CoreText_Breaks_swift, sizeof modules_CoreText_Breaks_swift},
     {"modules/CoreText/CoreText.swift", modules_CoreText_CoreText_swift, sizeof modules_CoreText_CoreText_swift},
     {"modules/CoreText/Cut.swift", modules_CoreText_Cut_swift, sizeof modules_CoreText_Cut_swift},
@@ -3026,6 +3091,7 @@ static const struct {
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift},
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift},
+    {"modules/DeviceCheck/DeviceCheck.swift", modules_DeviceCheck_DeviceCheck_swift, sizeof modules_DeviceCheck_DeviceCheck_swift},
     {"modules/EventKit/Store.swift", modules_EventKit_Store_swift, sizeof modules_EventKit_Store_swift},
     {"modules/EventKit/Things.swift", modules_EventKit_Things_swift, sizeof modules_EventKit_Things_swift},
     {"modules/EventKitUI/Controllers.swift", modules_EventKitUI_Controllers_swift, sizeof modules_EventKitUI_Controllers_swift},
@@ -3062,11 +3128,15 @@ static const struct {
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift},
+    {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift},
+    {"modules/MobileCoreServices/MobileCoreServices.swift", modules_MobileCoreServices_MobileCoreServices_swift, sizeof modules_MobileCoreServices_MobileCoreServices_swift},
+    {"modules/MultipeerConnectivity/MultipeerConnectivity.swift", modules_MultipeerConnectivity_MultipeerConnectivity_swift, sizeof modules_MultipeerConnectivity_MultipeerConnectivity_swift},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift},
+    {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift},
     {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift},
     {"modules/PDFKit/Document.swift", modules_PDFKit_Document_swift, sizeof modules_PDFKit_Document_swift},
     {"modules/PDFKit/Outline.swift", modules_PDFKit_Outline_swift, sizeof modules_PDFKit_Outline_swift},
@@ -3075,8 +3145,12 @@ static const struct {
     {"modules/PDFKit/View.swift", modules_PDFKit_View_swift, sizeof modules_PDFKit_View_swift},
     {"modules/PDFKit/Words.swift", modules_PDFKit_Words_swift, sizeof modules_PDFKit_Words_swift},
     {"modules/PDFKit/Writing.swift", modules_PDFKit_Writing_swift, sizeof modules_PDFKit_Writing_swift},
+    {"modules/Photos/Changes.swift", modules_Photos_Changes_swift, sizeof modules_Photos_Changes_swift},
+    {"modules/Photos/Images.swift", modules_Photos_Images_swift, sizeof modules_Photos_Images_swift},
+    {"modules/Photos/Photos.swift", modules_Photos_Photos_swift, sizeof modules_Photos_Photos_swift},
     {"modules/PhotosUI/Library.swift", modules_PhotosUI_Library_swift, sizeof modules_PhotosUI_Library_swift},
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift},
+    {"modules/PushKit/PushKit.swift", modules_PushKit_PushKit_swift, sizeof modules_PushKit_PushKit_swift},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift},
     {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift},
@@ -3230,6 +3304,7 @@ static const struct {
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift},
     {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift},
+    {"modules/UIKit/PictureLibrary.swift", modules_UIKit_PictureLibrary_swift, sizeof modules_UIKit_PictureLibrary_swift},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift},
     {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift},
@@ -3285,6 +3360,7 @@ static const struct {
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift},
     {"modules/UserNotifications/UserNotifications.swift", modules_UserNotifications_UserNotifications_swift, sizeof modules_UserNotifications_UserNotifications_swift},
     {"modules/VideoToolbox/VideoToolbox.swift", modules_VideoToolbox_VideoToolbox_swift, sizeof modules_VideoToolbox_VideoToolbox_swift},
+    {"modules/WatchConnectivity/WatchConnectivity.swift", modules_WatchConnectivity_WatchConnectivity_swift, sizeof modules_WatchConnectivity_WatchConnectivity_swift},
     {"modules/WeatherKit/WeatherKit.swift", modules_WeatherKit_WeatherKit_swift, sizeof modules_WeatherKit_WeatherKit_swift},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift},
     {"modules/WebKit/WebKit.swift", modules_WebKit_WebKit_swift, sizeof modules_WebKit_WebKit_swift},

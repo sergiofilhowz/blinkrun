@@ -43,6 +43,17 @@ public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localiz
 public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
 
+/// One that isn't bridged to `UUID`
+public final class CFUUID: Hashable, @unchecked Sendable {
+    fileprivate let id: UUID
+    fileprivate init(_ i: UUID) { id = i }
+    public static func == (a: CFUUID, b: CFUUID) -> Bool { a.id == b.id }
+    public func hash(into h: inout Hasher) { h.combine(id) }
+}
+public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
+public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
+public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
+
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 public func CFNullGetTypeID() -> CFTypeID { 16 }
 public func CFSetGetTypeID() -> CFTypeID { 17 }

@@ -255,7 +255,6 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     }
 }
 extension NSEntityDescription: NSFastEnumeration {}
-public protocol NSFastEnumeration {}
 
 open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     /// Whether its classes are SwiftData's

@@ -17,6 +17,13 @@ func plainKey(_ key: Any) -> AnyHashable {
     return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
 }
 
+/// What Objective-C's `for … in` goes through
+public protocol NSFastEnumeration {}
+extension NSArray: NSFastEnumeration {}
+extension NSSet: NSFastEnumeration {}
+extension NSDictionary: NSFastEnumeration {}
+extension NSOrderedSet: NSFastEnumeration {}
+extension NSEnumerator: NSFastEnumeration {}
 open class NSEnumerator: NSObject, Sequence, IteratorProtocol {
     open func nextObject() -> Any? { nil }
     public func next() -> Any? { nextObject() }

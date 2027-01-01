@@ -168,3 +168,13 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open func startMonitoringVisits() {}
     open func stopMonitoringVisits() {}
 }
+
+/// For the button of CoreLocationUI: who taps it gives the place for as long as the app is open. The first time the phone asks whether it was meant.
+public enum _LocationOnce {
+    public static func give(_ then: @escaping () -> Void) {
+        func yes() { if !Satellites.mayKnow { Satellites.once = true; Satellites.told() }; then() }
+        guard !Satellites.mayKnow, _Permissions.status("location button") == .undetermined, let show = _Permissions.show else { return yes() }
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
+        show("Share Current Location?", "“\(name)” gets your current location each time you tap this button.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
+    }
+}
