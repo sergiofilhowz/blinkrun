@@ -447,6 +447,17 @@ struct Stand {
     }
     open func find(_ s: String, configuration c: WKFindConfiguration = .init()) async throws -> WKFindResult { await withCheckedContinuation { k in find(s, configuration: c) { k.resume(returning: $0) } } }
 
+    override open var part: AskedPart? { AskedPart(.webView, [scroll]) }
+    /// What is in the page for who hears it or tests it; nil while it stands still.
+    func recites() -> [PagePiece]? {
+        guard isOpen else { return [] }
+        let number = Pages.number()
+        var n = Note(.reads, id)
+        n.word(number)
+        guard var r = Pages.ask(n, number) else { return nil }
+        return PagePiece.all(&r, in: content)
+    }
+
     // MARK: What isn't there yet
 
     open var interactionState: Any? { get { unready("what a page was at") } set { unready("what a page was at") as Void } }

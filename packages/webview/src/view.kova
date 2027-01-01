@@ -183,6 +183,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_FOCUSES => v->leave_focus()
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
+        APP_READS => v->read_aloud(r->word())
         _ => {}
     }
 }

@@ -9,6 +9,7 @@ final class WKScrollView: UIScrollView {
     weak var web: WKWebView?
     override var zoomed: UIView? { web?.content }
     override var contentOffset: CGPoint { didSet { if contentOffset != oldValue { web?.looksElsewhere() } } }
+    override var part: AskedPart? { AskedPart(.webView) }
     override func adjustedContentInsetDidChange() { super.adjustedContentInsetDidChange(); web?.measures() }
     /// What the app itself has said of the room around the page is left alone.
     var isSet = false
@@ -40,6 +41,13 @@ final class WKContentView: UIView, UIKeyInput {
         CATransaction.commit()
         return base
     }
+
+    /// What was heard last stays for as long as the page stands still.
+    private var heard: [PagePiece] = []
+    override var accessibilityElements: [Any]? {
+        get { if let all = web.recites() { heard = all }; return heard } set {}
+    }
+    override var part: AskedPart? { AskedPart(.webView) }
 
     // MARK: Fingers
 
