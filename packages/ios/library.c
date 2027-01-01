@@ -1703,6 +1703,9 @@ static const uint8_t modules_UIKit_Table_swift[] = {
 static const uint8_t modules_UIKit_TableChanges_swift[] = {
 #embed "../../ios/modules/UIKit/TableChanges.swift"
 };
+static const uint8_t modules_UIKit_TableFar_swift[] = {
+#embed "../../ios/modules/UIKit/TableFar.swift"
+};
 static const uint8_t modules_UIKit_TableTold_swift[] = {
 #embed "../../ios/modules/UIKit/TableTold.swift"
 };
@@ -2357,6 +2360,7 @@ static const struct {
     {"modules/UIKit/Symbols.swift", modules_UIKit_Symbols_swift, sizeof modules_UIKit_Symbols_swift},
     {"modules/UIKit/Table.swift", modules_UIKit_Table_swift, sizeof modules_UIKit_Table_swift},
     {"modules/UIKit/TableChanges.swift", modules_UIKit_TableChanges_swift, sizeof modules_UIKit_TableChanges_swift},
+    {"modules/UIKit/TableFar.swift", modules_UIKit_TableFar_swift, sizeof modules_UIKit_TableFar_swift},
     {"modules/UIKit/TableTold.swift", modules_UIKit_TableTold_swift, sizeof modules_UIKit_TableTold_swift},
     {"modules/UIKit/Tabs.swift", modules_UIKit_Tabs_swift, sizeof modules_UIKit_Tabs_swift},
     {"modules/UIKit/Text.swift", modules_UIKit_Text_swift, sizeof modules_UIKit_Text_swift},

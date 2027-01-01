@@ -348,7 +348,8 @@ final class Hairline: UIView {
         var at = hasHandle ? w - 64 : w - 20
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            put(v, CGRect(x: at - s.width, y: snap((h - s.height) / 2), width: s.width, height: s.height))
+            // Over the line under the row
+            put(v, CGRect(x: at - s.width, y: snap((h - 1 / px - s.height) / 2), width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
