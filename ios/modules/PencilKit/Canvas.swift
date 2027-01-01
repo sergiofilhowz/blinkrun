@@ -35,13 +35,13 @@ private final class Sheet: UIView {
     }
 }
 @MainActor @preconcurrency open class PKCanvasView: UIScrollView, PKToolPickerObserver {
-    private let done = Sheet(), going = Sheet(), pen = Pen()
+    private let done = Sheet(), fresh = Sheet(), pen = Pen()
     private var before: PKDrawing?, told = false
     public override init(frame: CGRect) { super.init(frame: frame); begin() }
     public required init?(coder: NSCoder) { super.init(coder: coder); begin() }
     private func begin() {
         if backgroundColor == nil { backgroundColor = .systemBackground }
-        for s in [done, going] { s.backgroundColor = .clear; s.isOpaque = false; s.isUserInteractionEnabled = false; addSubview(s) }
+        for s in [done, fresh] { s.backgroundColor = .clear; s.isOpaque = false; s.isUserInteractionEnabled = false; addSubview(s) }
         pen.addTarget(self, action: #selector(draws))
         addGestureRecognizer(pen)
         heeds()
@@ -69,7 +69,7 @@ private final class Sheet: UIView {
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        for s in [done, going] {
+        for s in [done, fresh] {
             if s.frame != bounds { s.frame = bounds }
             if s.zoom != zoomScale || s.moved != contentOffset { (s.zoom, s.moved) = (zoomScale, contentOffset); s.setNeedsDisplay() }
             bringSubviewToFront(s)
@@ -84,11 +84,11 @@ private final class Sheet: UIView {
         case .changed: moves()
         case .ended:
             moves()
-            if let t = tool as? PKInkingTool { going.strokes = []; drawing.strokes.append(stroke(t)) }
+            if let t = tool as? PKInkingTool { fresh.strokes = []; drawing.strokes.append(stroke(t)) }
             ear?.canvasViewDidEndUsingTool?(self)
             if let before, before.strokes.count != drawing.strokes.count || tool is PKEraserTool && before != drawing { keeps(before) }
             before = nil
-        default: going.strokes = []; if let before, before != drawing { drawing = before }; if before != nil { ear?.canvasViewDidEndUsingTool?(self) }; before = nil
+        default: fresh.strokes = []; if let before, before != drawing { drawing = before }; if before != nil { ear?.canvasViewDidEndUsingTool?(self) }; before = nil
         }
     }
     /// What was there before can be had back.
@@ -98,7 +98,7 @@ private final class Sheet: UIView {
         return PKStroke(ink: t.ink, path: PKStrokePath(controlPoints: pen.at.map { PKStrokePoint(location: CGPoint(x: $0.0.x / z, y: $0.0.y / z), timeOffset: $0.1 - from, size: CGSize(width: t.width, height: t.width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2) }, creationDate: Date()))
     }
     private func moves() {
-        if let t = tool as? PKInkingTool { going.strokes = [stroke(t)] }
+        if let t = tool as? PKInkingTool { fresh.strokes = [stroke(t)] }
         else if let t = tool as? PKEraserTool, let p = pen.at.last?.0 {
             let z = zoomScale, at = CGPoint(x: p.x / z, y: p.y / z), all = drawing.strokes.flatMap { Self.erase($0, at, t) }
             if all.count != drawing.strokes.count || zip(all, drawing.strokes).contains(where: { $0.path.count != $1.path.count }) { drawing.strokes = all }
