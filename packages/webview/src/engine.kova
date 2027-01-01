@@ -460,6 +460,9 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             focus: 0,
             is_by_finger: false,
             is_closed: false,
+            parts: List<Part>.new(),
+            next_part: 1,
+            parts_version: 0,
         },
     )
 }

@@ -144,8 +144,10 @@ struct Stand {
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
     /// Nothing is painted of a page that is in no window.
+    /// Whether something of it still moves after the finger has left
+    var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
     func looksElsewhere() {
-        guard isOpen else { return }
+        guard isOpen, !isResizing else { return }
         let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
@@ -155,12 +157,15 @@ struct Stand {
     }
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
+    /// What the scroll view does on the way to another size is nothing that the page hears of.
+    private var isResizing = false
     private func takesSize(_ r: inout Reader) {
         let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
         self.scale = scale
+        isResizing = true
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
         content.bounds = CGRect(origin: .zero, size: size)
@@ -173,6 +178,7 @@ struct Stand {
         // At another scale of its own the page shows the same corner as before, not the same middle.
         if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
         if isShort { seen = (.zero, 0) }
+        isResizing = false
         looksElsewhere()
     }
 
@@ -217,6 +223,7 @@ struct Stand {
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
             scroll.setContentOffset(CGPoint(x: r.real() * k - i.left, y: r.real() * k - i.top), animated: false)
+        case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
         case .starts:

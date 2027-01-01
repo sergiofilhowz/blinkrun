@@ -31,6 +31,8 @@ const IS_FOCUSED: u8 = 4
 const IS_HEADING: u8 = 8
 // It has no value, which isn't the same as an empty one.
 const IS_WITHOUT_VALUE: u8 = 16
+// A finger in its middle would be on something else.
+const IS_COVERED: u8 = 32
 
 // One thing of a page, in the order of its text, each with how deep it is in the others.
 struct Sound {
@@ -44,6 +46,8 @@ struct Sound {
 
 struct Reciting {
     note: Note,
+    // What of the page is on the screen.
+    seen: web::Size,
     aria: aria::Aria,
     // What has to be added to a place in the frame for one in the page.
     at: web::Point,
@@ -51,6 +55,8 @@ struct Reciting {
 
 fn (v: mut View)->read_aloud(number: u32) {
     v.tab->ensure_layout()
+    // What is in a part that scrolls is told with the part.
+    v->tell_parts()
     var note: Note = Note.new(SAYS_ANSWER, 0)
     note->word(number)
     let at: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
@@ -65,21 +71,33 @@ fn (v: View).recite(frame: u32, at: web::Point, depth: u32, note: mut Note) {
     }
     var r = Reciting{
         note: Note{ bytes: mem::replace(mut note.bytes, List<u8>.new()) },
+        seen: page.window_size(),
         aria: aria::Aria.new(),
         at: at,
     }
     r.aria->refresh(page, page.version())
     let root: u32 = page.dom.document_element(page.document)
     let whole = Sound{ kind: HEARD_OTHER, label: page.document_title(page.document), .. }
-    r->add(depth, whole, page.rect(root))
+    r->add(v, page, root, depth, whole)
     r->go_through(v, page, root, depth + 1)
     note.bytes = mem::replace(mut r.note.bytes, List<u8>.new())
 }
 
-fn (r: mut Reciting)->add(depth: u32, it: Sound, place: web::Rect) {
+fn (r: mut Reciting)->add(v: View, page: web::Page, node: u32, depth: u32, it: Sound) {
+    let place: web::Rect = page.rect(node)
+    var marks: u8 = it.marks
+    if is_covered(page, node, r.seen) {
+        marks |= IS_COVERED
+    }
+    let part: ?Part = v.part_of(page.frame, page.scroller_over(node))
     r.note->word(depth)
     r.note->byte(it.kind)
-    r.note->byte(it.marks)
+    r.note->byte(marks)
+    if part != null {
+        r.note->word(part.id)
+    } else {
+        r.note->word(0)
+    }
     r.note->real(place.x + r.at.x)
     r.note->real(place.y + r.at.y)
     r.note->real(place.width)
@@ -90,11 +108,33 @@ fn (r: mut Reciting)->add(depth: u32, it: Sound, place: web::Rect) {
     r.note->text(it.id)
 }
 
+// Only what is on the screen can be.
+fn is_covered(page: web::Page, node: u32, seen: web::Size) bool {
+    let r: web::Rect = page.rect(node)
+    let middle = web::Point{ x: r.x + r.width / 2.0, y: r.y + r.height / 2.0 }
+    if middle.x < 0.0 || middle.y < 0.0 || middle.x >= seen.width || middle.y >= seen.height {
+        return false
+    }
+    let on: u32 = page.hit(middle)
+    return on != 0 && !is_within(page.dom, on, node) && !is_within(page.dom, node, on)
+}
+
+fn is_within(d: dom::Dom, node: u32, outer: u32) bool {
+    var at: u32 = node
+    for at != 0 {
+        if at == outer {
+            return true
+        }
+        at = d.flat_parent(at)
+    }
+    return false
+}
+
 fn (r: mut Reciting)->go_through(v: View, page: web::Page, node: u32, depth: u32) {
     var child: u32 = page.dom.flat_first_child(node)
     for child != 0 {
         if page.dom.is_text(child) {
-            r->say_text(page, child, depth)
+            r->say_text(v, page, child, depth)
         } else if page.dom.is_element(child) && !r.aria->is_hidden(page, child) {
             r->say_element(v, page, child, depth)
         }
@@ -102,7 +142,7 @@ fn (r: mut Reciting)->go_through(v: View, page: web::Page, node: u32, depth: u32
     }
 }
 
-fn (r: mut Reciting)->say_text(page: web::Page, node: u32, depth: u32) {
+fn (r: mut Reciting)->say_text(v: View, page: web::Page, node: u32, depth: u32) {
     if page.style(node).visibility != css::Visibility.Visible || !aria::has_area(page, node) {
         return
     }
@@ -114,7 +154,7 @@ fn (r: mut Reciting)->say_text(page: web::Page, node: u32, depth: u32) {
     if heading_of(page.dom, node) != 0 {
         it.marks |= IS_HEADING
     }
-    r->add(depth, it, page.rect(node))
+    r->add(v, page, node, depth, it)
 }
 
 fn heading_of(d: dom::Dom, node: u32) u32 {
@@ -174,7 +214,7 @@ fn (r: mut Reciting)->say_element(v: View, page: web::Page, node: u32, depth: u3
     if kind == HEARD_FIELD || kind == HEARD_SECRET || kind == HEARD_SEARCH || kind == HEARD_AREA {
         it.holder = (d.attribute(node, names::PLACEHOLDER) ?? "").clone()
     }
-    r->add(depth, it, page.rect(node))
+    r->add(v, page, node, depth, it)
     if kind == HEARD_LINK || kind == HEARD_OTHER {
         r->go_through(v, page, node, depth + 1)
     }

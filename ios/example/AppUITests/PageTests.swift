@@ -5,14 +5,15 @@ final class PageTests: XCTestCase {
     private let app = XCUIApplication()
     private var page: XCUIElement { app.webViews.firstMatch }
 
-    override func setUp() {
-        continueAfterFailure = false
-        app.launchArguments = ["-screen", "page"]
+    override func setUp() { continueAfterFailure = false }
+    private func open(_ name: String, _ first: String) {
+        app.launchArguments = ["-screen", "page", "-page", name]
         app.launch()
-        XCTAssertTrue(page.staticTexts["Who are you?"].waitForExistence(timeout: 10))
+        XCTAssertTrue(page.staticTexts[first].waitForExistence(timeout: 10))
     }
 
     func testAFormIsFilledIn() {
+        open("form", "Who are you?")
         let name = page.textFields["Name"]
         XCTAssertEqual(name.placeholderValue, "Anybody")
         name.tap()
@@ -29,16 +30,50 @@ final class PageTests: XCTestCase {
     }
 
     func testALinkIsFollowed() {
+        open("form", "Who are you?")
         page.links["about it"].tap()
         XCTAssertTrue(page.staticTexts["Another page"].waitForExistence(timeout: 5))
         XCTAssertFalse(page.links["about it"].exists)
     }
 
     func testWhatIsFarBelowIsScrolledTo() {
+        open("form", "Who are you?")
         let far = page.buttons["Far below"]
         XCTAssertTrue(far.exists)
         XCTAssertFalse(far.isHittable)
         far.tap()
         XCTAssertTrue(page.buttons["Found"].waitForExistence(timeout: 2))
+    }
+
+    /// A swipe goes as far as what it is on is high, and a line of text is too low for one.
+    private func drag(_ name: String, _ x: CGFloat, _ y: CGFloat) {
+        let from = page.staticTexts[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: x, dy: y)))
+    }
+
+    func testAFingerMovesThePartThatIsUnderIt() {
+        open("parts", "Plain")
+        let first = page.staticTexts["Row 0"].frame.minY, plain = page.staticTexts["Plain"].frame.minY
+        drag("Row 4", 0, -120)
+        XCTAssertTrue(page.staticTexts["list true"].waitForExistence(timeout: 2))
+        XCTAssertLessThan(page.staticTexts["Row 0"].frame.minY, first - 100)
+        drag("Wide", -100, 0)
+        XCTAssertTrue(page.staticTexts["row true"].waitForExistence(timeout: 2))
+        XCTAssertEqual(page.staticTexts["Plain"].frame.minY, plain)
+        XCTAssertFalse(page.staticTexts["page true"].exists)
+        // What is under a finger is what the page shows there.
+        let row = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Row'")).allElementsBoundByIndex.first { $0.isHittable }
+        row?.tap()
+        XCTAssertTrue(page.staticTexts["Chosen"].waitForExistence(timeout: 2))
+    }
+
+    func testAPageKeepsTheFingersThatItWants() {
+        open("parts", "Plain")
+        drag("Pad", 0, -60)
+        XCTAssertTrue(page.staticTexts["moved"].waitForExistence(timeout: 2))
+        drag("Kept", 0, -60)
+        XCTAssertFalse(page.staticTexts["page true"].exists)
+        drag("Plain", 0, -60)
+        XCTAssertTrue(page.staticTexts["page true"].waitForExistence(timeout: 2))
     }
 }

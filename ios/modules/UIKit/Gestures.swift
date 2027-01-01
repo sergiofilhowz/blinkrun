@@ -251,7 +251,7 @@ extension UIGestureRecognizerDelegate {
     }
     override func beginsLate() { if let scroll { scroll.taken() } }
     /// Whether it goes a way that is one for this one.
-    func fits(_ d: CGPoint) -> Bool { scroll?.follows(d) ?? true }
+    func fits(_ d: CGPoint) -> Bool { scroll.map { $0.follows(d) && !isBeaten } ?? true }
     open override var numberOfTouches: Int { state == .ended || state == .cancelled ? fingers.count { ![.ended, .cancelled].contains($0.phase) } : isNew ? fingers.count { $0.phase != .ended } : super.numberOfTouches }
     /// How far its fingers went, with what it takes to know that they do.
     @_spi(Modules) public var whole: CGPoint { gone }

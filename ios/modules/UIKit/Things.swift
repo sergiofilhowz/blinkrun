@@ -21,6 +21,8 @@ import Foundation
     public var placeholder: String?
     /// Somebody writes in it.
     public var hasFocus = false
+    /// Something else of what has it is over its middle.
+    public var isCovered = false
     /// Where a finger goes for it, when that isn't its middle
     public var point: CGPoint?
     /// How far along it is, of a slider
@@ -227,7 +229,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {
-        if who is FarRow { return nil }
+        if who is FarRow || part?.isCovered == true { return nil }
         if let p = part?.point { return p }
         let whole = UIScreen.main.bounds
         var seen = frame.intersection(whole)
