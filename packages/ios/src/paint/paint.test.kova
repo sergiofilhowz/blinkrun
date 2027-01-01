@@ -415,3 +415,41 @@ test "a shadow may leave out what lies under its shape" (sim: testing::World) {
         testing::expect(alpha(s, 5, 10) > 20 && alpha(s, 0, 0) < 4)
     }
 }
+
+// A faint grey box inside of a layer with these filters.
+fn filtered(count: u32, filters: []u32, io: std::Io) gfx::Surface {
+    var m = Maker.new(20, 20, 1.0)
+    m->begin(5)
+    m->words([0, n(1.0), 0, count])
+    m->words(filters)
+    m->end()
+    m->op(8, [0, 0, n(0.4), 0, n(0.5), n(0.5), n(0.5), n(1.0), 0, n(6.0), n(6.0), n(8.0), n(8.0)])
+    m->op(2, [])
+    return m.painted(io)
+}
+
+test "what is opaque enough is wholly there, and nothing else is" (sim: testing::World) {
+    let enough: gfx::Surface = filtered(1, [5, n(0.3), n(1.0)], sim.io())
+    testing::expect(alpha(enough, 10, 10) == 255 && enough.pixel(2, 2) == 0)
+    let less: gfx::Surface = filtered(1, [5, n(0.5), n(1.0)], sim.io())
+    testing::expect(less.pixel(10, 10) == 0)
+}
+
+test "a shadow may be there alone, or where its shape isn't" (sim: testing::World) {
+    let black: [_]u32 = [n(4.0), n(0.0), n(0.0), 0, 0, 0, n(1.0), 0]
+    var ask = List<u32>.from([8])
+    ask->append(black)
+    ask->push(2)
+    let alone: gfx::Surface = filtered(1, ask, sim.io())
+    testing::expect(alone.pixel(7, 10) == 0 && alpha(alone, 16, 10) == 102)
+    ask[ask.len() - 1] = 6
+    let around: gfx::Surface = filtered(1, ask, sim.io())
+    testing::expect(alpha(around, 7, 10) == 255 && alpha(around, 16, 10) == 153)
+}
+
+test "what two colours take from white is taken twice" (sim: testing::World) {
+    var m = Maker.new(4, 4, 1.0)
+    m->grey_box(0.8, 0.0, 0.0, 4.0, 4.0)
+    m->op(8, [0, 26, n(1.0), 0, n(0.4), n(0.1), n(1.0), n(1.0), 0, n(0.0), n(0.0), n(4.0), n(4.0)])
+    testing::expect(m.painted(sim.io()).pixel(1, 1) == 0xFFCC0033)
+}

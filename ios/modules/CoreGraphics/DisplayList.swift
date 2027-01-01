@@ -24,6 +24,12 @@ public enum Ink {
 }
 public enum ListFilter {
     case blur(CGFloat), colors([CGFloat]), shadow(CGSize, CGFloat, CGColor), luminance, tone(ListTone)
+    /// What is as opaque as one of these, or between them, is wholly there, and nothing else is.
+    case threshold(CGFloat, CGFloat)
+    /// Into linear light and back.
+    case toLinear, fromLinear
+    /// A shadow that lies over what casts it, or is there alone, or is where that isn't.
+    case shade(CGSize, CGFloat, CGColor, CGBlendMode, above: Bool, only: Bool, inverted: Bool)
     public static func saturation(_ s: CGFloat) -> ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
@@ -99,7 +105,7 @@ public final class DisplayList: @unchecked Sendable {
     private func put(_ t: CGAffineTransform) { put(t.a, t.b, t.c, t.d, t.tx, t.ty) }
     private func put(_ c: CGColor) { let (r, g, b, a) = c.rgba; put(r, g, b, a) }
     private func put(_ rule: CGPathFillRule) { words.append(rule == .evenOdd ? 1 : 0) }
-    private func put(_ blend: CGBlendMode) { if blend == .plusDarker { unready("the blend mode plusDarker") }; words.append(UInt32(blend.rawValue)) }
+    private func put(_ blend: CGBlendMode) { words.append(UInt32(blend.rawValue)) }
     private func put(_ bytes: [UInt8]) {
         var i = 0
         words.reserveCapacity(words.count + bytes.count / 4 + 1)
@@ -155,6 +161,10 @@ public final class DisplayList: @unchecked Sendable {
             case .shadow(let by, let s, let c): words.append(2); put(by.width, by.height, s); put(c)
             case .luminance: words.append(3)
             case .tone(let t): words.append(4); put(t)
+            case .threshold(let a, let b): words.append(5); put(a, b)
+            case .toLinear: words.append(6)
+            case .fromLinear: words.append(7)
+            case .shade(let by, let s, let c, let blend, let above, let only, let inverted): words.append(8); put(by.width, by.height, s); put(c); put(blend); words.append((above ? 1 : 0) | (only ? 2 : 0) | (inverted ? 4 : 0))
             }
         }
     }
