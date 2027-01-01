@@ -38,7 +38,11 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var bundleURL: URL { URL(fileURLWithPath: bundlePath, isDirectory: true) }
     open var resourceURL: URL? { bundleURL }
     open var resourcePath: String? { bundlePath }
-    open var executablePath: String? { (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 } ?? (self == Bundle.main ? _native_program() : nil) }
+    /// The file of its code. An app has none here, and is told where it would be.
+    open var executablePath: String? {
+        let at = (object(forInfoDictionaryKey: "CFBundleExecutable") as? String).map { bundlePath + "/" + $0 }
+        return self == Bundle.main ? at ?? _native_program() : at.flatMap { Files.there($0) ? $0 : nil }
+    }
     open var executableURL: URL? { executablePath.map { URL(fileURLWithPath: $0) } }
     open var builtInPlugInsPath: String? { bundlePath + "/PlugIns" }
     open var builtInPlugInsURL: URL? { bundleURL.appendingPathComponent("PlugIns", isDirectory: true) }

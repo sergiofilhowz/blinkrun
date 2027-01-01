@@ -260,9 +260,9 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let way: u8 = m->crossing(r.decl)
     if way != 0 {
         m->go_across(way, r.decl, self, args)
-        m.awaiting = false
+        m.across = true
         let v: Val = m->steady(m->call(r, own args, self))
-        m.awaiting = true
+        m.across = false
         m->come_home()
         return v
     }
