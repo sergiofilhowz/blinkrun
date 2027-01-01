@@ -437,8 +437,15 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     let n: Node = w.node(node)
     match n.kind {
         Nk.TypeHole => return true
-        Nk.TypeOptional => return w->leaves_open(n.a, at)
+        Nk.TypeOptional, Nk.TypeForced => return w->leaves_open(n.a, at)
         Nk.TypeArray, Nk.TypeDictionary => return w->leaves_open(n.a, at) || w->leaves_open(n.b, at)
+        Nk.TypeTuple => {
+            for x in w.p.tree.items(n.a).clone() {
+                if w->leaves_open(w.node(x).b, at) {
+                    return true
+                }
+            }
+        }
         _ => {}
     }
     if n.kind == Nk.TypeName && n.b != 0 {
@@ -448,11 +455,23 @@ pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
             }
         }
     }
-    if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 || n.a == W_BIG_SELF || n.a == W_BIG_ANY {
+    if n.kind != Nk.TypeName || (n.c == 0 && (n.a == W_BIG_SELF || n.a == W_BIG_ANY)) {
         return false
     }
-    let decl: u32 = w->type_named(n.a, at.ctx, at.file)
+    let decl: u32 = w->decl_written(node, at)
     if decl == 0 || w.decl(decl).kind == Dk.Protocol || w.decl(decl).kind == Dk.Generic {
+        return false
+    }
+    if n.c != 0 {
+        // Another name in a type that says too little of itself doesn't say the rest.
+        if w.decl(decl).kind == Dk.Alias {
+            return false
+        }
+        if w->leaves_open(n.c, at) {
+            return true
+        }
+    }
+    if n.b != 0 {
         return false
     }
     let g: usize = usize(w->generics_of(decl))
@@ -2312,8 +2331,11 @@ fn (w: mut Program)->check_one(decl: u32) {
                 w->generics_of(decl)
                 let type: u32 = w.field(w.node(d.node).c, AL_TYPE)
                 let here = Where{ ctx: decl, file: d.file, some: Some.No, whose: 0 }
-                // `typealias List = Array` says it where it is used.
-                if type != 0 && !w->leaves_open(type, here) {
+                // `typealias List = Array` says it where it is used, `Table.Row` doesn't.
+                let around: u32 = w.node(type).c
+                let whole: bool = type == 0 || !w->leaves_open(type, here)
+                let named: bool = type != 0 && w.node(type).kind == Nk.TypeName
+                if type != 0 && (whole || (named && w->leaves_open(around, here))) {
                     w->alias_type(decl)
                 }
             }
@@ -2699,14 +2721,22 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                 inside = scope
             }
             var to: u32 = 0
+            var partly = false
             if w.node(n.a).kind == Nk.PatternTyped {
                 to = type
                 if w.node(w.node(n.a).a).kind == Nk.PatternTuple {
                     let at = Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 }
-                    to = w->resolve(w.node(n.a).b, at)
+                    partly = w->leaves_open(w.node(n.a).b, at)
+                    if !partly {
+                        to = w->resolve(w.node(n.a).b, at)
+                    }
                 }
             }
-            w->solve_for(n.a, n.b, to, inside)
+            if partly {
+                w->solve_partly(n.b, w.node(n.a).b, inside)
+            } else {
+                w->solve_for(n.a, n.b, to, inside)
+            }
             w->keep_way(VALUE, n.b, 0)
         }
         if (d.flags & D_SYNTHETIC) != 0 {

@@ -10,7 +10,9 @@ struct _PathPart: Hashable {
     let place: Int
 }
 
-class AnyKeyPath: Hashable, CustomDebugStringConvertible {
+// What an extension for every kind of path is written on
+protocol _AppendKeyPath {}
+class AnyKeyPath: Hashable, _AppendKeyPath, CustomDebugStringConvertible {
     let _parts: [_PathPart]
     init(_parts: [_PathPart]) { self._parts = _parts }
     static func == (a: AnyKeyPath, b: AnyKeyPath) -> Bool { return a === b || (_identity(_typeOf(a)) == _identity(_typeOf(b)) && a._parts == b._parts) }

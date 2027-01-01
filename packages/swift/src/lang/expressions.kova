@@ -245,7 +245,11 @@ fn (p: mut Parser)->primary() u32 {
         Tk.LeftBrace => return p->closure()
         Tk.Dot => {
             p->next()
-            let member: u32 = p->member_name()
+            var member: u32 = p->member_name()
+            if member == W_SELF {
+                // `.self` of nothing: a member that somebody has called so
+                member = NAMED_SELF
+            }
             let id: u32 = p->node(Nk.Member, at, 0, member, 0)
             return p->with_arguments(id, at)
         }

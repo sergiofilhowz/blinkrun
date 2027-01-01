@@ -116,7 +116,35 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
     return g
 }
 
-// Asks of a function's own parameters, by name, what the types ask that take them as they are.
+// What a written name stands for, with its arguments left out of it: `Outer.Name<X>`. Or 0
+fn (w: mut Program)->decl_written(node: u32, at: Where) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.TypeName {
+        return 0
+    }
+    if n.c == 0 {
+        return w->type_named(n.a, at.ctx, at.file)
+    }
+    let outer: u32 = w->decl_written(n.c, at)
+    if outer != 0 {
+        if !w.decl(outer).kind.is_type() {
+            return 0
+        }
+        return w->nested_type(outer, n.a, at.file)
+    }
+    let first: Node = w.node(n.c)
+    if first.kind != Nk.TypeName || first.c != 0 {
+        return 0
+    }
+    let module: u32 = w.module_seen(first.a, at.file)
+    if module == 0xFFFFFFFF {
+        return 0
+    }
+    return w.type_in_module(module, n.a, at.file)
+}
+
+// Asks of the parameters that a function sees, by name, what the types ask that take them as they
+// are.
 fn (w: mut Program)->ask_before(g: u32, node: u32, at: Where) {
     if node == 0 {
         return
@@ -144,14 +172,14 @@ fn (w: mut Program)->ask_before(g: u32, node: u32, at: Where) {
             }
             let args: List<u32> = w.p.tree.items(n.b).clone()
             var decl: u32 = 0
-            if args.len() > 0 && n.c == 0 {
-                decl = w->type_named(n.a, at.ctx, at.file)
+            if args.len() > 0 {
+                decl = w->decl_written(node, at)
             }
             if decl != 0 && w.decl(decl).kind.is_type() && w.decl(decl).kind != Dk.Protocol {
                 let of: u32 = w->generics_of(decl)
                 let first: usize = usize(w.generics[usize(of)].count_around)
                 for i, one in args {
-                    let own_one: u32 = w.own_param(one, at.ctx)
+                    let own_one: u32 = w->param_written(one, at)
                     if own_one == 0 || first + i >= w.generics[usize(of)].all.len() {
                         continue
                     }
@@ -175,13 +203,25 @@ fn (w: mut Program)->ask_before(g: u32, node: u32, at: Where) {
     }
 }
 
-// The parameter of a function itself that a type names, or 0
-fn (w: Program).own_param(node: u32, ctx: u32) u32 {
+// The parameter that a type names: one of the function itself or of what is around it, or the
+// `Self` of a protocol. Or 0
+fn (w: mut Program)->param_written(node: u32, at: Where) u32 {
     let n: Node = w.node(node)
     if n.kind != Nk.TypeName || n.b != 0 || n.c != 0 {
         return 0
     }
-    return w.param_named(ctx, n.a)
+    if n.a == W_BIG_SELF {
+        let type: u32 = w.type_around(at.ctx)
+        if type != 0 && w.decl(type).kind == Dk.Protocol {
+            return type
+        }
+        return 0
+    }
+    let found: u32 = w->type_named(n.a, at.ctx, at.file)
+    if found != 0 && w.decl(found).kind == Dk.Generic {
+        return found
+    }
+    return 0
 }
 
 fn (w: mut Program)->new_generics(decl: u32, around: u32) u32 {
@@ -264,6 +304,19 @@ fn (w: mut Program)->bind_subject(g: u32, subject: u32, at: Where) {
                 return
             }
             args->append(w.p.tree.items(n.b))
+            if args.len() > 0 {
+                // `extension Erased<Queue>`, `Erased<S>` being a name for `Any<S.Time, S.Options>`
+                let named: u32 = w->decl_written(subject, at)
+                if named != 0 && w.decl(named).kind == Dk.Alias && w->open_alias(named) == 0 {
+                    let type: u32 = w->read_type(subject, at)
+                    if w.types.kind(type) == Kd.Nominal {
+                        for i in 0..<usize(w.types.at(type).count) {
+                            w->bind_param(g, i, w.types.part(type, i))
+                        }
+                        return
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -2057,7 +2110,7 @@ fn (w: mut Program)->infer_witness(decl: u32, protocol: u32, name: u32) u32 {
         for one in w->members_of(decl, W_NEXT) {
             let type: u32 = w->type_of(one)
             if w.decl(one).kind == Dk.Function && w.types.arity(type) == 0 {
-                return w->thrown_by_type(type)
+                return w->thrown_by_next(one, type)
             }
         }
     }
@@ -2079,6 +2132,27 @@ fn (w: mut Program)->finest_first(decl: u32) List<u32> {
         out->insert_at(at, c)
     }
     return out
+}
+
+// What a function throws that says what its iterator does. A `next()` that `rethrows` throws what
+// the one does that it goes through.
+fn (w: mut Program)->thrown_by_next(decl: u32, type: u32) u32 {
+    if (w.decl(decl).flags & D_RETHROWS) != 0 {
+        let g: u32 = w->generics_of(decl)
+        for i in 0..<w.generics[usize(g)].requirements.len() {
+            let r: Requirement = w.generics[usize(g)].requirements[i]
+            if (
+                r.kind == Rk.Conforms
+                && (
+                    r.b == w.core_type(W_BIG_ASYNC_SEQUENCE)
+                    || r.b == w.core_type(W_BIG_ASYNC_ITERATOR_PROTOCOL)
+                )
+            ) {
+                return w->member_type(r.a, W_BIG_FAILURE, g)
+            }
+        }
+    }
+    return w->thrown_by_type(type)
 }
 
 // What a function of this type may throw: `Never`, where it doesn't.
@@ -2150,7 +2224,10 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
                 && w.types.thrown(pattern) == wanted
                 && w.types.arity(type) == w.types.arity(pattern)
             ) {
-                found = w->thrown_by_type(type)
+                found = w->thrown_by_next(at, type)
+            }
+            if found == wanted && holder != decl {
+                found = w->said_same(d.parent, wanted)
             }
             if found != 0 && !w.takes_alike(pattern, type, at) {
                 found = 0
@@ -2235,6 +2312,24 @@ fn (w: mut Program)->takes_known(
         }
     }
     return true
+}
+
+// What an extension says is the same as an associated type: `extension P where Body.Input == Input`
+// says by its `Body` what the `Input` is. Or 0
+fn (w: mut Program)->said_same(place: u32, wanted: u32) u32 {
+    let g: u32 = w->generics_of(place)
+    for r in w.generics[usize(g)].requirements {
+        if r.kind != Rk.Same {
+            continue
+        }
+        if r.a == wanted && !w.mentions(r.b, wanted) {
+            return r.b
+        }
+        if r.b == wanted && !w.mentions(r.a, wanted) {
+            return r.a
+        }
+    }
+    return 0
 }
 
 // Whether a type names a parameter that belongs to this declaration alone.

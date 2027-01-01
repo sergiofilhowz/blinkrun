@@ -1003,7 +1003,15 @@ fn (w: mut Program)->declare_pattern(
 ) {
     let n: Node = w.node(pattern)
     match n.kind {
-        Nk.PatternName => w->declare(Dk.Var, bind, n.a, mods, parent, file, flags)
+        Nk.PatternName => {
+            var name: u32 = n.a
+            if name == W_SELF {
+                // static var `self`
+                name = NAMED_SELF
+                w.p.tree.nodes[usize(pattern)].a = name
+            }
+            w->declare(Dk.Var, bind, name, mods, parent, file, flags)
+        }
         Nk.PatternTyped => w->declare_pattern(n.a, bind, mods, parent, file, flags)
         Nk.PatternItem => w->declare_pattern(n.b, bind, mods, parent, file, flags)
         Nk.PatternTuple => {

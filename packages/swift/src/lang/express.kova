@@ -933,14 +933,30 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
         }
         Nk.Specialized => {
             let of: Node = w.node(n.a)
-            if of.kind != Nk.Name {
-                return 0
+            let file: u32 = w.decl(w.s.ctx).file
+            var base: u32 = 0
+            var found: u32 = 0
+            if of.kind == Nk.Name {
+                found = w->type_named(of.a, w.s.ctx, file)
+            } else if of.kind == Nk.Member && of.a != 0 {
+                // `Outer.Name<Int>`, or one of a module that is named
+                let first: Node = w.node(of.a)
+                if first.kind == Nk.Name && w->type_named(first.a, w.s.ctx, file) == 0 {
+                    let m: u32 = w.module_seen(first.a, file)
+                    if m != 0xFFFFFFFF {
+                        found = w.type_in_module(m, of.b, file)
+                    }
+                } else {
+                    base = w->as_written_type(of.a)
+                    if w.types.kind(base) == Kd.Nominal {
+                        found = w->nested_type(w.types.at(base).a, of.b, file)
+                    }
+                }
             }
-            let found: u32 = w->type_named(of.a, w.s.ctx, w.decl(w.s.ctx).file)
             if found == 0 {
                 return 0
             }
-            return w->named_as_type(node, found, 0, n.b)
+            return w->named_as_type(node, found, base, n.b)
         }
         Nk.ArrayLiteral => {
             if w.p.tree.count(n.a) != 1 {
@@ -1103,7 +1119,18 @@ fn (w: mut Program)->index_of(node: u32, n: Node) u32 {
             let out: u32 = w->new_var(node)
             let root: u32 = w->new_var(node)
             w->convert(base, root, node)
-            w->convert(path, w->core_of(W_BIG_KEY_PATH, [root, out]), arg.b)
+            let of: u32 = w->head(path)
+            let known: Ty = w.types.at(of)
+            if known.kind == Kd.Nominal && w.decl(known.a).name == W_BIG_PARTIAL_KEY_PATH {
+                // It doesn't say what it leads to, and an `AnyKeyPath` not even whether it does.
+                w->convert(path, w->core_of(W_BIG_PARTIAL_KEY_PATH, [root]), arg.b)
+                w->equal(out, T_ANY, node)
+            } else if known.kind == Kd.Nominal && w.decl(known.a).name == W_BIG_ANY_KEY_PATH {
+                let any: u32 = w->optional(T_ANY)
+                w->equal(out, any, node)
+            } else {
+                w->convert(path, w->core_of(W_BIG_KEY_PATH, [root, out]), arg.b)
+            }
             w->note(Nt.Pick, node, 0, 0, root, HOW_DYNAMIC)
             return out
         }
@@ -2118,7 +2145,12 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
                 continue
             }
             let type: u32 = w->written(w.field(p.c, PA_TYPE))
-            if !w->relate_heads(list[2 * i + 2], type, Ck.Convert, w.p.tree.item(params, i)) {
+            var how: Ck = Ck.Convert
+            if (list[2 * i + 3] & ARG_INOUT) != 0 {
+                // What is changed in place is of that very type.
+                how = Ck.Equal
+            }
+            if !w->relate_heads(list[2 * i + 2], type, how, w.p.tree.item(params, i)) {
                 return w->fail_between(w.p.tree.item(params, i), list[2 * i + 2], type)
             }
             list[2 * i + 2] = type

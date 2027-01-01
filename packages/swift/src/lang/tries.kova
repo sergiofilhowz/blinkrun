@@ -317,6 +317,11 @@ fn (w: mut Program)->called_at(node: u32, called: u32, given: bool, f: mut Tries
     } else if !ours {
         ours = !w.is_given(called)
     }
+    let kind: Kd = w.types.kind(error)
+    if f.passes_on && (kind == Kd.Param || kind == Kd.Member) {
+        // `throws(Failure)`, which a type says that was given
+        ours = false
+    }
     w->thrown_at(node, called, error, ours, mut f)
     return true
 }
@@ -353,11 +358,14 @@ fn (w: mut Program)->gives_another(node: u32) bool {
 
 // Whether what a function throws is a type parameter of its own, which the functions that it is
 // given say. Whether `next()` of any `AsyncIteratorProtocol` throws is said by the type that it is
-// of.
+// of, as is whether what a `@rethrows protocol` asks for does.
 fn (w: mut Program)->throws_as_given(called: u32) bool {
     let d: Decl = w.decl(called)
-    if d.name == W_NEXT && (d.flags & D_REQUIREMENT) != 0 {
-        return true
+    if (d.flags & D_REQUIREMENT) != 0 {
+        let from: Decl = w.decl(w.holder(called))
+        if d.name == W_NEXT || (from.mods != 0 && w.has_attribute(from.mods, W_RETHROWS)) {
+            return true
+        }
     }
     if d.kind != Dk.Function && d.kind != Dk.Init {
         return false

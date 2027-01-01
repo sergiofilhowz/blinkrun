@@ -2310,6 +2310,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     var known: usize = 0
     var others: usize = 0
     var literal: u32 = 0
+    var nameless: u32 = 0
     var literals = false
     var implicit = false
     var texts: u32 = 0
@@ -2387,6 +2388,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 if type == 0 && w.is_text_sum(w.s.args[usize(call.first) + i].node, c.c) {
                     // `"a" + "b" + text.dropFirst()` may be a `String`.
                     type = w->core_of(W_BIG_STRING, [])
+                }
+                if type == 0 && kind == V_IMPLICIT {
+                    nameless = type_var
                 }
                 literal = 0
                 others += 1
@@ -2492,9 +2496,14 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             }
         }
     }
-    if now && others == 0 && literal != 0 && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
-        // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
-        w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
+    if now && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
+        // `(0x41...0x5A).contains(x)`, or `(.init(0x41) ... .init(0x5A))`: the range is of what `x`
+        // is, if not of what it would be.
+        if others == 0 && literal != 0 {
+            w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), literal, c.c, true, file)
+        } else if known == 0 && nameless != 0 {
+            w->look_in_protocol(w.core_type(W_BIG_COMPARABLE), nameless, c.c, true, file)
+        }
     }
     if now && c.c == W_OP_MATCH && call.count == 2 {
         // `"0"..."9" ~= x`: the range is of what `x` is.

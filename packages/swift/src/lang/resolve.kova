@@ -187,6 +187,11 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
             return m
         }
     }
+    let said: String = w.name_of(name)
+    if said == "_Concurrency" || said == "_StringProcessing" {
+        // Those are in `Swift` here.
+        return w.module_of(w.core_type(W_BIG_INT))
+    }
     return 0xFFFFFFFF
 }
 
@@ -843,7 +848,11 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         _ => {}
     }
     if d.kind == Dk.Alias {
-        let whole: u32 = w->open_alias(decl)
+        var whole: u32 = w->open_alias(decl)
+        if whole == 0 && w.p.tree.count(args) > 0 && w.field(w.node(d.node).c, AL_GENERICS) == 0 {
+            // `typealias Parent = Timer` in a `Timer<S>`, where it may also be used as it is
+            whole = w->named_by_alias(decl)
+        }
         if whole != 0 {
             return w->apply_name(node, whole, 0, args, at)
         }
@@ -1024,17 +1033,13 @@ pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
     }
 }
 
-// Adds to what is asked of a function's own parameters.
+// Adds to what a function asks of its own parameters, and of those of what is around it.
 fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
     var root: u32 = type
     for w.types.kind(root) == Kd.Member {
         root = w.types.at(root).a
     }
-    let from: usize = usize(w.generics[usize(g)].count_around)
-    if (
-        w.types.kind(root) == Kd.Param
-        && w.generics[usize(g)].all[from..].contains(w.types.at(root).a)
-    ) {
+    if w.types.kind(root) == Kd.Param && w.generics[usize(g)].all.contains(w.types.at(root).a) {
         w.generics[usize(g)].requirements->push(
             Requirement{ kind: Rk.Conforms, a: type, b: protocol },
         )
@@ -1316,6 +1321,16 @@ fn (w: mut Program)->open_alias(decl: u32) u32 {
     if d.state == S_KNOWN && d.type != T_ERROR {
         return 0
     }
+    let found: u32 = w->named_by_alias(decl)
+    if found == 0 || w.is_inside(decl, found) {
+        return 0
+    }
+    return found
+}
+
+// The type with types of its own that a `typealias` names without them; or 0.
+fn (w: mut Program)->named_by_alias(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
     let n: Node = w.node(w.field(w.node(d.node).c, AL_TYPE))
     if n.kind != Nk.TypeName || n.b != 0 {
         return 0
@@ -1329,12 +1344,18 @@ fn (w: mut Program)->open_alias(decl: u32) u32 {
             return 0
         }
         let outer: u32 = w->type_named(base.a, decl, d.file)
-        if outer == 0 || !w.decl(outer).kind.is_type() {
-            return 0
+        if outer == 0 {
+            // `typealias Always = Parsing.Always`: one of a module
+            let module: u32 = w.module_seen(base.a, d.file)
+            if module == 0xFFFFFFFF {
+                return 0
+            }
+            found = w.type_in_module(module, n.a, d.file)
+        } else if w.decl(outer).kind.is_type() {
+            found = w.nested.get(pair(outer, n.a)) ?? 0
         }
-        found = w.nested.get(pair(outer, n.a)) ?? 0
     }
-    if found == 0 || found == decl || !w.decl(found).kind.is_type() || w.is_inside(decl, found) {
+    if found == 0 || found == decl || !w.decl(found).kind.is_type() {
         return 0
     }
     let g: usize = usize(w->generics_of(found))
