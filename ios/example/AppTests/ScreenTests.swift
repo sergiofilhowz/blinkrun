@@ -8,6 +8,7 @@ import XCTest
     private var window: UIWindow?
     override func tearDown() { window?.isHidden = true; window = nil; super.tearDown() }
 
+    /// In a window without a scene, whose controller keeps 54 points clear at the top: 746 are left.
     @discardableResult private func show(_ view: some View) -> UIView {
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), c = UIHostingController(rootView: view)
         w.rootViewController = c
@@ -31,7 +32,7 @@ import XCTest
 
     func testAFrameAndItsAlignment() {
         show(Mark(name: "a").frame(width: 100, height: 50).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(10))
-        XCTAssertEqual(place("a"), CGRect(x: 10, y: 10, width: 100, height: 50))
+        XCTAssertEqual(place("a"), CGRect(x: 10, y: 64, width: 100, height: 50))
     }
     func testAFrameOffersTheRoomItTurnedOutToHave() {
         struct Asks: Layout {
@@ -60,19 +61,19 @@ import XCTest
     }
     func testAStackSharesWhatIsLeft() {
         show(HStack(spacing: 10) { Mark(name: "a").frame(width: 50); Mark(name: "b"); Mark(name: "c") }.frame(width: 300, height: 40))
-        XCTAssertEqual(place("a"), CGRect(x: 50, y: 380, width: 50, height: 40))
-        XCTAssertEqual(place("b"), CGRect(x: 110, y: 380, width: 115, height: 40))
-        XCTAssertEqual(place("c"), CGRect(x: 235, y: 380, width: 115, height: 40))
+        XCTAssertEqual(place("a"), CGRect(x: 50, y: 407, width: 50, height: 40))
+        XCTAssertEqual(place("b"), CGRect(x: 110, y: 407, width: 115, height: 40))
+        XCTAssertEqual(place("c"), CGRect(x: 235, y: 407, width: 115, height: 40))
     }
     func testASpacerPushes() {
         show(VStack(spacing: 0) { Mark(name: "a").frame(width: 20, height: 20); Spacer(); Mark(name: "b").frame(height: 30) })
-        XCTAssertEqual(place("a"), CGRect(x: 190, y: 0, width: 20, height: 20))
+        XCTAssertEqual(place("a"), CGRect(x: 190, y: 54, width: 20, height: 20))
         XCTAssertEqual(place("b"), CGRect(x: 0, y: 770, width: 400, height: 30))
     }
     func testAnOverlayAndABackground() {
         show(Color.clear.frame(width: 100, height: 100).overlay(alignment: .bottomTrailing) { Mark(name: "a").frame(width: 10, height: 10) }.background { Mark(name: "b").padding(-5) })
-        XCTAssertEqual(place("a"), CGRect(x: 240, y: 440, width: 10, height: 10))
-        XCTAssertEqual(place("b"), CGRect(x: 145, y: 345, width: 110, height: 110))
+        XCTAssertEqual(place("a"), CGRect(x: 240, y: 467, width: 10, height: 10))
+        XCTAssertEqual(place("b"), CGRect(x: 145, y: 372, width: 110, height: 110))
     }
 
     private struct Counting: View {
@@ -95,12 +96,12 @@ import XCTest
         let m = Model()
         show(Watching(model: m))
         XCTAssertNil(place("on"))
-        XCTAssertEqual(place("y")?.minY, 400)
+        XCTAssertEqual(place("y")?.minY, 427)
         let was = window.flatMap { $0.rootViewController?.view.subviews.first { $0.accessibilityIdentifier == "y" } }
         m.on = true; m.names = ["y", "z"]
         settle()
-        XCTAssertEqual(place("on")?.minY, 375)
-        XCTAssertEqual(place("y")?.minY, 385)
+        XCTAssertEqual(place("on")?.minY, 402)
+        XCTAssertEqual(place("y")?.minY, 412)
         XCTAssertNil(place("x"))
         XCTAssertNotNil(was)
     }
@@ -119,7 +120,7 @@ import XCTest
         struct Tall: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
         var seen: CGFloat = 0
         show(GeometryReader { g in Mark(name: "a").frame(width: g.size.width / 2, height: 40).preference(key: Tall.self, value: g.size.height) }.frame(height: 200).onPreferenceChange(Tall.self) { seen = $0 })
-        XCTAssertEqual(place("a"), CGRect(x: 0, y: 300, width: 200, height: 40))
+        XCTAssertEqual(place("a"), CGRect(x: 0, y: 327, width: 200, height: 40))
         XCTAssertEqual(seen, 200)
     }
     func testAScrollViewShowsARow() throws {
@@ -129,8 +130,8 @@ import XCTest
         XCTAssertEqual(scroll.contentSize.height, 5000)
         proxy?.scrollTo(50, anchor: .top)
         settle()
-        XCTAssertEqual(scroll.contentOffset.y, 2500)
-        XCTAssertEqual(place("50")?.minY, 0)
+        XCTAssertEqual(scroll.contentOffset.y, 2500 - 54)
+        XCTAssertEqual(place("50")?.minY, 54)
     }
     func testAFieldTellsItsBinding() throws {
         final class Box { var text = "one" }
@@ -174,11 +175,11 @@ import XCTest
     func testAButtonIsPressed() {
         var count = 0
         show(VStack(spacing: 0) { Button("Buy") { count += 1 }.frame(height: 40); Button("Sell") { count += 10 }.disabled(true).frame(height: 40) })
-        tap(CGPoint(x: 200, y: 380))
+        tap(CGPoint(x: 200, y: 407))
         XCTAssertEqual(count, 1)
-        tap(CGPoint(x: 200, y: 420))
+        tap(CGPoint(x: 200, y: 447))
         XCTAssertEqual(count, 1)
-        let f = Finger(CGPoint(x: 200, y: 380), in: window!)
+        let f = Finger(CGPoint(x: 200, y: 407), in: window!)
         f.down(); f.move(to: CGPoint(x: 200, y: 700)); f.up()
         XCTAssertEqual(count, 1)
     }
@@ -186,11 +187,11 @@ import XCTest
         var log: [String] = []
         show(Color.red.frame(width: 100, height: 100).onTapGesture { log.append("in") }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).onTapGesture { log.append("out") }
             .gesture(DragGesture().onChanged { log.append("\(Int($0.translation.width))") }.onEnded { _ in log.append("end") }))
-        tap(CGPoint(x: 200, y: 400)); tap(CGPoint(x: 10, y: 10))
+        tap(CGPoint(x: 200, y: 400)); tap(CGPoint(x: 10, y: 70))
         XCTAssertEqual(log, ["in", "out"])
         log = []
-        let f = Finger(CGPoint(x: 10, y: 10), in: window!)
-        f.down(); f.move(to: CGPoint(x: 15, y: 10)); f.move(to: CGPoint(x: 70, y: 10)); f.up()
+        let f = Finger(CGPoint(x: 10, y: 70), in: window!)
+        f.down(); f.move(to: CGPoint(x: 15, y: 70)); f.move(to: CGPoint(x: 70, y: 70)); f.up()
         XCTAssertEqual(log, ["60", "end"])
     }
     func testAFingerScrolls() throws {
@@ -199,7 +200,7 @@ import XCTest
         // So short that it isn't thrown, however long this computer takes.
         let f = Finger(CGPoint(x: 200, y: 425), in: window!), t = ProcessInfo.processInfo.systemUptime
         f.down(at: t); f.move(to: CGPoint(x: 200, y: 400), at: t + 0.01); f.move(to: CGPoint(x: 200, y: 300), at: t + 0.02); f.up(at: t + 0.02)
-        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y, 115)
+        XCTAssertEqual(try XCTUnwrap(first(UIScrollView.self)).contentOffset.y, 115 - 54)
         XCTAssertEqual(taps, 0)
         settle()
         tap(CGPoint(x: 200, y: 425))
@@ -251,7 +252,7 @@ import XCTest
         final class Told { var all: [CGRect] = [] }
         let told = Told()
         show(Color.red.frame(width: 50, height: 20).onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { told.all.append($0) })
-        XCTAssertEqual(told.all, [CGRect(x: 175, y: 390, width: 50, height: 20)])
+        XCTAssertEqual(told.all, [CGRect(x: 175, y: 417, width: 50, height: 20)])
     }
     func testFromTheRight() {
         show(HStack(spacing: 0) {
@@ -259,9 +260,9 @@ import XCTest
             Mark(name: "b").frame(width: 70, height: 20).padding(.leading, 10)
             Mark(name: "c").frame(width: 20, height: 20).offset(x: 5)
         }.frame(width: 300, alignment: .leading).frame(width: 400, height: 800).environment(\.layoutDirection, .rightToLeft))
-        XCTAssertEqual(place("a"), CGRect(x: 300, y: 390, width: 50, height: 20))
-        XCTAssertEqual(place("b"), CGRect(x: 220, y: 390, width: 70, height: 20))
-        XCTAssertEqual(place("c"), CGRect(x: 195, y: 390, width: 20, height: 20))
+        XCTAssertEqual(place("a"), CGRect(x: 300, y: 417, width: 50, height: 20))
+        XCTAssertEqual(place("b"), CGRect(x: 220, y: 417, width: 70, height: 20))
+        XCTAssertEqual(place("c"), CGRect(x: 195, y: 417, width: 20, height: 20))
     }
 
     /// An asynchronous test turns the loop from within the main queue, which then gives nothing more to do until the test goes on.

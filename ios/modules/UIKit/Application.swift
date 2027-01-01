@@ -14,7 +14,7 @@ public nonisolated struct Phone: Sendable {
     /// Apple's simulator gives the name it has itself.
     public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
-    public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+    public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0), statusBar: CGFloat = 54
     public init() {}
     nonisolated(unsafe) public static var current = Phone()
 }
@@ -268,7 +268,7 @@ extension UIApplication {
     open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.safeArea.top) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
     public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { .portrait }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
@@ -300,9 +300,7 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    /// Shown without a scene, as a test does, it's lent the app's.
-    private var lent = false
-    open weak var windowScene: UIWindowScene? { didSet { lent = false; if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
@@ -337,25 +335,31 @@ extension UIApplication {
     private static var shown: [Shown] = []
     /// Those that can be seen, the lowest first.
     static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
+    /// Without a scene it never is the one that has the keys.
     open func makeKey() {
-        guard canBecomeKey, !isKeyWindow else { return }
+        guard canBecomeKey, !isKeyWindow, windowScene != nil else { return }
         for one in windowScene?.windows ?? [] where one !== self && one.isKeyWindow { one.resignKey() }
         isKeyWindow = true
         becomeKey()
         NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: self)
     }
-    open func makeKeyAndVisible() { if windowScene == nil { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene; lent = true }; isHidden = false; makeKey(); layoutIfNeeded() }
+    open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded() }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
     var ownHolds: [Any] = []
     open func sendEvent(_ event: UIEvent) { deliver(event) }
-    /// As much of what the screen keeps clear at its edges as the window goes under.
+    /// As much of what the screen keeps clear at its edges as the window goes under. Without a scene it knows of none.
     open override var safeAreaInsets: UIEdgeInsets {
+        guard windowScene != nil else { return .zero }
         let all = Phone.current.safeArea, screen = UIScreen.main.bounds
-        if bounds.size == screen.size { return all }
-        if lent || windowScene == nil { return .zero }
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
+    }
+    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene.
+    var rootInsets: UIEdgeInsets {
+        var s = safeAreaInsets
+        s.top = windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top
+        return s
     }
     public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")
 }

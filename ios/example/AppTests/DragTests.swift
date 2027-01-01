@@ -8,7 +8,7 @@ import XCTest
 @MainActor final class DragTests: XCTestCase {
     private var window: UIWindow!
     private var said: [String] = []
-    override func setUp() async throws { window = UIWindow(frame: UIScreen.main.bounds); said = [] }
+    override func setUp() async throws { window = .ofThePhone(); said = [] }
     override func tearDown() async throws { window.isHidden = true }
     private func wait(_ t: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: t)) }
     private func show(_ v: some View) {

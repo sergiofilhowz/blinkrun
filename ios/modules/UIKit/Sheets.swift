@@ -54,7 +54,7 @@ final class Stage: UIView {
     var ground: UIView? { didSet { if oldValue !== ground { oldValue?.removeFromSuperview(); if let ground { plate.insertSubview(ground, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
-        let safe = window?.safeAreaInsets ?? .zero, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
+        let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: window))
         grabber.isHidden = true
         plate.transform = .identity
         switch way {
@@ -76,7 +76,7 @@ final class Stage: UIView {
                 if above != nil { plate.transform = steppedBack }
                 below?.covered(by: self, nil)
             }
-            plate.safe = UIEdgeInsets(top: 0, left: 0, bottom: safe.bottom, right: 0)
+            plate.safe = UIEdgeInsets(top: window?.windowScene == nil ? max(0, Phone.current.statusBar - plate.frame.minY) : 0, left: 0, bottom: safe.bottom, right: 0)
             plate.overBar = 16
             grabber.isHidden = !s.prefersGrabberVisible
             grabber.frame = CGRect(x: bounds.midX - 30, y: 6, width: 60, height: 4)
@@ -106,11 +106,13 @@ final class Stage: UIView {
     /// How much of it is up, of the height that it is laid out with, while a finger has it or it finds its place again.
     private var reach: CGFloat?, moving: Timer?, goal: CGFloat?
     /// As high as it gets.
-    private var full: CGFloat { bounds.height - (window?.safeAreaInsets.top ?? 0) - (below == nil ? 0 : 10) }
+    /// A sheet begins below what the screen keeps clear. In a window without a scene it begins at the top, and keeps clear of the hour itself.
+    private var edges: UIEdgeInsets { window.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
+    private var full: CGFloat { bounds.height - edges.top - (below == nil ? 0 : 10) }
     /// Where it may stand, the lowest first.
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
         guard let s = shown?.sheetPresentationController else { return [] }
-        let safe = window?.safeAreaInsets ?? .zero, most = bounds.height - safe.top - safe.bottom, full = full
+        let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
         return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
     }
     /// What it is taken by, in its own places, if it can be.
