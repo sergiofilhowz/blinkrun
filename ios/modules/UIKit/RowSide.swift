@@ -78,8 +78,18 @@ import CoreGraphics
     }
     /// How far aside the row is when it stays open.
     public func total(_ r: CGRect) -> CGFloat { buttons.reduce(10) { $0 + width($1, r) + 10 } }
-    /// From here on, letting go presses the first.
-    public func far(_ r: CGRect) -> CGFloat { max(total(r) + 50, r.width * 0.9) }
+    /// The first takes something away: a finger has to go farther for that.
+    public var isHard = false
+    /// How far the finger is from the edge that it goes to
+    public var left: CGFloat = .infinity
+    /// A finger is at `x` of a screen this wide.
+    public func finger(at x: CGFloat, of wide: CGFloat) { left = right ? x : wide - x }
+    /// Letting go presses the first: once the finger went over half of the row, or nearly to its other end.
+    public func presses(_ r: CGRect) -> Bool {
+        let d = aside.to
+        guard full, held else { return false }
+        return isHard ? d >= 246.5 * min(1, r.width / 402) && left <= 50 || left <= 4.5 && d > total(r) : d >= r.width / 2 + 10.5
+    }
 
     var closes: Bool { !held && aside.to == 0 }
     /// Says where all of it goes, once the row does.
@@ -94,7 +104,7 @@ import CoreGraphics
             // While the first stretches, the others are paler.
             shares[i].go(i > 0 && d > all + 0.5 ? 0.67 - 0.41 * min(1, (d - all) / (r.width - all)) : 1)
         }
-        loud.go(full && d >= far(r) ? 1 : 0)
+        loud.go(presses(r) || d > r.width ? 1 : 0)
     }
 
     /// Where the buttons are, the first at the edge.

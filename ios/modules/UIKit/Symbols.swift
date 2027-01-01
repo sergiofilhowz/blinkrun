@@ -38,6 +38,8 @@ public nonisolated struct Symbol: Sendable {
     /// What it is lined up by is as high as a line of the letters it goes with: so much of the picture is left out at the top and at the bottom.
     public func insets(_ look: Look) -> (top: CGFloat, bottom: CGFloat) { let b = baseline(look); return (round(size(look).height - b - look.size * 1950 / 2048), round(b - look.size * 494 / 2048)) }
 
+    /// What its lines fill of a room that has its size.
+    public func drawn(in r: CGRect) -> CGRect { let row = row; return CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height) }
     /// Draws it into a room that has its size, or stretched into another.
     @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
         if turned, turns {
@@ -46,7 +48,7 @@ public nonisolated struct Symbol: Sendable {
             write(into: list, in: r, look: look, ink, opacity: opacity, blend: blend)
             return list.restore()
         }
-        let row = row, box = CGRect(x: r.minX + row[3] / row[0] * r.width, y: r.minY + row[4] / row[1] * r.height, width: (row[5] - row[3]) / row[0] * r.width, height: (row[6] - row[4]) / row[1] * r.height)
+        let row = row, box = drawn(in: r)
         let k = r.width / max(1, row[0]) / grown(look, 0), line = 8.5 * k
         if writeDrawing(into: list, ink: box, per: k, look: look, ink, opacity: opacity, blend: blend) { return }
         list.stroke(.rounded(box.insetBy(dx: line / 2, dy: line / 2), 0.22 * min(box.width, box.height), smooth: true), ink, ListLine(line), blend: blend, opacity: opacity)

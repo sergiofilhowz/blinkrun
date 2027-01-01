@@ -204,16 +204,7 @@ extension Sequence where Element: Comparable {
 }
 extension Sequence where Element: Sequence {
     func joined() -> FlattenSequence<Self> { return FlattenSequence(_base: self) }
-    func joined<S: Sequence>(separator: S) -> [Element.Element] where S.Element == Element.Element {
-        var out = [Element.Element]()
-        var begun = false
-        for one in self {
-            if begun { out.append(contentsOf: separator) }
-            begun = true
-            out.append(contentsOf: one)
-        }
-        return out
-    }
+    func joined<S: Sequence>(separator: S) -> JoinedSequence<Self> where S.Element == Element.Element { return JoinedSequence(base: self, separator: separator) }
 }
 extension Sequence where Element: StringProtocol {
     func joined(separator: String = "") -> String {
@@ -278,7 +269,12 @@ struct DropFirstSequence<Base: Sequence>: Sequence {
     typealias Element = Base.Element
     let _base: Base
     let _limit: Int
-    init(_ base: Base, dropping limit: Int) { _base = base; _limit = limit }
+    init(_ base: Base, dropping limit: Int) {
+        precondition(limit >= 0, "Can't drop a negative number of elements from a sequence")
+        _base = base
+        _limit = limit
+    }
+    func dropFirst(_ k: Int) -> DropFirstSequence<Base> { return DropFirstSequence(_base, dropping: _limit + k) }
     func makeIterator() -> Base.Iterator {
         var it = _base.makeIterator()
         var n = 0
@@ -290,7 +286,12 @@ struct PrefixSequence<Base: Sequence>: Sequence {
     typealias Element = Base.Element
     let _base: Base
     let _limit: Int
-    init(_ base: Base, maxLength: Int) { _base = base; _limit = maxLength }
+    init(_ base: Base, maxLength: Int) {
+        precondition(maxLength >= 0, "Can't take a prefix of negative length from a sequence")
+        _base = base
+        _limit = maxLength
+    }
+    func prefix(_ maxLength: Int) -> PrefixSequence<Base> { return PrefixSequence(_base, maxLength: Swift.min(maxLength, _limit)) }
     struct Iterator: IteratorProtocol {
         typealias Element = Base.Element
         var _base: Base.Iterator
@@ -338,6 +339,7 @@ struct FlattenSequence<Base: Sequence>: Sequence where Base.Element: Sequence {
     }
     func makeIterator() -> Iterator { return Iterator(_base: _base.makeIterator(), _inner: nil) }
 }
+typealias FlattenCollection<T: Collection> = FlattenSequence<T> where T.Element: Collection
 extension FlattenSequence: Collection where Base: Collection, Base.Element: Collection {
     struct Index: Comparable {
         let _outer: Base.Index
@@ -359,6 +361,8 @@ extension FlattenSequence: Collection where Base: Collection, Base.Element: Coll
         }
         return Index(_outer: at, _inner: nil)
     }
+    // To say more, all would have to be gone through
+    var underestimatedCount: Int { return 0 }
     var startIndex: Index { return _settle(_base.startIndex) }
     var endIndex: Index { return Index(_outer: _base.endIndex, _inner: nil) }
     func index(after i: Index) -> Index {
@@ -368,6 +372,63 @@ extension FlattenSequence: Collection where Base: Collection, Base.Element: Coll
         return _settle(_base.index(after: i._outer))
     }
     subscript(i: Index) -> Base.Element.Element { return _base[i._outer][i._inner!] }
+}
+extension FlattenSequence.Index: Hashable where Base.Index: Hashable, Base.Element.Index: Hashable {
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(_outer)
+        hasher.combine(_inner)
+    }
+}
+extension FlattenSequence: BidirectionalCollection where Base: BidirectionalCollection, Base.Element: BidirectionalCollection {
+    func index(before i: Index) -> Index {
+        var at = i._outer
+        if let inner = i._inner, inner != _base[at].startIndex { return Index(_outer: at, _inner: _base[at].index(before: inner)) }
+        while true {
+            _base.formIndex(before: &at)
+            let items = _base[at]
+            if !items.isEmpty { return Index(_outer: at, _inner: items.index(before: items.endIndex)) }
+        }
+    }
+}
+struct JoinedSequence<Base: Sequence>: Sequence where Base.Element: Sequence {
+    typealias Element = Base.Element.Element
+    let _base: Base
+    let _separator: ContiguousArray<Element>
+    init<S: Sequence>(base: Base, separator: S) where S.Element == Element { _base = base; _separator = ContiguousArray(separator) }
+    struct Iterator: IteratorProtocol {
+        typealias Element = Base.Element.Element
+        var _base: Base.Iterator
+        var _inner: Base.Element.Iterator?
+        var _next: Base.Element.Iterator?
+        let _separator: ContiguousArray<Base.Element.Element>
+        var _at: Int
+        init<S: Sequence>(base: Base.Iterator, separator: S) where S.Element == Base.Element.Element {
+            _base = base
+            _separator = ContiguousArray(separator)
+            _at = _separator.count
+        }
+        mutating func next() -> Base.Element.Element? {
+            while true {
+                if _at < _separator.count {
+                    _at += 1
+                    return _separator[_at - 1]
+                }
+                if let begun = _next {
+                    _inner = begun
+                    _next = nil
+                }
+                if let one = _inner?.next() { return one }
+                let first = _inner == nil
+                // What follows is known before the separator is given: after the last there is none
+                guard let more = _base.next() else { return nil }
+                if first { _inner = more.makeIterator() } else {
+                    _next = more.makeIterator()
+                    _at = 0
+                }
+            }
+        }
+    }
+    func makeIterator() -> Iterator { return Iterator(base: _base.makeIterator(), separator: _separator) }
 }
 
 func sequence<T>(first: T, next: @escaping (T) -> T?) -> UnfoldFirstSequence<T> {
@@ -447,139 +508,15 @@ struct AnyIterator<Element>: IteratorProtocol, Sequence {
     }
     func next() -> Element? { return _next() }
 }
+// What is left in an iterator
+struct IteratorSequence<Base: IteratorProtocol>: IteratorProtocol, Sequence {
+    var _base: Base
+    init(_ base: Base) { _base = base }
+    mutating func next() -> Base.Element? { return _base.next() }
+}
 struct AnySequence<Element>: Sequence {
     let _make: () -> AnyIterator<Element>
     init<S: Sequence>(_ base: S) where S.Element == Element { _make = { AnyIterator(base.makeIterator()) } }
     init<I: IteratorProtocol>(_ makeUnderlyingIterator: @escaping () -> I) where I.Element == Element { _make = { AnyIterator(makeUnderlyingIterator()) } }
     func makeIterator() -> AnyIterator<Element> { return _make() }
-}
-
-// ---- lazy ----
-
-protocol LazySequenceProtocol: Sequence {
-    associatedtype Elements: Sequence = Self where Elements.Element == Element
-    var elements: Elements { get }
-}
-extension LazySequenceProtocol where Elements == Self {
-    var elements: Self { return self }
-}
-extension LazySequenceProtocol {
-    var lazy: Self { return self }
-    func map<U>(_ transform: @escaping (Element) -> U) -> LazyMapSequence<Elements, U> { return LazyMapSequence(_base: elements, _transform: transform) }
-    func filter(_ isIncluded: @escaping (Element) -> Bool) -> LazyFilterSequence<Elements> { return LazyFilterSequence(_base: elements, _predicate: isIncluded) }
-    func compactMap<U>(_ transform: @escaping (Element) -> U?) -> LazyMapSequence<LazyFilterSequence<LazyMapSequence<Elements, U?>>, U> {
-        return LazyMapSequence(_base: LazyFilterSequence(_base: LazyMapSequence(_base: elements, _transform: transform), _predicate: { $0 != nil }), _transform: { $0! })
-    }
-    func flatMap<S: Sequence>(_ transform: @escaping (Element) -> S) -> LazySequence<FlattenSequence<LazyMapSequence<Elements, S>>> {
-        return LazySequence(_base: FlattenSequence(_base: LazyMapSequence(_base: elements, _transform: transform)))
-    }
-    func prefix(while predicate: @escaping (Element) -> Bool) -> LazyPrefixWhileSequence<Elements> { return LazyPrefixWhileSequence(_base: elements, _predicate: predicate) }
-}
-struct LazySequence<Base: Sequence>: LazySequenceProtocol {
-    typealias Element = Base.Element
-    typealias Elements = Base
-    let _base: Base
-    var elements: Base { return _base }
-    func makeIterator() -> Base.Iterator { return _base.makeIterator() }
-    var underestimatedCount: Int { return _base.underestimatedCount }
-}
-typealias LazyCollection<T: Collection> = LazySequence<T>
-extension LazySequence: Collection where Base: Collection {
-    typealias Index = Base.Index
-    var startIndex: Base.Index { return _base.startIndex }
-    var endIndex: Base.Index { return _base.endIndex }
-    func index(after i: Base.Index) -> Base.Index { return _base.index(after: i) }
-    func index(_ i: Base.Index, offsetBy n: Int) -> Base.Index { return _base.index(i, offsetBy: n) }
-    func distance(from a: Base.Index, to b: Base.Index) -> Int { return _base.distance(from: a, to: b) }
-    subscript(position: Base.Index) -> Base.Element { return _base[position] }
-}
-extension LazySequence: BidirectionalCollection where Base: BidirectionalCollection {
-    func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }
-}
-extension LazySequence: RandomAccessCollection where Base: RandomAccessCollection {}
-struct LazyMapSequence<Base: Sequence, Element>: LazySequenceProtocol {
-    let _base: Base
-    let _transform: (Base.Element) -> Element
-    struct Iterator: IteratorProtocol {
-        var _base: Base.Iterator
-        let _transform: (Base.Element) -> Element
-        mutating func next() -> Element? {
-            guard let one = _base.next() else { return nil }
-            return _transform(one)
-        }
-    }
-    func makeIterator() -> Iterator { return Iterator(_base: _base.makeIterator(), _transform: _transform) }
-    var underestimatedCount: Int { return _base.underestimatedCount }
-}
-typealias LazyMapCollection<T: Collection, U> = LazyMapSequence<T, U>
-extension LazyMapSequence: Collection where Base: Collection {
-    typealias Index = Base.Index
-    var startIndex: Base.Index { return _base.startIndex }
-    var endIndex: Base.Index { return _base.endIndex }
-    func index(after i: Base.Index) -> Base.Index { return _base.index(after: i) }
-    func index(_ i: Base.Index, offsetBy n: Int) -> Base.Index { return _base.index(i, offsetBy: n) }
-    func distance(from a: Base.Index, to b: Base.Index) -> Int { return _base.distance(from: a, to: b) }
-    subscript(position: Base.Index) -> Element { return _transform(_base[position]) }
-}
-extension LazyMapSequence: BidirectionalCollection where Base: BidirectionalCollection {
-    func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }
-}
-extension LazyMapSequence: RandomAccessCollection where Base: RandomAccessCollection {}
-struct LazyFilterSequence<Base: Sequence>: LazySequenceProtocol {
-    typealias Element = Base.Element
-    let _base: Base
-    let _predicate: (Base.Element) -> Bool
-    struct Iterator: IteratorProtocol {
-        typealias Element = Base.Element
-        var _base: Base.Iterator
-        let _predicate: (Base.Element) -> Bool
-        mutating func next() -> Base.Element? {
-            while let one = _base.next() {
-                if _predicate(one) { return one }
-            }
-            return nil
-        }
-    }
-    func makeIterator() -> Iterator { return Iterator(_base: _base.makeIterator(), _predicate: _predicate) }
-}
-typealias LazyFilterCollection<T: Collection> = LazyFilterSequence<T>
-extension LazyFilterSequence: Collection where Base: Collection {
-    typealias Index = Base.Index
-    var startIndex: Base.Index {
-        var i = _base.startIndex
-        while i != _base.endIndex && !_predicate(_base[i]) { i = _base.index(after: i) }
-        return i
-    }
-    var endIndex: Base.Index { return _base.endIndex }
-    func index(after i: Base.Index) -> Base.Index {
-        var at = _base.index(after: i)
-        while at != _base.endIndex && !_predicate(_base[at]) { at = _base.index(after: at) }
-        return at
-    }
-    subscript(position: Base.Index) -> Base.Element { return _base[position] }
-}
-extension LazyFilterSequence: BidirectionalCollection where Base: BidirectionalCollection {
-    func index(before i: Base.Index) -> Base.Index {
-        var at = _base.index(before: i)
-        while !_predicate(_base[at]) { at = _base.index(before: at) }
-        return at
-    }
-}
-struct LazyPrefixWhileSequence<Base: Sequence>: LazySequenceProtocol {
-    typealias Element = Base.Element
-    let _base: Base
-    let _predicate: (Base.Element) -> Bool
-    struct Iterator: IteratorProtocol {
-        typealias Element = Base.Element
-        var _base: Base.Iterator
-        let _predicate: (Base.Element) -> Bool
-        var _done: Bool
-        mutating func next() -> Base.Element? {
-            if _done { return nil }
-            if let one = _base.next(), _predicate(one) { return one }
-            _done = true
-            return nil
-        }
-    }
-    func makeIterator() -> Iterator { return Iterator(_base: _base.makeIterator(), _predicate: _predicate, _done: false) }
 }

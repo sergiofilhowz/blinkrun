@@ -43,11 +43,24 @@ ONE(asinh, ask(13, x, 0))
 ONE(acosh, ask(14, x, 0))
 ONE(atanh, ask(15, x, 0))
 ONE(exp2, ask(16, x, 0))
+ONE(__exp10, ask(0, 10, x))
 ONE(expm1, ask(17, x, 0))
 ONE(log2, ask(18, x, 0))
 ONE(log10, ask(19, x, 0))
 ONE(log1p, ask(20, x, 0))
 ONE(cbrt, ask(21, x, 0))
+ONE(erf, ask(26, x, 0))
+ONE(erfc, ask(27, x, 0))
+ONE(tgamma, ask(28, x, 0))
+// The sign of what `lgamma` is the logarithm of
+static inline int sign_of_gamma(double x) {
+    return x < 0 && __builtin_floor(x) / 2 != __builtin_floor(__builtin_floor(x) / 2) ? -1 : 1;
+}
+int signgam;
+ONE(lgamma, (signgam = sign_of_gamma(x), ask(29, x, 0)))
+double lgamma_r(double x, int *sign) { *sign = sign_of_gamma(x); return ask(29, x, 0); }
+float lgammaf_r(float x, int *sign) { return (float)lgamma_r(x, sign); }
+long double lgammal_r(long double x, int *sign) { return lgamma_r(x, sign); }
 TWO(hypot, ask(22, x, y))
 TWO(fmod, ask(23, x, y))
 TWO(remainder, ask(24, x, y))
@@ -63,7 +76,13 @@ ONE(nearbyint, __builtin_rint(x))
 double fma(double x, double y, double z) {
     return of_bits(__native_math(25, to_bits(x), to_bits(y), to_bits(z)));
 }
-float fmaf(float x, float y, float z) { return (float)((double)x * y + z); }
+float fmaf(float x, float y, float z) {
+    // What the sum lacks goes into its last bit: then the second rounding is that of the whole.
+    double p = (double)x * y, s = p + z, b = s - p, lacks = (p - (s - b)) + (z - b);
+    uint64_t n = to_bits(s);
+    if (s - s == 0 && lacks != 0 && !(n & 1)) n += (lacks > 0) == (s > 0) ? 1 : -1;
+    return (float)of_bits(n);
+}
 long double fmal(long double x, long double y, long double z) { return fma(x, y, z); }
 
 double copysign(double x, double y) {

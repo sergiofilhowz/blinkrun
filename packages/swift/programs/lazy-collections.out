@@ -1,0 +1,16 @@
+0 6 60 1
+30 3 [20, 30] 60
+collection collection collection collection collection sequence
+[2, 4, 6] 3 2 6 1 5
+false true [-4, -6]
+4-5-6
+[5, 6, 6] 6
+[1, 2, 3] 3 3 [3, 2, 1] collection
+[4, 5, 6] 4 3 3 collection
+[1, 2, 3] 3 3 [3, 2, 1] 3
+[2, 3, 4] collection
+[1, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0] JoinedSequence<Array<Array<Int>>>
+[1, 2] [] [7]
+LazySequence<Array<Int>> LazyMapSequence<Array<Int>, Int> LazySequence<Array<Int>> LazyMapSequence<Array<Int>, String>
+[6, 7, 8, 9] [8, 16]
+exit 0

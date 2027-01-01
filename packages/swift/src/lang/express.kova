@@ -2109,17 +2109,23 @@ fn (w: mut Program)->capture(node: u32, outside: u32, scope: u32) u32 {
 // A declaration of a body. What is asked for twice, the types being the same, is the same one.
 pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, place: u32) u32 {
     let sure: bool = !w.types.has(type, HAS_VAR)
-    let key: u64 = pair(node *% 16 +% place, type) ^ (u64(w.s.ctx) << 48)
-    if sure {
-        let known: ?u32 = w.locals.get(key)
-        if (
-            known != null
-            && w.decl(known).node == node
-            && w.decl(known).name == name
-            && w.decl(known).type == type
-        ) {
-            return known
+    // Two of them may have the same key: the later one is at the next that is free.
+    var key: u64 = pair(node *% 16 +% place, type) ^ (u64(w.s.ctx) << 48)
+    for sure {
+        let id: u32 = w.locals.get(key) ?? 0
+        if id == 0 {
+            break
         }
+        let known: Decl = w.decl(id)
+        if (
+            known.node == node
+            && known.name == name
+            && known.type == type
+            && known.parent == w.s.ctx
+        ) {
+            return id
+        }
+        key = key +% 0x9E3779B97F4A7C15
     }
     let id: u32 = u32(w.decls.len())
     w.decls->push(
