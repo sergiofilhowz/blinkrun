@@ -120,7 +120,7 @@ import XCTest
         o.close()
         wait(for: [a.heard!], timeout: 10)
         XCTAssertEqual(a.got.last, "song of Ben: 200000")
-        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { XCTAssertEqual(($0 as? MCError)?.code, .notConnected) }
+        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { XCTAssertEqual(($0 as NSError).domain, "MCSession"); XCTAssertEqual($0.localizedDescription, "Peers (\n    Nobody\n) not connected") }
         b.left = expectation(description: "left")
         a.session.disconnect()
         wait(for: [b.left!], timeout: 10)
