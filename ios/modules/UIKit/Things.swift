@@ -190,7 +190,9 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < line ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
+        // What scrolls begins where nothing covers it.
+        func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
+        all.sort { a, b in abs(top(a) - top(b)) < line ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : top(a) < top(b) }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

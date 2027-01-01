@@ -15,8 +15,12 @@ public struct SearchFieldPlacement: Sendable {
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { Self(own: .drawer(always: displayMode.always)) }
 }
 @MainActor @preconcurrency public struct DismissSearchAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
-private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()))
+private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()), completes: OwnKey(((Any) -> Void)?.none))
 extension EnvironmentValues {
+    /// Writes what is suggested into the field, where things are suggested.
+    var completes: ((Any) -> Void)? { get { self[own: keys.completes] } set { self[own: keys.completes] = newValue } }
+    /// A phone shows them in the place of what is searched.
+    public var searchSuggestionsPlacement: SearchSuggestionsPlacement { .content }
     public internal(set) var isSearching: Bool { get { self[own: keys.searching] } set { self[own: keys.searching] = newValue } }
     public internal(set) var dismissSearch: DismissSearchAction { get { self[own: keys.dismiss] } set { self[own: keys.dismiss] = newValue } }
 }
@@ -51,6 +55,59 @@ extension View {
     public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
     public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
     @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
+}
+/// Where what might be searched for is shown.
+public struct SearchSuggestionsPlacement: Equatable, Sendable {
+    let own: Int
+    public static let automatic = Self(own: 0), menu = Self(own: 1), content = Self(own: 2)
+    public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let menu = Self(rawValue: 1), content = Self(rawValue: 2) }
+}
+extension View {
+    /// Said around the view that is searched. They are in its place while somebody searches, if there are any.
+    public nonisolated func searchSuggestions<S: View>(@ViewBuilder _ s: () -> S) -> some View { kept("searchSuggestions", AnyView(s())) }
+    public nonisolated func searchSuggestions(_ v: Visibility, for p: SearchSuggestionsPlacement.Set) -> some View { kept("suggestionsHidden", v == .hidden && p.contains(.content)) }
+    public nonisolated func searchCompletion(_ s: String) -> some View { Completing(own: self, what: s) }
+    public nonisolated func searchCompletion<T: Identifiable>(_ token: T) -> some View { Completing(own: self, what: token) }
+    public nonisolated func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
+    public nonisolated func searchable<S: View>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder suggestions: () -> S) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
+    @_disfavoredOverload public nonisolated func searchable<V: View, S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder suggestions: () -> V) -> some View { searchable(text: text, placement: placement, prompt: prompt).searchSuggestions(suggestions) }
+}
+/// Who touches it writes it into the field.
+private struct Completing<V: View>: View {
+    let own: V, what: Any
+    nonisolated init(own: V, what: Any) { (self.own, self.what) = (own, what) }
+    @Environment(\.completes) private var completes
+    var body: some View { if let completes { Button { completes(what) } label: { own } } else { own } }
+}
+/// A list of what might be searched for, over what is searched. There is none if there is nothing in it, nor after one was taken, until somebody writes on.
+private struct Suggesting: ViewModifier {
+    let text: Binding<String>, tokens: Tokens?, isOn: Bool
+    @State private var taken: String?
+    @Environment(\.self) private var env
+    private func completes(_ v: Any) {
+        taken = v as? String ?? ""
+        if !(v is String) { tokens?.add(v) }
+        text.wrappedValue = taken!
+        submit(env, .search)
+    }
+    @ViewBuilder func body(content: Content) -> some View {
+        if let all: AnyView = env.told("searchSuggestions"), env.told("suggestionsHidden") != true {
+            let suggests = isOn && taken != text.wrappedValue
+            // What is under them has the top that it had under its title.
+            content
+                .transformEnvironment(\.self) { e in if suggests, e.told["largeTitle"] == nil { e[told: "largeTitle"] = [false, CGFloat(0)] } }
+                .overlay { if suggests { Group(subviews: all) { rows in if !rows.isEmpty { List { all }.listStyle(.plain).environment(\.completes, completes) } } } }
+                .onChange(of: text.wrappedValue) { _, now in if now != taken { taken = nil } }
+        } else { content }
+    }
+}
+/// What the bar does while somebody searches under its title.
+public struct SearchPresentationToolbarBehavior: Sendable { let keeps: Bool; public static let automatic = Self(keeps: false), avoidHidingContent = Self(keeps: true) }
+/// What the screen is for. A phone has the title of an editor and of a browser beside the button that goes back.
+public struct ToolbarRole: Sendable { let leads: Bool; public static let automatic = Self(leads: false), navigationStack = Self(leads: false), browser = Self(leads: true), editor = Self(leads: true) }
+extension View {
+    public nonisolated func searchPresentationToolbarBehavior(_ b: SearchPresentationToolbarBehavior) -> some View { kept("searchPresentationToolbarBehavior", b) }
+    public nonisolated func toolbarRole(_ r: ToolbarRole) -> some View { kept("toolbarRole", r) }
 }
 /// The field is small, a button, until somebody touches it.
 public struct SearchToolbarBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), minimize = Self(own: 1) }
@@ -91,16 +148,19 @@ struct Seek: Equatable {
     let on: Bool, place: SearchFieldPlacement.Own
     /// The app says itself when one searches.
     let isOffered: Bool
+    /// Asked for under the title.
+    var isUp: Bool { if case .drawer = place { true } else { false } }
     /// The place doesn't change.
     static func == (a: Seek, b: Seek) -> Bool { a.on == b.on }
 }
 /// The tokens that stand before the words of a field, whatever they are.
 struct Tokens {
     struct One: Identifiable { let id: AnyHashable, view: AnyView }
-    let all: () -> [One], drop: (Int?) -> Void
+    let all: () -> [One], drop: (Int?) -> Void, add: (Any) -> Void
     init<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(_ b: Binding<C>, _ view: @escaping (C.Element) -> T) where C.Element: Identifiable {
         all = { b.wrappedValue.map { One(id: AnyHashable($0.id), view: AnyView(view($0))) } }
         drop = { i in var now = b.wrappedValue; if let i { guard i < now.count else { return }; now.remove(at: now.index(now.startIndex, offsetBy: i)) } else { now.removeAll() }; b.wrappedValue = now }
+        add = { one in if let one = one as? C.Element { b.wrappedValue.append(one) } }
     }
 }
 struct Searched<Content: View>: View {
@@ -111,6 +171,7 @@ struct Searched<Content: View>: View {
     var body: some View {
         let on = shown ?? $own
         content
+            .modifier(Suggesting(text: text, tokens: tokens, isOn: on.wrappedValue))
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
             .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
