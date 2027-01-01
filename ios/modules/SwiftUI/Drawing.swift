@@ -563,7 +563,7 @@ extension TextBox {
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, apart: true, scale: pen.scale, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }
@@ -720,7 +720,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size)
-                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), room: size.width, apart: true, scale: pen.scale, into: list)
+                text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: d.ink(room), apart: true, scale: pen.scale, into: list)
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

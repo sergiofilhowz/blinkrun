@@ -735,3 +735,22 @@ extension NSCoder {
     public class func nsDirectionalEdgeInsets(for s: String) -> NSDirectionalEdgeInsets { let n = numbers(s, 4); return NSDirectionalEdgeInsets(top: n[0], leading: n[1], bottom: n[2], trailing: n[3]) }
     public class func cgAffineTransform(for s: String) -> CGAffineTransform { let n = numbers(s, 6); return CGAffineTransform(a: n[0], b: n[1], c: n[2], d: n[3], tx: n[4], ty: n[5]) }
 }
+extension CTFont {
+    /// What a language's letters need over and under the lines of a text style besides the usual: points at each size, and how much of a line then stands over its foot.
+    private nonisolated static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
+        (["ar", "fa", "ps", "ckb", "ug", "sd", "or", "ta", "ml", "vi"], [(22, 2), (28, 4), (34, 2)], 0.7565),
+        (["hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "th", "lo"], [(15, 3), (16, 4), (20, 4), (22, 6), (28, 8), (34, 8)], 0.7565),
+        (["te", "kn", "bo", "dz", "my", "km"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.7565),
+        (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
+        (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
+    ]
+    nonisolated func room(for language: String) -> (up: CGFloat, down: CGFloat)? {
+        guard isOfStyle, let n = Self.needs.first(where: { $0.of.contains(language) }) else { return nil }
+        var add = Self.between(size, n.most)
+        // All of a line is said, so nearer lines need more.
+        if let s = descriptor.attributes[CTFontDescriptor.usage] as? String { add += CTFont.room(ofStyle: s) * size - leadingOfFile }
+        guard add > 0 else { return nil }
+        let high = ascentOfFile + descentOfFile + add, up = high * (language != "si" && language != "hy" && weight > 0.25 ? 0.753 : n.over)
+        return (up - ascentOfFile, high - up - descentOfFile)
+    }
+}

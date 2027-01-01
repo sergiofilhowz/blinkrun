@@ -37,8 +37,9 @@ import Native
         n.data(SystemLetters.widths.withUnsafeBytes { Array($0) })
         n.word(UInt32(SystemLetters.sizes.count))
         for s in SystemLetters.sizes { n.real(s.size); n.real(s.large); n.real(s.more) }
-        n.word(UInt32(SystemLetters.pairs.count))
-        for (k, by) in SystemLetters.pairs { n.word(k); for x in by { n.word16(UInt16(bitPattern: x)) } }
+        let pairs = SystemLetters.pairs
+        n.word(UInt32(pairs.count))
+        for (k, by) in pairs { n.word(k); for x in by { n.word16(UInt16(bitPattern: x)) } }
         tell(n)
     }
     private static var knowsLetters = false

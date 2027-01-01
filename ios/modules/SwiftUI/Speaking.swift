@@ -90,7 +90,9 @@ extension Box {
             return words.isEmpty ? [] : [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = .staticText
-                if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }) } }
+                // Who draws the words itself may ask for room around them.
+                if Asked.isOn, let r = env.renderer { let m = r.displayPadding; $0.more = AskedPart(frame: t.seen(t.frame.inset(by: UIEdgeInsets(top: -m.top, left: -(t.turned ? m.trailing : m.leading), bottom: -m.bottom, right: -(t.turned ? m.leading : m.trailing))))) }
+                if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }, frame: $0.more?.frame) } }
             }] + (cover > 0 ? [t.piece(.staticText, Self.blank(words), at: t.seen(t.frame.insetBy(dx: (t.frame.width - cover) / 2, dy: 0)))] : [])
         case let t as TitleBox: return [voice { $0.accessibilityLabel = t.words; $0.accessibilityTraits = .header }]
         case let p as PictureBox:
@@ -147,7 +149,7 @@ extension Marked {
             let all = own.spoken()
             func said(_ o: NSObject) -> Bool { o.isAccessibilityElement || !((o.accessibilityElements ?? (o as? UIView)?.subviews ?? []) as [Any]).isEmpty }
             // A plain view of UIKit says nothing: the words are of this box.
-            if all.isEmpty || all.count == 1 && !said(all[0]) { return [voice { f($0) }] }
+            if all.isEmpty || all.count == 1 && !said(all[0]) { return [voice { if own is TextBox { $0.accessibilityTraits.insert(.staticText) }; f($0) }] }
             for one in all { if let r = one as? UIResponder { f(r) } }
             return all
         }

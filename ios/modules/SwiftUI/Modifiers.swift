@@ -153,7 +153,8 @@ extension View {
     public nonisolated func allowsTightening(_ on: Bool) -> some View { kept("allowsTightening", on) }
     public nonisolated func textSelection<S: TextSelectability>(_ s: S) -> some View { kept("textSelection", s) }
     public nonisolated func textRenderer<R: TextRenderer>(_ r: R) -> some View { kept("textRenderer", r) }
-    public nonisolated func typesettingLanguage(_ l: Locale.Language, isEnabled: Bool = true) -> some View { kept("typesettingLanguage", l, isEnabled) }
+    public nonisolated func typesettingLanguage(_ l: Locale.Language, isEnabled: Bool = true) -> some View { kept("typesettingLanguage", TypesettingLanguage.explicit(l), isEnabled) }
+    public nonisolated func typesettingLanguage(_ l: TypesettingLanguage, isEnabled: Bool = true) -> some View { kept("typesettingLanguage", l, isEnabled) }
 
     // MARK: Fields and controls
     public nonisolated func disabled(_ d: Bool) -> some View { kept("disabled", d) }
@@ -327,4 +328,3 @@ public struct FileDocumentReadConfiguration { public let contentType: UTType, fi
 public struct FileDocumentWriteConfiguration { public let contentType: UTType, existingFile: FileWrapper? }
 public protocol FileDocument { typealias ReadConfiguration = FileDocumentReadConfiguration; typealias WriteConfiguration = FileDocumentWriteConfiguration; static var readableContentTypes: [UTType] { get }; static var writableContentTypes: [UTType] { get }; init(configuration: ReadConfiguration) throws; func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper }
 extension FileDocument { public static var writableContentTypes: [UTType] { readableContentTypes } }
-public final class FileWrapper: NSObject, @unchecked Sendable { public var regularFileContents: Data?, preferredFilename: String?, filename: String?; public init(regularFileWithContents d: Data) { regularFileContents = d }; public init(url: URL) throws { regularFileContents = try Data(contentsOf: url); filename = url.lastPathComponent }; public var isRegularFile: Bool { regularFileContents != nil } }

@@ -342,6 +342,8 @@ import CoreGraphics
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
     var wrapsWords: Bool { false }
+    /// How wide it is to be while constraints are worked out; 0 as wide as its words.
+    var roomGiven: CGFloat? { get { nil } set {} }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
@@ -694,15 +696,13 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + 0, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
-        let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style]), t = all.lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true }
-        guard t.truncated, let l = t.lines.last else { return t.size.width }
-        return all.ending(t, l, lineBreakMode, room, font).1.lines.first?.width ?? 0
+        (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
     }
     open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
@@ -722,11 +722,22 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let m = NSMutableAttributedString(attributedString: given), all = NSRange(location: 0, length: m.length)
         // An alignment of the label holds where the text has none of its own.
         if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
-        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true }
-        if adjustsFontSizeToFitWidth, t.truncated, rich == nil {
-            let least = minimumScaleFactor > 0 ? minimumScaleFactor : 0.05
-            var k: CGFloat = 1
-            while t.truncated, k > least { k = max(least, k - 0.02); font = self.font.withSize(self.font.pointSize * k); m.addAttribute(.font, value: font, range: all); t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true } }
+        var font = font!, t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
+        if adjustsFontSizeToFitWidth, t.truncated || t.breaksWords, rich == nil {
+            // By a quarter of a point each time.
+            let size = self.font.pointSize * 4
+            var low = max(4, Int((minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
+            func fits(_ n: Int) -> Bool {
+                font = self.font.withSize(CGFloat(n) / 4)
+                m.addAttribute(.font, value: font, range: all)
+                t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
+                return !t.truncated && !t.breaksWords
+            }
+            if low < high, fits(low) { while high - low > 1 { let mid = (low + high) / 2; if fits(mid) { low = mid } else { high = mid } }; _ = fits(low) }
+        }
+        if allowsDefaultTighteningForTruncation, t.truncated, rich == nil, let one = m.tightened(t, r.width, font) {
+            m.setAttributedString(one)
+            t = m.lines(width: r.width, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }
         }
         // One line begins on a whole px.
         let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
@@ -737,21 +748,21 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
                 m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
-                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, mode: lineBreakMode, room: r.width, into: list)
+                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, into: list)
             }
         }
-        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, mode: lineBreakMode, room: r.width, into: list) }
+        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
-    /// How wide it is to be while constraints are worked out; 0 as wide as its words.
-    var given: CGFloat?
-    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
+    private var room: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
-        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any, .paragraphStyle: style]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font) { $0.isLabel = true }, px = max(1, traitCollection.displayScale)
+        let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any, .paragraphStyle: style]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, px = max(1, traitCollection.displayScale)
         guard let one = l.lines.first, let end = l.lines.last else { return (last ? 1 : 0, 0) }
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
