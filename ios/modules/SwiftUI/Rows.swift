@@ -49,6 +49,9 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     }
     /// Right after a title its first section needs no room over it.
     private var look = ListKind.cards, tight = false
+    /// What each section is made of, one under the other, and what the app keeps free around it
+    private(set) var sections: [(boxes: [Box], free: EdgeInsets)] = []
+    var isCards: Bool { look == .cards }
     /// What the rows lie on. Without rows the list is as white as the screen.
     private var ground: UIColor? { didSet { lay(rows.isEmpty) } }
     private func lay(_ empty: Bool) { let c = ground == nil ? nil : empty ? UIColor.systemBackground : ground; if scroll?.backgroundColor != c { scroll?.backgroundColor = c } }
@@ -130,14 +133,18 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         let kind = look, gap: CGFloat? = env.told("listRowSpacing")
         var out: [Box] = [], before: RowBox?
         var rows: [RowBox] = []
-        var many = 0, marks: [(String, Box)] = []
-        defer { (self.rows, self.many) = (rows, many); mark(marks) }
+        var many = 0, marks: [(String, Box)] = [], sections: [(boxes: [Box], free: EdgeInsets)] = []
+        defer { (self.rows, self.many, self.sections) = (rows, many, sections); mark(marks) }
         for (n, part) in parts.enumerated() {
             var begins: Box?
+            let from = out.count
             defer { if let t = part.env?.told("sectionIndexLabel") as Text?, let begins { marks.append((t.words, begins)) } }
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
             let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
             let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
+            /// The app's own number is around the section, and not a part of it.
+            func free(_ m: Int) -> CGFloat { guard !isPlain, parts.indices.contains(m), case .custom(let n)? = (rooms[n].spacing ?? rooms[m].spacing)?.own else { return 0 }; return n / 2 }
+            defer { sections.append((Array(out[from...]), EdgeInsets(top: isPlain ? 0 : room.top ?? free(n - 1), leading: start, bottom: isPlain ? 0 : room.bottom ?? free(n + 1), trailing: end))) }
             func spaced(_ b: Box, _ top: CGFloat, _ bottom: CGFloat) -> Box { top + bottom > 0 ? Padded(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0), b, self) : b }
             for h in part.header {
                 let head = HeadBox(RowRoom(EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
@@ -311,14 +318,20 @@ final class RowBox: Around {
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         // Between two rows a colour of the one under it counts where the one over it has none.
         let under_ = (dyed.bottom ?? (last ? nil : next?.dyed.top)).flatMap { e.dye(AnyShapeStyle($0)).color }.map { Ink.color($0) } ?? ink
-        func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), y == r.minY ? ink : under_) } }
-        if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
+        if lined { for l in lines(r, first: first, last: last) { pen.one { p in p.list.fill(.rect(p.snap(l)), l.minY == r.minY ? ink : under_) } } }
+        if round { list.restore() }
+    }
+    /// The lines over and under it, where it lies there
+    func lines(_ r: CGRect, first: Bool, last: Bool) -> [CGRect] {
+        var all: [CGRect] = []
+        func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { all.append(CGRect(x: from, y: y, width: to - from, height: 1)) }
+        if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
-        if lined, !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        if !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }
-        if round { list.restore() }
+        return all
     }
 }

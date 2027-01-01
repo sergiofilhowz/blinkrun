@@ -172,7 +172,10 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
-    override open var part: AskedPart? { AskedPart(.tabBar, ones) }
+    override open var part: AskedPart? {
+        guard Asked.isDeep, !ones.isEmpty else { return AskedPart(.tabBar, ones) }
+        return AskedPart(.tabBar, Shells.tabs(ones, ones.map(\.frame), on: ones.firstIndex { $0.item === selectedItem }) { AskedPiece(self, .other, $0, in: $1) })
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Tab Bar", nil, []) : nil }
 }
 
@@ -353,6 +356,11 @@ extension UITabBarControllerDelegate {
         private(set) weak var shown: UIViewController?
         init(_ c: UITabBarController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.tabBar) }
         required init?(coder: NSCoder) { unready() }
+        override var part: AskedPart? {
+            guard Asked.isDeep else { return super.part }
+            func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
+            return AskedPart(.other, subviews.map { $0 === room ? box(bounds, [$0]) : $0 === own.tabBar && !$0.isHidden ? Shells.row([$0], $0.frame, bounds, box) : $0 })
+        }
         /// `first`: the new one is told before the one that goes.
         func show(_ c: UIViewController?, first: Bool, _ told: (() -> Void)?) {
             guard shown !== c || c?.viewIfLoaded?.superview !== room else { told?(); return }

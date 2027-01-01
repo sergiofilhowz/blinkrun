@@ -695,20 +695,22 @@ final class ScreenBox: Box, Drawn {
     private static func isOn(_ b: Box) -> Bool { button(b)?.env.isEnabled != false }
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// What lies over or under a picture doesn't matter.
-    private static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Layered).map { isPicture($0.own) } ?? ((b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0])) }
+    static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Layered).map { isPicture($0.own) } ?? ((b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0])) }
     /// Whether there are words in it.
-    private static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
+    static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
     private var lone: [Piece] = []
+    /// The button that leads back, or the one that ends a search
+    func isEnd(_ p: Piece, _ c: Box) -> Bool { c === back || p.cells.count == 1 && lone.contains { $0 === p } }
     private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone + [seek?.scopes].compactMap { $0 } }
     override var inside: [Box] { own + [big, bigLine, title, called, line].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
     /// For a test: what is on the screen, the bar at the top with what it has, and what is in the one at the bottom.
     var asked: (content: [NSObject], bar: (name: String, frame: CGRect, inside: [NSObject])?, low: [NSObject]) {
         // A button is as large as its room on the glass.
-        func said(_ p: [Piece]) -> [NSObject] {
-            p.flatMap { p in zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
+        func said(_ p: [Piece], low: Bool = false) -> [NSObject] {
+            p.flatMap { p in shelled(p, low: low, zip(p.cells, p.rooms.count == p.cells.count ? p.rooms.map { $0 } : p.cells.map { _ in .null }).flatMap { c, r in
                 let all = c.spoken(), isBack = c === back
-                guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return all }
+                guard all.count == 1, !r.isNull, let v = all[0] as? Voiced, v.more?.kind == .button else { return [(c, r, all)] }
                 var at = isBack ? p.frame : r.insetBy(dx: 0, dy: (r.height - (r.height == 48 && !Self.says(c) && !Self.isPicture(c) ? 38 : 36)) / 2)
                 // A picture alone on its glass, and no label, is hardly larger than it is.
                 if p.cells.count == 1, !isBack, Self.isPicture(c) { let w = p.prominent ? 36 : c.size(.unspecified).width + (r.height == 44 ? 4 : 2); at = CGRect(x: at.midX - w / 2, y: at.minY, width: w, height: at.height) }
@@ -718,20 +720,21 @@ final class ScreenBox: Box, Drawn {
                 v.more!.frame = seen
                 // What opens a menu has a button in it.
                 for case let one as Voiced in v.more!.inside ?? [] where one.more?.kind == .button { one.more!.frame = seen }
-                return all
-            } }
+                return [(c, r, all)]
+            }) }
         }
         let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty, isBig = big != nil && gone < tall - 10
         let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: (seek.map { $0.on && $0.at != .bottom } == true ? 0 : Self.high) + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
-        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: mid)], bare = big == nil && title == nil && large && shows && gone < tall - 10
+        let mid = middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: inOne(mid))], bare = big == nil && title == nil && large && shows && gone < tall - 10
         let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
         // Who begins farther to the left is first. A view of the app's own under a large title is in a piece as wide as the bar.
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
-        if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
+        if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: inOne(all))] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
+        if Asked.isDeep { (own.first?.node?.firstScroll?.scroll as? HostingScrollView)?.isUnderFree = shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10) }
         let all = own.flatMap { $0.spoken() }.dotsLast
-        guard has else { return (all, nil, said(low + under)) }
+        guard has else { return (all, nil, said(low + under, low: true)) }
         let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)
         let unnamed = isOwn ? "_TtGC7SwiftUI32NavigationStackHosting" : isUntold && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""
         let says: String = big?.words ?? title?.words ?? name ?? env.told("stackName") ?? unnamed
@@ -740,7 +743,7 @@ final class ScreenBox: Box, Drawn {
         inBar += said(trail + over)
         if let scopes = seek?.scopes { inBar += scopes.cells.flatMap { $0.spoken() } }
         inBar += blank
-        return (all, (says, bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, inBar), said(low + under))
+        return (all, (says, bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, inBar), said(low + under, low: true))
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.

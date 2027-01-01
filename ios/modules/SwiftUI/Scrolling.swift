@@ -39,6 +39,13 @@ final class HostingScrollView: UIScrollView {
     override var roomOfBars: UIEdgeInsets {
         UIEdgeInsets(top: contentInset.top - margins.top - tall - drawer + ofBars.top, left: contentInset.left - margins.leading + ofBars.leading, bottom: contentInset.bottom - margins.bottom - tools + ofBars.bottom, right: contentInset.right - margins.trailing + ofBars.trailing)
     }
+    override var roomUnderBars: UIEdgeInsets { var i = roomOfBars; i.bottom = contentInset.bottom - margins.bottom; return i }
+    /// As the screen says that it is under.
+    var isUnderFree = false
+    override var isBarFree: Bool { isUnderFree }
+    override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
+    override var contentTop: CGFloat { -contentOffset.y - aside.top }
+    override var isOverRow: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverRow }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.
@@ -60,7 +67,8 @@ final class HostingScrollView: UIScrollView {
     /// A test finds all of it in one thing that is as large as it can scroll over.
     override var accessibilityElements: [Any]? {
         get {
-            guard let said, Asked.isOn, !(node is ListNode), let top else { return said }
+            guard let said, Asked.isOn, let top else { return said }
+            if let n = node as? ListNode { return Asked.isDeep ? n.shelled(said, self) : said }
             let r = CGRect(x: -aside.left, y: -aside.top, width: contentSize.width + aside.left, height: contentSize.height + aside.top), all = top.piece(.other, at: convert(r, to: nil), in: said, byPlace: true)
             all.isAccessibilityElement = false
             return [all]

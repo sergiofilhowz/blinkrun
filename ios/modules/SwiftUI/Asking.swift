@@ -43,20 +43,21 @@ extension Box {
                     p.accessibilityLabel = SymbolWords.low(n)
                     if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill"; p.accessibilityLabel = SymbolWords.low(n + ".fill") }
                 }
-                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true && b.env.verticalSizeClass != .compact ? given : nil)
+                t.more = AskedPart(.button, pictures, symbol: b.isSmall || b.env.verticalSizeClass == .compact || (b.node as? any Tabbed)?.isNamed(i) == false ? nil : given)
             }
             var whole = frame
             whole.origin.y = row.frame.minY - (b.isSmall ? 7 : 0)
             whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
             if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             // What an app has over the row comes before it, and after it where it is beside it.
+            if Asked.isDeep { return [b.shelled(tabs, seen(whole))] }
             let bar = [piece(.tabBar, "Tab Bar", at: seen(whole), in: tabs)], more = b.accessory.map { [piece(.other, at: seen($0.frame), in: $0.spoken())] } ?? []
             return [piece(.other, in: b.own.spoken() + (b.isSmall ? bar + more : more + bar))]
         case let b as PagesBox:
             let n = b.dots(), at = b.at
             // Only the page that shows is there.
             let r = seen(frame), here = b.own.spoken().flatMap { ($0 as? HostingScrollView)?.said ?? [$0] }.filter { $0.asked.intersection(r).width > 1 }
-            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: here)])] + (n > 0 ? [piece(.pageIndicator, value: "page \(at + 1) of \(n)", at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
+            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)])] + (n > 0 ? [piece(.pageIndicator, value: "page \(at + 1) of \(n)", at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
@@ -81,7 +82,7 @@ extension Box {
     }
     /// What is lazy is one thing for a test, around all that is told of its rows; a stack and a grid of the plain kind are nothing.
     func around(_ all: [NSObject]) -> [NSObject] {
-        guard Asked.isOn, !all.isEmpty, self is LazyStack || self is Cells else { return all }
+        guard Asked.isOn, !all.isEmpty, self is LazyStack || self is Cells, !(node is ListNode) else { return all }
         return [piece(.other, at: all.reduce(.null) { $0.union($1.asked) }, in: all, byPlace: true)]
     }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
@@ -97,18 +98,29 @@ extension Box {
 }
 extension NSObject {
     /// Where a test finds it
-    fileprivate var asked: CGRect { (self as? UIResponder)?.part?.frame ?? (self as? UIView).map { $0.convert($0.bounds, to: nil) } ?? accessibilityFrame }
+    var asked: CGRect { (self as? UIResponder)?.part?.frame ?? (self as? UIView).map { $0.convert($0.bounds, to: nil) } ?? accessibilityFrame }
 }
 extension ScreenBox {
     fileprivate func screen() -> [NSObject] {
         let (content, bar, low) = asked, whole = canvas.map { $0.view.convert($0.view.bounds, to: nil) } ?? frame
         var all: [NSObject] = []
         if let bar { all.append(piece(.navigationBar, name: bar.name, at: seen(bar.frame), in: bar.inside, byPlace: true)) }
-        all.append(piece(.other, in: content, byPlace: true))
-        all.append(piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: low))
+        let row = { (low: [NSObject]) in self.piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: Asked.isDeep ? [self.shelled(low: low, whole)] : low) }
+        // An old one, but as a stack, with columns, or one that something is beside: two controllers of UIKit's are around it.
+        let isOld = env.told("oldStack") == false, isApart = env.told["inspected"] != nil
+        if Asked.isDeep {
+            // What a row of tabs has no room for: the list is a view of UIKit's, and a page is as it is in a tab.
+            if env.told["stackName"] != nil { return [shell(whole, [all.first, hasBack ? own.first?.page(whole) : shells(2, whole, content), row([])].compactMap { $0 })] }
+            let page = shell(whole, content, byPlace: true)
+            // What a search finds would lie over the page, in a place of its own. Who was pushed on an old one is in a stack once more.
+            if isSought { all.append(shells(2, whole, [shells(2, whole, [page]), shells(3, whole, [])])) } else if isOld, hasBack { all.append(shells(3, whole, [shells(3, whole, [page]), row([])])) } else { all.append(shells(3, whole, [page])) }
+            all.append(row(low))
+            return isColumn || isOld || isApart ? [shells(2, whole, [shells(isApart ? 4 : 2, whole, all), row([])]), shells(2, whole, [])] : [shell(whole, all)]
+        }
+        all += [piece(.other, in: content, byPlace: true), row(low)]
         // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.
-        let more = (isColumn ? 1 : env.told("oldStack") == false ? hasBack ? 2 : 1 : 0) + (env.told["inspected"] == nil ? 0 : 1)
-        return (0..<more).reduce([piece(.other, in: all)]) { inner, _ in [piece(.other, in: inner + [piece(.toolbar, "Toolbar", name: "Toolbar", at: whole)])] }
+        let more = (isColumn ? 1 : isOld ? hasBack ? 2 : 1 : 0) + (isApart ? 1 : 0)
+        return (0..<more).reduce([piece(.other, in: all)]) { inner, _ in [piece(.other, in: inner + [row([])])] }
     }
 }
 extension PressBox {

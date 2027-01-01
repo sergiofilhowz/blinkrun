@@ -59,6 +59,8 @@ final class AskedPiece: UIAccessibilityElement {
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
+    /// Another process asks, which finds all that Apple's puts around the things of an app too, though nobody sees or hears it.
+    @MainActor public static var isDeep = false
     /// What lies under a menu or a sheet, or beside what takes all of one's attention, is told too. Whoever looks for an element finds it there;
     /// only a snapshot is without it.
     @MainActor static var seesBelow = false
@@ -76,7 +78,7 @@ final class AskedPiece: UIAccessibilityElement {
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
     /// Where its window begins.
     private var corner = CGPoint.zero
-    private init(_ w: NSObject) { who = w }
+    init(_ w: NSObject) { who = w }
 
     /// Those of a window are found in it, and told by where they are on the screen.
     private static func all(_ w: UIWindow) -> [Thing] { of(w, true).map { $0.moved(w.frame.origin) } }
@@ -98,22 +100,16 @@ final class AskedPiece: UIAccessibilityElement {
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         // What the app has over the keys is in a window of its own before theirs, which is there without it too.
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
-        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
+        let seen = UIWindow.seen.filter { !($0 is Board.Pane) }
+        if Asked.isDeep {
+            t.kids = seen.filter { $0 !== Keyboard.window }.flatMap { all($0) } + (Shells.hasEffects ? [Shells.effects(t.frame)] : []) + seen.filter { $0 === Keyboard.window }.flatMap { all($0) }
+            return t
+        }
+        t.kids = seen.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
         // What points at something comes with a window of its own, which has nothing, and so does a menu.
         if Menus.now?.isWhole == true { let w = Thing(UIApplication.shared), a = Thing(UIApplication.shared), b = Thing(UIApplication.shared); (w.kind, w.frame, a.frame, b.frame, a.kids, w.kids) = (.window, t.frame, t.frame, t.frame, [b], [a]); t.kids.append(w) }
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
-    }
-    /// As another process finds it: between a window and what fills it UIKit has two views, and SwiftUI one more.
-    func deepened() -> Thing {
-        for w in kids where w.kind == .window {
-            guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
-            w.kids = w.kids.map { k in
-                guard k.who === fills, k.kind == .other else { return k }
-                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
-            }
-        }
-        return self
     }
     /// A row by itself, in its own room
     static func told(of c: UITableViewCell) -> Thing {
@@ -148,7 +144,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
     /// It, or what is in it where it is nothing by itself.
-    private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
+    static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
         if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }
         guard !isGone(o) else { return [] }
         let t = Thing(o), view = o as? UIView, part = (o as? UIResponder)?.part, traits = o.accessibilityTraits, reads = o.isAccessibilityElement
@@ -183,7 +179,10 @@ final class AskedPiece: UIAccessibilityElement {
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
-        if let s = view as? UIScrollView { t.bars(s) }
+        if let s = view as? UIScrollView {
+            if Asked.isDeep, !(s is UITableView || s is UITextView) { t.fades(s) }
+            t.bars(s)
+        }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
         return [t]
     }

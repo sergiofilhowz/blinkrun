@@ -80,6 +80,22 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
+    @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
+    /// The bar over it has nothing in its row.
+    @_spi(Modules) open var isBarFree: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isNavigationBarHidden && $0.navigationBar.isFree } == true } }
+        return false
+    }
+    /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    /// Where its content begins, from its own top
+    @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
+    /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.
+    @_spi(Modules) open var isOverRow: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.tabBarController?.tabBar.isHidden == false || c.navigationController?.isToolbarHidden == false } }
+        return false
+    }
     open func adjustedContentInsetDidChange() {}
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
     /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured

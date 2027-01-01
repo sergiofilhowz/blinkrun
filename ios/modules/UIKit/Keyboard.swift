@@ -12,6 +12,8 @@ import CoreGraphics
     public private(set) static var window: UIWindow?
     /// What the app has over the keys
     static var over: UIView? { stand.over }
+    /// Where they are, with that
+    static var place: CGRect? { room }
     /// Where it begins in a window, with what the app has over the keys.
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
     /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
@@ -44,7 +46,7 @@ import CoreGraphics
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
         stand.keys.ask(isOn && own == nil ? takes : nil)
         stand.fill(own: own, over: over)
-        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        let w = window ?? { Shells.hasEffects = true; let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
@@ -473,11 +475,14 @@ final class KeysView: UIView {
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
                 one = piece(k, .button, name.lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
-            case .emoji: one = piece(k, .button, "Emoji", "emoji")
+            case .emoji:
+                let r = CGRect(x: 8.477, y: bounds.height - 68.301, width: 68.085, height: 68.735)
+                beside.insert(AskedPiece(self, .button, "Emoji", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
+                continue
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
             case .word: continue
             }
-            if case .emoji = k.does {} else { whole = whole.union(cell(k.r)) }
+            whole = whole.union(cell(k.r))
             keys.append(one)
         }
         guard !whole.isNull else { return nil }
@@ -503,14 +508,21 @@ final class KeysView: UIView {
             keys = out
         }
         let r = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - (isPad ? 171 : 180), width: 724, height: isPad ? 168 : 177) : CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + (isPad ? 11 : 10))
+        func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
         // The words over the keys are three buttons, whether they say anything or not.
         var guesses: [NSObject] = []
         if hasRow {
             let row = CGRect(x: lies ? bounds.midX - 362 : 0, y: 0, width: lies ? 724 : bounds.width, height: 44), third = row.width / 3
             let all = isLogin ? [AskedPiece(self, .button, "Passwords", row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
                 : words.enumerated().map { i, s in AskedPiece(self, .button, s, CGRect(x: row.minX + CGFloat(i) * third, y: 0, width: third, height: 44)) }
-            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, "Typing Predictions", row, in: all)])
-            guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
+            let words = { AskedPiece(self, .other, "Typing Predictions", row, in: $0) }, scroll = AskedPiece(self, .scrollView, nil, row)
+            let parts = Asked.isDeep ? [box(row.insetBy(dx: 0, dy: -600), [scroll]), Shells.deep(2, row, [words([Shells.deep(2, row, all, box)])], box)] : [scroll, words(all)]
+            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: parts)
+            guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [Asked.isDeep ? box(row, [page]) : page])]
+        }
+        if Asked.isDeep {
+            let low = CGRect(x: 0, y: r.minY, width: bounds.width, height: bounds.height - r.minY), back = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 1)
+            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box), box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), box(low, beside)])
         }
         return AskedPart(.other, guesses + [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])] + beside)
     }

@@ -317,6 +317,8 @@ final class BarButton: UIControl {
         if let naming, naming.superview !== self { addSubview(naming) }
         if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
+    /// There is nothing in its row: no button, and no title, which may be under it.
+    var isFree: Bool { !inPlace && lead.isEmpty && trail.isEmpty && naming == nil && topItem?.titleView == nil && (isLarge && up < tall - 10 || title?.isEmpty != false) }
     override open var part: AskedPart? {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty {
@@ -532,7 +534,21 @@ final class BarButton: UIControl {
     /// It went up with the keys.
     var isOverKeys = false
     func changed() { dressed = false; setNeedsLayout() }
-    override open var part: AskedPart? { AskedPart(.toolbar, subviews, frame: window?.bounds, symbol: "Toolbar") }
+    override open var part: AskedPart? { AskedPart(.toolbar, Asked.isDeep ? [shelled] : subviews, frame: window?.bounds, symbol: "Toolbar") }
+    /// What is between the bar, which is as large as the screen, and its buttons: the glass, the room of each on it, and what it is made of
+    private var shelled: NSObject {
+        let all = window.map { convert($0.bounds, from: nil) } ?? bounds, top = window?.safeAreaInsets.top ?? 0, r = CGRect(x: all.minX, y: all.minY + top, width: all.width, height: all.height - top)
+        func box(_ r: CGRect, _ inside: [NSObject]) -> AskedPiece { AskedPiece(self, .other, r, in: inside) }
+        var on: [NSObject] = pieces.compactMap { $0 }.map { p in
+            let side: CGFloat = p.frame.height == 44 ? 4 : 5
+            return box(mirrored(p.frame), p.cells.map { c in
+                let at = c.part?.frame.map { convert($0, from: nil) } ?? c.frame
+                return box(c.frame.insetBy(dx: -side, dy: 0), [box(at, [box(at, [c])])])
+            })
+        }
+        if let seat, seat.superview === self { on.insert(box(seat.frame, [box(seat.frame, [seat])]), at: min(seatAt, on.count)) }
+        return box(all, [box(r, [box(r, [box(CGRect(origin: r.origin, size: .zero), on)])])])
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Toolbar", nil, []) : nil }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let a = look
@@ -660,9 +676,10 @@ extension UINavigationControllerDelegate {
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
         override var part: AskedPart? {
-            var all: [NSObject] = [room]
+            func box(_ inside: [NSObject] = []) -> AskedPiece { AskedPiece(self, .other, bounds, in: inside) }
+            var all: [NSObject] = [Asked.isDeep && own.outer == nil ? box([room]) : room]
             if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
-            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar")) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar", in: Asked.isDeep ? [box()] : [])) }
             return AskedPart(.other, all)
         }
         /// How it looked until now; and while one screen makes room for the other.
