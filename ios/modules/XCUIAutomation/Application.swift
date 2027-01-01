@@ -94,10 +94,10 @@ import UIKit
     func part(of s: Seen) -> CGFloat? { words("part \(s.at)")?.first.map { CGFloat($0) } }
     func slide(_ s: Seen, to: CGFloat) {
         guard let from = part(of: s) else { return }
-        // The thumb's middle goes from one end to the other less its own width.
-        let r = s.frame, thumb: CGFloat = 28
-        func x(_ k: CGFloat) -> CGFloat { r.minX + thumb / 2 + (r.width - thumb) * min(1, max(0, k)) }
-        drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.1, speed: 250, then: 0.1)
+        // Its finger goes from 7.33 points off one end to as far off the other, and doesn't wait there.
+        let r = s.frame, off: CGFloat = 7.33
+        func x(_ k: CGFloat) -> CGFloat { r.minX + off + (r.width - 2 * off) * min(1, max(0, k)) }
+        drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.25, speed: 500, then: 0)
     }
     func turnWheel(_ s: Seen, to v: String) -> Bool { words("wheel \(s.at) \(v)") == [1] }
     func picture() -> XCUIScreenshot { XCUIScreenshot(talk?.ask("picture").map { Data($0) } ?? Data()) }

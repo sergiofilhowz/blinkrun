@@ -8,9 +8,10 @@ import CoreGraphics
 @_spi(Modules) @MainActor public final class Thumb {
     public private(set) var part: CGFloat = 0
     /// Somewhere else, and still going: somebody has it, or it goes by itself.
-    public var told: (CGFloat) -> Void = { _ in }, rests: () -> Void = {}
+    public var told: (CGFloat) -> Void = { _ in }, begins: () -> Void = {}, rests: () -> Void = {}
     private var width: CGFloat = 1, start: CGFloat = 0, from: CGFloat = 0, at: CGFloat = 0, time: TimeInterval = 0, last: CGFloat = 0, before: CGFloat = 0, slides: Timer?
     public private(set) var goes = false
+    private var tells = false
     public init() {}
     /// How far from its middle a finger has it.
     public static let reach = CGSize(width: 22, height: 22)
@@ -20,30 +21,33 @@ import CoreGraphics
 
     public func down(_ x: CGFloat, _ t: TimeInterval, part: CGFloat, width: CGFloat) {
         stops()
-        (self.part, self.width, start, from, at, time, last, before, goes) = (part, max(1, width), part, x, x, t, 0, 0, false)
+        (self.part, self.width, start, from, at, time, last, before, goes, tells) = (part, max(1, width), part, x, x, t, 0, 0, false, false)
     }
     public func move(_ x: CGFloat, _ t: TimeInterval) {
         guard t - time > 0.004 else { at = x; return }
         (before, last, at, time) = (last, (x - at) / (t - time), x, t)
         let far = x - from
         if !goes, abs(far) < 10 { return }
-        if !goes { from += far < 0 ? -10 : 10; goes = true }
+        // The step that takes it over ten points moves nothing yet.
+        if !goes { from += far < 0 ? -10 : 10; goes = true; return }
+        if !tells { tells = true; begins() }
         go(start + (x - from) / width)
     }
     private func go(_ p: CGFloat) {
         let p = max(0, min(1, p))
         if p != part { part = p; told(p) }
     }
-    /// It goes on by what its last steps were worth; the very last counts only where the finger has rested since.
+    /// It goes on as a spring of 0.4 seconds does that isn't to go too far, to where its speed would take it in a tenth of
+    /// one. That speed is of the last two steps, however long the finger has rested since.
     public func up(_ t: TimeInterval) {
-        guard goes else { return rests() }
-        let rested = t - time > 0.004, left = rested ? 0.08 * before + 0.024 * last : 0.08 * before
+        guard tells else { return rests() }
+        let speed = 0.79 * before + 0.21 * last, left = speed / 10, k = 5 * CGFloat.pi
         guard abs(left) > 0.25 else { return rests() }
         let began = CACurrentMediaTime(), from = part, width = width
         let one = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] one in
             MainActor.assumeIsolated {
                 guard let self, self.slides === one else { return one.invalidate() }
-                let rest = left * CGFloat(exp(-10.8 * (CACurrentMediaTime() - began))), ends = abs(rest) < 0.25
+                let t = CGFloat(CACurrentMediaTime() - began), rest = (left + (k * left - speed) * t) * exp(-k * t), ends = abs(rest) < 0.17
                 self.go(from + (left - (ends ? 0 : rest)) / width)
                 if ends || self.part == 0 && left < 0 || self.part == 1 && left > 0 { self.stops(); self.rests() }
             }
@@ -65,11 +69,26 @@ import CoreGraphics
     private func starts() {
         thumb.told = { [weak self] p in
             guard let self else { return }
-            self.now = self.minimumValue + Float(p) * self.long
-            self.changes()
-            if self.isContinuous { self.tell(.valueChanged, nil) }
+            if self.isMoving { self.next = p } else { self.comes(to: p) }
         }
-        thumb.rests = { [weak self] in if let self, !self.isContinuous { self.tell(.valueChanged, nil) } }
+        thumb.rests = { [weak self] in if let end = self?.ends { self?.ends = nil; end() } }
+    }
+    /// Once more when the thumb rests, after it is told that the finger has gone; that is when it has ended for who listens.
+    private var ends: (() -> Void)?, isMoving = false, next: CGFloat?
+    private func comes(to p: CGFloat) { now = minimumValue + Float(p) * long; changes(); if isContinuous { says() } }
+    func says() { tell(.valueChanged, nil); tell(.primaryActionTriggered, nil) }
+    func goesOn(_ end: @escaping () -> Void) -> Bool { if thumb.isSliding { ends = end }; return thumb.isSliding }
+    open override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        rests()
+        super.touchesBegan(touches, with: event)
+    }
+    private func rests() { thumb.stops(); if let end = ends { ends = nil; end() } }
+    /// That the finger moved is told before what it made of the value.
+    open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        isMoving = true
+        super.touchesMoved(touches, with: event)
+        isMoving = false
+        if let p = next { next = nil; comes(to: p) }
     }
     /// Pictures of an app's own are views, which go with it.
     private func changes() { setNeedsDisplay(); if !thumbs.isEmpty || !lows.isEmpty || !highs.isEmpty { setNeedsLayout() } }
@@ -85,7 +104,7 @@ import CoreGraphics
     open var thumbTintColor: UIColor? { didSet { changes() } }
     open func setValue(_ v: Float, animated: Bool) {
         let v = max(minimumValue, min(maximumValue, v)), from = shown ?? part
-        thumb.stops(); moves?.invalidate(); (moves, shown) = (nil, nil)
+        rests(); moves?.invalidate(); (moves, shown) = (nil, nil)
         guard v != now else { return }
         now = v
         changes()
@@ -151,6 +170,8 @@ import CoreGraphics
         put(low, currentMinimumTrackImage) { CGRect(x: track.minX, y: track.midY - $0.size.height / 2, width: at.midX - track.minX, height: $0.size.height) }
         put(knob, currentThumbImage) { _ in at }
     }
+
+    var along: CGFloat { let p = CGFloat(part); return effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - p : p }
 
     // MARK: A finger
 
