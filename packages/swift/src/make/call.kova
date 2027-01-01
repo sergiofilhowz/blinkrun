@@ -143,6 +143,16 @@ fn (m: mut Maker)->call_plain(id: u32, args: []u32) {
     m.c->push(i)
 }
 
+fn (m: mut Maker)->call_for_word(id: u32, args: []u32) u32 {
+    let out: u32 = m.c->variable(code::AS_64)
+    var i: code::Ins = code::Op.Call.blank()
+    i.c = m.c->list(args)
+    i.b = m.c->list([out])
+    i.imm = i64(id)
+    m.c->push(i)
+    return out
+}
+
 // ---- which code it is ----
 
 // The type of a declaration for these arguments.
@@ -203,7 +213,7 @@ pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
     let way: u8 = m->crossing(r.decl)
     if way != 0 {
-        m->hop(way, 0)
+        m->go_across(way, r.decl, self, args)
         m.awaiting = false
         let v: Val = m->steady(m->call(r, own args, self))
         m.awaiting = true

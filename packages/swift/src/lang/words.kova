@@ -1407,7 +1407,22 @@ pub const W_OP_MASK_LEFT: u32 = 468
 // `&>>`
 pub const W_OP_MASK_RIGHT: u32 = 469
 
-pub const WORD_COUNT: usize = 469
+// `_mayTurn`
+pub const W_X_MAY_TURN: u32 = 470
+
+// `_enterActor`
+pub const W_X_ENTER_ACTOR: u32 = 471
+
+// `_backTo`
+pub const W_X_BACK_TO: u32 = 472
+
+// `_onceBegin`
+pub const W_X_ONCE_BEGIN: u32 = 473
+
+// `_onceEnd`
+pub const W_X_ONCE_END: u32 = 474
+
+pub const WORD_COUNT: usize = 474
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1882,4 +1897,9 @@ const WORDS: [WORD_COUNT]String = [
     ">>",
     "&<<",
     "&>>",
+    "_mayTurn",
+    "_enterActor",
+    "_backTo",
+    "_onceBegin",
+    "_onceEnd",
 ]

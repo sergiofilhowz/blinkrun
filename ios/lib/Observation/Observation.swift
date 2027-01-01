@@ -70,9 +70,11 @@ final class Reading {
 
 func tracked<T>(_ apply: () throws -> T) rethrows -> (T, Reading) {
     let before = Reading.now, own = Reading()
+    _uncut(1)
     Reading.now = own
     defer {
         Reading.now = before
+        _uncut(-1)
         if let before { for one in own.all { before.add(one.heard, one.key) } }
     }
     return (try apply(), own)

@@ -5,7 +5,7 @@ import swiftc::raw
 // Code that is made here and run here.
 
 fn stubs() code::Stubs {
-    return code::Stubs{ trap: 0, release: 0, dispatch: 0, current_at: 0, main_at: 0 }
+    return code::Stubs{ trap: 0, release: 0, dispatch: 0, current_at: 0, main_at: 0, actor_at: 0 }
 }
 
 struct Lab {

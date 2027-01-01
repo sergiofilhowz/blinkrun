@@ -219,6 +219,43 @@ static void sw_turn(int signal, siginfo_t *info, void *context) {
     errno = why;
 }
 
+// Code in Swift can't be left anywhere: an object may be between two that keep it. It is stopped
+// where it comes to one of some places, by an instruction that stops it, for one turn.
+static struct { uint64_t at; uint8_t was; } sw_stops[512];
+static int sw_stop_count;
+
+static inline void sw_clear_stops(void) {
+    while (sw_stop_count > 0) {
+        sw_stop_count--;
+        *(volatile uint8_t *)sw_stops[sw_stop_count].at = sw_stops[sw_stop_count].was;
+    }
+}
+
+static inline void sw_stop_at(uint64_t at) {
+    volatile uint8_t *to = (volatile uint8_t *)at;
+    if (*to == 0xCC || sw_stop_count == 512) return;
+    sw_stops[sw_stop_count].at = at;
+    sw_stops[sw_stop_count].was = *to;
+    sw_stop_count++;
+    *to = 0xCC;
+}
+
+static void sw_stopped(int signal, siginfo_t *info, void *context) {
+    ucontext_t *u = context;
+    uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP] - 1;
+    int i = 0;
+    while (i < sw_stop_count && sw_stops[i].at != at) i++;
+    if (i == sw_stop_count) {
+        sw_crash(signal, info, context);
+        return;
+    }
+    sw_clear_stops();
+    u->uc_mcontext.gregs[REG_RIP] = (int64_t)at;
+    int why = errno;
+    ((sw_go1)sw_turn_ask)(at | (uint64_t)1 << 63);
+    errno = why;
+}
+
 // Begins with it, in this process.
 static inline void sw_take_turns(uint64_t from, uint64_t to, uint64_t ask) {
     sw_turn_from = from;
@@ -229,6 +266,8 @@ static inline void sw_take_turns(uint64_t from, uint64_t to, uint64_t ask) {
     act.sa_sigaction = sw_turn;
     act.sa_flags = SA_SIGINFO | SA_RESTART | SA_NODEFER;
     sigaction(SIGVTALRM, &act, NULL);
+    act.sa_sigaction = sw_stopped;
+    sigaction(SIGTRAP, &act, NULL);
     struct sigevent how;
     memset(&how, 0, sizeof how);
     how.sigev_notify = SIGEV_THREAD_ID;

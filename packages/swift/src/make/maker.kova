@@ -142,6 +142,7 @@ pub struct Maker {
     leaving: u32,
     pub current_at: u64,
     pub main_at: u64,
+    pub actor_at: u64,
     // Of each name of an `async let`, where that is and which part of it this is, + 1
     laters: Map<u32, [2]u32>,
     // Of each closure where it belongs
@@ -286,6 +287,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         leaving: 0,
         current_at: 0,
         main_at: 0,
+        actor_at: 0,
         laters: Map<u32, [2]u32>.new(),
         homes: Map<u32, lang::Home>.new(),
         at: 0,

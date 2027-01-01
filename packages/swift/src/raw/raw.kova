@@ -218,6 +218,17 @@ pub fn take_turns(from: u64, to: u64, ask: u64) {
     c::sw_take_turns(from, to, ask)
 }
 
+// The program is stopped where it comes to this address, once: see `c.h`.
+#c(never_blocks)
+pub fn stop_at(at: u64) {
+    c::sw_stop_at(at)
+}
+
+#c(never_blocks)
+pub fn clear_stops() {
+    c::sw_clear_stops()
+}
+
 // Has what stops a program noted in the eight words at an address: see `c.h`.
 #c(never_blocks)
 pub fn watch(words: u64) {

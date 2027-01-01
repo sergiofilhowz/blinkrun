@@ -137,7 +137,9 @@ static void *large(size_t size) {
 // What one of them asks for the other may give back.
 void *malloc(size_t size) { return __native_alloc(size ? size : 1); }
 void free(void *at) { if (at) __native_free(at); }
-size_t malloc_usable_size(void *at) { return at ? __native_room(at) : 0; }
+size_t malloc_usable_size(void *at) { return at ? __native_size(at) : 0; }
+#define ROOM(at) __native_room(at)
+#define RESIZE(at, size) __native_resize(at, size)
 
 #else
 
@@ -173,6 +175,8 @@ size_t malloc_usable_size(void *at) {
     if (c->size) return c->size;
     return c->bytes - ((char *)at - (char *)c - HEAD);
 }
+#define ROOM(at) malloc_usable_size(at)
+#define RESIZE(at, size)
 
 #endif
 
@@ -197,9 +201,12 @@ void *realloc(void *at, size_t size) {
         free(at);
         return malloc(0);
     }
-    size_t had = malloc_usable_size(at);
+    size_t had = ROOM(at);
     // It stays where it is while no more than half would be lost.
-    if (size <= had && (size >= had / 2 || had <= 64)) return at;
+    if (size <= had && (size >= had / 2 || had <= 64)) {
+        RESIZE(at, size);
+        return at;
+    }
     void *to = malloc(size);
     if (!to) return 0;
     memcpy(to, at, had < size ? had : size);
