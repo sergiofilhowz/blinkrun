@@ -90,7 +90,7 @@ extension ShapeStyle where Self == SeparatorShapeStyle { public static var separ
 public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 
-public struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
+public nonisolated struct Color: Hashable, Basic, ShapeStyle, CustomStringConvertible, Sendable {
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     /// The four numbers, each in the straight scale of light that SwiftUI gives and in sRGB.
     public struct Resolved: Hashable, ShapeStyle, Sendable, Codable, Animatable, CustomStringConvertible {
@@ -195,19 +195,19 @@ public struct AnyGradient: Hashable, ShapeStyle, Sendable {
         return Gradient(stops: [Gradient.Stop(color: Color(red: up(c.red), green: up(c.green), blue: up(c.blue), opacity: Double(c.opacity)), location: 0), Gradient.Stop(color: Color(c), location: 0.7), Gradient.Stop(color: Color(c), location: 1)])
     }
 }
-public struct LinearGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct LinearGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, from: UnitPoint, to: UnitPoint
     public init(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint) { (self.gradient, from, to) = (gradient, startPoint, endPoint) }
     public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(colors: colors), startPoint: startPoint, endPoint: endPoint) }
     public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) { self.init(gradient: Gradient(stops: stops), startPoint: startPoint, endPoint: endPoint) }
 }
-public struct RadialGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct RadialGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, center: UnitPoint, from: CGFloat, to: CGFloat
     public init(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { (self.gradient, self.center, from, to) = (gradient, center, startRadius, endRadius) }
     public init(colors: [Color], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(colors: colors), center: center, startRadius: startRadius, endRadius: endRadius) }
     public init(stops: [Gradient.Stop], center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { self.init(gradient: Gradient(stops: stops), center: center, startRadius: startRadius, endRadius: endRadius) }
 }
-public struct AngularGradient: Basic, ShapeStyle, Sendable {
+public nonisolated struct AngularGradient: Basic, ShapeStyle, Sendable {
     let gradient: Gradient, center: UnitPoint, from: Angle, to: Angle
     public init(gradient: Gradient, center: UnitPoint, startAngle: Angle = .zero, endAngle: Angle = .zero) { (self.gradient, self.center, from, to) = (gradient, center, startAngle, endAngle) }
     public init(gradient: Gradient, center: UnitPoint, angle: Angle) { self.init(gradient: gradient, center: center, startAngle: angle, endAngle: angle + .degrees(360)) }

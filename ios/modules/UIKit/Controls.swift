@@ -240,14 +240,20 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
-    @_foreign public nonisolated enum Style: Int, Sendable { case medium = 100, large }
+    @_foreign public nonisolated enum Style: Int, Sendable { case whiteLarge, white, gray, medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
-    public init(style: Style) { self.style = style; super.init(frame: .zero) }
+    public init(style: Style) {
+        self.style = style
+        super.init(frame: .zero)
+        // The old ones are a size and a colour.
+        switch style { case .white, .whiteLarge: color = .white; case .gray: color = .gray; default: break }
+    }
+    public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override var intrinsicContentSize: CGSize { style == .large ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
+    open override var intrinsicContentSize: CGSize { style == .large || style == .whiteLarge ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let s = intrinsicContentSize

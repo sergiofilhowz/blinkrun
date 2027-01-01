@@ -7,7 +7,7 @@ const WORDS: String = r"""
         "Plain" : { "localizations" : { "fr" : { "stringUnit" : { "state" : "translated", "value" : "Simple" } } } },
         "Open" : { "localizations" : { "fr" : { "stringUnit" : { "state" : "new", "value" : "" } } } },
         "Tab.Nearby" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Near \"you\"" } } } },
-        "Line.Title" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Line %(line)@ to %(stop)@, %(line)@: 100%%" } } } },
+        "Line.Title" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Line %1$(line)@ to %2$(stop)@, %1$(line)@: 100%%" } } } },
         "Files" : { "extractionState" : "manual", "localizations" : { "en" : { "variations" : { "plural" : {
           "one" : { "stringUnit" : { "state" : "translated", "value" : "%(name)@ has one file" } },
           "other" : { "stringUnit" : { "state" : "translated", "value" : "%(name)@ has %(count)lld files" } } } } } } },
@@ -65,7 +65,11 @@ test "a key that was written by hand has a name in Swift" {
         testing::expect(false)
         return
     }
-    let names: String = all.names_of("")
+    let names: String!ProjectError = all.names_of("")
+    if names.error != null {
+        testing::expect("${names.error}" == "")
+        return
+    }
     testing::expect(names.contains("static var tabNearby: Foundation.LocalizedStringResource {"))
     testing::expect(names.contains("defaultValue: \"Near \\\"you\\\"\", table: \"Words\""))
     testing::expect(names.contains("static func lineTitle(line: String, stop: String) ->"))
@@ -73,4 +77,37 @@ test "a key that was written by hand has a name in Swift" {
     testing::expect(names.contains("static func files(name: String, count: Int) ->"))
     testing::expect(names.contains("static func both(folders: Double, files: Int) ->"))
     testing::expect(!names.contains("plain"))
+}
+
+fn refused(words: String) String {
+    let all: Catalogue!ProjectError = Catalogue.of("Words.xcstrings", words)
+    if all.error != null {
+        return "${all.error}"
+    }
+    let names: String!ProjectError = all.names_of("")
+    if names.error != null {
+        return "${names.error}"
+    }
+    return ""
+}
+
+// Xcode 27.3 refuses them in these words.
+test "two keys with one symbol, and words that fit no symbol, are mistakes" {
+    let both: String = refused(
+        """{ "sourceLanguage" : "en", "strings" : { "a.b.c" : { "extractionState" : "manual" }, "a_b__c" : { "extractionState" : "manual" } } }""",
+    )
+    testing::expect(both.contains("would generate the same symbol as “a.b.c”"))
+    testing::expect(both.contains("(a_b__c)"))
+    let one: String = refused(
+        """{ "sourceLanguage" : "en", "strings" : { "a.b.c" : { "extractionState" : "manual" }, "a_b__c" : { } } }""",
+    )
+    testing::expect(one == "")
+    let twice: String = refused(
+        """{ "sourceLanguage" : "en", "strings" : { "%(n)lld and %(n)lld" : { "extractionState" : "manual" } } }""",
+    )
+    testing::expect(twice.contains("format specifiers are inconsistent"))
+    let arg: String = refused(
+        """{ "sourceLanguage" : "en", "strings" : { "%arg files" : { "extractionState" : "manual" } } }""",
+    )
+    testing::expect(arg.contains("format specifier “%arg”"))
 }

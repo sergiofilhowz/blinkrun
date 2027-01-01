@@ -383,8 +383,31 @@ fn swift_text(text: String) String {
     )
 }
 
+// Why Xcode makes no symbol of such words, or nothing.
+fn not_a_symbol(words: String, gaps: List<Gap>) ?String {
+    for i in 0..<gaps.len() {
+        let g: Gap = gaps[i]
+        if g.kind == "arg" {
+            return "Unable to create a Swift type from the format specifier “%arg”."
+        }
+        // The second `%(n)lld` is of the second value, which then has the name of the first.
+        for k in 0..<i {
+            if g.name != "" && gaps[k].name == g.name && words.bytes()[g.from + 1] == '(' {
+                return "A symbol cannot be generated for this string because format specifiers are inconsistent."
+            }
+        }
+    }
+    return null
+}
+
 // One key's symbol, or nothing if it has none.
-fn symbol_for(key: String, entry: json::Value, source: String, table: String, pad: String) ?String {
+fn symbol_for(
+    key: String,
+    entry: json::Value,
+    source: String,
+    table: String,
+    pad: String,
+) ?String!ProjectError {
     let wanted: ?json::Value = entry.get("shouldGenerateSymbol")
     var makes: bool = text_at(entry, "extractionState") == "manual"
     if wanted != null {
@@ -409,6 +432,10 @@ fn symbol_for(key: String, entry: json::Value, source: String, table: String, pa
     }
     words = placed(words, parts)
     let gaps: List<Gap> = gaps_in(words)
+    let why: ?String = not_a_symbol(words, gaps)
+    if why != null {
+        return wrong("${table}.xcstrings: ${why} (${key})")
+    }
     let asked: List<Value> = asked_by(gaps, parts)
     let made = "Foundation.LocalizedStringResource"
     let rest = ", table: \"${swift_text(table)}\", bundle: stringBundle)"
@@ -439,18 +466,24 @@ fn symbol_for(key: String, entry: json::Value, source: String, table: String, pa
     return "${pad}static func ${name}(${takes.join(", ")}) -> ${made} { ${made}(\"${swift_text(key)}\", defaultValue: \"${value}\"${rest} }\n"
 }
 
-// The names of a catalogue's keys, as members of a type. Of two that are alike the first one has
-// it.
-fn (all: Catalogue).names_of(pad: String) String {
+// The names of a catalogue's keys, as members of a type. Two that are alike are a mistake.
+fn (all: Catalogue).names_of(pad: String) String!ProjectError {
     var out = ""
-    var taken = Set<String>.new()
+    var taken = Map<String, String>.new()
     for e in all.entries.entries() {
-        let made: ?String = symbol_for(e.key, e.value, all.source, all.name, pad)
-        let name: String = symbol_in(e.key, false)
-        if made != null && !taken.contains(name) {
-            taken->add(name.clone())
-            out->append(made)
+        let made: ?String = try symbol_for(e.key, e.value, all.source, all.name, pad)
+        if made == null {
+            continue
         }
+        let name: String = symbol_in(e.key, false)
+        let other: ?String = taken.get(name)
+        if other != null {
+            return wrong(
+                "${all.name}.xcstrings: This string key would generate the same symbol as “${other}”. Please change the key or disable symbol generation for this string. (${e.key})",
+            )
+        }
+        taken->put(own name, e.key.clone())
+        out->append(made)
     }
     return out
 }
@@ -475,7 +508,7 @@ pub fn (m: Module).string_symbols(io: std::Io) ?String!ProjectError {
         if own_type {
             pad = "        "
         }
-        let inner: String = all.names_of(pad)
+        let inner: String = try all.names_of(pad)
         if inner == "" {
             continue
         }

@@ -1,3 +1,4 @@
+@_spi(Modules) import UserNotifications
 import Foundation
 
 // How an app opens: what its Info.plist says of its scenes, who the delegates of those are, and in which order all of them hear of it.
@@ -49,6 +50,7 @@ extension UIApplication {
         OpenApp.launch()
         startTypes()
         Board.start()
+        UNUserNotificationCenter.isAway = { MainActor.assumeIsolated { UIApplication.shared.applicationState == .background } }
         (app.applicationState, scene.activationState) = (.inactive, .unattached)
         var first = scenes ? nil : window(scene)
         _ = app.delegate?.application(app, willFinishLaunchingWithOptions: nil)

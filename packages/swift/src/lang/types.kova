@@ -8,10 +8,7 @@ pub fn (p: mut Parser)->type_whole() u32 {
     let mods: u32 = p->type_mods()
     var inner: u32 = 0
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        inner = p->node(kind, at, of, 0, 0)
+        inner = p->type_any(at)
     } else if p.word(W_REPEAT) {
         p->next()
         let of: u32 = p->type_whole()
@@ -37,6 +34,24 @@ fn (p: Parser).some_or_any() Nk {
         return Nk.TypeSome
     }
     return Nk.TypeAny
+}
+
+// `some P`, `any P & Q`. Of `any P?` it is the protocol that is any, and the whole that is
+// optional.
+fn (p: mut Parser)->type_any(at: u32) u32 {
+    let kind: Nk = p.some_or_any()
+    p->next()
+    var of: u32 = p->type_all()
+    var around = List<Nk>.new()
+    for p.tree.at(of).kind == Nk.TypeOptional || p.tree.at(of).kind == Nk.TypeForced {
+        around->push(p.tree.at(of).kind)
+        of = p.tree.at(of).a
+    }
+    var whole: u32 = p->node(kind, at, of, 0, 0)
+    for i in 0..<around.len() {
+        whole = p->node(around[around.len() - 1 - i], at, whole, 0, 0)
+    }
+    return whole
 }
 
 fn (p: mut Parser)->effect_ahead() bool {
@@ -119,10 +134,7 @@ fn (p: mut Parser)->type_postfix() u32 {
         return p->node(Nk.TypeNot, at, of, 0, 0)
     }
     if p.word(W_SOME) || p.word(W_ANY) {
-        let kind: Nk = p.some_or_any()
-        p->next()
-        let of: u32 = p->type_all()
-        return p->node(kind, at, of, 0, 0)
+        return p->type_any(at)
     }
     var inner: u32 = p->type_simple()
     for !p.tok.fresh {

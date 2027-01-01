@@ -48,7 +48,7 @@ open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersi
     public let fetchRequest: NSFetchRequest<ResultType>
     open var estimatedResultCount = 0
     let completionBlock: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
-    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)?) { (fetchRequest, completionBlock) = (r, f) }
+    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, completionBlock) = (r, f) }
 }
 open class NSPersistentStoreResult: NSObject, @unchecked Sendable {}
 open class NSPersistentStoreAsynchronousResult: NSPersistentStoreResult, @unchecked Sendable {

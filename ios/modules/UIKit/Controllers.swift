@@ -429,6 +429,11 @@ import CoreGraphics
     open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
+    /// How the bar looks while this is its topmost item, in place of what the bar itself says
+    open var standardAppearance: UINavigationBarAppearance? { didSet { changed() } }
+    open var compactAppearance: UINavigationBarAppearance? { didSet { changed() } }
+    open var scrollEdgeAppearance: UINavigationBarAppearance? { didSet { changed() } }
+    open var compactScrollEdgeAppearance: UINavigationBarAppearance? { didSet { changed() } }
     open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
     open var prompt: String?, backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
     open var leftBarButtonItem: UIBarButtonItem? { get { leftBarButtonItems?.first } set { leftBarButtonItems = newValue.map { [$0] } } }
@@ -436,6 +441,7 @@ import CoreGraphics
     public override init() { super.init() }
     public init(title: String) { super.init(); self.title = title }
     public required init?(coder: NSCoder) { super.init(); coder.nib?.read(self) }
+    open func setHidesBackButton(_ h: Bool, animated: Bool) { hidesBackButton = h }
     open func setLeftBarButton(_ i: UIBarButtonItem?, animated: Bool) { leftBarButtonItem = i }
     open func setRightBarButton(_ i: UIBarButtonItem?, animated: Bool) { rightBarButtonItem = i }
     open func setLeftBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { leftBarButtonItems = i }

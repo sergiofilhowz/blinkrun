@@ -136,6 +136,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
+    /// Nothing that could be seen
+    public override convenience init() { self.init(white: 0, alpha: 0) }
     init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
     /// A catalogue's, for light, for dark, and for both with more contrast, by its name and the folder that it is in
     init?(_ looks: [UIColor?], _ name: String, _ of: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name, of)); asked = { t in looks[Catalogue.look(t)] ?? first } }

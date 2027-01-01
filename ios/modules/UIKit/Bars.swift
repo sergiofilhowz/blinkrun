@@ -185,6 +185,11 @@ final class BarButton: UIControl {
     open var prefersLargeTitles = false { didSet { changed() } }
     open var isTranslucent = true, barTintColor: UIColor?, titleTextAttributes: [NSAttributedString.Key: Any]?, largeTitleTextAttributes: [NSAttributedString.Key: Any]?
     open var standardAppearance = UINavigationBarAppearance(), scrollEdgeAppearance: UINavigationBarAppearance?, compactAppearance: UINavigationBarAppearance?
+    /// What holds now: what the topmost item says, or else the bar
+    private var usual: UINavigationBarAppearance { topItem?.standardAppearance ?? standardAppearance }
+    private var edge: UINavigationBarAppearance { topItem?.scrollEdgeAppearance ?? scrollEdgeAppearance ?? usual }
+    /// How far the page is under it
+    private var under: CGFloat { gone - (isLarge ? isStacked && folds.field == 0 ? Self.tall : 36 : 0) }
     open private(set) var items: [UINavigationItem]? = []
     open var topItem: UINavigationItem? { items?.last }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
@@ -326,7 +331,7 @@ final class BarButton: UIControl {
     }
     private func words(_ room: CGFloat = .infinity) -> (NSAttributedString, TextLines, UIFont)? {
         guard let title, !title.isEmpty else { return nil }
-        let look = standardAppearance.titleTextAttributes.merging(titleTextAttributes ?? [:]) { a, _ in a }, f = look[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: .semibold), s = NSAttributedString(string: title, attributes: look.merging([.font: f]) { a, _ in a })
+        let look = (under > 0 ? usual : edge).titleTextAttributes.merging(titleTextAttributes ?? [:]) { a, _ in a }, f = look[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: .semibold), s = NSAttributedString(string: title, attributes: look.merging([.font: f]) { a, _ in a })
         return (s, s.lines(width: max(0, room), atMost: 1, font: f), f)
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { paint(into: list, scale: scale, buttons: true) }
@@ -342,12 +347,12 @@ final class BarButton: UIControl {
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
         let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + Self.high)
-        let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? Self.tall : 36 : 0)) / 16)), look = share > 0 ? standardAppearance : scrollEdgeAppearance ?? standardAppearance
+        let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? Self.tall : 36 : 0)) / 16)), look = share > 0 ? usual : edge
         if look.ground == .solid || look.backgroundColor != nil { list.fill(.rect(r), .color(Looks.ink(look.backgroundColor ?? .systemBackground, traitCollection))) }
         else if share > 0, look.ground == .usual { list.scrolled(under: r, share, dark: dark, scale: scale) }
         let ink = Looks.ink(.label, traitCollection)
         if large, up < Self.tall, let title {
-            let said = standardAppearance.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
+            let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: Self.tall))) }
             s.write(l, at: CGPoint(x: 16, y: Self.high + 3.67 - up), font: f, color: ink, into: list)
@@ -488,6 +493,34 @@ extension UINavigationControllerDelegate {
     open var isNavigationBarHidden: Bool { get { hidesBar || navigationBar.isSought } set { hidesBar = newValue } }
     private var hidesBar = false { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
+    /// A tap on what is under the bars hides them, and another one brings back those that it hid.
+    open var hidesBarsOnTap = false { didSet { barHideOnTapGestureRecognizer.isEnabled = hidesBarsOnTap } }
+    open private(set) lazy var barHideOnTapGestureRecognizer: UITapGestureRecognizer = {
+        let t = UITapGestureRecognizer()
+        (t.cancelsTouchesInView, t.isEnabled, t.delegate) = (false, hidesBarsOnTap, rest)
+        t.ear = { [weak self, weak t] in if t?.state == .ended { self?.tapped() } }
+        view.addGestureRecognizer(t)
+        return t
+    }()
+    /// What is no tap on the page: one on a bar or on a control.
+    private final class Rest: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let v = touch.view else { return true }
+            return !sequence(first: v, next: \.superview).contains { $0 is UIControl || $0 is UINavigationBar || $0 is UIToolbar }
+        }
+    }
+    private let rest = Rest()
+    private var hadTools = false
+    private func tapped() {
+        let h = !isNavigationBarHidden
+        if h { hadTools = !isToolbarHidden; isToolbarHidden = true } else if hadTools { isToolbarHidden = false }
+        setNavigationBarHidden(h, animated: true)
+    }
+    /// Nothing hides with it yet, see below.
+    open private(set) lazy var barHideOnSwipeGestureRecognizer: UIPanGestureRecognizer = { let p = UIPanGestureRecognizer(); p.isEnabled = false; return p }()
+    open var hidesBarsOnSwipe = false { didSet { if hidesBarsOnSwipe { unready("bars that hide with a swipe (hidesBarsOnSwipe)") } } }
+    open var hidesBarsWhenKeyboardAppears = false { didSet { if hidesBarsWhenKeyboardAppears { unready("bars that hide when the keyboard comes (hidesBarsWhenKeyboardAppears)") } } }
+    open var hidesBarsWhenVerticallyCompact = false { didSet { if hidesBarsWhenVerticallyCompact { unready("bars that hide on a phone that lies (hidesBarsWhenVerticallyCompact)") } } }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setToolbarHidden(_ h: Bool, animated: Bool) { isToolbarHidden = h }
     /// A finger from the edge draws the upper screen away, and one from anywhere if nothing under it wants it.
