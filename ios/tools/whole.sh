@@ -4,10 +4,10 @@
 #   ios/tools/whole.sh [--suites] [--since COMMIT] [--note NAME] [part...]
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
-#   types      the types of every line of our modules
+#   types      the types of every line of our modules, and what each gives on to who imports it alone (exports.txt)
 #   example    the types of ios/example, and its tests, each that is announced being in what is reported
 #   said       what tests that fail are told with, beside Apple's words (ios/tools/said)
-#   programs, c, refused, offline     the scripts of these names in packages/swift/tools
+#   programs, c, refused, offline     the scripts of these names in packages/swift/tools, and deep.py with the third
 #   cases      what Foundation and Regex answer beside Apple's: the test.sh of both in ios/lib
 #   tests      `kova check --release` and `kova test` of ios, swift and what else changed since COMMIT
 #              (default: origin/ios-stage-1)
@@ -100,7 +100,7 @@ part() {
         cp packages/ios/library.c "$out/library.c"
         python3 packages/ios/tools/embed.py
         cmp "$out/library.c" packages/ios/library.c ;;
-    types) "$swift/check" --lib=ios/lib --lib=ios/modules ;;
+    types) "$swift/check" --lib=ios/lib --lib=ios/modules && SWIFT=$swift ios/tools/exports.py ;;
     example)
         # What no test calls is never made, so that its types are looked at by themselves.
         "$ios" check ios/example >"$out/example-types.log" 2>&1 || { tail -30 "$out/example-types.log"; return 1; }
@@ -121,7 +121,7 @@ part() {
         done
         return 1 ;;
     c) CC=$swift/cc packages/swift/tools/programs-c.sh ;;
-    refused) IN=$swift packages/swift/tools/refused.sh ;;
+    refused) IN=$swift packages/swift/tools/refused.sh && IN=$swift packages/swift/tools/deep.py ;;
     offline) SWIFT=$swift/swift CC=$swift/cc packages/swift/tools/offline.sh ;;
     cases)
         local code=0
@@ -181,7 +181,7 @@ words() {
     local log=$out/$1.log
     case $1 in
     embedded) grep ' files$' "$log" ;;
-    types) grep -o '^[0-9]* files, .* problems' "$log" ;;
+    types) grep -oE '^[0-9]+ files, .* problems|^[0-9]+ modules, .* lacking' "$log" | paste -sd ';' | sed 's/;/; /g' ;;
     example) grep -E '^  [0-9]+ (passed|failed|skipped|not ready)|of processor' "$log" | sed 's/^ *//' | paste -sd ';' | sed 's/;/; /g' ;;
     tests) awk '/^== /{name=$2} /^[0-9]+ tests: /{printf "%s%s %d of %d", comma, name, $3, $1; comma=", "}' "$log" ;;
     offline) tail -1 "$log" ;;
@@ -207,7 +207,7 @@ run() {
 # The names of what went wrong in a part, or how it ended.
 wrong() {
     case $1 in
-    types) grep -m8 '^[^ ]*:[0-9]*:[0-9]*: ' "$out/$1.log" ;;
+    types) grep -m8 -E '^[^ ]*:[0-9]*:[0-9]*: | lacks: ' "$out/$1.log" ;;
     example) sed -n '/ failed, by reason:/,$p; / not ready/p; /LOST/p' "$out/$1.log" ;;
     said|programs|c|refused|nio) grep '^===' "$out/$1.log" ;;
     suites) grep -E 'is written down|LOST' "$out/$1.log" ;;

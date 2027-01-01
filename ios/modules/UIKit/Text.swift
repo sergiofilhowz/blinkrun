@@ -128,6 +128,7 @@ extension NSString {
     @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { NSAttributedString(string: self as String, attributes: a).lines(font: a?[.font] as? UIFont ?? .systemFont(ofSize: 12)).whole }
     @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(at: p) }
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { NSAttributedString(string: self as String, attributes: a).draw(in: r) }
+    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) { NSAttributedString(string: self as String, attributes: a).draw(with: r, options: options, context: context) }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { NSAttributedString(string: self as String, attributes: a).rect(s, options, a?[.font] as? UIFont ?? .systemFont(ofSize: 12)) }
 }
 /// A `String` has what Objective-C gives its `NSString`.
@@ -135,6 +136,7 @@ extension String {
     @MainActor public func size(withAttributes a: [NSAttributedString.Key: Any]? = nil) -> CGSize { (self as NSString).size(withAttributes: a) }
     @MainActor public func draw(at p: CGPoint, withAttributes a: [NSAttributedString.Key: Any]? = nil) { (self as NSString).draw(at: p, withAttributes: a) }
     @MainActor public func draw(in r: CGRect, withAttributes a: [NSAttributedString.Key: Any]? = nil) { (self as NSString).draw(in: r, withAttributes: a) }
+    @MainActor public func draw(with r: CGRect, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) { (self as NSString).draw(with: r, options: options, attributes: a, context: context) }
     @MainActor public func boundingRect(with s: CGSize, options: NSStringDrawingOptions = [], attributes a: [NSAttributedString.Key: Any]? = nil, context: NSStringDrawingContext?) -> CGRect { (self as NSString).boundingRect(with: s, options: options, attributes: a, context: context) }
 }
 extension NSAttributedString {

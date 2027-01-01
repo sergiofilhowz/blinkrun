@@ -270,7 +270,7 @@ struct Markdown {
 
     // MARK: Words
 
-    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, title: String?, block: PresentationIntent? }
+    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, title: String?, block: PresentationIntent?, marked: String? }
     private mutating func add(_ s: String, _ l: Look) {
         guard !s.isEmpty else { return }
         var c = AttributeContainer()
@@ -280,13 +280,14 @@ struct Markdown {
         if let t = l.title { c[AttributeScopes.FoundationAttributes.AlternateDescriptionAttribute.self] = t }
         if let d = l.block?.delimiter(delimiters) { c[AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute.self] = d }
         if let b = l.block { c[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self] = b }
+        if let m = l.marked { Grammar.looks(m, &c) }
         out.append(AttributedString(s, attributes: c))
     }
     private mutating func plain(_ s: String, _ b: PresentationIntent?) { add(s, Look(block: b)) }
 
     private indirect enum Piece {
         case text(String), code(String), html(String), soft, hard
-        case link([Piece], String, String?), image([Piece], String, String?), marks(UInt32, Int, opens: Bool, closes: Bool), styled([Piece], InlinePresentationIntent)
+        case link([Piece], String, String?), image([Piece], String, String?), marks(UInt32, Int, opens: Bool, closes: Bool), styled([Piece], InlinePresentationIntent), marked([Piece], String)
     }
     mutating func words(_ s: String, _ b: PresentationIntent?) { let u = Array(s.unicodeScalars); var i = 0; var l = Look(block: b); write(Markdown.paired(inline(u, &i, u.count, inLink: false)), &l) }
     private mutating func write(_ all: [Piece], _ l: inout Look) {
@@ -302,6 +303,7 @@ struct Markdown {
             case let .image(inner, to, title): n.image = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; let s = Markdown.bare(inner); add(s.isEmpty ? "\u{fffc}" : s, n)
             case let .marks(c, k, _, _): add(String(repeating: Character(Unicode.Scalar(c)!), count: k), l)
             // A look inside of the same look ends both.
+            case let .marked(inner, with): let was = l.marked; l.marked = was.map { $0 + ", " + with } ?? with; write(inner, &l); l.marked = was
             case let .styled(inner, i): l.intent.formUnion(i); write(inner, &l); l.intent.subtract(i)
             }
         }
@@ -312,7 +314,7 @@ struct Markdown {
             switch p {
             case let .text(s), let .code(s), let .html(s): out += s
             case .soft, .hard: break
-            case let .link(inner, _, _), let .image(inner, _, _), let .styled(inner, _): out += bare(inner)
+            case let .link(inner, _, _), let .image(inner, _, _), let .styled(inner, _), let .marked(inner, _): out += bare(inner)
             case let .marks(c, k, _, _): out += String(repeating: Character(Unicode.Scalar(c)!), count: k)
             }
         }
@@ -371,10 +373,11 @@ struct Markdown {
             case "^":
                 // `^[words](what they are)`: a look that only those who ask for it get.
                 if i + 1 < end, u[i + 1] == "[", let close = Markdown.close(u, i + 2, end), close + 1 < end, u[close + 1] == "(", let z = u[(close + 1)..<end].firstIndex(of: ")") {
-                    if options.allowsExtendedAttributes { unready("attributes of one's own in markdown") }
                     flush()
                     var k = i + 2
-                    all.append(contentsOf: Markdown.paired(inline(u, &k, close, inLink: inLink))); i = z + 1
+                    let inner = Markdown.paired(inline(u, &k, close, inLink: inLink))
+                    if options.allowsExtendedAttributes { all.append(.marked(inner, String(String.UnicodeScalarView(u[(close + 2)..<z])))) } else { all.append(contentsOf: inner) }
+                    i = z + 1
                 } else { text.append(c); i += 1 }
             case "&":
                 if let k = u[i..<min(end, i + 34)].firstIndex(of: ";"), let s = Markdown.entity(String(String.UnicodeScalarView(u[(i + 1)..<k]))) { text.append(contentsOf: s.unicodeScalars); i = k + 1 } else { text.append(c); i += 1 }

@@ -300,7 +300,7 @@ extension Node {
     /// What has this name: said by `id(_:)`, or by the `ForEach` that made it, which may not have a view for it yet.
     func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
         if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
-        if let e = self as? any Named, let i = e.place(of: id) {
+        if let e = self as? any Named, let i = (e.isNamed ? e.place(of: id) : nil) ?? e.sleeper(called: id) {
             if let n = e.node(at: i) { return (n, nil) }
             _ = e.boxes
             if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.from <= i && i < $0.from + $0.count }) { return (e, (b, i - b.from)) }

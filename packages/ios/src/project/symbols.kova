@@ -473,7 +473,7 @@ fn (m: Module).symbols_of(all: Shelf, shows: bool) String {
     if m.bundle != "" {
         out->append("private nonisolated let resourceBundle = Foundation.Bundle.module\n")
     } else {
-        out->append("private class ResourceBundleClass {}\n")
+        out->append("nonisolated private class ResourceBundleClass {}\n")
         out->append(
             "private nonisolated let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
         )

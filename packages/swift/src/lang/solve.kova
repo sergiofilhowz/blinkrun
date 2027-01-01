@@ -284,6 +284,13 @@ pub struct Solver {
     // Whether no way makes it right, as with a name that isn't there
     wrong_sure: bool,
     steps: usize,
+    // Where the conditions and the variables lie of the group that is solved now
+    cons_in: Reach,
+    vars_in: Reach,
+    // For how many variables more it isn't asked whether the conditions are of one piece, and for
+    // how many after the next time
+    rest: usize,
+    rest_next: usize,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
     // The nodes of what is written to
@@ -345,6 +352,10 @@ pub fn Solver.new(base: u32) Solver {
         wrong_kind: false,
         wrong_sure: false,
         steps: 0,
+        cons_in: EVERYWHERE,
+        vars_in: EVERYWHERE,
+        rest: 0,
+        rest_next: 1,
         loose: false,
         places: List<u32>.new(),
         writes: false,

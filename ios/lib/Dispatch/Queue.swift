@@ -1,4 +1,4 @@
-import Darwin
+@_exported import Darwin
 import Native
 
 // Queues of blocks. Each block that runs has a stack of its own, and those of a queue that takes one at a time have one between them;
