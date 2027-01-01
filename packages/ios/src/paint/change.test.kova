@@ -62,7 +62,7 @@ fn (l: Look).list() List<u8> {
 
 // How many rows were painted again, all of them as they would have been from nothing.
 fn (first: Look).rows_after(second: Look, io: std::Io) u32 {
-    var easel: Easel!std::IoError = Easel.open([], io)
+    var easel: Easel!std::IoError = Easel.open([], "", io)
     if easel.error != null {
         panic("no easel")
     }

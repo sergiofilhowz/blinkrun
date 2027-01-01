@@ -276,7 +276,7 @@ fn (o: Order).start(
                 r.environment->push("BLINKRUN_STAGE=asks")
             }
             r.profile = own profile
-            var screen = Screen.new()
+            var screen = Screen.new(r.environment)
             let code: u8!std::IoError = r->run_in(mut screen, io)
             if code.error != null {
                 workers::leave(1)

@@ -18,6 +18,7 @@ const LARGEST: usize = 1 << 30
 fn main(args: []String, io: std::Io) u8!std::IoError {
     var easel: paint::Easel = try paint::Easel.open(
         ["/usr/share/fonts", "/usr/local/share/fonts"],
+        "",
         io,
     )
     if args.len() == 2 && args[1] == "--serve" {

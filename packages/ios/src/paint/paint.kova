@@ -35,10 +35,11 @@ struct Hand {
     over: usize,
 }
 
-// `folders` have the fonts of the machine, for the letters that ours lack.
-pub fn Easel.open(folders: []String, io: std::Io) Easel!std::IoError {
+// `folders` have the fonts of the machine, for the letters that ours lack. `given` is the file of
+// the system's own font, for who has it.
+pub fn Easel.open(folders: []String, given: String, io: std::Io) Easel!std::IoError {
     return Easel{
-        fonts: try Fonts.open(folders, io),
+        fonts: try Fonts.open(folders, given, io),
         lines: Lines.new(),
         pictures: Map<u32, gfx::Surface>.new(),
         last: null,
