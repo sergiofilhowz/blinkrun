@@ -149,7 +149,7 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing]) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.5 : a.frame.minX < b.frame.minX - 0.5 : a.frame.minY < b.frame.minY }
+        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

@@ -170,6 +170,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false
     open var attributedTitle: NSAttributedString?
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { isRefreshing ? ("Refreshing content", nil, []) : nil }
     /// The room that it takes at the top, and how far somebody pulls before it begins.
     static let room: CGFloat = 60, far: CGFloat = 172
     private var scroll: UIScrollView? { superview as? UIScrollView }

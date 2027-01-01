@@ -61,9 +61,17 @@ extension Font {
         let m = NSMutableAttributedString()
         var small = a
         small[.tall] = f
-        small[.font] = f.withSize(f.pointSize * 0.83)
+        small[.font] = f.withSize(f.pointSize * 0.837)
         for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
+    }
+}
+extension NSAttributedString {
+    /// Whether some of it is small capitals, and so written otherwise than it was said.
+    var isInCapitals: Bool {
+        var found = false
+        enumerateAttribute(.tall, in: NSRange(location: 0, length: length)) { v, _, stop in if v != nil { found = true; stop.pointee = true } }
+        return found
     }
 }
 /// What was said of letters. Who is nearest to them is heard, and what others say of the same is not.
