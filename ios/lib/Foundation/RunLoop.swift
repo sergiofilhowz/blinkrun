@@ -37,6 +37,8 @@ open class RunLoop: NSObject, @unchecked Sendable {
 
     private func covers(_ modes: Set<Mode>, _ mode: Mode) -> Bool { modes.contains(mode) || modes.contains(.common) && common.contains(mode) }
     func wake() { if rests != 0 { _wake(rests) } }
+    /// Who turned it was left half way, for good: it is as it was before.
+    public func _leave(to mode: Mode?) { currentMode = mode }
 
     // MARK: What it does
 

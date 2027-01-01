@@ -1,4 +1,8 @@
-// What Apple's libraries stop a program with. Swift doesn't catch one, so raising it ends the program here as there.
+// What Apple's libraries stop a program with. Swift doesn't catch one, so raising it ends the program here as there, unless a test
+// is on: then it ends the test.
+
+/// Who hears of one before it ends the program, and may end something else
+public nonisolated(unsafe) var _hearsRaised: ((NSException) -> Void)?
 
 @_foreign public struct NSExceptionName: NamedText, Hashable, Sendable {
     public let rawValue: String
@@ -11,6 +15,14 @@
     public static let decimalNumberExactnessException = Self("NSDecimalNumberExactnessException"), decimalNumberOverflowException = Self("NSDecimalNumberOverflowException"), decimalNumberUnderflowException = Self("NSDecimalNumberUnderflowException"), decimalNumberDivideByZeroException = Self("NSDecimalNumberDivideByZeroException")
 }
 
+/// For a library that has nothing to go on with
+public func _raise(_ name: NSExceptionName, _ reason: String) -> Never {
+    NSException(name: name, reason: reason).raise()
+    fatalError(reason)
+}
+/// What an array of Objective-C says of a place that it doesn't have
+func beyond(_ i: Int, _ count: Int) -> Never { _raise(.rangeException, "*** __boundsFail: index \(i < 0 ? "\(UInt(bitPattern: i))" : "\(i)") beyond bounds \(count == 0 ? "for empty array" : "[0 .. \(count - 1)]")") }
+
 open class NSException: NSObject, NSCopying, @unchecked Sendable {
     public let name: NSExceptionName, reason: String?, userInfo: [AnyHashable: Any]?
     public init(name: NSExceptionName, reason: String?, userInfo: [AnyHashable: Any]? = nil) { (self.name, self.reason, self.userInfo) = (name, reason, userInfo) }
@@ -18,7 +30,7 @@ open class NSException: NSObject, NSCopying, @unchecked Sendable {
     /// Of one that was never raised.
     open var callStackSymbols: [String] { [] }
     open var callStackReturnAddresses: [NSNumber] { [] }
-    open func raise() { fatalError("*** Terminating app due to uncaught exception '\(name.rawValue)', reason: '\(reason ?? "(null)")'") }
+    open func raise() { _hearsRaised?(self); fatalError("*** Terminating app due to uncaught exception '\(name.rawValue)', reason: '\(reason ?? "(null)")'") }
     open class func raise(_ name: NSExceptionName, format: String, arguments: CVaListPointer) { NSException(name: name, reason: NSString(format: format, arguments: arguments) as String).raise() }
     open override var description: String { reason ?? name.rawValue }
     open override var debugDescription: String { "\(name.rawValue)\n\(reason ?? "(null)")" }

@@ -236,6 +236,8 @@ pub struct Code {
     pub labels: u32,
     pub depth: u32,
     pub marks: List<Mark>,
+    // Which of them begin a function that came here whole: the one before it is its call's.
+    pub comes: List<u32>,
     // There is a `Hop` in it
     pub hops: bool,
     // Variables that are one number: which, and that they are
@@ -254,6 +256,7 @@ pub fn Code.new() Code {
         labels: 1,
         depth: 0,
         marks: List<Mark>.new(),
+        comes: List<u32>.new(),
         hops: false,
         known: List<i64>.new(),
         is_known: List<bool>.new(),
@@ -269,6 +272,7 @@ pub fn (c: mut Code)->reset() {
     c.lists->clear()
     c.slots->clear()
     c.marks->clear()
+    c.comes->clear()
     c.hops = false
     c.known->clear()
     c.is_known->clear()
@@ -324,6 +328,7 @@ pub fn (c: mut Code)->place(node: u32) {
 // function's.
 pub fn (c: mut Code)->place_of_call(node: u32) {
     c->place(node)
+    c.comes->push(u32(c.marks.len()))
     c.marks->push(Mark{ from: u32(c.ins.len()), node: node })
 }
 

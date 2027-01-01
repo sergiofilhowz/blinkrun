@@ -104,8 +104,8 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSArray(array: held.map { keyed($0, key) ?? NSNull() }) }
     open override func value(forKeyPath path: String) -> Any? { many(held, path) { super.value(forKeyPath: $0) } }
     open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
-    open func object(at i: Int) -> Any { held[i] }
-    public subscript(i: Int) -> Any { held[i] }
+    open func object(at i: Int) -> Any { i >= 0 && i < held.count ? held[i] : beyond(i, held.count) }
+    public subscript(i: Int) -> Any { object(at: i) }
     open var firstObject: Any? { held.first }
     open var lastObject: Any? { held.last }
     public func makeIterator() -> IndexingIterator<[Any]> { held.makeIterator() }
@@ -279,10 +279,17 @@ open class NSMutableDictionary: NSDictionary, @unchecked Sendable {
     public override init(dictionary: [AnyHashable: Any]) { super.init(dictionary: dictionary) }
     public convenience init(capacity: Int) { self.init() }
     public override func copy(with zone: NSZone? = nil) -> Any { NSDictionary(held: held) }
-    open override subscript(key: Any) -> Any? { get { held[plainKey(key)] } set { held[plainKey(key)] = newValue } }
-    open func setObject(_ x: Any, forKey key: Any) { held[plainKey(key)] = x }
-    open override func setValue(_ x: Any?, forKey key: String) { held[key] = x }
-    open func removeObject(forKey key: Any) { held[plainKey(key)] = nil }
+    /// Whoever watches one of its keys hears of it.
+    private func set(_ key: Any, _ x: Any?) {
+        guard !KeyWatchers.all.isEmpty, let name = key as? String, KeyWatchers.all[ObjectIdentifier(self)] != nil else { held[plainKey(key)] = x; return }
+        willChangeValue(forKey: name)
+        held[name] = x
+        didChangeValue(forKey: name)
+    }
+    open override subscript(key: Any) -> Any? { get { held[plainKey(key)] } set { set(key, newValue) } }
+    open func setObject(_ x: Any, forKey key: Any) { set(key, x) }
+    open override func setValue(_ x: Any?, forKey key: String) { set(key, x) }
+    open func removeObject(forKey key: Any) { set(key, nil) }
     open func removeObjects(forKeys keys: [Any]) { for k in keys { removeObject(forKey: k) } }
     open func removeAllObjects() { held = [:] }
     open func addEntries(from other: [AnyHashable: Any]) { held.merge(NSDictionary(dictionary: other).held) { $1 } }
@@ -383,8 +390,8 @@ open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, Expres
     open var firstObject: Any? { list.first }
     open var lastObject: Any? { list.last }
     open var reversed: NSOrderedSet { NSOrderedSet(array: list.reversed()) }
-    open func object(at i: Int) -> Any { list[i] }
-    public subscript(i: Int) -> Any { list[i] }
+    open func object(at i: Int) -> Any { i >= 0 && i < list.count ? list[i] : beyond(i, list.count) }
+    public subscript(i: Int) -> Any { object(at: i) }
     open func contains(_ x: Any) -> Bool { there.contains(plainKey(x)) }
     open func index(of x: Any) -> Int { contains(x) ? list.firstIndex { same($0, x) } ?? NSNotFound : NSNotFound }
     open func isSubset(of o: NSOrderedSet) -> Bool { there.isSubset(of: o.there) }

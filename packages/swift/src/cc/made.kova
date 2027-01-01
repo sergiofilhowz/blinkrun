@@ -426,6 +426,10 @@ pub fn (w: World).code_made() []u8 in w {
     return w.m.e.asm.bytes
 }
 
+pub fn (w: World).frame_made() code::Frame {
+    return w.m.e.frame_made()
+}
+
 // Which place in the source each part of it is of
 pub fn (w: World).places_made() []code::Mark in w {
     return w.m.e.places

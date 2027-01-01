@@ -362,6 +362,9 @@ pub fn Solver.new(base: u32) Solver {
 
 // ---- how much a way asks for: the first of these counts most ----
 
+// One with a type that nothing says
+pub const SC_OPEN: u32 = 62
+
 // One that is `unavailable`: only what it is there for when there is nothing else
 const SC_BARRED: u32 = 58
 
@@ -947,7 +950,7 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if w.types.kind(open) == Kd.Var {
                 let bounds: Bounds = w->bounds_of(open)
-                let above: u32 = bounds.upper
+                var above: u32 = bounds.upper
                 if above == 0 && !c.now && w.types.kind(a) != Kd.Var {
                     // Where that goes may still have to be asked.
                     w.s.cons[usize(con)].now = true
@@ -956,6 +959,7 @@ fn (w: mut Program)->run(con: u32) bool {
                     w.s.work->insert_at(0, con)
                     return true
                 }
+                above = w->fitting(open, above)
                 if above != 0 && w.unwrapped(above) != 0 && !w.types.has(above, HAS_VAR) {
                     if !w->unify(open, above) {
                         return false
@@ -1129,6 +1133,15 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
             return !(of == Kd.Function || (kind == V_KEY_PATH && of == Kd.Nominal))
         }
         return true
+    }
+    if from == Kd.Inout && to != Kd.Inout {
+        // `read(&own.bytes)` where a pointer is asked for: a list goes there as what is in it, so
+        // what `bytes` is comes first.
+        let of: u32 = w->head(w.types.at(a).a)
+        if w.types.kind(of) == Kd.Var {
+            let source: u32 = w.info(of).source
+            return source != 0 && !w.s.cons[usize(source - 1)].done
+        }
     }
     if from == Kd.Meta && to == Kd.Meta {
         // `type(of: x)` for an `Any.Type`: what `x` is says its own type.
@@ -1563,6 +1576,42 @@ fn (w: mut Program)->check_conforms(type: u32, protocol: u32, node: u32) bool {
     let list: List<u32> = w.types.list_of(as_it).clone()
     let pack: u32 = w.types->make(Kd.Pack, 0, list)
     return w->ask_requirements(of, pack, node)
+}
+
+// What a variable that goes to `type` is: that, or what is in it where no optional is what the
+// variable is asked to be. `func keep<S: AnyObject>(_ make: () -> S) -> S` for an `A?` makes an
+// `A`.
+pub fn (w: mut Program)->fitting(v: u32, type: u32) u32 {
+    var out: u32 = type
+    for {
+        if out == 0 || w.unwrapped(out) == 0 || w.types.has(out, HAS_VAR) || w->meets(v, out) {
+            return out
+        }
+        out = w->head(w.unwrapped(out))
+    }
+}
+
+// Whether a type conforms to all that a variable is asked to, also by what hasn't been looked at
+// yet.
+fn (w: mut Program)->meets(v: u32, type: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Conforms && w->head(c.a) == v && !w->satisfies(type, c.b, w.env) {
+            return false
+        }
+        if c.kind == Ck.Convert && w->head(c.a) == v && w.unwrapped(type) != 0 {
+            // `<T: Base>`: an optional is of no class.
+            let to: u32 = w->head(c.b)
+            if w.is_class_type(to) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn (w: Program).is_class_type(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal && w.decl(w.types.at(type).a).kind.is_class()
 }
 
 // Asks for what one level of generic parameters wants of its arguments.
