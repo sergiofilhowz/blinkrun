@@ -191,9 +191,10 @@ class _Job {
     var cancelled = false
     var done = false
     var waiting: [Int] = []
+    // Who hears that it is cancelled, each with a number that says when it came; those of a group have the group's.
     var handlers: [Int: () -> Void] = [:]
-    var nextHandler = 0
-    var children: [_Job] = []
+    var children: [(at: Int, job: _Job)] = []
+    var heard = 0
     var locals: [ObjectIdentifier: Any] = [:]
     var priority = TaskPriority.medium
     var sleeping = 0
@@ -203,17 +204,21 @@ class _Job {
     func cancel() {
         if cancelled { return }
         cancelled = true
-        let all = handlers
+        let all = handlers, jobs = children
         handlers = [:]
-        for (_, one) in all { one() }
-        for one in children { one.cancel() }
+        // The last one first, and those of a group as they came
+        for at in Set(all.keys).union(jobs.map { $0.at }).sorted(by: >) {
+            all[at]?()
+            for one in jobs where one.at == at { one.job.cancel() }
+        }
         if sleeping != 0 { _wake(sleeping) }
     }
+    func number() -> Int { heard += 1; return heard }
     func finish() {
         done = true
         let all = waiting
         waiting = []
-        for one in all { _wake(one) }
+        for one in all.reversed() { _wake(one) }
         let more = ends
         ends = []
         for one in more { one() }
@@ -351,8 +356,7 @@ func withTaskCancellationHandler<T>(operation: () async throws -> T, onCancel ha
         handler()
         return try await operation()
     }
-    let id = job.nextHandler
-    job.nextHandler += 1
+    let id = job.number()
     job.handlers[id] = withoutActuallyEscaping(handler) { $0 }
     defer { job.handlers[id] = nil }
     return try await operation()
@@ -365,7 +369,7 @@ final class _AsyncLet<T> {
     let work: _Work<T>
     init(_ body: @escaping () async throws -> T) {
         work = _Work.start(nil, true, body)
-        _currentJob()?.children.append(work)
+        if let job = _currentJob() { job.children.append((job.number(), work)) }
     }
     nonisolated(nonsending) func value() async throws -> T {
         work.wait()
@@ -373,7 +377,7 @@ final class _AsyncLet<T> {
     }
     nonisolated(nonsending) func end() async {
         if !work.done { work.cancel(); work.wait() }
-        if let job = _currentJob() { job.children.removeAll(where: { $0 === work }) }
+        if let job = _currentJob() { job.children.removeAll(where: { $0.job === work }) }
     }
 }
 
@@ -386,16 +390,16 @@ final class _Group<Child> {
     var cancelled = false
     var discards = false
     var failure: (any Error)?
-    let parent = _currentJob()
+    let parent = _currentJob(), number = _currentJob()?.number() ?? 0
     func add(_ priority: TaskPriority?, _ operation: @escaping () async throws -> Child) {
         let work = _Work<Child>.start(priority, true, operation)
         if cancelled || (parent?.cancelled ?? false) { work.cancel() }
         running.append(work)
-        parent?.children.append(work)
+        parent?.children.append((number, work))
         let me = self
         work.ends.append {
             me.running.removeAll(where: { $0 === work })
-            me.parent?.children.removeAll(where: { $0 === work })
+            me.parent?.children.removeAll(where: { $0.job === work })
             if me.discards {
                 if case .failure(let error) = work.result!, me.failure == nil { me.failure = error; me.cancel() }
             } else {

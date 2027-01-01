@@ -1,0 +1,31 @@
+cancel Task.sleep(for:), then a task: TS
+cancel Task.sleep(nanoseconds:), then a task: TS
+cancel Task.sleep(until:), then a task: TS
+cancel ContinuousClock.sleep, then a task: TS
+cancel SuspendingClock.sleep, then a task: TS
+cancel a clock of one's own, then a task: TS
+cancel Task.sleep by that clock, then a task: TS
+cancel nonisolated function, then a task: TS
+cancel concurrent function, then a task: TS
+cancel nonsending function, then a task: TS
+cancel an actor's sleep, then a task: TS
+cancel a group's sleep, then a task: TS
+cancel async let's sleep, then a task: TS
+cancel stream, then a task: TS
+cancel stream with nothing, then a task: TS
+handler that makes a task, as of a sleeper before it: h x0 S 
+two sleepers, the second cancelled first: Tba
+checked continuation, resumed before a task: TC
+unsafe continuation, resumed before a task: TC
+a stream's next, yielded before a task: T12
+who waits for a task's value, which ends before another task: tvT
+who waits for the value of a task that has ended: tvvT
+a call of an actor and back: To
+DispatchQueue.main, a task, and a sleeper that is cancelled between them: qTra
+priorities: bhlm
+handlers in handlers, and the sleeper in them: 321- S
+children of a group, async lets, and a handler around them and within: i123yxo
+a group's next, of a child that ends before a task: Tg
+who waits for a value of a task that then makes another: tTwv
+Task.yield beside others: a1b2c3
+exit 0
