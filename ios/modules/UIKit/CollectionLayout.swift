@@ -132,6 +132,10 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
     var holdsPlace: Bool { false }
     /// Goes by what isn't safe at the sides
     var usesMargins: Bool { false }
+    /// Which way it is scrolled, if it knows
+    var mainWay: NSLayoutConstraint.Axis? { nil }
+    /// The kind of list that all of it is
+    var kind: UIListEnvironment { .none }
     /// What is behind all of it
     var ground: UIColor? { nil }
     /// How much of the top of a section is under its header wherever it is scrolled to

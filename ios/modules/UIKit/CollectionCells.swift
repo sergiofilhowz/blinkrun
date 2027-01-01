@@ -10,7 +10,7 @@ import CoreGraphics
     weak var collection: UICollectionView?
     var key: Kept?, look: UICollectionViewLayoutAttributes?
     /// Where it waits to be used again; over which others it is; whether its corners are round.
-    var pool: String?, height = 0, isShaped = false
+    var pool: String?, height = 0, isShaped = false, kind = UIListEnvironment.none
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open func prepareForReuse() {}
@@ -62,7 +62,10 @@ import CoreGraphics
         if isMarked { if v.superview == nil { insertSubview(v, at: backgroundView == nil ? 0 : 1) }; v.frame = bounds } else { v.removeFromSuperview() }
     }
     open var configurationState: UICellConfigurationState {
-        var s = UICellConfigurationState(traitCollection: traitCollection)
+        // It may be asked before it is in the list.
+        var t = traitCollection
+        if let k = look?.row?.look.conf.appearance.kind, t.listEnvironment != k { t = t.modifyingTraits { $0.listEnvironment = k } }
+        var s = UICellConfigurationState(traitCollection: t)
         (s.isSelected, s.isHighlighted, s.isEditing, s.isSwiped, s.isReordering, s.isDisabled) = (isSelected, isHighlighted, edits, isSwiped, isCarried, !isUserInteractionEnabled)
         s.isExpanded = isOpen
         return s
@@ -73,6 +76,8 @@ import CoreGraphics
 
     // MARK: Configurations
     private var content: (any UIContentConfiguration)?
+    /// As high as a row is at least that shows this
+    private(set) var least: CGFloat = 0
     private(set) var shown: (UIView & UIContentView)?
     open var automaticallyUpdatesContentConfiguration = true, automaticallyUpdatesBackgroundConfiguration = true
     open var contentConfiguration: (any UIContentConfiguration)? {
@@ -81,6 +86,7 @@ import CoreGraphics
     }
     private func apply(_ c: any UIContentConfiguration) {
         let c = automaticallyUpdatesContentConfiguration ? c.updated(for: configurationState) : c
+        least = (c as? UIListContentConfiguration)?.least ?? 0
         if let shown, shown.supports(c) { shown.configuration = c } else {
             shown?.removeFromSuperview()
             let v = c.makeContentView()
@@ -291,7 +297,7 @@ final class CellSign: UIView {
         case .popUpMenu: CGSize(width: 14, height: 14)
         case .outlineDisclosure: CGSize(width: 44, height: 44)
         case .checkmark: CGSize(width: 19, height: 52 / 3.0)
-        case .detail, .delete, .insert, .multiselect: CGSize(width: 77 / 3.0, height: 77 / 3.0)
+        case .detail, .delete, .insert, .multiselect: CGSize(width: 25.667, height: 25.667)
         case .reorder: CGSize(width: 27, height: 44)
         case .label: { let f = font(a), s = NSAttributedString(string: a.text ?? "", attributes: [.font: f]).lines(font: f).size; return CGSize(width: (s.width * 3 - 0.01).rounded(.up) / 3, height: (s.height).rounded(.up)) }()
         case .customView: .zero
@@ -361,11 +367,10 @@ final class CellSign: UIView {
 
 @MainActor @preconcurrency open class UICollectionViewListCell: UICollectionViewCell {
     open func defaultContentConfiguration() -> UIListContentConfiguration {
-        switch row?.role {
-        case .head: return row!.look.isSide ? .sidebarHeader() : .header()
-        case .foot: return .footer()
-        default: return row?.look.isSide == true ? .sidebarCell() : .cell()
-        }
+        guard let row else { return .cell() }
+        if row.role == .foot { return .footer() }
+        if row.role == .head || row.isHeadItem { return row.look.conf.appearance == .sidebar ? .sidebarHeader() : .header() }
+        return row.look.isSide ? .sidebarCell() : .cell()
     }
     override var usualGround: UIBackgroundConfiguration? {
         guard let row else { return .listCell() }
@@ -428,9 +433,9 @@ final class CellSign: UIView {
     var handlePlace: CGRect? { signs.first { $0.a.accessoryType == .reorder && !$0.a.isHidden }.map { s in let r = s.view.frame; return CGRect(x: r.minX - 8.5, y: 0, width: 52, height: bounds.height) } }
     override func arrange(_ size: CGSize) {
         let w = size.width, h = size.height, px = max(1, traitCollection.displayScale), edge = row?.edge ?? 16, flip = flips
-        func snap(_ v: CGFloat) -> CGFloat { (v * px + 0.01).rounded() / px }
+        func snap(_ v: CGFloat) -> CGFloat { (v * px + 0.0001).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        var start: CGFloat = indentsAccessories ? indent : 0, end = w, x = start + 16, led = false
+        var start: CGFloat = indentsAccessories ? indent : 0, end = w, x = start + edge, led = false
         for s in signs where s.a.isLeading {
             let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own)
             put(s.view, CGRect(x: x + (room - own.width) / 2, y: snap((h - own.height) / 2), width: own.width, height: own.height))
@@ -458,9 +463,9 @@ final class CellSign: UIView {
         if contentView.layoutMargins != m { contentView.layoutMargins = m }
     }
     override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
-        let low: CGFloat = row.map { $0.role == .cell && !$0.isHeadItem ? $0.look.isSide ? 44 : 52 : 0 } ?? 52
-        guard let s = super.fit(a) else { return CGSize(width: a.size.width, height: max(low, a.size.height)) }
-        return CGSize(width: s.width, height: shown is UIListContentView ? max(low, s.height) : s.height)
+        // What it shows says how high it is at least.
+        guard let s = super.fit(a) else { return CGSize(width: a.size.width, height: max(row?.look.isSide == true ? 44 : 52, a.size.height)) }
+        return CGSize(width: s.width, height: max(shown is UIListContentView ? least : 0, s.height))
     }
 
     // MARK: Its line
@@ -474,6 +479,9 @@ final class CellSign: UIView {
         for c in all { c.priority = UILayoutPriority(1) }
         NSLayoutConstraint.activate(all)
         ruled = (g, all[0], all[1])
+        // It is there at once, where it would be by itself.
+        let h = all[3].constant, flip = flips
+        g.place = CGRect(x: flip ? ends.1 : ends.0, y: bounds.height - h, width: max(0, bounds.width - ends.0 - ends.1), height: h)
         return g
     }
     override var lineEnds: (CGFloat, CGFloat) {

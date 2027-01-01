@@ -50,6 +50,7 @@ extension UICollectionViewDelegateFlowLayout {
     private var isUp: Bool { scrollDirection == .vertical }
     private var guesses: Bool { estimatedItemSize.width > 0 }
     override var asksCells: Bool { false }
+    override var mainWay: NSLayoutConstraint.Axis? { scrollDirection == .vertical ? .vertical : .horizontal }
     override var holdsPlace: Bool { guesses }
     override var usesMargins: Bool { sectionInsetReference != .fromContentInset }
     override func moved(by way: Passage?) { var m: [IndexPath: CGSize] = [:]; if let way { for (i, s) in measured { if let t = way.to(i) { m[t] = s } } }; measured = m }

@@ -300,7 +300,7 @@ struct Cluster {
         return all.first { $0.representedElementKind == k }
     }
     /// A header, a footer, or what is at a side; `from`, `to`: what is seen, for those that stay there.
-    func end(_ n: Int, _ l: UICollectionViewCompositionalLayout, from: CGFloat, to: CGFloat) -> UICollectionViewLayoutAttributes {
+    func end(_ n: Int, _ l: UICollectionViewCompositionalLayout, from: CGFloat, to: CGFloat, seen: Range<CGFloat>) -> UICollectionViewLayoutAttributes {
         let i = said.boundarySupplementaryItems[n], s = size(n), (a, b) = sides, t = top + pad, end = top + long - after
         let w = up ? s.width : s.height, h = up ? s.height : s.width, ox = up ? i.offset.x : i.offset.y, oy = up ? i.offset.y : i.offset.x
         let names: (Bool, Bool) = up ? ([.topLeading, .leading, .bottomLeading].contains(i.alignment), [.topTrailing, .trailing, .bottomTrailing].contains(i.alignment)) : ([.top, .topLeading, .topTrailing].contains(i.alignment), [.bottom, .bottomLeading, .bottomTrailing].contains(i.alignment))
@@ -309,13 +309,18 @@ struct Cluster {
         if let head = head(i) {
             y = head ? i.extendsBoundary ? t + before - h + oy : t + oy : i.extendsBoundary ? end + oy : end - h + oy
             if i.pinToVisibleBounds {
+                // It stays in sight for as long as anything of its section is, be it under a bar.
+                guard top < seen.upperBound, top + long > seen.lowerBound else { return made(n, x, y, w, h, z, l) }
                 let over = said.boundarySupplementaryItems.enumerated().reduce(top + long) { self.head($1.element) == false && $1.element.extendsBoundary ? min($0, end) : $0 }
                 let under = said.boundarySupplementaryItems.contains { self.head($0) == true && $0.extendsBoundary } ? t + before : t
                 y = head ? max(y, min(from, over - h)) : min(y, max(to - h, under))
-                if top < to, top + long > from { z += 1_000_000_000 }
+                z += 1_000_000_000
             }
         } else { let c = t + before; y = c + (end - c - h) / 2 + oy }
-        let e = i.contentInsets, r = up ? CGRect(x: x, y: y, width: w, height: h) : CGRect(x: y, y: x, width: h, height: w)
+        return made(n, x, y, w, h, z, l)
+    }
+    private func made(_ n: Int, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ z: Int, _ l: UICollectionViewCompositionalLayout) -> UICollectionViewLayoutAttributes {
+        let i = said.boundarySupplementaryItems[n], e = i.contentInsets, r = up ? CGRect(x: x, y: y, width: w, height: h) : CGRect(x: y, y: x, width: h, height: w)
         let m = l.extra(i.elementKind, IndexPath(item: 0, section: number), CGRect(x: snap(r.minX + e.leading), y: snap(r.minY + e.top), width: max(0, r.width - e.leading - e.trailing), height: max(0, r.height - e.top - e.bottom)))
         (m.zIndex, m.guesses) = (z, (i.layoutSize.widthDimension.isGuess, i.layoutSize.heightDimension.isGuess))
         if let list = said.list { m.row = list.end(head: self.head(i) != false) }
@@ -356,15 +361,18 @@ struct Cluster {
     public required init?(coder: NSCoder) { unready("a layout out of a nib") }
     private var up: Bool { configuration.scrollDirection == .vertical }
     override var asksCells: Bool { false }
+    override var mainWay: NSLayoutConstraint.Axis? { up ? .vertical : .horizontal }
     override var holdsPlace: Bool { true }
     override var usesMargins: Bool { true }
     private var listGround: UIColor?
     override var ground: UIColor? { listGround }
+    private var listKind = UIListEnvironment.none
+    override var kind: UIListEnvironment { listKind }
 
     /// All sections are lists of one look.
     public class func list(using c: UICollectionLayoutListConfiguration) -> UICollectionViewCompositionalLayout {
         let l = UICollectionViewCompositionalLayout { _, e in NSCollectionLayoutSection.list(using: c, layoutEnvironment: e) }
-        l.listGround = c.ground
+        (l.listGround, l.listKind) = (c.ground, c.appearance.kind)
         return l
     }
 
@@ -433,21 +441,22 @@ struct Cluster {
     open override var collectionViewContentSize: CGSize { up ? CGSize(width: box.width, height: all) : CGSize(width: all, height: box.height) }
 
     // MARK: What is where
-    private func sight(_ v: UICollectionView) -> (CGFloat, CGFloat) { let e = v.adjustedContentInset, b = v.bounds; return up ? (b.minY + e.top, b.maxY - e.bottom) : (b.minX + e.left, b.maxX - e.right) }
+    private func sight(_ v: UICollectionView) -> (CGFloat, CGFloat, Range<CGFloat>) { let e = v.adjustedContentInset, b = v.bounds; return up ? (b.minY + e.top, b.maxY - e.bottom, b.minY..<b.maxY) : (b.minX + e.left, b.maxX - e.right, b.minX..<b.maxX) }
     /// A section that is scrolled by itself is looked at where it is scrolled to.
     private func shift(_ s: Laid, _ v: UICollectionView) -> CGFloat { guard s.aside, let x = v.aisleOffset(s.number) ?? s.aisle.map({ -$0.insets.left }) else { return 0 }; return x - s.edge.left }
     open override func layoutAttributesForElements(in r: CGRect) -> [UICollectionViewLayoutAttributes]? {
         guard let v = collectionView else { return nil }
-        let (a, b) = up ? (r.minY, r.maxY) : (r.minX, r.maxX), (from, to) = sight(v)
+        let (a, b) = up ? (r.minY, r.maxY) : (r.minX, r.maxX), (from, to, all) = sight(v)
         var (x, y) = (0, laid.count), out: [UICollectionViewLayoutAttributes] = []
         while x < y { let m = (x + y) / 2; if laid[m].top + laid[m].long < a { x = m + 1 } else { y = m } }
         for n in configuration.boundarySupplementaryItems.indices { let e = around(n, v); if e.frame.intersects(r) { out.append(e) } }
         while x < laid.count, laid[x].top <= b {
             let s = laid[x]
             for n in s.said.decorationItems.indices { let p = s.plate(n, self); if p.frame.intersects(r) { out.append(p) } }
-            for n in 0..<s.endsCount { let e = s.end(n, self, from: from, to: to); if e.frame.intersects(r) { out.append(e) } }
+            for n in 0..<s.endsCount { let e = s.end(n, self, from: from, to: to, seen: all); if e.frame.intersects(r) { out.append(e) } }
             var mine: [UICollectionViewLayoutAttributes] = []
-            s.write(s.aside ? r.offsetBy(dx: shift(s, v), dy: 0) : r, self, &mine)
+            // What a group has beyond the edges isn't there, but for a section that is scrolled that way.
+            s.write(s.aside ? r.offsetBy(dx: shift(s, v), dy: 0) : r.intersection(CGRect(origin: .zero, size: collectionViewContentSize)), self, &mine)
             if let told = s.said.visibleItemsInvalidationHandler { told(mine, CGPoint(x: s.aside ? shift(s, v) + s.edge.left : v.contentOffset.x, y: s.aside ? 0 : v.contentOffset.y), Around(box, .zero, v.traitCollection, section: x, of: laid.count)) }
             out += mine
             x += 1
@@ -460,12 +469,12 @@ struct Cluster {
         guard let v = collectionView else { return nil }
         if i.count == 1 { return configuration.boundarySupplementaryItems.firstIndex { $0.elementKind == k }.map { around($0, v) } }
         guard laid.indices.contains(i.section) else { return nil }
-        let (from, to) = sight(v), s = laid[i.section]
-        return s.which(k).map { s.end($0, self, from: from, to: to) } ?? s.badge(k, i.item, self)
+        let (from, to, all) = sight(v), s = laid[i.section]
+        return s.which(k).map { s.end($0, self, from: from, to: to, seen: all) } ?? s.badge(k, i.item, self)
     }
     open override func layoutAttributesForDecorationView(ofKind k: String, at i: IndexPath) -> UICollectionViewLayoutAttributes? { laid.indices.contains(i.section) ? laid[i.section].said.decorationItems.firstIndex { $0.elementKind == k }.map { laid[i.section].plate($0, self) } : nil }
     override func aisle(_ s: Int) -> AisleShape? { laid.indices.contains(s) ? laid[s].aisle : nil }
-    override func floats(_ s: Int) -> CGFloat { guard up, laid.indices.contains(s) else { return 0 }; let l = laid[s]; return l.said.boundarySupplementaryItems.indices.reduce(0) { n, k in let i = l.said.boundarySupplementaryItems[k]; return i.pinToVisibleBounds && i.isHead == true ? max(n, l.end(k, self, from: 0, to: 0).size.height) : n } }
+    override func floats(_ s: Int) -> CGFloat { guard up, laid.indices.contains(s) else { return 0 }; let l = laid[s]; return l.said.boundarySupplementaryItems.indices.reduce(0) { n, k in let i = l.said.boundarySupplementaryItems[k]; return i.pinToVisibleBounds && i.isHead == true ? max(n, l.end(k, self, from: 0, to: 0, seen: 0..<0).size.height) : n } }
 
     // MARK: What is old
     private var isPinned: Bool { laid.contains { $0.said.visibleItemsInvalidationHandler != nil || $0.said.boundarySupplementaryItems.contains(where: \.pinToVisibleBounds) } || configuration.boundarySupplementaryItems.contains(where: \.pinToVisibleBounds) }
@@ -499,7 +508,7 @@ public struct UIListSeparatorConfiguration: @unchecked Sendable {
     public var visualEffect: UIVisualEffect? { didSet { if visualEffect != nil { unready("the effect of a list's lines") as Void } } }
 }
 @MainActor @preconcurrency public struct UICollectionLayoutListConfiguration {
-    @_foreign("UICollectionLayoutListAppearance") public nonisolated enum Appearance: Int, Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain }
+    @_foreign("UICollectionLayoutListAppearance") public nonisolated enum Appearance: Int, Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }
     @_foreign("UICollectionLayoutListHeaderMode") public nonisolated enum HeaderMode: Int, Sendable { case none, supplementary, firstItemInSection }
     @_foreign("UICollectionLayoutListFooterMode") public nonisolated enum FooterMode: Int, Sendable { case none, supplementary }
     public typealias SwipeActionsConfigurationProvider = (IndexPath) -> UISwipeActionsConfiguration?
@@ -553,7 +562,7 @@ extension NSCollectionLayoutSection {
         func size(_ h: CGFloat) -> NSCollectionLayoutSize { NSCollectionLayoutSize(widthDimension: whole, heightDimension: .estimated(h)) }
         let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: size(side ? 44 : 52), subitems: [NSCollectionLayoutItem(layoutSize: size(side ? 44 : 52))]))
         let look = ListLook(c, last: last), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
-        s.list = look
+        (s.list, s.contentInsetsReference) = (look, .none)
         switch c.appearance {
         case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
         case .sidebar: s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: edge, bottom: footed ? 0 : 10, trailing: edge)

@@ -28,8 +28,8 @@ import CoreGraphics
     }
     public required init?(coder: NSCoder) { unready("a collection out of a nib") }
     /// A list has a ground of its own.
-    private func dyes() { if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
-    private var isPlanDyed = false
+    private func dyes() { if plan.kind != kind { kind = plan.kind; traitOverrides.listEnvironment = kind }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
+    private var isPlanDyed = false, kind = UIListEnvironment.none
 
     // MARK: Who tells it
     private(set) weak var source: (any UICollectionViewDataSource)?
@@ -72,6 +72,7 @@ import CoreGraphics
         if new.size != bounds.size { sure = [:] }
         plan.invalidateLayout(with: c)
     }
+    override var mainWay: NSLayoutConstraint.Axis? { plan.mainWay }
     open override var bounds: CGRect { get { super.bounds } set { if newValue != super.bounds { asks(newValue) }; super.bounds = newValue } }
     override func resizes(_ s: CGSize) { super.resizes(s); asks(CGRect(origin: bounds.origin, size: s)) }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); if counts != nil, plan.usesMargins { plan.invalidateLayout() } }
@@ -197,6 +198,8 @@ import CoreGraphics
     private func put(_ v: UICollectionReusableView, _ a: UICollectionViewLayoutAttributes) {
         if let was = v.look, was !== a, was.looks(like: a), was.row == a.row, v.key == a.key { v.look = a; return }
         let wasRow = v.look?.row
+        // Among sections of other kinds each row says itself what it is in.
+        if let k = a.row?.look.conf.appearance.kind, k != v.kind, k != kind || v.kind != .none { v.kind = k; v.traitOverrides.listEnvironment = k }
         (v.look, v.key) = (a, a.key)
         if CATransform3DIsIdentity(a.transform3D) {
             if !CATransform3DIsIdentity(v.transform3D) { v.transform3D = CATransform3DIdentity }
