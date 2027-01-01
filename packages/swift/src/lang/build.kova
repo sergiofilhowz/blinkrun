@@ -77,48 +77,51 @@ fn (w: mut Program)->built_part(node: u32, scope: u32, f: mut Frame) u32 {
     let n: Node = w.node(node)
     match n.kind {
         Nk.If => {
-            let inside: u32 = w->conditions(n.a, scope)
-            let first: u32 = w->built(n.b, inside, mut f)
-            if n.c == 0 {
-                if w.p.tree.count(n.a) > 0 && w.node(w.p.tree.item(n.a, 0)).kind == Nk.Available {
-                    if w->builder_has(f.builder, W_BUILD_LIMITED_AVAILABILITY) {
-                        w->build(node, f.builder, W_BUILD_LIMITED_AVAILABILITY, [0], [first], 5)
+            // All of an `if … else if … else` is one thing with so many ways through.
+            var parts = List<u32>.new()
+            var nodes = List<u32>.new()
+            var at: u32 = node
+            for {
+                let one: Node = w.node(at)
+                let inside: u32 = w->conditions(one.a, scope)
+                let part: u32 = w->built(one.b, inside, mut f)
+                parts->push(w->limited(at, f.builder, part, 0))
+                nodes->push(at)
+                if one.c == 0 || w.node(one.c).kind != Nk.If {
+                    if one.c != 0 {
+                        let last: u32 = w->built(one.c, scope, mut f)
+                        parts->push(w->limited(at, f.builder, last, 1))
                     }
+                    break
                 }
-                let whole: u32 = w->optional(first)
-                if w->builder_has(f.builder, W_BUILD_OPTIONAL) {
-                    return w->build(node, f.builder, W_BUILD_OPTIONAL, [0], [whole], 3)
-                }
-                return w->build(node, f.builder, W_BUILD_IF, [0], [whole], 3)
+                at = one.c
             }
-            var second: u32 = 0
-            if w.node(n.c).kind == Nk.If {
-                second = w->built_part(n.c, scope, mut f)
-            } else {
-                second = w->built(n.c, scope, mut f)
+            let whole: u32 = w->joined(f.builder, parts, nodes, 0, parts.len())
+            if parts.len() > nodes.len() {
+                return whole
             }
-            return w->either(node, f.builder, first, second)
+            let some: u32 = w->optional(whole)
+            if w->builder_has(f.builder, W_BUILD_OPTIONAL) {
+                return w->build(node, f.builder, W_BUILD_OPTIONAL, [0], [some], 3)
+            }
+            return w->build(node, f.builder, W_BUILD_IF, [0], [some], 3)
         }
         Nk.Switch => {
             let subject: u32 = w->solve(n.a, 0, scope)
             w.switches->push(node)
             var parts = List<u32>.new()
+            var nodes = List<u32>.new()
             for i in 0..<w.p.tree.count(n.b) {
-                let c: Node = w.node(w.p.tree.item(n.b, i))
+                let of: u32 = w.p.tree.item(n.b, i)
+                let c: Node = w.node(of)
                 let inside: u32 = w->case_items(c.a, subject, scope)
                 parts->push(w->built(c.b, inside, mut f))
+                nodes->push(of)
             }
             if parts.len() == 0 {
                 return T_ERROR
             }
-            // A case is the first of two: itself, or one of those after it.
-            var whole: u32 = parts[parts.len() - 1]
-            var i: usize = parts.len() - 1
-            for i > 0 {
-                i -= 1
-                whole = w->either(w.p.tree.item(n.b, i), f.builder, parts[i], whole)
-            }
-            return whole
+            return w->joined(f.builder, parts, nodes, 0, parts.len())
         }
         Nk.For => {
             let inside: u32 = w->for_scope(node, scope)
@@ -154,6 +157,43 @@ fn (w: mut Program)->built_part(node: u32, scope: u32, f: mut Frame) u32 {
     }
     w->leave(own saved)
     return given
+}
+
+// How many of so many ways are the first half of them: Apple's makes a tree of two and two, filled
+// from the left, and no chain of them. Of three the first two go together.
+pub fn first_half(count: usize) usize {
+    var half: usize = 1
+    for half * 2 < count {
+        half *= 2
+    }
+    return half
+}
+
+// The ways `from` to `to` as one. Where two halves meet is noted at the last of the first half.
+fn (w: mut Program)->joined(builder: u32, parts: []u32, nodes: []u32, from: usize, to: usize) u32 {
+    if to - from == 1 {
+        return parts[from]
+    }
+    let middle: usize = from + first_half(to - from)
+    let one: u32 = w->joined(builder, parts, nodes, from, middle)
+    let two: u32 = w->joined(builder, parts, nodes, middle, to)
+    return w->either(nodes[middle - 1], builder, one, two)
+}
+
+// What is in an `if #available` may be of a type that older systems don't have: the builder hides
+// it. With `#unavailable` that is what comes after the `else`.
+fn (w: mut Program)->limited(node: u32, builder: u32, part: u32, other: u32) u32 {
+    let list: u32 = w.node(node).a
+    for i in 0..<w.p.tree.count(list) {
+        let one: Node = w.node(w.p.tree.item(list, i))
+        if one.kind == Nk.Available {
+            if one.b == other && w->builder_has(builder, W_BUILD_LIMITED_AVAILABILITY) {
+                return w->build(node, builder, W_BUILD_LIMITED_AVAILABILITY, [0], [part], 5)
+            }
+            return part
+        }
+    }
+    return part
 }
 
 // The two ways through an `if` are of one type, which only the two together say.
