@@ -199,7 +199,7 @@ fn is_file(at: String, io: std::Io) bool {
 }
 
 // Folders that are one thing, with a name of their own
-const WHOLE: [10]String = [
+const WHOLE: [13]String = [
     ".lproj",
     ".bundle",
     ".xcassets",
@@ -210,6 +210,9 @@ const WHOLE: [10]String = [
     ".xcmappingmodel",
     ".framework",
     ".xcframework",
+    ".atlas",
+    ".atlasc",
+    ".scnassets",
 ]
 
 // What isn't for the app's folder
