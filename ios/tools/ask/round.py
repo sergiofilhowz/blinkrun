@@ -149,7 +149,7 @@ def errors(log, q):
     if not got:  # a compiler that fell, for one: all that it said
         part, ours = [], False
         for l in lines + ["** "]:
-            if re.match(r"[A-Z]\w+ .*\(in target '|\*\* |The following build commands", l):
+            if re.match(r"[A-Z]\w+ .*\(in target '|(warning|error|note): |\*\* |The following build commands|.*In flight operation", l):
                 if ours and any(re.search(r"error|Stack dump|Assertion|[Ff]atal|signal", p) for p in part):
                     got.append(part[:80])
                 part, ours = [], "(in target '%s" % q.module in l and re.search(r"in target '%s(_Ask|_Tests|_UITests)?'" % q.module, l) is not None
@@ -173,35 +173,77 @@ def guilty(log, questions):
 def fail(q, why):
     to = os.path.join(OUT, q.name)
     os.makedirs(to, exist_ok=True)
+    q.failed = True
     write(os.path.join(to, "failed.txt"), why.strip() + "\n")
     say("%s failed: %s" % (q.name, why.strip().splitlines()[0][:160] if why.strip() else "?"))
 
 
-def build(questions):
+def stuck(log, over, seen):
+    """Apple's build service sometimes waits for itself for ever: if it says nothing for a minute while no compiler runs, it is ended."""
+    size, since = -1, time.time()
+    while not over.wait(10):
+        now = os.path.getsize(log) if os.path.exists(log) else 0
+        if now != size:
+            size, since = now, time.time()
+        elif time.time() - since > 60 and running:
+            all = [l.split(None, 2) for l in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines()]
+            if any(DERIVED in c and "/xcodebuild " not in c and "SWBBuildService" not in c for _, _, c in all):
+                continue
+            seen.append("it waited for itself")
+            for pid, parent, c in all:
+                if int(parent) == running.pid and "SWBBuildService" in c:  # ours, not that of another build
+                    os.kill(int(pid), signal.SIGTERM)
+            since = time.time()
+
+
+HALVED = 0
+
+
+def build(questions, falls=0):
     """Builds all that can be built, and gives those."""
-    left, falls = list(questions), 0
+    left = list(questions)
+
+    def halves():
+        global HALVED
+        HALVED += 1
+        half = len(left) // 2
+        if HALVED > 5:  # the others have to wait for a round that goes better
+            return build(left[:half], 1)
+        good = build(left[:half], 1) + build(left[half:], 1)
+        return build(good) if len(good) > half else good
     while left:
         generate(left, ROOT)
-        code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES"),
-                        os.path.join(BUILD, "build.log"), limit=600)
+        log, over, fell = os.path.join(BUILD, "build.log"), threading.Event(), []
+        if os.path.exists(log):
+            os.unlink(log)
+        threading.Thread(target=stuck, args=(log, over, fell), daemon=True).start()
+        # The scan of explicit modules happens inside Apple's build service, and what overflows the stack there takes the whole build along.
+        code, log = run(xcodebuild("build-for-testing", "-project", ROOT + "/Ask.xcodeproj", "-scheme", "Ask", "-destination", "id=" + UDID, "-IDEBuildingContinueBuildingAfterErrors=YES",
+                                   "SWIFT_ENABLE_EXPLICIT_MODULES=NO"), log, limit=600)
+        over.set()
         if code == 0:
             return left
+        if "build system has crashed" in log:
+            fell.append("it crashed")
         bad = guilty(log, left)
-        if not bad:
+        why = {q.name: errors(log, q) for q in bad}
+        if any(why.values()):  # the others may only have been in the way when the build service itself fell
+            bad = [q for q in bad if why[q.name]]
+        elif fell:
+            falls += 1
+            say("Apple's build service: %s; once more%s" % (fell[0], ", by halves" if falls > 1 and len(left) > 1 else ""))
+            if falls > 1 and len(left) > 1:
+                return halves()
+            if falls > 1:
+                fail(left[0], "Apple's build service falls over it: %s\n" % fell[0] + plain("\n".join(log.splitlines()[-40:]), left[0]))
+                return []
+            continue
+        elif not bad:
             if len(left) == 1:
                 fail(left[0], plain("\n".join(log.splitlines()[-60:]), left[0]))
                 return []
             say("nobody in particular fails the build, so by halves: " + " | ".join(log.strip().splitlines()[-3:])[:400])
-            half = len(left) // 2
-            good = build(left[:half]) + build(left[half:])
-            return build(good) if len(good) > half else good
-        why = {q.name: errors(log, q) for q in bad}
-        if any(why.values()):  # the others may only have been in the way when the build system itself fell
-            bad = [q for q in bad if why[q.name]]
-        elif "build system has crashed" in log and falls < 3:
-            falls += 1
-            say("Apple's build system crashed: once more")
-            continue
+            return halves()
         else:
             shutil.copyfile(os.path.join(BUILD, "build.log"), os.path.join(BUILD, "build-unknown.log"))
         for q in bad:
@@ -527,8 +569,10 @@ def work(questions):
         good = build(group)
         say("built %d of %d in %d s" % (len(good), len(group), time.time() - began))
         for q in group:
-            if q not in good:
+            if getattr(q, "failed", False):
                 whole(q)
+            elif q not in good:
+                rest.append(q)
         opening.join()
         while good and falls < 3 and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
             plan = choose(sorted(good, key=turn), SOFT + 30 - passed(), first)
@@ -603,7 +647,7 @@ if __name__ == "__main__":
                 good = build(group)
                 say("looked ahead: %d of %d can be built" % (len(good), len(group)))
                 for q in group:
-                    if q not in good:
+                    if getattr(q, "failed", False):
                         whole(q)
                         new.remove(q)
             back(new)
