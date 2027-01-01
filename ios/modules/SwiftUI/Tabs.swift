@@ -166,20 +166,13 @@ final class TabsBox: Box {
 struct TabRow: View {
     let faces: [TabFace], at: Int, tint: Color, pick: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
-    private static let font = UIFont.systemFont(ofSize: 10, weight: .medium)
-    private var sizes: (one: CGFloat, step: CGFloat) {
-        let widest = faces.map { NSAttributedString(string: $0.words, attributes: [.font: Self.font]).lines(font: Self.font).size.width }.max() ?? 0, n = CGFloat(faces.count)
-        if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
-        let one = max(94, widest + 56)
-        return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
-    }
     var body: some View {
-        let (one, step) = sizes, dark = scheme == .dark
+        let (one, step) = Looks.tabs(faces.map(\.words)), dark = scheme == .dark
         HStack(spacing: step - one) {
             ForEach(faces.indices, id: \.self) { i in
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: one, height: 54) }
                     .buttonStyle(QuietButtonStyle())
-                    .background { if i == at { Sketch { r, _, pen in pen.list.backdrop([.colors(dark ? [0.852, 0, 0, 0, -0.068, 0, 0.852, 0, 0, -0.068, 0, 0, 0.852, 0, -0.068, 0, 0, 0, 1, 0] : [1.137, 0, 0, 0, -0.204, 0, 1.137, 0, 0, -0.204, 0, 0, 1.137, 0, -0.204, 0, 0, 0, 1, 0])], in: Looks.capsule(pen.snap(r))) } } }
+                    .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }
@@ -217,10 +210,6 @@ final class PagesBox: Around, Drawn {
         own.write(pen)
         let dots = dots()
         guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        let at = at
-        for i in 0..<dots {
-            let d: CGFloat = 7, x = ((frame.midX + (CGFloat(i) - CGFloat(dots - 1) / 2) * 17.5 - d / 2) * pen.scale).rounded() / pen.scale, y = ((frame.maxY - 28.33) * pen.scale).rounded() / pen.scale
-            pen.list.fill(.path(CGPath(ellipseIn: CGRect(x: x, y: y, width: d, height: d), transform: nil)), .color(CGColor(gray: 1, alpha: i == at ? 1 : 0.45)))
-        }
+        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: at, on: CGColor(gray: 1, alpha: 1), off: CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
     }
 }

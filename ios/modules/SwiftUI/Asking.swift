@@ -84,12 +84,18 @@ extension ScreenBox {
     }
 }
 extension PressBox {
+    /// One with a round border is as large as the circle in its room.
+    private var circle: CGRect? {
+        guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
+        let d = min(frame.width, frame.height)
+        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+    }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {
         guard Asked.isOn else { return AskedPart() }
         if inside.count == 1 {
             let one = inside[0] as? Voiced, kind = one?.more
-            return AskedPart(.button, kind?.kind == .button ? inside : [], symbol: one?.isOfLabel == true ? nil : kind?.symbol)
+            return AskedPart(.button, kind?.kind == .button ? inside : [], frame: circle, symbol: one?.isOfLabel == true && env.told["inBar"] != nil ? nil : kind?.symbol)
         }
         // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }

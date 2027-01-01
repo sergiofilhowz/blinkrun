@@ -1,0 +1,370 @@
+import CoreGraphics
+
+// A bar of tabs, and the controller that shows one of its screens over it. Measured on Apple's simulator (iOS 27.2).
+
+@_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
+/// What a button of a bar and a tab have in common.
+@MainActor @preconcurrency open class UIBarItem: NSObject {
+    public override init() { super.init() }
+    open var title: String? { didSet { changed() } }
+    open var image: UIImage? { didSet { changed() } }
+    open var isEnabled = true { didSet { changed() } }
+    open var tag = 0, landscapeImagePhone: UIImage?, largeContentSizeImage: UIImage?, imageInsets = UIEdgeInsets.zero, landscapeImagePhoneInsets = UIEdgeInsets.zero, largeContentSizeImageInsets = UIEdgeInsets.zero
+    /// Whoever shows it looks again.
+    var shows: [() -> Void] = []
+    func changed() { shows.forEach { $0() } }
+    var looks: [UIControl.State: [NSAttributedString.Key: Any]] = [:]
+    open func setTitleTextAttributes(_ a: [NSAttributedString.Key: Any]?, for s: UIControl.State) { looks[s] = a; changed() }
+    open func titleTextAttributes(for s: UIControl.State) -> [NSAttributedString.Key: Any]? { looks[s] }
+}
+
+@MainActor @preconcurrency open class UITabBarItem: UIBarItem {
+    @_foreign public nonisolated enum SystemItem: Int, Sendable { case more, favorites, featured, topRated, recents, contacts, history, bookmarks, search, downloads, mostRecent, mostViewed }
+    /// What the system calls it, which an app reads as nothing.
+    let kind: SystemItem?
+    public override init() { kind = nil; super.init() }
+    public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
+    public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag }
+    public required init?(coder: NSCoder) { unready("a tab out of a nib") }
+    open var selectedImage: UIImage? { didSet { changed() } }
+    open var badgeValue: String? { didSet { changed() } }
+    open var badgeColor: UIColor? { didSet { changed() } }
+    open var titlePositionAdjustment = UIOffset.zero { didSet { changed() } }
+    open var standardAppearance: UITabBarAppearance? { didSet { changed() } }
+    open var scrollEdgeAppearance: UITabBarAppearance? { didSet { changed() } }
+    open var isSpringLoaded = false
+    private var badges: [UIControl.State: [NSAttributedString.Key: Any]] = [:]
+    open func setBadgeTextAttributes(_ a: [NSAttributedString.Key: Any]?, for s: UIControl.State) { badges[s] = a; changed() }
+    open func badgeTextAttributes(for s: UIControl.State) -> [NSAttributedString.Key: Any]? { badges[s] }
+    var words: String { title ?? kind.map { ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"][$0.rawValue] } ?? "" }
+    /// The picture, a symbol as large as those of tabs are.
+    func picture(_ on: Bool) -> UIImage? {
+        let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star", "star", "star", "clock", "person.crop.circle", "clock", "book", "magnifyingglass", "arrow.down.circle", "clock", "list.number"][$0.rawValue])! }
+        return own.map { $0.symbolName != nil && $0.symbolLook == Symbol.Look() ? $0.with(look: Looks.tabPicture) : $0 }
+    }
+}
+
+@MainActor @preconcurrency open class UITabBarItemStateAppearance: NSObject {
+    open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], titlePositionAdjustment = UIOffset.zero, iconColor: UIColor?, badgePositionAdjustment = UIOffset.zero, badgeBackgroundColor: UIColor?, badgeTextAttributes: [NSAttributedString.Key: Any] = [:], badgeTitlePositionAdjustment = UIOffset.zero
+}
+@MainActor @preconcurrency open class UITabBarItemAppearance: NSObject {
+    @_foreign public nonisolated enum Style: Int, Sendable { case stacked, inline, compactInline }
+    public init(style: Style = .stacked) { super.init() }
+    public convenience override init() { self.init(style: .stacked) }
+    open func configureWithDefault(for s: Style) {}
+    public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
+}
+@MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
+    open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
+    open var selectionIndicatorTintColor: UIColor?, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
+}
+@MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
+extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
+
+@MainActor @preconcurrency open class UITabBar: UIView {
+    @_foreign public nonisolated enum ItemPositioning: Int, Sendable { case automatic, fill, centered }
+    private final class One: UIView {
+        let item: UITabBarItem
+        unowned let bar: UITabBar
+        init(_ i: UITabBarItem, _ b: UITabBar) { (item, bar) = (i, b); super.init(frame: .zero); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { nil }
+        override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
+        override var part: AskedPart? {
+            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.midX - s.width / 2) * px).rounded() / px, y: ((Looks.tabMiddle - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
+            return AskedPart(.button, p.map { [$0] } ?? [])
+        }
+    }
+    private var ones: [One] = []
+    open weak var delegate: (any UITabBarDelegate)?
+    public override init(frame: CGRect) { super.init(frame: frame) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    private var own: [UITabBarItem]?
+    open var items: [UITabBarItem]? { get { own } set { setItems(newValue, animated: false) } }
+    open func setItems(_ all: [UITabBarItem]?, animated: Bool) {
+        own = all
+        ones.forEach { $0.removeFromSuperview() }
+        ones = (all ?? []).map { i in
+            let o = One(i, self)
+            i.shows.append { [weak self, weak o] in o?.setNeedsDisplay(); self?.setNeedsLayout(); self?.setNeedsDisplay() }
+            addSubview(o)
+            return o
+        }
+        if let s = selectedItem, !(all ?? []).contains(s) { selectedItem = nil }
+        setNeedsLayout()
+        setNeedsDisplay()
+    }
+    open weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
+    open func beginCustomizingItems(_ i: [UITabBarItem]) { unready("tabs that somebody puts in another order") }
+    open var isCustomizing: Bool { false }
+    open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }
+    open var unselectedItemTintColor: UIColor? { didSet { ones.forEach { $0.setNeedsDisplay() } } }
+    open var isTranslucent = true, barStyle = UIBarStyle.default, itemPositioning = ItemPositioning.automatic, itemWidth: CGFloat = 0, itemSpacing: CGFloat = 0
+    open var backgroundImage: UIImage?, shadowImage: UIImage?, selectionIndicatorImage: UIImage?
+    open var standardAppearance = UITabBarAppearance() { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
+    open var scrollEdgeAppearance: UITabBarAppearance? { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
+    open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
+
+    // MARK: Where
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window == nil ? 0 : safeAreaInsets.bottom)) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
+    /// The piece of glass
+    private var plate = CGRect.zero
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        let (one, step) = Looks.tabs(ones.map(\.item.words)), n = CGFloat(ones.count), px = max(1, traitCollection.displayScale), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let wide = n > 0 ? one + step * (n - 1) + 8 : 0
+        plate = CGRect(x: ((bounds.width - wide) / 2 * px).rounded() / px, y: 0, width: wide, height: BarSize.tabsGlass)
+        for (i, o) in ones.enumerated() { o.frame = CGRect(x: plate.minX + 4 + step * CGFloat(flip ? ones.count - 1 - i : i), y: 4, width: one, height: 54) }
+        if !moves { chase.put(at(selectedItem)) }
+    }
+    /// The plate under the tab that shows, on its way.
+    private var chase = Chase(0, 16), held: Int?, lift = Looks.Lift()
+    private var moves: Bool { !chase.rests }
+    private func at(_ i: UITabBarItem?) -> CGFloat { ones.first { $0.item === i }?.frame.minX ?? 0 }
+    private func goes() { if window != nil, UIView.areAnimationsEnabled { chase.go(at(selectedItem)) } else { chase.put(at(selectedItem)) } }
+    open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        guard !ones.isEmpty else { return }
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark, look = scrollEdgeAppearance ?? standardAppearance
+        if look.ground == .solid || look.backgroundColor != nil || barTintColor != nil { list.fill(.rect(bounds), .color(Looks.ink(look.backgroundColor ?? barTintColor ?? .systemBackground, t))) }
+        Looks.glass(into: list, Looks.capsule(plate), dark: dark)
+        guard let on = ones.first(where: { $0.item === selectedItem }) else { return }
+        Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: 54), dark: dark)
+        if moves { Frame.moves = true }
+    }
+    private func paint(_ o: One, into list: DisplayList, scale: CGFloat) {
+        let i = o.item, on = i === selectedItem, t = traitCollection, look = (i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? standardAppearance).stackedLayoutAppearance, s = on ? look.selected : i.isEnabled ? look.normal : look.disabled
+        let said = s.titleTextAttributes.merging(i.looks[on ? .selected : i.isEnabled ? .normal : .disabled] ?? i.looks[.normal] ?? [:]) { $1 }
+        let usual: UIColor = on ? tintColor : i.isEnabled ? unselectedItemTintColor ?? .label : .tertiaryLabel
+        Looks.tab(into: list, in: o.bounds, i.picture(on), i.words, badge: i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
+    }
+
+    // MARK: Fingers
+    private func one(_ p: CGPoint) -> Int? { plate.insetBy(dx: 0, dy: -4).contains(p) ? ones.indices.min { abs(ones[$0].frame.midX - p.x) < abs(ones[$1].frame.midX - p.x) } : nil }
+    open override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { held = t.first.flatMap { one($0.location(in: self)) } }
+    open override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { if held != nil, let p = t.first?.location(in: self), let i = one(CGPoint(x: p.x, y: plate.midY)) { held = i } }
+    open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        defer { held = nil }
+        guard let held, ones.indices.contains(held), ones[held].item.isEnabled else { return }
+        pressed(ones[held].item)
+    }
+    open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { held = nil }
+    /// For the controller that it belongs to, which has a say in it
+    var asks: ((UITabBarItem) -> Bool)?
+    func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
+    /// What is under it gets the fingers that miss its glass.
+    open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
+    override open var part: AskedPart? { AskedPart(.tabBar, ones) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? ("Tab Bar", nil, []) : nil }
+}
+
+// MARK: The controller
+
+@MainActor @preconcurrency public protocol UITabBarControllerDelegate: NSObjectProtocol {
+    func tabBarController(_ t: UITabBarController, shouldSelect c: UIViewController) -> Bool
+    func tabBarController(_ t: UITabBarController, didSelect c: UIViewController)
+    func tabBarController(_ t: UITabBarController, shouldSelectTab tab: UITab) -> Bool
+    func tabBarController(_ t: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?)
+    func tabBarControllerSupportedInterfaceOrientations(_ t: UITabBarController) -> UIInterfaceOrientationMask
+    func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation
+}
+extension UITabBarControllerDelegate {
+    public func tabBarController(_ t: UITabBarController, shouldSelect c: UIViewController) -> Bool { true }
+    public func tabBarController(_ t: UITabBarController, didSelect c: UIViewController) {}
+    public func tabBarController(_ t: UITabBarController, shouldSelectTab tab: UITab) -> Bool { true }
+    public func tabBarController(_ t: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?) {}
+    public func tabBarControllerSupportedInterfaceOrientations(_ t: UITabBarController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation { .portrait }
+}
+/// A tab that makes its screen when it is asked for.
+@MainActor @preconcurrency open class UITab: NSObject {
+    public let identifier: String
+    let make: ((UITab) -> UIViewController)?
+    public init(title: String, image: UIImage?, identifier: String, viewControllerProvider: ((UITab) -> UIViewController)? = nil) { (self.identifier, make, self.title, self.image) = (identifier, viewControllerProvider, title, image); super.init() }
+    open var title: String { didSet { dress() } }
+    open var image: UIImage? { didSet { dress() } }
+    open var subtitle: String?, userInfo: Any?, isHidden = false { didSet { tabBarController?.again() } }
+    open var badgeValue: String? { didSet { dress() } }
+    open var isEnabled = true { didSet { dress() } }
+    public internal(set) weak var tabBarController: UITabBarController?
+    private var made: UIViewController?
+    open var viewController: UIViewController? { if made == nil { made = make?(self); dress() }; return made }
+    let item = UITabBarItem()
+    private func dress() { (item.title, item.image, item.badgeValue, item.isEnabled) = (title, image, badgeValue, isEnabled); made?.tabBarItem = item }
+    func dressed() -> UITabBarItem { dress(); return item }
+}
+@MainActor @preconcurrency open class UISearchTab: UITab {
+    public init(title: String = "Search", image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
+}
+
+@MainActor @preconcurrency open class UITabBarController: UIViewController, UITabBarDelegate {
+    @_foreign public nonisolated enum Mode: Int, Sendable { case automatic, tabBar, tabSidebar }
+    @_foreign public nonisolated enum MinimizeBehavior: Int, Sendable { case automatic, never, onScrollDown, onScrollUp }
+    public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
+    public convenience init(tabs: [UITab]) { self.init(nibName: nil, bundle: nil); self.tabs = tabs }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    open private(set) lazy var tabBar: UITabBar = { let b = UITabBar(); b.delegate = self; b.asks = { [weak self] in self?.may($0) ?? true }; return b }()
+    open weak var delegate: (any UITabBarControllerDelegate)?
+    private var all: [UIViewController] = [], own: [UITab] = [], now = NSNotFound
+    private var shown: [UITab] { own.filter { !$0.isHidden } }
+
+    open var viewControllers: [UIViewController]? { get { own.isEmpty ? all : shown.compactMap(\.viewController) } set { setViewControllers(newValue, animated: false) } }
+    open func setViewControllers(_ c: [UIViewController]?, animated: Bool) {
+        let was = selectedViewController
+        own = []
+        all = c ?? []
+        customizableViewControllers = all
+        for one in children where !all.contains(one) && one !== more { one.leaves() }
+        for one in all where one.parent !== self { addChild(one); one.didMove(toParent: self) }
+        now = all.isEmpty ? NSNotFound : was.flatMap { all.firstIndex(of: $0) } ?? 0
+        dress()
+    }
+    open var tabs: [UITab] {
+        get { own }
+        set { setTabs(newValue, animated: false) }
+    }
+    open func setTabs(_ t: [UITab], animated: Bool) {
+        let was = selectedTab
+        for one in own { one.tabBarController = nil }
+        own = t
+        all = []
+        for one in t { one.tabBarController = self }
+        now = shown.isEmpty ? NSNotFound : was.flatMap { w in shown.firstIndex { $0 === w } } ?? 0
+        dress()
+    }
+    func again() { let s = selectedTab; now = shown.isEmpty ? NSNotFound : shown.firstIndex { $0 === s } ?? 0; dress() }
+    open func tab(forIdentifier n: String) -> UITab? { own.first { $0.identifier == n } }
+    open var selectedTab: UITab? {
+        get { shown.indices.contains(now) ? shown[now] : nil }
+        set { if let i = shown.firstIndex(where: { $0 === newValue }) { selectedIndex = i } }
+    }
+
+    open var mode = Mode.automatic, tabBarMinimizeBehavior = MinimizeBehavior.automatic, customizationIdentifier: String?, customizableViewControllers: [UIViewController]?
+    open var isTabBarHidden: Bool { get { hides } set { setTabBarHidden(newValue, animated: false) } }
+    private var hides = false
+    open func setTabBarHidden(_ h: Bool, animated: Bool) { hides = h; viewIfLoaded?.setNeedsLayout() }
+
+    // MARK: Which one shows
+    private var count: Int { own.isEmpty ? all.count : shown.count }
+    /// The last of five tabs leads to those that have no room.
+    private var most: Int { count > 5 ? 4 : count }
+    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = "More"; return n }()
+    open var moreNavigationController: UINavigationController { more }
+    private func controller(_ i: Int) -> UIViewController? { own.isEmpty ? all.indices.contains(i) ? all[i] : nil : shown.indices.contains(i) ? shown[i].viewController : nil }
+    fileprivate var rest: [UIViewController] { (most..<max(most, count)).compactMap(controller) }
+    private var inMore = false
+    open var selectedIndex: Int { get { inMore ? NSNotFound : now } set { guard newValue >= 0, newValue < count else { return }; inMore = false; now = newValue; shows() } }
+    open var selectedViewController: UIViewController? {
+        get { inMore ? more : controller(now) }
+        set { if newValue === more, count > 5 { inMore = true; shows() } else if let i = (0..<count).first(where: { controller($0) === newValue }) { selectedIndex = i } }
+    }
+    private func item(_ i: Int) -> UITabBarItem { own.isEmpty ? all[i].tabBarItem : shown[i].dressed() }
+    private let moreItem = UITabBarItem(tabBarSystemItem: .more, tag: 0)
+    private func dress() {
+        tabBar.setItems((0..<most).map(item) + (count > 5 ? [moreItem] : []), animated: false)
+        more.viewControllers.first?.viewIfLoaded?.setNeedsLayout()
+        shows()
+    }
+    private var seat: Seat? { viewIfLoaded as? Seat }
+    private func shows() {
+        tabBar.selectedItem = inMore || now >= most ? (count > 5 ? moreItem : nil) : item(now)
+        seat?.show(inMore ? more : now >= most && now != NSNotFound ? pushed(now) : controller(now))
+    }
+    /// One that has no tab of its own is shown by the list of those.
+    private func pushed(_ i: Int) -> UIViewController? { controller(i) }
+    private func may(_ i: UITabBarItem) -> Bool {
+        guard let at = tabBar.items?.firstIndex(where: { $0 === i }) else { return false }
+        if i === moreItem { return delegate?.tabBarController(self, shouldSelect: more) ?? true }
+        if let t = own.isEmpty ? nil : shown[at] { return delegate?.tabBarController(self, shouldSelectTab: t) ?? true }
+        return delegate?.tabBarController(self, shouldSelect: all[at]) ?? true
+    }
+    open func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {
+        guard let at = b.items?.firstIndex(where: { $0 === i }) else { return }
+        let was = selectedTab, same = i === moreItem ? inMore : !inMore && at == now
+        if i === moreItem { inMore = true; shows() } else { selectedIndex = at }
+        if same { top() }
+        if let t = selectedTab, !inMore { delegate?.tabBarController(self, didSelectTab: t, previousTab: was) } else if let c = selectedViewController { delegate?.tabBarController(self, didSelect: c) }
+    }
+    /// The tab that shows is pressed again: back to the first screen of it, or to the top of that.
+    private func top() {
+        guard let c = selectedViewController else { return }
+        if let n = c as? UINavigationController, n.viewControllers.count > 1 { n.popToRootViewController(animated: true); return }
+        func first(_ v: UIView) -> UIScrollView? { if let s = v as? UIScrollView, s.scrollsToTop { return s }; return v.subviews.lazy.compactMap(first).first }
+        if let s = c.viewIfLoaded.flatMap(first) { s.setContentOffset(CGPoint(x: s.contentOffset.x, y: -s.adjustedContentInset.top), animated: true) }
+    }
+    open override func loadView() { view = Seat(self) }
+    open override func viewDidLoad() { super.viewDidLoad(); shows() }
+    open override var childForStatusBarStyle: UIViewController? { selectedViewController }
+    open override var childForStatusBarHidden: UIViewController? { selectedViewController }
+
+    /// The view of the tab that shows, with the bar over it.
+    private final class Seat: UIView {
+        private unowned let own: UITabBarController
+        private let room = Panel()
+        private weak var shown: UIViewController?
+        init(_ c: UITabBarController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.tabBar) }
+        required init?(coder: NSCoder) { unready() }
+        func show(_ c: UIViewController?) {
+            guard shown !== c || c?.viewIfLoaded?.superview !== room else { return }
+            let was = shown, left = was?.parts(false)
+            was?.viewIfLoaded?.removeFromSuperview()
+            shown = c
+            lay()
+            guard let c else { left?(); return }
+            if c.parent == nil { own.addChild(c); c.didMove(toParent: own) }
+            c.view.frame = room.bounds
+            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            let there = own.seen ? c.coming(false) { room.addSubview(c.view) } : nil
+            if !own.seen { room.addSubview(c.view) }
+            left?()
+            there?()
+        }
+        /// Whether a screen that was pushed doesn't want the bar
+        private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
+        /// What its bar leaves of the screen
+        private var clear: UIEdgeInsets { var i = safeAreaInsets; if !away, !own.tabBar.isHidden { i.bottom += BarSize.tabs }; return i }
+        override func layoutSubviews() { super.layoutSubviews(); lay() }
+        private func lay() {
+            let high = BarSize.tabs + safeAreaInsets.bottom
+            own.tabBar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
+            room.frame = bounds
+            room.safe = clear
+            shown?.viewIfLoaded?.frame = room.bounds
+        }
+    }
+}
+/// The list of the tabs that have no room.
+private final class MoreTabs: UITableViewController {
+    private weak var tabs: UITabBarController?
+    init(_ t: UITabBarController) { tabs = t; super.init(style: .plain); title = "More" }
+    /// Their pictures take the same room, that of the widest.
+    private final class Row: UITableViewCell {
+        var wide: CGFloat = 0
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard wide > 0, let i = imageView, let t = textLabel else { return }
+            i.frame = CGRect(x: 15, y: ((contentView.bounds.height - i.frame.height) / 2 * 3).rounded() / 3, width: wide, height: i.frame.height)
+            t.frame = CGRect(x: 30 + wide, y: t.frame.minY, width: t.frame.maxX - 30 - wide, height: t.frame.height)
+        }
+    }
+    func dress() {
+        navigationItem.rightBarButtonItem = tabs?.customizableViewControllers?.isEmpty ?? true ? nil : UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { _ in unready("tabs that somebody puts in another order") })
+    }
+    required init?(coder: NSCoder) { nil }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); dress(); tableView.reloadData() }
+    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { tabs?.rest.count ?? 0 }
+    override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+        let c = Row(style: .default, reuseIdentifier: nil), all = tabs!.rest.map { $0.tabBarItem! }, item = all[i.row]
+        c.textLabel?.text = item.words
+        c.imageView?.image = item.image
+        c.wide = item.image == nil ? 0 : all.compactMap { $0.image?.size.width }.max() ?? 0
+        c.accessoryType = .disclosureIndicator
+        return c
+    }
+    override func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { guard let c = tabs?.rest[i.row] else { return }; navigationController?.pushViewController(c, animated: true) }
+}
+extension UIViewController {
+    public var tabBarController: UITabBarController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UITabBarController }.first { _ in true } }
+    public var tab: UITab? { tabBarController?.tabs.first { $0.item === tabBarItem } }
+}

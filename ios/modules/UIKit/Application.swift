@@ -14,7 +14,8 @@ public nonisolated struct Phone: Sendable {
     /// Apple's simulator gives the name it has itself.
     public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
-    public var safeArea = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0), statusBar: CGFloat = 54
+    public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 20, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
+    public var statusBar: CGFloat { isLying ? 0 : 54 }
     public init() {}
     nonisolated(unsafe) public static var current = Phone()
 }
@@ -22,8 +23,9 @@ public nonisolated struct Phone: Sendable {
 @MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
     public static let main = UIScreen()
     public class var screens: [UIScreen] { [main] }
-    public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.size) }
-    public var nativeBounds: CGRect { CGRect(x: 0, y: 0, width: bounds.width * scale, height: bounds.height * scale) }
+    public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.screen) }
+    /// However the phone is turned, it is that of one that stands.
+    public var nativeBounds: CGRect { CGRect(x: 0, y: 0, width: Phone.current.size.width * scale, height: Phone.current.size.height * scale) }
     public var scale: CGFloat { Phone.current.scale }
     public var nativeScale: CGFloat { scale }
     public var maximumFramesPerSecond: Int { Phone.current.frames }
@@ -37,8 +39,9 @@ public nonisolated struct Phone: Sendable {
     }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
-        if let made, made.userInterfaceStyle == style { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = .regular; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        let tall = Phone.current.isLying && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
+        if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall { return made }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
         made = new
         return new
     }
@@ -65,13 +68,14 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     public var systemVersion: String { Phone.current.system }
     public var userInterfaceIdiom: UIUserInterfaceIdiom { Phone.current.idiom }
     public var identifierForVendor: UUID? { UUID(uuidString: "B1132C0E-0000-4000-8000-000000000001") }
-    public var orientation: UIDeviceOrientation { .portrait }
+    public var orientation: UIDeviceOrientation { Turning.held }
     public var isProximityMonitoringEnabled = false, isBatteryMonitoringEnabled = false
     public var proximityState: Bool { false }
     public var batteryLevel: Float { -1 }
     public var batteryState: BatteryState { .unknown }
-    public func beginGeneratingDeviceOrientationNotifications() {}
-    public func endGeneratingDeviceOrientationNotifications() {}
+    public var isGeneratingDeviceOrientationNotifications: Bool { Turning.listeners > 0 }
+    public func beginGeneratingDeviceOrientationNotifications() { Turning.listeners += 1 }
+    public func endGeneratingDeviceOrientationNotifications() { Turning.listeners = max(0, Turning.listeners - 1) }
     public func playInputClick() {}
     public nonisolated static let orientationDidChangeNotification = Notification.Name("UIDeviceOrientationDidChangeNotification"), proximityStateDidChangeNotification = Notification.Name("UIDeviceProximityStateDidChangeNotification")
 }
@@ -92,7 +96,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 }
 extension UIApplicationDelegate {
     public func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
-    public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { Turning.said }
     public func applicationDidReceiveMemoryWarning(_ a: UIApplication) {}
     public func applicationWillTerminate(_ a: UIApplication) {}
     public func applicationDidBecomeActive(_ a: UIApplication) {}
@@ -268,10 +272,10 @@ extension UIApplication {
     open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden = false, statusBarStyle = UIStatusBarStyle.default }
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
-    public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { .portrait }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
+    public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
     /// Whoever made a window keeps it: one that nobody has is gone, here too.
     private struct There { weak var window: UIWindow? }
@@ -281,9 +285,9 @@ extension UIApplication {
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var traitCollection: UITraitCollection { screen.traitCollection }
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
-    open var interfaceOrientation: UIInterfaceOrientation { .portrait }
+    open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }
-    open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { unready("turning the screen") }
+    open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { if let p = p as? GeometryPreferences.iOS { Turning.settle(wanted: p.interfaceOrientations) } }
 }
 @MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
 

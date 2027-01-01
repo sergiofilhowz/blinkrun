@@ -26,7 +26,8 @@ const HELP: String = """
       "drag <thing> to <thing>"                           a slow one
       "type <text>"  "key return|escape|delete|tab|up…"   keys, for who has the focus
       "wait <seconds>"  "wait <thing>"                    the second until it is there
-      "look dark|light"  "shot <file>"                    a picture on the way
+      "look dark|light"  "turn left|right|up"             the phone's colours, and how it is held
+      "shot <file>"                                       a picture on the way
 
     Options of run and shot:
       --dark                           in dark colours

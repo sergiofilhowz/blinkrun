@@ -186,19 +186,34 @@ import CoreGraphics
     var pieces: [NSObject] { [] }
     override open var part: AskedPart? {
         let by = collection?.sides?.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
-        var inside: [NSObject] = row == nil && backgroundConfiguration == nil ? [] : [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, bounds, in: [])])]
-        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews as [NSObject] : [contentView]
+        func ground(_ inside: [NSObject] = []) -> NSObject { AskedPiece(self, .other, bounds, in: inside) }
+        var inside: [NSObject] = []
+        if row != nil || backgroundConfiguration != nil {
+            let g = backgroundConfiguration, now = g.map { automaticallyUpdatesBackgroundConfiguration ? $0.updated(for: configurationState) : $0 }
+            if by != 0 { inside.append(ground()) }
+            inside.append(ground(by != 0 || now.map { ($0.backgroundColor ?? .clear).cgColor.alpha > 0 || $0.customView != nil || $0.image != nil } == true ? [ground()] : []))
+        }
+        // The system's own content is all that there is of it.
+        let content = shown as? UIListContentView ?? contentView
+        inside.append(content.part == nil ? AskedPiece(content, .other, nil, name: content.accessibilityIdentifier, content.bounds, in: content.subviews) : content)
         inside += pieces
         var p = AskedPart(.cell, inside)
         p.aside = by
         return p
     }
+    /// What it says of itself: all that its content says, when that is the system's.
+    var says: String { name }
+    open override var accessibilityLabel: String? { get { super.accessibilityLabel ?? (shown is UIListContentView ? says : nil) } set { super.accessibilityLabel = newValue } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
-    open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }
+    open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected || isTicked { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }
+    /// The first of its words
+    var first: String { (shown as? UIListContentView).map { $0.says } ?? name }
+    /// Its sign says that it is chosen.
+    var isTicked: Bool { false }
     /// What is read of it: all its words.
     var name: String {
         func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
-        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
+        return super.accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 extension UICollectionViewCell: Face {}
@@ -290,7 +305,7 @@ final class CellSign: UIView {
         super.init(frame: CGRect(origin: .zero, size: Self.size(a)))
         if c.isOpen { turn = Chase(1, 14) }
         isOpaque = false
-        isUserInteractionEnabled = ![.disclosureIndicator, .checkmark, .label, .reorder, .multiselect].contains(a.accessoryType)
+        isUserInteractionEnabled = ![.disclosureIndicator, .checkmark, .label, .reorder].contains(a.accessoryType)
     }
     required init?(coder: NSCoder) { nil }
     static func size(_ a: UICellAccessory) -> CGSize {
@@ -341,14 +356,23 @@ final class CellSign: UIView {
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { if let p = t.first?.location(in: self) { isDown = bounds.insetBy(dx: -40, dy: -40).contains(p) } }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { isDown = false }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { if isDown { cell?.pressed(self) }; isDown = false }
-    override var part: AskedPart? {
+    /// It, as a test finds it: what is pressed has the words of the whole row.
+    func piece(_ name: String) -> NSObject {
+        let size = picture?.size ?? .zero, middle = CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+        func sign(_ n: String, _ r: CGRect, _ word: String? = nil) -> AskedPiece { AskedPiece(self, .image, word ?? SymbolWords.low(n), name: n, r) }
+        func ring(_ n: String, _ word: String) -> AskedPiece { AskedPiece(self, .other, name, in: [sign(n, bounds, word)]) }
         switch what.accessoryType {
-        case .disclosureIndicator, .checkmark, .detail, .outlineDisclosure, .popUpMenu: AskedPart(.button, [])
-        case .label: AskedPart(.staticText, [])
-        case .delete, .insert, .multiselect:
-            AskedPart(.button, [AskedPiece(self, .image, what.accessoryType == .multiselect ? "Circle" : what.accessoryType == .insert ? "add" : "remove", name: what.accessoryType == .multiselect ? cell?.isSelected == true ? "selected" : "circle" : what.accessoryType == .insert ? "plus.circle.fill" : "minus.circle.fill", bounds)])
-        case .reorder: AskedPart(.button, [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
-        case .customView: nil
+        case .disclosureIndicator: return AskedPiece(self, .other, nil, in: [sign("chevron.forward", middle)], enabled: false)
+        case .checkmark: return sign("checkmark", bounds)
+        case .detail: return ring("info.circle", "info")
+        case .outlineDisclosure: return AskedPiece(self, .other, name, in: [sign("chevron.forward", cell?.isOpen == true ? CGRect(x: middle.midX - size.height / 2, y: middle.midY - size.width / 2, width: size.height, height: size.width) : middle)])
+        case .popUpMenu: return AskedPiece(self, .button, name, in: [sign("chevron.up.chevron.down", middle)])
+        case .label: return AskedPiece(self, .staticText, what.text)
+        case .delete: return ring("minus.circle.fill", "remove")
+        case .insert: return ring("plus.circle.fill", "add")
+        case .multiselect: let on = cell?.isSelected == true; return AskedPiece(self, .other, name, in: [sign(on ? "checkmark.circle.fill" : "circle", bounds, on ? "selected" : "Circle")], enabled: false, selected: on)
+        case .reorder: return AskedPiece(self, .button, "Reorder " + (cell?.first ?? ""), in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
+        case .customView: return self
         }
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? {
@@ -372,7 +396,7 @@ final class CellSign: UIView {
         // What kind of list it is in makes of it what it is there.
         switch row { case let r? where r.role == .foot: .footer(); case let r? where r.role == .head || r.isHeadItem: .header(); default: .cell() }
     }
-    override var usualMargins: NSDirectionalEdgeInsets { let e = row?.edge ?? 16; return NSDirectionalEdgeInsets(top: 0, leading: e, bottom: 0, trailing: e) }
+    override var usualMargins: NSDirectionalEdgeInsets { let e = row?.edge ?? 8; return NSDirectionalEdgeInsets(top: 0, leading: e, bottom: 0, trailing: e) }
     override var usualGround: UIBackgroundConfiguration? { let c = defaultBackgroundConfiguration(); return row == nil ? c : c.inList(configurationState.traitCollection.listEnvironment) }
     open override func defaultBackgroundConfiguration() -> UIBackgroundConfiguration {
         switch row { case let r? where r.role == .foot: .listFooter(); case let r? where r.role == .head || r.isHeadItem: .listHeader(); default: .listCell() }
@@ -398,8 +422,8 @@ final class CellSign: UIView {
             let k = max(0, min(mine.count, at)), others = all.filter { $0.isLeading != a.isLeading }
             all = others + mine[..<k] + [a] + mine[k...]
         }
-        // The ring of those that are chosen comes first, then what takes a row away.
-        func rank(_ a: UICellAccessory) -> Int { switch a.accessoryType { case .multiselect: 0; case .delete, .insert: 1; default: 2 } }
+        // What takes a row away comes first, then the ring of those that are chosen.
+        func rank(_ a: UICellAccessory) -> Int { switch a.accessoryType { case .delete, .insert: 0; case .multiselect: 1; default: 2 } }
         all = all.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
         let old = signs
         signs = all.map { a in
@@ -420,34 +444,39 @@ final class CellSign: UIView {
         switch s.what.accessoryType {
         case .outlineDisclosure: collection?.toggle(self)
         case .delete: collection?.reveal(self)
+        case .multiselect: collection?.ring(self)
         case .popUpMenu: if let m = s.what.menu { Menus.open(m, at: s.bounds, of: s, by: s) }
         default: break
         }
     }
 
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    /// What is beside the safe part of the screen, for one that goes from edge to edge
+    private var sides: (CGFloat, CGFloat) { guard let c = collection, row?.isWhole == true else { return (0, 0) }; let s = c.safeAreaInsets; return flips ? (s.right, s.left) : (s.left, s.right) }
     private var rule: Hairline?
     var handlePlace: CGRect? { signs.first { $0.a.accessoryType == .reorder && !$0.a.isHidden }.map { s in let r = s.view.frame; return CGRect(x: r.minX - 8.5, y: 0, width: 52, height: bounds.height) } }
     override func arrange(_ size: CGSize) {
-        let w = size.width, h = size.height, px = max(1, traitCollection.displayScale), edge = row?.edge ?? 16, flip = flips
-        func snap(_ v: CGFloat) -> CGFloat { (v * px + 0.0001).rounded() / px }
+        let w = size.width, h = size.height, px = max(1, traitCollection.displayScale), edge = row?.edge ?? 8, flip = flips
+        func middle(_ own: CGFloat) -> CGFloat { ((h - own) / 2 * px - 0.01).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        var start: CGFloat = indentsAccessories ? indent : 0, end = w, x = start + edge, led = false
+        // All of it is in what of the screen is safe, and the cell goes on to the edges.
+        let (near, far) = sides, all = w - far
+        var start = near + (indentsAccessories ? indent : 0), end = all, x = start + edge, led = false
         for s in signs where s.a.isLeading {
             let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own)
-            put(s.view, CGRect(x: x + (room - own.width) / 2, y: snap((h - own.height) / 2), width: own.width, height: own.height))
+            put(s.view, CGRect(x: x + (room - own.width) / 2, y: middle(own.height), width: own.width, height: own.height))
             x += room + 16
             led = true
         }
         if led { start = x - 16 }
         if !indentsAccessories { start += indent }
-        var at = w - edge
+        var at = all - edge
         let back = signs.filter { !$0.a.isLeading }
         var line: CGRect?
         // The handle is at the very end, whatever else there is.
         for s in back.filter({ $0.a.accessoryType == .reorder }) + back.reversed().filter({ $0.a.accessoryType != .reorder }) {
             let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = CellSign.room(s.a, own)
-            let r = CGRect(x: at - room + (room - own.width) / 2, y: own.height > h ? 0 : snap((h - own.height) / 2), width: own.width, height: min(h, own.height))
+            let r = CGRect(x: at - room + (room - own.width) / 2, y: own.height > h ? 0 : middle(own.height), width: own.width, height: min(h, own.height))
             put(s.view, r)
             end = at - room
             at = end - 8
@@ -456,7 +485,7 @@ final class CellSign: UIView {
         if let line { if rule == nil { rule = Hairline(); addSubview(rule!) }; put(rule!, line) } else if let r = rule { r.removeFromSuperview(); rule = nil }
         put(contentView, CGRect(x: start, y: 0, width: max(0, end - start), height: h))
         // The words begin where those of all rows do, as long as it isn't moved in farther than that.
-        let lead = led ? 16 : max(0, edge - start), own = (shown as? UIListContentView)?.high ?? (8, 8), m = UIEdgeInsets(top: own.0, left: flip ? end < w ? 8 : edge : lead, bottom: own.1, right: flip ? lead : end < w ? 8 : edge)
+        let lead = led ? 16 : max(0, edge + near - start), own = (shown as? UIListContentView)?.high ?? (8, 8), m = UIEdgeInsets(top: own.0, left: flip ? end < all ? 8 : edge : lead, bottom: own.1, right: flip ? lead : end < all ? 8 : edge)
         if contentView.layoutMargins != m { contentView.layoutMargins = m }
     }
     override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
@@ -493,9 +522,16 @@ final class CellSign: UIView {
         let m = row?.edge ?? 16, off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
         let words = (shown as? UIListContentView).flatMap { c in c.layoutIfNeeded(); return c.textStart.map { $0 + off } } ?? off + (flips ? contentView.layoutMargins.right : contentView.layoutMargins.left)
         // Nothing is under the last row of a card, and its line would go to the card's end.
-        return (words, row?.look.conf.appearance == .insetGrouped && row?.isLast == true && row?.role == .cell ? 0 : m)
+        let whole = row.map { r in r.role != .cell || r.isLast && (r.look.isCards || r.look.conf.appearance == .grouped || r.look.conf.appearance == .sidebar) } ?? false
+        return (words, whole ? 0 : m + sides.1)
     }
-    override var pieces: [NSObject] { signs.filter { !$0.a.isHidden }.map(\.view) }
+    override var isTicked: Bool { signs.contains { $0.a.accessoryType == .checkmark && !$0.a.isHidden } }
+    override var says: String { (signs.lazy.compactMap { s in s.a.isHidden ? nil : s.a.accessoryType == .delete ? "Remove " : s.a.accessoryType == .insert ? "Insert " : nil }.first ?? "") + name }
+    /// The handle first, then what is at the ends, and what can be pressed there once more.
+    override var pieces: [NSObject] {
+        let all = signs.filter { !$0.a.isHidden }, kinds: [UICellAccessory.AccessoryType] = [.delete, .insert, .outlineDisclosure], twice = all.filter { kinds.contains($0.a.accessoryType) }
+        return (all.filter { $0.a.accessoryType == .reorder } + all.filter { $0.a.accessoryType != .reorder } + twice).compactMap { s in (s.view as? CellSign).map { $0.piece(says) } ?? s.view }
+    }
     override open var part: AskedPart? {
         var p = super.part
         // A finger that is sent to a row goes to its sign.
