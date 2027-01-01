@@ -47,7 +47,7 @@ extension NSObjectProtocol {
     public init(accessibilityContainer: Any) { self.accessibilityContainer = accessibilityContainer as AnyObject; super.init(); isAccessibilityElement = true }
     private var given: CGRect?
     open override var accessibilityFrame: CGRect {
-        get { given ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { v.convert(accessibilityFrameInContainerSpace, to: $0) } } ?? accessibilityFrameInContainerSpace }
+        get { given ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { _ in v.convert(accessibilityFrameInContainerSpace, to: UIScreen.main.coordinateSpace) } } ?? accessibilityFrameInContainerSpace }
         set { given = newValue }
     }
 }
@@ -83,7 +83,7 @@ extension NSObjectProtocol {
     public static var prefersCrossFadeTransitions: Bool { false }
     public static var isSpeakScreenEnabled: Bool { false }
     public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
-    public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: view.window) }
+    public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
     public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
     public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")

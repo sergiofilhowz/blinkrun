@@ -70,6 +70,9 @@ public struct ModifiedContent<Content, Modifier> { public var content: Content, 
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier { public typealias Body = Never; public var body: Never { unready("the body of a modified view") } }
 extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier { public func body(content: _ViewModifier_Content<Self>) -> Never { unready("the body of two modifiers") } }
 extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: m) } }
+/// A modifier that is another one, which depends on what is around the view.
+@MainActor @preconcurrency public protocol EnvironmentalModifier: ViewModifier where Body == Never { associatedtype ResolvedModifier: ViewModifier; func resolve(in environment: EnvironmentValues) -> ResolvedModifier }
+extension EnvironmentalModifier { func apply(_ v: some View, _ e: EnvironmentValues) -> any View { v.modifier(resolve(in: e)) } }
 public struct EmptyModifier: ViewModifier { public typealias Body = Never; public nonisolated init() {}; public static let identity = EmptyModifier() }
 
 /// A view with one more thing said of it: the modifier's name and what it was given.

@@ -1,0 +1,38 @@
+import std::testing
+
+// The page in pieces: what is painted of it, and what isn't painted again.
+fn (s: mut Stage)->tiled(k: mut Tiling, top: f64, scale: f64) TileNews {
+    let seen = Rect{ x: 0.0, y: top, width: 800.0, height: 600.0 }
+    return s.tab->paint_tiles(mut k, seen, seen, scale, true)
+}
+
+test "pieces that look as they did stay" {
+    var s = Stage.of(
+        "<body style='margin:0'><div id=a style='height:600px;background:#f00'></div><div style='height:900px;background:#0f0'></div><div id=f style='position:fixed;top:0;left:0;width:9px;height:9px'></div>",
+    )
+    var k: Tiling = Tiling.new(0)
+    let first: TileNews = s->tiled(mut k, 0.0, 1.0)
+    testing::expect(first.fresh.len() == 1)
+    testing::expect(first.fresh[0].picture.height == 640)
+    // What is further down comes, and nothing else, whoever scrolled there.
+    s.tab->scrolled_to(Point{ x: 0.0, y: 300.0 })
+    let second: TileNews = s->tiled(mut k, 300.0, 1.0)
+    testing::expect(second.fresh.len() == 1 && second.fresh[0].top == 640)
+    testing::expect(second.gone.len() == 0)
+    s->said("document.getElementById('a').style.background = '#00f'")
+    let third: TileNews = s->tiled(mut k, 300.0, 1.0)
+    testing::expect(third.fresh.len() == 1 && third.fresh[0].top == 0)
+    testing::expect(third.gone.len() == 1 && third.gone[0] == first.fresh[0].id)
+    // What is fixed is where the window is.
+    s->said("document.getElementById('f').style.background = '#000'")
+    testing::expect(s->tiled(mut k, 300.0, 1.0).fresh.len() == 1)
+    // All of it at another scale.
+    testing::expect(s->tiled(mut k, 300.0, 2.0).gone.len() == 2)
+}
+
+test "the sign of a picture that is broken has a look" {
+    var s = Stage.of("<img id=i width=40 height=40 src='data:,'>")
+    s.tab.page.view.contents.broken->add(s.id("i"))
+    var k: Tiling = Tiling.new(0)
+    s->tiled(mut k, 0.0, 1.0)
+}

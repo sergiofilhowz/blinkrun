@@ -518,8 +518,8 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     public var shortStandaloneQuarterSymbols: [String] { names("qa", "Qa") }
     public var eraSymbols: [String] { names("Ga", "Ga") }
     public var longEraSymbols: [String] { names("Gw", "Ga") }
-    public var amSymbol: String { names("aw", "aw")[0] }
-    public var pmSymbol: String { names("aw", "aw")[1] }
+    public var amSymbol: String { names("aa", "aw")[0] }
+    public var pmSymbol: String { names("aa", "aw")[1] }
 
     private enum Keys: String, CodingKey { case identifier, locale, timeZone, firstWeekday, minimumDaysInFirstWeek, current }
     public init(from decoder: any Decoder) throws {

@@ -66,7 +66,22 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
         return false
     }
+    if here != there && w.only_for_ours(d, file, here, there) {
+        return false
+    }
     return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+}
+
+// What our libraries have for each other (`@_spi`) isn't there for a program that doesn't ask for
+// it.
+fn (w: Program).only_for_ours(d: Decl, file: u32, here: u32, there: u32) bool {
+    return (
+        d.mods != 0
+        && w.modules[usize(there)].library
+        && !w.modules[usize(here)].library
+        && w.has_attribute(d.mods, W_X_SPI)
+        && !w.files[usize(file)].inner.contains(there)
+    )
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.

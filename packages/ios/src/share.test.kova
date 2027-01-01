@@ -43,6 +43,7 @@ fn a_round(drives: bool, apart: bool, past: Map<String, f64>, now: std::Instant)
         between: "",
         wrong: List<String>.new(),
         files: List<String>.new(),
+        steps: List<String>.new(),
         known: 0,
         opened: true,
         late: false,

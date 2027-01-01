@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -101,6 +101,8 @@ public enum Painter {
     /// Says something, as JSON, to whoever looks at the screen of `blinkrun ios run`.
     public static func tell(_ json: [UInt8]) { var problem = ""; _ = ask(.tell, json, problem: &problem) }
     static func show(_ list: DisplayList, _ width: Int, _ height: Int) { send(list, width, height, 1, true, .show, []) }
+    /// Nothing changes on the screen for now: what the painter only kept for the next picture goes.
+    @_spi(Modules) public static func rest() { _ = must(.rest, []) }
     private static func send(_ list: DisplayList, _ width: Int, _ height: Int, _ scale: CGFloat, _ opaque: Bool, _ request: Request, _ head: [UInt8]) {
         // A picture may itself have to be painted first.
         for i in list.images.values { i.bring() }

@@ -1,0 +1,446 @@
+// Filling by how much of each px a path really covers, for pictures that aren't to look like
+// Skia's: its curves go by quarters of a px in y, which shows where they are nearly level.
+//
+// Curves become lines that stay within 0.005 px of them. Each line adds to the px it crosses in a
+// row what lies to its right, with a sign by its way, so that the sum from the left is how often a
+// px is wound around, and by how much of it. Parts of a px that are wound twice count twice, and
+// more than a whole is a whole.
+
+import std
+import std::math
+
+const NEAR: f32 = 0.005
+const MOST_LINES: usize = 256
+
+struct Slope implements std::Order {
+    // From the region's corner; y0 is less than y1.
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    // 1 where the path goes down here, -1 where it goes up.
+    sign: f64,
+    // Which ring of the path this is of.
+    part: usize,
+}
+
+// Columns whose sums a row has changed.
+struct Span {
+    from: usize,
+    end: usize,
+}
+
+fn (a: Slope) < (b: Slope) bool {
+    return a.y0 < b.y0
+}
+
+// From here on paths are filled by their true cover. Where a rule or a path asks for more than the
+// sums can tell, the other ways go on.
+pub fn (f: mut Filler)->set_exact() {
+    f.exact = true
+}
+
+// Until it is taken back, edges fade as where a shader goes by its distance to them: evenly, over
+// as much as a px reaches across the edge, which is 1 px where it is upright and 1.41 where it runs
+// askew. The true cover fades over the same way, but slower at both ends. For paths of one ring or
+// of two inside each other. Where a path has lines only, its corners are what is inside of both.
+pub fn (f: mut Filler)->set_ramp(on: bool) {
+    f.ramp = on
+}
+
+fn (f: mut Filler)->start_exact(path: Path, region: Region) {
+    f.slopes->clear()
+    f.sloping->clear()
+    f.region = region
+    f.by_cover = true
+    f.next_edge = 0
+    f.rims->clear()
+    f.near->clear()
+    f.next_near = 0
+    f.turn = [0.0, 0.0]
+    f.part = 0
+    f.sharp = true
+    for v in path.verbs {
+        if v == Verb.Quad || v == Verb.Conic || v == Verb.Cubic {
+            f.sharp = false
+        }
+    }
+    f->add_slopes(path)
+    if f.slopes.len() == 0 {
+        return
+    }
+    f.slopes->sort()
+    f.rims->sort()
+    f->fit_row()
+    if f.sums.len() != f.row.len() + 2 {
+        f.sums->clear()
+        f.sums->append(List<f64>.filled(f.row.len() + 2, 0.0))
+    }
+    f.y = i64(region.top) << 16
+    f.ended = false
+}
+
+fn (f: mut Filler)->add_slopes(path: Path) {
+    var at: usize = 0
+    var weight: usize = 0
+    var start = Point{ x: 0.0, y: 0.0 }
+    var here: Point = start
+    for v in path.verbs {
+        match v {
+            Verb.Move => {
+                f->add_slope(here, start)
+                if at > 0 {
+                    f.part += 1
+                }
+                start = path.points[at]
+                here = start
+                at += 1
+            }
+            Verb.Line => {
+                f->add_slope(here, path.points[at])
+                here = path.points[at]
+                at += 1
+            }
+            Verb.Quad => {
+                f->add_bend(here, path.points[at], path.points[at + 1], 1.0)
+                here = path.points[at + 1]
+                at += 2
+            }
+            Verb.Conic => {
+                f->add_bend(here, path.points[at], path.points[at + 1], path.weights[weight])
+                here = path.points[at + 1]
+                weight += 1
+                at += 2
+            }
+            Verb.Cubic => {
+                f->add_swing(here, path.points[at], path.points[at + 1], path.points[at + 2])
+                here = path.points[at + 2]
+                at += 3
+            }
+            Verb.Close => {
+                f->add_slope(here, start)
+                here = start
+            }
+        }
+    }
+    f->add_slope(here, start)
+}
+
+// How many lines stand for a curve whose middle is so far from where lines would have it.
+fn lines_for(far: f32) usize {
+    if !(far > NEAR) {
+        return 1
+    }
+    return math::min(usize(math::ceil(math::sqrt(math::min(far, 1.0e6) / NEAR))), MOST_LINES)
+}
+
+// A quadratic curve or a conic.
+fn (f: mut Filler)->add_bend(p: Point, q: Point, r: Point, weight: f32) {
+    let x: f32 = p.x - 2.0 * q.x + r.x
+    let y: f32 = p.y - 2.0 * q.y + r.y
+    let n: usize = lines_for(math::sqrt(x * x + y * y) * 0.25 * math::max(weight, 1.0))
+    var here: Point = p
+    for i in 1..<n {
+        let t: f32 = f32(i) / f32(n)
+        let a: f32 = (1.0 - t) * (1.0 - t)
+        let b: f32 = 2.0 * t * (1.0 - t) * weight
+        let c: f32 = t * t
+        let all: f32 = a + b + c
+        let next = Point{
+            x: (p.x * a + q.x * b + r.x * c) / all,
+            y: (p.y * a + q.y * b + r.y * c) / all,
+        }
+        f->add_slope(here, next)
+        here = next
+    }
+    f->add_slope(here, r)
+}
+
+fn (f: mut Filler)->add_swing(p: Point, q: Point, r: Point, s: Point) {
+    let x: f32 = math::max(math::abs(p.x - 2.0 * q.x + r.x), math::abs(q.x - 2.0 * r.x + s.x))
+    let y: f32 = math::max(math::abs(p.y - 2.0 * q.y + r.y), math::abs(q.y - 2.0 * r.y + s.y))
+    let n: usize = lines_for(math::sqrt(x * x + y * y) * 0.75)
+    var here: Point = p
+    for i in 1..<n {
+        let t: f32 = f32(i) / f32(n)
+        let u: f32 = 1.0 - t
+        let a: f32 = u * u * u
+        let b: f32 = 3.0 * u * u * t
+        let c: f32 = 3.0 * u * t * t
+        let d: f32 = t * t * t
+        let next = Point{
+            x: p.x * a + q.x * b + r.x * c + s.x * d,
+            y: p.y * a + q.y * b + r.y * c + s.y * d,
+        }
+        f->add_slope(here, next)
+        here = next
+    }
+    f->add_slope(here, s)
+}
+
+// Keeps of a line what lies in the rows of the region. Left of it a line counts as its left side,
+// and right of it not at all.
+fn (f: mut Filler)->add_slope(from: Point, to: Point) {
+    var s = Slope{
+        x0: f64(from.x),
+        y0: f64(from.y),
+        x1: f64(to.x),
+        y1: f64(to.y),
+        sign: 1.0,
+        part: f.part,
+    }
+    f.turn[f.part & 1] += f64(from.x) * f64(to.y) - f64(to.x) * f64(from.y)
+    if from.y > to.y {
+        s.x0 = f64(to.x)
+        s.y0 = f64(to.y)
+        s.x1 = f64(from.x)
+        s.y1 = f64(from.y)
+        s.sign = -1.0
+    }
+    let left: f64 = f64(f.region.left)
+    let top: f64 = f64(f.region.top)
+    let high: f64 = f64(f.region.bottom) - top
+    let wide: f64 = f64(f.region.right) - left
+    s.x0 -= left
+    s.x1 -= left
+    s.y0 -= top
+    s.y1 -= top
+    if f.ramp && from != to && s.y1 > -2.0 && s.y0 < high + 2.0 {
+        // As it is, level ones too: an edge beside the region counts for the px in it.
+        f.rims->push(s)
+    }
+    if !(s.y0 < s.y1 && s.y1 > 0.0 && s.y0 < high) {
+        return
+    }
+    if s.y0 < 0.0 {
+        s.x0 = s.at(0.0)
+        s.y0 = 0.0
+    }
+    if s.y1 > high {
+        s.x1 = s.at(high)
+        s.y1 = high
+    }
+    for x in [0.0, wide] {
+        if (s.x0 < x) != (s.x1 < x) {
+            let y: f64 = math::clamp(s.y0 + (s.y1 - s.y0) * (x - s.x0) / (s.x1 - s.x0), s.y0, s.y1)
+            var first: Slope = s
+            first.x1 = x
+            first.y1 = y
+            f->keep_slope(first, wide)
+            s.x0 = x
+            s.y0 = y
+        }
+    }
+    f->keep_slope(s, wide)
+}
+
+fn (f: mut Filler)->keep_slope(slope: Slope, wide: f64) {
+    var s: Slope = slope
+    if s.y0 >= s.y1 || math::max(s.x0, s.x1) > wide || math::min(s.x0, s.x1) >= wide {
+        return
+    }
+    if s.x0 <= 0.0 && s.x1 <= 0.0 {
+        s.x0 = 0.0
+        s.x1 = 0.0
+    }
+    f.slopes->push(s)
+}
+
+fn (s: Slope).at(y: f64) f64 {
+    return s.x0 + (s.x1 - s.x0) * ((y - s.y0) / (s.y1 - s.y0))
+}
+
+fn (f: mut Filler)->exact_row(y: i64) {
+    let top: f64 = f64(y - i64(f.region.top))
+    let bottom: f64 = top + 1.0
+    f->clear_row()
+    for f.next_edge < f.slopes.len() && f.slopes[f.next_edge].y0 < bottom {
+        f.sloping->push(f.slopes[f.next_edge])
+        f.next_edge += 1
+    }
+    f.spans->clear()
+    var kept: usize = 0
+    for i in 0..<f.sloping.len() {
+        let s: Slope = f.sloping[i]
+        let from: f64 = math::max(s.y0, top)
+        let to: f64 = math::min(s.y1, bottom)
+        if to > from {
+            f->cross(s.at(from), s.at(to), (to - from) * s.sign)
+        }
+        if s.y1 > bottom {
+            f.sloping[kept] = s
+            kept += 1
+        }
+    }
+    f.sloping->keep_first(kept)
+    if f.ramp {
+        f->look_around(top)
+    }
+    f->add_up(top + 0.5)
+    f.y = (y + 1) << 16
+    f.ended = kept == 0 && f.next_edge == f.slopes.len()
+}
+
+// Adds what lies right of a piece of a line within one row, `high` of it with its sign.
+fn (f: mut Filler)->cross(a: f64, b: f64, high: f64) {
+    let wide: f64 = f64(f.row.len())
+    let left: f64 = math::clamp(math::min(a, b), 0.0, wide)
+    let right: f64 = math::clamp(math::max(a, b), 0.0, wide)
+    let first: usize = usize(left)
+    let end: usize = usize(math::ceil(right))
+    if end <= first + 1 {
+        let part: f64 = (left + right) * 0.5 - f64(first)
+        f.sums[first] += high * (1.0 - part)
+        f.sums[first + 1] += high * part
+        f->keep_span(first, first + 2)
+        return
+    }
+    let step: f64 = 1.0 / (right - left)
+    let into: f64 = left - f64(first)
+    let out: f64 = right - f64(end) + 1.0
+    let head: f64 = 0.5 * step * (1.0 - into) * (1.0 - into)
+    let tail: f64 = 0.5 * step * out * out
+    f.sums[first] += high * head
+    if end == first + 2 {
+        f.sums[first + 1] += high * (1.0 - head - tail)
+    } else {
+        let next: f64 = step * (1.5 - into)
+        f.sums[first + 1] += high * (next - head)
+        for i in (first + 2)..<(end - 1) {
+            f.sums[i] += high * step
+        }
+        let all: f64 = next + f64(end - first - 3) * step
+        f.sums[end - 1] += high * (1.0 - all - tail)
+    }
+    f.sums[end] += high * tail
+    f->keep_span(first, end + 1)
+}
+
+// From left to right.
+fn (f: mut Filler)->keep_span(from: usize, end: usize) {
+    var at: usize = f.spans.len()
+    f.spans->push(Span{ from: from, end: end })
+    for at > 0 && f.spans[at - 1].from > from {
+        f.spans[at] = f.spans[at - 1]
+        at -= 1
+    }
+    f.spans[at] = Span{ from: from, end: end }
+}
+
+// Makes coverage of the sums and clears them.
+fn (f: mut Filler)->add_up(y: f64) {
+    let width: usize = f.row.len()
+    if f.spans.len() == 0 {
+        return
+    }
+    var sum: f64 = 0.0
+    var at: usize = f.spans[0].from
+    f.from = i64(at)
+    for i in 0..<f.spans.len() {
+        let s: Span = f.spans[i]
+        if s.from > at {
+            fill_bytes(mut f.row[at..<s.from], covered(sum))
+            at = s.from
+        }
+        for k in at..<s.end {
+            sum += f.sums[k]
+            f.sums[k] = 0.0
+            if k < width {
+                let share: f64 = math::abs(sum)
+                if f.ramp && share > 0.0005 && share < 0.9995 {
+                    f.row[k] = covered(f.faded(f64(k) + 0.5, y))
+                } else {
+                    f.row[k] = covered(sum)
+                }
+            }
+        }
+        at = math::max(at, s.end)
+    }
+    at = math::min(at, width)
+    if covered(sum) != 0 {
+        fill_bytes(mut f.row[at..<width], covered(sum))
+        at = width
+    }
+    f.to = i64(at)
+}
+
+fn covered(sum: f64) u8 {
+    return u8(math::min(math::abs(sum), 1.0) * 255.0 + 0.5)
+}
+
+// Keeps the lines that come within a px of a row at hand.
+fn (f: mut Filler)->look_around(top: f64) {
+    var kept: usize = 0
+    for i in 0..<f.near.len() {
+        let s: Slope = f.near[i]
+        if s.y1 > top - 0.5 {
+            f.near[kept] = s
+            kept += 1
+        }
+    }
+    f.near->keep_first(kept)
+    for f.next_near < f.rims.len() && f.rims[f.next_near].y0 < top + 1.5 {
+        f.near->push(f.rims[f.next_near])
+        f.next_near += 1
+    }
+}
+
+// How much there is of a px whose middle is at (x, y), by its distance to the nearest line of each
+// ring.
+fn (f: Filler).faded(x: f64, y: f64) f64 {
+    var share: [2]f64 = [1.0, 1.0]
+    var near: [2]f64 = [2.0, 2.0]
+    let turn: f64 = f.turn[0] + f.turn[1]
+    if f.sharp {
+        var lies: [2]bool = [false, false]
+        for s in f.near {
+            let k: usize = s.part & 1
+            lies[k] = true
+            // A ring that goes the other way is a hole.
+            let way: f64 = math::copysign(1.0, s.sign * f.turn[k])
+            let dx: f64 = s.x1 - s.x0
+            let dy: f64 = s.y1 - s.y0
+            let side: f64 = way * ((y - s.y0) * dx - (x - s.x0) * dy)
+            let d: f64 = side / (math::abs(dx) + math::abs(dy))
+            share[k] *= math::clamp(0.5 + d, 0.0, 1.0)
+        }
+        for k in 0..<2 {
+            if !lies[k] {
+                share[k] = 1.0
+            } else if f.turn[k] * turn < 0.0 {
+                share[k] = 1.0 - share[k]
+            }
+        }
+        return math::max(share[0] + share[1] - 1.0, 0.0)
+    }
+    for s in f.near {
+        let dx: f64 = s.x1 - s.x0
+        let dy: f64 = s.y1 - s.y0
+        let all: f64 = dx * dx + dy * dy
+        let t: f64 = math::clamp(((x - s.x0) * dx + (y - s.y0) * dy) / all, 0.0, 1.0)
+        let away_x: f64 = x - s.x0 - dx * t
+        let away_y: f64 = y - s.y0 - dy * t
+        let far: f64 = away_x * away_x + away_y * away_y
+        let k: usize = s.part & 1
+        if far >= near[k] {
+            continue
+        }
+        near[k] = far
+        // The side it lies on: with the clock the path has its inside to the right of where it
+        // goes.
+        var side: f64 = (x - s.x0) * dy - (y - s.y0) * dx
+        if s.sign < 0.0 {
+            side = -side
+        }
+        if turn > 0.0 {
+            side = -side
+        }
+        // The same as the distance by how wide the edge is there.
+        var d: f64 = math::sqrt(far) * math::sqrt(all) / (math::abs(dx) + math::abs(dy))
+        if side < 0.0 {
+            d = -d
+        }
+        share[k] = math::clamp(0.5 + d, 0.0, 1.0)
+    }
+    return math::max(share[0] + share[1] - 1.0, 0.0)
+}

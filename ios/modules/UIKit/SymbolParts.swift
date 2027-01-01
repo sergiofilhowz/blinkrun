@@ -149,7 +149,8 @@ nonisolated struct SymbolSketch {
         let (l, h) = ends(k)
         return (k, (low + high - l - h) / 2)
     }
-    private static func above(_ s: (at: Int, of: Int)) -> CGFloat { CGFloat(s.at - 1) / CGFloat(s.of) }
+    /// In whole hundredths, as on a phone: the last of three is lit from above 0.67 on.
+    private static func above(_ s: (at: Int, of: Int)) -> CGFloat { (CGFloat(s.at - 1) / CGFloat(s.of) * 100).rounded() / 100 }
     /// How large it is in its own unit, a hundredth of the letters' size in most, without the lines' thickness
     var natural: CGSize { let b = marks.filter(\.counts).map { $0.other?.box ?? $0.path.boundingBoxOfPath }.reduce(CGRect.null) { $0.union($1) }; return b.isNull ? .zero : b.size }
     /// Whether there was a letter for everything that it writes.

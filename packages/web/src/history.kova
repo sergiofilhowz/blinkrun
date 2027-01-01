@@ -15,6 +15,9 @@ pub struct HistoryEntry {
     scroll: Point,
     // `scrollRestoration` is "manual".
     manual: bool,
+    // It gives way to what comes after it, and an app doesn't hear of it: what is no place to go
+    // back to, as the blank page that a web view begins with.
+    is_aside: bool = false,
 }
 
 // The entries of a frame, in no order: that is the trail's.
@@ -60,7 +63,9 @@ fn (p: mut Page)->enter_history(address: url::Url, kind: NavigationKind, item: ?
         }
         return
     }
-    p->put_entry(address, Parcel{ .. }, document, kind == NavigationKind.Push, true)
+    let is_aside: bool = kind == NavigationKind.Aside
+    p->put_entry(address, Parcel{ .. }, document, kind == NavigationKind.Push || is_aside, true)
+    p.history.entries[p.history.index].is_aside = is_aside
 }
 
 // Adds an entry after the current one, or puts it in its place: steps that hold the old one still
@@ -72,7 +77,7 @@ fn (p: mut Page)->put_entry(
     adds: bool,
     is_new_document: bool,
 ) {
-    let is_first: bool = p.history.entries.len() == 0
+    let is_first: bool = p.history.entries.len() == 0 || p.history.entries[p.history.index].is_aside
     let item: u32 = p.history->put(address, own state, document)
     p.trail->put(p.frame, item, adds && !is_first, is_new_document && !p.has_parent)
     if p.history.entries.len() <= p.trail.steps.len() {
@@ -99,6 +104,7 @@ fn (h: mut SessionHistory)->put(address: url::Url, state: own Parcel, document: 
         document: document,
         scroll: Point{ x: 0.0, y: 0.0 },
         manual: h.entries.len() > 0 && h.entries[h.index].manual,
+        ..
     }
     h.entries->push(own entry)
     h.index = h.entries.len() - 1
@@ -203,7 +209,12 @@ fn (p: mut Page)->traverse(vm: mut jsvm::Vm, delta: i32, from_outside: bool) u32
         return p->go_to(
             mut vm,
             address,
-            NavigationAsk{ kind: NavigationKind.Reload, by_user: from_outside, .. },
+            NavigationAsk{
+                kind: NavigationKind.Reload,
+                by_user: from_outside,
+                cause: NavigationCause.Reload,
+                ..
+            },
         )
     }
     if p.has_parent {
@@ -264,6 +275,7 @@ fn (p: mut Page)->go_to_entry(vm: mut jsvm::Vm, at: usize, stride: Stride, from_
                 from_outside: true,
                 entry: item,
                 stride: stride,
+                cause: NavigationCause.History,
                 ..
             },
         )
@@ -584,7 +596,11 @@ pub fn (p: mut Page)->location_replace(vm: mut jsvm::Vm, url: String, where: u32
 
 pub fn (p: mut Page)->location_reload(vm: mut jsvm::Vm) {
     let address: url::Url = p.address.clone()
-    p->go_to(mut vm, address, NavigationAsk{ kind: NavigationKind.Reload, .. })
+    p->go_to(
+        mut vm,
+        address,
+        NavigationAsk{ kind: NavigationKind.Reload, cause: NavigationCause.Reload, .. },
+    )
 }
 
 pub fn (p: mut Page)->set_location_protocol(

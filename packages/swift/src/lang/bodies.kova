@@ -2459,7 +2459,8 @@ fn (w: mut Program)->check_defaults(decl: u32) {
     }
 }
 
-// The result builder that a protocol asks for: `body` of a view
+// The result builder that a protocol asks for: `body` of a view. What is declared beside the
+// conformance goes first, and a protocol that is named there before one that it refines.
 fn (w: mut Program)->asked_builder(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     if (d.flags & D_REQUIREMENT) != 0 {
@@ -2475,8 +2476,15 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     }
     w->trace(subject)
     let info: usize = usize(w.decl(subject).info)
-    for i in 0..<w.nominals[info].conforms.len() {
-        let protocol: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+    let count: usize = w.nominals[info].conforms.len()
+    for i in 0..<(3 * count) {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i % count])]
+        let beside: bool = c.place == holder
+        let named: bool = beside && c.by == c.protocol
+        if (i / count == 0 && !named) || (i / count == 1 && !beside) {
+            continue
+        }
+        let protocol: u32 = c.protocol
         w->open(protocol)
         var at: u32 = w.members.get(pair(protocol, d.name)) ?? 0
         for at != 0 {

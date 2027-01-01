@@ -1,0 +1,230 @@
+import jslib::builtins
+import jsvm
+import web
+
+// Values between an app and a page, whole: packages/web/src/app_values.kova writes those of a page,
+// and here the app's are read.
+
+// The value that the app has written.
+fn (r: mut Reader)->value(vm: mut jsvm::Vm) jsvm::Value {
+    match r->byte() {
+        web::T_NOTHING => return jsvm::UNDEFINED
+        web::T_NULL => return jsvm::NULL
+        web::T_FALSE => return jsvm::Value.boolean(false)
+        3 => return jsvm::Value.boolean(true)
+        web::T_NUMBER => return jsvm::Value.number(r->real())
+        web::T_TEXT => return vm->string(r->text())
+        web::T_DATE => {
+            return builtins::date_object(
+                mut vm,
+                vm.intrinsic(jsvm::Intrinsic.DatePrototype),
+                r->real(),
+            )
+        }
+        web::T_LIST => {
+            var items = List<jsvm::Value>.new()
+            for _ in 0..<r->word() {
+                items->push(r->value(mut vm))
+            }
+            return vm->array(items)
+        }
+        _ => {
+            let made: jsvm::Value = vm->object()
+            for _ in 0..<r->word() {
+                let name: String = r->text()
+                let one: jsvm::Value = r->value(mut vm)
+                vm->define(made, vm->key(name), one, jsvm::PLAIN)
+            }
+            return made
+        }
+    }
+}
+
+// ---- scripts of the app ------------------------------------------------------------------------
+
+// A script whose promise isn't settled yet, or whose page has no answer for other reasons.
+struct Call {
+    id: u32,
+    frame: u32,
+    promise: jsvm::Value,
+    kept: u32,
+}
+
+// An error of a script, as WebKit tells an app of it.
+struct Trouble {
+    message: String,
+    line: u32,
+    column: u32,
+    url: String,
+}
+
+const RESULT_VALUE: u8 = 0
+const RESULT_THROWN: u8 = 1
+// The value has no copy.
+const RESULT_ODD: u8 = 2
+// The page it ran in is gone.
+const RESULT_GONE: u8 = 3
+
+// Runs a script of the app. With `names` it is the body of an async function with these parameters,
+// and its promise's value is the answer.
+fn (v: mut View)->run(r: mut Reader) {
+    let id: u32 = r->word()
+    let frame: u32 = r->frame()
+    let world: u32 = r->word()
+    let source: String = r->text()
+    let is_body: bool = r->flag()
+    var names = List<String>.new()
+    var around: String = source.clone()
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null {
+        v.answer_run(id, RESULT_GONE, [])
+        return
+    }
+    var values = List<jsvm::Value>.new()
+    if is_body {
+        for _ in 0..<r->word() {
+            names->push(r->text())
+            values->push(r->value(mut tab.vm))
+        }
+        around = "(async function (${names.join(",")}) {\n${source}\n})"
+    }
+    let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(
+        around,
+        "",
+        jsvm::Options{ webkit: true, .. },
+    )
+    if code.error != null {
+        v.answer_trouble(
+            id,
+            Trouble{
+                message: "SyntaxError: ${code.error.message}",
+                line: code.error.line,
+                column: code.error.column,
+                url: "",
+            },
+        )
+        return
+    }
+    var made: jsvm::Value!jsvm::Thrown = v.tab->run_code_in(frame, world, code)
+    if made.error == null && is_body {
+        made = v.tab->call(frame, made, jsvm::UNDEFINED, values)
+    }
+    if made.error != null {
+        let trouble: Trouble = v->trouble_in(frame, made.error)
+        v.answer_trouble(id, trouble)
+        return
+    }
+    if is_body {
+        let kept: u32 = v.tab->keep(frame, made)
+        v.calls->push(Call{ id: id, frame: frame, promise: made, kept: kept })
+        return
+    }
+    v->answer_value(id, frame, made)
+}
+
+fn (v: mut View)->trouble_in(frame: u32, thrown: jsvm::Thrown) Trouble {
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null || thrown != jsvm::Thrown.Exception {
+        return Trouble{ message: "", line: 0, column: 0, url: "" }
+    }
+    let value: jsvm::Value = tab.vm->take_exception()
+    return trouble_of(mut tab, value)
+}
+
+fn trouble_of(tab: mut web::Tab, value: jsvm::Value) Trouble {
+    var it = Trouble{ message: "", line: 0, column: 0, url: "" }
+    let text: jsvm::Value!jsvm::Thrown = tab.vm->to_string(mut tab.page, value)
+    if text.error == null {
+        it.message = tab.vm.text(text).clone()
+    } else if text.error == jsvm::Thrown.Exception {
+        tab.vm->take_exception()
+    }
+    if !value.is_object() {
+        return it
+    }
+    it.line = u32(number_field(mut tab, value, "line"))
+    it.column = u32(number_field(mut tab, value, "column"))
+    let url: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, value, "sourceURL")
+    if url.error == null && url.is_string() {
+        it.url = tab.vm.text(url).clone()
+    }
+    return it
+}
+
+fn number_field(tab: mut web::Tab, object: jsvm::Value, name: String) f64 {
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->get_named(mut tab.page, object, name)
+    if value.error != null || !value.is_number() {
+        return 0
+    }
+    return value.as_number()
+}
+
+fn (v: mut View)->answer_value(id: u32, frame: u32, value: jsvm::Value) {
+    let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(frame)
+    if tab == null {
+        v.answer_run(id, RESULT_GONE, [])
+        return
+    }
+    let tree: ?List<u8> = tab.page->tree_of(mut tab.vm, value)
+    if tree == null {
+        v.answer_run(id, RESULT_ODD, [])
+    } else {
+        v.answer_run(id, RESULT_VALUE, tree)
+    }
+}
+
+fn (v: View).answer_trouble(id: u32, trouble: Trouble) {
+    var note: Note = Note.new(SAYS_RESULT, v.id)
+    note->word(id)
+    note->byte(RESULT_THROWN)
+    note->text(trouble.message)
+    note->word(trouble.line)
+    note->word(trouble.column)
+    note->text(trouble.url)
+    v.say(note)
+}
+
+fn (v: View).answer_run(id: u32, kind: u8, tree: []u8) {
+    var note: Note = Note.new(SAYS_RESULT, v.id)
+    note->word(id)
+    note->byte(kind)
+    note.bytes->append(tree)
+    v.say(note)
+}
+
+// Answers those whose promise is settled by now.
+fn (v: mut View)->settle_calls() {
+    for i in (0..<v.calls.len()).reversed() {
+        let call: Call = v.calls[i]
+        let tab: ?mut web::Tab = mut v.tab->frame_tab_mut(call.frame)
+        if tab == null {
+            v.calls->remove_at(i)
+            v.answer_run(call.id, RESULT_GONE, [])
+            continue
+        }
+        let state: jsvm::PromiseState = tab.vm.promise_state(call.promise)
+        if state == jsvm::PromiseState.Pending {
+            continue
+        }
+        let value: jsvm::Value = tab.vm.promise_result(call.promise)
+        v.calls->remove_at(i)
+        if state == jsvm::PromiseState.Fulfilled {
+            v->answer_value(call.id, call.frame, value)
+        } else {
+            let trouble: Trouble = trouble_of(mut tab, value)
+            v.answer_trouble(call.id, trouble)
+        }
+        v.tab->release(call.frame, call.kept)
+    }
+}
+
+// A frame has another document: nothing will come of the scripts of the old one.
+fn (v: mut View)->drop_calls(frame: u32) {
+    for i in (0..<v.calls.len()).reversed() {
+        if v.calls[i].frame == frame {
+            let id: u32 = v.calls[i].id
+            v.calls->remove_at(i)
+            v.answer_run(id, RESULT_GONE, [])
+        }
+    }
+}
