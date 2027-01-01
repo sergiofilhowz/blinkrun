@@ -33,13 +33,41 @@ import XCTest
         XCTAssertEqual(v.contentSize.height, 20 * h + 16, accuracy: 1)
         XCTAssertEqual(v.sizeThatFits(CGSize(width: 200, height: 0)).height, 20 * h + 16, accuracy: 1)
         let start = v.caretRect(for: v.beginningOfDocument)
-        XCTAssertEqual(start.minX, 5, accuracy: 0.5)
-        XCTAssertEqual(start.minY, 8, accuracy: 1)
+        XCTAssertEqual(start, CGRect(x: 4, y: 7, width: 2, height: 22))
         let two = v.position(from: v.beginningOfDocument, offset: 7)!
         XCTAssertEqual(v.caretRect(for: two).minY, 8 + h, accuracy: 1)
         XCTAssertEqual(v.offset(from: v.beginningOfDocument, to: v.closestPosition(to: CGPoint(x: 0, y: 8 + 1.5 * h))!), 7)
         v.scrollRangeToVisible(NSRange(location: v.text.utf16.count, length: 0))
         XCTAssertEqual(v.contentOffset.y + v.bounds.height, v.contentSize.height, accuracy: 9)
+    }
+    /// Words that are read from the right stand there where somebody writes, and so does the caret. As measured on Apple's.
+    func testWordsThatAreReadFromTheRight() {
+        let word = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}"
+        func view(_ s: String) -> UITextView {
+            let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+            (v.font, v.text) = (.systemFont(ofSize: 17), s)
+            v.layoutIfNeeded()
+            return v
+        }
+        func place(_ v: UITextInput, _ i: Int) -> UITextPosition { v.position(from: v.beginningOfDocument, offset: i)! }
+        func carets(_ v: UITextInput, _ n: Int) -> [CGFloat] { (0...n).map { v.caretRect(for: place(v, $0)).minX } }
+        func same(_ a: [CGFloat], _ b: [CGFloat], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 0.4, line: line) } }
+        let one = view(word), both = view("One \(word) two")
+        same(carets(one, 4), [194, 181, 172.3, 168.3, 157.3])
+        same(carets(both, 12), [4, 16.7, 26.3, 35.3, 39.7, 63.7, 55, 51, 76.7, 81, 86.7, 99.3, 108.7])
+        XCTAssertEqual(both.caretRect(for: both.beginningOfDocument), CGRect(x: 4, y: 7, width: 2, height: 22))
+        let parts = both.selectionRects(for: both.textRange(from: place(both, 2), to: place(both, 6))!).map(\.rect)
+        same(parts.map(\.minX), [27.3, 56])
+        same(parts.map(\.width), [13.3, 21.7])
+        XCTAssertEqual([5, 20, 40, 60, 80, 120].map { both.offset(from: both.beginningOfDocument, to: both.closestPosition(to: CGPoint(x: $0, y: 16))!) }, [0, 1, 4, 6, 9, 12])
+        XCTAssertEqual([5, 120, 180, 196].map { one.offset(from: one.beginningOfDocument, to: one.closestPosition(to: CGPoint(x: $0, y: 16))!) }, [4, 4, 1, 0])
+        let f = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 30))
+        (f.font, f.text) = (.systemFont(ofSize: 17), word)
+        f.layoutIfNeeded()
+        same(carets(f, 4), [199, 186, 177.3, 173.3, 162.3])
+        // What is only shown stands at the left all the same.
+        let (_, layout, box) = stack(word, width: 200)
+        XCTAssertEqual(layout.usedRect(for: box).minX, 0)
     }
     func testALabelIsAsBigAsItsWords() {
         let l = UILabel(), h = UIFont.systemFont(ofSize: 17).lineHeight

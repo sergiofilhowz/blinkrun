@@ -361,10 +361,10 @@ extension Leaf { static func newNode(_ up: Node?, _ host: Host?, _ env: Environm
 final class LeafNode<V: Leaf>: Node {
     private(set) var view: V!
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.stamp
-        if let view, isStirred, !same || old != env.stamp { view.begins(self, self.env, to: v, env) }
+        let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.looks
+        if let view, isStirred, !same || old != env.looks { view.begins(self, self.env, to: v, env) }
         (view, self.env) = (v, env)
-        if !same { if old != env.stamp || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.stamp { resize() }
+        if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
     override func makeBoxes() -> [Box] { [view.box(self)] }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {

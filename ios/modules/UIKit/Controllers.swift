@@ -220,7 +220,13 @@ extension UIAdaptivePresentationControllerDelegate {
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController { open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?, sourceItem: AnyObject? }
+@MainActor @preconcurrency public protocol UISheetPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
+    func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController)
+}
+extension UISheetPresentationControllerDelegate { public func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ c: UISheetPresentationController) {} }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
+    /// Told of the height that a finger left it at.
+    @_spi(Modules) public var chose: ((Detent.Identifier) -> Void)?
     @MainActor public protocol DetentResolutionContext { var maximumDetentValue: CGFloat { get } }
     private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
     /// How high it stands: a part of the screen, or what the app says.
@@ -237,7 +243,7 @@ extension UIAdaptivePresentationControllerDelegate {
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
     open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }
-    open func invalidateDetents() { presentedViewController.stage?.place() }
+    open func invalidateDetents() { presentedViewController.stage?.resized() }
 }
 
 // MARK: The system's own screens: the app gets one, and nothing is drawn or chosen in it

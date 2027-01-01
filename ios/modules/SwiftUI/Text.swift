@@ -1,6 +1,8 @@
 public struct Font: Hashable, Sendable {
     public enum TextStyle: CaseIterable, Hashable, Sendable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
+        /// Whose bold letters are bold, where those of others are only semibold.
+        var isLarge: Bool { self == .largeTitle || self == .title || self == .title2 }
         var uiKit: UIFont.TextStyle { switch self { case .largeTitle: .largeTitle; case .title: .title1; case .title2: .title2; case .title3: .title3; case .headline: .headline; case .subheadline: .subheadline; case .body: .body; case .callout: .callout; case .footnote: .footnote; case .caption: .caption1; case .caption2: .caption2 } }
     }
     public struct Weight: Hashable, Sendable { let value: CGFloat; public static let ultraLight = Self(value: -0.8), thin = Self(value: -0.6), light = Self(value: -0.4), regular = Self(value: 0), medium = Self(value: 0.23), semibold = Self(value: 0.3), bold = Self(value: 0.4), heavy = Self(value: 0.56), black = Self(value: 0.62) }
@@ -8,7 +10,7 @@ public struct Font: Hashable, Sendable {
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
     enum Own: Hashable, @unchecked Sendable { case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), named(String, CGFloat, TextStyle?), fixed(String, CGFloat), core(CTFont) }
-    enum Change: Hashable, Sendable { case weight(Weight), design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width) }
+    enum Change: Hashable, Sendable { case weight(Weight), bold, design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width) }
     let own: Own
     var changes: [Change] = []
     init(_ o: Own) { own = o }
@@ -22,7 +24,7 @@ public struct Font: Hashable, Sendable {
     public static func custom(_ n: String, fixedSize: CGFloat) -> Font { Font(.fixed(n, fixedSize)) }
     public func weight(_ w: Weight) -> Font { with(.weight(w)) }
     func design(_ d: Design) -> Font { with(.design(d)) }
-    public func bold() -> Font { with(.weight(.bold)) }
+    public func bold() -> Font { with(.bold) }
     public func italic() -> Font { with(.italic) }
     public func monospaced() -> Font { with(.mono) }
     public func monospacedDigit() -> Font { with(.digits) }

@@ -127,7 +127,8 @@ enum Reading {
 
 /// The view in a place: the node that was there, when it is for this kind of view, or a new one.
 @MainActor func grow<V: View>(_ old: Node?, _ view: V, _ env: EnvironmentValues, _ up: Node) -> Node {
-    if let old, !old.gone, old.kind == ObjectIdentifier(V.self) { old.take(view, env); return old }
+    // What the one above changed of the environment, or the host made again, may say what it said before.
+    if let old, !old.gone, old.kind == ObjectIdentifier(V.self) { old.take(view, env.stamp == up.env.stamp && up.up != nil ? env : env.kept(old.env)); return old }
     if let old { up.lose(old) }
     let node = up.back(nil, V.self) ?? V.node(up, up.host, env)
     node.take(view, env)
@@ -232,7 +233,11 @@ final class Cell<T>: @unchecked Sendable {
 func alike<T>(_ a: T, _ b: T) -> Bool {
     withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in
         guard let x = x.baseAddress, let y = y.baseAddress else { return true }
-        return _alike(T.self, x, y) { $0 is any Kept__.Type }
+        return _alike(T.self, x, y) { shape, x, y in
+            if shape.kind == .object { return (Unmanaged<AnyObject>.fromOpaque(x.load(as: UnsafeRawPointer.self)).takeUnretainedValue() as? Source).map { $0.same(Unmanaged<AnyObject>.fromOpaque(y.load(as: UnsafeRawPointer.self)).takeUnretainedValue()) } }
+            if shape.note == 0 { let t = shape.type; shape.note = t is any Kept__.Type ? 1 : 2 }
+            return shape.note == 1 ? true : nil
+        }
     } }
 }
 /// What a view keeps isn't part of what it was given.

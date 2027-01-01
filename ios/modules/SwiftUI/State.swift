@@ -13,7 +13,7 @@ final class Box_<T> { var value: T; init(_ v: T) { value = v } }
     /// What the compiler calls for `@State var x = value`: the value is made once, when the view is first shown, however often the view itself is made.
     public init(_later make: @autoclosure @escaping () -> Value) { own = Cell(later: make) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
-    public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
+    public var projectedValue: Binding<Value> { Binding(of: own, get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }
 /// A state whose first value is made once, when the view is first shown, however often the view itself is made. A `@State` of
 /// SwiftUI's is that today; adapt.py makes this of those that nobody else gives a value to.
@@ -21,22 +21,36 @@ final class Box_<T> { var value: T; init(_ v: T) { value = v } }
     var own: Cell<Value>
     public init(wrappedValue: @autoclosure @escaping () -> Value) { own = Cell(later: wrappedValue) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
-    public var projectedValue: Binding<Value> { Binding(get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
+    public var projectedValue: Binding<Value> { Binding(of: own, get: { [own] in own.value }, set: { [own] in own.value = $0 }) }
 }
 extension LateState: @unchecked Sendable where Value: Sendable {}
 extension State where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) } }
 extension State: @unchecked Sendable where Value: Sendable {}
 
-@propertyWrapper @dynamicMemberLookup public struct Binding<Value>: DynamicProperty {
+/// Where a value is that somebody else keeps: in what, and by which way from there. Two that say the same are the same, whoever
+/// made them, so a view that is given a binding again isn't asked again for it. Nobody knows where it is if an app has its own way.
+class Source {
+    let of: AnyObject?, steps: [AnyHashable]
+    init(_ of: AnyObject?, _ steps: [AnyHashable]) { (self.of, self.steps) = (of, steps) }
+    final func same(_ o: AnyObject) -> Bool { self === o || of != nil && (o as? Source).map { $0.of === of && $0.steps == steps } ?? false }
+}
+final class Place<Value>: Source {
     let get: () -> Value, put: (Value, Transaction) -> Void
+    init(_ of: AnyObject?, _ steps: [AnyHashable], _ get: @escaping () -> Value, _ put: @escaping (Value, Transaction) -> Void) { (self.get, self.put) = (get, put); super.init(of, steps) }
+}
+@propertyWrapper @dynamicMemberLookup public struct Binding<Value>: DynamicProperty {
+    let place: Place<Value>
     public var transaction = Transaction()
-    public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) { self.get = get; put = { v, _ in set(v) } }
-    public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) { self.get = get; put = set }
+    public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) { place = Place(nil, [], get) { v, _ in set(v) } }
+    public init(get: @escaping () -> Value, set: @escaping (Value, Transaction) -> Void) { place = Place(nil, [], get, set) }
+    init(of: AnyObject?, _ steps: [AnyHashable] = [], get: @escaping () -> Value, set: @escaping (Value) -> Void) { place = Place(of, steps, get) { v, _ in set(v) } }
     public static func constant(_ v: Value) -> Binding { Binding(get: { v }, set: { _ in }) }
-    public var wrappedValue: Value { get { get() } nonmutating set { if transaction.animation != nil { withTransaction(transaction) { put(newValue, transaction) } } else { put(newValue, transaction) } } }
+    public var wrappedValue: Value { get { place.get() } nonmutating set { if transaction.animation != nil { withTransaction(transaction) { place.put(newValue, transaction) } } else { place.put(newValue, transaction) } } }
     public var projectedValue: Binding<Value> { self }
     public init(projectedValue: Binding<Value>) { self = projectedValue }
-    public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }
+    /// What a part of it is in. One that changes its value in a way of its own isn't the same as the one that doesn't.
+    fileprivate var place_: AnyObject? { transaction.animation == nil ? place.of : nil }
+    public subscript<T>(dynamicMember path: WritableKeyPath<Value, T>) -> Binding<T> { Binding<T>(of: place_, place.steps + [path], get: { wrappedValue[keyPath: path] }, set: { wrappedValue[keyPath: path] = $0 }) }
     public func transaction(_ t: Transaction) -> Binding { var b = self; b.transaction = t; return b }
     public func animation(_ a: Animation? = .default) -> Binding { var b = self; b.transaction.animation = a; return b }
     public init<V>(_ b: Binding<V>) where Value == V? { self.init(get: { b.wrappedValue }, set: { if let v = $0 { b.wrappedValue = v } }) }
@@ -45,14 +59,14 @@ extension State: @unchecked Sendable where Value: Sendable {}
 }
 extension Binding: @unchecked Sendable where Value: Sendable {}
 extension Binding: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
-extension Binding where Value: MutableCollection { public subscript(i: Value.Index) -> Binding<Value.Element> { Binding<Value.Element>(get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 }) } }
+extension Binding where Value: MutableCollection { public subscript(i: Value.Index) -> Binding<Value.Element> { let at = i as? AnyHashable; return Binding<Value.Element>(of: at == nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 }) } }
 
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
     public init(_ v: Value) where Value: AnyObject & Observable { wrappedValue = v }
     public var projectedValue: Bindable<Value> { self }
-    public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
+    public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(of: on, [path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
 }
 @propertyWrapper public struct StateObject<T: ObservableObject>: DynamicProperty {
     let make: () -> T
@@ -62,7 +76,7 @@ extension Binding where Value: MutableCollection { public subscript(i: Value.Ind
     public var projectedValue: ObservedObject<T>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
 }
 @propertyWrapper public struct ObservedObject<T: ObservableObject>: DynamicProperty {
-    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
+    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
     public var wrappedValue: T
     public init(wrappedValue: T) { self.wrappedValue = wrappedValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
@@ -75,16 +89,26 @@ public protocol EnvironmentKey { associatedtype Value; static var defaultValue: 
 public struct EnvironmentValues: CustomStringConvertible {
     private var own: [ObjectIdentifier: Any] = [:]
     var told: [String: [Any]] = [:]
-    /// Two with the same stamp say the same.
-    var stamp = 0
+    /// Two with the same stamp say the same. Two with the same `looks` may have other things to do, but nobody sees it.
+    private(set) var stamp = 0, looks = 0
+    mutating func changed(acts: Bool = false) { stamp = Self.next(); if !acts { looks = stamp } }
     nonisolated(unsafe) private static var last = 0
     static func next() -> Int { last += 1; return last }
-    private mutating func put<T>(_ key: ObjectIdentifier, _ was: T, _ v: T) { if alike(was, v) { return }; own[key] = v; stamp = Self.next() }
+    private mutating func put<T>(_ key: ObjectIdentifier, _ was: T, _ v: T) { if alike(was, v) { return }; own[key] = v; changed(acts: Self.acting.contains(key)) }
     public init() {}
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { put(ObjectIdentifier(key), self[key], newValue) } }
-    public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; stamp = Self.next() } } }
-    subscript<T: AnyObject>(objectOf type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; stamp = Self.next() } } }
+    public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; changed() } } }
+    subscript<T: AnyObject>(objectOf type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; changed() } } }
     public var description: String { "\(own)" }
+    /// Itself, or the one from before if that says the same. Who gets the same stamp as the last time has nothing to do.
+    func kept(_ before: EnvironmentValues) -> EnvironmentValues {
+        guard stamp != before.stamp, own.count == before.own.count, told.count == before.told.count else { return self }
+        var new = self, same = true
+        for (k, v) in told { guard let was = before.told[k] else { return self }; if !alikeAll(v, was) { if Self.tellingWhatToDo.contains(k) { same = false } else { return self } } }
+        for (k, v) in own { guard let was = before.own[k] else { return self }; if !alikeAny(v, was) { if Self.acting.contains(k) { same = false } else { return self } } }
+        new.looks = before.looks
+        return same ? before : new
+    }
     subscript<T>(own name: OwnKey<T>) -> T { get { own[ObjectIdentifier(name)] as? T ?? name.usual } set { put(ObjectIdentifier(name), self[own: name], newValue) } }
 }
 final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual = u } }
@@ -112,7 +136,14 @@ public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     public init?(_ c: UIContentSizeCategory) { guard let i = UIContentSizeCategory.all.firstIndex(of: c) else { return nil }; self.init(rawValue: i) }
 }
 extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.map { Self.all[$0.rawValue] } ?? .unspecified } }
-public struct DismissAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
+public struct DismissAction {
+    final class Deed { let run: @MainActor () -> Void; init(_ f: @escaping @MainActor () -> Void) { run = f } }
+    /// The one that was given on is the same as before, which two closures never are.
+    private let deed: Deed?
+    init() { deed = nil }
+    init(_ f: @escaping @MainActor () -> Void) { deed = Deed(f) }
+    public func callAsFunction() { nonisolated(unsafe) let deed = deed; MainActor.assumeIsolated { deed?.run() } }
+}
 public struct RefreshAction { let run: () async -> Void; public func callAsFunction() async { await run() } }
 @MainActor @preconcurrency public struct OpenURLAction {
     public struct Result: Sendable { enum Own: Sendable { case handled, discarded, system(URL?) }; let own: Own; public static let handled = Self(own: .handled), discarded = Self(own: .discarded), systemAction = Self(own: .system(nil)); public static func systemAction(_ url: URL) -> Self { Self(own: .system(url)) } }
@@ -133,6 +164,11 @@ private nonisolated(unsafe) let keys = (
     enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
     url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(52)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
 private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
+extension EnvironmentValues {
+    /// What a view can do, and nothing that it looks like.
+    fileprivate static let acting: Set<ObjectIdentifier> = [ObjectIdentifier(keys.dismiss), ObjectIdentifier(keys.refresh), ObjectIdentifier(keys.url), ObjectIdentifier(keys.window), ObjectIdentifier(keys.close), ObjectIdentifier(keys.focus), ObjectIdentifier(keys.undo), ObjectIdentifier(keys.presented), ObjectIdentifier(keys.phase)]
+    static let tellingWhatToDo: Set<String> = ["onSubmit", "refreshable", "onScrollPhaseChange"]
+}
 private nonisolated(unsafe) let editing = OwnKey(Binding<EditMode>?.none)
 private nonisolated(unsafe) let settings = OwnKey(Settings())
 private func now(_ get: @MainActor (UIAccessibility.Type) -> Bool) -> Bool { MainActor.assumeIsolated { get(UIAccessibility.self) } }

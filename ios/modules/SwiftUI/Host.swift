@@ -308,6 +308,7 @@ final class HostView: UIView {
     private(set) lazy var host = Host(self)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { host.paint(into: list, scale: scale) }
     override func setNeedsDisplay() { super.setNeedsDisplay(); host.kept.drop() }
+    override func isOthers(_ d: CGPoint) -> Bool { host.drags(hypot(d.x, d.y)) }
     override var canBecomeFirstResponder: Bool { host.focused != nil }
     @discardableResult override func resignFirstResponder() -> Bool { let was = isFirstResponder, ok = super.resignFirstResponder(); if was, ok { host.focused = nil; setNeedsLayout() }; return ok }
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
@@ -349,8 +350,10 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
     open override func loadView() {
         own.host.controller = self
+        // One for as long as it is here: what has it in its environment isn't laid out again for another.
+        let goes = DismissAction { [weak self] in self?.presentingViewController?.dismiss(animated: true) }
         own.host.more = { [weak self] e in
-            e.dismiss = DismissAction { [weak self] in self?.presentingViewController?.dismiss(animated: true) }
+            e.dismiss = goes
             e.isPresented = self?.presentingViewController != nil
             self?.tells(&e)
         }

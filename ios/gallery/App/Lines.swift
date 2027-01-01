@@ -126,6 +126,29 @@ struct SignsScreen: View {
     }
 }
 /// Bars with a ground of the app's choice.
+/// Words that are written from the right, alone and among others.
+struct BothWaysScreen: View {
+    private let all = ["\u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{5E2}\u{5D5}\u{5DC}\u{5DD}", "\u{645}\u{631}\u{62D}\u{628}\u{627} \u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645}",
+                       "One \u{5E9}\u{5DC}\u{5D5}\u{5DD} two", "\u{5E9}\u{5DC}\u{5D5}\u{5DD} one \u{5E2}\u{5D5}\u{5DC}\u{5DD}.", "\u{5E9}\u{5DC}\u{5D5}\u{5DD} 123, 45%!", "A (\u{645}\u{631}\u{62D}\u{628}\u{627}) b"]
+    private let long = "\u{5D1}\u{5E8}\u{5D0}\u{5E9}\u{5D9}\u{5EA} \u{5D1}\u{5E8}\u{5D0} \u{5D0}\u{5DC}\u{5D4}\u{5D9}\u{5DD} \u{5D0}\u{5EA} \u{5D4}\u{5E9}\u{5DE}\u{5D9}\u{5DD} \u{5D5}\u{5D0}\u{5EA} \u{5D4}\u{5D0}\u{5E8}\u{5E5}"
+    private struct Label: UIViewRepresentable {
+        let words: String
+        func makeUIView(context: Context) -> UILabel { let l = UILabel(); l.text = words; l.numberOfLines = 0; l.backgroundColor = .systemGray5; return l }
+        func updateUIView(_ l: UILabel, context: Context) {}
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(all, id: \.self) { Text($0).border(.red, width: 1 / 3) }
+            Text(long).frame(width: 150).border(.red, width: 1 / 3)
+            Text(long).lineLimit(1).frame(width: 150).border(.red, width: 1 / 3)
+            Text(long).multilineTextAlignment(.trailing).frame(width: 150).border(.red, width: 1 / 3)
+            Text(all[2]).bold().font(.title).border(.red, width: 1 / 3)
+            VStack(alignment: .leading, spacing: 10) { Text(all[3]).border(.red, width: 1 / 3); Text("One two.").border(.red, width: 1 / 3); Text(long).frame(width: 150).border(.red, width: 1 / 3) }.environment(\.layoutDirection, .rightToLeft)
+            Label(words: long).frame(width: 150, height: 66)
+            Label(words: all[3]).frame(width: 250, height: 24)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+    }
+}
 struct GroundsOfBarsScreen: View {
     let kind: Int
     private var list: some View { List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").toolbar { Button("Add", systemImage: "plus") {} } }
@@ -140,6 +163,13 @@ struct GroundsOfBarsScreen: View {
         case 7: NavigationStack { list.toolbar { ToolbarItem(placement: .bottomBar) { Button("Low") {} } }.navigationBarTitleDisplayMode(.inline).toolbarBackground(.yellow, for: .bottomBar).toolbarBackgroundVisibility(.visible, for: .bottomBar) }
         case 8: NavigationStack { list.navigationBarTitleDisplayMode(.inline).toolbarColorScheme(.dark, for: .navigationBar) }
         case 9: NavigationStack { list.navigationBarTitleDisplayMode(.inline).toolbarBackground(.ultraThinMaterial, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar) }
+        case 10: NavigationStack { list.toolbar { ToolbarItem(placement: .bottomBar) { Button("Low") {} } }.navigationBarTitleDisplayMode(.inline).toolbarColorScheme(.dark, for: .bottomBar) }
+        case 11: TabView { Tab("One", systemImage: "star") { list.toolbarColorScheme(.dark, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") } }
+        case 12: NavigationStack { list.toolbar { ToolbarItem(placement: .bottomBar) { Button("Low") {} } }.navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .bottomBar) }
+        case 13: TabView { Tab("One", systemImage: "star") { list.toolbarBackgroundVisibility(.hidden, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") } }
+        case 14: TabView { Tab("One", systemImage: "star") { list.toolbarColorScheme(.light, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") } }
+        case 15: TabView { Tab("One", systemImage: "star") { list.toolbarColorScheme(.dark, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") }.badge(3) }.tint(.red)
+        case 16: TabView { Tab("One", systemImage: "star") { list }; Tab("Two", systemImage: "heart") { Text("Two") } }.toolbarColorScheme(.dark, for: .tabBar)
         default: TabView { Tab("One", systemImage: "star") { list.toolbarBackground(.yellow, for: .tabBar).toolbarBackgroundVisibility(.visible, for: .tabBar) }; Tab("Two", systemImage: "heart") { Text("Two") } }
         }
     }

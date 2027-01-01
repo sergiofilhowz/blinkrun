@@ -218,18 +218,33 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if file != nil, let other = rest.first(where: { $0.file?.glyphs[c] != nil }) { return other.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
-        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
+        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
         if isPicture(c) { return picture.advance }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }
         if c == 0xA0 { return freshAdvance(0x20) }
-        if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return w * size }
+        if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return (w + leaning(c)) * size }
+        if let w = Self.width(c, Forms.hebrew, [0x5D0, 0x5F5], place) { return isMono ? size * 0.6 : w * size }
+        if (0x60C..<0x6D6).contains(c) { return isMono ? size * 0.6 : formed(Int(c - 0x60C)) }
         if sign != 0 { return CGFloat(sign) / 16_384 * size }
         // Chinese, Japanese and Korean fill a square; other scripts are about as wide as a Latin letter.
         if (0xAC00..<0xD7B0).contains(c) { return size * 0.865 }
         if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
         if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
+    }
+    /// How much wider a letter is because it leans, as a part of the size. Only the usual letters are others then.
+    private func leaning(_ c: UInt32) -> CGFloat {
+        guard system == .usual, slant != matrix.c, (0x20..<0x180).contains(c) else { return 0 }
+        let many = Forms.slanted.count / 6, i = Int(c - 0x20), p = place
+        func at(_ table: Int) -> CGFloat { CGFloat(Int16(bitPattern: Forms.slanted[table * many + i])) }
+        func of(_ t: Int) -> CGFloat { at(t + p.light) * (1 - p.between) + (p.between == 0 ? 0 : at(t + p.light + 1) * p.between) }
+        return (of(0) * (1 - p.large) + of(3) * p.large) / 16_384
+    }
+    /// How wide an Arabic letter is, by its place in the table. They have small letters and large ones too, and no more space at small sizes.
+    func formed(_ i: Int) -> CGFloat {
+        let p = (light: place.light, between: place.between, large: max(0, min(1, (size - 17) / 11)), more: max(0, size - 28) * -0.425)
+        return (Self.width(UInt32(i), Forms.arabic, [0, UInt32(Forms.arabic.count / 6)], p) ?? 0) * size
     }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
     private static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {

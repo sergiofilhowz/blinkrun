@@ -48,6 +48,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     }
     var w: lang::Program = all->program(names)
     w->link()
+    w->check_repeats(own_modules(mut w, plan))
     if !w->add_opening(w->module_named(plan.app)) {
         return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
     }

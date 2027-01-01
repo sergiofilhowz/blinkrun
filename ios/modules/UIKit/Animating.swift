@@ -11,6 +11,8 @@ import CoreGraphics
     private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1) { (speed, self.push, self.lasts, self.damping, from) = (s, push, lasts, damping, Frame.time) }
     /// A sheet, whatever covers the screen, and the keyboard.
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
+    /// One that is pushed off: by this part of its way in a second.
+    static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }

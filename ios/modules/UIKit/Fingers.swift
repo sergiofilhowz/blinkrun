@@ -173,24 +173,26 @@ extension UIGestureRecognizer {
             if step == .moved { pan.sees(p, touch.timestamp) } else if step == .began { pan.starts(p, touch.timestamp) }
             let scroll = (view as? UIScrollView).flatMap { $0.panGestureRecognizer === pan ? $0 : nil }
             switch step {
-            case .began: pan.moved = .zero
+            case .began: pan.moved = .zero; pan.last = p
             case .moved:
+                if state == .possible, scroll?.isInSheet == true, pan.isLate(far, touch.timestamp) { pan.last = p; return }
                 if state == .possible, far >= 10 {
                     let d = CGPoint(x: p.x - start.x, y: p.y - start.y)
                     if let scroll, !scroll.follows(d) { state = .failed; return }
                     // What scrolls leaves out the ten points that it takes to know.
                     let part = scroll == nil ? 1 : 1 - 10 / far
-                    pan.last = p; pan.moved = CGPoint(x: d.x * part, y: d.y * part)
+                    pan.moved = scroll?.isInSheet == true ? CGPoint(x: p.x - pan.last.x, y: p.y - pan.last.y) : CGPoint(x: d.x * part, y: d.y * part)
+                    pan.last = p
                     begin(.began)
-                    if state == .began, let scroll { scroll.taken(); scroll.dragged(by: pan.moved) }
+                    if state == .began, let scroll { scroll.taken(); scroll.dragged(by: scroll.own(pan.moved)) }
                 } else if [.began, .changed].contains(state) {
                     let d = CGPoint(x: p.x - pan.last.x, y: p.y - pan.last.y)
                     pan.last = p; pan.moved = CGPoint(x: pan.moved.x + d.x, y: pan.moved.y + d.y)
                     state = .changed
-                    scroll?.dragged(by: d)
+                    if let scroll { scroll.dragged(by: scroll.own(d)) }
                 }
             case .ended, .cancelled:
-                if [.began, .changed].contains(state) { state = step == .ended ? .ended : .cancelled; scroll?.released(held > 0.03 ? pan.left(touch.timestamp) : .zero) } else { state = .failed }
+                if [.began, .changed].contains(state) { state = step == .ended ? .ended : .cancelled; if let scroll { scroll.released(held > 0.03 ? scroll.own(pan.left()) : .zero) } } else { state = .failed }
             }
         case let swipe as UISwipeGestureRecognizer:
             if step == .moved, state == .possible, far > 50 {

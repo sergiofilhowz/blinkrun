@@ -87,7 +87,19 @@ extension UIScrollView {
 
     // MARK: A finger
 
-    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) }
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) }
+    /// The sheet that it is in takes the finger: to another height of it, or away from the start of what scrolls.
+    private func isSheets(_ d: CGPoint) -> Bool {
+        guard abs(d.y) > abs(d.x), !(self is Wheel), d.y < 0 || refreshControl == nil, let s = sheet else { return false }
+        return s.takes(d.y, from: self)
+    }
+    private var sheet: Stage? { sequence(first: self as UIView, next: \.superview).first(where: { $0 is Stage }) as? Stage }
+    var isInSheet: Bool { !(self is Wheel) && sheet?.way == .sheet }
+    /// How far a finger goes on it: in a sheet that is smaller than it is laid out, further than on the screen.
+    func own(_ d: CGPoint) -> CGPoint {
+        guard let sheet, let size = sheet.shrinks, size != 1 else { return d }
+        return CGPoint(x: d.x / size, y: d.y / size)
+    }
     /// A finger has it: what it did by itself is over.
     func taken() {
         stops()

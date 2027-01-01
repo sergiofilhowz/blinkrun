@@ -30,6 +30,12 @@ final class LaidLine: @unchecked Sendable {
     }
     func bounds(_ r: Range<Int>, of font: UIFont?) -> Text.Layout.TypographicBounds {
         var b = Text.Layout.TypographicBounds()
+        if let all = Optional(lines.parts(r)), !all.isEmpty {
+            let from = all.map(\.from).min()!
+            (b.origin, b.width) = (CGPoint(x: origin.x + from, y: origin.y), all.map(\.to).max()! - from)
+            (b.ascent, b.descent, b.leading) = font.map { ($0.ascentOfFile, $0.descentOfFile, $0.leadingOfFile) } ?? (line.ascent, line.descent, 0)
+            return b
+        }
         let from = r.isEmpty && r.lowerBound >= line.range.upperBound ? line.width : lines.pens[r.lowerBound]
         b.origin = CGPoint(x: origin.x + from, y: origin.y)
         b.width = r.isEmpty ? 0 : lines.pens[r.upperBound - 1] + lines.advances[r.upperBound - 1] - from
@@ -152,7 +158,7 @@ extension LaidLine {
         let d = pen.dye(ForegroundStyle(), env), room = CGRect(origin: .zero, size: size), k = max(1, env.displayScale)
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: env).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(r, of: line, pens: lines.pens, stop: r.upperBound < line.range.upperBound ? lines.pens[r.upperBound] : max(line.width, lines.pens[line.range.upperBound - 1]), at: CGPoint(x: origin.x + moved.width, y: ((origin.y + moved.height) * k).rounded() / k), font: font, ink: d.ink(room), tint: env.dye(TintShapeStyle()).color, room: room, into: pen.list)
+        text.write(r, of: line, in: lines, stop: r.upperBound < line.range.upperBound ? lines.pens[r.upperBound] : max(line.width, lines.pens[line.range.upperBound - 1]), at: CGPoint(x: origin.x + moved.width, y: ((origin.y + moved.height) * k).rounded() / k), font: font, ink: d.ink(room), tint: env.dye(TintShapeStyle()).color, room: room, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }

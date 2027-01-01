@@ -203,6 +203,7 @@ extension UITextViewDelegate {
         super.init(frame: frame)
         textContainer.widthTracksTextView = true
         if textContainer.layoutManager == nil { layoutManager.startsParagraphsApart = true; layoutManager.addTextContainer(textContainer) }
+        layoutManager.writes = true
         if layoutManager.textStorage == nil { textStorage.addLayoutManager(layoutManager) }
         choosing = Choosing(self)
     }
@@ -389,9 +390,17 @@ extension UITextViewDelegate {
     open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
     open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
     private func pieces(_ r: UITextRange) -> [CGRect] { fit(bounds.width); var all: [CGRect] = []; layoutManager.enumerateEnclosingRects(forGlyphRange: range(r), withinSelectedGlyphRange: range(r), in: textContainer) { one, _ in all.append(one.offsetBy(dx: self.corner.x, dy: self.corner.y)) }; return all }
-    open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : pieces(r).first ?? .null }
-    open func caretRect(for p: UITextPosition) -> CGRect { fit(bounds.width); return layoutManager.caret(at(p)).offsetBy(dx: corner.x, dy: corner.y) }
-    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : pieces(r); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
+    open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : shown(pieces(r)).first ?? .null }
+    /// Where the next letter goes, as its line is laid out.
+    fileprivate func spot(_ i: Int) -> CGRect { fit(bounds.width); return layoutManager.caret(i).offsetBy(dx: corner.x, dy: corner.y) }
+    /// The caret is as thick as two points, in the middle of where the letter goes, and a point higher than its line at both ends.
+    open func caretRect(for p: UITextPosition) -> CGRect { let r = spot(at(p)); return CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 2, .down)) }
+    /// What is chosen, as an app is told of it: on whole px, and a little over the first of its lines and under the last.
+    private func shown(_ all: [CGRect]) -> [CGRect] {
+        guard let first = all.first?.minY, let last = all.last?.minY else { return [] }
+        return all.map { r in let top = px(r.minY) - (r.minY == first ? 1 : 0); return CGRect(x: px(r.minX), y: top, width: px(r.maxX) - px(r.minX), height: px(r.maxY) + (r.minY == last ? 2.0 / 3 : 0) - top) }
+    }
+    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : shown(pieces(r)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
     open func closestPosition(to p: CGPoint) -> UITextPosition? { fit(bounds.width); return Place(layoutManager.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y))) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
@@ -550,15 +559,35 @@ extension UITextFieldDelegate {
     private func pen(_ i: Int) -> CGFloat {
         if isSecureTextEntry { let step = Self.dot.step * (font?.pointSize ?? 17), rest = max(0, box.width - step * CGFloat(words.count)); return box.minX + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + step * CGFloat((words as NSString).substring(to: min(i, words.utf16.count)).count) }
         let l = lines(words), rest = max(0, box.width - l.size.width)
-        return box.minX + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + (l.pens.indices.contains(i) ? l.pens[i] : l.size.width)
+        return box.minX + rest * side(l) + (l.lines.first.map { l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
     }
-    private func rect(_ a: Int, _ b: Int) -> CGRect {
+    /// Where its line is, from 0 at the left to 1 at the right. What is read from the right stands there.
+    private func side(_ l: TextLines) -> CGFloat { textAlignment == .center ? 0.5 : textAlignment == .right || textAlignment == .natural && l.ways != nil && l.ways!.level(ofParagraphAt: 0) & 1 == 1 ? 1 : 0 }
+    /// The parts of what is chosen, which are more than one where some of it is read from the right.
+    fileprivate func spans(_ a: Int, _ b: Int) -> [CGRect] {
+        let all = isSecureTextEntry ? [] : lines(words).parts(a..<b), own = rect(a, b)
+        guard !all.isEmpty else { return [own] }
+        let l = lines(words), from = box.minX + max(0, box.width - l.size.width) * side(l)
+        var out: [CGRect] = []
+        for p in all.sorted(by: { $0.from < $1.from }) {
+            if let last = out.last, from + p.from <= last.maxX + 0.01 { out[out.count - 1].size.width = max(last.maxX, from + p.to) - last.minX } else { out.append(CGRect(x: from + p.from, y: own.minY, width: p.to - p.from, height: own.height)) }
+        }
+        return out
+    }
+    fileprivate func rect(_ a: Int, _ b: Int) -> CGRect {
         let h = (font?.lineHeight ?? 0) + max(0, font?.leading ?? 0), x = pen(a), y = (box.midY - h / 2 + 0.01).rounded(.down)
         return CGRect(x: x, y: y, width: a == b ? 2 : pen(b) - x, height: (box.midY + h / 2 - 0.01).rounded(.up) - y)
     }
-    open func firstRect(for r: UITextRange) -> CGRect { rect(at(r.start), at(r.end)) }
-    open func caretRect(for p: UITextPosition) -> CGRect { rect(at(p), at(p)) }
-    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { r.isEmpty ? [] : [Picked(firstRect(for: r), first: true, last: true)] }
+    open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : shown(at(r.start), at(r.end)).first ?? .null }
+    open func caretRect(for p: UITextPosition) -> CGRect {
+        let high = px((font?.lineHeight ?? 0) + 2, .down)
+        return CGRect(x: max(box.minX, px(pen(at(p)) - 1)), y: px(box.midY - (font?.lineHeight ?? 0) / 2 - 1), width: 2, height: high)
+    }
+    private func shown(_ a: Int, _ b: Int) -> [CGRect] {
+        let top = caretRect(for: Place(a)).minY, end = px(top + 1 + (font?.lineHeight ?? 0)) + 2.0 / 3
+        return spans(a, b).map { CGRect(x: px($0.minX), y: top, width: px($0.maxX) - px($0.minX), height: end - top) }
+    }
+    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : shown(at(r.start), at(r.end)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
     open func closestPosition(to p: CGPoint) -> UITextPosition? { (0...words.utf16.count).min { abs(pen($0) - p.x) < abs(pen($1) - p.x) }.map { Place($0) } }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
@@ -618,7 +647,7 @@ extension UITextFieldDelegate {
             let size = font.pointSize, d = Self.dot.size * size
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }
         } else if shown.length > 0 {
-            let l = shown.lines(font: font), rest = box.width - l.size.width, x = textAlignment == .center ? max(0, rest / 2) : textAlignment == .right ? max(0, rest) : 0, one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
+            let l = shown.lines(font: font), rest = box.width - l.size.width, x = max(0, rest) * side(l), one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
             // The letters are in the middle; what a line has besides them is under it.
             let y = ((box.midY - high / 2) * scale).rounded() / scale - (one.map { $0.baseline - $0.ascent } ?? 0)
             // As with a label on glass.
@@ -638,12 +667,13 @@ extension UITextFieldDelegate {
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification")
 }
 
+extension UIView { fileprivate func px(_ v: CGFloat, _ way: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k).rounded(way) / k } }
 extension UITextView: Choosable {
     var whole: NSString { textStorage.string as NSString }
     var chosen: NSRange { get { picked } set { move(to: newValue) } }
     var takesCaret: Bool { isEditable }
     var takesChoice: Bool { isSelectable || isEditable }
-    func edge(_ i: Int) -> CGRect { tall(caretRect(for: Place(i))) }
+    func edge(_ i: Int) -> CGRect { tall(spot(i)) }
     func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? pieces(Span(r)).map(tall) : [] }
     /// What is seen of a line's caret and ground goes a little over it and under it: a twentieth of the letters' size.
     private func tall(_ r: CGRect) -> CGRect {
@@ -658,7 +688,7 @@ extension UITextField: Choosable {
     var takesCaret: Bool { true }
     var takesChoice: Bool { isEnabled }
     func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
-    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? [rect(r.location, NSMaxRange(r)).offsetBy(dx: 1, dy: 0)] : [] }
+    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? spans(r.location, NSMaxRange(r)).map { $0.offsetBy(dx: 1, dy: 0) } : [] }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
 }
 

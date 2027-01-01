@@ -102,8 +102,8 @@ class MovesWords: MovesPart {
             let size = x.pointSize + (y.pointSize - x.pointSize) * k
             if x.weight != y.weight, x.system == .usual, y.system == .usual, y.familyName == UIFont.systemFont(ofSize: 12).familyName { m.addAttribute(.font, value: UIFont.systemFont(ofSize: size, weight: UIFont.Weight(css: x.cssWeight + (y.cssWeight - x.cssWeight) * k)), range: one) }
             else if x.pointSize != y.pointSize { m.addAttribute(.font, value: y.withSize(size), range: one) }
-            let p = CGFloat(number(a[.kern]) ?? 0), q = CGFloat(number(b[.kern]) ?? 0)
-            if p != q { m.addAttribute(.kern, value: p + (q - p) * k, range: one) }
+            let p = CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), q = CGFloat(number(b[.tracking]) ?? number(b[.kern]) ?? 0)
+            if p != q { m.addAttribute(a[.tracking] == nil ? .kern : .tracking, value: p + (q - p) * k, range: one) }
             // In colours of their own, or in that of all the words where they have none.
             func ink(_ v: Any?, _ e: EnvironmentValues) -> Color.Resolved? { (v as? UIColor).map { Color(uiColor: $0).resolve(in: e) } ?? MovesInk.color(ForegroundStyle(), e) }
             let old = a[.foregroundColor], ours = b[.foregroundColor]
@@ -124,8 +124,9 @@ class MovesWords: MovesPart {
             for (j, b) in new.lines.enumerated() {
                 let low = max(a.range.lowerBound, b.range.lowerBound), high = min(end(lines, i), end(new, j))
                 guard low < high else { continue }
-                let x = from.x + a.x + lines.pens[low], y = from.y + a.baseline
-                out.append((NSRange(location: low, length: high - low), CGPoint(x: x + (to.x + b.x + new.pens[low] - x) * k, y: y + (to.y + b.baseline - y) * k)))
+                func left(_ l: TextLines) -> CGFloat { l.parts(low..<high).map(\.from).min() ?? l.pens[low] }
+                let x = from.x + a.x + left(lines), y = from.y + a.baseline
+                out.append((NSRange(location: low, length: high - low), CGPoint(x: x + (to.x + b.x + left(new) - x) * k, y: y + (to.y + b.baseline - y) * k)))
             }
         }
         return out

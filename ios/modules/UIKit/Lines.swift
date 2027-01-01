@@ -15,27 +15,35 @@ import CoreGraphics
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
     public enum Pitch { case exact(CGFloat), sizes(CGFloat, more: CGFloat) }
     public struct Way {
-        public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, byLetter = false, alignment = NSTextAlignment.natural, pitch: Pitch?
+        public var width = CGFloat.infinity, lines = 0, spacing: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, start: UInt32 = 0, byLetter = false, alignment = NSTextAlignment.natural, pitch: Pitch?
         /// Where text may be around shapes: for a row at so much from the top and so high, the first place from there on where there is room, and its spaces.
         public var around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?
         /// What each space keeps free at both its ends, and whether a row may have the end of a paragraph and the next one.
         public var pad: CGFloat = 0, sharesRows = false
+        /// Whether a paragraph that is read from the right stands there, as where one writes. Words that are only shown stand where others do.
+        public var sides = false
         public init() {}
         public init(_ p: NSParagraphStyle?) {
             guard let p else { return }
             (spacing, multiple, least, most, first, head, tail, before, after, alignment) = (p.lineSpacing, p.lineHeightMultiple, p.minimumLineHeight, p.maximumLineHeight, p.firstLineHeadIndent, p.headIndent, p.tailIndent, p.paragraphSpacingBefore, p.paragraphSpacing, p.alignment)
             byLetter = p.lineBreakMode == .byCharWrapping
+            start = p.baseWritingDirection == .rightToLeft ? 2 : p.baseWritingDirection == .leftToRight ? 1 : 0
         }
     }
     public private(set) var lines: [Line] = [], truncated = false, size = CGSize.zero
     /// How wide it is with the spaces that lines were broken at.
     public private(set) var wide: CGFloat = 0
-    /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end.
+    /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end. What goes to the left has its left end there.
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
+    /// Which way the letters go, where some go to the left.
+    public private(set) var ways: Ways?
+    /// Of such a text, the units that end a line.
+    private var ends: Set<Int> = []
 
     public init(_ units: [UInt16], _ runs: [Run], _ way: Way, hidden: [Bool]? = nil) {
-        advances = Self.advances(units, runs)
+        ways = Ways(units, way: way.start)
+        advances = Self.advances(units, runs, ways)
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, size: CGFloat)] = [], end = 0
@@ -112,9 +120,55 @@ import CoreGraphics
             close(at, n, seen, indent, last: true)
             break
         }
+        if ways != nil { ends = Set(units.indices.filter { [10, 13, 0x2028, 0x2029].contains(units[$0]) }); for one in lines where !(truncated && one.range.upperBound == n) { turn(one, units) } }
         size = CGSize(width: widest, height: bottom)
         let whole = way.width.isFinite ? way.width : widest
-        if way.alignment == .center || way.alignment == .right { for i in lines.indices { let s = lines[i].space, end = s.map { $0.to - 2 * way.pad } ?? whole; lines[i].x += (end - lines[i].x - lines[i].width) / (way.alignment == .center ? 2 : 1) } }
+        for i in lines.indices {
+            let rest = way.alignment == .center ? 0.5 : way.alignment == .right || way.sides && way.alignment == .natural && ways != nil && ways!.level(ofParagraphAt: lines[i].range.lowerBound) & 1 == 1 ? 1 : CGFloat(0)
+            if rest > 0 { let s = lines[i].space, end = s.map { $0.to - 2 * way.pad } ?? whole; lines[i].x += (end - lines[i].x - lines[i].width) * rest }
+        }
+    }
+
+    /// Puts the letters of a line where they are seen. The spaces that it was broken at are past its end, which may be the left one.
+    private mutating func turn(_ line: Line, _ units: [UInt16]) {
+        guard let ways else { return }
+        var end = line.range.upperBound
+        while end > line.range.lowerBound, [10, 13, 0x20, 0x2028, 0x2029].contains(units[end - 1]) { end -= 1 }
+        var x: CGFloat = 0
+        func put(_ r: Range<Int>, leftward: Bool) {
+            guard leftward else { for i in r { pens[i] = x; x += advances[i] }; return }
+            let from = x
+            for i in r { x += advances[i] }
+            var at = x
+            for i in r { at -= advances[i]; pens[i] = at }
+            x = max(from, x)
+        }
+        for r in ways.seen(line.range.lowerBound..<end) { put(r, leftward: ways.isLeftward(r.lowerBound)) }
+        guard end < line.range.upperBound else { return }
+        if ways.level(ofParagraphAt: line.range.lowerBound) & 1 == 0 { put(end..<line.range.upperBound, leftward: false); return }
+        x = 0
+        for i in end..<line.range.upperBound { x -= advances[i]; pens[i] = x }
+    }
+    /// The parts of a stretch of one line that go the same way, each with its left and its right end.
+    public func parts(_ r: Range<Int>) -> [(range: Range<Int>, from: CGFloat, to: CGFloat)] {
+        guard let ways, !r.isEmpty else { return [] }
+        var out: [(range: Range<Int>, from: CGFloat, to: CGFloat)] = [], at = r.lowerBound
+        while at < r.upperBound {
+            var end = at + 1
+            while end < r.upperBound, ways.levels[end] == ways.levels[at] { end += 1 }
+            out.append((at..<end, (at..<end).reduce(CGFloat.infinity) { min($0, pens[$1]) }, (at..<end).reduce(-CGFloat.infinity) { max($0, pens[$1] + advances[$1]) }))
+            at = end
+        }
+        return out
+    }
+    /// Where the caret is before the unit at `i` of a line: at the end where a letter is read from.
+    public func caret(_ i: Int, in line: Line) -> CGFloat {
+        guard let ways else { return i == line.range.lowerBound ? 0 : pens[min(i, pens.count - 1)] }
+        guard !line.range.isEmpty else { return 0 }
+        func after(_ i: Int) -> CGFloat { ways.isLeftward(i) ? pens[i] : pens[i] + advances[i] }
+        // Between two that go different ways it stays with the one that goes as the line does; what ends a line isn't seen.
+        if i > line.range.lowerBound, i == line.range.upperBound || ends.contains(i) || ways.levels[i - 1] < ways.levels[i] { return after(i - 1) }
+        return i < line.range.upperBound && ways.isLeftward(i) ? pens[i] + advances[i] : pens[i]
     }
 
     /// The same lines, each put in a width: 0 at its start, 0.5 in the middle, 1 at its end.
@@ -138,17 +192,18 @@ import CoreGraphics
     }
     private static func isLetter(_ c: UInt16) -> Bool { (0x41...0x5A).contains(c) || (0x61...0x7A).contains(c) || c > 0xBF }
 
-    static func advances(_ given: [UInt16], _ runs: [Run]) -> [CGFloat] {
+    static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil) -> [CGFloat] {
         var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false
         for run in runs {
             let end = min(units.count, at + run.count), kerned = run.room == nil
             if kerned { units = run.font.composed(units, at..<end) }
-            let joined = run.room == nil ? run.font.joined(units[at..<end], spaced: run.kern != 0) : []
+            let joined = run.room == nil ? run.font.joined(units[at..<end], spaced: run.kern != 0, ways) : [], arabic = ways == nil || run.room != nil ? [:] : run.font.arabic(units, at..<end)
             var last: Int?
             while at < end {
                 let c = units[at]
                 if let room = run.room { out[at] = room.width; at += 1; continue }
                 if c == CTFont.taken { at += 1; continue }
+                if let w = arabic[at] { out[at] = w == 0 ? 0 : w + run.kern; (last, after, flag) = (nil, false, false); at += 1; continue }
                 if c & 0xFC00 == 0xD800, at + 1 < units.count, units[at + 1] & 0xFC00 == 0xDC00 {
                     let letter = 0x10000 + (UInt32(c & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)), pair = (0x1F1E6...0x1F1FF).contains(letter)
                     out[at] = after || pair && flag ? 0 : run.font.advance(letter) + run.kern

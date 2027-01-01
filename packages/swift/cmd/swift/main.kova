@@ -80,6 +80,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         w.files[w.files.len() - 1].main = true
     }
     w->link()
+    w->check_repeats([w->module_named("main")])
     if of.len() > 0 {
         w->add_opening(w->module_named(app))
         for one in w->add_tests(w->module_named(of)) {

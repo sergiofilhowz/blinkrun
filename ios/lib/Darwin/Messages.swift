@@ -56,7 +56,6 @@ import Native
         (self.svm_len, self.svm_family, self.svm_reserved1, self.svm_port, self.svm_cid) = (svm_len, svm_family, svm_reserved1, svm_port, svm_cid)
     }
 }
-public let SCM_RIGHTS: Int32 = 1, SCM_TIMESTAMP: Int32 = 2, SCM_CREDS: Int32 = 3, SCM_TIMESTAMP_MONOTONIC: Int32 = 4
 
 // MARK: What goes along
 

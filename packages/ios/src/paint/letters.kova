@@ -48,6 +48,20 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         return ListError.Missing{ what: "font", id: id }
     }
     let look: ListFont = font
+    if (flags & 4) != 0 {
+        if e.fonts.folders.len() > 0 {
+            try e.fonts->open_folders(io)
+        }
+        let known: ?ListFont = e.fonts.known.get(id)
+        let set: gfx::FontSet = e.fonts->set_for(known ?? look, size, true)
+        var at: usize = 0
+        for c in clusters {
+            let word: String = utf8::replace_invalid(text[at..<(at + c.bytes)])
+            at += c.bytes
+            e.fonts->lay_picture(mut h, set, word, c, paint)
+        }
+        return
+    }
     // A line that was painted before, elsewhere maybe
     var words = List<u32>.new()
     var hash: u64 = 0
@@ -92,8 +106,14 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, id, size, io)
         let letter: Letter = e.fonts->letter(here, word)
         if letter.pictures {
+            // One that the app takes for a letter
             pictures = true
-            e.fonts->lay_picture(mut h, here, word, size, c, paint)
+            var x: f32 = c.x
+            if c.advance > 0.0 {
+                x += (c.advance - size) / 2.0
+            }
+            let place = Cluster{ bytes: c.bytes, x: x, y: c.y + 0.15 * size, advance: size }
+            e.fonts->lay_picture(mut h, here, word, place, paint)
             continue
         }
         var advance: f32 = 0.0
@@ -165,27 +185,37 @@ fn fit(natural: f32, grow: f32, slant: f32, advance: f32, x: f32, y: f32) raster
     return raster::Matrix{ a: grow * wide, b: 0.0, c: -slant * grow, d: grow, e: x + shift, f: y }
 }
 
-// An emoji: its picture, as large as the size says and in the middle of its place.
+// How much of its size the picture of a square is high in the font that we have for emoji, and how
+// much of that is under the line. Those of Apple's fill their box.
+const PICTURE_HIGH: f32 = 1.1
+const PICTURE_LOW: f32 = 0.205
+// A flag is narrower there than here.
+const FLAG: f32 = 0.83
+
+// An emoji: its picture, in a square that is as wide as the letter and stands on its place.
 fn (f: mut Fonts)->lay_picture(
     h: mut Hand,
     set: gfx::FontSet,
     text: String,
-    size: f32,
     c: Cluster,
     paint: gfx::Paint,
 ) {
+    var size: f32 = c.advance / PICTURE_HIGH
+    var foot: f32 = c.y
+    let first: ?utf8::Decoded = utf8::get(text, 0)
+    if first != null && first.code_point >= 0x1F1E6 && first.code_point <= 0x1F1FF {
+        size *= FLAG
+        foot -= c.advance * (1.0 - FLAG) / 2.0
+    }
     var runs = List<gfx::GlyphRun>.new()
     f.system->shape(set, size, text, gfx::TextOptions{ .. }, mut runs)
     var natural: f32 = 0.0
     for run in runs {
         natural += run.advance
     }
-    var pen: f32 = c.x
-    if c.advance > 0.0 {
-        pen += (c.advance - natural) / 2.0
-    }
+    var pen: f32 = c.x + (c.advance - natural) / 2.0
     for run in runs {
-        h.painter->draw_glyphs(mut f.system, run, pen, c.y, paint, false)
+        h.painter->draw_glyphs(mut f.system, run, pen, foot - PICTURE_LOW * size, paint, false)
         pen += run.advance
     }
 }
@@ -309,7 +339,11 @@ pub fn (e: mut Easel)->shape(
     if known == null || known.kind != FontKind.File {
         return null
     }
-    let options = gfx::TextOptions{ features: e.fonts.system->features(wishes), .. }
+    let options = gfx::TextOptions{
+        rtl: is_leftward(text),
+        features: e.fonts.system->features(wishes),
+        ..
+    }
     var runs = List<gfx::GlyphRun>.new()
     e.fonts.system->shape(known.set, KEPT_SIZE, text, options, mut runs)
     let grow: f32 = size / KEPT_SIZE

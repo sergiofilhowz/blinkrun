@@ -271,7 +271,6 @@ extension String: StringProtocol, RangeReplaceableCollection {
     init(_ bytes: UTF8View) { self = bytes._whole }
     init(_ units: UTF16View) { self = units._whole }
     init?(_ bytes: Substring.UTF8View) { self = bytes._whole }
-    init(_ scalars: Substring.UnicodeScalarView) { self = scalars._whole }
     init?(_ units: Substring.UTF16View) { self = units._whole }
     init<S: Sequence>(_ elements: S) where S.Element == Character {
         self.init()

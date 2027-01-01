@@ -44,10 +44,20 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
             let mark: u32 = m.mark()
             let thrown: Val = m->expr(n.a)
             if m.w.notes_throws {
-                let none: List<Val> = List<Val>.new()
-                m->ask_runtime("rt.thrown", none, lang::T_VOID)
+                // What a name has may have been thrown before: then it is from there.
+                let error: Val = m->loaded(m->take(m->convert(thrown, m.ids.any_error)))
+                if !m.c.ended() {
+                    var again: i64 = 0
+                    if m.w.node(n.a).kind == lang::Nk.Name {
+                        again = 1
+                    }
+                    let way: Val = Val.words(m.ids.int, [m.c->number(again)])
+                    m->ask_runtime("rt.thrown", [error, way], lang::T_VOID)
+                }
+                m->throw_value(error)
+            } else {
+                m->throw_value(thrown)
             }
-            m->throw_value(thrown)
             m->close(mark)
         }
         lang::Nk.Break, lang::Nk.Continue => m->leave_loop(n)

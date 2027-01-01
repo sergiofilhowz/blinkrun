@@ -21,6 +21,7 @@ final class Stage: UIView {
         plate.traitOverrides.userInterfaceLevel = .elevated
         plate.addSubview(c.view)
         plate.addSubview(grabber)
+        if way == .sheet { addGestureRecognizer(Pulls(self)) }
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
@@ -37,9 +38,9 @@ final class Stage: UIView {
             return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: [q])] : [q])
         case .popover: return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, plate.frame, in: [view])])
         case .sheet:
-            guard isGlass, let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
-            var all: [NSObject] = [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))]
-            if s.detents.count > 1 || s.prefersGrabberVisible { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24))) }
+            guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
+            var all: [NSObject] = isGlass ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
+            if let r = grab { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", r)) }
             return AskedPart(.other, all + [view])
         }
     }
@@ -58,18 +59,19 @@ final class Stage: UIView {
         plate.transform = .identity
         switch way {
         case .sheet:
-            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = s.height(most), r = s.preferredCornerRadius
-            isGlass = own < most
+            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = s.height(most), r = s.preferredCornerRadius, all = heights, low = all[0].high
+            let high = reach.map { max($0, low) } ?? (own < most ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
+            isGlass = high < full
             if isGlass {
-                // It is laid out as wide as the screen, and is a little smaller than that.
-                let k = (bounds.width - 16) / bounds.width, h = own + safe.bottom
-                plate.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+                // It is laid out as wide as the screen, and is a little smaller than that; on its way up to all of the screen less and less.
+                let from = all.last { $0.high < full }?.high ?? high, off = high <= from ? 8 : 8 * max(0, min(1, (full - 10 - high) / max(1, full - 10 - from))), k = (bounds.width - 2 * off) / bounds.width
+                plate.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: high)
                 plate.transform = CGAffineTransform(scaleX: k, y: k)
-                plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - 8 - h * k / 2)
-                plate.corners = r.map { [$0, $0, $0, $0] } ?? [38, 38, 55, 55]
+                plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - off - high * k / 2 + down)
+                plate.corners = [r ?? 38, r ?? 38, (r ?? 55) * off / 8, (r ?? 55) * off / 8]
             } else {
-                let top = safe.top + (below == nil ? 0 : 10)
-                plate.frame = CGRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
+                let top = bounds.maxY - full
+                plate.frame = CGRect(x: 0, y: top + down, width: bounds.width, height: full)
                 plate.corners = [r ?? 38, r ?? 38, 0, 0]
                 if above != nil { plate.transform = steppedBack }
                 below?.covered(by: self, nil)
@@ -99,6 +101,93 @@ final class Stage: UIView {
         c.stands(onGlass: isGlass, over: ground != nil)
         setNeedsDisplay()
     }
+    // MARK: A finger that has it
+
+    /// How much of it is up, of the height that it is laid out with, while a finger has it or it finds its place again.
+    private var reach: CGFloat?, moving: Timer?, goal: CGFloat?
+    /// As high as it gets.
+    private var full: CGFloat { bounds.height - (window?.safeAreaInsets.top ?? 0) - (below == nil ? 0 : 10) }
+    /// Where it may stand, the lowest first.
+    private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
+        guard let s = shown?.sheetPresentationController else { return [] }
+        let safe = window?.safeAreaInsets ?? .zero, most = bounds.height - safe.top - safe.bottom, full = full
+        return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
+    }
+    /// What it is taken by, in its own places, if it can be.
+    private var grab: CGRect? { guard way == .sheet, let s = shown?.sheetPresentationController, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
+    private var held: CGFloat { reach ?? plate.bounds.height }
+    /// Whether it goes with a finger that moves up or down, and not what scrolls in it.
+    func takes(_ d: CGFloat, from s: UIScrollView) -> Bool {
+        guard way == .sheet, let how = shown?.sheetPresentationController else { return false }
+        return d < 0 ? how.prefersScrollingExpandsWhenScrolledToEdge && held < (heights.last?.high ?? 0) - 0.5 : s.contentOffset.y <= s.ends.y.lowerBound + 0.5
+    }
+    fileprivate func taken() -> CGFloat { moving?.invalidate(); (moving, goal) = (nil, nil); reach = held; return held }
+    /// Past where it may stand it gives way less and less; above all of the screen there is nothing.
+    fileprivate func pulled(to up: CGFloat) {
+        func band(_ x: CGFloat, _ room: CGFloat) -> CGFloat { room * (1 - 1 / (0.55 * x / room + 1)) }
+        let all = heights, low = all[0].high, top = all[all.count - 1].high
+        reach = up > top ? (top < full ? top + band(up - top, top / 2) : top) : up < low && shown?.isModalInPresentation == true ? low - band(low - up, 200) : up
+        place()
+    }
+    /// How large a sheet is that stands off the edges, of what it is laid out as.
+    var shrinks: CGFloat? { isGlass ? plate.transform.a : nil }
+    /// How far a finger is over the largest height, where what scrolls in it goes on.
+    fileprivate func past(_ up: CGFloat) -> CGFloat { max(0, up - (heights.last?.high ?? 0)) }
+    /// The finger left it at a speed, in points a second down. It goes to the height that is nearest to where it would be a
+    /// tenth of a second later, or away: that is a height of 0. From a thousand points a second on, it goes to the next one.
+    fileprivate func left(_ speed: CGFloat) {
+        guard let c = shown, let how = c.sheetPresentationController, let now = reach else { return }
+        let all = heights, soon = now - speed * 0.1
+        let next = speed > 1000 ? all.last { $0.high < now - 0.5 } : speed < -1000 ? all.first { $0.high > now + 0.5 } ?? all.last : all.min { abs($0.high - soon) < abs($1.high - soon) }
+        if speed > 1000 ? next == nil : soon < (next?.high ?? 0) && soon < all[0].high / 2 {
+            if !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false { return sendAway(c, how, push: Double(speed / max(1, now))) }
+            how.delegate?.presentationControllerDidAttemptToDismiss(how)
+        }
+        stand((next ?? all[0]).at, speed)
+    }
+    private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0) {
+        guard let how = shown?.sheetPresentationController else { return }
+        let was = how.now?.identifier
+        how.selectedDetentIdentifier = d.identifier
+        finds(speed)
+        guard was != d.identifier else { return }
+        how.chose?(d.identifier)
+        (how.delegate as? any UISheetPresentationControllerDelegate)?.sheetPresentationControllerDidChangeSelectedDetentIdentifier(how)
+    }
+    /// The app gave it other heights, or chose another of them.
+    func resized() {
+        guard way == .sheet, window != nil, let swing, !swing.isMoving, !goes, UIView.areAnimationsEnabled else { return place() }
+        reach = held
+        finds(0)
+    }
+    /// From where it is to where it is to stand.
+    private func finds(_ speed: CGFloat) {
+        guard let how = shown?.sheetPresentationController, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
+        guard goal != to else { return }
+        moving?.invalidate()
+        guard abs(from - to) > 0.1 || abs(speed) > 1 else { (reach, goal, moving) = (nil, nil, nil); return place() }
+        goal = to
+        let began = Frame.time, w = 18.257, a = Double(from - to), v = -Double(speed)
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, self.moving === t else { return t.invalidate() }
+                let age = Frame.time - began
+                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else { self.reach = to + CGFloat((a + (v + w * a) * age) * exp(-w * age)) }
+                self.place()
+            }
+        }
+        moving = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+    /// How much of it is still there, as a finger takes it away.
+    private var rest: CGFloat { guard way == .sheet, let reach, let low = heights.first?.high, low > 0 else { return 1 }; return max(0, min(1, reach / low)) }
+    private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
+        self.push = push
+        how.delegate?.presentationControllerWillDismiss(how)
+        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
+    }
+    private var push = 0.0
+
     /// On its way in or out: a sheet from under the screen, a question a fifth too large and hardly to be seen. What has an arrow comes out of its end.
     private var swing: Swing?, goes = false
     private var share: CGFloat { guard let p = swing?.part else { return goes ? 0 : 1 }; return goes ? 1 - p : p }
@@ -129,7 +218,8 @@ final class Stage: UIView {
             s.move(plate.layer, "opacity", 1, 0)
             return s.after { [self] in removeFromSuperview(); done() }
         }
-        let s = way == .sheet ? Swing.sheet : .question
+        let s = way == .sheet ? Swing.sheet(push: push) : .question
+        moving?.invalidate()
         below?.covered(by: nil, s)
         (swing, goes) = (s, true)
         if way == .sheet { s.move(plate.layer, "position", CGPoint.zero, CGPoint(x: 0, y: bounds.maxY - plate.frame.minY), adds: true) } else { s.move(plate.layer, "opacity", 1, 0) }
@@ -180,7 +270,7 @@ final class Stage: UIView {
     }
     private let glow = Looks.Glow(0.11, spread: 55)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share
+        let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
         guard isGlass, ground == nil, share > 0 else { return }
         list.save()
@@ -199,16 +289,98 @@ final class Stage: UIView {
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
         Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
     }
-    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self && shade == 0 && way == .sheet ? nil : v }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        if let grab, isUserInteractionEnabled, grab.contains(convert(p, to: plate)) { return self }
+        let v = super.hitTest(p, with: event)
+        return v === self && shade == 0 && way == .sheet ? nil : v
+    }
     /// A tap next to it sends it away, unless it is a question that has to be answered.
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
-        guard let c = shown, let p = t.first?.location(in: self), !plate.frame.contains(p) else { return }
+        guard let c = shown, let p = t.first?.location(in: self) else { return }
+        // A tap on the short line goes on to the next height, and from the last to the first.
+        if let grab, grab.contains(convert(p, to: plate)) {
+            let all = heights, i = all.firstIndex { $0.at.identifier == c.sheetPresentationController?.now?.identifier } ?? 0
+            if all.count > 1 { reach = held; stand(all[(i + 1) % all.count].at) }
+            return
+        }
+        guard !plate.frame.contains(p) else { return }
         if let a = c as? UIAlertController { if a.preferredStyle == .actionSheet { a.answer(a.actions.first { $0.style == .cancel }) }; return }
         guard let how = c.presentationController else { return }
         guard !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false else { how.delegate?.presentationControllerDidAttemptToDismiss(how); return }
-        how.delegate?.presentationControllerWillDismiss(how)
-        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
+        sendAway(c, how)
     }
+}
+/// A finger on a sheet, or next to it: the sheet goes with it.
+private final class Pulls: UIGestureRecognizer {
+    private unowned let stage: Stage
+    /// Knows how fast the finger is, for what scrolls.
+    private let pan = UIPanGestureRecognizer()
+    /// As fast as its last step, by a quarter, and for the rest as the one before: also when it has rested since.
+    private var steps: (last: CGFloat, before: CGFloat?) = (0, nil), time = 0.0
+    private var speed: CGFloat { 0.25 * steps.last + 0.75 * (steps.before ?? steps.last) }
+    /// What scrolls under the finger, and how far it went on with it when there was no more sheet.
+    private var under: UIScrollView?, over: CGFloat = 0, sooner: CGFloat = 0
+    private var start = CGPoint.zero, before = CGPoint.zero, began = 0.0, from: (finger: CGFloat, up: CGFloat) = (0, 0), isOut = false
+    init(_ s: Stage) { stage = s; super.init(target: nil, action: nil) }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
+        guard fingers.count == 1, let f = fingers.first else { return }
+        let p = f.location(in: nil)
+        (start, before, began, time, steps, under, over) = (p, p, f.timestamp, f.timestamp, (0, nil), nil, 0)
+        pan.starts(p, began)
+    }
+    /// It goes on from where the finger was just before.
+    private func knows(_ p: CGPoint, _ f: UITouch) -> Bool {
+        let d = CGPoint(x: p.x - start.x, y: p.y - start.y)
+        guard abs(d.y) >= 10 else { return false }
+        for v in sequence(first: f.view ?? stage, next: \.superview) {
+            if v === stage { break }
+            if v.isOthers(d) { state = .failed; return false }
+            if let s = v as? UIScrollView, s.isScrollEnabled, s.goes.y {
+                if s.follows(d) { state = .failed; return false }
+                under = under ?? s
+            }
+        }
+        let up = stage.taken()
+        sooner = max(0, -(p.y - before.y))
+        (from, isOut) = ((before.y, up), stage.convert(start, from: nil).y < stage.bounds.maxY - up)
+        return true
+    }
+    private func goes(_ p: CGPoint) {
+        // Next to it, it waits for the finger to come to its edge.
+        let up = isOut ? min(from.up, stage.bounds.maxY - stage.convert(p, from: nil).y) : from.up - (p.y - from.finger)
+        stage.pulled(to: up)
+        guard let under, !isOut else { return }
+        // What scrolls had the finger a picture sooner.
+        let more = stage.past(up + sooner)
+        if more > 0, over == 0 { under.taken() }
+        if more != over { under.dragged(by: CGPoint(x: 0, y: over - more)) }
+        if more == 0, over > 0 { under.released(.zero) }
+        over = more
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent) {
+        guard let f = fingers.first, t.contains(f) else { return }
+        let p = f.location(in: nil)
+        pan.sees(p, f.timestamp)
+        if f.timestamp - time > 0.004 { steps = ((p.y - before.y) / (f.timestamp - time), time == began ? nil : steps.last); time = f.timestamp }
+        defer { before = p }
+        if state == .possible {
+            if abs(p.x - start.x) >= 10, abs(p.x - start.x) > abs(p.y - start.y) { state = .failed }
+            let late = pan.isLate(hypot(p.x - start.x, p.y - start.y), f.timestamp)
+            guard state == .possible, !late, knows(p, f) else { return }
+            state = .began
+            goes(p)
+        } else if [.began, .changed].contains(state) { goes(p); state = .changed }
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) {
+        guard let f = fingers.first, t.contains(f) else { return }
+        // One that was too quick for that is known by where it left.
+        if state == .possible, knows(f.location(in: nil), f) { state = .began }
+        guard [.began, .changed].contains(state) else { if state == .possible { state = .failed }; return }
+        state = .ended
+        if over > 0 { under?.released(CGPoint(x: 0, y: pan.left().y)) }
+        stage.left(speed)
+    }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { if [.began, .changed].contains(state) { state = .cancelled; stage.left(0) } else { state = .failed } }
 }
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {

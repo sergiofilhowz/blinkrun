@@ -535,6 +535,9 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         }
         if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
+            if i == 1 {
+                w->problem(bind, "a property wrapper is for one variable, not for several")
+            }
         }
         if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
             // Who watches it by its name is told.

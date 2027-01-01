@@ -231,6 +231,8 @@ import CoreGraphics
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
+    /// The finger that moved so far is for something that lies in it, and nothing around that goes with it.
+    @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
     open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
     open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
     open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
