@@ -1,0 +1,49 @@
+// Functions of real numbers: `sin`, `exp`, `log`, `pow` and the rest of what C has for a `double`.
+// Each answer is worked out to some 70 bits before it is rounded, so it is the number nearest to
+// the true one but for a case in thousands, and the same on every machine. Apple's are those too
+// but for a few in a hundred (`sin`, `cos`) or in a thousand (`exp`, `log`, `pow`).
+//
+// What they look up is in tables.kova, which tools/real_table.py writes.
+
+import std::math
+
+// What is left of x after all whole y, with x's sign
+pub fn fmod(x: f64, y: f64) f64 {
+    if math::is_inf(x) || y == 0.0 || math::is_nan(y) {
+        return f64.NAN
+    }
+    return x % y
+}
+
+// What is left of x after as many y as come nearest to it, the even count of two as near
+pub fn remainder(x: f64, y: f64) f64 {
+    if math::is_nan(x) || math::is_inf(x) || y == 0.0 || math::is_nan(y) {
+        return f64.NAN
+    }
+    let size: f64 = math::abs(y)
+    if math::is_inf(y) {
+        return x
+    }
+    var rest: f64 = math::abs(x)
+    if size <= 8.98846567431158e307 {
+        rest = rest % (size + size)
+    }
+    // Half of a small number may be none.
+    if size < 1e-300 {
+        if rest + rest > size {
+            rest -= size
+            if rest + rest >= size {
+                rest -= size
+            }
+        }
+    } else if rest > 0.5 * size {
+        rest -= size
+        if rest >= 0.5 * size {
+            rest -= size
+        }
+    }
+    if (f64.to_bits(x) >> 63) == 1 {
+        return -rest
+    }
+    return rest
+}
