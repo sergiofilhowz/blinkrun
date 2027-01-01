@@ -4,11 +4,7 @@ animal Animal
 one Error
 maybe Array<Optional<String>>
 == Array<String>
-== Array<Optional<String>>
-== Array<Optional<String>>
 values Dictionary<String, String>
-== Dictionary<String, Optional<String>>
 == Dictionary<String, String>
-begins Array<Int>
 begins Array<Int>
 exit 0

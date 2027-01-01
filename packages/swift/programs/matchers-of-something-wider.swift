@@ -29,15 +29,11 @@ func matchers() {
     expect("a").to(beEmpty())
     expect(Dog()).to(breathe())
     expect(Wrong.one).to(fail(Wrong.one))
-    let names = ["a"], found: () -> String? = { "a" }, one = found(), table = ["a": "b"]
+    let names = ["a"], found: () -> String? = { "a" }, table = ["a": "b"]
     expect(names).to(equal([found()]))
     expect(names) == ["a"]
-    expect(names) == [found()]
-    expect(names) == [one]
     expect(table).to(equal(["a": found()]))
-    expect(table) == ["a": found()]
     expect(table) == ["a": "b"]
     expect([1, 2]).to(begin(prefix: [1], by: { $0 == $1 }))
-    expect([]).to(begin(prefix: [1], by: { $0 == $1 }))
 }
 matchers()

@@ -608,6 +608,8 @@ pub const OF_A_BOUND: u32 = 2
 
 // The same of what a closure gives, which may never come back.
 const OF_A_BODY: u32 = 3
+// An argument of what Swift has from C, and not of a function of Swift
+pub const OF_C: u32 = 4
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -873,6 +875,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 return true
             }
             if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
+                return true
+            }
+            if c.kind == Ck.Argument && c.c == OF_C && w->goes_to_bytes(a, b) {
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1872,6 +1877,44 @@ fn (w: mut Program)->relate_pointer(a: u32, b: u32, to: u32, how: Ck, node: u32)
         _ => {}
     }
     return false
+}
+
+// C takes bytes of no type, and those of the other sign, where it asks for a `const uint8_t *`:
+// `adler32(1, bytes.baseAddress, n)`.
+fn (w: mut Program)->goes_to_bytes(given: u32, asked: u32) bool {
+    var a: u32 = given
+    var b: u32 = asked
+    if w.unwrapped(b) != 0 {
+        b = w->head(w.unwrapped(b))
+        if w.unwrapped(a) != 0 {
+            a = w->head(w.unwrapped(a))
+        } else {
+            w->cost(SC_OPTIONAL)
+        }
+    }
+    let changes: bool = w.is_core(b, W_BIG_UNSAFE_MUTABLE_POINTER)
+    if !changes && !w.is_core(b, W_BIG_UNSAFE_POINTER) {
+        return false
+    }
+    let of: u32 = w->head(w.types.part(b, 0))
+    if !w.is_core(of, W_BIG_INT8) && !w.is_core(of, W_BIG_UINT8) {
+        return false
+    }
+    var goes: bool = w.is_core(a, W_BIG_UNSAFE_MUTABLE_RAW_POINTER)
+    if !changes {
+        goes = goes || w.is_core(a, W_BIG_UNSAFE_RAW_POINTER)
+    }
+    if (
+        w.is_core(a, W_BIG_UNSAFE_MUTABLE_POINTER)
+        || (!changes && w.is_core(a, W_BIG_UNSAFE_POINTER))
+    ) {
+        let its: u32 = w->head(w.types.part(a, 0))
+        goes = w.is_core(its, W_BIG_INT8) || w.is_core(its, W_BIG_UINT8)
+    }
+    if goes {
+        w->cost(SC_POINTER)
+    }
+    return goes
 }
 
 // `&x`, `x` being an `a`.

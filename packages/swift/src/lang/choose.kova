@@ -2339,6 +2339,10 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
         }
         let a: u32 = w->given_for(arg, flags)
         let b: u32 = w->head(wanted)
+        var from: u32 = 0
+        if decl != 0 && w.is_of_c(decl) {
+            from = OF_C
+        }
         if w->must_wait(a, b, Ck.Argument) {
             w->add(
                 Con{
@@ -2349,12 +2353,14 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                     waits: false,
                     a: a,
                     b: b,
-                    c: 0,
+                    c: from,
                     d: 0,
                     node: arg.node,
                 },
             )
-        } else if !w->relate(a, b, Ck.Argument, arg.node) {
+        } else if (
+            !w->relate(a, b, Ck.Argument, arg.node) && !(from == OF_C && w->goes_to_bytes(a, b))
+        ) {
             return w->fail_between(arg.node, a, b)
         }
     }
@@ -2373,6 +2379,12 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
         result = w->erase(result)
     }
     return w->relate(w->head(result), w->head(c.b), Ck.Equal, c.node)
+}
+
+// Whether a function may be one that Apple's Swift has from C: our own library has them in Swift.
+fn (w: Program).is_of_c(decl: u32) bool {
+    let module: u32 = w.module_of(decl)
+    return module != w.core && w.modules[usize(module)].library
 }
 
 // The type of an argument. What is left of `+=` is a place, unless that `+=` takes an object.
@@ -3740,7 +3752,10 @@ fn (w: mut Program)->next_step() Step {
             }
             Ck.Operator => {
                 if best.rank > 190 {
-                    let rank: u32 = w->operator_rank(c)
+                    var rank: u32 = w->operator_rank(c)
+                    if rank == 200 && w->is_told_later(c.b, 0) {
+                        rank = 201
+                    }
                     if best.rank > rank {
                         best = Step{ kind: Sk.Operator, at: u32(i), rank: rank }
                     }
@@ -3931,6 +3946,9 @@ fn (w: mut Program)->next_step() Step {
     }
     if !open {
         return best
+    }
+    if best.rank == 201 {
+        best.rank = 200
     }
     if best.kind == Sk.Operator && (best.rank == 200 || best.rank == 190) {
         let c: Con = w.s.cons[usize(best.at)]
@@ -4235,7 +4253,8 @@ fn (w: mut Program)->takes_open_sum(c: Con) bool {
 }
 
 fn (w: mut Program)->is_open_sum(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.kind == Ck.Operator && !c.done && w->head(c.b) == v {
             return true
@@ -4403,6 +4422,33 @@ fn (w: mut Program)->operator_rank(c: Con) u32 {
     return 195
 }
 
+// Whether what an operator gives goes to a function of something that isn't known yet: of
+// `Big(8 * 3).divisor(with: 2 * 9)`, where that `init` may be one that fails, the first comes
+// first.
+fn (w: mut Program)->is_told_later(result: u32, depth: usize) bool {
+    let goes: u32 = w->head(result)
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let one: Con = w.s.cons[w.s.cons_in.at(place)]
+        var given: u32 = 0
+        match one.kind {
+            Ck.Member => given = one.d
+            Ck.Operator => given = one.d + 1
+            _ => {}
+        }
+        if one.done || given == 0 {
+            continue
+        }
+        let call: CallInfo = w.s.calls[usize(given) - 1]
+        for k in 0..<usize(call.count) {
+            if w->head(w.s.args[usize(call.first) + k].type) != goes {
+                continue
+            }
+            return one.kind == Ck.Member || (depth < 16 && w->is_told_later(one.b, depth + 1))
+        }
+    }
+    return false
+}
+
 // `bytes.reduce(0) { $0 | $1 } == 0`: both sides may be a literal as far as is known, but the
 // closure says more of one. So it does in `all.reduce(.zero) { $0 + $1.place } / 2.0`. The place of
 // its condition + 1, or 0.
@@ -4517,7 +4563,8 @@ fn (w: mut Program)->is_given_away(v: u32) bool {
 // Whether this goes into what a call is given beside something known:
 // `one.map { has($0) ? [$0] : [] } ?? all`, where `all` is a set.
 fn (w: mut Program)->goes_beside_known(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || (c.kind != Ck.Convert && c.kind != Ck.Give) || w->head(c.a) != v {
             continue
@@ -4530,7 +4577,8 @@ fn (w: mut Program)->goes_beside_known(v: u32) bool {
         if upper != 0 && w.types.kind(upper) == Kd.Nominal && !w.types.has(upper, HAS_VAR) {
             return true
         }
-        for k in 0..<w.s.cons.len() {
+        for spot in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let k: usize = w.s.cons_in.at(spot)
             // That call being chosen: `$0` → T, `all` → T
             let on: Con = w.s.cons[k]
             if on.done || on.kind != Ck.Argument || w->head(on.a) != goal {
@@ -4545,7 +4593,8 @@ fn (w: mut Program)->goes_beside_known(v: u32) bool {
                 return true
             }
         }
-        for k in 0..<w.s.cons.len() {
+        for spot in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let k: usize = w.s.cons_in.at(spot)
             let pick: Con = w.s.cons[k]
             if pick.done || pick.kind != Ck.Pick || pick.b == 0 {
                 continue
@@ -4585,7 +4634,8 @@ fn (w: mut Program)->is_of_awaited(v: u32) bool {
             return true
         }
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
             continue
@@ -4600,7 +4650,8 @@ fn (w: mut Program)->is_of_awaited(v: u32) bool {
 
 // Whether a closure of which it is known what it takes says what this is.
 fn (w: mut Program)->is_of_closure(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done {
             continue
@@ -4635,7 +4686,8 @@ fn (w: mut Program)->is_of_closure(v: u32) bool {
 
 // The other one of `Double` and `CGFloat`, if something of it goes where `v` is too; or 0.
 fn (w: mut Program)->other_float(v: u32, one: u32) u32 {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.b) != v {
             continue
@@ -4654,7 +4706,8 @@ fn (w: mut Program)->comes_to(of: u32, v: u32) bool {
     if from == v {
         return true
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if !c.done && c.kind == Ck.Convert && w->head(c.a) == from && w->head(c.b) == v {
             return true
@@ -4665,7 +4718,8 @@ fn (w: mut Program)->comes_to(of: u32, v: u32) bool {
 
 // Whether what a call gives goes here too, and isn't known yet: `same(all[0], [1])`
 fn (w: mut Program)->is_told_by_call(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument && c.kind != Ck.Give) {
             continue
@@ -4687,7 +4741,8 @@ fn (w: mut Program)->is_told_by_call(v: u32) bool {
 
 // Whether a function that isn't chosen yet says what this is: `observe(request.all, known: [[1]])`
 fn (w: mut Program)->is_of_function(v: u32) bool {
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) {
             continue
@@ -4697,7 +4752,8 @@ fn (w: mut Program)->is_of_function(v: u32) bool {
         if w.types.kind(from) != Kd.Var || w.types.kind(to) != Kd.Function || !w.occurs(v, to) {
             continue
         }
-        for k in 0..<w.s.cons.len() {
+        for spot in 0..<w.s.cons_in.count(w.s.cons.len()) {
+            let k: usize = w.s.cons_in.at(spot)
             let pick: Con = w.s.cons[k]
             if pick.done || (pick.kind != Ck.Pick && pick.kind != Ck.Member) {
                 continue
@@ -5491,7 +5547,8 @@ fn (w: mut Program)->may_be_wider(v: u32) bool {
     if b.lower == 0 || w.types.kind(b.lower) != Kd.Nominal || w.types.has(b.lower, HAS_VAR) {
         return false
     }
-    for i in 0..<w.s.cons.len() {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
         let c: Con = w.s.cons[i]
         if c.done {
             continue
@@ -5921,7 +5978,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
                 let more: u64 = (best.score - before) >> u64(SC_OPTIONAL)
                 let wraps: bool = more % (1 << u64(SC_UPCAST - SC_OPTIONAL)) != 0
                 plain = plain || (!wraps && w->is_plain_operator(choice))
-                if !w.has_list() {
+                if !w.has_list() || w.is_operator(chosen.name) {
                     // `same([5], all.found())`, where a `found` gives a `Set`: with one that gives
                     // a list the `[5]` costs nothing.
                     near->push(k)

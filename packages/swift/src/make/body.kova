@@ -1531,7 +1531,10 @@ fn (m: mut Maker)->make_new(id: u32, key: Key) {
     let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
     let result: u32 = m.w.types.result(type)
     var list = List<u32>.new()
-    let args: List<Val> = m->take_params(mut list, type)
+    var args: List<Val> = m->take_params(mut list, type)
+    for i in 0..<args.len() {
+        args[i].place = (m.w.types.param_flags(type, i) & lang::ARG_INOUT) != 0
+    }
     m->entry(list)
     let l: Layout = m->class_fields(key.type)
     let object: u32 = m->new_object(key.type, i64(l.size))
