@@ -821,6 +821,9 @@ static const uint8_t lib_Dispatch_Time_swift[] = {
 static const uint8_t lib_Foundation_AccessControl_swift[] = {
 #embed "../../ios/lib/Foundation/AccessControl.swift"
 };
+static const uint8_t lib_Foundation_Associated_swift[] = {
+#embed "../../ios/lib/Foundation/Associated.swift"
+};
 static const uint8_t lib_Foundation_AsyncText_swift[] = {
 #embed "../../ios/lib/Foundation/AsyncText.swift"
 };
@@ -1022,6 +1025,9 @@ static const uint8_t lib_Foundation_Thread_swift[] = {
 static const uint8_t lib_Foundation_TimeZone_swift[] = {
 #embed "../../ios/lib/Foundation/TimeZone.swift"
 };
+static const uint8_t lib_Foundation_Truncating_swift[] = {
+#embed "../../ios/lib/Foundation/Truncating.swift"
+};
 static const uint8_t lib_Foundation_Trust_swift[] = {
 #embed "../../ios/lib/Foundation/Trust.swift"
 };
@@ -1093,6 +1099,9 @@ static const uint8_t lib_Native_Waiting_swift[] = {
 };
 static const uint8_t lib_OSLog_OSLog_swift[] = {
 #embed "../../ios/lib/OSLog/OSLog.swift"
+};
+static const uint8_t lib_ObjectiveC_ObjectiveC_swift[] = {
+#embed "../../ios/lib/ObjectiveC/ObjectiveC.swift"
 };
 static const uint8_t lib_Observation_Observation_swift[] = {
 #embed "../../ios/lib/Observation/Observation.swift"
@@ -1667,6 +1676,9 @@ static const uint8_t modules_UIKit_Segments_swift[] = {
 static const uint8_t modules_UIKit_Sheets_swift[] = {
 #embed "../../ios/modules/UIKit/Sheets.swift"
 };
+static const uint8_t modules_UIKit_Shortcuts_swift[] = {
+#embed "../../ios/modules/UIKit/Shortcuts.swift"
+};
 static const uint8_t modules_UIKit_Slider_swift[] = {
 #embed "../../ios/modules/UIKit/Slider.swift"
 };
@@ -2063,6 +2075,7 @@ static const struct {
     {"lib/Dispatch/Queue.swift", lib_Dispatch_Queue_swift, sizeof lib_Dispatch_Queue_swift},
     {"lib/Dispatch/Time.swift", lib_Dispatch_Time_swift, sizeof lib_Dispatch_Time_swift},
     {"lib/Foundation/AccessControl.swift", lib_Foundation_AccessControl_swift, sizeof lib_Foundation_AccessControl_swift},
+    {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift},
     {"lib/Foundation/AttributedString.swift", lib_Foundation_AttributedString_swift, sizeof lib_Foundation_AttributedString_swift},
     {"lib/Foundation/Bridge.swift", lib_Foundation_Bridge_swift, sizeof lib_Foundation_Bridge_swift},
@@ -2130,6 +2143,7 @@ static const struct {
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift},
+    {"lib/Foundation/Truncating.swift", lib_Foundation_Truncating_swift, sizeof lib_Foundation_Truncating_swift},
     {"lib/Foundation/Trust.swift", lib_Foundation_Trust_swift, sizeof lib_Foundation_Trust_swift},
     {"lib/Foundation/URL.swift", lib_Foundation_URL_swift, sizeof lib_Foundation_URL_swift},
     {"lib/Foundation/URLCache.swift", lib_Foundation_URLCache_swift, sizeof lib_Foundation_URLCache_swift},
@@ -2154,6 +2168,7 @@ static const struct {
     {"lib/Native/Unready.swift", lib_Native_Unready_swift, sizeof lib_Native_Unready_swift},
     {"lib/Native/Waiting.swift", lib_Native_Waiting_swift, sizeof lib_Native_Waiting_swift},
     {"lib/OSLog/OSLog.swift", lib_OSLog_OSLog_swift, sizeof lib_OSLog_OSLog_swift},
+    {"lib/ObjectiveC/ObjectiveC.swift", lib_ObjectiveC_ObjectiveC_swift, sizeof lib_ObjectiveC_ObjectiveC_swift},
     {"lib/Observation/Observation.swift", lib_Observation_Observation_swift, sizeof lib_Observation_Observation_swift},
     {"lib/PackageDescription/PackageDescription.swift", lib_PackageDescription_PackageDescription_swift, sizeof lib_PackageDescription_PackageDescription_swift},
     {"lib/PackageDescription/Targets.swift", lib_PackageDescription_Targets_swift, sizeof lib_PackageDescription_Targets_swift},
@@ -2345,6 +2360,7 @@ static const struct {
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift},
+    {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift},
     {"modules/UIKit/Slider.swift", modules_UIKit_Slider_swift, sizeof modules_UIKit_Slider_swift},
     {"modules/UIKit/SmallControls.swift", modules_UIKit_SmallControls_swift, sizeof modules_UIKit_SmallControls_swift},
     {"modules/UIKit/Solver.swift", modules_UIKit_Solver_swift, sizeof modules_UIKit_Solver_swift},

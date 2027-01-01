@@ -2090,6 +2090,15 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
             texts = 0
         }
         w->look_in(type, c.c, true, file)
+        if (
+            c.c == W_OP_EQUAL
+            && w.types.kind(type) == Kd.Nominal
+            && w.decl(w.types.at(type).a).kind.is_class()
+            && w->has_literal(call)
+        ) {
+            // `number == 1`: the `==` of `NSObject` takes no literal, `Equatable`'s two of one type.
+            w->look_in_protocol(w.core_type(W_BIG_EQUATABLE), type, c.c, true, file)
+        }
         var inner: u32 = w.unwrapped(type)
         if inner == 0 && beside_nil {
             w->look_in(w->optional(type), c.c, true, file)
@@ -2374,6 +2383,16 @@ fn (w: mut Program)->look_globals(name: u32, file: u32) {
 }
 
 // Only those that stand where this one does
+fn (w: mut Program)->has_literal(call: CallInfo) bool {
+    for i in 0..<usize(call.count) {
+        let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(type) == Kd.Var && w.info(type).kind == V_LITERAL {
+            return u32(w.info(type).lit) != LIT_NIL
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->keep_operators(first: usize, wanted: u32) {
     var i: usize = first
     for i < w.s.choices.len() {
