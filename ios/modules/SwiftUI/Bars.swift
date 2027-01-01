@@ -306,7 +306,7 @@ extension EnvironmentValues {
     func lit(_ s: ColorScheme?) -> EnvironmentValues { guard let s, s != colorScheme else { return self }; var e = self; e.colorScheme = s; return e }
     /// What a button in a bar starts from, whatever the screen beside it said.
     mutating func dress(forBar at: ToolbarItemPlacement.Own) {
-        for name in ["foregroundStyle", "inList", "tint", "buttonStyle", "labelStyle", "fontWeight", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
+        for name in ["foregroundStyle", "inList", "inForm", "tint", "buttonStyle", "labelStyle", "fontWeight", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
         self[told: "barTint"] = told["tint"]
         if let s: ColorScheme = told("barScheme") { colorScheme = s }
         self[told: "inBar"] = [at]

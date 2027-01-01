@@ -227,6 +227,9 @@ extension ListStyle where Self == GroupedListStyle { public nonisolated static v
 extension ListStyle where Self == SidebarListStyle { public nonisolated static var sidebar: Self { Self() } }
 extension ListStyle where Self == InsetListStyle { public nonisolated static var inset: Self { Self() } }
 public struct Form<Content: View>: Basic { let content: Content; public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() } }
+/// A `Form` of anything, for the list that it is made as.
+protocol Filled {}
+extension Form: Filled {}
 /// To a view of its own, or to the one that the stack has for a value.
 public struct NavigationLink<Label: View, Destination: View>: Basic {
     let to: Destination?, value: AnyHashable?, label: Label

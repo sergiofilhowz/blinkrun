@@ -27,6 +27,8 @@ import Foundation
     public var along: CGFloat?
     /// It lies beside what it is a part of, which has the identifier that was given to both.
     public var isBeside = false
+    /// How far what is in it is moved aside, and what comes after its scroll bars
+    var aside: CGFloat = 0, after: [NSObject] = []
     public init(_ k: Kind? = nil, _ inside: [NSObject]? = nil, byPlace: Bool = false, frame: CGRect? = nil, symbol: String? = nil) { (kind, self.inside, self.byPlace, self.frame, self.symbol) = (k, inside, byPlace, frame, symbol) }
 }
 /// An element that only a test finds: there is no view for it.
@@ -82,15 +84,21 @@ final class AskedPiece: UIAccessibilityElement {
         case let s as UISwitch: t.frame.size.width = max(63, s.bounds.width)
         case let f as UITextField where f.isSecureTextEntry: (t.placeholder, t.hasFocus, t.label) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder, ""); t.value = (f.text ?? "").isEmpty ? nil : String(repeating: "•", count: f.text!.count)
         case let f as UITextField: (t.placeholder, t.hasFocus) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder); if (f.text ?? "").isEmpty { t.value = nil }; if t.label == t.placeholder || t.label == f.text { t.label = "" }
+        case let i as UIImageView: if let n = i.image?.symbolName { if t.identifier.isEmpty { t.identifier = n }; if t.label.isEmpty { t.label = SymbolWords.low(n) } }
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
         default: break
         }
-        let inside = part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        var over: [NSObject]?
+        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         t.kids = inside.flatMap { of($0, t.isEnabled) }
         if part?.byPlace == true { sort(&t.kids) }
+        if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView { t.bars(s) }
+        if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
         return [t]
     }
+    private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing]) {
         all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.frame.minX < b.frame.minX : a.frame.minY < b.frame.minY }
@@ -117,16 +125,37 @@ final class AskedPiece: UIAccessibilityElement {
         for (trait, kind) in [(UIAccessibilityTraits.keyboardKey, Kind.key), (.link, .link), (.searchField, .searchField), (.button, .button), (.adjustable, .slider), (.staticText, .staticText), (.header, .staticText), (.image, .image)] where traits.contains(trait) { return kind }
         return v is UIScrollView ? .scrollView : .other
     }
-    /// The bars that say how far a view has scrolled: Xcode's tests see each of them twice.
+    /// The bars that say how far a view has scrolled: Xcode's tests see each of them twice, but for those of tables and of text.
     private func bars(_ s: UIScrollView) {
         let i = s.adjustedContentInset, size = s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
-        func bar(_ name: String, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect) {
+        func bar(_ name: String, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0) {
             let t = Thing(s), pages = max(1, Int((long / room).rounded(.up))), left = long - room
             t.frame = place
+            // The part of it that is seen, three points from its ends: as long as what is seen is of the whole.
+            if left > 0 {
+                let track = max(place.width, place.height) - 6 - short, size = (max(36, track * room / long) * 3).rounded() / 3, k = Thing(s)
+                k.frame = thumb(((track - size) * max(0, min(1, at / left)) * 3).rounded() / 3 + 3, size)
+                if k.frame.width > 0 { t.kids = [k] }
+            } else {
+                let track = max(place.width, place.height) - 6 - short, size = max(36, track + left), k = Thing(s)
+                k.frame = thumb(track - size + 3, size)
+                if k.frame.width > 0 { t.kids = [k] }
+            }
             t.label = "\(name) scroll bar, \(pages) page\(pages == 1 ? "" : "s")"
             t.value = "\(left > 0 ? Int((max(0, min(1, at / left)) * 100).rounded()) : 0)%"
             kids.append(t)
+        }
+        if s.contentInsetAdjustmentBehavior != .never || s is UITableView || s is UITextView {
+            // Along the edges of the screen they stay out of its round corners.
+            let whole = UIScreen.main.bounds, corner: CGFloat = 62
+            func clear(_ gap: CGFloat, _ side: CGFloat) -> CGFloat { side < 1 ? max(0, corner - max(0, gap)) : 0 }
+            let right = whole.maxX - r.maxX, low = whole.maxY - r.maxY, top = max(i.top, clear(r.minY - whole.minY, right)), bottom = max(i.bottom, clear(low, right)), x = max(i.left, clear(r.minX - whole.minX, low)), y = max(i.right, clear(right, low))
+            for _ in 0..<(s is UITableView || s is UITextView ? 1 : 2) {
+                if s.showsVerticalScrollIndicator, size.height > 0 { bar("Vertical", size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + top, width: 30, height: r.height - top - bottom)) { CGRect(x: r.maxX - 6, y: r.minY + top + $0, width: 3, height: $1) } }
+                if s.showsHorizontalScrollIndicator, size.width > 0 { bar("Horizontal", size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: r.minX + x, y: r.maxY - 33, width: r.width - x - y, height: 30), { CGRect(x: r.minX + x + $0, y: r.maxY - 6, width: $1, height: 3) }, short: y == 0 && s.showsVerticalScrollIndicator ? 3 : 0) }
+            }
+            return
         }
         for _ in 0..<2 {
             if s.showsVerticalScrollIndicator, size.height > 0 { bar("Vertical", size.height, room.height, s.contentOffset.y + i.top, CGRect(x: r.maxX - 33, y: r.minY + i.top, width: 30, height: room.height)) }

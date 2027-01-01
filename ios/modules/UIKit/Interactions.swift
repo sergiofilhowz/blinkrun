@@ -105,7 +105,17 @@ extension UIEditMenuInteractionDelegate {
     public let identifier: AnyHashable, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
     public init(identifier: AnyHashable? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? AnyHashable(UUID()), previewProvider, actionProvider) }
 }
-@MainActor @preconcurrency public protocol UIContextMenuInteractionDelegate: NSObjectProtocol { func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation: CGPoint) -> UIContextMenuConfiguration? }
+@MainActor @preconcurrency public protocol UIContextMenuInteractionDelegate: NSObjectProtocol {
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation: CGPoint) -> UIContextMenuConfiguration?
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating)
+}
+extension UIContextMenuInteractionDelegate {
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {}
+}
 @MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
@@ -119,7 +129,17 @@ extension UIEditMenuInteractionDelegate {
         if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
         guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
         if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
-        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) }, lifted: { [weak view] in view.map { [$0] } ?? [] })
+        let moves = MenuMoves()
+        delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
+        moves.go()
+        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) }, lifted: { [weak view] in view.map { [$0] } ?? [] }) { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self else { return }
+                let moves = MenuMoves()
+                self.delegate?.contextMenuInteraction(self, willEndFor: c, animator: moves)
+                moves.go()
+            } }
+        }
     }
     public func dismissMenu() { Menus.close() }
 }
