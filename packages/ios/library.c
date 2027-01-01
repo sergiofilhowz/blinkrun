@@ -1769,6 +1769,9 @@ static const uint8_t modules_EventKitUI_Controllers_swift[] = {
 static const uint8_t modules_GameController_GameController_swift[] = {
 #embed "../../ios/modules/GameController/GameController.swift"
 };
+static const uint8_t modules_GameKit_GameKit_swift[] = {
+#embed "../../ios/modules/GameKit/GameKit.swift"
+};
 static const uint8_t modules_GameplayKit_Chance_swift[] = {
 #embed "../../ios/modules/GameplayKit/Chance.swift"
 };
@@ -3414,6 +3417,7 @@ static const struct {
     {"modules/EventKit/Things.swift", modules_EventKit_Things_swift, sizeof modules_EventKit_Things_swift},
     {"modules/EventKitUI/Controllers.swift", modules_EventKitUI_Controllers_swift, sizeof modules_EventKitUI_Controllers_swift},
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
+    {"modules/GameKit/GameKit.swift", modules_GameKit_GameKit_swift, sizeof modules_GameKit_GameKit_swift},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift},
     {"modules/GameplayKit/Worlds.swift", modules_GameplayKit_Worlds_swift, sizeof modules_GameplayKit_Worlds_swift},
     {"modules/HealthKit/Queries.swift", modules_HealthKit_Queries_swift, sizeof modules_HealthKit_Queries_swift},
