@@ -6,7 +6,8 @@ repository: `ios/tools/apps.sh` fetches them into `~/.cache/blinkrun/ios/apps` a
     ios/tools/apps.sh                       # all of them
     DO=check ios/tools/apps.sh epoxy        # one, and only what the compiler says
 
-- **Check**: how many problems `ios check` finds in the app and its packages. Many follow from one: a type that is missing takes along
+- **Check**: how many problems `ios check` finds in the app. Of its packages it says what they lack as a whole, not what is wrong in a
+  function: that is said when it runs. Many follow from one: a type that is missing takes along
   every line that uses it.
 - **First screen**: whether `ios shot` shows something two seconds after the app opened. *no*: it can't be built; *no (86)*: it opens and says
   what isn't ready; *empty*: it ended well and nothing is drawn. *yes* says that there is something, not that it looks as on an iPhone.
@@ -60,7 +61,6 @@ Of the compiler and of SwiftUI, UIKit and Foundation as they are:
 |--:|---|
 | 13 | "not enough is said to know the type", often only because a type is missing |
 | 11 | "no `init` takes these arguments": lists with a selection, `URLResponse()`, sections with a `header:` |
-| 5 | a key path where a type is wanted: "`WritableKeyPath<…>` isn't `….Type`" |
 | 3 | paddings by edge that are read as a `CGFloat`'s `horizontal` and `vertical` |
 | 2 | `ObservableObject` in a file that imports only Foundation or SwiftUI |
 | 2 | `UIApplicationShortcutItem`, `UIDeviceOrientation.isLandscape`, `Scanner.scanHexInt64`, `symbolEffect`, `#_sourceLocation`, 2 each |
