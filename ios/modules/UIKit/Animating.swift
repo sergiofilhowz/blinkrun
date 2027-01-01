@@ -16,6 +16,8 @@ import CoreGraphics
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
+    /// One that a finger lets go, going on by this part of its way in a second.
+    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45) }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
     /// What comes out of a point, and what goes back into it.
     public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
@@ -48,12 +50,21 @@ import CoreGraphics
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
 @_spi(Modules) @MainActor public struct PageTurn {
     public typealias Buttons = [(at: CGRect, list: DisplayList)]
-    public let page: DisplayList, buttons: Buttons, back: Bool, swing = Swing.page
-    public init(page: DisplayList, buttons: Buttons, back: Bool) { (self.page, self.buttons, self.back) = (page, buttons, back) }
+    public let page: DisplayList, buttons: Buttons, back: Bool
+    private let swing = Swing.page
+    /// Where a finger does it
+    public let pull: PagePull?
+    public init(page: DisplayList, buttons: Buttons, back: Bool, pull: PagePull? = nil) { (self.page, self.buttons, self.back, self.pull) = (page, buttons, back, pull) }
+    public var isMoving: Bool { pull?.isMoving ?? swing.isMoving }
+    /// Calls it once all is where it belongs; one with a finger says so itself.
+    func after(_ f: @escaping () -> Void) { if pull == nil { swing.after(f) } }
+    static let lasts = Swing.page.lasts
+    /// What comes or goes within a part of the time. With a finger it is a part of the way.
+    private func within(_ a: Double, _ b: Double) -> CGFloat { guard let pull else { return swing.part(from: a, to: b) }; let x = max(0, min(1, (pull.part - a) / (b - a))); return x * x * (3 - 2 * x) }
     /// The upper one comes from the right and has the corners of the screen; the other is pushed a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let part = swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
+        let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, x = snap(whole.minX + wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * wide * (1 - far)), y: 0))
         if back { page() } else { list.append(self.page) }
@@ -69,8 +80,8 @@ import CoreGraphics
         list.restore()
         // Their buttons stay where they are, and become those of the other.
         func faint(_ share: CGFloat, _ one: DisplayList) { guard share > 0 else { return }; if share < 1 { list.layer(opacity: share, filters: [.blur(4 * (1 - share))]) }; list.append(one); if share < 1 { list.restore() } }
-        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - swing.part(from: 0.04, to: 0.19), b.list) }
-        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : swing.part(from: 0.09, to: 0.28), b.list) }
+        for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - within(0.04, 0.19), b.list) }
+        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : within(0.09, 0.28), b.list) }
     }
 }
 

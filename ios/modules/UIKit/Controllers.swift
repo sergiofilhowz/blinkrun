@@ -130,6 +130,9 @@ import CoreGraphics
     open var presentingViewController: UIViewController? { from ?? parent?.presentingViewController }
     open var isBeingPresented: Bool { passage == .comes }
     open var isBeingDismissed: Bool { passage == .goes }
+    /// What goes along while this one comes or goes, or one that it is in
+    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? parent?.transitionCoordinator }
+    var going: Coordinator?
     open var isMovingToParent: Bool { moving == true }
     open var isMovingFromParent: Bool { moving == false }
     /// Its view is about to leave the window for good.

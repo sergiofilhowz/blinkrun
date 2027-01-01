@@ -34,7 +34,7 @@ struct BacksScreen: View {
             .onChange(of: path) { log.say("path \(path)") }
         }
         private func page(_ name: String) -> some View {
-            List(0..<20) { Text("\(name), row \($0)") }
+            List(0..<20) { NavigationLink("\(name), row \($0)", value: $0) }
                 .navigationTitle(name)
                 .onAppear { log.say("\(name) appears") }
                 .onDisappear { log.say("\(name) goes") }
@@ -83,6 +83,12 @@ struct BacksScreen: View {
             let l = UILabel(frame: CGRect(x: 16, y: 200, width: 300, height: 30))
             l.text = title
             view.addSubview(l)
+            let b = UIButton(type: .system, primaryAction: UIAction(title: "Next") { [weak self] _ in
+                guard let self else { return }
+                navigationController?.pushViewController(Page("Next", log), animated: true)
+            })
+            b.frame = CGRect(x: 16, y: 240, width: 100, height: 40)
+            view.addSubview(b)
         }
         override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); say("will appear") }
         override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); say("is there") }

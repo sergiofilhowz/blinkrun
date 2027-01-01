@@ -388,7 +388,9 @@ extension UINavigationControllerDelegate {
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { isNavigationBarHidden = h }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setToolbarHidden(_ h: Bool, animated: Bool) { isToolbarHidden = h }
-    open lazy var interactivePopGestureRecognizer: UIGestureRecognizer? = UIScreenEdgePanGestureRecognizer()
+    /// A finger from the edge draws the upper screen away, and one from anywhere if nothing under it wants it.
+    open var interactivePopGestureRecognizer: UIGestureRecognizer? { loadViewIfNeeded(); return (viewIfLoaded as? Screens)?.finger.edge }
+    open var interactiveContentPopGestureRecognizer: UIGestureRecognizer? { loadViewIfNeeded(); return (viewIfLoaded as? Screens)?.finger.inside }
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -397,6 +399,7 @@ extension UINavigationControllerDelegate {
     /// Keeps how it looks before another controller comes.
     private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
         let v = viewIfLoaded as? Screens
+        v?.stops()
         if animated { v?.keep(back: back) }
         else { v?.kept = nil }
         change()
@@ -406,6 +409,9 @@ extension UINavigationControllerDelegate {
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
     open override func viewDidLoad() { super.viewDidLoad(); show() }
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
+    /// The upper one is under a finger from here on, which may let it come back.
+    fileprivate func draws() -> UIViewController? { all.popLast() }
+    fileprivate func comesBack(_ c: UIViewController) { all.append(c) }
     fileprivate func show() { guard let v = viewIfLoaded as? Screens else { return }; v.isDue = false; navigationBar.setItems(all.map(\.navigationItem), animated: false); v.show(topViewController) }
 
     /// The controller's view with the bars over it.
@@ -421,13 +427,34 @@ extension UINavigationControllerDelegate {
         override var part: AskedPart? { AskedPart(.other, (own.isNavigationBarHidden || own.navigationBar.isAway ? [] : [own.navigationBar]) + [room, own.toolbar.isHidden ? AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar") : own.toolbar]) }
         /// How it looked until now; and while one screen makes room for the other.
         var kept: PageTurn?
-        private var turn: PageTurn?
-        func keep(back: Bool) {
+        private var turn: PageTurn?, turns = 0
+        func keep(back: Bool, _ pull: PagePull? = nil) {
             guard shown != nil, window != nil, UIView.areAnimationsEnabled else { return }
             layoutIfNeeded()
             let k = traitCollection.displayScale
-            seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back) }
+            seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back, pull: pull) }
         }
+        private(set) lazy var finger = PageFinger(on: self) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        private var pull: (by: PagePull, over: (Bool) -> Void)?
+        /// Whether a finger there may draw the upper screen away: where a button leads back.
+        private func may(_ p: CGPoint) -> Bool {
+            guard own.viewControllers.count > 1, pull == nil, turn?.isMoving != true, let i = own.topViewController?.navigationItem else { return false }
+            return !i.hidesBackButton && (i.leftItemsSupplementBackButton || (i.leftBarButtonItems ?? []).isEmpty)
+        }
+        private func draws() -> PagePull? {
+            guard own.viewControllers.count > 1, pull == nil else { return nil }
+            let p = PagePull { [weak self] in self?.setNeedsDisplay() } over: { [weak self] in self?.ends($0) }
+            keep(back: true, p)
+            guard kept != nil else { return nil }
+            pull = (p, { _ in })
+            _ = own.draws()
+            own.show()
+            return p
+        }
+        private func ends(_ away: Bool) { guard let p = pull else { return }; pull = nil; p.over(away) }
+        /// The app goes somewhere else while a finger has one of its screens: that screen is where the finger leads to.
+        func stops() { guard let p = pull else { return }; p.by.stops(); ends(p.by.goes ?? true) }
+        override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { stops() } }
         private func page(_ scale: CGFloat) -> DisplayList {
             let list = DisplayList(), bar = own.navigationBar
             room.layer.writeOwn(into: list, scale: scale)
@@ -437,7 +464,7 @@ extension UINavigationControllerDelegate {
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             guard let turn else { return }
             // The time is over, and the word of it is yet to come.
-            guard turn.swing.isMoving else {
+            guard turn.isMoving else {
                 list.append(page(scale))
                 if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.list) } }
                 return
@@ -448,10 +475,12 @@ extension UINavigationControllerDelegate {
             let turn = kept, moves = turn != nil
             kept = nil
             guard shown !== c else { return }
-            self.turn = turn
+            (self.turn, turns) = (turn, turns + 1)
             // A bar of tabs may make room, or come back.
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
-            let was = shown, left = was?.parts(moves)
+            let was = shown, pass = turn.map { Coordinator(self, lasts: PageTurn.lasts, from: was, to: c, pull: $0.pull) }
+            own.going = pass
+            let left = was?.parts(moves)
             was?.leavesItsPlace()
             was?.navigationItem.searchController?.viewIfLoaded?.removeFromSuperview()
             was?.navigationItem.places(false)
@@ -471,16 +500,41 @@ extension UINavigationControllerDelegate {
                 there?()
                 if let c, told { own.toldFirst = true; own.delegate?.navigationController(own, didShow: c, animated: moves) }
             }
-            guard let turn else { return done() }
+            guard let turn, let pass else { return done() }
             (room.layer.away, own.navigationBar.layer.away) = (true, true)
             setNeedsDisplay()
-            turn.swing.after { [weak self] in
-                done()
-                guard let self, self.turn?.swing.from == turn.swing.from else { return }
+            UIView.animate(withDuration: pass.transitionDuration, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong)
+            let mine = turns
+            func rests() {
+                guard turns == mine else { return }
                 self.turn = nil
                 (room.layer.away, own.navigationBar.layer.away) = (false, false)
                 setNeedsDisplay()
             }
+            /// The finger let it come back: all is as it was.
+            func comesBack() {
+                guard let was, let c else { return }
+                own.comesBack(was)
+                was.moving = nil
+                let left = c.parts(true)
+                c.leavesItsPlace()
+                shown = was
+                isDue = false
+                own.navigationBar.setItems(own.viewControllers.map(\.navigationItem), animated: false)
+                lay()
+                let there = was.coming(true) { room.addSubview(was.view) }
+                left()
+                there()
+            }
+            func over(_ away: Bool) {
+                if own.going === pass { own.going = nil }
+                away ? done() : comesBack()
+                pass.ends()
+                rests()
+            }
+            turn.pull?.hears = { [weak pass] in pass?.letsGo($0) }
+            // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
+            if turn.pull != nil { pull?.over = { [weak own] in if own != nil { over($0) } } } else { turn.after { [own] in _ = own; over(true) } }
         }
         override func keyboardMoved() { super.keyboardMoved(); if own.toolbar.seat != nil { setNeedsLayout() } }
         /// Where the results of a search go, over the screen and under the bars
