@@ -1,0 +1,417 @@
+import ios::plist
+import std
+import std::path
+
+// The project file that Xcode 27 writes, `project.xcproj`: JSON in which each file says to which
+// phases of which targets it belongs. Here it becomes the objects of a `project.pbxproj`, which all
+// the rest reads. The format: https://github.com/apple/xcode-project-format
+
+// A file of a phase, or a folder of a target
+struct Belongs {
+    to: String,
+    what: String,
+}
+
+struct Newer {
+    file: String,
+    objects: Map<String, plist::Value>,
+    // `App/Release.xcconfig` is what has that name in the group App.
+    places: Map<String, String>,
+    // The ids of targets by their names
+    targets: Map<String, String>,
+    // `App/resources` for the id of a phase
+    phases: Map<String, String>,
+    files: List<Belongs>,
+    folders: List<Belongs>,
+    configurations: List<String>,
+    chosen: String,
+    made: usize,
+}
+
+const GROUP: String = "<group>"
+
+// Variables that a path may begin with, and what they are to a `project.pbxproj`
+const BASES: [4][2]String = [
+    ["<PROJECT>/", "SOURCE_ROOT"],
+    ["<PRODUCTS>/", "BUILT_PRODUCTS_DIR"],
+    ["<DEVELOPER>/", "DEVELOPER_DIR"],
+    ["<SDK>/", "SDKROOT"],
+]
+
+// The same project as a `project.pbxproj` would have it.
+fn from_newer(text: String, file: String) plist::Value!ProjectError {
+    let v: plist::Value!plist::PlistError = plist::parse_json(text)
+    if v.error != null {
+        return wrong("${file}: ${v.error}")
+    }
+    for one in v.texts_at("required-capabilities") {
+        return wrong("${file} asks for what isn't known here: ${one}")
+    }
+    var n = Newer{
+        file: file.clone(),
+        objects: Map<String, plist::Value>.new(),
+        places: Map<String, String>.new(),
+        targets: Map<String, String>.new(),
+        phases: Map<String, String>.new(),
+        files: List<Belongs>.new(),
+        folders: List<Belongs>.new(),
+        configurations: List<String>.new(),
+        chosen: v.text_at("default-configuration"),
+        made: 0,
+    }
+    for one in v.items_at("configurations") {
+        n.configurations->push(name_in(one))
+    }
+    for one in v.items_at("targets") {
+        n.targets->put(one.text_at("name"), one.text_at("id"))
+        for phase in one.items_at("build-phases") {
+            if phase.text_at("id") != "" {
+                n.phases->put(
+                    phase.text_at("id"),
+                    "${one.text_at("name")}/${phase.text_at("kind")}",
+                )
+            }
+        }
+    }
+    var root: Map<String, plist::Value> = an("PBXProject")
+    var top: Map<String, plist::Value> = an("PBXGroup")
+    top->put("sourceTree", plist::Value.text(GROUP))
+    top->put("children", try n->take_all(v.items_at("files"), ""))
+    root->put("mainGroup", plist::Value.text(n->keep("", own top)))
+    let settings: plist::Value = v.get("build-settings") ?? plist::Value.dict()
+    let list: String = try n->lists(settings, v.items_at("configurations"))
+    root->put("buildConfigurationList", plist::Value.text(list))
+    let languages: plist::Value = v.get("localizations") ?? plist::Value.dict()
+    root->put("developmentRegion", plist::Value.text(languages.text_at("development")))
+    root->put("knownRegions", plist::Value.list(languages.texts_at("supported")))
+    var targets = List<String>.new()
+    for one in v.items_at("targets") {
+        targets->push(try n->target(one))
+    }
+    root->put("targets", plist::Value.list(targets))
+    var packages = List<String>.new()
+    for one in v.items_at("packages") {
+        packages->push(n->package(one))
+    }
+    root->put("packageReferences", plist::Value.list(packages))
+    var out = Map<String, plist::Value>.new()
+    out->put("rootObject", plist::Value.text(n->keep("", own root)))
+    out->put("objects", plist::Value.Dict{ members: n.objects.clone() })
+    return plist::Value.Dict{ members: own out }
+}
+
+fn an(isa: String) Map<String, plist::Value> {
+    var out = Map<String, plist::Value>.new()
+    out->put("isa", plist::Value.text(isa))
+    return out
+}
+
+// What is a text when there is no more to say than its name.
+fn name_in(v: plist::Value) String {
+    let name: String = v.text_at("name")
+    if name == "" {
+        return v.string()
+    }
+    return name
+}
+
+fn (n: mut Newer)->keep(id: String, members: own Map<String, plist::Value>) String {
+    n.made += 1
+    var at: String = id.clone()
+    if at == "" {
+        // No id of Xcode's has a blank.
+        at = "made ${n.made}"
+    }
+    n.objects->put(at.clone(), plist::Value.Dict{ members: own members })
+    return at
+}
+
+// What a name leads to: `App/Release.xcconfig`, the same as a list of names, or `id:` and an id.
+fn path_in(v: plist::Value) String {
+    match v {
+        plist::Value.Array => {
+            var names = List<String>.new()
+            for one in v.items {
+                names->push(name_in(one))
+            }
+            return names.join("/")
+        }
+        _ => return v.string()
+    }
+}
+
+fn (n: Newer).place(name: String) String!ProjectError {
+    if name.starts_with("id:") {
+        return name[3..].clone()
+    }
+    let found: ?String = n.places.get(name)
+    if found == null {
+        return wrong("${n.file} speaks of ${name}, which isn't among its files")
+    }
+    return found.clone()
+}
+
+// ---- files
+
+fn (n: mut Newer)->take_all(files: []plist::Value, around: String) plist::Value!ProjectError {
+    var out = List<String>.new()
+    for one in files {
+        out->push(try n->take(one, around))
+    }
+    return plist::Value.list(out)
+}
+
+// A file, a folder or a group with what is in it; `around` are the names of the groups above.
+fn (n: mut Newer)->take(v: plist::Value, around: String) String!ProjectError {
+    var tree: String = GROUP.clone()
+    var at: String = v.text_at("path")
+    if at.starts_with("/") || at.starts_with("~") {
+        tree = "<absolute>"
+    } else if at.starts_with("<USER:") {
+        // A place that only its owner's Xcode knows
+        let end: usize = at.index_of(">/") ?? 6
+        tree = at[6..<end].clone()
+        at = at[end..].trim_prefix(">/").clone()
+    } else {
+        for base in BASES {
+            if at.starts_with(base[0]) {
+                tree = base[1].clone()
+                at = at[base[0].len()..].clone()
+                break
+            }
+        }
+        at = at.replace_all("\\<", "<").replace_all("\\\\", "\\")
+    }
+    var name: String = v.text_at("name")
+    if name == "" && at != "" {
+        name = path::basename(at).clone()
+    }
+    let inside: String = "${around}${name}/"
+    var isa = ""
+    let kind: String = v.text_at("kind")
+    match kind {
+        "", "file-reference" => isa = "PBXFileReference"
+        "group" => isa = "PBXGroup"
+        "variant-group" => isa = "PBXVariantGroup"
+        "version-group" => isa = "XCVersionGroup"
+        "folder" => isa = "PBXFileSystemSynchronizedRootGroup"
+        _ => return wrong("${n.file}: ${name} is a ${kind}, which isn't known here")
+    }
+    var o: Map<String, plist::Value> = an(isa)
+    o->put("name", plist::Value.text(name))
+    o->put("path", plist::Value.text(at))
+    o->put("sourceTree", plist::Value.text(tree))
+    if v.get("children") != null {
+        o->put("children", try n->take_all(v.items_at("children"), inside))
+    }
+    if kind == "folder" {
+        o->put("exceptions", n->exceptions(v.items_at("membership-exceptions")))
+    }
+    let id: String = n->keep(v.text_at("id"), own o)
+    n.places->put("${around}${name}", id.clone())
+    for one in v.items_at("target-membership") {
+        if kind == "folder" {
+            n.folders->push(Belongs{ to: name_in(one), what: id.clone() })
+            continue
+        }
+        var phase: String = path_in(one.get("build-phase") ?? one.clone())
+        if phase.starts_with("id:") {
+            phase = (n.phases.get(phase[3..]) ?? "").clone()
+        }
+        var b: Map<String, plist::Value> = an("PBXBuildFile")
+        b->put("fileRef", plist::Value.text(id))
+        b->put("platformFilters", plist::Value.list(one.texts_at("platforms")))
+        n.files->push(Belongs{ to: own phase, what: n->keep("", own b) })
+    }
+    return id
+}
+
+// What of a folder its targets don't have, and other targets do
+fn (n: mut Newer)->exceptions(sets: []plist::Value) plist::Value {
+    var out = List<String>.new()
+    for one in sets {
+        let target: ?String = n.targets.get(one.text_at("target"))
+        if target == null {
+            // Of a phase that copies
+            continue
+        }
+        var o: Map<String, plist::Value> = an("PBXFileSystemSynchronizedBuildFileExceptionSet")
+        o->put("target", plist::Value.text(target))
+        // Both mean the files that are the other way round than the folder; the name only tells who
+        // reads the file which way that is.
+        var names: List<String> = one.texts_at("exclusions")
+        for name in one.texts_at("inclusions") {
+            names->push(name.clone())
+        }
+        o->put("membershipExceptions", plist::Value.list(names))
+        o->put("platformFiltersByRelativePath", one.get("platforms") ?? plist::Value.dict())
+        out->push(n->keep("", own o))
+    }
+    return plist::Value.list(out)
+}
+
+// ---- settings
+
+// The settings of the project or of a target, which are in one dictionary, for each configuration;
+// `said` are those with a file.
+fn (n: mut Newer)->lists(settings: plist::Value, said: []plist::Value) String!ProjectError {
+    var ids = List<String>.new()
+    for name in n.configurations.clone() {
+        let mine: String = "[config=${name}]"
+        var all = Map<String, plist::Value>.new()
+        for e in settings.members().entries() {
+            if !e.key.contains(mine) {
+                all->put(e.key.clone(), e.value.clone())
+            }
+        }
+        // What is said for one configuration counts more than what is said for all.
+        for e in settings.members().entries() {
+            if e.key.contains(mine) {
+                all->put(e.key.replace_all(mine, ""), e.value.clone())
+            }
+        }
+        var o: Map<String, plist::Value> = an("XCBuildConfiguration")
+        o->put("name", plist::Value.text(name))
+        o->put("buildSettings", plist::Value.Dict{ members: own all })
+        for one in said {
+            let file: ?plist::Value = one.get("file")
+            if file == null || one.text_at("name") != name {
+                continue
+            }
+            let anchor: ?plist::Value = file.get("anchor")
+            if anchor == null {
+                let id: String = try n.place(path_in(file))
+                o->put("baseConfigurationReference", plist::Value.text(id))
+            } else {
+                let id: String = try n.place(path_in(anchor))
+                let rest: String = path_in(file.get("relative-path") ?? plist::Value.dict())
+                o->put("baseConfigurationReferenceAnchor", plist::Value.text(id))
+                o->put("baseConfigurationReferenceRelativePath", plist::Value.text(rest))
+            }
+        }
+        ids->push(n->keep("", own o))
+    }
+    var list: Map<String, plist::Value> = an("XCConfigurationList")
+    list->put("buildConfigurations", plist::Value.list(ids))
+    list->put("defaultConfigurationName", plist::Value.text(n.chosen))
+    return n->keep("", own list)
+}
+
+// ---- targets
+
+fn belonging(all: []Belongs, to: String) plist::Value {
+    var out = List<String>.new()
+    for one in all {
+        if one.to == to {
+            out->push(one.what.clone())
+        }
+    }
+    return plist::Value.list(out)
+}
+
+fn (n: mut Newer)->target(v: plist::Value) String!ProjectError {
+    let name: String = v.text_at("name")
+    var o: Map<String, plist::Value> = an("PBXNativeTarget")
+    if v.text_at("kind") != "" && v.text_at("kind") != "native" {
+        o = an("PBXAggregateTarget")
+    }
+    o->put("name", plist::Value.text(name))
+    if v.text_at("product-type") != "" {
+        o->put(
+            "productType",
+            plist::Value.text("com.apple.product-type.${v.text_at("product-type")}"),
+        )
+    } else {
+        o->put("productType", plist::Value.text(v.text_at("full-product-type")))
+    }
+    let settings: plist::Value = v.get("build-settings") ?? plist::Value.dict()
+    let list: String = try n->lists(settings, v.items_at("specialized-configurations"))
+    o->put("buildConfigurationList", plist::Value.text(list))
+    var phases = List<String>.new()
+    for one in v.items_at("build-phases") {
+        var kind: String = one.text_at("kind")
+        if kind == "" {
+            kind = one.string()
+        }
+        var isa = "PBXSourcesBuildPhase"
+        if kind == "resources" {
+            isa = "PBXResourcesBuildPhase"
+        } else if kind != "compile-sources" {
+            continue
+        }
+        var phase: Map<String, plist::Value> = an(isa)
+        phase->put("files", belonging(n.files, "${name}/${kind}"))
+        phases->push(n->keep(one.text_at("id"), own phase))
+    }
+    o->put("buildPhases", plist::Value.list(phases))
+    o->put("fileSystemSynchronizedGroups", belonging(n.folders, name))
+    var needs = List<String>.new()
+    for one in v.items_at("dependencies") {
+        var other: String = one.text_at("target")
+        if other == "" {
+            other = one.string()
+        }
+        let id: ?String = n.targets.get(other)
+        // One of another project, or of a package
+        if id == null || one.text_at("kind") == "remoteTarget" {
+            continue
+        }
+        var need: Map<String, plist::Value> = an("PBXTargetDependency")
+        need->put("target", plist::Value.text(id))
+        need->put("platformFilters", plist::Value.list(one.texts_at("platforms")))
+        needs->push(n->keep("", own need))
+    }
+    o->put("dependencies", plist::Value.list(needs))
+    var products = List<String>.new()
+    for one in v.items_at("package-product-members") {
+        var product: Map<String, plist::Value> = an("XCSwiftPackageProductDependency")
+        product->put("productName", plist::Value.text(one.text_at("product-name")))
+        products->push(n->keep("", own product))
+    }
+    o->put("packageProductDependencies", plist::Value.list(products))
+    return n->keep(v.text_at("id"), own o)
+}
+
+// ---- packages
+
+// Of a version as this file says it, and as the other does
+const VERSIONS: [5][3]String = [
+    ["revision", "revision", "revision"],
+    ["branch", "branch", "branch"],
+    ["version", "exactVersion", "version"],
+    ["up-to-next-minor-version", "upToNextMinorVersion", "minimumVersion"],
+    ["up-to-next-major-version", "upToNextMajorVersion", "minimumVersion"],
+]
+
+fn (n: mut Newer)->package(v: plist::Value) String {
+    if v.text_at("kind") == "local" {
+        var o: Map<String, plist::Value> = an("XCLocalSwiftPackageReference")
+        o->put("relativePath", plist::Value.text(v.text_at("path")))
+        return n->keep("", own o)
+    }
+    var o: Map<String, plist::Value> = an("XCRemoteSwiftPackageReference")
+    o->put("repositoryURL", plist::Value.text(v.text_at("repository")))
+    let says: plist::Value = v.get("version") ?? plist::Value.dict()
+    var need = Map<String, plist::Value>.new()
+    for one in VERSIONS {
+        if says.text_at(one[0]) != "" {
+            need->put("kind", plist::Value.text(one[1]))
+            need->put(one[2].clone(), plist::Value.text(says.text_at(one[0])))
+        }
+    }
+    var least: String = says.text_at("version-range-min")
+    var most: String = says.text_at("version-range-max")
+    let range: String = says.text_at("version-range")
+    let both: ?std::Cut = range.cut("..<")
+    if both != null {
+        least = both.before.clone()
+        most = both.after.clone()
+    }
+    if least != "" {
+        need->put("kind", plist::Value.text("versionRange"))
+        need->put("minimumVersion", plist::Value.text(least))
+        need->put("maximumVersion", plist::Value.text(most))
+    }
+    o->put("requirement", plist::Value.Dict{ members: own need })
+    return n->keep("", own o)
+}
