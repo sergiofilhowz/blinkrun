@@ -1,0 +1,141 @@
+import CoreGraphics
+import ImageIO
+
+/// How light becomes the numbers of a space.
+private struct Out {
+    let matrix: [Four]?, curve: Int, space: CGColorSpace?, plain: Bool
+    init(_ s: CGColorSpace?, plain: Bool) {
+        (space, self.plain) = (s, plain)
+        let n = (s?.name as String? ?? "").replacingOccurrences(of: "kCGColorSpace", with: ""), wide = n.contains("DisplayP3")
+        matrix = wide ? [Four(0.822462, 0.033194, 0.017083, 0), Four(0.177538, 0.966806, 0.072397, 0), Four(0, 0, 0.91052, 0)] : nil
+        curve = plain || s == nil || n.contains("Linear") && (wide || n.contains("SRGB") || n.contains("GenericRGB")) ? 0 : n.hasSuffix("SRGB") || n.hasSuffix("DeviceRGB") || n.hasSuffix("DisplayP3") || s?.model == .monochrome ? 1 : s?.model == .rgb ? 2 : 1
+    }
+    /// Straight numbers of the space, for light that isn't multiplied.
+    func callAsFunction(_ c: Four) -> Four {
+        if plain { return c }
+        var o = c
+        if let m = matrix { o = m[0] * c.x + m[1] * c.y + m[2] * c.z }
+        switch curve {
+        case 1: o = Four(Light.curve(o.x), Light.curve(o.y), Light.curve(o.z), 0)
+        case 2: if let p = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, components: [CGFloat(c.x), CGFloat(c.y), CGFloat(c.z), 1])?.converted(to: space!, intent: .defaultIntent, options: nil)?.components, p.count > 2 { o = Four(Float(p[0]), Float(p[1]), Float(p[2]), 0) }
+        default: break
+        }
+        o.w = c.w
+        return o
+    }
+    var isUsual: Bool { !plain && matrix == nil && curve == 1 }
+}
+
+/// Makes pictures of what was only said so far.
+public final class CIContext: NSObject, @unchecked Sendable {
+    private let plain: Bool, working: CGColorSpace?, output: CGColorSpace?, paper: CGContext?
+    public init(options: [CIContextOption: Any]? = nil) {
+        plain = options?[.workingColorSpace] is NSNull
+        working = plain ? nil : (options?[.workingColorSpace] as AnyObject?) as? CGColorSpace ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        (output, paper) = ((options?[.outputColorSpace] as AnyObject?) as? CGColorSpace, nil)
+    }
+    public init(cgContext c: CGContext, options: [CIContextOption: Any]? = nil) { (plain, working, output, paper) = (options?[.workingColorSpace] is NSNull, CGColorSpace(name: CGColorSpace.extendedLinearSRGB), nil, c) }
+    public convenience override init() { self.init(options: nil) }
+    public var workingColorSpace: CGColorSpace? { working }
+    public var workingFormat: CIFormat { .RGBAh }
+    public func inputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
+    public func outputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
+    public func clearCaches() {}
+    public func reclaimResources() {}
+
+    /// Rows from the top down, in parts that don't take much memory unless a step looks far around itself.
+    private func make(_ i: CIImage, _ b: Box, _ row: (Int, UnsafeMutablePointer<Four>) -> Void) {
+        let k = Render(plain: plain, i), high = i.reach > 100 ? b.height : 256
+        var top = b.y1
+        while top > b.y0 {
+            let c = Box(x0: b.x0, y0: max(b.y0, top - high), x1: b.x1, y1: top), p = k.paint(i, c)
+            for y in stride(from: c.y1 - 1, through: c.y0, by: -1) { row(b.y1 - 1 - y, p.row(y)) }
+            top = c.y0
+        }
+    }
+    private func write(_ i: CIImage, _ b: Box, _ f: CIFormat, _ s: CGColorSpace?, _ to: UnsafeMutableRawPointer, _ stride: Int) {
+        let out = Out(s, plain: plain), w = b.width, area = b
+        func each(_ put: @escaping (UnsafeMutableRawPointer, Int, Four) -> Void) { make(i, b) { y, p in let r = to + y * stride; for x in 0..<w { let a = max(0, p[x].w), c = out(straight(p[x])); var o = c * a; o.w = a; put(r, x, o) } } }
+        func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v)) * 255 + 0.5) }
+        func word(_ v: Float) -> UInt16 { UInt16(max(0, min(1, v)) * 65_535 + 0.5) }
+        func light(_ c: Four) -> Float { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+        /// Bytes at these places of four.
+        func bytes(_ r: Int, _ g: Int, _ b: Int, _ a: Int, _ solid: Bool) {
+            guard out.isUsual else { each { p, x, c in let q = (p + 4 * x).assumingMemoryBound(to: UInt8.self); (q[r], q[g], q[b], q[a]) = (byte(c.x), byte(c.y), byte(c.z), solid ? 255 : byte(c.w)) }; return }
+            make(i, area) { y, p in
+                let q = (to + y * stride).assumingMemoryBound(to: UInt8.self)
+                Light.back.withUnsafeBufferPointer { back in
+                    func of(_ v: Float) -> Int { Int(max(0, min(1, v)) * 65_535 + 0.5) }
+                    for x in 0..<w {
+                        let c = p[x], t = q + 4 * x
+                        if c.w == 1 { (t[r], t[g], t[b], t[a]) = (back[of(c.x)], back[of(c.y)], back[of(c.z)], 255) } else if c.w <= 0 { (t[r], t[g], t[b], t[a]) = (0, 0, 0, solid ? 255 : 0) } else {
+                            let w = c.w, s = c / w
+                            (t[r], t[g], t[b], t[a]) = (byte(Light.curve(max(0, min(1, s.x))) * w), byte(Light.curve(max(0, min(1, s.y))) * w), byte(Light.curve(max(0, min(1, s.z))) * w), solid ? 255 : byte(w))
+                        }
+                    }
+                }
+            }
+        }
+        switch f {
+        case .RGBA8: bytes(0, 1, 2, 3, false)
+        case .RGBX8: bytes(0, 1, 2, 3, true)
+        case .BGRA8: bytes(2, 1, 0, 3, false)
+        case .ARGB8: bytes(1, 2, 3, 0, false)
+        case .ABGR8: bytes(3, 2, 1, 0, false)
+        case .L8: each { p, x, c in p.storeBytes(of: byte(light(c)), toByteOffset: x, as: UInt8.self) }
+        case .R8: each { p, x, c in p.storeBytes(of: byte(c.x), toByteOffset: x, as: UInt8.self) }
+        case .A8: each { p, x, c in p.storeBytes(of: byte(c.w), toByteOffset: x, as: UInt8.self) }
+        case .L16: each { p, x, c in p.storeBytes(of: word(light(c)), toByteOffset: 2 * x, as: UInt16.self) }
+        case .RGBA16, .RGBX16: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (word(c.x), word(c.y), word(c.z), word(c.w)) }
+        case .RGBAf, .RGBXf: each { p, x, c in let q = (p + 16 * x).assumingMemoryBound(to: Float.self); (q[0], q[1], q[2], q[3]) = (c.x, c.y, c.z, c.w) }
+        case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (Float16(c.x).bitPattern, Float16(c.y).bitPattern, Float16(c.z).bitPattern, Float16(c.w).bitPattern) }
+        case .Rf: each { p, x, c in p.storeBytes(of: c.x, toByteOffset: 4 * x, as: Float.self) }
+        case .Lf: each { p, x, c in p.storeBytes(of: light(c), toByteOffset: 4 * x, as: Float.self) }
+        default: unready("px of the format \(f.rawValue) from Core Image")
+        }
+    }
+
+    public func createCGImage(_ i: CIImage, from r: CGRect) -> CGImage? { picture(i, r, .RGBA8, output, CGColorSpaceCreateDeviceRGB()) }
+    public func createCGImage(_ i: CIImage, from r: CGRect, format: CIFormat, colorSpace: CGColorSpace?) -> CGImage? { picture(i, r, format, colorSpace, colorSpace) }
+    public func createCGImage(_ i: CIImage, from r: CGRect, format: CIFormat, colorSpace: CGColorSpace?, deferred: Bool) -> CGImage? { picture(i, r, format, colorSpace, colorSpace) }
+    private func picture(_ i: CIImage, _ r: CGRect, _ f: CIFormat, _ s: CGColorSpace?, _ says: CGColorSpace?) -> CGImage? {
+        let b = Box(r)
+        if b.isEmpty || b.isEndless { return nil }
+        let last = CGImageAlphaInfo.premultipliedLast.rawValue, none = CGImageAlphaInfo.noneSkipLast.rawValue, first = CGImageAlphaInfo.premultipliedFirst.rawValue, little = CGBitmapInfo.byteOrder32Little.rawValue, gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
+        let (bits, each, info): (Int, Int, UInt32) = switch f {
+        case .RGBA8: (8, 32, last); case .RGBX8: (8, 32, none); case .BGRA8: (8, 32, first | little); case .ARGB8: (8, 32, first); case .ABGR8: (8, 32, last | little)
+        case .L8, .R8: (8, 8, 0); case .L16: (16, 16, 0x1000)
+        case .RGBA16: (16, 64, last | 0x1000); case .RGBX16: (16, 64, none | 0x1000); case .RGBAh: (16, 64, last | 0x1100); case .RGBAf: (32, 128, last | 0x2100)
+        default: unready("a picture of the format \(f.rawValue) from Core Image")
+        }
+        let row = b.width * each / 8
+        var d = Data(count: row * b.height)
+        d.withUnsafeMutableBytes { write(i, b, f, s ?? CGColorSpace(name: CGColorSpace.sRGB), $0.baseAddress!, row) }
+        guard let p = CGDataProvider(data: d as CFData) else { return nil }
+        return CGImage(width: b.width, height: b.height, bitsPerComponent: bits, bitsPerPixel: each, bytesPerRow: row, space: each <= 16 ? gray : says ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: info), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+    public func render(_ i: CIImage, toBitmap p: UnsafeMutableRawPointer, rowBytes: Int, bounds: CGRect, format: CIFormat, colorSpace: CGColorSpace?) { let b = Box(bounds); if !b.isEmpty, !b.isEndless { write(i, b, format, colorSpace, p, rowBytes) } }
+    public func render(_ i: CIImage, to b: CVPixelBuffer) { render(i, to: b, bounds: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(b), height: CVPixelBufferGetHeight(b)), colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) }
+    public func render(_ i: CIImage, to b: CVPixelBuffer, bounds: CGRect, colorSpace: CGColorSpace?) {
+        guard CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_32BGRA, let p = CVPixelBufferGetBaseAddress(b) else { unready("drawing with Core Image into frames of video that aren't BGRA") }
+        render(i, toBitmap: p, rowBytes: CVPixelBufferGetBytesPerRow(b), bounds: bounds, format: .BGRA8, colorSpace: colorSpace)
+    }
+    public func draw(_ i: CIImage, in to: CGRect, from r: CGRect) { if let c = createCGImage(i, from: r.intersection(i.extent)) { paper?.draw(c, in: to) } }
+
+    private func file(_ kind: String, _ i: CIImage, _ f: CIFormat, _ s: CGColorSpace, _ o: [CIImageRepresentationOption: Any]) -> Data? {
+        guard let c = picture(i, i.extent, f, s, s) else { return nil }
+        let d = NSMutableData()
+        guard let to = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(to, c, Dictionary(o.map { ($0.key.rawValue, $0.value) }) { $1 } as CFDictionary)
+        return CGImageDestinationFinalize(to) ? d as Data : nil
+    }
+    public func pngRepresentation(of i: CIImage, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) -> Data? { file("public.png", i, format, colorSpace, options) }
+    public func jpegRepresentation(of i: CIImage, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) -> Data? { file("public.jpeg", i, .RGBA8, colorSpace, options) }
+    public func tiffRepresentation(of i: CIImage, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) -> Data? { file("public.tiff", i, format, colorSpace, options) }
+    public func heifRepresentation(of i: CIImage, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) -> Data? { file("public.heic", i, format, colorSpace, options) }
+    public func writePNGRepresentation(of i: CIImage, to u: URL, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) throws { try put(pngRepresentation(of: i, format: format, colorSpace: colorSpace, options: options), u) }
+    public func writeJPEGRepresentation(of i: CIImage, to u: URL, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) throws { try put(jpegRepresentation(of: i, colorSpace: colorSpace, options: options), u) }
+    public func writeTIFFRepresentation(of i: CIImage, to u: URL, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) throws { try put(tiffRepresentation(of: i, format: format, colorSpace: colorSpace, options: options), u) }
+    public func writeHEIFRepresentation(of i: CIImage, to u: URL, format: CIFormat, colorSpace: CGColorSpace, options: [CIImageRepresentationOption: Any] = [:]) throws { try put(heifRepresentation(of: i, format: format, colorSpace: colorSpace, options: options), u) }
+    private func put(_ d: Data?, _ u: URL) throws { guard let d else { throw CocoaError(.fileWriteUnknown) }; try d.write(to: u) }
+}

@@ -266,7 +266,7 @@ extension UIScrollViewDelegate {
     open override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard isEnabled, g.view !== self else { return true }
         switch g {
-        case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl)
+        case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl || self is UITextField)
         case is UIPanGestureRecognizer: return !(self is UISwitch)
         case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
         default: return true
@@ -368,7 +368,9 @@ extension UIScrollViewDelegate {
     private func near(_ t: UITouch) -> Bool { bounds.insetBy(dx: -70, dy: -70).contains(t.location(in: self)) }
     private func tapped(_ event: UIEvent? = nil) {
         if let s = self as? UISwitch { s.setOn(!s.isOn, animated: true); tell(.valueChanged, event) }
-        if let f = self as? UITextField { _ = f.becomeFirstResponder() }
+        // Neither of the two tells of a finger that lifts.
+        if let f = self as? UITextField { _ = f.becomeFirstResponder(); return tell(.touchCancel, event) }
+        if self is UISegmentedControl { return tell(.primaryActionTriggered, event) }
         if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         tell(.touchUpInside, event)

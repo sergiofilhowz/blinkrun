@@ -102,4 +102,22 @@ final class ContextTests: XCTestCase {
         to.draw(i, in: CGRect(x: 0, y: 0, width: 2, height: 1))
         XCTAssertEqual(bytes(to, 8), [0, 0, 0, 0, 0, 255, 0, 255])
     }
+
+    /// Each order of the four bytes, taken in, drawn and given out again.
+    func testOrdersOfBytes() {
+        let px: [UInt8] = [200, 100, 40, 210]
+        func there(_ info: UInt32, _ own: UInt32) -> [UInt8] {
+            let i = CGImage(width: 1, height: 1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4, space: rgb, bitmapInfo: CGBitmapInfo(rawValue: info), provider: CGDataProvider(data: Data(px) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+            let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: own)!
+            c.draw(i, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Array((c.makeImage()!.dataProvider!.data! as Data).prefix(4))
+        }
+        let first = CGImageAlphaInfo.premultipliedFirst.rawValue, last = CGImageAlphaInfo.premultipliedLast.rawValue, little = CGBitmapInfo.byteOrder32Little.rawValue
+        XCTAssertEqual(there(last, last), px)
+        XCTAssertEqual(there(first | little, last), [40, 100, 200, 210])
+        XCTAssertEqual(there(last, first | little), [40, 100, 200, 210])
+        XCTAssertEqual(there(last, last | little), [210, 40, 100, 200])
+        XCTAssertEqual(there(last, first), [210, 200, 100, 40])
+        XCTAssertEqual(there(CGImageAlphaInfo.last.rawValue, last), [165, 82, 33, 210])
+    }
 }

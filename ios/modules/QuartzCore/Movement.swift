@@ -8,6 +8,8 @@ extension Frame {
     nonisolated(unsafe) public static var stands: CFTimeInterval?
     /// Whether something was on its way in the last picture, so that the next one will be another.
     nonisolated(unsafe) public static var moves = false
+    /// Whether what goes round for ever stands still: a test that waits until nothing moves doesn't wait for that, as Apple's doesn't.
+    nonisolated(unsafe) public static var spinsNot = false
     public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
 }
 
@@ -22,7 +24,7 @@ extension Frame {
     return along((lo + hi) / 2, y1, y2)
 }
 extension CAMediaTimingFunction {
-    func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
+    @_spi(Modules) public func value(at x: Double) -> Double { bow(Double(points.0), Double(points.1), Double(points.2), Double(points.3), at: x) }
     public func getControlPoint(at i: Int, values: UnsafeMutablePointer<Float>) { (values[0], values[1]) = i <= 0 ? (0, 0) : i == 1 ? (points.0, points.1) : i == 2 ? (points.2, points.3) : (1, 1) }
 }
 
@@ -41,6 +43,11 @@ extension CAMediaTimingFunction {
 
 // MARK: Values
 
+/// What another module has for values that lie between two others: places and turns in a room, for one.
+@_spi(Modules) public protocol Mixable {
+    func mixed(_ other: Any, _ t: Double) -> Any
+    func added(_ other: Any) -> Any
+}
 /// A value as numbers that can be between two others, and what makes the value of them again.
 struct Parts {
     var all: [Double]
@@ -84,12 +91,14 @@ struct Parts {
     }
     static func mix(_ a: Any, _ b: Any, _ t: Double) -> Any {
         if let a = a as? CGImage, let b = b as? CGImage { return Fade(from: a, to: b, at: t) }
+        if let a = a as? Mixable { return a.mixed(b, t) }
         // Two that aren't made alike have nothing between them.
         guard let p = Parts(a), let q = Parts(b), p.all.count == q.all.count else { return t < 1 && t <= 0 ? a : b }
         return q.back(p.turned(to: q, t, isTurn: a is CATransform3D))
     }
     static func add(_ a: Any, _ b: Any) -> Any {
         if let a = a as? CATransform3D, let b = b as? CATransform3D { return b.then(a) }
+        if let a = a as? Mixable { return a.added(b) }
         guard let p = Parts(a), let q = Parts(b), p.all.count == q.all.count else { return b }
         return p.back(zip(p.all, q.all).map { $0 + $1 })
     }
@@ -229,6 +238,23 @@ extension CAAnimation {
         if s > duration { s = once - s }
         return (s / duration, turns, s)
     }
+    /// Whether it still has something to say after a time of the clock it goes by.
+    @_spi(Modules) public func goes(after t: Double) -> Bool { (t - beginTime) * Double(speed) + timeOffset < whole }
+    /// What it says at a time, by the names of what it changes: `now` gives what there is.
+    @_spi(Modules) public func say(at t: Double, _ now: (String) -> Any?, _ put: (String, Any) -> Void) {
+        guard let m = moment(t) else { return }
+        if let g = self as? CAAnimationGroup {
+            let part = g.timingFunction.map { $0.value(at: m.part) } ?? m.part
+            for one in g.animations ?? [] { if one.duration == 0 { one.duration = g.duration }; one.say(at: part * g.duration, now, put) }
+            return
+        }
+        guard let a = self as? CAPropertyAnimation, let key = a.keyPath, let old = now(key) ?? a.standin else { return }
+        guard var v = a.value(m.part, m.seconds, old) else { return }
+        if a.isCumulative, m.turns > 0, let last = a.value(1, a.duration, old) { for _ in 0..<Int(m.turns) { v = Parts.add(last, v) } }
+        if a.isAdditive { v = Parts.add(old, v) }
+        put(key, v)
+        if let w = a as? CAKeyframeAnimation, let turn = w.turn(m.part) { put("turn", turn) }
+    }
 }
 
 extension CALayer {
@@ -244,28 +270,17 @@ extension CALayer {
         let t = clock(time)
         var was: [(String, Any?)] = [], any = false
         func put(_ a: CAAnimation, _ t: Double) {
-            guard let now = a.moment(t) else { return }
-            if let g = a as? CAAnimationGroup {
-                let part = g.timingFunction.map { $0.value(at: now.part) } ?? now.part
-                for one in g.animations ?? [] { if one.duration == 0 { one.duration = g.duration }; put(one, part * g.duration) }
-                return
-            }
-            guard let a = a as? CAPropertyAnimation, let key = a.keyPath, let old = shown(key) ?? a.standin else { return }
-            guard var v = a.value(now.part, now.seconds, old) else { return }
-            if a.isCumulative, now.turns > 0, let last = a.value(1, a.duration, old) { for _ in 0..<Int(now.turns) { v = Parts.add(last, v) } }
-            if a.isAdditive { v = Parts.add(old, v) }
-            let base = Self.base(key)
-            if !was.contains(where: { $0.0 == base }) { was.append((base, shown(base))) }
-            Self.quietly { show(v, key) }
-            if let w = a as? CAKeyframeAnimation, let turn = w.turn(now.part) {
-                if !was.contains(where: { $0.0 == "transform" }) { was.append(("transform", transform)) }
-                Self.quietly { transform = CATransform3DMakeRotation(turn, 0, 0, 1).then(transform) }
+            a.say(at: t, { shown($0) }) { key, v in
+                // What goes along a path turns with it.
+                let turn = key == "turn", base = turn ? "transform" : Self.base(key)
+                if !was.contains(where: { $0.0 == base }) { was.append((base, shown(base))) }
+                Self.quietly { if turn { transform = CATransform3DMakeRotation(v as! Double, 0, 0, 1).then(transform) } else { show(v, key) } }
             }
         }
         for (_, a) in animations {
             if a is CATransition { continue }
             if let m = a.meter { any = any || m.isMoving; put(a, t); continue }
-            any = any || a.speed != 0 && (t - a.beginTime) * Double(a.speed) + a.timeOffset < a.whole
+            any = any || a.speed != 0 && a.goes(after: t)
             put(a, t)
         }
         if any, speed != 0 { Frame.moves = true }

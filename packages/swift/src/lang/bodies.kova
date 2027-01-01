@@ -435,6 +435,21 @@ fn (w: mut Program)->solve_over(node: u32, wanted: u32, scope: u32) u32 {
     return out
 }
 
+// Solves what a loop goes through where it is an optional that unwraps itself: `for name in names`
+// of `var names: [String]!`.
+fn (w: mut Program)->solve_forced(node: u32, all: u32, scope: u32) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    let type: u32 = w->visit(node)
+    w->add(Program.plain(Ck.Conforms, type, w.core_type(all), 0, 0, node))
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
 // Whether a type is written without the arguments that it needs, or with a `_` among them.
 pub fn (w: mut Program)->leaves_open(node: u32, at: Where) bool {
     if node == 0 {
@@ -1445,7 +1460,22 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         let wanted: u32 = w->type_at(w.node(pattern).b, w.s.ctx)
         type = w->solve_over(over, wanted, scope)
     } else {
+        let logged: usize = w.log.len()
+        let told: usize = w.problems.len()
         type = w->solve(over, goal, scope)
+        if w.unwrapped(type) != 0 {
+            let optional: u32 = type
+            w.log->keep_first(logged)
+            var all: u32 = W_BIG_SEQUENCE
+            if (flags & 2) != 0 {
+                all = W_BIG_ASYNC_SEQUENCE
+            }
+            type = w->solve_forced(over, all, scope)
+            if type == T_ERROR {
+                w.problems->keep_first(told)
+                type = optional
+            }
+        }
     }
     var element: u32 = T_ERROR
     if w.types.kind(type) == Kd.Each {
@@ -2313,6 +2343,10 @@ fn (w: mut Program)->begin_body(decl: u32) {
 
 // Writes what was found where the nodes are.
 fn (w: mut Program)->end_body() {
+    if w.facts.len() < w.p.tree.nodes.len() {
+        let count: usize = w.p.tree.nodes.len() - w.facts.len()
+        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
+    }
     if w.sunk != 0 {
         // What goes through it now would go as deep.
         w.log->clear()
@@ -2320,10 +2354,6 @@ fn (w: mut Program)->end_body() {
         w.ways->clear()
         w.switches->clear()
         return
-    }
-    if w.facts.len() < w.p.tree.nodes.len() {
-        let count: usize = w.p.tree.nodes.len() - w.facts.len()
-        w.facts->append(List<Fact>.filled(count, Fact{ type: 0, pick: 0, flags: 0 }))
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
@@ -2353,6 +2383,9 @@ fn (w: mut Program)->write(notes: []Note) {
                 }
                 let id: u32 = u32(w.picks.len())
                 w.picks->push(Pick{ decl: n.a, pack: n.b, base: n.c, next: 0, how: n.how })
+                if n.a != 0 && n.how != HOW_ITEM && !w.can_set(n.a) {
+                    w.facts[at].flags |= FACT_SEALED
+                }
                 if w.facts[at].pick == 0 {
                     w.facts[at].pick = id
                 } else {
@@ -2707,7 +2740,8 @@ fn (w: mut Program)->check_accessors(decl: u32) {
                     }
                 }
                 let item: u32 = w.p.tree.item(list, i)
-                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT, 0)
+                let forced: u32 = d.flags & D_FORCED
+                let made: u32 = w->local(item, name, value, D_LET | D_ARGUMENT | forced, 0)
                 w->pick_note(item, made, 0, 0, HOW_LOCAL)
                 inside = w->enter(scope, made)
             }

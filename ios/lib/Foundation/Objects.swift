@@ -221,6 +221,7 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         case let v as CGPoint: return "NSPoint: {\(shortest(v.x)), \(shortest(v.y))}"
         case let v as CGSize: return "NSSize: {\(shortest(v.width)), \(shortest(v.height))}"
         case let v as CGRect: return "NSRect: {{\(shortest(v.minX)), \(shortest(v.minY))}, {\(shortest(v.width)), \(shortest(v.height))}}"
+        case let v as CGAffineTransform: return "CGAffineTransform: {{\(shortest(v.a)), \(shortest(v.b)), \(shortest(v.c)), \(shortest(v.d))}, {\(shortest(v.tx)), \(shortest(v.ty))}}"
         default: return "\(held)"
         }
     }

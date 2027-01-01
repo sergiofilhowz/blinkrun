@@ -1,0 +1,2 @@
+49 ["../", "VERSION=1.2", "X=1"] name("A") name("B") part("C", 2) product("P", "Q") product("R", "own") Tests23 last
+exit 0

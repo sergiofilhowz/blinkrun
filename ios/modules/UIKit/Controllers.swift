@@ -118,7 +118,7 @@ import CoreGraphics
     }
     /// A child whose view comes into a window later than that of its parent is told at once that it comes, and a turn later that it is there; so is one that goes.
     func moved(in there: Bool) {
-        guard let parent, parent.seen, !parent.arrives, parent.shouldAutomaticallyForwardAppearanceMethods else { return }
+        guard let parent, parent.seen, !parent.arrives, !sequence(first: self, next: { $0.parent }).contains(where: \.isCarried), parent.shouldAutomaticallyForwardAppearanceMethods else { return }
         Frame.over(there ? coming(false) : parts(false))
     }
     func disappear() { parts(false)() }
@@ -180,7 +180,7 @@ import CoreGraphics
     open var isBeingPresented: Bool { passage == .comes }
     open var isBeingDismissed: Bool { passage == .goes }
     /// What goes along while this one comes or goes, or one that it is in
-    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? passing ?? parent?.transitionCoordinator }
+    open var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { going ?? passing ?? passes ?? parent?.transitionCoordinator }
     var going: Coordinator?
     open var isMovingToParent: Bool { moving == true }
     open var isMovingFromParent: Bool { moving == false }
@@ -198,26 +198,25 @@ import CoreGraphics
         if let busy = [over, c].compactMap({ $0 }).first(where: { $0.passage == .goes }) { return busy.then.append { self.takes(c, by: source, animated, completion) } }
         if let over { return NSLog("%@", "Attempt to present \(c) on \(self), which is already presenting \(over)") }
         guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
-        guard view.window != nil else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
+        guard let window = view.window else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
         (over, c.from, c.passage) = (c, self, .comes)
-        // Its view is made at once, and it comes with the next layout.
+        // Who moves it is asked at once, its view is made at once, and it comes with the next layout.
+        let moves = animated && UIView.areAnimationsEnabled && !window.isHidden, own = c.ownWay(over: self, source, moves, in: window)
+        if let own { (c.passing, passing) = (own, own) } else { let p = Coordinator(window, lasts: 0, moves, from: self, to: c, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
         c.loadViewIfNeeded()
-        Frame.first { self.enters(c, by: source, animated, completion) }
+        Frame.first { self.enters(c, own, moves, completion) }
     }
-    private func enters(_ c: UIViewController, by source: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
-        let window = view.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
-        if c.transitioningDelegate != nil || c.modalPresentationStyle == .custom, let window, let own = c.ownWay(self, source, moves) {
-            c.ownHow = own.how
-            c.loadViewIfNeeded()
+    private func enters(_ c: UIViewController, _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
+        let window = view.window
+        if let own, let window {
             c.hadFocus = window.first
-            return c.enters(own.how, own.mover, moves, in: window, over: self) { ok in
+            return c.enters(own, in: window, over: self) { ok in
                 c.passage = .stands
                 if !ok { (self.over, c.from, c.ownHow) = (nil, nil, nil) }
                 completion?()
                 c.passed()
             }
         }
-        c.loadViewIfNeeded()
         var swing: Swing?
         // It may ask for the phone to be held another way.
         if c.fills, window?.windowScene != nil { Turning.settle() }
@@ -240,24 +239,35 @@ import CoreGraphics
             if let c, c.fills { self?.stepsOut() }
             there(); left()
             c?.passage = .stands
+            let pass = c?.passes
+            if self?.passes === pass { self?.passes = nil }
+            c?.passes = nil
             completion?()
+            pass?.ends()
             c?.passed()
         }
+        c.passes?.goesAlong(with: swing)
         if let swing { swing.after(done) } else { Frame.over(later: true, done) }
     }
     /// What a whole screen hides is out of the window until that goes: measured.
     private var ground: (view: UIView, size: CGSize)?
-    private func stepsOut() {
+    func stepsOut(into room: UIView? = nil) {
         guard let v = viewIfLoaded, let s = v.superview else { return }
-        ground = (s, s.bounds.size)
-        v.removeFromSuperview()
+        if ground == nil { ground = (s, s.bounds.size) }
+        isCarried = true
+        if let room { room.addSubview(v) } else { v.removeFromSuperview() }
+        isCarried = false
     }
-    private func stepsIn() {
+    /// Its view is taken elsewhere, which says nothing of whether it is there.
+    var isCarried = false
+    func stepsIn() {
         guard let g = ground, let v = viewIfLoaded else { return }
         ground = nil
         // The phone may have been turned meanwhile.
         if g.view.bounds.size != g.size { v.frame = CGRect(x: v.frame.minX, y: v.frame.minY, width: v.frame.width + g.view.bounds.width - g.size.width, height: v.frame.height + g.view.bounds.height - g.size.height) }
-        if v.superview == nil { g.view.insertSubview(v, at: 0) }
+        isCarried = true
+        if v.superview !== g.view { g.view.insertSubview(v, at: 0) }
+        isCarried = false
     }
     var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
@@ -275,12 +285,14 @@ import CoreGraphics
         if let busy = all.first(where: { $0.passage != .stands }) { return busy.then.append { self.sends(c, animated, completion) } }
         all.forEach { $0.passage = .goes }
         c.givesFocusBack(from: all)
-        Frame.first { self.leave(all, animated, completion) }
+        let window = all.last!.viewIfLoaded?.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
+        let own = all.count == 1 && window != nil ? c.ownWay(back: self, moves, in: window!) : nil
+        if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
+        Frame.first { self.leave(all, own, moves, completion) }
     }
-    private func leave(_ all: [UIViewController], _ animated: Bool, _ completion: (() -> Void)?) {
-        let moves = animated && UIView.areAnimationsEnabled && all.last!.viewIfLoaded?.window?.isHidden == false
-        if all.count == 1, let c = all.first, let how = c.ownHow {
-            return c.leaves(how, moves, over: self) { ok in
+    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
+        if let own, let c = all.first {
+            return c.leaves(own, over: self) { ok in
                 c.passage = .stands
                 if ok { c.isAway(); (c.from, c.over, c.ownHow, self.over) = (nil, nil, nil, nil) }
                 completion?()
@@ -298,9 +310,13 @@ import CoreGraphics
             over = nil
             for c in all { (c.passage, c.from, c.over) = (.stands, nil, nil) }
             if all[0].fills, window?.windowScene != nil { Turning.settle() }
+            let pass = passes
+            (passes, all[0].passes) = (nil, nil)
             completion?()
+            pass?.ends()
             all.forEach { $0.passed() }
         }
+        passes?.goesAlong(with: moves ? all.last!.stageWay == .question ? .question : .sheet : nil)
         for c in all.reversed() {
             let out = { c.isAway(); c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
             if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
@@ -330,7 +346,12 @@ import CoreGraphics
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
     @_spi(Modules) public var sheetGround: UIView? { get { stage?.lining } set { stage?.lining = newValue } }
-    open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, preferredContentSize = CGSize.zero, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    /// Who presents it hears of another size, or else who it is in.
+    open var preferredContentSize = CGSize.zero { didSet {
+        guard preferredContentSize != oldValue else { return }
+        if from != nil { (ownHow ?? presentationController)?.preferredContentSizeDidChange(forChildContentContainer: self); stage?.setNeedsLayout() } else { parent?.preferredContentSizeDidChange(forChildContentContainer: self) }
+    } }
+    open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
@@ -338,9 +359,11 @@ import CoreGraphics
     }
     private lazy var plainHow = UIPresentationController(presentedViewController: self, presenting: nil)
     /// As the app itself presents it
-    private var ownHow: UIPresentationController?
+    var ownHow: UIPresentationController?
     /// What goes on while one takes the place of another
     var passing: Passing?
+    /// The same where the system itself moves them
+    private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)

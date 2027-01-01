@@ -42,7 +42,7 @@ import UIKit
         #expect(q.string!.contains("Second"))
         let link = try #require(p.annotations.first)
         #expect(link.type == "Link" && link.url?.absoluteString == "https://example.com/pay")
-        #expect(link.bounds == CGRect(x: 20, y: 150, width: 100, height: 50))
+        #expect(link.bounds == CGRect(x: 20, y: 200, width: 100, height: 50))
     }
     @Test func pagesAreDrawnAsPictures() throws {
         let d = try #require(PDFDocument(data: bill())), i = d.page(at: 0)!.thumbnail(of: CGSize(width: 300, height: 400), for: .mediaBox)
@@ -124,5 +124,68 @@ import UIKit
         let d = try #require(PDFDocument(data: to as Data)), p = try #require(d.page(at: 0))
         #expect(p.string?.trimmingCharacters(in: .whitespacesAndNewlines) == "Written by a view")
         #expect(dots(p.thumbnail(of: p.bounds(for: .mediaBox).size, for: .mediaBox), 3, 3)[2] < 80)
+    }
+
+    @Test func aFileMayHaveTwoPasswords() throws {
+        let d = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 120, height: 90)
+        let c = try #require(CGContext(consumer: CGDataConsumer(data: d)!, mediaBox: &box, [kCGPDFContextUserPassword: "user", kCGPDFContextOwnerPassword: "owner", kCGPDFContextTitle: "Secret"] as CFDictionary))
+        c.beginPDFPage(nil)
+        UIGraphicsPushContext(c)
+        ("Hidden" as NSString).draw(at: CGPoint(x: 10, y: 10), withAttributes: nil)
+        UIGraphicsPopContext()
+        c.endPDFPage()
+        c.closePDF()
+        let p = try #require(PDFDocument(data: d as Data))
+        #expect(p.isLocked)
+        #expect(p.isEncrypted)
+        #expect(p.pageCount == 1)
+        #expect(!p.unlock(withPassword: "neither"))
+        #expect(p.unlock(withPassword: "user"))
+        #expect(!p.isLocked)
+        #expect(p.permissionsStatus == .user)
+        #expect(p.allowsCopying)
+        #expect(p.documentAttributes?["Title"] as? String == "Secret")
+        #expect(p.page(at: 0)?.bounds(for: .mediaBox) == box)
+        let q = try #require(PDFDocument(data: d as Data))
+        #expect(q.unlock(withPassword: "owner"))
+        #expect(q.permissionsStatus == .owner)
+    }
+
+    @Test func annotationsHaveWhatTheirKindNeeds() throws {
+        let page = PDFPage(), d = PDFDocument()
+        #expect(page.string == nil)
+        d.insert(page, at: 0)
+        #expect(d.string == "")
+        func add(_ t: PDFAnnotationSubtype) -> [String] {
+            let a = PDFAnnotation(bounds: CGRect(x: 100, y: 500, width: 200, height: 40), forType: t, withProperties: nil)
+            a.color = .blue
+            page.addAnnotation(a)
+            return a.annotationKeyValues.keys.map { "\($0)" }.sorted()
+        }
+        #expect(add(.highlight) == ["/C", "/F", "/M", "/P", "/QuadPoints", "/Rect", "/Subtype", "/T"])
+        #expect(add(.circle) == ["/Border", "/C", "/F", "/M", "/P", "/Rect", "/Subtype", "/T"])
+        #expect(add(.text) == ["/C", "/F", "/M", "/P", "/Rect", "/Subtype", "/T"])
+        // Once it is in a file a note is an icon, with a room beside it.
+        let all = try #require(PDFDocument(data: try #require(d.dataRepresentation()))?.page(at: 0)).annotations
+        #expect(all.map(\.type) == ["Highlight", "Circle", "Text", "Popup"])
+        #expect(all.map(\.bounds).suffix(2) == [CGRect(x: 100, y: 516, width: 24, height: 24), CGRect(x: 304, y: 544, width: 72, height: 36)])
+    }
+
+    @Test func linksAndShadowsLieAsUIKitHasThem() throws {
+        let p = try #require(PDFDocument(data: UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData { c in
+            c.beginPage()
+            // A link is counted from the bottom, whatever the context does.
+            c.setURL(URL(string: "https://example.com/")!, for: CGRect(x: 10, y: 20, width: 30, height: 10))
+            c.cgContext.setShadow(offset: CGSize(width: 0, height: 12), blur: 0, color: UIColor.red.cgColor)
+            UIColor.green.setFill()
+            c.fill(CGRect(x: 40, y: 40, width: 20, height: 20))
+        })?.page(at: 0))
+        #expect(p.annotations.map(\.bounds) == [CGRect(x: 10, y: 20, width: 30, height: 10)])
+        let i = p.thumbnail(of: CGSize(width: 100, height: 100), for: .mediaBox)
+        #expect(i.scale == 1)
+        #expect(dots(i, 50, 50) == [0, 255, 0, 255])
+        #expect(dots(i, 50, 66) == [255, 0, 0, 255])
+        #expect(dots(i, 50, 33) == [255, 255, 255, 255])
     }
 }

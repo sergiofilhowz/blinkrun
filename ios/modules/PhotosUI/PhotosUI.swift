@@ -1,3 +1,4 @@
+@_exported import AVFoundation
 @_exported import Photos
 import SwiftUI
 @_exported import UIKit

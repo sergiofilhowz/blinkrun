@@ -21,7 +21,6 @@ import UIKit
     open var warpGeometry: SKWarpGeometry? { didSet { if warpGeometry != nil { unready("a node that is bent (SKWarpGeometry)") as Void } } }
     open var subdivisionLevels = 1
     override var isApart: Bool { shouldEnableEffects }
-    #if canImport(CoreImage)
     open var filter: CIFilter?
     /// What is in it as a picture that goes through the filter, and where that then is
     private func filtered(_ alpha: CGFloat) -> (CGImage, CGRect)? {
@@ -35,22 +34,17 @@ import UIKit
         guard let done = CIContext().createCGImage(out, from: room) else { return nil }
         return (done, CGRect(x: r.minX + room.minX / k, y: r.minY + room.minY / k, width: room.width / k, height: room.height / k))
     }
-    #endif
     private var childrenRoom: CGRect? { children.reduce(nil) { r, c in guard let w = c.whole?.applying(c.matrix) else { return r }; return r?.union(w) ?? w } }
     override var shows: Bool { isApart }
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
-        #if canImport(CoreImage)
         if let (i, r) = filtered(alpha) { list.picture(i, in: r, blend: blendMode, alpha); return }
-        #endif
         list.layer(blendMode, alpha) { Look.draw(children, into: list, 1) }
     }
     override func take(_ o: SKNode) {
         super.take(o)
         guard let o = o as? SKEffectNode else { return }
         (shouldEnableEffects, shouldCenterFilter, shouldRasterize, blendMode) = (o.shouldEnableEffects, o.shouldCenterFilter, o.shouldRasterize, o.blendMode)
-        #if canImport(CoreImage)
         filter = o.filter
-        #endif
     }
 }
 
@@ -374,9 +368,7 @@ extension DisplayList {
     open class func doorsCloseHorizontal(withDuration d: TimeInterval) -> SKTransition { SKTransition(.doors(open: false, across: true), d) }
     open class func doorsCloseVertical(withDuration d: TimeInterval) -> SKTransition { SKTransition(.doors(open: false, across: false), d) }
     open class func doorway(withDuration d: TimeInterval) -> SKTransition { SKTransition(.doorway, d) }
-    #if canImport(CoreImage)
     public convenience init(ciFilter: CIFilter, duration d: TimeInterval) { unready("a change of scenes through a filter of Core Image's") }
-    #endif
     /// `t` goes from 0 to 1.
     func draw(_ a: SKScene, _ b: SKScene, in r: CGRect, _ t: CGFloat, into list: DisplayList) {
         let t = max(0, min(1, t)), (w, h) = (r.width, r.height)

@@ -147,11 +147,11 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
     private mutating func look(_ n: Node) {
         if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append((v, [n])); return }
         if let e = n as? any Named {
-            for (i, id) in e.ids.enumerated() {
+            for i in e.ids.indices {
                 guard let own = e.node(at: i) else { continue }
                 let had = all.count
                 look(own)
-                if all.count == had, let v = id.base as? S { all.append((v, [own])) }
+                if all.count == had, let v = e.picked(at: i).base as? S { all.append((v, [own])) }
             }
             return
         }
@@ -241,4 +241,11 @@ extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
     var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { self[told: "scopes"] != nil ? .systemFont(ofSize: 15) : .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
-extension LabeledContent: Made { func made(_ n: Node) -> some View { if n.inColumns { NamedRow(name: label, control: content).kept("worth") } else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") } } }
+extension LabeledContent: Made {
+    func made(_ n: Node) -> some View {
+        if let s = n.env.told["labeledContentStyle"]?.first as? any LabeledContentStyle, !(s is AutomaticLabeledContentStyle) { AnyView(erased(s, LabeledContentStyleConfiguration(label: Given(label), content: Given(content)))) }
+        else if n.inColumns { NamedRow(name: label, control: content).kept("worth") }
+        else { HStack { label; Spacer(); content.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("worth") }
+    }
+    private func erased<S: LabeledContentStyle>(_ s: S, _ c: LabeledContentStyleConfiguration) -> any View { Styled(kind: "labeledContentStyle", style: s) { $0.makeBody(configuration: c) } }
+}

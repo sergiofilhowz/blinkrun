@@ -362,6 +362,7 @@ fn (w: mut Program)->declare(
     flags: u32,
 ) u32 {
     let id: u32 = u32(w.decls.len())
+    w.own_coalesce = w.own_coalesce || (name == W_OP_COALESCE && parent != 0)
     w.decls->push(
         Decl{
             kind: kind,
@@ -441,7 +442,31 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
             _ => {}
         }
     }
+    if n.kind == Nk.Function && w.is_operator(n.a) {
+        w->see_operator(n)
+    }
     return w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, flags)
+}
+
+// Notes which operands a function of an operator changes, and which not: the first is 1 and 4, the
+// second 2 and 8.
+fn (w: mut Program)->see_operator(n: Node) {
+    let list: u32 = w.field(n.c, FN_PARAMETERS)
+    let count: usize = w.p.tree.count(list)
+    if count == 0 || count > 2 {
+        return
+    }
+    let key: u64 = pair(n.a, u32(count))
+    var bits: u32 = w.changers.get(key) ?? 0
+    for i in 0..<count {
+        let type: u32 = w.field(w.node(w.p.tree.item(list, i)).c, PA_TYPE)
+        var bit: u32 = u32(4) << u32(i)
+        if type != 0 && (w.marks_of(type) & ARG_INOUT) != 0 {
+            bit = u32(1) << u32(i)
+        }
+        bits |= bit
+    }
+    w.changers->put(key, bits)
 }
 
 fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
@@ -603,7 +628,7 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             }
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
-            if parent == 0 {
+            if parent == 0 && !w.is_task_local(n.b) {
                 let why = "a property wrapper is for a variable of a type or of a function"
                 w->problem(w.wrapper_of(n.b), "${why}, not for one of a file")
             }
@@ -629,7 +654,15 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
             continue
         }
         w->declare_pattern(b.a, bind, n.b, parent, file, flags)
+        if parent == 0 && (flags & D_WRAPPED) != 0 && w.is_task_local(n.b) {
+            w->declare_beside(u32(w.decls.len()) - 1)
+        }
     }
+}
+
+// `@TaskLocal` is a macro of Apple's, and may be for a variable of a file.
+fn (w: Program).is_task_local(mods: u32) bool {
+    return w.name_of(w.node(w.wrapper_of(mods)).a) == "TaskLocal"
 }
 
 fn (w: Program).is_all_holes(pattern: u32) bool {

@@ -1,8 +1,6 @@
 @_exported import UIKit
 @_exported import simd
-#if canImport(CoreImage)
 @_exported import CoreImage
-#endif
 @_spi(Modules) import CoreGraphics
 
 // The tree of a scene: where nodes are, how one is found, and what they have in common.

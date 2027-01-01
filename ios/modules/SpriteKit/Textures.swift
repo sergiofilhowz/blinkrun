@@ -107,14 +107,12 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class func preload(_ all: [SKTexture], withCompletionHandler f: @escaping () -> Void) { for t in all { _ = t.sheet.image }; DispatchQueue.main.async { f() } }
     open func generatingNormalMap() -> Self { unready("the light and shade of a texture (generatingNormalMap)") }
     open func generatingNormalMap(withSmoothness: CGFloat, contrast: CGFloat) -> Self { unready("the light and shade of a texture (generatingNormalMap)") }
-    #if canImport(CoreImage)
     open func applying(_ f: CIFilter) -> Self {
         f.setValue(CIImage(cgImage: cgImage()), forKey: kCIInputImageKey)
         guard let o = f.outputImage, let i = CIContext().createCGImage(o, from: o.extent) else { return self }
         let k = sheet.image.1
         return SKTexture(i, points: CGSize(width: CGFloat(i.width) / k, height: CGFloat(i.height) / k)) as! Self
     }
-    #endif
     /// How opaque each px of it is, row by row from the top
     func cover() -> (w: Int, h: Int, alpha: [UInt8]) {
         let i = cgImage(), (w, h) = (i.width, i.height)
