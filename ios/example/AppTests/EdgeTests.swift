@@ -110,4 +110,54 @@ import XCTest
         XCTAssertTrue(nav.isNavigationBarHidden)
         XCTAssertTrue(nav.isToolbarHidden)
     }
+
+    private final class Told: UIViewController {
+        let ears: (String) -> Void
+        init(_ t: String, _ f: @escaping (String) -> Void) { ears = f; super.init(nibName: nil, bundle: nil); title = t }
+        required init?(coder: NSCoder) { nil }
+        private func say(_ s: String) { ears("\(title!) \(s)") }
+        override func viewDidLoad() { super.viewDidLoad(); say("load") }
+        override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); say("will \(isMovingToParent)") }
+        override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); say("laid") }
+        override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); say("did") }
+        override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); say("goes \(isMovingFromParent)") }
+        override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); say("gone") }
+        override func didMove(toParent p: UIViewController?) { super.didMove(toParent: p); say("moved \(p != nil)") }
+    }
+    func testWhatAControllerHearsAndWhen() async {
+        let w = whole(UIViewController()), say: (String) -> Void = { [weak self] in self?.heard.append($0) }, a = Told("a", say), b = Told("b", say), c = Told("c", say), d = Told("d", say)
+        defer { w.isHidden = true }
+        func take() async -> [String] { heard.append("returns"); DispatchQueue.main.async { say("next") }; await arrives(); defer { heard = [] }; return heard }
+        // One that another is pushed over before the stack is laid out isn't made. The main queue has its turn after the layout.
+        let n = UINavigationController(rootViewController: a)
+        n.pushViewController(b, animated: false)
+        heard = []
+        w.rootViewController = n
+        var all = await take()
+        XCTAssertFalse(a.isViewLoaded)
+        XCTAssertEqual(all, ["returns", "b load", "b will true", "b laid", "next", "b did", "b moved true"])
+        // Without a motion it is there before it is laid out.
+        n.pushViewController(c, animated: false)
+        all = await take()
+        XCTAssertEqual(all.filter { $0 != "next" }, ["returns", "c load", "b goes false", "c will true", "b gone", "c did", "c moved true", "c laid"])
+        // The view is made in the call, so that somebody can fill it.
+        c.present(d, animated: false)
+        XCTAssertEqual(heard, ["d load"])
+        all = await take()
+        XCTAssertEqual(all, ["d load", "returns", "d will false", "d laid", "next", "d did"])
+        c.dismiss(animated: false)
+        _ = await take()
+        // A child that comes and goes by the app's word
+        let e = Told("e", say)
+        c.addChild(e)
+        c.view.addSubview(e.view)
+        e.didMove(toParent: c)
+        all = await take()
+        XCTAssertEqual(all.filter { !$0.hasPrefix("c ") }, ["e load", "e will true", "e moved true", "returns", "e laid", "e did", "e moved true", "next"])
+        e.willMove(toParent: nil)
+        e.view.removeFromSuperview()
+        e.removeFromParent()
+        all = await take()
+        XCTAssertEqual(all.filter { !$0.hasPrefix("c ") }, ["e goes true", "e moved false", "returns", "e gone", "e moved false", "next"])
+    }
 }

@@ -447,7 +447,7 @@ extension UINavigationControllerDelegate {
         didSet {
             let v = viewIfLoaded as? Screens
             for c in oldValue where !all.contains(c) { if let s = c.seeks { UIView.performWithoutAnimation { s.ends() } }; c.willMove(toParent: nil); c.moving = false; if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } }
-            for c in all where c.parent !== self { addChild(c); c.moving = true; if c !== all.last { c.moved() } }
+            for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
@@ -467,16 +467,6 @@ extension UINavigationControllerDelegate {
     open override var title: String? { get { super.title ?? all.first?.title } set { super.title = newValue } }
     open override func show(_ c: UIViewController, sender: Any?) { pushViewController(c, animated: true) }
     override var tellsFirst: Bool { true }
-    /// The first one is told of as this one comes itself.
-    override func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
-        let there = super.coming(moves, enters: enters)
-        guard !toldFirst, let c = topViewController else { return there }
-        toldFirst = true
-        delegate?.navigationController(self, willShow: c, animated: moves)
-        delegate?.navigationController(self, didShow: c, animated: moves)
-        return there
-    }
-    fileprivate var toldFirst = false
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
@@ -521,7 +511,8 @@ extension UINavigationControllerDelegate {
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
     @discardableResult open func popToViewController(_ c: UIViewController, animated: Bool) -> [UIViewController]? { guard let i = all.firstIndex(of: c) else { return nil }; let gone = Array(all.dropFirst(i + 1)); turn(animated, back: true) { all = Array(all.prefix(i + 1)) }; return gone }
-    open override func viewDidLoad() { super.viewDidLoad(); show() }
+    /// Its screen is made with its first layout: one that another was pushed over before that isn't made at all.
+    open override func viewDidLoad() { super.viewDidLoad(); if let v = viewIfLoaded as? Screens { names(); v.isDue = true; v.setNeedsLayout() } }
     fileprivate func folds() { (viewIfLoaded as? Screens)?.folds() }
     func seat(of c: UIViewController) -> UIView? { (viewIfLoaded as? Screens)?.seat(of: c) }
     /// The upper one is under a finger from here on, which may let it come back.
@@ -600,8 +591,7 @@ extension UINavigationControllerDelegate {
             c?.loadViewIfNeeded()
             let was = shown, pass = turn.map { Coordinator(host, lasts: PageTurn.lasts, from: was, to: c, pull: $0.pull) }
             own.going = pass
-            let left = was?.parts(moves)
-            was?.leavesItsPlace()
+            let left = was?.parts(moves), told = own.seen
             was?.navigationItem.searchController?.goes()
             was?.navigationItem.places(false)
             shown = c
@@ -610,15 +600,16 @@ extension UINavigationControllerDelegate {
             if let c {
                 c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if own.seen { there = c.coming(moves) { room.addSubview(c.view) }; c.givesFocusBack(); own.delegate?.navigationController(own, willShow: c, animated: moves) } else { room.addSubview(c.view) }
+                if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
             }
-            let told = own.seen
+            if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {
                 left?()
                 if was?.moving == false { was?.moved() }
-                there?()
-                if let c, told { own.toldFirst = true; own.delegate?.navigationController(own, didShow: c, animated: moves) }
+                // The first one is there when the stack itself is.
+                if was == nil, let there, own.arriving != nil { own.arriving!.append(there) } else { there?() }
+                if let c, told { own.delegate?.navigationController(own, didShow: c, animated: moves) }
             }
             /// The finger let it come back: all is as it was.
             func comesBack() {
@@ -640,7 +631,7 @@ extension UINavigationControllerDelegate {
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
-            if turn?.pull != nil { pull?.over = { [weak own] away in guard let own else { return }; ends(away); if away { own.columns?.turned(back: true) } } } else if let turn { turn.after { [own] in _ = own; ends(true) } } else { Frame.over { [weak own] in if own != nil { ends(true) } } }
+            if turn?.pull != nil { pull?.over = { [weak own] away in guard let own else { return }; ends(away); if away { own.columns?.turned(back: true) } } } else if let turn { turn.after { [own] in _ = own; ends(true) } } else { ends(true) }
         }
         /// One makes room for the other, if it is to be seen. What it gives is called when that is over.
         private func run(_ turn: PageTurn?, _ pass: Coordinator?, _ over: @escaping (Bool) -> Void) -> (Bool) -> Void {

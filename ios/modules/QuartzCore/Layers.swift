@@ -62,14 +62,27 @@ extension CALayerDelegate {
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
+    /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
+    /// What a layout asks for itself waits for the next picture.
     public static func ask() {
         guard pass != nil, Thread.isMainThread, !asked else { return }
-        asked = true
-        Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { now() }
+        (asked, soon) = (true, !isPassing)
+        let mine = turns
+        Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { if asked, turns == mine { now() } }
+        guard ends == nil else { return }
+        ends = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_000) { _, _ in if asked, soon { now() } }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), ends, .commonModes)
     }
+    nonisolated(unsafe) private static var soon = false, turns = 0, ends: CFRunLoopObserver?, firsts: [() -> Void] = []
+    /// At the beginning of the next layout
+    public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
     static func now() {
         guard let pass, Thread.isMainThread else { return }
-        (asked, last, isPassing) = (false, CACurrentMediaTime(), true)
+        guard !isPassing else { return }
+        (asked, last, isPassing, turns) = (false, CACurrentMediaTime(), true, turns + 1)
+        let begins = firsts
+        firsts = []
+        for f in begins { f() }
         MainActor.assumeIsolated { pass() }
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
@@ -81,8 +94,12 @@ extension CALayerDelegate {
         for f in all { f() }
     }
     nonisolated(unsafe) private static var rest: [() -> Void] = []
-    /// Once what is asked for by now is laid out.
-    public static func over(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; rest.append(f); ask() }
+    /// Once what is asked for by now is laid out; `later`: and once the main queue has had its turn after that.
+    public static func over(later: Bool = false, _ f: @escaping () -> Void) {
+        guard pass != nil else { return after(0, f) }
+        rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
+        ask()
+    }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
     public static func after(_ seconds: Double, _ body: @escaping () -> Void) {

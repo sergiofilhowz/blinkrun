@@ -231,7 +231,7 @@ extension UITabBarControllerDelegate {
         own = []
         all = c ?? []
         customizableViewControllers = all
-        for one in all where one.parent !== self { addChild(one); one.didMove(toParent: self) }
+        for one in all where one.parent !== self { takesIn(one); one.didMove(toParent: self) }
         now = all.isEmpty ? NSNotFound : was.flatMap { all.firstIndex(of: $0) } ?? 0
         inMore = false
         controller(now)?.loadViewIfNeeded()
@@ -351,18 +351,18 @@ extension UITabBarControllerDelegate {
             lay()
             if let was, let c, own.seen, window != nil, let mover = own.delegate?.tabBarController(own, animationControllerForTransitionFrom: was, to: c) { return passes(was, c, mover, told) }
             var left: (() -> Void)?, there: (() -> Void)?
-            func goes() { left = was?.parts(false); was?.viewIfLoaded?.removeFromSuperview() }
+            func goes() { if left == nil { left = was?.parts(false) }; was?.viewIfLoaded?.removeFromSuperview() }
             if !first { goes() }
             if let c {
-                if c.parent == nil { own.addChild(c); c.didMove(toParent: own) }
+                if c.parent == nil { own.takesIn(c); c.didMove(toParent: own) }
                 c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if own.seen { there = c.coming(false) { room.addSubview(c.view) } } else { room.addSubview(c.view) }
+                if own.seen { there = c.coming(false) { if first { left = was?.parts(false) }; room.addSubview(c.view) } } else { room.addSubview(c.view) }
             }
             if first { goes() }
             told?()
-            left?()
-            there?()
+            // Both are told when the new one is laid out.
+            if own.arriving != nil, let there { left?(); own.arriving!.append(there) } else if own.seen, window != nil { Frame.over { left?(); there?() } } else { left?(); there?() }
         }
         /// As the app itself moves them. A hand may let the old one come back.
         private func passes(_ was: UIViewController, _ c: UIViewController, _ mover: any UIViewControllerAnimatedTransitioning, _ told: (() -> Void)?) {

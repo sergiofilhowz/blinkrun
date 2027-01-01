@@ -351,21 +351,28 @@ extension UIApplication {
         didSet {
             guard oldValue !== rootViewController else { return }
             let left = oldValue?.parts(false)
-            func swap() {
-                oldValue?.viewIfLoaded?.removeFromSuperview()
-                guard let v = rootViewController?.view else { return }
-                v.frame = bounds
-                v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                addSubview(v)
-            }
-            if let root = rootViewController, !isHidden { let there = root.coming(false, enters: swap); left?(); Frame.over(there) } else { swap(); left?() }
+            oldValue?.viewIfLoaded?.removeFromSuperview()
+            guard !isHidden else { left?(); return }
+            let there = stands()
+            Frame.over(later: true) { left?(); there?() }
+        }
+    }
+    /// The root's view is made and put into the window once that is shown: measured.
+    private func stands() -> (() -> Void)? {
+        guard let root = rootViewController else { return nil }
+        return root.coming(false) {
+            let v = root.view!
+            guard v.superview !== self else { return }
+            v.frame = bounds
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            insertSubview(v, at: 0)
         }
     }
     open override var isHidden: Bool {
         didSet {
             guard oldValue != isHidden else { return }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden { rootViewController?.appear() }
+            if !isHidden, let there = stands() { Frame.over(later: true, there) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.passes() } }
             setNeedsLayout()
@@ -385,7 +392,7 @@ extension UIApplication {
         becomeKey()
         NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: self)
     }
-    open func makeKeyAndVisible() { isHidden = false; makeKey(); layoutIfNeeded(); if windowScene != nil { Turning.settle(animated: false) } }
+    open func makeKeyAndVisible() { isHidden = false; makeKey(); if windowScene != nil { Turning.settle(animated: false) } }
     open func becomeKey() {}
     open func resignKey() { isKeyWindow = false; NotificationCenter.default.post(name: UIWindow.didResignKeyNotification, object: self) }
     var ownHolds: [Any] = [], ownLate: [Any] = []

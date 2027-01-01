@@ -116,7 +116,7 @@ import CoreGraphics
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
         if new {
             let comes = window != nil && view.inWindow == nil, again = view.wasSeen
-            if comes { view.controller?.moved(in: true); view.traitsMayHaveChanged(); if view.controller != nil { view.hearsOfEdges() }; if again { view.tintColorDidChange() } }
+            if comes { view.controller?.moved(in: true); view.traitsMayHaveChanged(); if again { view.tintColorDidChange() } }
             view.enter(window)
             if comes, view.controller == nil { view.hearsOfEdges() }
             didAddSubview(view)
@@ -144,14 +144,16 @@ import CoreGraphics
     }
     private func enter(_ new: UIWindow?) {
         guard inWindow !== new else { return }
-        if new != nil { controller?.moved(in: true) }
+        controller?.moved(in: new != nil)
         willMove(toWindow: new)
         inWindow = new
-        if new != nil { Stamps.press(self) }
+        if new != nil { if controller != nil { hearsOfEdges() }; Stamps.press(self) }
         for one in subviews { one.enter(new) }
+        // One that comes back is there as it is; a new one waits for its layout.
+        if new != nil, wasSeen { controller?.appears() }
         didMoveToWindow()
-        if new == nil { controller?.moved(in: false) }
-        if new != nil { wasSeen = true; setNeedsLayout() }
+        // One that comes back is as it was laid out.
+        if new != nil { if !wasSeen { setNeedsLayout() }; wasSeen = true }
     }
     private var wasSeen = false
     /// The first of this kind among the views that it is in.
@@ -400,7 +402,9 @@ import CoreGraphics
             }
         }
         let own = convert(bounds, to: ground)
-        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, min(most, n)) }
+        // One that is smaller than that says all of it: measured.
+        let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
+        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
         return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
     }
     /// What is clear of it is something else now, for it and all that is in it.
