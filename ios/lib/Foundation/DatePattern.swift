@@ -296,7 +296,7 @@ struct DatePattern {
             let start = century.map { own.component(.year, from: $0) } ?? 1950, k = start / 100 * 100 + y
             c.year = k < start ? k + 100 : k
         }
-        let hasDay = c.year != nil || c.month != nil || c.day != nil || c.weekday != nil || c.dayOfYear != nil || c.weekOfYear != nil || c.yearForWeekOfYear != nil || c.quarter != nil
+        let hasDay = [c.year, c.month, c.day, c.weekday, c.dayOfYear, c.weekOfYear, c.yearForWeekOfYear, c.quarter].contains { $0 != nil }
         let from = base ?? own.date(from: DateComponents(year: year == 1970 ? own.component(.year, from: Date(timeIntervalSince1970: 0)) : year, month: 1, day: 1))!, b0 = own.dateComponents([.year, .month, .day], from: from)
         if let q = c.quarter, c.month == nil { c.month = q * 3 - 2; c.quarter = nil }
         if c.yearForWeekOfYear == nil, c.year == nil { c.year = b0.year }

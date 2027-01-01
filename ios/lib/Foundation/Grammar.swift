@@ -231,7 +231,8 @@ enum English {
     /// Whether it says many already.
     private static func isMany(_ l: String) -> Bool {
         if odd.contains(where: { l == $0.1 || l.hasSuffix($0.1) && !alone.contains($0.0) }) || l.hasSuffix("men") && given(l, { $0.1 }, { $0.0 }) != nil { return true }
-        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l) || l == "menus" || l == "gurus" || l == "skis" || l == "taxis" || l == "emus" || l == "bikinis" || l == "kiwis" || l == "emojis"
+        if ["menus", "gurus", "skis", "taxis", "emus", "bikinis", "kiwis", "emojis"].contains(l) { return true }
+        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l)
     }
     static func many(_ word: String) -> String {
         let (head, w, tail) = noun(word), l = w.lowercased()

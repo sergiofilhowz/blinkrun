@@ -59,7 +59,8 @@ public struct Regex<Output>: RegexComponent, @unchecked Sendable {
         held.program = try RegexProgram(.pattern(pattern), base)
         guard held.shape.fits([Substring.self] + held.program.maybe.map { $0 ? Substring?.self : Substring.self }) else {
             let parts = held.program.maybe.enumerated().map { n, maybe in (held.program.names.first { $0.1 == n + 1 }.map { "\($0.0): " } ?? "") + (maybe ? "Optional<Substring>" : "Substring") }
-            throw RegexFault(text: "Cast to incorrect type 'Regex<\(Output.self)>', expected 'Regex<\(parts.isEmpty ? "Substring" : "(" + (["Substring"] + parts).joined(separator: ", ") + ")")>'", at: 0)
+            let wanted = parts.isEmpty ? "Substring" : "(Substring, \(parts.joined(separator: ", ")))"
+            throw RegexFault(text: "Cast to incorrect type 'Regex<\(Output.self)>', expected 'Regex<\(wanted)>'", at: 0)
         }
     }
     public init(verbatim s: String) where Output == Substring { self.init(_tree: .text(s)) }

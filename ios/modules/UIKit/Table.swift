@@ -803,7 +803,13 @@ extension UITableView: Laden, DropPlaces {
     func dockGets(_ d: Dragging, _ to: IndexPath?, _ from: IndexPath?, _ p: UIDropProposal) { lands { dropDelegate?.tableView(self, performDropWith: RowLanding(d, to, from, p, self)) } }
     /// The place between two rows, or after the last, whose middle is nearest
     func place(for p: CGPoint) -> IndexPath? {
-        let h = openingHigh, near = (indexPathsForVisibleRows ?? []).flatMap { i in let r = rectForRow(at: i); return [(i, r.minY)] + (i.row == parts![i.section].rows.count - 1 ? [(IndexPath(row: i.row + 1, section: i.section), r.maxY)] : []) }
+        let h = openingHigh
+        var near: [(IndexPath, CGFloat)] = []
+        for i in indexPathsForVisibleRows ?? [] {
+            let r = rectForRow(at: i)
+            near.append((i, r.minY))
+            if i.row == parts![i.section].rows.count - 1 { near.append((IndexPath(row: i.row + 1, section: i.section), r.maxY)) }
+        }
         if near.isEmpty { return parts?.isEmpty == false ? IndexPath(row: 0, section: 0) : nil }
         return near.min { abs($0.1 + h / 2 - p.y) < abs($1.1 + h / 2 - p.y) }?.0
     }

@@ -483,7 +483,7 @@ extension Path {
         let (o0, o1) = (a + off(outer), b - off(outer))
         guard o1 > o0, outer > 0 else { return }
         if inner <= 0 {
-            let tip = b - a < .pi ? CGPoint(x: mid.x + inset / CGFloat(sin((b - a) / 2)) * CGFloat(cos((a + b) / 2)), y: mid.y + inset / CGFloat(sin((b - a) / 2)) * CGFloat(sin((a + b) / 2))) : mid
+            let tip = b - a < .pi ? at(inset / CGFloat(sin((b - a) / 2)), (a + b) / 2) : mid
             move(to: inset > 0 ? tip : mid)
             addLine(to: at(outer, o0)); addArc(center: mid, radius: outer, startAngle: .radians(o0), endAngle: .radians(o1), clockwise: false)
             closeSubpath()

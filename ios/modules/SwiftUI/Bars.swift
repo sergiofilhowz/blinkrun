@@ -635,7 +635,16 @@ final class ScreenBox: Box, Drawn {
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: all)] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        return (own.flatMap { $0.spoken() }.dotsLast, has ? (big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (bare || shows && title == nil && (lies || seek.map { $0.at != .bottom } == true) ? "_TtGC7SwiftUI32NavigationStackHosting" : ""), bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, said(lead) + named + center + said(trail + over) + (seek?.scopes?.cells.flatMap { $0.spoken() } ?? []) + blank) : nil, said(low + under))
+        let all = own.flatMap { $0.spoken() }.dotsLast, below = said(low + under)
+        guard has else { return (all, nil, below) }
+        let isUnnamed = bare || shows && title == nil && (lies || seek.map { $0.at != .bottom } == true)
+        let says: String = big?.words ?? title?.words ?? name ?? env.told("stackName") ?? (isUnnamed ? "_TtGC7SwiftUI32NavigationStackHosting" : "")
+        var inBar = said(lead) + named
+        inBar += center
+        inBar += said(trail + over)
+        if let scopes = seek?.scopes { inBar += scopes.cells.flatMap { $0.spoken() } }
+        inBar += blank
+        return (all, (says, bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, inBar), below)
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
