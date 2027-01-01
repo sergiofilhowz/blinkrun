@@ -187,6 +187,8 @@ extension Box {
         // A button in a bar is all of its room.
         if let s = self as? ScreenBox, let c = s.cell(at: p) { return c.hit(CGPoint(x: c.frame.midX, y: c.frame.midY), e) }
         switch self {
+        // A mask is only looked through.
+        case let m as Layered where (m.node as? any Told)?.toldName == "mask": return m.own.hit(p, e)
         case is TextBox, is PictureBox: return frame.contains(p) ? self : nil
         case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
         case let f as Filling: return f.covers(p) && !clear ? self : nil

@@ -27,7 +27,13 @@ public nonisolated struct Phone: Sendable {
     public var nativeScale: CGFloat { scale }
     public var maximumFramesPerSecond: Int { Phone.current.frames }
     public var brightness: CGFloat = 0.5, isCaptured = false
-    public var style = UIUserInterfaceStyle.light { didSet { UITraitCollection.current = traitCollection } }
+    /// What the phone's settings say. An app that is opened in dark colours finds it so from its first line on.
+    public var style = ProcessInfo.processInfo.environment["BLINKRUN_LOOK"] == "dark" ? UIUserInterfaceStyle.dark : .light {
+        didSet {
+            UITraitCollection.current = traitCollection
+            if oldValue != style { for w in UIWindow.seen { w.traitsMayHaveChanged() } }
+        }
+    }
     private var made: UITraitCollection?
     public var traitCollection: UITraitCollection {
         if let made, made.userInterfaceStyle == style { return made }

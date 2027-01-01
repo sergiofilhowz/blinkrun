@@ -16,8 +16,8 @@ import CoreGraphics
     private static func shoot() -> Never {
         Status.now.hour = around["BLINKRUN_HOUR"]
         Status.now.charging = true
-        if around["BLINKRUN_LOOK"] == "dark" { UIScreen.main.style = .dark }
-        settle(0.4, most: 5)
+        // An app's own opening may rest for a while before the first screen comes.
+        settle(0.6, most: 6)
         for s in (around["BLINKRUN_STEPS"] ?? "").split(separator: "\n") {
             do { try step(String(s)) } catch { end("\(s): \(error)") }
         }
