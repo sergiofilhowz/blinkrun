@@ -299,6 +299,7 @@ public let NSURLErrorInternationalRoamingOff = -1018
 public let NSURLErrorKey = "NSURL"
 public let NSURLErrorNetworkConnectionLost = -1005
 public let NSURLErrorNoPermissionsToReadFile = -1102
+public let NSURLErrorNetworkUnavailableReasonKey = "NSURLErrorNetworkUnavailableReasonKey"
 public let NSURLErrorNotConnectedToInternet = -1009
 public let NSURLErrorRedirectToNonExistentLocation = -1010
 public let NSURLErrorRequestBodyStreamExhausted = -1021

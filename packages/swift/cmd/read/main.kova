@@ -63,16 +63,16 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         let from: std::Instant = time::monotonic(io)
         var p: lang::Parser = lang::Parser.new(own src, own atoms, own config)
         p->file()
-        heads += p.tree.nodes.len()
+        heads += p.tree.len()
         var i: usize = 0
-        for i < p.tree.nodes.len() && p.failure == null {
-            if p.tree.nodes[i].kind == lang::Nk.Body {
+        for i < p.tree.len() && p.failure == null {
+            if p.tree.at(u32(i)).kind == lang::Nk.Body {
                 p->body(u32(i))
             }
             i += 1
         }
         spent = spent + (time::monotonic(io) - from)
-        nodes += p.tree.nodes.len()
+        nodes += p.tree.len()
         lists += p.tree.lists.len()
         let bad: ?lang::Failure = p.failure
         if bad != null {

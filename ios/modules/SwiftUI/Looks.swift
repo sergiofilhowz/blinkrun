@@ -20,6 +20,8 @@ struct Sketch: Leaf, Painted {
 extension Node {
     /// In a list or a form, where controls are set another way.
     var inList: Bool { env.told["inList"] != nil }
+    /// Whether a section of the list is around it
+    var isInSection: Bool { for n in ups() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     var hidesLabels: Bool { env.told["labelsHidden"] != nil }
 }
 extension EnvironmentValues {
@@ -133,7 +135,7 @@ struct Chevron: View {
     }
     var body: some View {
         let size = size, k = size.height / 14
-        Sketch(width: size.width - 0.667, height: size.height) { r, e, pen in
+        Sketch(width: size.width - 0.667, height: size.height, mirrors: true) { r, e, pen in
             let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5 * k, y: r.midY - 3 * k) : CGPoint(x: r.minX + 0.33 * k, y: r.midY - 6 * k)
             func to(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: at.x + x * k, y: at.y + y * k) }
             m.move(to: to(1, 1))

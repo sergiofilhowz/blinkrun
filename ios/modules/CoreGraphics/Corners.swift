@@ -3,8 +3,8 @@
 // short for that, the bend begins later, at the least where a circle's would.
 
 extension CGMutablePath {
-    /// `radii` from the top left clockwise. Those that don't fit are made smaller together.
-    public func addSmoothRect(_ r: CGRect, radii: [CGFloat]) {
+    /// `radii` from the top left clockwise. Those that don't fit are made smaller together. Dashes show where it begins: after the first corner as UIKit has it, and in the middle of the right side as Core Graphics and SwiftUI do.
+    public func addSmoothRect(_ r: CGRect, radii: [CGFloat], middle: Bool = false) {
         guard r.width > 0, r.height > 0 else { return addRect(r) }
         var k: CGFloat = 1
         for (i, side) in [r.width, r.height, r.width, r.height].enumerated() { let both = radii[i] + radii[(i + 1) % 4]; if both > side { k = min(k, side / both) } }
@@ -13,16 +13,17 @@ extension CGMutablePath {
             (CGPoint(x: r.minX, y: r.minY), CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 0)), (CGPoint(x: r.maxX, y: r.minY), CGPoint(x: -1, y: 0), CGPoint(x: 0, y: 1)),
             (CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: 0, y: -1), CGPoint(x: -1, y: 0)), (CGPoint(x: r.minX, y: r.maxY), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: -1)),
         ]
-        for i in 0..<4 {
-            let (corner, back, ahead) = corners[i], radius = all[i]
-            func at(_ b: CGFloat, _ a: CGFloat) -> CGPoint { CGPoint(x: corner.x + (back.x * b + ahead.x * a) * radius, y: corner.y + (back.y * b + ahead.y * a) * radius) }
-            func reach(_ side: CGFloat, _ other: CGFloat) -> CGFloat { radius > 0 ? min(max(side / (radius + other), 1), 1.528665) : 0 }
-            let f = reach(i % 2 == 0 ? r.height : r.width, all[(i + 3) % 4]), g = reach(i % 2 == 0 ? r.width : r.height, all[(i + 1) % 4])
-            if i == 0 { move(to: at(f, 0)) } else { addLine(to: at(f, 0)) }
-            if radius <= 0 { continue }
-            addCurve(to: at(0.631494, 0.0749114), control1: at(0.96 + 0.24305 * (f - 1), 0), control2: at(0.82 + 0.091565 * (f - 1), 0))
-            addCurve(to: at(0.0749114, 0.631494), control1: at(0.372824, 0.16906), control2: at(0.16906, 0.372824))
-            addCurve(to: at(0, g), control1: at(0, 0.82 + 0.091565 * (g - 1)), control2: at(0, 0.96 + 0.24305 * (g - 1)))
+        func at(_ i: Int, _ b: CGFloat, _ a: CGFloat) -> CGPoint { let c = corners[i]; return CGPoint(x: c.at.x + (c.back.x * b + c.ahead.x * a) * all[i], y: c.at.y + (c.back.y * b + c.ahead.y * a) * all[i]) }
+        func reach(_ i: Int, _ side: CGFloat, _ other: Int) -> CGFloat { all[i] > 0 ? min(max(side / (all[i] + all[other % 4]), 1), 1.528665) : 0 }
+        func ahead(_ i: Int) -> CGFloat { reach(i, i % 2 == 0 ? r.width : r.height, i + 1) }
+        move(to: middle ? CGPoint(x: r.maxX, y: r.midY) : at(0, 0, ahead(0)))
+        for i in middle ? [2, 3, 0, 1] : [1, 2, 3, 0] {
+            let f = reach(i, i % 2 == 0 ? r.height : r.width, i + 3), g = ahead(i)
+            addLine(to: at(i, f, 0))
+            if all[i] <= 0 { continue }
+            addCurve(to: at(i, 0.631494, 0.0749114), control1: at(i, 0.96 + 0.24305 * (f - 1), 0), control2: at(i, 0.82 + 0.091565 * (f - 1), 0))
+            addCurve(to: at(i, 0.0749114, 0.631494), control1: at(i, 0.372824, 0.16906), control2: at(i, 0.16906, 0.372824))
+            addCurve(to: at(i, 0, g), control1: at(i, 0, 0.82 + 0.091565 * (g - 1)), control2: at(i, 0, 0.96 + 0.24305 * (g - 1)))
         }
         closeSubpath()
     }

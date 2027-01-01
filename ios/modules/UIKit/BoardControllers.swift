@@ -148,7 +148,7 @@ final class BoardExit: NSObject {}
 @MainActor @preconcurrency open class UIStoryboardSegue: NSObject {
     public let identifier: String?, source: UIViewController, destination: UIViewController
     private var own: (() -> Void)?
-    public required init(identifier i: String?, source s: UIViewController, destination d: UIViewController) { (identifier, source, destination) = (i, s, d); super.init() }
+    public init(identifier i: String?, source s: UIViewController, destination d: UIViewController) { (identifier, source, destination) = (i, s, d); super.init() }
     public convenience init(identifier i: String?, source s: UIViewController, destination d: UIViewController, performHandler f: @escaping () -> Void) { self.init(identifier: i, source: s, destination: d); own = f }
     fileprivate func does(_ f: @escaping () -> Void) { own = f }
     open func perform() {

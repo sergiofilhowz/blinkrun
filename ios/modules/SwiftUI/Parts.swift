@@ -170,9 +170,16 @@ final class PartNode: Node {
 }
 extension Subview: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PartNode(Self.self, up, host, env) } }
 extension Box {
+    /// The `ForEach` that made it, and which of that it is
+    var place: (of: Node, at: Int)? {
+        var from = sequence(first: self, next: { ($0 as? Around)?.own }).reversed().first?.node
+        while let n = from, let up = n.up { if let e = up as? any Named { return e.all.firstIndex { $0 === n }.map { (up, e.awake[$0]) } }; from = up }
+        return nil
+    }
     /// What `containerValue` and `tag` say of it.
     var said: ContainerValues {
         var out = ContainerValues()
+        out.named = place.flatMap { ($0.of as? any Named)?.picked(at: $0.at) }
         // The nearest to the view counts: it is read last.
         for one in sequence(first: self, next: { ($0 as? Around)?.own }) {
             guard let m = one as? Marked else { continue }
@@ -187,5 +194,7 @@ extension Box {
 }
 extension ContainerValues {
     public func tag<V: Hashable>(for: V.Type) -> V? { (tagged as? AnyHashable)?.base as? V ?? tagged as? V }
+    /// What it is in a picker: its tag, or else what its `ForEach` knows it by
+    func stands<V: Hashable>(for: V.Type) -> V? { tag(for: V.self) ?? named?.base as? V }
     public func hasTag<V: Hashable>(_ v: V) -> Bool { tag(for: V.self) == v }
 }

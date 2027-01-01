@@ -116,6 +116,10 @@ open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open override var description: String { "<null>" }
 }
 
+/// What a `nil` is as an object
+private let null = NSNull()
+func _nullObject() -> AnyObject { null }
+
 /// A Swift value that no class of Apple's stands for, where only an object will do.
 final class SwiftValue: NSObject, NSCopying {
     let held: Any

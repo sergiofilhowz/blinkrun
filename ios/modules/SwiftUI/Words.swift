@@ -178,7 +178,7 @@ extension Text {
         }
         switch own {
         case .key(let k):
-            let parts = k.inlines(e.locale)
+            let parts = k.inlines(e.whereabouts)
             if let l = k.language(e.locale) { a[.language] = l }
             if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
@@ -214,8 +214,8 @@ extension Text {
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m
-        case .formed(let f): return written(f.words(e.locale))
-        case .between(let from, let to): return written(Self.say(from, to, e.locale, e.timeZone))
+        case .formed(let f): return written(f.words(e.whereabouts))
+        case .between(let from, let to): return written(Self.say(from, to, e.whereabouts))
         case .image(let i):
             // It is as large as the letters beside it.
             var e = e
@@ -232,17 +232,15 @@ extension Text {
         default: return written(words)
         }
     }
-    /// From one moment to another: the hours where both are of one day, else the days.
-    nonisolated static func say(_ a: Date, _ b: Date, _ l: Locale, _ zone: TimeZone) -> String {
-        var c = Calendar.current
-        c.timeZone = zone
-        if c.isDate(a, inSameDayAs: b) {
+    /// From one moment to another: the hours where there is less than a day between them, else the days.
+    nonisolated static func say(_ a: Date, _ b: Date, _ at: Whereabouts) -> String {
+        if b.timeIntervalSince(a) < 86400 {
             let f = DateIntervalFormatter()
-            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (l, zone, .none, .short)
-            return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.string(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
+            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (at.locale, at.zone, .none, .short)
+            return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.hours(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
         }
         let f = DateFormatter()
-        (f.locale, f.timeZone) = (l, zone)
+        (f.locale, f.timeZone) = (at.locale, at.zone)
         f.setLocalizedDateFormatFromTemplate("MMMd")
         return f.string(from: a) + " \u{2013} " + f.string(from: b)
     }

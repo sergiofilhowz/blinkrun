@@ -194,14 +194,14 @@ extension DisplayList {
     /// What `draw` draws, as one and over what is there.
     @MainActor func layer(_ m: SKBlendMode, _ alpha: CGFloat, _ more: [ListFilter] = [], _ draw: () -> Void) { layer(opacity: alpha, blend: m.own, filters: more + (m.filter.map { [$0] } ?? [])); draw(); restore() }
     /// A picture with its first row at the top of a room where y goes up
-    func picture(_ i: CGImage, from: CGRect? = nil, in r: CGRect, quality: CGInterpolationQuality = .default, blend: SKBlendMode, _ alpha: CGFloat, filter: ListFilter? = nil) {
+    func picture(_ i: CGImage, from: CGRect? = nil, in r: CGRect, by way: ListSampling = .linear, blend: SKBlendMode, _ alpha: CGFloat, filter: ListFilter? = nil) {
         save()
         transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY))
         if let all = Optional([filter, blend.filter].compactMap { $0 }), !all.isEmpty {
             layer(opacity: alpha, blend: blend.own, bounds: r.insetBy(dx: -1, dy: -1), filters: all)
-            image(i, from: from, to: r, quality: quality)
+            image(i, from: from, to: r, by: way)
             restore()
-        } else { image(i, from: from, to: r, quality: quality, blend: blend.own, opacity: alpha) }
+        } else { image(i, from: from, to: r, by: way, blend: blend.own, opacity: alpha) }
         restore()
     }
 }

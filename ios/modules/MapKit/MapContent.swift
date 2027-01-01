@@ -91,8 +91,8 @@ extension MapContent {
     public nonisolated func mapOverlayLevel(level: MKOverlayLevel) -> some MapContent { with { $0.level = level } }
     public nonisolated func annotationTitles(_ v: Visibility) -> some MapContent { with { $0.titles = v } }
     public nonisolated func annotationSubtitles(_ v: Visibility) -> some MapContent { with { $0.subtitles = v } }
-    /// What opens from a place of Apple's own: no place here is one.
-    public nonisolated func mapItemDetailSelectionAccessory(_ s: MapItemDetailSelectionAccessoryStyle? = .automatic) -> some MapContent { self }
+    /// What opens from a place that Apple's maps know.
+    public nonisolated func mapItemDetailSelectionAccessory(_ s: MapItemDetailSelectionAccessoryStyle? = .automatic) -> some MapContent { if s != nil { _noted("no card opens from a chosen place of a map") }; return self }
 }
 public struct MapItemDetailSelectionAccessoryStyle: Sendable { public static let automatic = Self(), callout = Self(), sheet = Self(), caption = Self() }
 

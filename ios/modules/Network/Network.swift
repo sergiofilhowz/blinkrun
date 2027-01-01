@@ -48,6 +48,8 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         public var debugDescription: String { "\(rawValue)" }
     }
     case hostPort(host: Host, port: Port), service(name: String, type: String, domain: String, interface: NWInterface?), unix(path: String), url(URL)
+    /// An endpoint only says where something is; what is said of a service comes with a browser's result.
+    public var txtRecord: NWTXTRecord? { nil }
     public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
     public var debugDescription: String {
         switch self {
@@ -61,6 +63,11 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
 }
 public struct NWInterface: Hashable, Sendable, CustomDebugStringConvertible {
     public enum InterfaceType: Sendable, Hashable { case other, wifi, cellular, wiredEthernet, loopback }
+    public enum RadioType: Sendable {
+        public enum WiFi: Sendable { case a, b, g, n, ac, ax }
+        public enum Cellular: Sendable { public enum NewRadio5GVariant: Sendable { case sub6GHz, mmWave }; case lte, dualConnectivity5G(NewRadio5GVariant), standalone5G(NewRadio5GVariant), wcdma, gsm, cdma, evdo }
+        case wifi(WiFi), cell(Cellular)
+    }
     public let type: InterfaceType, name: String, index: Int
     public var debugDescription: String { name }
     static let loopback = NWInterface(type: .loopback, name: "lo0", index: 1)
@@ -73,6 +80,7 @@ public struct NWInterface: Hashable, Sendable, CustomDebugStringConvertible {
 }
 public struct NWPath: Hashable, Sendable, CustomDebugStringConvertible {
     public enum Status: Sendable { case satisfied, unsatisfied, requiresConnection }
+    public enum LinkQuality: Sendable { case unknown, minimal, moderate, good }
     public enum UnsatisfiedReason: Sendable { case notAvailable, cellularDenied, wifiDenied, localNetworkDenied, vpnInactive }
     public let status: Status, availableInterfaces: [NWInterface], isExpensive: Bool, isConstrained: Bool
     public internal(set) var localEndpoint: NWEndpoint?, remoteEndpoint: NWEndpoint?, unsatisfiedReason = UnsatisfiedReason.notAvailable
@@ -83,10 +91,13 @@ public struct NWPath: Hashable, Sendable, CustomDebugStringConvertible {
     public var supportsIPv6: Bool { isReal }
     public var supportsDNS: Bool { isReal }
     public var gateways: [NWEndpoint] { [] }
+    public var isUltraConstrained: Bool { false }
+    public var linkQuality: LinkQuality { .unknown }
     public func usesInterfaceType(_ t: NWInterface.InterfaceType) -> Bool { availableInterfaces.first?.type == t }
     public init(status: Status, interfaces: [NWInterface.InterfaceType] = [.wifi], isExpensive: Bool = false, isConstrained: Bool = false) { (self.status, self.isExpensive, self.isConstrained) = (status, isExpensive, isConstrained); availableInterfaces = status == .satisfied ? interfaces.enumerated().map { $1 == .loopback ? .loopback : NWInterface(type: $1, name: [.wifi: "en0", .cellular: "pdp_ip0", .wiredEthernet: "en1"][$1] ?? "utun0", index: $0 + 2) } : [] }
     private init(_ p: NWPath, _ why: String) { (status, availableInterfaces, isExpensive, isConstrained, refusal) = (.unsatisfied, p.availableInterfaces, p.isExpensive, p.isConstrained, why) }
     func but(_ why: String) -> NWPath { NWPath(self, why) }
+    var refused: NWPath { var p = but("No network route"); p.refusal = nil; return p }
     static let loopback = NWPath(status: .satisfied, interfaces: [.loopback])
     static let none: NWPath = { var p = NWPath(status: .unsatisfied); p.isNone = true; return p }()
     public var debugDescription: String {
@@ -187,7 +198,10 @@ public class NWProtocolIP: NWProtocol {
         public enum AddressPreference: Sendable { case `default`, temporary, stable }
         public var version = Version.any, hopLimit: UInt8 = 0, useMinimumMTU = false, disableFragmentation = false, shouldCalculateReceiveTime = false, localAddressPreference = AddressPreference.default, disableMulticastLoopback = false
     }
-    public class Metadata: NWProtocolMetadata, @unchecked Sendable { public var ecn = ECN.nonECT, serviceClass = NWParameters.ServiceClass.bestEffort, receiveTime: UInt64 = 0; public override init() {} }
+    public class Metadata: NWProtocolMetadata, @unchecked Sendable { public var ecn = ECN.nonECT, serviceClass = NWParameters.ServiceClass.bestEffort, receiveTime: UInt64 = 0; public override init() {}
+        public func ecn(_ e: ECN) -> Self { ecn = e; return self }
+        public func serviceClass(_ c: NWParameters.ServiceClass) -> Self { serviceClass = c; return self }
+    }
 }
 public class NWProtocolWebSocket: NWProtocol {
     public static let definition = NWProtocolDefinition("WebSocket")
@@ -215,7 +229,7 @@ public class NWProtocolWebSocket: NWProtocol {
     public class Metadata: NWProtocolMetadata, @unchecked Sendable {
         public let opcode: Opcode
         public var closeCode = CloseCode.protocolCode(.noStatusReceived)
-        public internal(set) var selectedSubprotocol: String?, additionalServerHeaders: [(String, String)] = []
+        public internal(set) var selectedSubprotocol: String?, additionalServerHeaders: [(String, String)]?
         /// Who waits for the answer to it: one that has none by the time this goes hears that none comes.
         fileprivate(set) var pong: (DispatchQueue, @Sendable (NWError?) -> Void)?
         public init(opcode: Opcode) { self.opcode = opcode }
@@ -230,9 +244,25 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
     public enum MultipathServiceType: Sendable { case disabled, handover, interactive, aggregate }
     public enum ExpiredDNSBehavior: Sendable { case systemDefault, allow, prohibit, persistent }
     public enum Attribution: Sendable { case developer, user }
+    /// What belongs together for who watches: nothing of one connection is kept for another here, whichever this is.
+    public class PrivacyContext: CustomDebugStringConvertible, @unchecked Sendable {
+        public enum ResolverConfiguration: Sendable { case https(URL, serverAddresses: [NWEndpoint]), tls(NWEndpoint, serverAddresses: [NWEndpoint]) }
+        public static let `default` = PrivacyContext(description: "Default Context")
+        public let debugDescription: String
+        public init(description d: String) { debugDescription = d }
+        public func disableLogging() {}
+        public func flushCache() {}
+        public var proxyConfigurations: [ProxyConfiguration] = [] { didSet { if !proxyConfigurations.isEmpty { unready("proxies of an NWParameters.PrivacyContext") } } }
+        public func requireEncryptedNameResolution(_ must: Bool, fallbackResolver: ResolverConfiguration?) { if must { unready("encrypted name resolution") } }
+    }
+    public func setPrivacyContext(_ c: PrivacyContext) {}
+    public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
+    public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
+    public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
+    public init(customIPProtocolNumber: UInt8) { unready("an IP protocol of one's own") }
     public private(set) var defaultProtocolStack = ProtocolStack()
     public var allowLocalEndpointReuse = false, requiredLocalEndpoint: NWEndpoint?, requiredInterfaceType = NWInterface.InterfaceType.other, requiredInterface: NWInterface?, includePeerToPeer = false, acceptLocalOnly = false, preferNoProxies = false, prohibitExpensivePaths = false, prohibitConstrainedPaths = false, prohibitedInterfaceTypes: [NWInterface.InterfaceType]?, prohibitedInterfaces: [NWInterface]?
-    public var serviceClass = ServiceClass.bestEffort, multipathServiceType = MultipathServiceType.disabled, expiredDNSBehavior = ExpiredDNSBehavior.systemDefault, allowFastOpen = false, attribution = Attribution.developer, allowUltraConstrainedPaths = false
+    public var serviceClass = ServiceClass.bestEffort, multipathServiceType = MultipathServiceType.disabled, expiredDNSBehavior = ExpiredDNSBehavior.systemDefault, allowFastOpen = false, attribution = Attribution.developer, allowUltraConstrainedPaths = false, requiresDNSSECValidation = false
     public init() {}
     public convenience init(tls: NWProtocolTLS.Options?, tcp: NWProtocolTCP.Options = .init()) { self.init(); defaultProtocolStack.transportProtocol = tcp; if let tls { defaultProtocolStack.applicationProtocols = [tls] } }
     public convenience init(dtls: NWProtocolTLS.Options?, udp: NWProtocolUDP.Options = .init()) { self.init(); defaultProtocolStack.transportProtocol = udp; if let dtls { defaultProtocolStack.applicationProtocols = [dtls] } }
@@ -245,10 +275,29 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         (p.defaultProtocolStack.applicationProtocols, p.defaultProtocolStack.transportProtocol) = (defaultProtocolStack.applicationProtocols, defaultProtocolStack.transportProtocol)
         (p.allowLocalEndpointReuse, p.requiredLocalEndpoint, p.requiredInterfaceType, p.requiredInterface, p.includePeerToPeer, p.acceptLocalOnly, p.preferNoProxies) = (allowLocalEndpointReuse, requiredLocalEndpoint, requiredInterfaceType, requiredInterface, includePeerToPeer, acceptLocalOnly, preferNoProxies)
         (p.prohibitExpensivePaths, p.prohibitConstrainedPaths, p.prohibitedInterfaceTypes, p.prohibitedInterfaces) = (prohibitExpensivePaths, prohibitConstrainedPaths, prohibitedInterfaceTypes, prohibitedInterfaces)
-        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths)
+        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation)
         return p
     }
-    public var debugDescription: String { (udp ? "udp" : "tcp") + (tls != nil ? ", tls" : "") + ", attribution: \(attribution)" }
+    public var debugDescription: String {
+        var all = [defaultProtocolStack.transportProtocol == nil ? "generic" : udp ? "udp" : "tcp"]
+        if tls != nil { all.append("tls") }
+        if let e = requiredLocalEndpoint { all.append("local: \(e)") }
+        switch serviceClass { case .bestEffort: break; case .background: all.append("traffic class: 200"); case .responsiveData: all.append("traffic class: 300"); case .interactiveVideo: all.append("traffic class: 700"); case .interactiveVoice: all.append("traffic class: 800"); case .signaling: all.append("traffic class: 900") }
+        if multipathServiceType != .disabled { all.append("multipath service: \(multipathServiceType)") }
+        if prohibitedInterfaceTypes?.contains(.cellular) ?? false { all.append("no cellular") }
+        if prohibitExpensivePaths { all.append("no expensive") }
+        if prohibitConstrainedPaths { all.append("no constrained") }
+        if allowFastOpen { all.append("fast-open") }
+        if preferNoProxies { all.append("prefer no proxy") }
+        return (all + ["attribution: \(attribution == .user ? "website" : "developer")"]).joined(separator: ", ")
+    }
+    /// What is against going that way, if something is
+    func refuses(_ p: NWPath) -> Bool {
+        func has(_ t: NWInterface.InterfaceType) -> Bool { p.availableInterfaces.first?.type == t }
+        return p.status != .satisfied || requiredInterfaceType != .other && !has(requiredInterfaceType) || requiredInterface.map { !p.availableInterfaces.contains($0) } ?? false
+            || prohibitedInterfaceTypes?.contains(where: has) ?? false || prohibitedInterfaces?.contains { p.availableInterfaces.first == $0 } ?? false
+            || prohibitExpensivePaths && p.isExpensive || prohibitConstrainedPaths && p.isConstrained
+    }
     var tls: NWProtocolTLS.Options? { defaultProtocolStack.applicationProtocols.lazy.compactMap { $0 as? NWProtocolTLS.Options }.first }
     var tcp: NWProtocolTCP.Options? { defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options }
     var udp: Bool { defaultProtocolStack.transportProtocol is NWProtocolUDP.Options }

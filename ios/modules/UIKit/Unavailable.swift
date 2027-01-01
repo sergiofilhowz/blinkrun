@@ -138,7 +138,7 @@ import CoreGraphics
         func add(_ v: UIView, _ s: CGSize, _ gap: CGFloat) { out.append((v, s, out.isEmpty ? 0 : gap)) }
         if wheel.superview != nil { add(wheel, wheel.intrinsicContentSize, 0) }
         if picture.superview != nil {
-            var s = picture.intrinsicContentSize
+            var s = picture.whole
             let most = own.imageProperties.maximumSize, k = min(most.width > 0 ? most.width / max(s.width, 0.001) : 1, most.height > 0 ? most.height / max(s.height, 0.001) : 1, room / max(s.width, 0.001), 1)
             (s.width, s.height) = (s.width * k, s.height * k)
             add(picture, s, 0)

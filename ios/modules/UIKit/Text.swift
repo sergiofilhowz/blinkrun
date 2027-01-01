@@ -280,8 +280,10 @@ extension NSAttributedString {
         }
         // Without the lines' own origin it is one line, above and below its baseline: that of the first paragraph.
         guard isLines else {
-            let one = (first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self).lines(font: font)
-            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
+            let own = first.map { attributedSubstring(from: NSRange(location: 0, length: $0)) } ?? self, one = own.lines(font: font), mode = length > 0 ? (attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode ?? .byWordWrapping : .byWordWrapping
+            // Cut off, it is as wide as what is left of it.
+            let isCut = s.width > 0 && one.whole.width > s.width && [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode)
+            return CGRect(x: 0, y: -(one.lines.first?.descent ?? 0), width: isCut ? own.lines(width: s.width, atMost: 1, font: font) { $0.cutting = mode }.whole.width : s.width > 0 ? min(s.width, one.whole.width) : one.whole.width, height: one.whole.height)
         }
         return CGRect(origin: .zero, size: {
             func laid(_ most: Int) -> TextLines { lines(width: s.width > 0 ? s.width : .infinity, atMost: most, font: font) { $0.leading = options.contains(.usesFontLeading) ? .all : .between } }
@@ -342,6 +344,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         MainActor.assumeIsolated {
             own.processing = true
             own.told?.textStorage(own, willProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
+            own.fix()
             own.told?.textStorage(own, didProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
             for one in own.layouts { one.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange) }
             own.watcher?.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange)
@@ -350,6 +353,19 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
     }
     open func ensureAttributesAreFixed(in: NSRange) {}
+    /// In a storage of somebody's own, words of no font get the usual one at once. (For words that a font doesn't have Apple's looks for another, which isn't done.)
+    private func fix() {
+        guard type(of: self) != NSTextStorage.self, let font = UIFont(name: "Helvetica", size: 12) else { return }
+        let to = min(NSMaxRange(editedRange), length)
+        var i = editedRange.location
+        while i < to {
+            var r = NSRange()
+            var all = attributes(at: i, effectiveRange: &r)
+            let end = min(NSMaxRange(r), to)
+            if all[.font] == nil { all[.font] = font; setAttributes(all, range: NSRange(location: i, length: end - i)) }
+            i = end
+        }
+    }
     // The usual text keeps the words and the looks; every way of changing them ends in one of these two.
     open override func replaceCharacters(in range: NSRange, with s: String) { beginEditing(); super.replaceCharacters(in: range, with: s); edited(.editedCharacters, range: range, changeInLength: s.utf16.count - range.length); endEditing() }
     open override func setAttributes(_ a: [NSAttributedString.Key: Any]?, range: NSRange) { beginEditing(); super.setAttributes(a, range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }
@@ -546,10 +562,10 @@ open class NSLayoutManager: NSObject {
         guard !l.rects.isEmpty else { return [] }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - (wanted && NSMaxRange(r) == l.count ? 0 : 1)), l)).map { row($0, l) }
     }
-    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, and what is between lines with the next.
+    /// A line there is as high as its letters. What its paragraph keeps free under it goes with that one, as what its font does where that counts, and what the paragraph has between lines with the next.
     private func row(_ n: Int, _ l: Laid) -> Row {
         let one = l.text.lines[n], high = l.rects[n].height > 0 ? one.height : 0
-        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after : 0) : 0) }
+        func end(_ n: Int) -> CGFloat { let one = l.text.lines[n]; return l.tops[n] + (l.rects[n].height > 0 ? one.height + (n + 1 < l.rects.count ? one.after + (usesFontLeading ? one.lead : 0) : 0) : 0) }
         // The first line of a list's item begins where what stands before it has its room.
         let mark = one.range.isEmpty ? nil : l.text.marks[one.range.lowerBound], lead = mark == nil ? 0 : one.indent
         return Row(range: one.range, mark: mark, rect: CGRect(x: l.rects[n].minX, y: l.tops[n], width: l.rects[n].width, height: high), x: pad + one.x - one.hang - lead, width: max(0, l.used[n].width - 2 * pad) + lead, base: l.bases[n] - (l.tops[n] - l.rects[n].minY), top: n == 0 ? l.rects[0].minY : end(n - 1), bottom: end(n), font: one.range.isEmpty ? nil : textStorage?.attribute(.font, at: one.range.lowerBound, effectiveRange: nil) as? UIFont)

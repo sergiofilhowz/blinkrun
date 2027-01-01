@@ -483,6 +483,8 @@ fn main(args: []String, io: std::Io) !std::IoError {
                     )
                 }
             }
+            // Paths by their true cover, as the iPhone's painter fills them.
+            "exact" => painter->set_exact()
             "precise" => precise = w->text() == "1"
             "blend" => paint.blend = blend_of(w->text())
             "image" => {

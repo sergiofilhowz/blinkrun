@@ -149,7 +149,7 @@ open class CAEmitterCell: NSObject, NSCopying, CAMediaTiming, @unchecked Sendabl
         if let tinted { return (tinted, true) }
         let list = DisplayList(), r = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         list.layer(filters: [Self.times(c.0, c.1, c.2)])
-        list.image(image, to: r, quality: .none)
+        list.image(image, to: r, by: .nearest)
         list.restore()
         let new = list.image(width: image.width, height: image.height, scale: 1)
         tinted = new

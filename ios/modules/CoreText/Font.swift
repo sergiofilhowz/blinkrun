@@ -151,7 +151,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     public var ascentOfFrames: CGFloat { isOld ? ascentOfFile + (ascentOfFile + descentOfFile) * 5 / 115 : ascentOfFile }
     public lazy var descentOfFile: CGFloat = bare.down + roomOfApp().down
     /// The room between two lines. A font of the system has none, but for those of a text style and those that are told how much.
-    public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }
+    public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size + nearer } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }
     /// How high and how low letters stand that the iPhone takes from another font, and the room under them, in parts of their size: the system's
     /// own fonts have some for them, and those with a name others. Nothing where they stand as this font's own do.
     private func lent(_ c: UInt32) -> (up: CGFloat, down: CGFloat, lead: CGFloat)? {

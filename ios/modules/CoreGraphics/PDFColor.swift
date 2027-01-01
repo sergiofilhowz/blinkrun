@@ -274,9 +274,8 @@ struct PDFBits {
     }
 }
 extension CGColor {
-    /// What four inks look like together.
-    static func inks(_ c: [CGFloat]) -> [CGFloat] { let m = max(c[0], c[1], c[2]), k = 1 - m; return k >= 1 ? [0, 0, 0, 1] : c.map { (m - $0) / m } + [k] }
-    static func ofInks(_ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat) -> (CGFloat, CGFloat, CGFloat) { ((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)) }
+    static func inks(_ c: [CGFloat]) -> [CGFloat] { Inks.of(c) }
+    static func ofInks(_ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat) -> (CGFloat, CGFloat, CGFloat) { Inks.colour(c, m, y, k) }
 }
 
 /// What a device makes of its numbers, as the International Color Consortium writes it down.

@@ -100,6 +100,7 @@ fn (p: mut Page)->go_to_tab(vm: mut jsvm::Vm, tab: u32) {
     mem::swap(mut p.ask_token, mut other.page.ask_token)
     mem::swap(mut p.fetch_now, mut other.page.fetch_now)
     mem::swap(mut p.open_now, mut other.page.open_now)
+    mem::swap(mut p.goes_now, mut other.page.goes_now)
     p.clock.offset = offset
     other.page.was_visited = true
     p.shared.lent->put(here, own other)
