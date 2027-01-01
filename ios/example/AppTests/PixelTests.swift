@@ -50,19 +50,32 @@ import XCTest
 
     /// One white px among black ones, four times as wide and a quarter of it: the way between two px goes in steps.
     func testAPictureIsDrawnLargerAndSmaller() throws {
-        func row(_ white: Range<Int>, of n: Int, to w: Int) throws -> [Int] {
+        func row(_ white: Range<Int>, of n: Int, to w: Int, _ q: CGInterpolationQuality = .medium) throws -> [Int] {
             let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
             func context(_ w: Int) throws -> CGContext { try XCTUnwrap(CGContext(data: nil, width: w, height: 3, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: last)) }
             let from = try context(n), to = try context(w)
             from.setFillColor(red: 0, green: 0, blue: 0, alpha: 1); from.fill(CGRect(x: 0, y: 0, width: n, height: 3))
             from.setFillColor(red: 1, green: 1, blue: 1, alpha: 1); from.fill(CGRect(x: white.lowerBound, y: 0, width: white.count, height: 3))
-            to.interpolationQuality = .medium
+            to.interpolationQuality = q
             to.draw(try XCTUnwrap(from.makeImage()), in: CGRect(x: 0, y: 0, width: w, height: 3))
             let p = try XCTUnwrap(to.data).assumingMemoryBound(to: UInt8.self)
             return (0..<w).map { Int(p[to.bytesPerRow + 4 * $0]) }
         }
         for (a, b) in zip(try row(3..<4, of: 8, to: 32)[9..<19], [0, 15, 63, 192, 240, 240, 192, 63, 15, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) }
         XCTAssertEqual(try row(26..<28, of: 100, to: 25)[5..<8].map { $0 }, [0, 128, 0])
+        // Unless it is asked to be quick, each px weighs more than it covers, as on Apple's.
+        for q in [CGInterpolationQuality.default, .high] { for (a, b) in zip(try row(16..<17, of: 64, to: 16, q)[2..<7], [0, 10, 56, 0, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) } }
+    }
+
+    /// And as tiles.
+    func testTilesOfAPictureAreDrawnLarger() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
+        func context(_ w: Int, _ h: Int) throws -> CGContext { try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: last)) }
+        let from = try context(4, 4), to = try context(20, 8)
+        for i in 0..<16 { let (x, y) = (i % 4, i / 4), v: CGFloat = (x + y) % 2 == 0 ? 1 : 0; from.setFillColor(red: v, green: v, blue: v, alpha: 1); from.fill(CGRect(x: x, y: y, width: 1, height: 1)) }
+        to.draw(try XCTUnwrap(from.makeImage()), in: CGRect(x: 0, y: 0, width: 8, height: 8), byTiling: true)
+        let p = try XCTUnwrap(to.data).assumingMemoryBound(to: UInt8.self)
+        for x in [1, 2, 3, 4, 5, 6, 9, 10] { XCTAssertEqual(Double(p[to.bytesPerRow + 4 * x]), [56, 56, 199, 199][x % 4], accuracy: 1) }
     }
 
     /// From one colour of a layer to the next goes each number by itself, and so does the opacity: half way to clear black, red is darker.
@@ -254,6 +267,43 @@ import XCTest
         let turned = try picture(Rectangle().fill(.black).frame(width: 20, height: 10).rotationEffect(.degrees(90)).frame(width: 20, height: 20), scale: 1)
         XCTAssertEqual([turned.at(4, 10)[3], turned.at(5, 10)[3], turned.at(14, 10)[3], turned.at(15, 10)[3]], [0, 255, 255, 0])
     }
+    /// Turns of a gradient, as read off Apple's simulator: more than one goes on to its end, one that goes back has no way between, and along a line it isn't stretched and goes in eight steps.
+    func testTurnsOfAGradient() throws {
+        let hues = Gradient(colors: [Color(red: 1, green: 0, blue: 0), Color(red: 0, green: 1, blue: 0), Color(red: 0, green: 0, blue: 1)])
+        let two = Gradient(stops: [.init(color: Color(red: 1, green: 0, blue: 0), location: 0.2), .init(color: Color(red: 0, green: 0, blue: 1), location: 0.6)])
+        func check(_ v: some View, _ all: [(CGFloat, CGFloat, [Int])], _ line: UInt = #line) throws {
+            let p = try picture(v.frame(width: 118, height: 74), scale: 3)
+            for (x, y, c) in all { for (a, b) in zip(p.at(x, y), c) { XCTAssertEqual(Int(a), b, accuracy: 8, "at \(x), \(y)", line: line) } }
+        }
+        try check(Rectangle().fill(.angularGradient(hues, center: .center, startAngle: .zero, endAngle: .degrees(600))), [(20, 10, [0, 43, 250]), (100, 10, [0, 247, 65]), (100, 60, [0, 199, 162]), (20, 60, [0, 138, 214])])
+        try check(Rectangle().fill(.angularGradient(hues, center: .center, startAngle: .degrees(200), endAngle: .degrees(20))), [(20, 10, [0, 0, 254]), (100, 10, [255, 0, 1]), (20, 60, [255, 0, 0])])
+        try check(AngularGradient(gradient: hues, center: .center).clipShape(Circle()), [(59, 6, [0, 169, 191]), (90, 37, [188, 69, 124]), (59, 68, [208, 167, 0]), (28, 37, [10, 254, 5])])
+        try check(Circle().strokeBorder(.angularGradient(two, center: .center, startAngle: .zero, endAngle: .degrees(360)), lineWidth: 12), [(59, 6, [1, 1, 255]), (59, 68, [227, 57, 76]), (28, 37, [82, 72, 210])])
+        for v: any ShapeStyle in [.radialGradient(hues, center: .center, startRadius: 20, endRadius: 20), .linearGradient(hues, startPoint: .center, endPoint: .center)] { try check(Rectangle().fill(AnyShapeStyle(v)), [(5, 5, [0, 0, 255])]) }
+    }
+    /// A line is as wide as it says however thin it is, dashes begin in the middle of the right side and go down, and the corners of a smaller shape are smaller.
+    func testLinesAlongShapes() throws {
+        let thin = try picture(Ellipse().stroke(.black, lineWidth: 1.0 / 3).frame(width: 60, height: 40).padding(5), scale: 3)
+        XCTAssertEqual(stride(from: CGFloat(0), to: 20, by: 1.0 / 3).reduce(0) { $0 + Int(thin.at($1 + 0.1, 25)[3]) }, 255, accuracy: 6)
+        // 50 degrees along it, where it lies askew.
+        let way = stride(from: 3, to: thin.bytes.count, by: 4).reduce(0) { $0 + Int(thin.bytes[$1]) }, round = 158.65 * 3.0
+        XCTAssertEqual(Double(way) / 255, round, accuracy: round * 0.02)
+        for s in [AnyShape(Circle()), AnyShape(RoundedRectangle(cornerRadius: 24))] {
+            let p = try picture(s.stroke(.black, style: StrokeStyle(lineWidth: 3, dash: [8, 5])).frame(width: 86, height: 86).padding(5), scale: 3)
+            XCTAssertEqual([p.at(91, 49)[3], p.at(91, 55)[3], p.at(91, 58)[3]], [255, 255, 0])
+        }
+        let small = UnevenRoundedRectangle(topLeadingRadius: 24, bottomTrailingRadius: 10).inset(by: 12).path(in: CGRect(x: 0, y: 0, width: 70, height: 60))
+        XCTAssertTrue(small.contains(CGPoint(x: 57.9, y: 47.9)), "a radius of 10 is used up")
+        XCTAssertFalse(small.contains(CGPoint(x: 12.5, y: 12.5)))
+    }
+    /// A shape made of another is still what that was, and a view turns around a corner that lies on a whole px.
+    func testShapesMadeOfOthers() throws {
+        let p = try picture(Circle().size(width: 30, height: 30).fill(.black).frame(width: 54, height: 60), scale: 3)
+        XCTAssertEqual([p.at(15, 1)[3], p.at(15, 31)[3]], [255, 0])
+        XCTAssertEqual(try picture(Circle().trim(from: 0, to: 1).fill(.black).frame(width: 30, height: 30)).bytes, try picture(Circle().fill(.black).frame(width: 30, height: 30)).bytes)
+        let turned = try picture(Rectangle().fill(.black).frame(width: 10.4, height: 10).rotationEffect(.degrees(90), anchor: .topLeading).frame(width: 20, height: 20), scale: 1)
+        XCTAssertEqual(Set(stride(from: 3, to: turned.bytes.count, by: 4).map { turned.bytes[$0] }), [0, 255])
+    }
     func testWordsHaveTheLooksOfTheirParts() throws {
         let plain = try picture(Text("words")), bold = try picture(Text("**words**")), part = try picture(Text("\(Text("words").bold())")), red = try picture(Text("words").foregroundStyle(Color(red: 1, green: 0, blue: 0)))
         func ink(_ p: Pixels) -> Int { stride(from: 3, to: p.bytes.count, by: 4).reduce(0) { $0 + Int(p.bytes[$1]) } }
@@ -281,7 +331,10 @@ import XCTest
 struct Pixels {
     let bytes: [UInt8], width: Int, height: Int, scale: CGFloat
     @MainActor init(_ i: UIImage) {
-        let g = i.cgImage!
+        // A symbol by itself has only its shape.
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = i.scale
+        let g = (i.isSymbolImage ? UIGraphicsImageRenderer(size: i.size, format: f).image { _ in i.draw(at: .zero) } : i).cgImage!
         (width, height, scale) = (g.width, g.height, i.scale)
         var room = [UInt8](repeating: 0, count: width * height * 4)
         room.withUnsafeMutableBytes { p in

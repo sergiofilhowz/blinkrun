@@ -35,6 +35,12 @@ fn text_of(which: usize) ?String {
     return String.from(ptr::read_bytes(text, length))
 }
 
+// Where that text is, for good
+#c(never_blocks)
+fn place_of(which: usize) u64 {
+    return c::ios_library_place(which)
+}
+
 #c(never_blocks)
 fn count() usize {
     return c::ios_library_count()
@@ -90,7 +96,7 @@ fn files_of(module: String) List<sources::File> {
             break
         }
         if path.starts_with("lib/${module}/") || path.starts_with("modules/${module}/") {
-            files->push(sources::File{ path: own path, text: text_of(i) ?? "" })
+            files->push(sources::File{ path: own path, text: text_of(i) ?? "", held: place_of(i) })
         }
     }
     return files

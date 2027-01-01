@@ -25,7 +25,7 @@ fn (m: Manifest).name() String {
     return text_at(m.says, "name")
 }
 
-fn text_at(v: json::Value, name: String) String {
+pub fn text_at(v: json::Value, name: String) String {
     let found: ?json::Value = v.get(name)
     if found == null {
         return ""
@@ -33,7 +33,7 @@ fn text_at(v: json::Value, name: String) String {
     return (found.text() ?? "").clone()
 }
 
-fn items_at(v: json::Value, name: String) List<json::Value> {
+pub fn items_at(v: json::Value, name: String) List<json::Value> {
     var out = List<json::Value>.new()
     let found: ?json::Value = v.get(name)
     if found == null {
@@ -188,7 +188,7 @@ fn run_manifest(file: String, text: String, folder: String, io: std::Io) u8!std:
     let whole: String = "${text}\n_tellPackage()\n"
     all->add_module(
         "main",
-        List<sources::File>.from([sources::File{ path: file.clone(), text: own whole }]),
+        List<sources::File>.from([sources::File{ path: file.clone(), text: own whole, .. }]),
     )
     var w: lang::Program = all->program(["main", "PackageDescription"])
     w.files[w.files.len() - 1].main = true

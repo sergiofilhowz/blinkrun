@@ -1,0 +1,100 @@
+import gfx
+import gfx::raster
+import std
+import std::math
+import std::testing
+
+// Columns that are white and black by turns, or grey by what `light` says.
+fn striped(width: u32, height: u32, light: fn(u32) u32) gfx::Surface {
+    var out = gfx::Surface.new(width, height)
+    for y in 0..<height {
+        for x in 0..<width {
+            out.pixels[usize(y * width + x)] = 0xFF000000 | (light(x) * 0x010101)
+        }
+    }
+    return out
+}
+
+fn stripes(x: u32) u32 {
+    return (1 - x % 2) * 255
+}
+
+fn slope(x: u32) u32 {
+    return x * 10
+}
+
+fn all_of(s: gfx::Surface) raster::Rect {
+    return raster::Rect{ left: 0.0, top: 0.0, right: f32(s.width), bottom: f32(s.height) }
+}
+
+fn row(s: gfx::Surface) List<u32> {
+    var out = List<u32>.new()
+    for x in 0..<s.width {
+        out->push(s.pixel(x, 0) & 0xFF)
+    }
+    return out
+}
+
+test "a context weighs all that a px covers, its outermost px on those of the picture" {
+    let small: gfx::Surface = weighed(
+        striped(21, 9, slope),
+        raster::Rect{ left: 0.0, top: 0.0, right: 21.0, bottom: 9.0 },
+        5,
+        3,
+    )
+    let all: List<u32> = row(small)
+    // Every fifth px. Neighbours to both sides even out, but beyond the ends its last px stand in.
+    testing::expect(all[2] == 100 && all[1] + all[3] == 200 && all[1] > 45 && all[1] < 55)
+    testing::expect(all[0] < 10 && all[4] > 190)
+    // Stripes that are finer than its px are grey.
+    let grey: List<u32> = row(
+        weighed(
+            striped(120, 120, stripes),
+            raster::Rect{ left: 0.0, top: 0.0, right: 120.0, bottom: 120.0 },
+            24,
+            24,
+        ),
+    )
+    for g in grey[3..<21] {
+        testing::expect(g > 120 && g < 135)
+    }
+}
+
+test "the best of SwiftUI is the mean of four places" {
+    let wide: gfx::Surface = striped(8, 8, slope)
+    // Each px is four wide: places at .5, 1.5, 3.5 and 2.5.
+    testing::expect(row(four_each(wide, all_of(wide), 2, 2)) == [15, 55])
+}
+
+test "a list says how a picture is made smaller" (sim: testing::World) {
+    // One of four columns is white: 0 finds it, 1 is halfway to the one before, 4 is the mean.
+    let ways: [3]u32 = [0, 1, 4]
+    let wanted: [3]u32 = [255, 128, 64]
+    for i, way in ways {
+        var easel: Easel!std::IoError = Easel.open([], "", sim.io())
+        if easel.error != null {
+            panic("no easel")
+        }
+        var bring = List<u8>.from([3, 0, 0, 0])
+        bring->append(
+            striped(8, 8, fn(x: u32) u32 {
+                return u32(x % 4 == 2) * 255
+            }).encode_png(),
+        )
+        var problem: String = ""
+        testing::expect(easel->answer(3, bring, mut problem, sim.io()).len() == 8)
+        var m = Maker.new(2, 2, 1.0)
+        m->begin(11)
+        m->words([3, 0, 0, n(8.0), n(8.0), 0, 0, n(2.0), n(2.0), way])
+        if way == 4 {
+            m->words([0])
+        }
+        m->words([0, n(1.0), 0])
+        m->end()
+        let s: gfx::Surface!ListError = easel->paint(m.bytes, sim.io())
+        if s.error != null {
+            panic("${s.error}")
+        }
+        testing::expect(math::abs(i32(s.pixel(0, 1) & 0xFF) - i32(wanted[i])) <= 1)
+    }
+}

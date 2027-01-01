@@ -55,9 +55,12 @@ extension NSAttributedString {
         m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        let dots = front < back ? t.ways?.dots(for: gone, of: all) : nil
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) } }
-        one.take(t.advances[all.lowerBound..<front] + [one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        // At the start they go as the first letter did that they stand for.
+        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
+        let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
+        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
+        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
@@ -146,15 +149,16 @@ extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, quality: CGInterpolationQuality = .default, moving: SymbolMoving? = nil, smooth: Bool = true, drawn: Bool = false) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, quality: quality, moving: moving, smooth: smooth, drawn: drawn) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, moving: moving, smooth: smooth, beyond: beyond) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
         case .symbol(let name):
             // By itself one is black; one that wants to have several colours has that of buttons for what it is given.
-            let s = Symbol(name), i = Ink.color(ink ?? (s.wish == .hierarchical || s.wish == .multicolor ? UIColor.systemBlue.cgColor : .black)), said = more?.said
+            let s = Symbol(name), said = more?.said, many = s.wish == .hierarchical || s.wish == .multicolor || self.tint == nil && (said?.isMany == true || said?.way == nil && renderingMode == .alwaysOriginal)
+            let i = Ink.color(ink ?? (many ? UIColor.systemBlue.cgColor : .black))
             var dye = SymbolDye.one(i)
             if self.tint == nil {
                 switch said?.way {
@@ -170,13 +174,20 @@ extension UIImage {
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth) }; return }
-            if imageOrientation == .up { return list.image(image, to: r, quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth) }
+            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }; return }
+            if imageOrientation == .up { return list.image(image, to: r, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))
-            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), quality: quality, blend: blend, opacity: opacity, tint: shape ? ink : nil, drawn: drawn, smooth: smooth)
+            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond)
             list.restore()
         }
+    }
+    /// The shape of a symbol alone, black whatever colours it was given, and without what is free around it.
+    @MainActor func bare(_ s: Symbol) -> CGImage? {
+        let f = s.free(symbolLook), list = DisplayList()
+        list.transform(CGAffineTransform(scaleX: scale, y: scale))
+        s.write(into: list, in: CGRect(x: -f.left, y: -f.top, width: size.width, height: size.height), look: symbolLook, .one(.color(.black)), value: more?.value.map { CGFloat($0) })
+        return list.image(width: max(1, Int(((size.width - f.left - f.right) * scale).rounded())), height: max(1, Int(((size.height - f.top - f.bottom) * scale).rounded())), scale: 1)
     }
     /// Its pixels the right way up, as many as it has or as a size asks for.
     @MainActor func pixels(_ size: CGSize? = nil, scale k: CGFloat? = nil, opaque: Bool = false) -> CGImage? {
@@ -185,7 +196,7 @@ extension UIImage {
         if size == nil, imageOrientation == .up, edges == nil, tint == nil, case .pixels(let c) = own { return c }
         let list = DisplayList()
         list.transform(CGAffineTransform(scaleX: k, y: k))
-        write(into: list, in: CGRect(origin: .zero, size: s), quality: .high, drawn: true)
+        write(into: list, in: CGRect(origin: .zero, size: s), by: .weighed)
         return list.image(width: max(1, Int((s.width * k).rounded())), height: max(1, Int((s.height * k).rounded())), scale: 1, opaque: opaque)
     }
 }
@@ -250,6 +261,12 @@ extension UIScreen {
     /// All that is on the screen, as somebody who looks at the phone sees it.
     @_spi(Modules) public func picture() -> UIImage {
         UIImage(cgImage: list(scale: scale).image(width: Int(bounds.width * scale), height: Int(bounds.height * scale), scale: 1, opaque: true), scale: scale, orientation: .up)
+    }
+    /// As the phone itself has it: its px lie as the phone is held upright, and how the app stands on it is said beside them.
+    @_spi(Modules) public func shot() -> UIImage {
+        let p = picture(), (way, back): (UIImage.Orientation, Int) = switch Phone.way { case .landscapeRight: (.left, 6); case .landscapeLeft: (.right, 8); case .portraitUpsideDown: (.down, 3); default: (.up, 1) }
+        guard way != .up, let c = p.cgImage else { return p }
+        return UIImage(cgImage: c.redrawn(width: c.width, height: c.height, orientation: back), scale: p.scale, orientation: way)
     }
     /// The same as a list, with so many px to a point.
     @_spi(Modules) public func list(scale: CGFloat) -> DisplayList {

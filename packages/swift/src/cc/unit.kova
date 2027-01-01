@@ -401,6 +401,12 @@ fn (w: mut World)->open_sources() {
     }
 }
 
+// Reads all files now: for a program that may not open any once it runs.
+pub fn (w: mut World)->open_all() {
+    w->open_library()
+    w->open_sources()
+}
+
 // Reads the declarations of a file; false if there is none. What is wrong with it goes to
 // `problems`.
 pub fn (w: mut World)->read_unit(path: String, config: u32) bool {

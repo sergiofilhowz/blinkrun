@@ -1,3 +1,4 @@
+import std::stack
 import std
 
 // Which actor each declaration belongs to, in all the shades that Apple's compiler tells apart when
@@ -80,6 +81,7 @@ pub struct Rules {
     wrong: bool,
     // Types of which the head says something that isn't there, by name and by place
     lost: List<LostName>,
+    lost_types: Set<u32>,
     lost_at: List<[2]u32>,
     // Files of which was told that a module isn't there
     without: Set<u32>,
@@ -113,6 +115,7 @@ fn Rules.new() Rules {
         table: Map<String, Since>.new(),
         wrong: false,
         lost: List<LostName>.new(),
+        lost_types: Set<u32>.new(),
         lost_at: List<[2]u32>.new(),
         without: Set<u32>.new(),
         keeps_names: false,
@@ -251,6 +254,9 @@ pub fn (w: mut Program)->domain_of(decl: u32) Domain {
     let known: ?Domain = w.rules.domains.get(decl)
     if known != null {
         return known
+    }
+    if stack::is_low() {
+        return NO_DOMAIN
     }
     // Who asks for it on the way learns nothing here.
     w.rules.domains->put(decl, NO_DOMAIN)

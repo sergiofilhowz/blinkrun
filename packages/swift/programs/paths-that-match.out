@@ -1,0 +1,6 @@
+int
+baz
+ge 0.6 le 0.4
+true
+false
+exit 0

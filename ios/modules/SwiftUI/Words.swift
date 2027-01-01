@@ -48,7 +48,7 @@ extension Font {
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit) }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit, (traits ?? .current).preferredContentSizeCategory) }
         if wide != 0, f.isSystem { f = f.as(wide: wide) }
         // Two small styles have no loose lines.
         for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } }
@@ -131,9 +131,7 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
-        // The phone's language, where nothing else is said, makes room for its letters over and under each line of a text style.
-        a[.typeset] = e.locale.language.languageCode?.identifier
-        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
+        if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { (a[.language], a[.typeset]) = (l.minimalIdentifier, l.languageCode?.identifier) }
         if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
@@ -180,7 +178,7 @@ extension Text {
         }
         switch own {
         case .key(let k):
-            let parts = k.inlines(e.locale)
+            let parts = k.inlines(e.whereabouts)
             if let l = k.language(e.locale) { a[.language] = l }
             if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
@@ -216,8 +214,8 @@ extension Text {
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m
-        case .formed(let f): return written(f.words(e.locale))
-        case .between(let from, let to): return written(Self.say(from, to, e.locale, e.timeZone))
+        case .formed(let f): return written(f.words(e.whereabouts))
+        case .between(let from, let to): return written(Self.say(from, to, e.whereabouts))
         case .image(let i):
             // It is as large as the letters beside it.
             var e = e
@@ -234,17 +232,15 @@ extension Text {
         default: return written(words)
         }
     }
-    /// From one moment to another: the hours where both are of one day, else the days.
-    nonisolated static func say(_ a: Date, _ b: Date, _ l: Locale, _ zone: TimeZone) -> String {
-        var c = Calendar.current
-        c.timeZone = zone
-        if c.isDate(a, inSameDayAs: b) {
+    /// From one moment to another: the hours where there is less than a day between them, else the days.
+    nonisolated static func say(_ a: Date, _ b: Date, _ at: Whereabouts) -> String {
+        if b.timeIntervalSince(a) < 86400 {
             let f = DateIntervalFormatter()
-            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (l, zone, .none, .short)
-            return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.string(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
+            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (at.locale, at.zone, .none, .short)
+            return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.hours(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
         }
         let f = DateFormatter()
-        (f.locale, f.timeZone) = (l, zone)
+        (f.locale, f.timeZone) = (at.locale, at.zone)
         f.setLocalizedDateFormatFromTemplate("MMMd")
         return f.string(from: a) + " \u{2013} " + f.string(from: b)
     }
@@ -388,7 +384,9 @@ final class TextBox: Box {
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
-        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
+        // In pixels of 1/3: 121 of them are 40.33333333333333, and not the …36 that a label of UIKit says.
+        let pixel = 1 / scale
+        return CGSize(width: max(0, (s.width * scale - 0.00005).rounded(.up) * pixel) + 0, height: (s.height * scale - 0.001).rounded(.up) * pixel)
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
@@ -398,7 +396,7 @@ final class TextBox: Box {
         if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {
             let all = laid(p).lines, k = max(1, env.displayScale)
             guard let one = all.first, let last = all.last else { return nil }
-            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : last.baseline - one.baseline)
+            return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : ((last.baseline - one.baseline) * k - 0.0002).rounded(.up) / k)
         }
         if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
         return nil

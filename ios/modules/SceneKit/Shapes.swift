@@ -42,7 +42,7 @@ struct Weave {
     static func way(_ i: Int, _ n: Int) -> (Float, Float) { let a = Float(i % n) / Float(n) * 2 * .pi; return (-sin(a), -cos(a)) }
     func made(_ woven: Bool = true) -> ([SCNGeometrySource], [SCNGeometryElement]) {
         let all = numbers.withUnsafeBytes { Data($0) }, n = count
-        func source(_ s: SCNGeometrySource.Semantic, _ each: Int, _ at: Int) -> SCNGeometrySource { SCNGeometrySource(data: all, semantic: s, vectorCount: n, usesFloatComponents: true, componentsPerVector: each, bytesPerComponent: 4, dataOffset: 4 * at, dataStride: 32) }
+        func source(_ s: SCNGeometrySource.Semantic, _ each: Int, _ at: Int) -> SCNGeometrySource { SCNGeometrySource(data: all, semantic: s, vectorCount: n, usesFloatComponents: true, componentsPerVector: each, bytesPerComponent: 4, dataOffset: n == 0 ? 0 : 4 * at, dataStride: n == 0 ? 4 * each : 32) }
         func element<I: FixedWidthInteger>(_ p: [I]) -> SCNGeometryElement { SCNGeometryElement(data: p.withUnsafeBytes { Data($0) }, primitiveType: .triangles, primitiveCount: p.count / 3, indicesChannelCount: 1, interleavedIndicesChannels: woven, bytesPerIndex: MemoryLayout<I>.stride) }
         return ([source(.vertex, 3, 0), source(.normal, 3, 3), source(.texcoord, 2, 6)], parts.map { p in n < 65_536 ? element(p.map { UInt16($0) }) : element(p) })
     }
@@ -116,7 +116,7 @@ open class SCNBox: _Measured {
             for (v, vt) in vs { for (u, ut) in us { let p = n * h + x * u - y * v, core = simd_clamp(p, -inner, inner), out = simd_normalize(Self.round(p - core, n, r)); w.add(core + out * r, out, ut, vt) } }
             for v in 0..<vs.count - 1 { for u in 0..<us.count - 1 { let p = at + v * us.count + u, q = p + us.count; w.face(p, q, p + 1); w.face(p + 1, q, q + 1) } }
         }
-        return w.made()
+        return w.made(false)
     }
     /// From one end of a side to the other: half an edge, the flat part, half an edge.
     private static func steps(_ flat: Float, _ r: Float, _ n: Int, _ c: Int) -> [(Float, Float)] {
@@ -319,11 +319,12 @@ open class SCNShape: _Measured {
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     public convenience init(path: UIBezierPath?, extrusionDepth: CGFloat) { self.init(); (self.path, self.extrusionDepth) = (path, extrusionDepth) }
     override var told: [(String, Any?)] { [("path", path), ("extrusionDepth", extrusionDepth)] }
+    override var span: (V3, V3, Float?)? { Weave.span(path?.cgPath, extrusionDepth, chamferRadius) }
     override func measure(as o: _Measured) { let o = o as! SCNShape; (path, extrusionDepth, chamferRadius, chamferProfile, chamferMode) = (o.path, o.extrusionDepth, o.chamferRadius, o.chamferProfile, o.chamferMode) }
     override func look(_ k: String) -> Any? { switch k { case "extrusionDepth": extrusionDepth; case "chamferRadius": chamferRadius; default: super.look(k) } }
     override func show(_ v: Any, _ k: String) { if let n = number(v) { switch k { case "extrusionDepth": extrusionDepth = n; case "chamferRadius": chamferRadius = n; default: break } } }
     override func make() -> ([SCNGeometrySource], [SCNGeometryElement]) {
-        guard let path else { return ([], []) }
+        guard let path else { var w = Weave(); w.part(); return w.made() }
         return Weave.solid(path.cgPath, path.flatness, path.usesEvenOddFillRule ? .evenOdd : .winding, Float(extrusionDepth), chamferRadius)
     }
 }
@@ -336,6 +337,7 @@ open class SCNText: _Measured {
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     public convenience init(string: Any?, extrusionDepth: CGFloat) { self.init(); (self.string, self.extrusionDepth) = (string, extrusionDepth) }
     override var told: [(String, Any?)] { [("string", string), ("extrusionDepth", extrusionDepth)] }
+    override var span: (V3, V3, Float?)? { Weave.span(outline(), extrusionDepth, chamferRadius) }
     override func measure(as o: _Measured) { let o = o as! SCNText; (string, extrusionDepth, font, flatness, chamferRadius, chamferProfile, isWrapped, containerFrame, truncationMode, alignmentMode) = (o.string, o.extrusionDepth, o.font, o.flatness, o.chamferRadius, o.chamferProfile, o.isWrapped, o.containerFrame, o.truncationMode, o.alignmentMode) }
     override func look(_ k: String) -> Any? { switch k { case "extrusionDepth": extrusionDepth; case "string": string; default: super.look(k) } }
     override func show(_ v: Any, _ k: String) { if k == "string" { string = v } else if k == "extrusionDepth", let n = number(v) { extrusionDepth = n } }
@@ -361,15 +363,22 @@ open class SCNText: _Measured {
             for (l, p) in zip(lines, at) { put(l, CGPoint(x: containerFrame.minX + p.x, y: containerFrame.minY + p.y)) }
             return out
         }
-        // Lines stand one under the other, the last one on zero.
-        let lines = text.components(separatedBy: "\n"), high = font.lineHeight
-        for (i, one) in lines.enumerated() { put(CTLineCreateWithAttributedString((lines.count == 1 ? all : NSAttributedString(string: one, attributes: [.font: font!])) as CFAttributedString), CGPoint(x: 0, y: CGFloat(lines.count - 1 - i) * high)) }
+        // Lines stand one under the other, the last one on a whole number that leaves room for what hangs below it.
+        let lines = text.components(separatedBy: "\n"), high = font.lineHeight, low = (-font.descender).rounded(.up)
+        for (i, one) in lines.enumerated() { put(CTLineCreateWithAttributedString((lines.count == 1 ? all : NSAttributedString(string: one, attributes: [.font: font!])) as CFAttributedString), CGPoint(x: 0, y: low + CGFloat(lines.count - 1 - i) * high)) }
         return out
     }
-    override func make() -> ([SCNGeometrySource], [SCNGeometryElement]) { Weave.solid(outline(), flatness, .winding, Float(extrusionDepth), chamferRadius) }
+    override func make() -> ([SCNGeometrySource], [SCNGeometryElement]) { let o = outline(); return o.isEmpty ? Weave().made() : Weave.solid(o, flatness, .winding, Float(extrusionDepth), chamferRadius) }
 }
 
 extension Weave {
+    /// The room of an outline with a depth. Of cut edges the ball only has what lies between them.
+    static func span(_ path: CGPath?, _ depth: CGFloat, _ cut: CGFloat) -> (V3, V3, Float?) {
+        guard let path, !path.isEmpty else { return (V3(), V3(), 0) }
+        let b = path.boundingBoxOfPath, (low, high) = (V3(Float(b.minX), Float(b.minY), -Float(depth / 2)), V3(Float(b.maxX), Float(b.maxY), Float(depth / 2)))
+        let half = (high - low) / 2
+        return (low, high, simd_length(V3(half.x, half.y, max(0, half.z - Float(cut)))))
+    }
     /// An outline with a depth: front, back, and the side all around.
     static func solid(_ path: CGPath, _ flat: CGFloat, _ rule: CGPathFillRule, _ depth: Float, _ chamfer: CGFloat) -> ([SCNGeometrySource], [SCNGeometryElement]) {
         if chamfer > 0 && depth > 0 { unready("cut edges of an outline with a depth (chamferRadius)") }

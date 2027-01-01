@@ -85,6 +85,22 @@ struct Stroker {
     met: bool,
 }
 
+// How much closer to its path a line lies where px are filled by their true cover.
+const FINER: f32 = 16.0
+
+// As `stroked`, for filling by true cover: curves are true to 1/64 of a px, and dashes are measured
+// as iOS does it, along lines no further than a px from where a curve's own points would have them.
+pub fn (path: Path).stroked_truly(stroke: Stroke, scale: f32) Path {
+    if stroke.dashes.len() > 0 {
+        let slack = Slack{ far: 1.0 / scale, round: true }
+        let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, slack)
+        if dashed != null {
+            return dashed.outlined(stroke, scale * FINER)
+        }
+    }
+    return path.outlined(stroke, scale * FINER)
+}
+
 // The outline to fill (non-zero) for a stroke along the path, dashes included. `scale` says how
 // much larger it will be drawn, which decides how fine the curves are.
 pub fn (path: Path).stroked(stroke: Stroke, scale: f32) Path {
@@ -92,7 +108,7 @@ pub fn (path: Path).stroked(stroke: Stroke, scale: f32) Path {
         return Path.new()
     }
     if stroke.dashes.len() > 0 {
-        let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, scale)
+        let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, skia_slack(scale))
         if dashed != null {
             return dashed.outlined(stroke, scale)
         }
@@ -102,7 +118,7 @@ pub fn (path: Path).stroked(stroke: Stroke, scale: f32) Path {
 
 // Only the dashes of a stroke, as lines and curves along the path.
 pub fn (path: Path).dashes_only(stroke: Stroke, scale: f32) Path {
-    let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, scale)
+    let dashed: ?Path = path.dashed(stroke.dashes, stroke.dash_offset, skia_slack(scale))
     if dashed != null {
         return dashed
     }

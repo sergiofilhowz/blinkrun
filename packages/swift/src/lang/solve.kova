@@ -317,6 +317,8 @@ pub struct Solver {
     places: List<u32>,
     // A way that leaves some parameter of a generic open isn't taken.
     firm: bool,
+    // Those of the subscripts on the way there: `all[i]` in `all[i].n = x`
+    ways: List<u32>,
     // Something has been looked up by a `WritableKeyPath`.
     writes: bool,
     // What lists are of that take whatever goes there from others
@@ -335,6 +337,9 @@ pub struct Solver {
     exact: bool,
     // Whether it has a number written with digits
     numbers: bool,
+    // Whether a closure that takes nothing is where one is given something: what comes before it
+    // may be of nothing, then
+    voids: bool,
     // Whether a closure after a call went to the last that takes one, not to the first
     backward: bool,
     // What is solved goes to a type that is said
@@ -401,6 +406,7 @@ pub fn Solver.new(base: u32) Solver {
         loose: false,
         places: List<u32>.new(),
         firm: false,
+        ways: List<u32>.new(),
         writes: false,
         wide: List<u32>.new(),
         of_sets: List<u32>.new(),
@@ -410,6 +416,7 @@ pub fn Solver.new(base: u32) Solver {
         dearer: false,
         exact: false,
         numbers: false,
+        voids: false,
         backward: false,
         goes: false,
         says: false,
@@ -651,8 +658,9 @@ pub const OF_A_PATH: u32 = 3
 
 // What a closure gives, which may never come back.
 const OF_A_BODY: u32 = 4
-// An argument of what Swift has from C, and not of a function of Swift
-pub const OF_C: u32 = 5
+
+// What is given to a function of C's: `Program.as_c_takes`
+pub const TO_C: u32 = 5
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -930,8 +938,11 @@ fn (w: mut Program)->run(con: u32) bool {
     w.may_wait = c.waits
     match c.kind {
         Ck.Convert, Ck.Argument, Ck.Equal => {
-            let a: u32 = w->head(c.a)
+            var a: u32 = w->head(c.a)
             let b: u32 = w->head(c.b)
+            if c.c == TO_C && c.kind == Ck.Argument {
+                a = w->as_c_takes(a, b)
+            }
             if c.now && w.types.kind(a) == Kd.Function && w->waits_for_pair(a, b) {
                 // `register(factory: make)` of two parameters where an `(Arguments) -> Any` is
                 // asked for, and nothing else says what the `Arguments` are
@@ -958,9 +969,6 @@ fn (w: mut Program)->run(con: u32) bool {
                 return true
             }
             if c.kind == Ck.Convert && c.c == OF_A_BODY && w->is_empty(a) {
-                return true
-            }
-            if c.kind == Ck.Argument && c.c == OF_C && w->goes_to_bytes(a, b) {
                 return true
             }
             return w->fail_between(c.node, c.a, c.b)
@@ -1024,6 +1032,7 @@ fn (w: mut Program)->run(con: u32) bool {
             let inner: u32 = w.unwrapped(a)
             if inner == 0 && a != T_ERROR {
                 into = w->optional(a)
+                w->cost(SC_OPTIONAL)
             }
             if (
                 inner != 0 && c.c != 0 && !w->has_named(w->head(inner), c.c) && w->has_named(a, c.c)
@@ -1153,6 +1162,11 @@ fn (w: mut Program)->run(con: u32) bool {
             if c.d == RETURNED && w.unwrapped(a) == 0 && w.unwrapped(b) != 0 {
                 b = w->head(w.unwrapped(b))
             }
+            if w.s.voids && w.s.loose && w.types.kind(b) == Kd.Var && w.is_let_go(c.node) {
+                // `later { log("a") }.then { log("b") }`, where `log` gives what may be left
+                w->cost(SC_FUNCTION)
+                return w->unify(b, T_VOID)
+            }
             if w->must_wait(a, b, Ck.Convert) {
                 w->add(Program.plain(Ck.Convert, a, b, OF_A_BODY, 0, c.node))
                 return true
@@ -1281,6 +1295,14 @@ fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
         return true
     }
     if from == Kd.Inout && to != Kd.Inout {
+        // `context == &own`: whether a pointer is asked for
+        var into: u32 = b
+        for w.unwrapped(into) != 0 {
+            into = w->head(w.unwrapped(into))
+        }
+        if w.types.kind(into) == Kd.Var {
+            return true
+        }
         // `read(&own.bytes)` where a pointer is asked for: a list goes there as what is in it, so
         // what `bytes` is comes first.
         let of: u32 = w->head(w.types.at(a).a)
@@ -1911,23 +1933,24 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 if p == q {
                     continue
                 }
-                if w.types.kind(q) == Kd.Var && w.s.wide.contains(q) {
+                let known: bool = !w.types.has(p, HAS_VAR)
+                if w.types.kind(q) == Kd.Var && (w.s.wide.contains(q) || (known && w.s.loose)) {
+                    // (`both([1], words)` of a `[T]` each, the words being in an `[Any]`, is found
+                    // in the second search.)
                     w->cost(SC_UPCAST)
                     w->add(Program.plain(Ck.Convert, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) && w.is_wide(q) {
                     // `let all: [Any] = Array(numbers)`: of `Any`, or of what goes there
                     w->add(Program.plain(Ck.Element, p, q, 0, 0, node))
                 } else if (
-                    !w.types.has(p, HAS_VAR)
-                    && w.types.has(q, HAS_VAR)
-                    && w.unwrapped(q) != 0
+                    w.types.kind(p) != Kd.Var
+                    && p != T_ERROR
                     && w.unwrapped(p) == 0
+                    && w.unwrapped(q) != 0
                 ) {
-                    // `[String]` where a `[T?]` is asked for
+                    // An `[Int]` for `[S?]`, where the `S` isn't known
                     w->cost(SC_UPCAST)
-                    if !w->relate(p, q, Ck.Convert, node) {
-                        return false
-                    }
+                    w->add(Program.plain(Ck.Convert, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
                     if !w->relate_parts(p, q, node) {
                         return false
@@ -1935,6 +1958,7 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                 } else {
                     w->cost(SC_UPCAST)
                     if !w->relate(p, q, Ck.Convert, node) {
+                        w.s.numbers = true
                         return false
                     }
                 }
@@ -2054,44 +2078,6 @@ fn (w: mut Program)->relate_pointer(a: u32, b: u32, to: u32, how: Ck, node: u32)
         _ => {}
     }
     return false
-}
-
-// C takes bytes of no type, and those of the other sign, where it asks for a `const uint8_t *`:
-// `adler32(1, bytes.baseAddress, n)`.
-fn (w: mut Program)->goes_to_bytes(given: u32, asked: u32) bool {
-    var a: u32 = given
-    var b: u32 = asked
-    if w.unwrapped(b) != 0 {
-        b = w->head(w.unwrapped(b))
-        if w.unwrapped(a) != 0 {
-            a = w->head(w.unwrapped(a))
-        } else {
-            w->cost(SC_OPTIONAL)
-        }
-    }
-    let changes: bool = w.is_core(b, W_BIG_UNSAFE_MUTABLE_POINTER)
-    if !changes && !w.is_core(b, W_BIG_UNSAFE_POINTER) {
-        return false
-    }
-    let of: u32 = w->head(w.types.part(b, 0))
-    if !w.is_core(of, W_BIG_INT8) && !w.is_core(of, W_BIG_UINT8) {
-        return false
-    }
-    var goes: bool = w.is_core(a, W_BIG_UNSAFE_MUTABLE_RAW_POINTER)
-    if !changes {
-        goes = goes || w.is_core(a, W_BIG_UNSAFE_RAW_POINTER)
-    }
-    if (
-        w.is_core(a, W_BIG_UNSAFE_MUTABLE_POINTER)
-        || (!changes && w.is_core(a, W_BIG_UNSAFE_POINTER))
-    ) {
-        let its: u32 = w->head(w.types.part(a, 0))
-        goes = w.is_core(its, W_BIG_INT8) || w.is_core(its, W_BIG_UINT8)
-    }
-    if goes {
-        w->cost(SC_POINTER)
-    }
-    return goes
 }
 
 // `&x`, `x` being an `a`.
@@ -2406,47 +2392,33 @@ fn (w: mut Program)->goes_in_call(f: u32, from: u32, to: u32, node: u32) bool {
             return false
         }
     }
-    if w->names_parts_anew(from, to) {
-        let a: u32 = w->head(from)
-        let b: u32 = w->head(to)
-        for i in 0..<(usize(w.types.at(a).count) / 2) {
-            let p: u32 = w.types.part(a, 2 * i + 1)
-            let q: u32 = w.types.part(b, 2 * i + 1)
-            if !w->relate_heads(p, q, Ck.Convert, node) {
-                return false
-            }
-        }
-        return true
-    }
-    return w->relate_heads(from, to, Ck.Convert, node)
+    return w->relate_heads(w->renamed(from, to), to, Ck.Convert, node)
 }
 
-// `(key: K, value: V)` for a function that takes a `(key: K, all: V)`: other names are the same to
-// it, unless one of them is that of another part.
-fn (w: mut Program)->names_parts_anew(from: u32, to: u32) bool {
+// The tuple `from` with the names of `to`, where a function takes or gives the one for the other: a
+// name that isn't used at another place may be another there.
+fn (w: mut Program)->renamed(from: u32, to: u32) u32 {
     let a: u32 = w->head(from)
     let b: u32 = w->head(to)
-    if (
-        w.types.kind(a) != Kd.Tuple
-        || w.types.kind(b) != Kd.Tuple
-        || w.types.at(a).count != w.types.at(b).count
-    ) {
-        return false
+    if w.types.kind(a) != Kd.Tuple || w.types.kind(b) != Kd.Tuple || a == b {
+        return from
     }
-    var other = false
-    let count: usize = usize(w.types.at(a).count) / 2
-    for i in 0..<count {
-        let p: u32 = w.types.part(a, 2 * i)
-        let q: u32 = w.types.part(b, 2 * i)
-        if p == q || p == 0 || q == 0 {
+    let count: usize = usize(w.types.at(a).count)
+    if count != usize(w.types.at(b).count) {
+        return from
+    }
+    var list: List<u32> = w.types.list_of(a).clone()
+    for i in 0..<(count / 2) {
+        let name: u32 = w.types.part(b, 2 * i)
+        if name == 0 || list[2 * i] == 0 || list[2 * i] == name {
             continue
         }
-        other = true
-        for k in 0..<count {
-            if w.types.part(a, 2 * k) == q {
-                return false
+        for k in 0..<(count / 2) {
+            if w.types.part(a, 2 * k) == name {
+                return from
             }
         }
+        list[2 * i] = name
     }
-    return other
+    return w.types->make(Kd.Tuple, 0, list)
 }

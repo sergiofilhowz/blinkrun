@@ -111,8 +111,14 @@ extension HostView: DropPlaces {
                 for (l, share) in [(round, 1 - off), (square, off)] { list.layer(opacity: share); list.append(l); list.restore() }
             }
         } else {
-            let all = kept { one.box.write($0) }
-            d.picture = DragPicture(size: d.room.size) { list, _, _ in list.append(all) }
+            let all = kept { one.box.write($0) }, here = [CGAffineTransform(translationX: -r.minX, y: -r.minY)], path = one.box.shape(for: .dragPreview)?.copy(using: here)
+            d.picture = DragPicture(size: d.room.size, shape: path) { list, _, _ in
+                guard let path else { return list.append(all) }
+                list.save()
+                list.clip(.path(path))
+                list.append(all)
+                list.restore()
+            }
         }
         if let own = g.preview { d.preview = { HostView.picture(of: own, env) } }
         if let whole, let list = whole.node as? ListNode {
@@ -179,5 +185,17 @@ extension Image: Transferable {
         DataRepresentation(contentType: .png, exporting: { try await bytes($0) { $0.pngData() } }, importing: { try read($0) })
         DataRepresentation(contentType: .jpeg, exporting: { try await bytes($0) { $0.jpegData(compressionQuality: 1) } }, importing: { try read($0) })
         DataRepresentation(importedContentType: .image) { try read($0) }
+    }
+}
+
+extension Box {
+    /// The shape that an app gives a view for when it is lifted, for a menu or to be taken along: of itself, or of what it is made of.
+    func shape(for k: ContentShapeKinds) -> CGPath? {
+        var at: Box? = self
+        while let m = at as? Marked {
+            if m.name == "contentShape", let kinds = m.values[0] as? ContentShapeKinds, kinds.contains(k), let s = m.values[1] as? any Shape { return s.path(in: m.frame).cgPath }
+            at = m.own
+        }
+        return nil
     }
 }

@@ -56,9 +56,14 @@ extension CALayer {
     }
     /// Edges that lie askew show their steps, unless the layer is asked to smooth them; round corners are smooth in any case, and so are those of a picture made of the layer first.
     @_spi(Modules) public var isSmooth: Bool { shouldRasterize || allowsEdgeAntialiasing && !edgeAntialiasingMask.isEmpty || corners != nil || cornerRadius > 0 }
-    /// Whether its edges, which aren't turned, lie between the px.
+    /// Whether a picture in it ends at the smooth edges that cut it off, or beyond them.
+    @_spi(Modules) public func holds(_ picture: CGRect) -> Bool { masksToBounds && isSmooth && picture.insetBy(dx: -0.01, dy: -0.01).contains(bounds) }
+    /// Whether what is written now is turned on the screen.
+    nonisolated(unsafe) private static var isAskew = false
+    /// Whether its edges lie between the px.
     private func liesBetween(_ scale: CGFloat) -> Bool {
-        guard transform.m12 == 0, transform.m21 == 0, transform.isFlat else { return false }
+        if Self.isAskew { return !allowsEdgeAntialiasing }
+        guard transform.isFlat else { return false }
         let r = bounds.applying(toSuper)
         return [r.minX, r.minY, r.maxX, r.maxY].contains { abs($0 * scale - ($0 * scale).rounded()) > 0.02 }
     }
@@ -108,7 +113,10 @@ extension CALayer {
         var place = toSuper3D
         if let under { place = place.then(under) }
         if spreads { return writeLayers(into: list, scale: scale, under: place) }
+        let askew = Self.isAskew
+        defer { Self.isAskew = askew }
         if place.isFlat {
+            if abs(place.m12) > 1e-6 || abs(place.m21) > 1e-6 { Self.isAskew = true }
             list.save()
             list.transform(place.flat)
         } else {
@@ -137,7 +145,7 @@ extension CALayer {
             else { list.layer(filters: [.shadow(shadowOffset, shadowRadius, c)]); ends += 1 }
         }
         let smooth = isSmooth
-        // Round corners that lie at a fraction of a px: only px whose middle is in the bounds are touched, each as much as the edge covers of it.
+        // Round corners that lie at a fraction of a px: or are turned: only px whose middle is in the bounds are touched, each as much as the edge covers of it.
         let cut = smooth && liesBetween(scale), holds = (backgroundColor?.alpha ?? 0) > 0 || borderWidth > 0
         if cut, holds { list.save(); list.clip(.rect(bounds), smooth: false) }
         if let b = backgroundColor, b.alpha > 0 { list.fill(outline, .color(b), smooth: smooth) }
@@ -176,13 +184,13 @@ extension CALayer {
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = CALayer.place(size, in: bounds, contentsGravity)
-        let quality: CGInterpolationQuality = (to.width * Self.lastScale < from.width ? minificationFilter : magnificationFilter) == .nearest ? .none : .default
-        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, quality: quality, smooth: isSmooth) }
+        let way: ListSampling = minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, larger: ListSampling = magnificationFilter == .nearest ? .nearest : .linear
+        guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, by: way, larger: larger, smooth: isSmooth, beyond: holds(to)) }
         // Its edges keep their size, and what is between them stretches.
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, quality: quality) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, by: way, larger: larger) } }
     }
     /// Where something of a size goes in a room.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {

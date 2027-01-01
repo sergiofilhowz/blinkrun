@@ -20,8 +20,19 @@ private final class Wire {
     func close() { if !closed { closed = true; secure?.close(); if let hub { hub.peers[other!] = nil } else { _ = _native_close(file) } } }
     /// The other end hears that it was thrown out.
     func cut() { if hub == nil, !datagrams { var l: (Int32, Int32) = (1, 0); _ = withUnsafePointer(to: &l) { _setOption(file, 1, 13, UnsafeRawPointer($0), 8) } }; close() }
-    func take(_ at: UnsafeMutableRawPointer, _ n: Int) -> Int { secure != nil ? secure!.read(at, n) : _receive(file, at, n) }
-    func give(_ at: UnsafeRawPointer, _ n: Int) -> Int { secure != nil ? secure!.write(at, n) : hub != nil ? _send(file, at, n, to: other!) : _send(file, at, n) }
+    /// What has gone over it, above TLS, and in how many goes
+    private(set) var took = (bytes: 0, times: 0), gave = (bytes: 0, times: 0)
+    func take(_ at: UnsafeMutableRawPointer, _ n: Int) -> Int {
+        let r = secure != nil ? secure!.read(at, n) : _receive(file, at, n)
+        if r > 0 { took.bytes += r; took.times += 1 }
+        return r
+    }
+    func give(_ at: UnsafeRawPointer, _ n: Int) -> Int {
+        let r = secure != nil ? secure!.write(at, n) : hub != nil ? _send(file, at, n, to: other!) : _send(file, at, n)
+        if r > 0 { gave.bytes += r; gave.times += 1 }
+        return r
+    }
+    func heard(_ b: [UInt8]) { if inbox.count < 1024 { inbox.append(b); took.bytes += b.count; took.times += 1 } }
     var owes: Bool { secure?.owes ?? false }
     /// Nothing more goes.
     func finish() { secure?.close(); _ = _shutdown(file, 1) }
@@ -66,10 +77,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
     fileprivate init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
 
-    private var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? { if case .hostPort(let h, _) = endpoint { return switch h { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }; return false }() }
+    var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? { if case .hostPort(let h, _) = endpoint { return switch h { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }; return false }() }
     public var currentPath: NWPath? {
         guard queue != nil else { return nil }
         var p = isNear ? .loopback : NWPathMonitor.network
+        if p.status == .satisfied, parameters.refuses(p) { p = p.refused }
         p.remoteEndpoint = endpoint
         if let w = wire, w.hub == nil { p.localEndpoint = _ownAddress(w.file).map { Network.endpoint($0) } }
         return p
@@ -83,11 +95,25 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d == NWProtocolTLS.definition ? tls : d == NWProtocolWebSocket.definition ? socket : d == NWProtocolTCP.definition && !parameters.udp ? wire.map { NWProtocolTCP.Metadata($0.file) } : nil }
     private var tls: NWProtocolTLS.Metadata?, socket: NWProtocolWebSocket.Metadata?
 
+    /// When it was started, when this try began, how many there were before it, and what each step of it took
+    private var times = (start: UInt64(0), attempt: UInt64(0), before: 0), steps: (found: [EstablishmentReport.Resolution], hands: [EstablishmentReport.Handshake]) = ([], [])
+    private(set) var report: EstablishmentReport?
+    var counts: Counts {
+        guard let w = wire else { return Counts() }
+        var c = Counts(took: UInt64(w.took.bytes), gave: UInt64(w.gave.bytes), isOpen: state == .ready)
+        if w.datagrams { (c.net.came, c.net.sent, c.net.packetsIn, c.net.packetsOut) = (c.took, c.gave, UInt64(w.took.times), UInt64(w.gave.times)) } else { c.net = _traffic(w.file) ?? _Traffic() }
+        return c
+    }
+    private func since(_ t: UInt64) -> TimeInterval { Double(_now(0) - t) / 1e9 }
+
     private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
     func wake() { if stack != 0 { _wake(stack) } }
-    public func start(queue q: DispatchQueue) { guard queue == nil else { return }; queue = q; prepare(); stack = _spawn { [self] in run(); stack = 0 } }
+    public func start(queue q: DispatchQueue) { guard queue == nil else { return }; queue = q; times.start = _now(0); prepare(); stack = _spawn { [self] in run(); stack = 0 } }
     private func prepare() {
         let p = currentPath!
+        (times.attempt, steps) = (_now(0), ([], []))
+        // Without a way there it says so first.
+        if p.status != .satisfied { become(.waiting(posix(50))) }
         if !listened { queue!.async { self.pathUpdateHandler?(p) } }
         become(.preparing)
     }
@@ -110,10 +136,12 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 while !cancels, !restarts { _park() }
                 NWConnection.waiting[ObjectIdentifier(self)] = nil
                 restarts = false
+                times.before += 1
                 if !cancels { prepare() }
                 continue
             }
             if cancels { break }
+            report = EstablishmentReport(duration: since(times.attempt), attemptStartedAfterInterval: times.before == 0 ? 0 : Double(times.attempt - times.start) / 1e9, previousAttemptCount: times.before, resolutions: steps.found, handshakes: steps.hands)
             become(.ready)
             queue!.async { self.viabilityUpdateHandler?(true) }
             return talk()
@@ -143,14 +171,19 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 guard let o = _Nearby.find(n, t, until: until, stopped: { self.cancels }) else { try check(); throw posix(60) }
                 (name, port) = ("127.0.0.1", o.port)
             }
+            var took: TimeInterval?
             var all = [_Address(raw: [1, 0] + Array(path.utf8) + [0])]
             if case .unix = endpoint {} else {
-                if NWPathMonitor.network.status != .satisfied, !isNear, name != "127.0.0.1" { throw posix(50) }
+                if currentPath!.status != .satisfied, parameters.refuses(.loopback) || !isNear && name != "127.0.0.1" { throw posix(50) }
+                let asks = _now(0)
                 switch _addresses(of: name, v4: ip != .v6, v6: ip != .v4, until: until, stopped: { self.cancels }) {
                 case .failure(let e): try check(); throw _now(0) >= until ? posix(60) : NWError.dns(e == .tryAgain ? -65568 : -65554)
-                case .success(let found): all = found.map { var a = $0; a.port = port; return a }
+                case .success(let found): 
+                    all = found.map { var a = $0; a.port = port; return a }
+                    took = since(asks)
                 }
             }
+            let begins = _now(0)
             if parameters.udp {
                 let f = _socket(all[0].family, 2)
                 if f < 0 { throw posix(Int(-f)) }
@@ -164,12 +197,16 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 case .failure(.system(let e)): throw posix(Int(e))
                 case .failure: throw posix(89)
                 }
+                steps.hands = [.init(definition: NWProtocolTCP.definition, handshakeDuration: whole(since(begins), .down), handshakeRTT: whole(_traffic(wire!.file)?.trip ?? 0, .down))]
             }
+            if let took, isName, let to = wire!.other { steps.found = [.init(source: isNear ? .cache : .query, duration: whole(took, .down), endpointCount: all.count, successfulEndpoint: Network.endpoint(to), preferredEndpoint: Network.endpoint(all[0]))] }
         }
         if let o = parameters.tcp, o.enableKeepalive { for (l, n, v) in [(1, 9, 1), (6, 4, o.keepaliveIdle), (6, 5, o.keepaliveInterval), (6, 6, o.keepaliveCount)] where v > 0 { _ = _setOption(wire!.file, l, n, Int32(v)) } }
         if let o = parameters.tls {
             if parameters.udp { unready("TLS for datagrams") }
+            let begins = _now(0)
             try secure(o.securityProtocolOptions, name)
+            steps.hands.append(.init(definition: NWProtocolTLS.definition, handshakeDuration: whole(since(begins), .down), handshakeRTT: whole(_traffic(wire!.file)?.trip ?? 0, .down)))
         }
         let own = parameters.defaultProtocolStack.applicationProtocols.compactMap { $0 as? NWProtocolFramer.Options }
         if !own.isEmpty {
@@ -192,12 +229,19 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         if parameters.allowLocalEndpointReuse { _ = _setOption(f, 1, 2, 1) }
         var b = [UInt8](repeating: 0, count: to.isV6 ? 16 : 4)
         switch h {
-        case .ipv4(let i) where i != .any: if to.isV6 { return -49 }; b = Array(i.rawValue)
-        case .ipv6(let i) where !i.isAny: if !to.isV6 { return -49 }; b = Array(i.rawValue)
+        case .ipv4(let i) where !to.isV6: b = Array(i.rawValue)
+        case .ipv6(let i) where to.isV6: b = Array(i.rawValue)
         default: break
         }
-        return _bind(f, to.isV6 ? _Address(v6: b, port: p.rawValue) : _Address(v4: b, port: p.rawValue))
+        func bind() -> Int32 { _bind(f, to.isV6 ? _Address(v6: b, port: p.rawValue) : _Address(v4: b, port: p.rawValue)) }
+        let r = bind()
+        if r != -49 { return r }
+        // An address that isn't here, or of the other family, is passed over.
+        b = [UInt8](repeating: 0, count: b.count)
+        return bind()
     }
+    /// Whether somebody has to be asked where it is
+    private var isName: Bool { switch endpoint { case .hostPort(.name, _): true; case .url(let u): IPv4Address(u.host() ?? "") == nil && IPv6Address(u.host() ?? "") == nil; default: false } }
     private var ip: NWProtocolIP.Options.Version { (parameters.defaultProtocolStack.internetProtocol as! NWProtocolIP.Options).version }
 
     private func secure(_ o: sec_protocol_options_t, _ host: String) throws {
@@ -303,6 +347,9 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private var frames: Frames?, said = false, closing: NWError?, pings: [NWProtocolWebSocket.Metadata] = []
     private func answer(_ a: Asked, _ b: [UInt8]?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { let d = b.map { Data($0) }; queue!.async { a.done(d, c, whole, e) } }
     public func receive(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping Received) { ask(Asked(least: max(1, min(least, most)), most: most, whole: false, done: completion)) }
+    public func receiveDiscontiguous(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping @Sendable (DispatchData?, ContentContext?, Bool, NWError?) -> Void) { receive(minimumIncompleteLength: least, maximumLength: most) { completion($0.map(NWConnection.pieces), $1, $2, $3) } }
+    public func receiveMessageDiscontiguous(completion: @escaping @Sendable (DispatchData?, ContentContext?, Bool, NWError?) -> Void) { receiveMessage { completion($0.map(NWConnection.pieces), $1, $2, $3) } }
+    private static func pieces(_ d: Data) -> DispatchData { d.withUnsafeBytes { DispatchData(bytes: $0) } }
     public func receiveMessage(completion: @escaping Received) { ask(Asked(least: .max, most: .max, whole: true, done: completion)) }
     private func ask(_ a: Asked) {
         switch state {
@@ -465,7 +512,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         (wire, given) = (nil, nil)
         become(.cancelled)
     }
-    fileprivate func came(_ b: [UInt8]) { if let w = wire ?? given, w.inbox.count < 1024 { w.inbox.append(b); wake() } }
+    fileprivate func came(_ b: [UInt8]) { if let w = wire ?? given { w.heard(b); wake() } }
 
     // MARK: Framers of the app
 

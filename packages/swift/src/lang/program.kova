@@ -212,6 +212,9 @@ pub struct Generics {
     pub count_around: u32,
     // All requirements are there
     pub ready: bool,
+    // What its parameters are to be is being read, which sees nothing of what is in the type:
+    // `struct Box<T: Kept> { typealias Kept = T.Kept }`
+    pub heads: bool,
     pub requirements: List<Requirement>,
 }
 
@@ -420,12 +423,23 @@ pub struct Problem {
     // The closure of a macro that it was found in, by the macro: it is told if all else there is
     // right.
     pub inside: u32 = 0,
+    // The types of ours that the expression is about
+    pub about: List<u32> = List<u32>.new(),
 }
 
 pub struct Program {
     pub p: Parser,
     // What its modules in C have
     pub c: cc::World,
+    // The macros that packages bring, by their names; what those wrote that were asked, by
+    // `Wish.key`; and what is still to be asked before the program is whole
+    plugins: Map<u32, Plugin>,
+    pub expansions: Map<String, Expansion>,
+    pub unasked: List<Wish>,
+    // The attributes of macros that were looked at, and whether all was answered
+    answered: Map<u32, bool>,
+    // The protocols whose own ones are being looked at, one in the other
+    refining: List<u32>,
     pub types: Types,
     pub decls: List<Decl>,
     pub params: List<ParamInfo>,
@@ -522,6 +536,8 @@ pub struct Program {
     pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
+    // The protocols that are `@dynamicMemberLookup`
+    dynamic: List<u32>,
     // Local functions and types by their node
     declared: Map<u32, u32>,
     // Bodies inside of the one that is checked: they are checked by themselves
@@ -654,6 +670,11 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     var w = Program{
         p: Parser.new("", own atoms, own config),
         c: cc::World.new(),
+        plugins: Map<u32, Plugin>.new(),
+        expansions: Map<String, Expansion>.new(),
+        unasked: List<Wish>.new(),
+        answered: Map<u32, bool>.new(),
+        refining: List<u32>.new(),
         types: Types.new(),
         decls: List<Decl>.new(),
         params: List<ParamInfo>.new(),
@@ -711,6 +732,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
+        dynamic: List<u32>.new(),
         declared: Map<u32, u32>.new(),
         inner: List<u32>.new(),
         applied: List<Written>.new(),
@@ -800,6 +822,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
                 all: List<u32>.new(),
                 count_around: 0,
                 ready: true,
+                heads: false,
                 requirements: List<Requirement>.new(),
             },
         )
@@ -877,6 +900,15 @@ pub fn (w: mut Program)->problem(node: u32, text: String) {
     let at: u32 = w.p.tree.at(node).at
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
+    }
+}
+
+// The same where a declaration has its name
+fn (w: mut Program)->problem_at_name(decl: u32, text: String) {
+    let before: usize = w.problems.len()
+    w->problem(w.decl(decl).node, text)
+    if w.problems.len() > before {
+        w.problems[before].at = w.place_of_decl(decl)
     }
 }
 

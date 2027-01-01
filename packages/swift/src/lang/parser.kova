@@ -1,4 +1,5 @@
 import std::stack
+import swiftc::raw
 
 // What `#if` asks about: names as atoms.
 pub struct Config {
@@ -80,6 +81,15 @@ pub struct Parser {
     pub notes: Map<u32, u32>,
     // What macros were replaced with: where that text begins and ends, and the macro
     grafts: List<[3]u32>,
+    // What is of this program's own file
+    held: List<Held>,
+}
+
+// So much of the text from `from` on is in memory at `at` too.
+struct Held {
+    from: u64,
+    count: u64,
+    at: u64,
 }
 
 const NO_TOKEN: Token = Token{ kind: Tk.End, at: 0, end: 0, atom: 0, fresh: true, quoted: false }
@@ -105,6 +115,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         overrides: List<u32>.new(),
         notes: Map<u32, u32>.new(),
         grafts: List<[3]u32>.new(),
+        held: List<Held>.new(),
     }
 }
 
@@ -116,6 +127,39 @@ pub fn (p: mut Parser)->add(text: String) [2]u32 {
     // Nothing of a file is right before the next one.
     p.src->append("\n")
     return [from, u32(p.src.len()) - 1]
+}
+
+// The same of a text that is also in this program's own file, and in memory from there at `held`.
+// It goes where it lies in a page as it does there: see `share_held`.
+pub fn (p: mut Parser)->add_held(text: String, held: u64) [2]u32 {
+    let page: u64 = raw::page_size()
+    for (raw::address_of(p.src.bytes()) + u64(p.src.len()) -% held) % page != 0 {
+        p.src->push('\n')
+    }
+    let range: [2]u32 = p->add(text)
+    let from: u64 = u64(range[0])
+    let count: u64 = u64(text.len())
+    let last: usize = p.held.len()
+    // The line between two files is there too.
+    if (
+        last > 0
+        && p.held[last - 1].from + p.held[last - 1].count + 1 == from
+        && p.held[last - 1].at + p.held[last - 1].count + 1 == held
+    ) {
+        p.held[last - 1].count += count + 1
+    } else {
+        p.held->push(Held{ from: from, count: count, at: held })
+    }
+    return range
+}
+
+// What was copied of this program's own file is let go of: the file's own pages take its place.
+pub fn (p: mut Parser)->share_held() {
+    let at: u64 = raw::address_of(p.src.bytes())
+    for one in p.held {
+        raw::lay_own(at + one.from, one.at, one.count)
+    }
+    p.held->clear()
 }
 
 // A text in the place of a macro
@@ -189,6 +233,34 @@ pub fn (p: mut Parser)->expression_at(from: u32, to: u32) u32 {
     p->begin(from, to)
     p->next()
     return p->expression()
+}
+
+// `{ get { … } set { … } }` that nobody wrote: a list of `Accessor`.
+pub fn (p: mut Parser)->accessors_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->accessors()
+}
+
+// `{ … }` that nobody wrote, for later
+pub fn (p: mut Parser)->body_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->later_body()
+}
+
+// `#name(…)` that is written there, looked at ahead of its time
+pub fn (p: mut Parser)->macro_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->macro_use()
+}
+
+// Attributes that nobody wrote: a `Mods`.
+pub fn (p: mut Parser)->modifiers_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->modifiers()
 }
 
 // Reads a body that was left for later, and gives its `Block`.

@@ -1,0 +1,140 @@
+// Pictures that are drawn smaller than they are, in the ways iOS has for it besides mixing the four
+// px around a place.
+
+import gfx
+import gfx::raster
+import std::math
+
+// The px of a row or a column that one of the smaller picture is made of, and how much each counts.
+struct Cover {
+    first: usize,
+    shares: List<f32>,
+}
+
+// A part of a picture as a context draws it smaller: weighed by Lanczos's curve over two px of the
+// new one to each side. Its outermost px lie on the outermost ones of the picture, middle on
+// middle.
+fn weighed(picture: gfx::Surface, part: raster::Rect, width: u32, height: u32) gfx::Surface {
+    let left: usize = usize(part.left)
+    let top: usize = usize(part.top)
+    let columns: List<Cover> = covers(usize(part.right) - left, usize(width))
+    let rows: List<Cover> = covers(usize(part.bottom) - top, usize(height))
+    let wide: usize = usize(width)
+    let high: usize = usize(part.bottom) - top
+    // Each row by itself first.
+    var narrow = List<f32>.filled(wide * high * 4, 0.0)
+    for y in 0..<high {
+        let line: usize = (top + y) * usize(picture.width) + left
+        for x, c in columns {
+            var sum: f32x4 = f32x4.filled(0.0)
+            for i, share in c.shares {
+                let p: u32 = picture.pixels[line + c.first + i]
+                if p != 0 {
+                    sum = sum + lights(p) * f32x4.filled(share)
+                }
+            }
+            let at: usize = (y * wide + x) * 4
+            sum.store(mut narrow[at..<(at + 4)])
+        }
+    }
+    var out = gfx::Surface.new(width, height)
+    for y, c in rows {
+        for x in 0..<wide {
+            var sum: f32x4 = f32x4.filled(0.0)
+            for i, share in c.shares {
+                let at: usize = ((c.first + i) * wide + x) * 4
+                sum = sum + f32x4.load(narrow[at..<(at + 4)]) * f32x4.filled(share)
+            }
+            out.pixels[y * wide + x] = px_of(sum)
+        }
+    }
+    return out
+}
+
+fn covers(from: usize, to: usize) List<Cover> {
+    var out = List<Cover>.new()
+    var step: f32 = 1.0
+    if to > 1 {
+        step = f32(from - 1) / f32(to - 1)
+    }
+    let scale: f32 = math::max(step, 1.0)
+    for i in 0..<to {
+        var middle: f32 = f32(i) * step
+        if to == 1 {
+            middle = f32(from - 1) / 2.0
+        }
+        let first: i32 = i32(math::ceil(middle - 2.0 * scale))
+        let last: i32 = i32(math::floor(middle + 2.0 * scale))
+        let begin: i32 = math::clamp(first, 0, i32(from) - 1)
+        let end: i32 = math::clamp(last, 0, i32(from) - 1)
+        var shares = List<f32>.filled(usize(end - begin) + 1, 0.0)
+        var all: f32 = 0.0
+        for k in first..=last {
+            let share: f32 = lanczos((f32(k) - middle) / scale)
+            // Beyond its edge the picture goes on with its last px.
+            shares[usize(math::clamp(k, begin, end) - begin)] += share
+            all += share
+        }
+        for s in mut shares {
+            s.* /= all
+        }
+        out->push(Cover{ first: usize(begin), shares: own shares })
+    }
+    return out
+}
+
+fn lanczos(x: f32) f32 {
+    if math::abs(x) < 0.00001 {
+        return 1.0
+    }
+    if math::abs(x) >= 2.0 {
+        return 0.0
+    }
+    let turn: f64 = math::PI * f64(x)
+    return f32(2.0 * math::sin(turn) * math::sin(turn / 2.0) / (turn * turn))
+}
+
+// A part of a picture as SwiftUI draws it smaller when it is asked for the best: the mean of the px
+// that lie nearest to four places in each of the new ones, which are turned a little against them.
+fn four_each(picture: gfx::Surface, part: raster::Rect, width: u32, height: u32) gfx::Surface {
+    let step_x: f32 = (part.right - part.left) / f32(width)
+    let step_y: f32 = (part.bottom - part.top) / f32(height)
+    let places: [4][2]f32 = [[0.125, 0.625], [0.375, 0.125], [0.875, 0.375], [0.625, 0.875]]
+    var out = gfx::Surface.new(width, height)
+    for y in 0..<height {
+        for x in 0..<width {
+            var sum: f32x4 = f32x4.filled(0.0)
+            for p in places {
+                let column: u32 = u32(part.left + (f32(x) + p[0]) * step_x + NUDGE)
+                let row: u32 = u32(part.top + (f32(y) + p[1]) * step_y + NUDGE)
+                let from: u32 = picture.pixel(
+                    math::min(column, picture.width - 1),
+                    math::min(row, picture.height - 1),
+                )
+                sum = sum + lights(from) * f32x4.filled(0.25)
+            }
+            out.pixels[usize(y * width + x)] = px_of(sum)
+        }
+    }
+    return out
+}
+
+// A place on the line between two px is in the later one.
+const NUDGE: f32 = 0.0005
+
+fn lights(p: u32) f32x4 {
+    let all: [4]f32 = [f32(p & 0xFF), f32((p >> 8) & 0xFF), f32((p >> 16) & 0xFF), f32(p >> 24)]
+    return f32x4.load(all[0..<4])
+}
+
+// None is lighter than how much of the px is there, which a curve that goes below nothing can ask.
+fn px_of(sum: f32x4) u32 {
+    var all: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    sum.store(mut all[0..<4])
+    let there: f32 = math::clamp(math::floor(all[3] + 0.5), 0.0, 255.0)
+    var out: u32 = u32(there) << 24
+    for i in 0..<3 {
+        out |= u32(math::clamp(math::floor(all[i] + 0.5), 0.0, there)) << (u32(i) * 8)
+    }
+    return out
+}

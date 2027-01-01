@@ -341,6 +341,13 @@ fn (m: mut Maker)->to_nominal(v: Val, to: u32) Val {
     }
     if from.kind == lang::Kd.Nominal && from.a == m.w.types.at(to).a {
         let name: u32 = m.w.decl(from.a).name
+        if (
+            m.w.is_core(to, lang::W_BIG_UNSAFE_POINTER)
+            || m.w.is_core(to, lang::W_BIG_UNSAFE_MUTABLE_POINTER)
+        ) {
+            // `UInt8` for C's `char`
+            return m->loaded(v).as_type(to)
+        }
         if name == lang::W_BIG_ARRAY {
             let a: u32 = m.w.types.part(v.type, 0)
             let b: u32 = m.w.types.part(to, 0)
@@ -663,10 +670,6 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
     }
     if wanted != 0 {
         let made: Val = m->cast(v, wanted)
-        if m->is_null(from) {
-            // As an optional of what it isn't, it is the `nil` that it stands for.
-            return m->some(made.as_type(to))
-        }
         return m->map_optional_to(made, to, out)
     }
     if m.is_class(from) && m.is_class(to) {

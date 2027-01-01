@@ -744,6 +744,10 @@ extension SerialExecutor {
     func isSameExclusiveExecutionContext(other: Self) -> Bool { return self === other }
     func isIsolatingCurrentContext() -> Bool? { return nil }
     func checkIsolated() { fatalError("Unexpected isolation context, expected to be executing on \(Self.self)") }
+    func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { preconditionIsolated() }
+    func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) {
+        if _Actors.hosts[_serial()]?.executor !== self, isIsolatingCurrentContext() != true { checkIsolated() }
+    }
 }
 protocol TaskExecutor: Executor {
     func asUnownedTaskExecutor() -> UnownedTaskExecutor

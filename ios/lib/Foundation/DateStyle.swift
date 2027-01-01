@@ -43,11 +43,11 @@ extension Date {
         private var all: [Int: String] { fields.isEmpty ? FormatStyle(date: .numeric, time: .shortened).fields : fields }
         private static func letters(_ f: [Int: String]) -> String { f.sorted { $0.key < $1.key }.map { $0.value }.joined() }
         /// Both ends of a time in one text.
-        func between(_ a: Date, _ b: Date) -> String { locale.held.between(FormatStyle.letters(all)).text(a, b, used, locale) }
+        func between(_ a: Date, _ b: Date) -> String { locale.held.dated(calendar.identifier).between(FormatStyle.letters(all)).text(a, b, used, locale) }
         private var pattern: DatePattern {
             // An hour alone that says no half of the day is only its number.
-            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
-            return DatePattern.held(locale.held.pattern(FormatStyle.letters(all), exact: true))
+            if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.dated(calendar.identifier).pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
+            return DatePattern.held(locale.held.dated(calendar.identifier).pattern(FormatStyle.letters(all), exact: true))
         }
         private var used: Calendar {
             var c = calendar
@@ -61,6 +61,20 @@ extension Date {
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s, lenient: true) else { throw unformatted(s, format(.now)) }; return d }
         /// The date that a text starts with, and how many bytes it is.
         func start(_ s: String, lenient: Bool) -> (end: Int, value: Date)? { var end = 0; return pattern.read(s, used, locale, lenient: lenient, exact: !lenient, year: 1970, end: &end).map { (end, $0) } }
+    }
+}
+/// A style that has a calendar, and a zone if it speaks of moments.
+private protocol CalendarStyle: FormatStyle { mutating func move(_ zone: TimeZone, _ calendar: Calendar) }
+extension Date.FormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { (timeZone, calendar) = (z, c) } }
+extension Date.IntervalFormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { (timeZone, calendar) = (z, c) } }
+extension Date.RelativeFormatStyle: CalendarStyle { fileprivate mutating func move(_ z: TimeZone, _ c: Calendar) { calendar = c; calendar.timeZone = z } }
+extension FormatStyle {
+    /// The same in another place of the world, whatever it says of its own.
+    @_spi(Modules) public func taken(to l: Locale, _ zone: TimeZone, _ calendar: Calendar) -> Self {
+        let s = locale(l)
+        guard var moved = s as? any CalendarStyle else { return s }
+        moved.move(zone, calendar)
+        return moved as! Self
     }
 }
 extension Date.FormatStyle {

@@ -1386,7 +1386,13 @@ pub fn (m: Maker).are_quiet(list: u32) bool {
 
 // The values for the parameters of a call: those that are written, and the others' own.
 pub fn (m: mut Maker)->arguments(r: Request, list: u32, trailing: u32, node: u32) List<Val> {
-    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
+    var type: u32 = 0
+    if m.is_open_self(r.decl, r.self_type) {
+        // A closure that is given what is inside of the `any` is given it as an `any` too.
+        type = m->type_by_any(r.decl, r.pack, r.self_type)
+    } else {
+        type = m->type_of_decl(r.decl, r.pack, r.self_type)
+    }
     let known: ?u32 = m.fits.get(node)
     var at: u32 = 0
     if known != null {
@@ -1780,6 +1786,13 @@ fn (m: mut Maker)->is_other(v: Val, type: u32) bool {
 
 // `T(…)`: `x.init(…)` where the type is known only while running.
 fn (m: mut Maker)->construct(r: Request, n: lang::Node, node: u32) Val {
+    if m->is_null(r.self_type) && m.w.decl(r.decl).count == 0 {
+        let only: u32 = m->null_object(m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT)))
+        if only != 0 {
+            let of: Request = Request.of(only, m->empty_pack(), 0, m.mark())
+            return m->call(of, vals([]), Val.nothing(lang::T_VOID)).as_type(r.self_type)
+        }
+    }
     var self: Val = Val.nothing(lang::T_VOID)
     let of: u32 = m->type_of_node(n.a)
     if m.is_class(r.self_type) && m.kind_of(of) == lang::Kd.Meta {

@@ -39,7 +39,39 @@ pub fn (w: mut Program)->check_imports() {
             }
         }
     }
-    w.problems = own kept
+    // What else is wrong in such a file may be so for want of the module: an operator that it adds,
+    // one more form of a function.
+    w.problems = List<Problem>.new()
+    for p in kept {
+        if !p.may_want_more() || !w.rules.without.contains(w.file_with(p.at)) {
+            w.problems->push(p.clone())
+        }
+    }
+}
+
+// Whether one more function, or one more protocol that a type has, could make it right
+fn (p: Problem).may_want_more() bool {
+    for some in [
+        "no exact matches",
+        "expected argument type",
+        "cannot be applied to",
+        "extra argument",
+        "extraneous argument",
+        "missing argument",
+        "incorrect argument",
+        "conform to",
+        "has no `init`",
+        "has no initializers",
+        "isn't a `",
+        "not enough is said",
+        "cannot infer",
+        "ambiguous",
+    ] {
+        if p.text.contains(some) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether a name isn't there, which a module may have had.

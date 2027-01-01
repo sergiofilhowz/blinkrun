@@ -78,6 +78,16 @@ fn (w: mut Program)->visit_place(node: u32) u32 {
         named = w.node(named).a
     }
     w.s.places->push(named)
+    for {
+        let n: Node = w.node(named)
+        match n.kind {
+            Nk.Member, Nk.Index, Nk.Paren, Nk.Force, Nk.Chain => named = n.a
+            _ => break
+        }
+        if named != 0 && w.node(named).kind == Nk.Index {
+            w.s.ways->push(named)
+        }
+    }
     let type: u32 = w->step(node, 0)
     if w.s.chained {
         w->note(Nt.Pick, node, 0, 0, type, HOW_CHAIN)
@@ -777,6 +787,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
             // A type or a variable is found once; functions may be spread over modules.
             let last: Choice = w.s.choices[w.s.choices.len() - 1]
             if w.s.choices.len() == first + 1 {
+                if call != 0 && m != w.files[usize(file)].module {
+                    w.s.choices[first].decl = w->type_that_makes(last.decl, name, i + 1, call - 1)
+                }
                 return 0
             }
             if w.decl(last.decl).kind.names_type() {
@@ -808,6 +821,36 @@ fn (w: Program).named_later(name: u32) u32 {
         ctx = w.decl(ctx).parent
     }
     return 0
+}
+
+// `Timer(label: "a")` where two of the modules that a file sees have a `Timer`: the one of them
+// that has such an `init`. `from` is the module behind that of `found`.
+fn (w: mut Program)->type_that_makes(found: u32, name: u32, from: usize, call: u32) u32 {
+    if !w.decl(found).kind.is_type() || w->has_init_for(found, call) {
+        return found
+    }
+    let file: u32 = w.decl(w.s.ctx).file
+    for i in from..<w.files[usize(file)].sees.len() {
+        let m: u32 = w.files[usize(file)].sees[i]
+        if w.only_by_name(m, file) {
+            continue
+        }
+        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        if other != 0 && w.decl(other).kind.is_type() && w->has_init_for(other, call) {
+            return other
+        }
+    }
+    return found
+}
+
+// Whether a type has an `init` that takes the arguments of a call, by their labels.
+fn (w: mut Program)->has_init_for(type: u32, call: u32) bool {
+    for one in w->members_of(type, W_INIT) {
+        if w->fit(call, one, w->type_of(one)) {
+            return true
+        }
+    }
+    return false
 }
 
 // A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
@@ -1036,6 +1079,26 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
     }
 }
 
+// `A & B` of two types that are known, either of which may be a class
+fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
+    var above: u32 = 0
+    var found = List<u32>.new()
+    for one in [a, b] {
+        if w.types.kind(one) == Kd.Nominal {
+            above = one
+            continue
+        }
+        if w.types.kind(one) != Kd.Any {
+            return 0
+        }
+        if w.types.at(one).a != 0 {
+            above = w.types.at(one).a
+        }
+        found->append(w.types.list_of(one).clone())
+    }
+    return w->both_or_class(above, own found)
+}
+
 // `Outer.Inner` in an expression, made with `args`; or 0.
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
@@ -1067,26 +1130,6 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         return 0
     }
     return w->named_as_type(node, found, base, args)
-}
-
-// `A & B` of two types that are known, either of which may be a class
-fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
-    var above: u32 = 0
-    var found = List<u32>.new()
-    for one in [a, b] {
-        if w.types.kind(one) == Kd.Nominal {
-            above = one
-            continue
-        }
-        if w.types.kind(one) != Kd.Any {
-            return 0
-        }
-        if w.types.at(one).a != 0 {
-            above = w.types.at(one).a
-        }
-        found->append(w.types.list_of(one).clone())
-    }
-    return w->both_or_class(above, own found)
 }
 
 // `T.Element` in an expression, or 0.
@@ -1285,14 +1328,41 @@ fn (w: mut Program)->is_bridge(from: u32, to: u32) bool {
     if w.is_object_type(into) {
         return true
     }
+    if w.holds_objects(into) {
+        return true
+    }
     var of: u32 = w->head(from)
     for w.unwrapped(of) != 0 {
         of = w->head(w.unwrapped(of))
+    }
+    if w.holds_objects(of) {
+        return true
     }
     return (
         w.types.kind(of) == Kd.Nominal
         && w.decl(w.types.at(of).a).kind == Dk.Class
         && w.types.kind(into) == Kd.Nominal
+    )
+}
+
+// A list, a set or a dictionary of objects: `[AnyObject]`, `[NSString: NSNumber]`
+fn (w: Program).holds_objects(type: u32) bool {
+    if !w.is_collection(type) {
+        return false
+    }
+    for i in 0..<usize(w.types.at(type).count) {
+        if w.is_object_type(w.types.part(type, i)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).is_collection(type: u32) bool {
+    return (
+        w.is_core(type, W_BIG_ARRAY)
+        || w.is_core(type, W_BIG_SET)
+        || w.is_core(type, W_BIG_DICTIONARY)
     )
 }
 
@@ -1363,6 +1433,15 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
     let to: u32 = bare[1]
     if w.types.kind(from) == Kd.Var {
         let v: VarInfo = w.info(from)
+        if v.kind == V_LITERAL && w.goes_by_parts(v.node, to) {
+            var parts = List<u32>.new()
+            for _ in 0..<usize(w.types.at(to).count) {
+                parts->push(w->new_var(c.node))
+            }
+            let plain: u32 = w.types->make(Kd.Nominal, w.types.at(to).a, parts)
+            w->equal(from, plain, c.node)
+            return w->later(con)
+        }
         let whole: bool = v.kind == V_LITERAL && w->takes_literal(to, u32(v.lit), v.node)
         if (
             c.now || whole || v.kind == V_IMPLICIT || (v.kind == V_LITERAL && u32(v.lit) == LIT_NIL)
@@ -1374,6 +1453,9 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
         w->wait_on(con, from)
         return true
     }
+    if !c.now && w.holds_objects(to) && w.is_collection(from) && w->is_open_list(from) {
+        return w->later(con)
+    }
     if w->may_go(a, b, w.env) {
         w->convert(a, b, c.node)
         return true
@@ -1382,6 +1464,38 @@ fn (w: mut Program)->run_bridge(con: u32, c: Con) bool {
         return true
     }
     return w->fail_between(c.node, a, b)
+}
+
+// Whether it isn't known yet what is in a list.
+fn (w: mut Program)->is_open_list(type: u32) bool {
+    for i in 0..<usize(w.types.at(type).count) {
+        let one: u32 = w->head(w.types.part(type, i))
+        if w.types.kind(one) == Kd.Var {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a list or a dictionary that is written has numbers or texts where `to` has `AnyObject`:
+// it is what it is by itself first, and then a list of their objects.
+fn (w: Program).goes_by_parts(node: u32, to: u32) bool {
+    let n: Node = w.node(w.within(node))
+    if (n.kind != Nk.ArrayLiteral && n.kind != Nk.DictionaryLiteral) || !w.is_collection(to) {
+        return false
+    }
+    let step: usize = usize(w.types.at(to).count)
+    for i in 0..<w.p.tree.count(n.a) {
+        let part: u32 = w.types.part(to, i % step)
+        if w.types.kind(part) != Kd.Any || !w.is_object_type(part) {
+            continue
+        }
+        match w.node(w.within(w.p.tree.item(n.a, i))).kind {
+            Nk.IntLiteral, Nk.FloatLiteral, Nk.TextLiteral, Nk.BoolLiteral => return true
+            _ => {}
+        }
+    }
+    return false
 }
 
 // Both without the optionals around them; those that only the first has stay.
@@ -1407,6 +1521,20 @@ fn (w: mut Program)->stands_for_held(a: u32, b: u32) bool {
 fn (w: mut Program)->stands_for(from: u32, to: u32) bool {
     if w.types.kind(to) == Kd.Any {
         return to == T_ANY || w.is_object_type(to)
+    }
+    if w.is_collection(from) && w.is_collection(to) && w.types.at(from).a == w.types.at(to).a {
+        // `numbers as [AnyObject]`: each of what is in it
+        for i in 0..<usize(w.types.at(to).count) {
+            let x: u32 = w->head(w.types.part(from, i))
+            let y: u32 = w->head(w.types.part(to, i))
+            if w.types.has(x, HAS_VAR) || w.types.has(y, HAS_VAR) {
+                return false
+            }
+            if !w->may_go(x, y, w.env) && !w->stands_for_held(x, y) {
+                return false
+            }
+        }
+        return true
     }
     let there: u32 = w->object_of(from, w.env)
     if there != 0 && w->as_type(there, w.types.at(to).a, w.env) != 0 {
@@ -1551,6 +1679,9 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
             return w->visit(node)
         }
         _ => {}
+    }
+    if w->expand_use(node, n) {
+        return w->visit(node)
     }
     // Others are functions of that name with a mark before it, or macros that somebody declares.
     // What is given to it may have choices of its own, which go first.
@@ -2190,6 +2321,10 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         }
     }
     if !w->closure_fits_type(at, into) {
+        if w->shape_of(at).count == 0 && w.types.arity(into) == 1 {
+            w.s.numbers = true
+            w.s.voids = true
+        }
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
     }
@@ -2197,6 +2332,13 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
         // As much as a function that doesn't wait where another of its name does: `f { }` is the
         // one of the two that takes what doesn't wait.
         w->cost(SC_WAITS)
+    }
+    if w->shape_of(at).throws && w.field(w.node(at).a, CL_THROWS) == 0 {
+        // What only `try`s throws anything: a function that takes one error only goes after others.
+        let error: u32 = w->head(w.types.thrown(into))
+        if error != 0 && w.types.kind(error) == Kd.Nominal {
+            w->cost(SC_WAITS)
+        }
     }
     if w.types.arity(into) == 1 && w->shape_of(at).count == 0 {
         let only: u32 = w->head(w.types.param(into, 0))
@@ -2465,6 +2607,7 @@ pub fn (w: mut Program)->local(node: u32, name: u32, type: u32, flags: u32, plac
             && known.name == name
             && known.type == type
             && known.parent == w.s.ctx
+            // (`$0` is changed in place for one `f` and isn't for another.)
             && ((known.flags ^ flags) & (D_LET | D_SETTABLE)) == 0
         ) {
             return id
@@ -2558,6 +2701,7 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         at = s.before
     }
     var result: u32 = w->clear(c.b)
+    var anything = false
     if w.types.has(result, HAS_VAR) {
         // What it is to give, if where that goes says it: `let x: Int? = f { …; return nil }`
         var head: u32 = w->head(result)
@@ -2582,7 +2726,9 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
                 }
             }
             let kind: Kd = w.types.kind(goal)
-            let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
+            // (An `Any` only says it of returns that have nothing else in common.)
+            anything = kind == Kd.Any && w.node(c.node).kind == Nk.Closure && c.d != 5
+            let says: bool = !anything
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
                 result = goal
                 if maybe {
@@ -2615,7 +2761,7 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         if result == 0 && c.d != BUILT_AGAIN {
             // `init(_ state: R.State, @Builder<R.State, R.Action> _ r: () -> R)`: what it builds
             // says what `R` is, and with that which builder it is.
-            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder, false)
+            let first: u32 = w->check_inside(c.node, c.c, type, 0, 0, builder, 0)
             let made: Checked = w.checked[usize(first)].clone()
             if made.wrong.len() > 0 {
                 return w->fail(made.wrong_node, made.wrong)
@@ -2631,19 +2777,23 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         }
     }
     var partly: u32 = 0
-    var maybe = false
+    var maybe: u32 = 0
     if result == 0 && w.node(c.node).kind == Nk.Closure {
         // `(of: Int, T)`: that much is said of what it gives.
         partly = w->clear(c.b)
         let inner: u32 = w.unwrapped(partly)
         if w.types.kind(partly) == Kd.Var || (inner != 0 && w.types.kind(inner) == Kd.Var) {
-            maybe = inner != 0
+            if inner != 0 {
+                maybe = partly
+            }
             partly = 0
         }
     }
     let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder, maybe)
     let made: Checked = w.checked[usize(done)].clone()
-    if result == 0 && made.apart != 0 && made.wrong.len() == 0 {
+    // `return 1` and `return "a"` where an `Any` is asked for
+    let apart: bool = made.apart != 0 && made.wrong.len() == 0
+    if result == 0 && (apart || (anything && made.wrong.len() > 0)) {
         if c.d == 5 {
             return w->fail(
                 made.apart,
@@ -2710,9 +2860,22 @@ fn (w: mut Program)->blanked(builder: u32) u32 {
     }
     var list: List<u32> = w.types.list_of(builder).clone()
     for i in 0..<list.len() {
-        if w.types.has(list[i], HAS_VAR) {
-            list[i] = T_ERROR
+        if !w.types.has(list[i], HAS_VAR) {
+            continue
         }
+        let one: Ty = w.types.at(list[i])
+        if one.kind != Kd.Pack {
+            list[i] = T_ERROR
+            continue
+        }
+        // How many there are is known.
+        var parts: List<u32> = w.types.list_of(list[i]).clone()
+        for j in 0..<parts.len() {
+            if w.types.has(parts[j], HAS_VAR) {
+                parts[j] = T_ERROR
+            }
+        }
+        list[i] = w.types->make(Kd.Pack, one.a, parts)
     }
     return w.types->make(Kd.Nominal, t.a, list)
 }

@@ -111,9 +111,16 @@ extension SCNAnimatable {
 /// The time of the last picture, and who wants another one.
 enum Clock {
     nonisolated(unsafe) static var now = 0.0
-    nonisolated(unsafe) static var views: [() -> Void] = []
-    /// Something looks different from now on.
-    static func ask() { for v in views { v() } }
+    /// Who draws; one that is gone says no.
+    nonisolated(unsafe) static var views: [() -> Bool] = []
+    nonisolated(unsafe) private static var isAsked = false
+    /// Something looks different from now on. A scene may be changed on any thread, a view is only told on the main one.
+    static func ask() {
+        if Thread.isMainThread { views.removeAll { !$0() }; return }
+        if isAsked { return }
+        isAsked = true
+        DispatchQueue.main.async { isAsked = false; ask() }
+    }
 }
 
 /// A value that is seen: another one asks for another picture.
@@ -225,14 +232,15 @@ func mixed(_ a: Any, _ b: Any, _ t: Double) -> Any {
     return t < 1 && t <= 0 ? a : b
 }
 func number(_ v: Any) -> Double? { switch v { case let n as CGFloat: Double(n); case let n as Double: n; case let n as Float: Double(n); case let n as Int: Double(n); case let n as NSNumber: n.doubleValue; default: nil } }
-/// A colour as it is said, in sRGB, without a picture or anything else that may take its place.
-func tint(_ v: Any?) -> V4? {
+/// A colour as it is said, in sRGB, without a picture or anything else that may take its place. Where it is only numbers (`raw`) those of light stay as they are.
+func tint(_ v: Any?, raw: Bool = false) -> V4? {
     switch v {
     case let c as UIColor:
+        if raw, let n = c.cgColor.colorSpace?.name, n == CGColorSpace.linearSRGB || n == CGColorSpace.extendedLinearSRGB, let p = c.cgColor.components, p.count == 4 { return V4(Float(p[0]), Float(p[1]), Float(p[2]), Float(p[3])) }
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
         return V4(Float(r), Float(g), Float(b), Float(a))
-    case let c as CGColor: return tint(UIColor(cgColor: c))
+    case let c as CGColor: return tint(UIColor(cgColor: c), raw: raw)
     default: return nil
     }
 }
