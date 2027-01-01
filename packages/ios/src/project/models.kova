@@ -1,5 +1,7 @@
 import std
 import std::ascii
+import std::base64
+import std::crypto
 import ios::plist
 
 // Core Data's models (`.xcdatamodeld`): the classes that Xcode writes for their entities, and the
@@ -72,10 +74,18 @@ fn name_end(text: String) usize {
 pub struct Versions {
     pub names: List<String>,
     pub current: String,
+    // Whether the folder says so itself
+    chosen: bool,
+    folder: String,
 }
 
 pub fn versions_of(folder: String, io: std::Io) Versions {
-    var out = Versions{ names: List<String>.new(), current: "" }
+    var out = Versions{
+        names: List<String>.new(),
+        current: "",
+        chosen: true,
+        folder: folder.clone(),
+    }
     for one in entries(folder, io) {
         if one.name.ends_with(".xcdatamodel") {
             out.names->push(one.name.trim_suffix(".xcdatamodel").clone())
@@ -91,13 +101,52 @@ pub fn versions_of(folder: String, io: std::Io) Versions {
     }
     if !out.names.contains(out.current) && out.names.len() > 0 {
         out.current = out.names[0].clone()
+        out.chosen = false
     }
     return out
 }
 
-pub fn (all: Versions).info_of_versions() String {
+// What apps look for here are the names. The sums change with the entities, as Apple's, but aren't
+// the ones that `versionHash` tells of them.
+pub fn (all: Versions).info_of_versions(io: std::Io) String {
+    var versions = Map<String, plist::Value>.new()
+    for name in all.names {
+        let text: String!ProjectError = read_text("${all.folder}/${name}.xcdatamodel/contents", io)
+        // What is written of an entity, by its name
+        var said = Map<String, String>.new()
+        var entity = ""
+        if text.error == null {
+            for tag in tags_of(text) {
+                if tag.name == "elements" {
+                    break
+                }
+                if tag.name == "entity" {
+                    entity = tag.says("name").clone()
+                }
+                if entity != "" {
+                    var words: String = (said.get(entity) ?? "").clone()
+                    for e in tag.given.entries() {
+                        words->append("${e.key} ${e.value}\n")
+                    }
+                    said->put(entity.clone(), own words)
+                }
+            }
+        }
+        var entities = Map<String, plist::Value>.new()
+        for e in said.entries() {
+            let sum: [32]u8 = crypto::sha256(e.value.bytes())
+            entities->put(
+                e.key.clone(),
+                plist::Value.Other{ tag: "data", value: base64::encode(sum) },
+            )
+        }
+        versions->put(name.clone(), plist::Value.Dict{ members: own entities })
+    }
     var members = Map<String, plist::Value>.new()
-    members->put("NSManagedObjectModel_CurrentVersionName", plist::Value.text(all.current))
+    if all.chosen {
+        members->put("NSManagedObjectModel_CurrentVersionName", plist::Value.text(all.current))
+    }
+    members->put("NSManagedObjectModel_VersionHashes", plist::Value.Dict{ members: own versions })
     return plist::Value.Dict{ members: members }.xml()
 }
 

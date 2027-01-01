@@ -255,7 +255,7 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
                 continue
             }
             if one.from.ends_with(".xcdatamodeld") || one.from.ends_with(".xcdatamodel") {
-                try lay_model(one.from, "${into}/${one.to}", io)
+                try lay_model(one.from, "${into}/${one.to}", m.name, io)
                 continue
             }
             try copy(one.from, "${into}/${one.to}", io)
@@ -277,18 +277,30 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
 }
 
 // A data model as an app has it: `Shelf.momd` with a file for each version, and one that says which
-// of them is in use.
-fn lay_model(from: String, to: String, io: std::Io) !Failure {
+// of them is in use. A class "of the current module" has the name of that in it.
+fn lay_model(from: String, to: String, module: String, io: std::Io) !Failure {
     if from.ends_with(".xcdatamodel") {
-        return try copy("${from}/contents", "${to.trim_suffix(".xcdatamodel")}.mom", io)
+        return try lay_version(
+            "${from}/contents",
+            "${to.trim_suffix(".xcdatamodel")}.mom",
+            module,
+            io,
+        )
     }
     let folder = "${to.trim_suffix(".xcdatamodeld")}.momd"
     let all: project::Versions = project::versions_of(from, io)
     for name in all.names {
-        try copy("${from}/${name}.xcdatamodel/contents", "${folder}/${name}.mom", io)
+        try lay_version("${from}/${name}.xcdatamodel/contents", "${folder}/${name}.mom", module, io)
     }
-    let about: String = all.info_of_versions()
+    let about: String = all.info_of_versions(io)
     try write_whole("${folder}/VersionInfo.plist", about.bytes(), io)
+}
+
+fn lay_version(from: String, to: String, module: String, io: std::Io) !Failure {
+    let text: String = try read_whole(from, io)
+    try make_folder(path::dirname(to), io)
+    let own_class = "representedClassName=\"${module}."
+    try write_whole(to, text.replace_all("representedClassName=\".", own_class).bytes(), io)
 }
 
 // A catalogue of texts is a table for each language in an app.
