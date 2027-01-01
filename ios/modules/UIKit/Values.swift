@@ -554,7 +554,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Another one that is the same
     convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) }
     /// What few pictures have: Pictures.swift
-    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset? }
+    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject? }
     var more: More?
     func with(more change: (inout More) -> Void) -> UIImage { let i = with(); var m = more ?? More(); change(&m); i.more = m; return i }
     /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
@@ -580,7 +580,10 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public private(set) var symbolLook = Symbol.Look()
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): c; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
+    /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
+    @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
+    @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
@@ -601,10 +604,18 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
     public func preparingForDisplay() -> UIImage? { self }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
-    /// The picture as it lies in the file that is made has no turn to be told of.
-    private var flatPixels: CGImage? { if case .pixels(let c) = own, tint == nil, edges == nil { return c.redrawn(width: c.width, height: c.height, orientation: exif) }; return anywhere { pixels() } }
-    public func pngData() -> Data? { flatPixels.map { Painter.png($0) } }
-    public func jpegData(compressionQuality q: CGFloat) -> Data? { flatPixels.map { Painter.jpeg($0, q) } }
+    /// The px go into the file as they lie, and the turn and how many there are for a point are written down beside them.
+    private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
+        let d = NSMutableData()
+        var (c, way): (CGImage?, Int) = (nil, 1)
+        if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
+        guard let c, let to = CGImageDestinationCreateWithData(d, kind as CFString, 1, nil) else { return nil }
+        let inch: [CFString: Any] = [kCGImagePropertyTIFFXResolution: 72 * scale, kCGImagePropertyTIFFYResolution: 72 * scale, kCGImagePropertyTIFFResolutionUnit: 2, kCGImagePropertyTIFFOrientation: way]
+        CGImageDestinationAddImage(to, c, looks.merging([kCGImagePropertyOrientation: way, kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale, kCGImagePropertyTIFFDictionary: inch]) { $1 } as CFDictionary)
+        return CGImageDestinationFinalize(to) ? d as Data : nil
+    }
+    public func pngData() -> Data? { file("public.png") }
+    public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
     @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }

@@ -1550,6 +1550,9 @@ static const uint8_t modules_CoreGraphics_Painter_swift[] = {
 static const uint8_t modules_CoreGraphics_Path_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Path.swift"
 };
+static const uint8_t modules_CoreGraphics_PictureFile_swift[] = {
+#embed "../../ios/modules/CoreGraphics/PictureFile.swift"
+};
 static const uint8_t modules_CoreGraphics_Pixels_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Pixels.swift"
 };
@@ -1561,6 +1564,45 @@ static const uint8_t modules_CoreGraphics_Shading_swift[] = {
 };
 static const uint8_t modules_CoreHaptics_CoreHaptics_swift[] = {
 #embed "../../ios/modules/CoreHaptics/CoreHaptics.swift"
+};
+static const uint8_t modules_CoreImage_Blurs_swift[] = {
+#embed "../../ios/modules/CoreImage/Blurs.swift"
+};
+static const uint8_t modules_CoreImage_BuiltIns_swift[] = {
+#embed "../../ios/modules/CoreImage/BuiltIns.swift"
+};
+static const uint8_t modules_CoreImage_Codes_swift[] = {
+#embed "../../ios/modules/CoreImage/Codes.swift"
+};
+static const uint8_t modules_CoreImage_Context_swift[] = {
+#embed "../../ios/modules/CoreImage/Context.swift"
+};
+static const uint8_t modules_CoreImage_Descriptors_swift[] = {
+#embed "../../ios/modules/CoreImage/Descriptors.swift"
+};
+static const uint8_t modules_CoreImage_Filter_swift[] = {
+#embed "../../ios/modules/CoreImage/Filter.swift"
+};
+static const uint8_t modules_CoreImage_Image_swift[] = {
+#embed "../../ios/modules/CoreImage/Image.swift"
+};
+static const uint8_t modules_CoreImage_Kit_swift[] = {
+#embed "../../ios/modules/CoreImage/Kit.swift"
+};
+static const uint8_t modules_CoreImage_Makers_swift[] = {
+#embed "../../ios/modules/CoreImage/Makers.swift"
+};
+static const uint8_t modules_CoreImage_Pieces_swift[] = {
+#embed "../../ios/modules/CoreImage/Pieces.swift"
+};
+static const uint8_t modules_CoreImage_Shapes_swift[] = {
+#embed "../../ios/modules/CoreImage/Shapes.swift"
+};
+static const uint8_t modules_CoreImage_Table_swift[] = {
+#embed "../../ios/modules/CoreImage/Table.swift"
+};
+static const uint8_t modules_CoreImage_Values_swift[] = {
+#embed "../../ios/modules/CoreImage/Values.swift"
 };
 static const uint8_t modules_CoreLocation_Live_swift[] = {
 #embed "../../ios/modules/CoreLocation/Live.swift"
@@ -1643,8 +1685,17 @@ static const uint8_t modules_GameplayKit_Chance_swift[] = {
 static const uint8_t modules_GameplayKit_Worlds_swift[] = {
 #embed "../../ios/modules/GameplayKit/Worlds.swift"
 };
+static const uint8_t modules_ImageIO_Files_swift[] = {
+#embed "../../ios/modules/ImageIO/Files.swift"
+};
 static const uint8_t modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift"
+};
+static const uint8_t modules_ImageIO_Keys_swift[] = {
+#embed "../../ios/modules/ImageIO/Keys.swift"
+};
+static const uint8_t modules_ImageIO_Notes_swift[] = {
+#embed "../../ios/modules/ImageIO/Notes.swift"
 };
 static const uint8_t modules_Intents_Intents_swift[] = {
 #embed "../../ios/modules/Intents/Intents.swift"
@@ -2966,10 +3017,24 @@ static const struct {
     {"modules/CoreGraphics/PDFWriting.swift", modules_CoreGraphics_PDFWriting_swift, sizeof modules_CoreGraphics_PDFWriting_swift},
     {"modules/CoreGraphics/Painter.swift", modules_CoreGraphics_Painter_swift, sizeof modules_CoreGraphics_Painter_swift},
     {"modules/CoreGraphics/Path.swift", modules_CoreGraphics_Path_swift, sizeof modules_CoreGraphics_Path_swift},
+    {"modules/CoreGraphics/PictureFile.swift", modules_CoreGraphics_PictureFile_swift, sizeof modules_CoreGraphics_PictureFile_swift},
     {"modules/CoreGraphics/Pixels.swift", modules_CoreGraphics_Pixels_swift, sizeof modules_CoreGraphics_Pixels_swift},
     {"modules/CoreGraphics/Regions.swift", modules_CoreGraphics_Regions_swift, sizeof modules_CoreGraphics_Regions_swift},
     {"modules/CoreGraphics/Shading.swift", modules_CoreGraphics_Shading_swift, sizeof modules_CoreGraphics_Shading_swift},
     {"modules/CoreHaptics/CoreHaptics.swift", modules_CoreHaptics_CoreHaptics_swift, sizeof modules_CoreHaptics_CoreHaptics_swift},
+    {"modules/CoreImage/Blurs.swift", modules_CoreImage_Blurs_swift, sizeof modules_CoreImage_Blurs_swift},
+    {"modules/CoreImage/BuiltIns.swift", modules_CoreImage_BuiltIns_swift, sizeof modules_CoreImage_BuiltIns_swift},
+    {"modules/CoreImage/Codes.swift", modules_CoreImage_Codes_swift, sizeof modules_CoreImage_Codes_swift},
+    {"modules/CoreImage/Context.swift", modules_CoreImage_Context_swift, sizeof modules_CoreImage_Context_swift},
+    {"modules/CoreImage/Descriptors.swift", modules_CoreImage_Descriptors_swift, sizeof modules_CoreImage_Descriptors_swift},
+    {"modules/CoreImage/Filter.swift", modules_CoreImage_Filter_swift, sizeof modules_CoreImage_Filter_swift},
+    {"modules/CoreImage/Image.swift", modules_CoreImage_Image_swift, sizeof modules_CoreImage_Image_swift},
+    {"modules/CoreImage/Kit.swift", modules_CoreImage_Kit_swift, sizeof modules_CoreImage_Kit_swift},
+    {"modules/CoreImage/Makers.swift", modules_CoreImage_Makers_swift, sizeof modules_CoreImage_Makers_swift},
+    {"modules/CoreImage/Pieces.swift", modules_CoreImage_Pieces_swift, sizeof modules_CoreImage_Pieces_swift},
+    {"modules/CoreImage/Shapes.swift", modules_CoreImage_Shapes_swift, sizeof modules_CoreImage_Shapes_swift},
+    {"modules/CoreImage/Table.swift", modules_CoreImage_Table_swift, sizeof modules_CoreImage_Table_swift},
+    {"modules/CoreImage/Values.swift", modules_CoreImage_Values_swift, sizeof modules_CoreImage_Values_swift},
     {"modules/CoreLocation/Live.swift", modules_CoreLocation_Live_swift, sizeof modules_CoreLocation_Live_swift},
     {"modules/CoreLocation/Manager.swift", modules_CoreLocation_Manager_swift, sizeof modules_CoreLocation_Manager_swift},
     {"modules/CoreLocation/Values.swift", modules_CoreLocation_Values_swift, sizeof modules_CoreLocation_Values_swift},
@@ -2997,7 +3062,10 @@ static const struct {
     {"modules/GameController/GameController.swift", modules_GameController_GameController_swift, sizeof modules_GameController_GameController_swift},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift},
     {"modules/GameplayKit/Worlds.swift", modules_GameplayKit_Worlds_swift, sizeof modules_GameplayKit_Worlds_swift},
+    {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift},
+    {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift},
+    {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift},
     {"modules/Intents/Intents.swift", modules_Intents_Intents_swift, sizeof modules_Intents_Intents_swift},
     {"modules/IntentsUI/IntentsUI.swift", modules_IntentsUI_IntentsUI_swift, sizeof modules_IntentsUI_IntentsUI_swift},
     {"modules/JavaScriptCore/Functions.swift", modules_JavaScriptCore_Functions_swift, sizeof modules_JavaScriptCore_Functions_swift},

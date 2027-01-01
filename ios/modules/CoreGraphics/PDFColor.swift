@@ -326,6 +326,17 @@ public final class ICCProfile: @unchecked Sendable {
         let head = u32(128 + table.count + data.count) + u32(0) + [4, 0, 0, 0] + Array("mntr".utf8) + Array((s.model == .rgb ? "RGB XYZ " : "GRAYXYZ ").utf8) + [7, 0xEA, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0] + Array("acsp".utf8)
         return head + [UInt8](repeating: 0, count: 68 - head.count) + [0.9642, 1, 0.8249].flatMap(fixed) + [UInt8](repeating: 0, count: 48) + table + data
     }
+    /// What a profile calls itself: in words of one byte each, or in several languages.
+    static func name(_ b: [UInt8]) -> String? {
+        func n(_ i: Int) -> Int { i >= 0 && i + 4 <= b.count ? Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3]) : 0 }
+        func says(_ s: String, _ i: Int) -> Bool { i >= 0 && i + 4 <= b.count && Array(b[i..<i + 4]) == Array(s.utf8) }
+        guard let e = (0..<min(100, n(128))).map({ 132 + 12 * $0 }).first(where: { says("desc", $0) }) else { return nil }
+        let at = n(e + 4)
+        if says("desc", at) { let from = at + 12, to = min(b.count, from + max(0, n(at + 8) - 1)); return from < to ? String(decoding: b[from..<to], as: UTF8.self) : nil }
+        guard says("mluc", at), n(at + 8) > 0 else { return nil }
+        let all = (0..<min(200, n(at + 8))).map { at + 16 + n(at + 12) * $0 }, one = all.first { says("enUS", $0) } ?? all[0], from = at + n(one + 8), to = min(b.count, from + n(one + 4))
+        return from < to ? String(decoding: stride(from: from, to: to - 1, by: 2).map { UInt16(b[$0]) << 8 | UInt16(b[$0 + 1]) }, as: UTF16.self) : nil
+    }
     private func u16(_ at: Int) -> Int { at >= 0 && at + 1 < bytes.count ? Int(bytes[at]) << 8 | Int(bytes[at + 1]) : 0 }
     private func u32(_ at: Int) -> Int { u16(at) << 16 | u16(at + 2) }
     private func fixed(_ at: Int) -> CGFloat { CGFloat(Int32(truncatingIfNeeded: u32(at))) / 65_536 }
