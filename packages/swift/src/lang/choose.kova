@@ -6094,6 +6094,12 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             }
         }
     }
+    if info.kind == V_PLAIN && b.lower == 0 && b.upper == 0 && has_numbers(b.literals) {
+        let beside: u32 = w->beside_numbers(v)
+        if beside != 0 {
+            ways->insert_at(0, beside)
+        }
+    }
     if (w.s.loose || b.lists > 0) && info.kind == V_PLAIN && b.upper == 0 && ways.len() > 0 {
         // `same(["a"], [all["b"]])`: a list of optionals
         let plain: u32 = ways[0]
@@ -6196,6 +6202,33 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
     }
     return found
+}
+
+// Whether a number is among literals of these kinds.
+fn has_numbers(kinds: u32) bool {
+    return (kinds & ((u32(1) << LIT_INT) | (u32(1) << LIT_FLOAT))) != 0
+}
+
+// What a choice of numbers goes to beside others: `[on ? 1 : nil, 2.5]`, which are all of one type.
+// Or 0.
+fn (w: mut Program)->beside_numbers(v: u32) u32 {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || (c.kind != Ck.Convert && c.kind != Ck.Argument) || w->head(c.a) != v {
+            continue
+        }
+        let to: u32 = w->head(c.b)
+        if to != v && w.types.kind(to) == Kd.Var && w.info(to).kind == V_PLAIN {
+            let b: Bounds = w->bounds_of(to)
+            if b.lower == 0 && b.upper == 0 && has_numbers(b.literals) {
+                return to
+            }
+        }
+    }
+    return 0
 }
 
 // Whether it is what a set is of that stands for a known one, `same(ids, ["a"])`: no `Any` can be.
@@ -6747,6 +6780,13 @@ fn (w: mut Program)->is_better(made: Solution) bool {
                     up = w->asks_more(n.a, o.a)
                     down = w->asks_more(o.a, n.a)
                 }
+                if w->is_closer(n.c, o.c) {
+                    up = true
+                    down = false
+                } else if w->is_closer(o.c, n.c) {
+                    up = false
+                    down = true
+                }
                 if up && !down {
                     better += 1
                 } else if down && !up {
@@ -6757,6 +6797,31 @@ fn (w: mut Program)->is_better(made: Solution) bool {
         }
     }
     return better > 0 && worse == 0
+}
+
+// Whether what a member is of is the same type of closer ones: a `Box<Int>` and a `Box<Int?>`,
+// where nothing else says which. That counts for more than what the members take.
+fn (w: mut Program)->is_closer(x: u32, y: u32) bool {
+    if (
+        x == 0 || y == 0 || x == y || w.types.kind(x) != Kd.Nominal || w.types.kind(y) != Kd.Nominal
+    ) {
+        return false
+    }
+    let a: List<u32> = w.types.list_of(x).clone()
+    let b: List<u32> = w.types.list_of(y).clone()
+    if w.types.at(x).a != w.types.at(y).a || a.len() != b.len() {
+        return false
+    }
+    var any = false
+    for i in 0..<a.len() {
+        if a[i] != b[i] {
+            if !w->may_go(a[i], b[i], w.env) || w->may_go(b[i], a[i], w.env) {
+                return false
+            }
+            any = true
+        }
+    }
+    return any
 }
 
 // Whether the types of `x` are to conform to more than those of `y`:

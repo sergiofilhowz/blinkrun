@@ -1,5 +1,8 @@
 public let NSNotFound = Int.max
-let NSIntegerMax = Int.max, NSIntegerMin = Int.min, NSUIntegerMax = UInt.max
+public let NSIntegerMax = Int.max, NSIntegerMin = Int.min, NSUIntegerMax = UInt.max
+public let NSFoundationVersionNumber = 5027.1, kCFCoreFoundationVersionNumber = 5027.1
+public let NSFoundationVersionNumber_iOS_7_1 = 1047.25, NSFoundationVersionNumber_iOS_8_0 = 1140.11, NSFoundationVersionNumber_iOS_8_x_Max = 1199, NSFoundationVersionNumber_iOS_9_0 = 1240.1, NSFoundationVersionNumber_iOS_9_x_Max = 1299
+public let kCFCoreFoundationVersionNumber_iOS_8_0 = 1140.1, kCFCoreFoundationVersionNumber_iOS_8_x_Max = 1199, kCFCoreFoundationVersionNumber_iOS_9_0 = 1240.1, kCFCoreFoundationVersionNumber_iOS_9_4 = 1280.38
 public typealias NSRangePointer = UnsafeMutablePointer<NSRange>
 
 /// Where something is in a text (in UTF-16 units) or a list, as Objective-C says it.

@@ -1,0 +1,95 @@
+"<a>1</b>" false 111 [] 1:9
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:9
+"<a>1</b>\n" false 111 [] 2:1
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:9
+"<a>1</b>\n<c>" false 111 [] 2:1
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:9
+"<a>\n  1\n</b>\n<c>\n</c>" false 111 [] 4:1
+    doc@1:1 <a@1:3 "\n  1\n"@3:1 error 76@3:5
+"<a>1</b> x\n y<c/>" false 111 [] 1:10
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:9
+"<a>1</b><c/>" false 111 [] 1:9
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:9
+"<a>1</b >\n\n\n<c/>" false 111 [] 4:1
+    doc@1:1 <a@1:3 "1"@1:5 error 76@1:10
+"<a><b>1</a>\n</b>" false 111 [] 2:5
+    doc@1:1 <a@1:3 <b@1:6 "1"@1:8 error 76@1:12
+"<a //>" false 111 [] 1:4
+    doc@1:1 error 68@1:4
+"<a /" false 111 [] 1:4
+    doc@1:1 error 68@1:4
+"<a" false 1 [] 0:0
+    
+"<a b>" false 111 [] 1:6
+    doc@1:1 error 41@1:5
+"<a b=1>" false 111 [] 1:6
+    doc@1:1 error 39@1:6
+"<a b=\'1>" false 111 [] 1:9
+    doc@1:1 error 40@1:9 error 65@1:9
+"<a b=\'1\' b=\'2\'>x</a>" false 111 [] 1:21
+    doc@1:1 error 42@1:15
+"<a b=\'1\'c=\'2\'/>" false 111 [] 1:9
+    doc@1:1 error 65@1:9
+"<a b=\'<\'/>" false 111 [] 1:7
+    doc@1:1 error 38@1:7 error 65@1:7
+"<a\n  b=\'1\'\n  c>\n</a>" false 111 [] 4:5
+    doc@1:1 error 41@3:4
+"" false 1 [] 0:0
+    
+" " false 1 [] 0:0
+    
+"a>" false 1 [] 0:0
+    
+"\n\nabc" false 111 [] 3:1
+    doc@1:1 error 4@3:1
+"<a>" false 1 [] 0:0
+    
+"<a>\n" false 111 [] 1:4
+    doc@1:1 <a@1:3 error 5@1:4
+"<a>\ntext" false 111 [] 2:5
+    doc@1:1 <a@1:3 "\ntext"@2:5 error 5@2:5
+"<a/>x" false 111 [] 1:5
+    doc@1:1 <a@1:3 /a@1:5 error 5@1:5
+"<a/>\n<b/>" false 111 [] 2:1
+    doc@1:1 <a@1:3 /a@1:5 error 5@2:1
+"<a/> <!-- c --> " true 0 [] 1:17
+    doc@1:1 <a@1:3 /a@1:5 ! c @1:16 end@1:17
+"<a>&x;</a>" false 111 [] 1:11
+    doc@1:1 <a@1:3 error 26@1:7
+"<a>&amp</a>" false 111 [] 1:8
+    doc@1:1 <a@1:3 error 23@1:8
+"<a>&#0;</a>" false 111 [] 1:12
+    doc@1:1 <a@1:3 error 9@1:8
+"<a>&#xZ;</a>" false 111 [] 1:13
+    doc@1:1 <a@1:3 error 6@1:7
+"<a>& b</a>" false 111 [] 1:5
+    doc@1:1 <a@1:3 error 68@1:5
+"<a>\u{01}</a>" false 111 [] 1:9
+    doc@1:1 <a@1:3 error 9@1:4
+"<a><!-- x -- y --></a>" false 111 [] 1:23
+    doc@1:1 <a@1:3 error 80@1:11
+"<a><!-- x</a>" false 111 [] 1:14
+    doc@1:1 <a@1:3 error 45@1:14
+"<a><![CDATA[x</a>" false 111 [] 1:13
+    doc@1:1 <a@1:3 error 5@1:13
+"<?xml version=\'1.0\'?>\n<a>1</b>" false 111 [] 2:9
+    doc@1:22 <a@2:3 "1"@2:5 error 76@2:9
+" <?xml version=\'1.0\'?><a/>" false 111 [] 1:27
+    doc@1:1 error 64@1:7
+"<?xml version=\'1.0\' encoding=\'x\'?><a/>" false 111 [] 1:33
+    error 32@1:33
+"<a><1/></a>" false 111 [] 1:5
+    doc@1:1 <a@1:3 error 68@1:5
+"<a>\n<b>\n</c>\n</b></a>" false 111 [] 4:5
+    doc@1:1 <a@1:3 "\n"@2:1 <b@2:3 "\n"@3:1 error 76@3:5
+"</a>" false 111 [] 1:2
+    doc@1:1 error 68@1:2
+"<a></ a>" false 111 [] 1:7
+    doc@1:1 <a@1:3 error 73@1:7
+"<a></a x>" false 111 [] 1:8
+    doc@1:1 <a@1:3 error 73@1:8
+"<x:a/>" true 0 [] 1:7
+    doc@1:1 <x:a@1:5 /x:a@1:7 end@1:7
+"<a x:b=\'1\'/>" true 0 [] 1:13
+    doc@1:1 <a@1:11 /a@1:13 end@1:13
+exit 0
