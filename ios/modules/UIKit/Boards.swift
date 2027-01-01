@@ -80,6 +80,8 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
     let file: BoardFile, traits: UITraitCollection
     let board: UIStoryboard?
     private(set) var at: BoardNode
+    /// The same with what it is in other size classes
+    private(set) var raw: BoardNode
     /// Who the ids stand for
     var known: [String: AnyObject] = [:]
     /// All that it made, in order, with the elements that have their ties; and the scene that each is of
@@ -90,7 +92,7 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
     /// What comes once all is tied
     var later: [() -> Void] = []
     init(_ f: BoardFile, _ b: UIStoryboard?, _ s: BoardSeat? = nil) {
-        (file, board, at, traits, seat) = (f, b, f.root, s?.controller?.traitCollection ?? UITraitCollection.current, s)
+        (file, board, at, raw, traits, seat) = (f, b, f.root, f.root, s?.controller?.traitCollection ?? UITraitCollection.current, s)
         super.init()
         if let s { known = s.known; if let c = s.controller { known[s.id] = c }; for (id, g) in s.guides { known[id] = g } }
     }
@@ -148,9 +150,9 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
         let (n, gone) = raw.settled(traits)
         raw.isSeen = true
         without.formUnion(gone)
-        let up = at
-        at = n
-        defer { at = up }
+        let up = (at, self.raw)
+        (at, self.raw) = (n, raw)
+        defer { (at, self.raw) = up }
         let c = kind(of: n)
         var o: NSObject?
         if let c = c as? UIView.Type { o = c.init(coder: self) }
@@ -168,11 +170,11 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
     }
     /// Something that is there already, as the class made it, is what this element stands for.
     func within(_ raw: BoardNode, _ o: NSObject, _ f: () -> Void) {
-        let (n, gone) = raw.settled(traits), up = at
+        let (n, gone) = raw.settled(traits), up = (at, self.raw)
         without.formUnion(gone)
-        at = n
+        (at, self.raw) = (n, raw)
         f()
-        at = up
+        (at, self.raw) = up
         known[n.id] = o
         made.append((n, o, seat))
     }

@@ -222,6 +222,25 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForHeaderInSection: 0), "Top")
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForFooterInSection: 0), "Below")
     }
+    /// What the file has for a phone that lies on its side comes when it is turned, and goes again; what the app changed stays.
+    func testWhatTheFileHasForAnotherSizeClass() throws {
+        let v = try XCTUnwrap(UINib(nibName: "BoardTurns", bundle: bundle).instantiate(withOwner: nil).first as? UIView), c = UIViewController()
+        let a = try XCTUnwrap(v.subviews.first as? UILabel), b = try XCTUnwrap(v.subviews.last as? UILabel)
+        show(c)
+        v.frame = CGRect(x: 0, y: 100, width: 300, height: 200)
+        c.view.addSubview(v)
+        func turn(_ s: UIUserInterfaceSizeClass) { c.traitOverrides.verticalSizeClass = s; c.updateTraitsIfNeeded(); v.updateTraitsIfNeeded(); v.layoutIfNeeded() }
+        turn(.regular)
+        XCTAssertEqual([a.frame.minY, a.font.pointSize, b.frame.minY - a.frame.maxY].map { ($0 * 100).rounded() }, [1000, 1700, 800])
+        (a.text, b.text, a.alpha) = ("Mine", "Too", 0.5)
+        turn(.compact)
+        XCTAssertEqual([a.frame.minY, a.font.pointSize, a.alpha].map { ($0 * 100).rounded() }, [4000, 3000, 50])
+        XCTAssertEqual(v.subviews, [a])
+        turn(.regular)
+        XCTAssertEqual([a.frame.minY, a.font.pointSize, b.frame.minY - a.frame.maxY].map { ($0 * 100).rounded() }, [1000, 1700, 800])
+        XCTAssertEqual(v.subviews, [a, b])
+        XCTAssertEqual([a.text, b.text], ["Mine", "Too"])
+    }
     /// A label that got wider, as when the phone is turned, sets its words anew and doesn't stretch them.
     func testAWiderLabelIsDrawnAnew() {
         func label(_ w: CGFloat) -> UILabel { let l = UILabel(frame: CGRect(x: 0, y: 0, width: w, height: 30)); l.text = "THESE"; return l }
