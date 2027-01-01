@@ -624,7 +624,7 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
 
 // A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
 // and a call that one of the functions takes, mean the functions; `stat()` and `stat.self` the
-// type.
+// type. Where it is a variable, `timezone`, a member says which of the two is meant.
 fn (w: mut Program)->apart_from_type(first: usize, call: u32) {
     var type: usize = w.s.choices.len()
     for i in first..<w.s.choices.len() {
@@ -637,6 +637,10 @@ fn (w: mut Program)->apart_from_type(first: usize, call: u32) {
     }
     let it: Choice = w.s.choices[type]
     w.s.choices->remove_at(type)
+    if w.s.as_base && w.s.choices.len() > first && w.decl(w.s.choices[first].decl).kind == Dk.Var {
+        w.s.choices->push(it)
+        return
+    }
     if w.s.choices.len() > first && !w.s.as_base && (call == 0 || w->any_takes(first, call)) {
         return
     }

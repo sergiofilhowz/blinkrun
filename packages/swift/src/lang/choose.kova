@@ -1186,8 +1186,11 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
     return true
 }
 
-// One of the library's own that nobody can call
+// One of the library's own, or of C's, that nobody can call
 fn (w: Program).is_plain_value(decl: u32) bool {
+    if w.modules[usize(w.module_of(decl))].c != 0 {
+        return true
+    }
     match w.decl(decl).name {
         W_BIG_STRING, W_BIG_INT, W_BIG_BOOL, W_BIG_DOUBLE, W_BIG_ARRAY, W_BIG_DICTIONARY => {
             return w.core_type(w.decl(decl).name) == decl

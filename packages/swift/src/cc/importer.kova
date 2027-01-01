@@ -190,7 +190,7 @@ fn (w: World).show_imports(s: mut Shown, all: List<Seen>) {
     for one in all {
         let of: ?u32 = w.module_of(one.file, s.module)
         if of == null {
-            library = library || !w.r.files[usize(one.file)].path.starts_with("<")
+            library = library || w.r.files[usize(one.file)].path.starts_with("${w.r.library}/")
         } else if of != s.module && !known.contains(of) {
             known->push(of)
             s.out->append("@_exported import ${w.modules[usize(of)].name}\n")
