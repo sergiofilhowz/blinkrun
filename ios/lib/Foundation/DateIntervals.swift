@@ -145,12 +145,14 @@ final class IntervalText {
 
     // MARK: Writing
 
-    func text(_ from: Date, _ to: Date, _ cal: Calendar, _ locale: Locale) -> String {
+    /// `hours`: whatever the days, and both ends even where they say the same.
+    func text(_ from: Date, _ to: Date, _ cal: Calendar, _ locale: Locale, hours: Bool = false) -> String {
         func put(_ p: String, _ d: Date) -> String { p.isEmpty ? "" : DatePattern.held(p).text(d, cal, locale) }
         func range(_ p: String) -> String { between.replacingOccurrences(of: "{0}", with: put(p, from)).replacingOccurrences(of: "{1}", with: put(p, to)) }
         let a = cal.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: from), b = cal.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: to)
         let field: Int
-        if a.era != b.era { field = 0 } else if a.year != b.year { field = 1 } else if a.month != b.month || a.isLeapMonth != b.isLeapMonth { field = 2 } else if a.day != b.day { field = 3 }
+        if hours { field = a.hour! / 12 != b.hour! / 12 ? 4 : a.hour != b.hour ? 5 : 6 }
+        else if a.era != b.era { field = 0 } else if a.year != b.year { field = 1 } else if a.month != b.month || a.isLeapMonth != b.isLeapMonth { field = 2 } else if a.day != b.day { field = 3 }
         else if a.hour! / 12 != b.hour! / 12 { field = 4 } else if a.hour != b.hour { field = 5 } else if a.minute != b.minute { field = 6 } else if a.second != b.second { field = 7 } else { return put(single, from) }
         switch ways[field] {
         case .parts(let first, let second, let later)?: return put(first, later ? to : from) + put(second, later ? from : to)
@@ -177,7 +179,7 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
         get {
             if let template { return template }
             let f = DateFormatter()
-            f.locale = locale; f.dateStyle = .init(rawValue: dateStyle.rawValue)!; f.timeStyle = .init(rawValue: timeStyle.rawValue)!
+            f.locale = locale; f.calendar = calendar ?? .current; f.dateStyle = .init(rawValue: dateStyle.rawValue)!; f.timeStyle = .init(rawValue: timeStyle.rawValue)!
             return f.dateFormat
         }
         set { template = newValue }
@@ -186,12 +188,15 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
     open var timeStyle = Style.short { didSet { template = nil } }
     public override init() { super.init() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open func string(from: Date, to: Date) -> String {
-        let locale = locale ?? .current, l = locale.held, fields = template ?? l.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue))
+    open func string(from: Date, to: Date) -> String { said(from, to, hours: false) }
+    /// From one hour to another, whatever their days are.
+    @_spi(Modules) public func hours(from: Date, to: Date) -> String { said(from, to, hours: true) }
+    private func said(_ from: Date, _ to: Date, hours: Bool) -> String {
+        let locale = locale ?? .current, l = locale.held.dated((calendar ?? .current).identifier), fields = template ?? l.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue))
         if fields.isEmpty { return "" }
         var c = calendar ?? .current
         (c.timeZone, c.locale) = (timeZone ?? .current, locale)
-        return l.between(fields).text(from, to, c, locale)
+        return l.between(fields).text(from, to, c, locale, hours: hours)
     }
     open func string(from i: DateInterval) -> String? { string(from: i.start, to: i.end) }
     open override func string(for v: Any?) -> String? { (v as? DateInterval).flatMap(string(from:)) }

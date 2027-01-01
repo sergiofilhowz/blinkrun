@@ -179,8 +179,6 @@ extension UIScrollView {
     private var wait: Timer?
     private(set) var isSeen = false
     private static let wide: CGFloat = 3, off: CGFloat = 3, short: CGFloat = 7
-    /// The screen's corners are round, and a bar stays out of them.
-    private static let corner: CGFloat = 62
     init(_ v: UIScrollView) {
         view = v
         for b in [upright, level] { (b.cornerRadius, b.zPosition, b.opacity) = (Self.wide / 2, 1e5, 0) }
@@ -216,11 +214,7 @@ extension UIScrollView {
     }
     func place() {
         guard isSeen else { return }
-        let v = view, b = v.bounds, all = v.adjustedContentInset, i = UIEdgeInsets(top: all.top - v.loose.top, left: all.left - v.loose.left, bottom: all.bottom - v.loose.bottom, right: all.right - v.loose.right), e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
-        let window = v.window, room = v.convert(b, to: window), whole = window?.bounds ?? room
-        /// How far the round corners reach into an edge, when it lies along that of the screen.
-        func clear(_ gap: CGFloat, _ side: CGFloat) -> CGFloat { side < 1 ? max(0, Self.corner - max(0, gap)) : 0 }
-        let low = i.bottom, right = i.right
+        let v = view, b = v.bounds, (beside, under) = v.barRoom, e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
         func bar(_ from: CGFloat, _ to: CGFloat, _ at: CGFloat, _ ends: ClosedRange<CGFloat>, _ room: CGFloat) -> (CGFloat, CGFloat) {
             let track = to - from, all = ends.upperBound - ends.lowerBound + room, free = ends.upperBound - ends.lowerBound
             var long = min(track, max(36, track * room / max(1, all)))
@@ -230,21 +224,41 @@ extension UIScrollView {
         }
         func snap(_ n: CGFloat) -> CGFloat { (n * k).rounded() / k }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        let color = dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.35), own = v.verticalScrollIndicatorInsets, across = v.horizontalScrollIndicatorInsets
+        let color = dark ? CGColor(gray: 1, alpha: 0.5) : CGColor(gray: 0, alpha: 0.35)
         upright.isHidden = !v.showsVerticalScrollIndicator || e.y.upperBound <= e.y.lowerBound + 0.5
         if !upright.isHidden {
-            let side = whole.maxX - room.maxX, top = max(i.top, clear(room.minY - whole.minY, side)) + own.top, bottom = max(low, clear(whole.maxY - room.maxY, side)) + own.bottom
-            let (y, long) = bar(top + Self.off, b.height - bottom - Self.off, b.minY, e.y, b.height)
-            upright.frame = CGRect(x: b.maxX - right - own.right - Self.off - Self.wide, y: b.minY + snap(y), width: Self.wide, height: snap(long))
+            let (y, long) = bar(beside.top + Self.off, b.height - beside.bottom - Self.off, b.minY, e.y, b.height)
+            upright.frame = CGRect(x: b.maxX - beside.right - Self.off - Self.wide, y: b.minY + snap(y), width: Self.wide, height: snap(long))
             upright.backgroundColor = color
         }
         level.isHidden = !v.showsHorizontalScrollIndicator || e.x.upperBound <= e.x.lowerBound + 0.5
         if !level.isHidden {
-            let side = whole.maxY - room.maxY, left = max(i.left, clear(room.minX - whole.minX, side)) + across.left, right = max(i.right, clear(whole.maxX - room.maxX, side)) + across.right
-            let (x, long) = bar(left + Self.off, b.width - right - Self.off, b.minX, e.x, b.width)
-            level.frame = CGRect(x: b.minX + snap(x), y: b.maxY - low - across.bottom - Self.off - Self.wide, width: snap(long), height: Self.wide)
+            let (x, long) = bar(under.left + Self.off, b.width - under.right - Self.off, b.minX, e.x, b.width)
+            level.frame = CGRect(x: b.minX + snap(x), y: b.maxY - under.bottom - Self.off - Self.wide, width: snap(long), height: Self.wide)
             level.backgroundColor = color
         }
         CATransaction.commit()
     }
+}
+extension UIScrollView {
+    /// How far from its edges the bars begin and end that say how far it has scrolled: the one beside what is in it, and the one under that.
+    ///
+    /// What the phone keeps free by itself is no room for them, but they stay out of the round corners of the screen, or of the sheet that
+    /// they are in, and from under the camera. A large title goes with what scrolls, and tools at the bottom float over it: nor is that room.
+    var barRoom: (beside: UIEdgeInsets, under: UIEdgeInsets) {
+        let i = roomOfBars, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
+        let sheet = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? Panel }.first { $0.corners[0] > 0 }
+        guard let box = sheet ?? window else { return (i, i) }
+        let r = convert(bounds, to: box), whole = box.bounds, high: CGFloat = sheet?.corners[0] ?? 62, low: CGFloat = (sheet?.corners[2]).flatMap { $0 > 0 ? min(54, $0) : nil } ?? 62, safe = sheet?.safe ?? box.safeAreaInsets
+        /// How far a round corner reaches into an edge, by how far its ends are from those of the screen.
+        func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
+        func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 ? n : 0 }
+        let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, bottom = isUnderTools ? 0 : past(i.bottom, safe.bottom), side = past(i.right, safe.right) + own.right
+        // The camera is in the middle of the upper edge, 126 points wide.
+        let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
+        return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, right), camera) + own.top, left: 0, bottom: max(bottom, clear(low, under, right)) + own.bottom, right: side),
+                UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
+    }
+    /// Tools at the bottom float over what scrolls.
+    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
 }

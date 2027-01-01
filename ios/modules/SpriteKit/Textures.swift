@@ -80,7 +80,7 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: d as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
     }
     private static func px(_ i: UIImage) -> (CGImage, CGFloat) {
-        if i.imageOrientation == .up, let c = i.cgImage { return (c, i.scale) }
+        if i.imageOrientation == .up, let c = i.seenImage { return (c, i.scale) }
         let f = UIGraphicsImageRendererFormat()
         f.scale = i.scale
         return MainActor.assumeIsolated { (UIGraphicsImageRenderer(size: i.size, format: f).image { _ in i.draw(at: .zero) }.cgImage!, i.scale) }

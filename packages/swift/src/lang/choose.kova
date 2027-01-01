@@ -4479,8 +4479,13 @@ fn (w: mut Program)->next_step() Step {
                     }
                 }
                 // `found(1) as Book?`, where nothing else says what it finds
-                if best.rank > 510 {
-                    best = Step{ kind: Sk.Bridge, at: u32(i), rank: 510 }
+                var rank: u32 = 510
+                if w.is_collection(from) && w->is_open_list(from) {
+                    // `[1, 2] as [AnyObject]`: what is in it goes first.
+                    rank = 935
+                }
+                if best.rank > rank {
+                    best = Step{ kind: Sk.Bridge, at: u32(i), rank: rank }
                 }
             }
             Ck.Wrap => {
@@ -7059,7 +7064,8 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ) {
                 beaten = true
             } else if w->outranks(other, choice) && !w->outranks(choice, other) {
-                beaten = true
+                let near_one: bool = w->leaves_closer(choice, other)
+                beaten = beaten || !near_one
             }
         }
         for x in near {
@@ -7123,6 +7129,34 @@ fn (w: mut Program)->try_choices(con: u32) bool {
 fn (w: mut Program)->may_be_none(decl: u32) bool {
     let type: u32 = w->type_of(decl)
     return w.types.kind(type) == Kd.Function && w.unwrapped(w.types.result(type)) != 0
+}
+
+// Whether `x` takes a `T?` where `y` takes a `T`, and nothing says yet what the `T` is that both
+// are in: with `x` it is a closer one, and that is what counts in the end.
+fn (w: mut Program)->leaves_closer(x: Choice, y: Choice) bool {
+    if x.base == 0 || x.base != y.base {
+        return false
+    }
+    let base: u32 = w->clear(x.base)
+    if !w.types.has(base, HAS_VAR) {
+        return false
+    }
+    let p: u32 = w->type_of(x.decl)
+    let q: u32 = w->type_of(y.decl)
+    if w.types.kind(p) != Kd.Function || w.types.kind(q) != Kd.Function {
+        return false
+    }
+    let count: usize = w.types.arity(p)
+    if count != w.types.arity(q) {
+        return false
+    }
+    for i in 0..<count {
+        let of: u32 = w.unwrapped(w.types.param(p, i))
+        if of != 0 && of == w.types.param(q, i) && w.types.kind(of) == Kd.Param {
+            return true
+        }
+    }
+    return false
 }
 
 // The more particular ones first: once one of them costs nothing, the others aren't tried. The
