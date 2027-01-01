@@ -61,6 +61,29 @@ import XCTest
         XCTAssertEqual(ink, [[255, 0, 0, 255], [0, 255, 0, 255]])
     }
 
+    /// The colours that they have by themselves: a badge's, white for its sign and for one in something full, and the given one for the rest.
+    func testASymbolHasColoursOfItsOwn() throws {
+        func colours(_ n: String) throws -> Set<[UInt8]> {
+            let p = try picture(Image(systemName: n).symbolRenderingMode(.multicolor).foregroundStyle(Color(red: 1, green: 0, blue: 1)))
+            let all = Dictionary(grouping: stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) }) { $0 }
+            return Set(all.filter { $0.value.count > 20 }.keys)
+        }
+        let given: [UInt8] = [255, 0, 255], white: [UInt8] = [255, 255, 255], red: [UInt8] = [255, 56, 60], green: [UInt8] = [52, 199, 89], yellow: [UInt8] = [255, 204, 0]
+        XCTAssertEqual(try colours("folder.badge.plus"), [given, white, green])
+        XCTAssertEqual(try colours("trash"), [red])
+        XCTAssertEqual(try colours("exclamationmark.triangle.fill"), [white, yellow])
+        XCTAssertEqual(try colours("bell.badge"), [given, red])
+        XCTAssertEqual(try colours("gearshape"), [given])
+    }
+
+    /// What a badge adds at a side is no part of what it is lined up by.
+    func testABadgeSticksOutAtItsSide() throws {
+        func sides(_ n: String) throws -> [Int] { let e = try symbol(n, 100).alignmentRectInsets; return [e.left, e.right].map { Int(($0 * 3).rounded()) } }
+        XCTAssertEqual(try sides("folder.badge.plus"), [0, 44])
+        XCTAssertEqual(try sides("person.crop.circle.badge.plus"), [49, 0])
+        XCTAssertEqual(try sides("star"), [0, 0])
+    }
+
     func testAValueLightsAsManySteps() throws {
         func strong(_ v: Double) throws -> Int { let p = try picture(Image(systemName: "wifi", variableValue: v)); return stride(from: 3, to: p.bytes.count, by: 4).filter { p.bytes[$0] == 255 }.count }
         let all = try [0, 0.3, 0.6, 1].map(strong)

@@ -16,8 +16,10 @@ const MEASURES: usize = 512
 
 const DRAWINGS: usize = 256
 
-// Of a measure: five numbers in three weights
+// Of a measure: five numbers in three weights, and of some more
 const NUMBERS: usize = 15
+
+const MORE: usize = 18
 
 // What the words of a drawing are that have a byte of their own, from 210 on
 const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$"
@@ -85,6 +87,7 @@ struct Known {
     measure: usize,
     now: usize,
     about: u8,
+    colours: u8,
     drawing: ?usize,
 }
 
@@ -138,6 +141,7 @@ fn (n: Names).known(i: usize) Known {
         measure: 0,
         now: 0,
         about: n.bytes[n.numbers + 2 * n.count + i],
+        colours: n.bytes[n.numbers + 3 * n.count + i],
         drawing: null,
     }
     let number: usize = n.number(i)
@@ -155,7 +159,7 @@ fn (n: Names).known(i: usize) Known {
         k.kind = 2
         k.now = number - 2 - measures
     }
-    let bits: usize = n.numbers + 3 * n.count
+    let bits: usize = n.numbers + 4 * n.count
     if ((n.bytes[bits + i / 8] >> u8(i % 8)) & 1) == 1 {
         var before: usize = n.drawings
         for j in 0..<i {
@@ -196,12 +200,19 @@ fn halves(bytes: []u8, at: usize, gap: usize) i32 {
     return i32(i16.wrap(u16(bytes[at]) | (u16(bytes[at + gap]) << 8)))
 }
 
-// The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each
-fn measure(which: usize) List<u8> {
+// The fifteen numbers of a measure: five for the thinnest, the usual and the boldest weight each,
+// and the eighteen that some have besides; before them the four letters of its colours
+fn measure(which: usize, colours: u8) List<u8> {
+    let rest: List<u8> = after_drawings(0)
     let bytes: List<u8> = block(table(4 * 4, 4), which / MEASURES)
     let count: usize = math::min(MEASURES, table(4, 4) - which / MEASURES * MEASURES)
     let i: usize = which % MEASURES
     var out = List<u8>.new()
+    if colours == 0 {
+        out->append("....".bytes())
+    } else {
+        out->append(rest[(4 * usize(colours) - 3)..<(4 * usize(colours) + 1)])
+    }
     for weight in [_]usize([1, 0, 2]) {
         for c in 0..<(NUMBERS / 3) {
             let column: usize = c * 6 * count
@@ -209,6 +220,11 @@ fn measure(which: usize) List<u8> {
             if c < 2 {
                 // A width and a height are never below 0, and may be large.
                 x = x & 0xFFFF
+            } else if c == 2 {
+                x = (x & 0x7FFF) - 12_000
+            }
+            if c == 0 && (halves(bytes, 12 * count + i, count) & 0x8000) != 0 {
+                x += 0x10000
             }
             if weight > 0 {
                 x += halves(bytes, column + 2 * weight * count + i, count)
@@ -216,7 +232,25 @@ fn measure(which: usize) List<u8> {
             out->append(i32.to_little_endian(x))
         }
     }
+    let more: usize = 1 + 4 * usize(rest[0])
+    let some: usize = usize(halves(rest, more, 1))
+    var at: usize = 0
+    for j in 0..<some {
+        at += usize(halves(rest, more + 2 + j, some))
+        if at == which {
+            for c in 0..<MORE {
+                out->append(
+                    i32.to_little_endian(halves(rest, more + 2 + 2 * some * (c + 1) + j, some)),
+                )
+            }
+        }
+    }
     return out
+}
+
+// The blocks after those of the drawings: the rest of the measures, and the words
+fn after_drawings(which: usize) List<u8> {
+    return block(table(4 * 5, 4), (table(4 * 2, 4) + DRAWINGS - 1) / DRAWINGS + which)
 }
 
 // A drawing in words, as it was written
@@ -277,13 +311,17 @@ fn drawing(which: usize) List<u8> {
 
 // What is asked, and a name:
 //   0 whether it is a symbol, and how large: nothing if it is none; 1, since which year as a number,
-//     how it turns from right to left, and the numbers of `measure` with four bytes each. For an old
-//     name 2 and the one it has now
+//     how it turns from right to left, the letters of its colours, and the numbers of `measure`
+//     with four bytes each. For an old name 2 and the one it has now
 //   1 how it is drawn, in words; nothing if it has no drawing of its own
+//   2 without a name: what symbols are called, as tools/symbols.py got it
 pub fn symbol(asked: []u8) List<u8> {
     var out = List<u8>.new()
     if asked.len() == 0 {
         return out
+    }
+    if asked[0] == 2 {
+        return after_drawings(1)
     }
     let k: ?Known = find(asked[1..])
     if k == null {
@@ -297,7 +335,7 @@ pub fn symbol(asked: []u8) List<u8> {
     }
     if k.kind == 1 {
         out->append([1, k.about % 32, k.about / 32])
-        out->append(measure(k.measure))
+        out->append(measure(k.measure, k.colours))
     } else if k.kind == 2 {
         out->push(2)
         var names: Names = Names.at(k.now / NAMES)

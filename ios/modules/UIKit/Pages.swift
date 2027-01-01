@@ -149,7 +149,7 @@ extension UIPageViewControllerDelegate {
         scroll.contentSize = flat ? CGSize(width: 3 * size.width, height: size.height) : CGSize(width: size.width, height: 3 * size.height)
         for (k, c) in [(-1, before), (0, now), (1, after)] as [(CGFloat, UIViewController?)] {
             guard let c else { continue }
-            if c.parent !== self { addChild(c); c.didMove(toParent: self) }
+            if c.parent !== self { takesIn(c); c.didMove(toParent: self) }
             let o = offset(k), there = c.viewIfLoaded?.superview?.superview === scroll
             guard there || k == 0 || c === coming else { continue }
             let p = seat(c)

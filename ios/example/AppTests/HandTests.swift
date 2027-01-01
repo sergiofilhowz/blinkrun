@@ -128,7 +128,7 @@ import XCTest
         (a.title, b.title) = ("First", "Second")
         (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
         window.rootViewController = n
-        window.layoutIfNeeded()
+        await arrives()
         XCTAssertEqual(a.log, ["will false", "did false"])
         let from = CACurrentMediaTime()
         Frame.stands = from
@@ -187,6 +187,26 @@ import XCTest
     }
 
     /// What a test of the interface finds of the keys: a window for what the app has over them, one for them, and the words over them as buttons.
+    /// A screen puts its keys away at a tap anywhere, and its buttons go on doing what they do.
+    func testAButtonKeepsItsTapFromWhoIsBehind() {
+        final class Ear: NSObject { var taps = 0; @objc func tapped() { taps += 1 } }
+        let ear = Ear(), back = window.rootViewController!.view!, button = UIButton(type: .system), turn = UISwitch(frame: CGRect(x: 100, y: 300, width: 61, height: 28)), words = UILabel(frame: CGRect(x: 100, y: 400, width: 100, height: 40))
+        var pressed = 0
+        back.addGestureRecognizer(UITapGestureRecognizer(target: ear, action: #selector(Ear.tapped)))
+        button.frame = CGRect(x: 100, y: 200, width: 100, height: 44)
+        button.setTitle("Press", for: .normal)
+        button.addAction(UIAction { _ in pressed += 1 }, for: .touchUpInside)
+        words.text = "Words"
+        for v in [button, turn, words] { back.addSubview(v) }
+        window.layoutIfNeeded()
+        touch(150, 222)
+        XCTAssertEqual([pressed, ear.taps], [1, 0])
+        touch(130, 314)
+        XCTAssertTrue(turn.isOn)
+        XCTAssertEqual(ear.taps, 0)
+        touch(150, 420)
+        XCTAssertEqual([pressed, ear.taps], [1, 1])
+    }
     func testTheKeysAsATestFindsThem() {
         let f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40))
         window.rootViewController!.view.addSubview(f)

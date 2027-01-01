@@ -1,7 +1,7 @@
 @_exported import AudioToolbox
 @_exported import CoreMedia
 
-// Sound. The buffers, the formats and the session are real; nothing is played, recorded, converted or spoken yet.
+// Sound. The buffers, the formats and the session are real; nothing is converted or spoken yet, and nobody hears what is played.
 
 public typealias AVAudioFrameCount = UInt32
 public typealias AVAudioFramePosition = Int64
@@ -155,6 +155,8 @@ public final class AVAudioSession: NSObject, @unchecked Sendable {
     @_foreign public enum PortOverride: UInt, Sendable { case none, speaker = 0x73706B72 }
     @_foreign public enum RecordPermission: UInt, Sendable { case undetermined = 0x756E6474, denied = 0x64656E79, granted = 0x67726E74 }
     @_foreign public struct Port: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let builtInMic = Self(rawValue: "MicrophoneBuiltIn"), headsetMic = Self(rawValue: "MicrophoneWired"), builtInSpeaker = Self(rawValue: "Speaker"), builtInReceiver = Self(rawValue: "Receiver"), headphones = Self(rawValue: "Headphones"), bluetoothA2DP = Self(rawValue: "BluetoothA2DPOutput"), bluetoothHFP = Self(rawValue: "BluetoothHFP"), bluetoothLE = Self(rawValue: "BluetoothLE"), airPlay = Self(rawValue: "AirPlay"), carAudio = Self(rawValue: "CarAudio"), HDMI = Self(rawValue: "HDMIOutput"), lineOut = Self(rawValue: "LineOut"), usbAudio = Self(rawValue: "USBAudio") }
+    public var recordPermission: RecordPermission { switch AVAudioApplication.shared.recordPermission { case .undetermined: .undetermined; case .denied: .denied; case .granted: .granted } }
+    public func requestRecordPermission(_ f: @escaping (Bool) -> Void) { AVAudioApplication.requestRecordPermission(completionHandler: f) }
     private static let one = AVAudioSession()
     public class func sharedInstance() -> AVAudioSession { one }
     public private(set) var category = Category.soloAmbient, mode = Mode.default, categoryOptions: CategoryOptions = [], isActive = false
@@ -191,25 +193,8 @@ public final class AVAudioApplication: NSObject, @unchecked Sendable {
     public func setInputMuted(_ m: Bool) throws { isInputMuted = m }
 }
 
-// MARK: Players and voices
+// MARK: Voices
 
-public protocol AVAudioPlayerDelegate: NSObjectProtocol { func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool); func audioPlayerDecodeErrorDidOccur(_ p: AVAudioPlayer, error: (any Error)?) }
-extension AVAudioPlayerDelegate { public func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) {}; public func audioPlayerDecodeErrorDidOccur(_ p: AVAudioPlayer, error: (any Error)?) {} }
-open class AVAudioPlayer: NSObject, @unchecked Sendable {
-    public weak var delegate: (any AVAudioPlayerDelegate)?
-    open var volume: Float = 1, rate: Float = 1, enableRate = false, numberOfLoops = 0, currentTime: TimeInterval = 0, isMeteringEnabled = false
-    open func updateMeters() {}
-    open func averagePower(forChannel: Int) -> Float { -160 }
-    open func peakPower(forChannel: Int) -> Float { -160 }
-    public init(data: Data) throws { super.init(); unready("reading a file of sound") as Void }
-    public init(contentsOf: URL) throws { super.init(); unready("reading a file of sound") as Void }
-    open var duration: TimeInterval { 0 }
-    open var isPlaying: Bool { false }
-    @discardableResult open func prepareToPlay() -> Bool { true }
-    @discardableResult open func play() -> Bool { unready("playing a sound") }
-    open func pause() {}
-    open func stop() {}
-}
 @_foreign public enum AVSpeechBoundary: Int, Sendable { case immediate, word }
 public final class AVSpeechSynthesisVoice: NSObject, @unchecked Sendable { public let language: String, identifier: String, name: String; public init?(language: String?) { (self.language, identifier, name) = (language ?? "en-US", language ?? "en-US", "Voice") }; public class func speechVoices() -> [AVSpeechSynthesisVoice] { [AVSpeechSynthesisVoice(language: "en-US")!] } }
 public final class AVSpeechUtterance: NSObject, @unchecked Sendable { public let speechString: String; public var voice: AVSpeechSynthesisVoice?, rate: Float = 0.5, volume: Float = 1, pitchMultiplier: Float = 1, preUtteranceDelay: TimeInterval = 0, postUtteranceDelay: TimeInterval = 0; public init(string: String) { speechString = string } }

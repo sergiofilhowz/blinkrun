@@ -123,7 +123,7 @@ extension DragGesture: Felt {
 }
 /// What two fingers make of a number, from where they landed: 1, or no angle.
 @MainActor private func pair<V>(_ number: @escaping (_ a: CGPoint, _ b: CGPoint, _ was: CGFloat) -> CGFloat, _ known: @escaping (_ now: CGFloat, _ first: CGFloat) -> Bool, _ value: @escaping (Point, _ now: CGFloat, _ first: CGFloat, _ speed: CGFloat, _ start: CGPoint) -> V) -> Feel<V> {
-    var gauge = Gauge(), first: CGFloat?, on = false, last: V?
+    var gauge = PinchGauge(), first: CGFloat?, on = false, last: V?
     return Following(drags: { _ in on }, pairs: true) { p in
         guard let two = p.two else {
             if on, let v = last { return p.phase == .cancelled ? .failed : .ended(v) }

@@ -1,0 +1,439 @@
+import std
+import swiftc::code
+import swiftc::lang
+
+// What an expectation says where it doesn't hold: `#expect(a.b(1) == c)` is told with what `a.b(1)`
+// and `c` were. Which parts of a condition are told, and how the condition is written, is as the
+// macro of Apple's library has it.
+
+// How a part of a condition gets its value
+enum From implements std::Equality {
+    // What the node gives
+    Node,
+    // The type of what it gives
+    Type,
+    // What the whole condition gives
+    Whole,
+    // `()`
+    Void,
+}
+
+struct Said {
+    text: String,
+    node: u32,
+    from: From,
+    // On the right of `&&`, `||` or `??`: it isn't made every time
+    later: bool,
+    // Of those, not every time that the whole doesn't hold either
+    unsure: bool,
+}
+
+struct Plan {
+    // What is negated around it, from the outermost one, and then itself
+    texts: List<String>,
+    parts: List<Said>,
+}
+
+// A part whose value is kept while the condition is made, as an optional
+struct Watch {
+    node: u32,
+    home: Val,
+}
+
+fn told_of(text: String, node: u32, from: From) Said {
+    return Said{ text: text.clone(), node: node, from: from, later: false, unsure: false }
+}
+
+// Whether a `try` or an `await` is in it. Then nothing but the whole is told.
+fn (m: Maker).has_effect(node: u32) bool {
+    if node == 0 {
+        return false
+    }
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Try, lang::Nk.Await => return true
+        lang::Nk.Marked => return n.a == lang::W_UNSAFE || m.has_effect(n.b)
+        lang::Nk.Argument, lang::Nk.Prefix, lang::Nk.Postfix => return m.has_effect(n.b)
+        lang::Nk.Infix => return m.has_effect(n.a) || m.has_effect(n.b)
+        lang::Nk.Ternary => return m.has_effect(n.a) || m.has_effect(n.b) || m.has_effect(n.c)
+        lang::Nk.Paren,
+        lang::Nk.Chain,
+        lang::Nk.Force,
+        lang::Nk.Member,
+        lang::Nk.Cast,
+        lang::Nk.Specialized => return m.has_effect(n.a)
+        lang::Nk.Call, lang::Nk.Index => return m.has_effect(n.a) || m.have_effect(n.b)
+        lang::Nk.Tuple, lang::Nk.ArrayLiteral => return m.have_effect(n.a)
+        _ => return false
+    }
+}
+
+fn (m: Maker).have_effect(list: u32) bool {
+    for i in 0..<m.w.p.tree.count(list) {
+        if m.has_effect(m.w.p.tree.item(list, i)) {
+            return true
+        }
+    }
+    return false
+}
+
+// `a` of `a?.b`
+fn (m: Maker).without_chain(node: u32) u32 {
+    var at: u32 = node
+    for m.w.node(at).kind == lang::Nk.Chain {
+        at = m.w.node(at).a
+    }
+    return at
+}
+
+fn (m: Maker).plan_of(node: u32) Plan {
+    var out = Plan{ texts: List<String>.new(), parts: List<Said>.new() }
+    if m.has_effect(node) {
+        out.texts->push(m.w.text_of(node).clone())
+        return out
+    }
+    m.plan_in(node, mut out)
+    return out
+}
+
+fn (m: Maker).plan_in(node: u32, out: mut Plan) {
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Paren => {
+            m.plan_in(n.a, mut out)
+            return
+        }
+        lang::Nk.Prefix => {
+            if n.a == lang::W_OP_BANG {
+                var inner: u32 = n.b
+                let around: bool = m.w.node(inner).kind == lang::Nk.Paren
+                for m.w.node(inner).kind == lang::Nk.Paren {
+                    inner = m.w.node(inner).a
+                }
+                let at: usize = out.texts.len()
+                m.plan_in(inner, mut out)
+                var text = "!${out.texts[at]}"
+                if around {
+                    text = "!(${out.texts[at]})"
+                }
+                out.texts->insert_at(at, own text)
+                return
+            }
+        }
+        lang::Nk.Infix => {
+            let left: String = m.w.text_of(n.a)
+            let right: String = m.w.text_of(n.b)
+            out.texts->push("${left} ${m.w.name_of(n.c)} ${right}")
+            out.parts->push(told_of(left, n.a, From.Node))
+            var other: Said = told_of(right, n.b, From.Node)
+            other.unsure = n.c == lang::W_OP_AND
+            other.later = other.unsure || n.c == lang::W_OP_OR || n.c == lang::W_OP_COALESCE
+            out.parts->push(own other)
+            return
+        }
+        lang::Nk.Cast => {
+            if n.c == 1 || n.c == 3 {
+                var word = "is"
+                if n.c == 1 {
+                    word = "as?"
+                }
+                let value: String = m.w.text_of(n.a)
+                let type: String = m.w.text_of(n.b)
+                out.texts->push("${value} ${word} ${type}")
+                out.parts->push(told_of(value, n.a, From.Node))
+                out.parts->push(told_of(type, n.a, From.Type))
+                return
+            }
+        }
+        lang::Nk.Member => {
+            if n.a != 0 && !m.is_super(n.a) {
+                let base: u32 = m.without_chain(n.a)
+                let value: String = m.w.text_of(base)
+                let name: String = m.w.name_of(n.b)
+                out.texts->push("${value}.${name}")
+                out.parts->push(told_of(value, base, From.Node))
+                out.parts->push(told_of(name, 0, From.Whole))
+                return
+            }
+        }
+        lang::Nk.Call => {
+            if m.plan_call(n, mut out) {
+                return
+            }
+        }
+        _ => {}
+    }
+    out.texts->push(m.w.text_of(node).clone())
+}
+
+fn (m: Maker).plan_call(n: lang::Node, out: mut Plan) bool {
+    let called: lang::Node = m.w.node(n.a)
+    if (n.c & 255) != 0 || called.kind == lang::Nk.Closure {
+        return false
+    }
+    let count: usize = m.w.p.tree.count(n.b)
+    var places: usize = 0
+    for i in 0..<count {
+        if m.w.node(m.w.node(m.w.p.tree.item(n.b, i)).b).kind == lang::Nk.AddressOf {
+            places += 1
+        }
+    }
+    if places > 1 || (places == 1 && count != 1) {
+        return false
+    }
+    var text: String = m.w.text_of(n.a).clone()
+    var base: u32 = 0
+    if called.kind == lang::Nk.Member {
+        text = m.w.name_of(called.b).clone()
+        if called.a != 0 {
+            if m.is_super(called.a) {
+                return false
+            }
+            base = m.without_chain(called.a)
+            let value: String = m.w.text_of(base)
+            text = "${value}.${text}"
+            out.parts->push(told_of(value, base, From.Node))
+        }
+    }
+    text->append("(")
+    var before: u32 = 0
+    for i in 0..<count {
+        let one: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
+        if i > 0 {
+            text->append(", ")
+        }
+        if one.a != 0 {
+            text->append(m.w.name_of(one.a))
+            text->append(": ")
+        }
+        let value: String = m.w.text_of(one.b)
+        text->append(value)
+        if base != 0 {
+            out.parts->push(told_of(value, one.b, From.Node))
+        } else if before != 0 {
+            // Of a call that has nothing before the dot each argument is told as what the one
+            // before it was, and the first one as `()`: so does Apple's.
+            out.parts->push(told_of(value, before, From.Node))
+        } else {
+            out.parts->push(told_of(value, 0, From.Void))
+        }
+        before = one.b
+    }
+    text->append(")")
+    out.texts->push(own text)
+    return true
+}
+
+// What `#expect` is given is written like this. What is thrown isn't looked at: its parts are told
+// as what nobody evaluated, after it.
+fn (m: Maker).expected_text(argument: u32) String {
+    let n: lang::Node = m.w.node(argument)
+    let value: lang::Node = m.w.node(n.b)
+    if value.kind == lang::Nk.Closure {
+        let list: u32 = m.w.node(value.b).a
+        if value.a == 0 && m.w.p.tree.count(list) == 1 {
+            return m.w.text_of(m.w.p.tree.item(list, 0)).clone()
+        }
+        return m.w.text_of(n.b).clone()
+    }
+    let plan: Plan = m.plan_of(n.b)
+    if n.a == 0 {
+        return plan.texts[0].clone()
+    }
+    var all: List<String> = plan.texts.clone()
+    all->keep_first(1)
+    for one in plan.parts {
+        all->push(one.text.clone())
+    }
+    return all.join("\u{1}")
+}
+
+// A value that was made: kept, if an expectation is to tell of it.
+fn (m: mut Maker)->noticed(node: u32, v: Val) Val {
+    if m.noting.len() == 0 || m.c.ended() {
+        return v
+    }
+    for i in 0..<m.noting.len() {
+        if m.noting[i].node == node {
+            let home: Val = m.noting[i].home
+            let kept: Val = m->steady(v)
+            // It stays whose it is: the home has a copy.
+            var lent: Val = kept
+            lent.end = 0
+            let to: u32 = m.w.unwrapped(home.type)
+            m->settle(m->some(m->convert(lent, to)), home)
+            return kept
+        }
+    }
+    return v
+}
+
+fn (m: mut Maker)->can_be_told(node: u32) bool {
+    let type: u32 = m->type_of_node(node)
+    match m.kind_of(type) {
+        lang::Kd.Function, lang::Kd.Module, lang::Kd.Error, lang::Kd.Inout => return false
+        _ => return !m->layout(type).sole
+    }
+}
+
+// `#expect(a == b)`, `#Rule(x) { … }`: a call of the function that stands for it, `_macro_Rule`.
+fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
+    let before: u32 = m.expecting
+    m.expecting = 0
+    if (n.a == lang::W_EXPECT || n.a == lang::W_REQUIRE) && m.w.p.tree.count(n.b) > 0 {
+        let first: lang::Node = m.w.node(m.w.p.tree.item(n.b, 0))
+        let is_closure: bool = m.w.node(first.b).kind == lang::Nk.Closure
+        if first.a == 0 && !is_closure && m.awaited != m.at + 1 {
+            m.expecting = first.b
+        }
+    }
+    let name = lang::Node{ kind: lang::Nk.Name, at: n.at, end: n.end, a: n.a, b: 0, c: 0 }
+    let v: Val = m->call_named(node, n, name, x, m.mark())
+    m.expecting = before
+    return v
+}
+
+fn (m: Maker).telling(name: u32) u32 {
+    for i in 0..<m.w.modules.len() {
+        let found: u32 = m.w.global_named(u32(i), name)
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
+}
+
+fn (m: mut Maker)->tell_of(name: u32, args: []Val) {
+    var types = List<u32>.new()
+    for i in 1..<args.len() {
+        types->push(args[i].type)
+    }
+    if name == lang::W_X_EXPECTED_TOLD {
+        types->clear()
+    }
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
+    let mark: u32 = m.mark()
+    m->call(Request.of(m.telling(name), pack, 0, mark), vals(args), Val.nothing(lang::T_VOID))
+}
+
+// The condition of an expectation: what came of its parts is told if it doesn't hold.
+fn (m: mut Maker)->watched(node: u32, type: u32) Val {
+    let plan: Plan = m.plan_of(node)
+    let is_truth: bool = type == m.ids.truth
+    if (
+        (plan.parts.len() == 0 && plan.texts.len() == 1)
+        || m.telling(lang::W_X_EXPECTED_TOLD) == 0
+        || (!is_truth && m.w.unwrapped(type) == 0)
+    ) {
+        return m->expr_to(node, type)
+    }
+    // What changes nothing is made again when it is told, if nothing else changes it.
+    var are_quiet = true
+    for one in plan.parts {
+        // Of `a && b` it has to be known whether `b` was asked for.
+        if (one.node != 0 && !m.is_quiet(one.node)) || one.unsure {
+            are_quiet = false
+        }
+    }
+    let first: usize = m.noting.len()
+    // Of each part where it is kept, + 1, or 0
+    var kept = List<usize>.new()
+    for one in plan.parts {
+        var at: usize = 0
+        let plain: bool = m.is_literal(one.node) && !one.unsure
+        if one.node != 0 && !are_quiet && !plain && m->can_be_told(one.node) {
+            for i in first..<m.noting.len() {
+                if m.noting[i].node == one.node {
+                    at = i + 1
+                }
+            }
+            if at == 0 {
+                let whole: u32 = m.w->optional(m->type_of_node(one.node))
+                let home: Val = m->home(whole)
+                m->settle(m->nil(whole), home)
+                m.noting->push(Watch{ node: one.node, home: m->owed(home) })
+                at = m.noting.len()
+            }
+        }
+        kept->push(at)
+    }
+    let watches: List<Watch> = m.noting.clone()
+    let held: Val = m->steady(m->solid(m->expr_to(node, type)))
+    m.noting->keep_first(first)
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    if is_truth {
+        m.c->branch_number(code::NOT_EQUAL, held.v[0], 0, done, no)
+    } else {
+        m->when_case(held, CASE_SOME, done, no)
+    }
+    m.c->put(no)
+    let mark: u32 = m.mark()
+    m->tell_of(lang::W_X_EXPECTED_TOLD, [m->text_value(plan.texts.join("\u{1}"))])
+    for i, one in plan.parts {
+        m->tell_part(one, kept[i], watches, are_quiet, held)
+    }
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(done)
+    return held
+}
+
+fn (m: Maker).is_literal(node: u32) bool {
+    match m.w.node(node).kind {
+        lang::Nk.IntLiteral,
+        lang::Nk.FloatLiteral,
+        lang::Nk.TextLiteral,
+        lang::Nk.BoolLiteral,
+        lang::Nk.NilLiteral => return true
+        _ => return false
+    }
+}
+
+fn (m: mut Maker)->tell_part(one: Said, at: usize, watches: []Watch, are_quiet: bool, held: Val) {
+    let text: Val = m->text_value(one.text)
+    match one.from {
+        From.Whole => {
+            m->tell_of(lang::W_X_EXPECTED_PART, [text, held])
+            return
+        }
+        From.Void => {
+            m->tell_of(lang::W_X_EXPECTED_PART, [text, Val.nothing(lang::T_VOID)])
+            return
+        }
+        _ => {}
+    }
+    if !m->can_be_told(one.node) {
+        return
+    }
+    var name: u32 = lang::W_X_EXPECTED_PART
+    if one.from == From.Type {
+        name = lang::W_X_EXPECTED_TYPE
+    }
+    if at == 0 {
+        if are_quiet || m.is_literal(one.node) {
+            m->tell_of(name, [text, m->steady(m->expr(one.node))])
+        }
+        return
+    }
+    let home: Val = watches[at - 1].home
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->when_case(home, CASE_SOME, yes, no)
+    m.c->put(yes)
+    m->tell_of(name, [text, m->inside(home)])
+    m.c->jump(done)
+    m.c->put(no)
+    let type: u32 = m->type_of_node(one.node)
+    if one.later {
+        m->tell_of(lang::W_X_EXPECTED_GAP, [text])
+    } else if m.kind_of(type) == lang::Kd.Meta {
+        m->tell_of(name, [text, m->meta(m.w.types.at(type).a)])
+    } else if m.w.has_chain(one.node) {
+        // `a?.b`, without an `a`
+        m->tell_of(name, [text, m->nil(m.w->optional(type))])
+    }
+    m.c->jump(done)
+    m.c->put(done)
+}

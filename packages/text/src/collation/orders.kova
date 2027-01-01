@@ -1,0 +1,364 @@
+import c
+import std::math
+import std::ptr
+import text::unicode
+import text::utf16
+
+// The letters that a language has of its own, and what else its order asks for. They are packed in
+// the program as `tools/order_table.py` says, and when one is first asked for it is laid out for
+// all of the process: the same words, but for the ideographs, which are by character here, each
+// with the syllable that it goes with, 0 for none, and how far behind it is.
+
+// The first places of those that are kept for the process belong to the trees of letters.
+const KEPT_FROM: u32 = 32
+
+const HEAD: usize = 4
+const BEFORE_HAN: u64 = 0xFA00
+
+pub struct PackedOrder {
+    pub number: usize,
+    pub bytes: List<u8>,  // a frame of zstd without the four bytes that all begin with
+    pub unpacked: usize,  // how long it is then: words whose lowest bytes all go first
+}
+
+pub struct Letters {
+    number: usize,  // one more than the order's
+}
+
+#c(never_blocks)
+fn stored(at: usize, bytes: usize) usize {
+    return usize(c::text_table_get(c::TEXT_ORDERS, at, bytes))
+}
+
+#c(never_blocks)
+pub fn is_laid_out(number: usize) bool {
+    return c::text_kept(KEPT_FROM + u32(number)) != null
+}
+
+#c(never_blocks)
+fn keep(number: usize, bytes: []u8) {
+    c::text_keep(KEPT_FROM + u32(number), ptr::of(bytes[0]), bytes.len())
+}
+
+// The order of a place, `sv`, or one of several that it has, `de+phonebook`; null when it has none
+// of its own.
+pub fn packed_order(name: String) ?PackedOrder {
+    var low: usize = 0
+    var high: usize = stored(0, 4)
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let entry: usize = 4 + 24 * middle
+        var here = List<u8>.new()
+        for i in stored(entry, 4)..<stored(entry + 4, 4) {
+            here->push(u8(stored(i, 1)))
+        }
+        let one: String = String.from(own here)
+        if one == name {
+            let from: usize = stored(entry + 8, 4)
+            var bytes = List<u8>.new()
+            for i in from..<(from + stored(entry + 12, 4)) {
+                bytes->push(u8(stored(i, 1)))
+            }
+            return PackedOrder{
+                number: stored(entry + 20, 4),
+                bytes: own bytes,
+                unpacked: stored(entry + 16, 4),
+            }
+        }
+        if one < name {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// What an order that is laid out has.
+pub fn Letters.of(number: usize) Letters {
+    return Letters{ number: number + 1 }
+}
+
+struct Ideograph {
+    cp: u32,
+    place: u32,
+}
+
+// Lays out an order that was unpacked.
+pub fn keep_order(number: usize, bytes: []u8) {
+    let count: usize = bytes.len() / 4
+    var words = List<u32>.new()
+    for i in 0..<count {
+        words->push(
+            u32(bytes[i])
+            | (u32(bytes[count + i]) << 8)
+            | (u32(bytes[2 * count + i]) << 16)
+            | (u32(bytes[3 * count + i]) << 24),
+        )
+    }
+    let rows: usize = HEAD + 3 * usize(words[1])
+    let firsts: usize = rows + usize(words[2])
+    var ideographs = List<Ideograph>.new()
+    var syllable: u32 = 0
+    var behind: u32 = 0
+    for i in rows..<firsts {
+        if (words[i] >> 31) != 0 {
+            syllable = words[i] & 0xFFFF
+            behind = 0
+            continue
+        }
+        behind += 1
+        if words[i] != 0 {
+            ideographs->push(Ideograph{ cp: words[i], place: (syllable << 16) | behind })
+        }
+    }
+    ideographs->sort_by(fn(a: Ideograph, b: Ideograph) bool {
+        return a.cp < b.cp
+    })
+    var out = List<u8>.new()
+    for i in 0..<rows {
+        if i == 2 {
+            push_word(mut out, u32(ideographs.len()))
+        } else {
+            push_word(mut out, words[i])
+        }
+    }
+    for one in ideographs {
+        push_word(mut out, one.cp)
+        push_word(mut out, one.place)
+    }
+    for i in firsts..<count {
+        push_word(mut out, words[i])
+    }
+    keep(number, out)
+}
+
+fn push_word(out: mut List<u8>, word: u32) {
+    for i in 0..<4 {
+        out->push(u8((word >> (8 * u32(i))) & 0xFF))
+    }
+}
+
+#c(never_blocks)
+fn (l: Letters).word(i: usize) u32 {
+    return u32(c::text_kept_word(KEPT_FROM + u32(l.number) - 1, i))
+}
+
+fn (l: Letters).element(i: usize) u64 {
+    return u64(l.word(i)) | (u64(l.word(i + 1)) << 32)
+}
+
+pub fn (l: Letters).puts_capitals_first() bool {
+    return (l.word(0) & 1) != 0
+}
+
+pub fn (l: Letters).skips_punctuation() bool {
+    return (l.word(0) & 2) != 0
+}
+
+fn (l: Letters).counts_from_end() bool {
+    return (l.word(0) & 4) != 0
+}
+
+// An element where its script has changed places with others.
+fn (l: Letters).moved(element: u64) u64 {
+    let primary: u32 = u32(element >> PRIMARY_AT)
+    for i in 0..<usize(l.word(1)) {
+        let from: u32 = l.word(HEAD + 3 * i)
+        if primary >= from && primary < l.word(HEAD + 3 * i + 1) {
+            return (
+                (element & 0xFFFF_FFFF_FFFF)
+                | (u64(primary - from + l.word(HEAD + 3 * i + 2)) << PRIMARY_AT)
+            )
+        }
+    }
+    return element
+}
+
+// The second of two words whose first is a character, from `at` on
+fn (l: Letters).find(at: usize, count: usize, cp: u32) ?u32 {
+    var low: usize = 0
+    var high: usize = count
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let here: u32 = l.word(at + 2 * middle)
+        if here == cp {
+            return l.word(at + 2 * middle + 1)
+        }
+        if here < cp {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return null
+}
+
+// ---- reading -------------------------------------------------------------------
+
+// Where the character that ends at `at` begins
+fn start_before(text: String, at: usize) usize {
+    var start: usize = at - 1
+    for start > 0 && (text[start] & 0xC0) == 0x80 {
+        start -= 1
+    }
+    return start
+}
+
+// Whether the letter whose words begin at `entry` is in the text, `start` being where its first
+// character begins and `at` where that one ends: where the letter ends, or 0.
+fn (l: Letters).is_at(entry: usize, text: String, start: usize, at: usize) usize {
+    let head: u32 = l.word(entry)
+    var before: usize = start
+    for i in 0..<usize(head >> 16) {
+        if before == 0 {
+            return 0
+        }
+        before = start_before(text, before)
+        if utf16::decode_at(text, before).code_point != l.word(entry + 1 + i) {
+            return 0
+        }
+    }
+    let rest: usize = entry + 1 + usize(head >> 16)
+    var end: usize = at
+    for i in 0..<(usize((head >> 8) & 0xFF) - 1) {
+        if end >= text.len() {
+            return 0
+        }
+        let one: utf16::Decoded = utf16::decode_at(text, end)
+        if one.code_point != l.word(rest + i) {
+            return 0
+        }
+        end += usize(one.length)
+    }
+    return end
+}
+
+// How many words a letter takes.
+fn words_of(head: u32) usize {
+    return usize(head >> 16) + usize((head >> 8) & 0xFF) + 2 * usize(head & 0xFF)
+}
+
+// The letter that is another and a mark, or 0.
+fn (l: Letters).with_mark(all: usize, one: usize, mark: u32) usize {
+    let before: usize = usize(l.word(one) >> 16)
+    let long: usize = usize((l.word(one) >> 8) & 0xFF)
+    var entry: usize = all
+    for l.word(entry) != 0 {
+        let head: u32 = l.word(entry)
+        if usize(head >> 16) == before && usize((head >> 8) & 0xFF) == long + 1 {
+            var is_same: bool = l.word(entry + before + long) == mark
+            for i in 1..<(before + long) {
+                is_same = is_same && l.word(entry + i) == l.word(one + i)
+            }
+            if is_same {
+                return entry
+            }
+        }
+        entry += words_of(head)
+    }
+    return 0
+}
+
+// The first element of the letter that begins with a character, `start` being where that one is and
+// `r.at` where it ends: the others are left for later. 0 when the language has none there.
+fn (r: mut ElementReader)->own_letter(text: String, cp: u32, start: usize) u64 {
+    let l = Letters{ number: r.letters.number }
+    let ideographs: usize = HEAD + 3 * usize(l.word(1))
+    let firsts: usize = ideographs + 2 * usize(l.word(2))
+    let count: usize = usize(l.word(3))
+    let place: ?u32 = l.find(firsts, count, cp)
+    if place == null {
+        let row: ?u32 = l.find(ideographs, usize(l.word(2)), cp)
+        if row == null {
+            return 0
+        }
+        return r->ideograph(row)
+    }
+    let all: usize = firsts + 2 * count + usize(place)
+    var one: usize = all
+    var end: usize = 0
+    for end == 0 {
+        if l.word(one) == 0 {
+            return 0
+        }
+        end = l.is_at(one, text, start, r.at)
+        if end == 0 {
+            one += words_of(l.word(one))
+        }
+    }
+    r.at = end
+    // A mark also joins the letter over others that are of another kind.
+    var at: usize = end
+    var last_class: u8 = 0
+    for at < text.len() && r.skipped_count < r.skipped.len() {
+        let mark: utf16::Decoded = utf16::decode_at(text, at)
+        let class: u8 = unicode::combining_class(mark.code_point)
+        if class == 0 {
+            break
+        }
+        var longer: usize = 0
+        if class != last_class {
+            longer = l.with_mark(all, one, mark.code_point)
+        }
+        if longer != 0 {
+            one = longer
+            r.skipped[r.skipped_count] = at
+            r.skipped_count += 1
+        } else {
+            last_class = class
+        }
+        at += usize(mark.length)
+    }
+    let head: u32 = l.word(one)
+    r.letter = one + words_of(head) - 2 * usize(head & 0xFF)
+    r.letter_end = one + words_of(head)
+    if r.letter == r.letter_end {
+        return 0
+    }
+    r.letter += 2
+    return l.element(r.letter - 2)
+}
+
+// An ideograph is a letter before all that have none, or a syllable of Hangul with something on it.
+fn (r: mut ElementReader)->ideograph(place: u32) u64 {
+    let behind: u64 = u64(place & 0xFFFF)
+    if (place >> 16) == 0 {
+        return (BEFORE_HAN << PRIMARY_AT) | (behind << LETTER_AT) | COMMON
+    }
+    let first: u64 = r->implicit(place >> 16)
+    r.held[r.held_count - 1] |= behind << ACCENT_AT
+    return first
+}
+
+// The accents of two texts, those of their ends first
+fn (order: Order).compare_backwards(a: String, b: String, start: usize) i32 {
+    let x: List<u64> = order.accents(a, start)
+    let y: List<u64> = order.accents(b, start)
+    for i in 1..=math::min(x.len(), y.len()) {
+        let p: u64 = x[x.len() - i]
+        let q: u64 = y[y.len() - i]
+        if p != q {
+            if p < q {
+                return -1
+            }
+            return 1
+        }
+    }
+    return i32(x.len()) - i32(y.len())
+}
+
+fn (order: Order).accents(text: String, start: usize) List<u64> {
+    var reader = ElementReader.start(order, start)
+    var out = List<u64>.new()
+    for {
+        let element: u64 = reader->next(order, text)
+        if element == 0 {
+            return out
+        }
+        let weight: u64 = order.weight(element, 2)
+        if weight != 0 {
+            out->push(weight)
+        }
+    }
+}

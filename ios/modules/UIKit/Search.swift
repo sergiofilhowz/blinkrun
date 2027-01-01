@@ -494,7 +494,7 @@ extension UISearchControllerDelegate {
         guard let home, let over = home.navigationController.map({ $0.seat(of: home) }) ?? home.viewIfLoaded else { return {} }
         home.seeks = self
         let found = searchResultsController
-        if let found, found.parent !== self { addChild(found); found.moving = true }
+        if let found, found.parent !== self { takesIn(found); found.moving = true }
         func lies() {
             view.frame = over.bounds
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
