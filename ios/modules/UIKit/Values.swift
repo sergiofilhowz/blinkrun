@@ -495,12 +495,14 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public class Configuration: NSObject, @unchecked Sendable { public override init() { super.init() } }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
-        public init(pointSize: CGFloat, weight: SymbolWeight = .regular, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
+        public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
         public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(pointSize: UIFont.preferredFont(forTextStyle: s).pointSize, scale: scale) }
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, scale: scale) }
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
-        var look: Symbol.Look { .init(size: pointSize > 0 ? pointSize : 17, weight: weight.value, scale: scale == .small ? .small : scale == .large ? .large : .medium) }
+        var look: Symbol.Look { over(Symbol.Look()) }
+        /// What it says, and for the rest what was said before.
+        func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
     }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), lines(Vector), none }
     let own: Own
@@ -541,9 +543,11 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
     func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks) = (look ?? symbolLook, tint, edges, looks); return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { (c as? SymbolConfiguration).map { with(look: $0.look) } ?? self }
-    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.look) }
+    public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { with(look: c.over(symbolLook)) }
     private(set) var edges: Edges?
     public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
+    /// Whoever made it said how it is stretched.
+    @_spi(Modules) public var isStretched: Bool { edges != nil }
     public var resizingMode: ResizingMode { edges.map { $0.tiles ? .tile : .stretch } ?? .tile }
     public var isSymbolImage: Bool { symbolName != nil }
     /// The colour it is drawn in, which `withTintColor` gave it.

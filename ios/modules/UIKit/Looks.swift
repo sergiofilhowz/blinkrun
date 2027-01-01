@@ -205,13 +205,15 @@ import CoreGraphics
         glass(into: list, capsule(r), dark: dark)
         if let on { list.fill(capsule(on.insetBy(dx: 4, dy: 4)), .color(CGColor(gray: 0, alpha: dark ? 0.7 : 0.078))) }
     }
-    // The tabs at the bottom: each is as wide as the longest of their names asks, and they lie a little over each other.
+    // The tabs at the bottom lie a little over each other. All are as wide as the longest of their names asks, as long as that lets them be far enough apart;
+    // else each has the room of its own name, more or less of it as the screen has more or less. `over`: how far each lies over the one before.
     public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
-    public static func tabs(_ names: [String]) -> (one: CGFloat, step: CGFloat) {
-        let font = UIFont.systemFont(ofSize: 10, weight: .medium), widest = names.map { NSAttributedString(string: $0, attributes: [.font: font]).lines(font: font).size.width }.max() ?? 0, n = CGFloat(names.count)
-        if n > 4 { let one = (352 + 8.25 * (n - 1)) / n; return (one, one - 8.25) }
-        let one = max(94, widest.rounded(.up) + 56)
-        return (one, min(one - 8, n > 1 ? (352 - one) / (n - 1) : one))
+    public static func tabs(_ names: [String], in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = words.max() ?? 0
+        let one = n > 4 ? ((room + 8 * (n - 1)) / n).rounded(.up) : max(94, widest + 40), step = n > 1 ? min(one - 8, (room - one) / (n - 1)) : one
+        if n < 2 || (n > 4 ? widest + 32 <= one : widest + 12 <= step) { return (names.map { _ in one }, one - step) }
+        let own = words.map { max(54, $0 + 12) }, all = own.reduce(0, +), free = room - 20
+        return (own.map { 20 + (all < free ? $0 * free / all : $0 - (all - free) / n) }, 20)
     }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
@@ -225,15 +227,16 @@ import CoreGraphics
     }
     static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies ? r.midY : tabMiddle
+        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
         if let picture { let s = picture.size; picture.write(into: list, in: CGRect(x: px(across - s.width / 2), y: px(down - s.height / 2), width: s.width, height: s.height), tint: picture.renderingMode == .alwaysOriginal ? nil : ink) }
-        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: r.width, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
+        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
         if let badge {
-            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8), b = CGRect(x: px(across + (lies ? 5 : 11.83)), y: lies ? -2 : 2, width: w, height: 18.333)
+            // At the picture's corner, and no further out of the tab than the glass goes
+            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = min(64, max(18.333, NSAttributedString(string: badge, attributes: [.font: f]).size().width + 8)), b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: 18.333)
             list.fill(capsule(b), .color(ground))
-            line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY))
+            line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY), w - 7.9)
         }
     }
     /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.

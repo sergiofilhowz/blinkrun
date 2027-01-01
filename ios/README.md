@@ -55,7 +55,6 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 
 ## What it doesn't do
 
-- **Turn the device.** The screen is upright.
 - **Play** a video, a sound file or a WebRTC call.
 - **Say that a program isn't safe with threads.** Isolation and `Sendable` aren't checked; `swiftc` refuses some programs that run here.
 - **Be a processor of its own kind.** It is `arch(arm64)` for an app, as on today's Macs; the last bit of `sin` or `exp` may differ.

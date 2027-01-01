@@ -591,7 +591,7 @@ extension Image {
     /// With an ink only where the picture is opaque counts.
     @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ quality: CGInterpolationQuality, _ pen: Pen) {
         var u = u
-        if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
+        if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile || u.isStretched { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
         guard let ink else { return u.write(into: pen.list, in: r, quality: quality) }
         if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, quality: quality) }
         pen.list.layer(opacity: ink.share, blend: ink.blend.core)

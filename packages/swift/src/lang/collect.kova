@@ -404,8 +404,20 @@ fn (w: mut Program)->declare_plain(node: u32, parent: u32, file: u32) u32 {
         }
         _ => {}
     }
-    if w.decl(parent).kind == Dk.Protocol {
+    let asked: bool = w.decl(parent).kind == Dk.Protocol
+    if asked {
         flags |= D_REQUIREMENT
+    }
+    if !w.modules[usize(w.files[usize(file)].module)].library {
+        match n.kind {
+            Nk.Subscript => {
+                if (w.field(n.c, FN_KIND) & 4) != 0 {
+                    w->check_gets(node, w.field(n.c, FN_BODY), asked, false)
+                }
+            }
+            Nk.Function, Nk.Init, Nk.Deinit => w->check_body_there(node, asked)
+            _ => {}
+        }
     }
     return w->declare(n.kind.type_kind(), node, n.a, n.b, parent, file, flags)
 }
@@ -528,7 +540,10 @@ fn (w: Program).accessor_flags(list: u32) u32 {
 
 // A declaration for each name of `var a = 1, (b, c) = d`.
 fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) {
-    w->check_vars(node, w.is_observable(w.subject(parent)))
+    if !w.modules[usize(w.files[usize(file)].module)].library || w.whole {
+        let asked: bool = w.decl(parent).kind == Dk.Protocol
+        w->check_vars(node, asked, w.is_observable(w.subject(parent)))
+    }
     let n: Node = w.node(node)
     for i in 0..<w.p.tree.count(n.a) {
         let bind: u32 = w.p.tree.item(n.a, i)
@@ -596,10 +611,115 @@ fn (w: Program).names_nothing(pattern: u32) bool {
     }
 }
 
+// ---- what is written of a getter, a setter and a body ----
+
+// `{ get set }` is what a protocol says. Elsewhere each of them has a body, and a setter has a
+// getter beside it. `bind`: a variable's `Bind`, or the `Subscript`.
+fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) {
+    let n: Node = w.node(bind)
+    let of_index: bool = n.kind == Nk.Subscript
+    var gets: u32 = 0
+    var sets: u32 = 0
+    var watches: u32 = 0
+    for item in w.p.tree.items(list).clone() {
+        let a: Node = w.node(item)
+        let word: String = w.name_of(a.a).clone()
+        let body: u32 = w.field(a.c, AC_BODY)
+        var twice = false
+        match a.a {
+            W_SET, W_X_MODIFY, W_MUTATE, W_UNSAFE_MUTABLE_ADDRESS => {
+                twice = a.a == W_SET && sets == W_SET
+                if sets != W_SET {
+                    sets = a.a
+                }
+            }
+            W_WILL_SET, W_DID_SET => {
+                twice = watches == a.a
+                watches = a.a
+            }
+            _ => {
+                twice = a.a == W_GET && gets == W_GET
+                if gets != W_GET {
+                    gets = a.a
+                }
+            }
+        }
+        if twice {
+            w->problem(item, "there is a `${word}` already")
+        } else if asked && body != 0 {
+            let text = "a protocol says that there is a `${word}`, and an extension of it may say what it does"
+            w->problem(item, text)
+        } else if !asked && body == 0 {
+            w->problem(
+                item,
+                "this `${word}` has no body: only a protocol says no more than `{ ${word} }`",
+            )
+        }
+    }
+    if watches != 0 && (gets != 0 || sets != 0 || of_index) {
+        let word: String = w.name_of(watches).clone()
+        w->problem(bind, "`${word}` is for what is kept, and this has a getter or is a subscript")
+    } else if gets == 0 && (sets != 0 || of_index) {
+        w->problem(bind, "what has a setter has a getter too")
+    } else if asked && gets == 0 {
+        w->problem(bind, "a protocol says `{ get }` or `{ get set }` of a variable")
+    }
+    if of_index || asked {
+        return
+    }
+    if fixed && w.p.tree.count(list) > 0 {
+        w->problem(bind, "a `let` is kept as it is: it has no getter, and nothing to observe")
+    } else if gets != 0 && n.b != 0 {
+        w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
+    } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
+        w->problem(bind, "what has a getter says its type")
+    }
+}
+
+// A function without a body is for a protocol, and one with a body isn't.
+fn (w: mut Program)->check_body_there(node: u32, asked: bool) {
+    let n: Node = w.node(node)
+    let body: u32 = w.field(n.c, FN_BODY)
+    if asked && body != 0 {
+        w->problem(
+            node,
+            "a protocol says that it is there, and an extension of it may say what it does",
+        )
+    }
+    if asked || body != 0 {
+        return
+    }
+    if !w.is_elsewhere(n.b) {
+        w->problem(node, "this has no body, and it isn't in a protocol")
+    }
+}
+
+// `@_silgen_name("f")`: what it does is written in another language.
+fn (w: Program).is_elsewhere(mods: u32) bool {
+    if mods == 0 {
+        return false
+    }
+    for x in w.p.tree.items(w.node(mods).b) {
+        if w.name_of(w.node(x).a).starts_with("_") {
+            return true
+        }
+    }
+    return false
+}
+
 // What can't be said of several variables at once.
-pub fn (w: mut Program)->check_vars(node: u32, observable: bool) {
+pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
     let n: Node = w.node(node)
     let count: usize = w.p.tree.count(n.a)
+    for i in 0..<count {
+        let bind: u32 = w.p.tree.item(n.a, i)
+        if w.is_elsewhere(n.b) {
+            break
+        }
+        if asked || w.node(bind).c != 0 {
+            w->check_gets(bind, w.node(bind).c, asked, n.c != 0)
+        }
+    }
     let first: Node = w.node(w.p.tree.item(n.a, 0))
     var pattern: Node = w.node(first.a)
     if pattern.kind == Nk.PatternTyped {

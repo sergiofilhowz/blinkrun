@@ -206,6 +206,7 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
+            controller?.hearsOfEdges()
             (controller?.viewWillLayoutSubviews)?()
             placeByConstraints()
             layoutSubviews()
@@ -257,6 +258,8 @@ import CoreGraphics
     open var forFirstBaselineLayout: UIView { self }
     open var forLastBaselineLayout: UIView { self }
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
+    /// Whether it has words, whose line others can go by
+    var hasLine: Bool { false }
     func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
     /// How high it is depends on how wide.
     var wrapsWords: Bool { false }
@@ -514,7 +517,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any])
         if all.length == 0 { return .zero }
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = CGSize(width: numberOfLines == 1 ? t.size.width : max(t.size.width, min(room, t.wide)), height: t.size.height), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font), s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px, height: (s.height * px - 0.001).rounded(.up) / px)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
@@ -562,6 +565,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var given: CGFloat?
     open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
+    override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
         // The first line stands by the top of the label and the last one by its bottom, whatever more room there is; each on a whole px.
         let all = rich ?? NSAttributedString(string: plain ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font), px = max(1, traitCollection.displayScale)

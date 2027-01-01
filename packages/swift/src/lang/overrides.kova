@@ -410,43 +410,86 @@ fn (w: mut Program)->check_class(class: u32) {
 
 // Whether it is among what a protocol with `NSObjectProtocol` above it tells a class above. There
 // all of that may be left out, and a class has what its protocols ask for whether it was written or
-// not: `tableView(_:didSelectRowAt:)` of a `UITableViewController`.
+// not: `tableView(_:didSelectRowAt:)` of a `UITableViewController`. That is so of Apple's own,
+// which come from the other language, and of none that is written in Swift.
 fn (w: mut Program)->is_told(one: u32, env: u32) bool {
     let d: Decl = w.decl(one)
     if d.kind != Dk.Function {
         return false
     }
-    let given: u32 = w->type_of(one)
-    let above: u32 = w->superclass(w->own_type(w.subject(w.holder(one))), env)
+    var above: u32 = w->superclass(w->own_type(w.subject(w.holder(one))), env)
+    for above != 0 && !w.modules[usize(w.module_of(w.types.at(above).a))].library {
+        above = w->superclass(above, env)
+    }
+    if above == 0 {
+        return false
+    }
     for protocol in w->protocols_of(above) {
-        w->refine(protocol)
-        var tells: bool = false
-        for i in 0..<w.nominal(protocol).refines.len() {
-            let up: u32 = w.nominal(protocol).refines[i]
-            tells = tells || w.name_of(w.decl(up).name) == "NSObjectProtocol"
+        if w.modules[usize(w.module_of(protocol))].library && w->tells(protocol) {
+            if w->is_asked(one, protocol) {
+                return true
+            }
         }
-        if !tells {
+    }
+    return false
+}
+
+// Whether it has `NSObjectProtocol` right above it
+fn (w: mut Program)->tells(protocol: u32) bool {
+    w->refine(protocol)
+    for up in w.nominal(protocol).refines {
+        if w.name_of(w.decl(up).name) == "NSObjectProtocol" {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a member of a class is what one of its protocols asks for.
+fn (w: mut Program)->is_asked(one: u32, protocol: u32) bool {
+    let d: Decl = w.decl(one)
+    let given: u32 = w->type_of(one)
+    for asked in w->members_of(protocol, d.name) {
+        if (
+            (w.decl(asked).flags & D_REQUIREMENT) == 0
+            || w.decl(asked).kind != d.kind
+            || !w.same_labels(one, asked)
+        ) {
             continue
         }
-        for asked in w->members_of(protocol, d.name) {
-            if (
-                (w.decl(asked).flags & D_REQUIREMENT) == 0
-                || w.decl(asked).kind != d.kind
-                || !w.same_labels(one, asked)
-            ) {
-                continue
+        let said: u32 = w->type_of(asked)
+        if d.kind == Dk.Var {
+            if given == said {
+                return true
             }
-            let said: u32 = w->type_of(asked)
-            let count: usize = w.types.arity(given)
-            var same: bool = (
-                count == w.types.arity(said) && w.types.result(given) == w.types.result(said)
-            )
-            var i: usize = 0
-            for same && i < count {
-                same = w.types.param(given, i) == w.types.param(said, i)
-                i += 1
-            }
-            if same {
+            continue
+        }
+        let count: usize = w.types.arity(given)
+        var same: bool = (
+            count == w.types.arity(said) && w.types.result(given) == w.types.result(said)
+        )
+        var i: usize = 0
+        for same && i < count {
+            same = w.types.param(given, i) == w.types.param(said, i)
+            i += 1
+        }
+        if same {
+            return true
+        }
+    }
+    return false
+}
+
+// What a protocol of Objective-C's asks for is seen by it, without `@objc`.
+pub fn (w: mut Program)->is_asked_by_objc(one: u32) bool {
+    let kind: Dk = w.decl(one).kind
+    if kind != Dk.Function && kind != Dk.Var {
+        return false
+    }
+    for protocol in w->protocols_of(w->own_type(w.subject(w.holder(one)))) {
+        let there: bool = w.modules[usize(w.module_of(protocol))].library && w->tells(protocol)
+        if there || w.attribute_of(w.decl(protocol).mods, W_OBJC) != 0 {
+            if w->is_asked(one, protocol) {
                 return true
             }
         }

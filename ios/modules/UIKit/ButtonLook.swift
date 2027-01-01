@@ -117,10 +117,10 @@ extension UIButton.Configuration {
         switch cornerStyle {
         case .capsule: min(s.width, s.height) / 2
         case .fixed: background.cornerRadius
-        case .dynamic: min(usualCorner(.dynamic, buttonSize), min(s.width, s.height) / 2)
-        case .small: 5
-        case .medium: 7
-        case .large: 9
+        case .dynamic: min(background.cornerRadius, min(s.width, s.height) / 2)
+        case .small: 10
+        case .medium: 14
+        case .large: 20
         }
     }
     var titleFont: UIFont { .systemFont(ofSize: buttonSize == .mini || buttonSize == .small ? 15 : 17) }
@@ -148,9 +148,9 @@ extension UIButton.Configuration {
         if t?.characters.isEmpty == true { t = nil }
         l.font = font
         l.textColor = c
-        l.lineBreakMode = how
-        l.numberOfLines = how == .byWordWrapping || how == .byCharWrapping ? 0 : 1
         if let t {
+            l.lineBreakMode = how
+            l.numberOfLines = how == .byWordWrapping || how == .byCharWrapping ? 0 : 1
             let rich = NSMutableAttributedString(t), all = NSRange(location: 0, length: rich.length)
             var usual = AttributeContainer([.font: font, .foregroundColor: c])
             if let turn { usual = turn(usual) }
@@ -169,8 +169,8 @@ extension UIButton.Configuration {
         picture.image = i.map { i in
             guard i.symbolName != nil else { return i }
             let t = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i
-            if let p = c.preferredSymbolConfigurationForImage { return t.applyingSymbolConfiguration(p) ?? t }
-            return t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: c.titleFont.pointSize, scale: .large)) : t
+            let own = t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: c.titleFont.pointSize, scale: .large)) : t
+            return c.preferredSymbolConfigurationForImage.flatMap { own.applyingSymbolConfiguration($0) } ?? own
         }
         picture.tintColor = c.imageColorTransformer?(ink) ?? ink
         put(picture, i != nil)
@@ -181,7 +181,7 @@ extension UIButton.Configuration {
             put(spinner!, true)
         } else if let s = spinner { s.removeFromSuperview(); spinner = nil }
         let pops = c.indicator == .popup || c.indicator == .automatic && button.showsMenuAsPrimaryAction && button.changesSelectionAsPrimaryAction
-        if pops, mark.image == nil { mark.image = UIImage(systemName: "chevron.up.chevron.down")?.with(look: Symbol.Look(size: 13, scale: .small)).withRenderingMode(.alwaysTemplate) }
+        if pops, mark.image == nil { mark.image = UIImage(systemName: "chevron.up.chevron.down")?.with(look: Symbol.Look(size: 13, weight: 0.23)).withRenderingMode(.alwaysTemplate) }
         mark.tintColor = c.indicatorColorTransformer?(ink) ?? ink
         put(mark, pops)
     }
@@ -195,8 +195,8 @@ extension UIButton.Configuration {
         let c = seen, e = c.contentInsets, px = max(1, button.traitCollection.displayScale)
         var p = Places()
         let edge = c.imagePlacement, beside = !edge.contains(.top) && !edge.contains(.bottom), has = picture.superview != nil || spinner != nil
-        let a = around, full = spinner != nil ? CGSize(width: 20 + 1 / px, height: 20 + 1 / px) : has ? picture.image!.size : .zero, part = CGSize(width: full.width, height: full.height - a.top - a.bottom)
-        let sign = mark.superview == nil ? CGSize.zero : mark.image!.size, signRoom = sign == .zero ? 0 : sign.width + 5
+        let a = around, line = (c.titleFont.lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, part = CGSize(width: full.width, height: full.height - a.top - a.bottom)
+        let sign = mark.superview == nil ? CGSize.zero : mark.image!.size, signRoom = sign == .zero ? 0 : sign.width + 4
         let limit = (room?.width ?? most) - e.leading - e.trailing - signRoom, gap = has && (words.superview != nil || more.superview != nil) ? c.imagePadding : 0
         let left = beside ? limit - part.width - gap : limit
         func size(_ l: UILabel) -> CGSize { guard l.superview != nil else { return .zero }; let s = l.sizeThatFits(CGSize(width: left > 0 ? left : 0, height: 0)); return left > 0 ? CGSize(width: min(s.width, left), height: s.height) : s }
@@ -213,9 +213,9 @@ extension UIButton.Configuration {
         switch button.contentVerticalAlignment { case .center, .fill: y += down / 2; case .bottom: y += down; default: break }
         if button.contentHorizontalAlignment != .fill { free = 0 }
         (x, y) = ((x * px - 0.01).rounded() / px, (y * px - 0.01).rounded() / px)
-        let align: UIButton.Configuration.TitleAlignment = c.titleAlignment != .automatic ? c.titleAlignment : !has || !beside ? .center : edge.contains(.trailing) ? .trailing : .leading
+        let align: UIButton.Configuration.TitleAlignment = c.titleAlignment != .automatic ? c.titleAlignment : !beside ? .center : edge.contains(.trailing) ? .trailing : .leading
         var textAt = CGPoint(x: x, y: y + (inner.height - text.height) / 2), pictureAt = CGPoint(x: x, y: y + (inner.height - part.height) / 2)
-        if beside { if edge.contains(.trailing) { pictureAt.x = x + text.width + gap + free } else { textAt.x = x + part.width + gap } } else {
+        if beside { if edge.contains(.trailing) { pictureAt.x = x + text.width + gap + free } else { textAt.x = x + part.width + gap + (has ? free : 0) } } else {
             (textAt.x, pictureAt.x) = (x + (inner.width - text.width) / 2, x + (inner.width - part.width) / 2)
             if edge.contains(.top) { (pictureAt.y, textAt.y) = (y, y + part.height + gap) } else { (textAt.y, pictureAt.y) = (y, y + text.height + gap) }
         }
@@ -225,8 +225,9 @@ extension UIButton.Configuration {
         p.words = snap(CGRect(x: textAt.x + lie(t), y: textAt.y, width: t.width, height: t.height))
         p.more = snap(CGRect(x: textAt.x + lie(m), y: textAt.y + t.height + between, width: m.width, height: m.height))
         p.picture = snap(CGRect(x: pictureAt.x, y: pictureAt.y - a.top, width: full.width, height: full.height))
-        p.mark = snap(CGRect(x: x + inner.width + free + signRoom - sign.width, y: y + (inner.height - sign.height) / 2, width: sign.width, height: sign.height))
-        words.textAlignment = c.titleAlignment == .automatic && !has && more.superview == nil ? .natural : align == .center ? .center : (align == .trailing) != flip ? .right : .left
+        // It stands at the end, wherever the words are.
+        p.mark = snap(CGRect(x: all.width - e.trailing - sign.width, y: y + (inner.height - sign.height) / 2, width: sign.width, height: sign.height))
+        words.textAlignment = c.titleAlignment == .automatic && (!has || more.superview == nil) ? .natural : align == .center ? .center : (align == .trailing) != flip ? .right : .left
         more.textAlignment = words.textAlignment
         return p
     }

@@ -92,7 +92,7 @@ fn (w: mut Program)->is_objc(decl: u32) bool {
         }
         at = w->superclass(at, NO_GENERICS)
     }
-    return false
+    return w->is_asked_by_objc(decl)
 }
 
 fn (w: Program).has_objc_mark(mods: u32) bool {

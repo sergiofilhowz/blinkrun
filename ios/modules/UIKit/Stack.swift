@@ -106,7 +106,12 @@ import CoreGraphics
         var how = alignment
         if a == 0, how == .firstBaseline || how == .lastBaseline { how = .leading }
         let line = how == .fill || how == .leading ? start : how == .center ? middle : how == .trailing ? end : Side(how == .firstBaseline ? .firstBaseline : .lastBaseline)
-        for v in all.dropFirst() { say(first, line, .equal, v, line, 1, 0, 1000) }
+        // Only what has a line goes by it: all else begins, or ends, where the first of those does.
+        let lasts = how == .lastBaseline, lined = how == .firstBaseline || lasts ? all.firstIndex { t.hasLine($0, last: lasts) } ?? 0 : 0
+        for (i, v) in all.enumerated() where i != lined {
+            let side = lined == 0 && how != .firstBaseline && !lasts || t.hasLine(v, last: lasts) ? line : lasts ? end : start
+            if i < lined { say(v, side, .equal, all[lined], side, 1, 0, 1000) } else { say(all[lined], side, .equal, v, side, 1, 0, 1000) }
+        }
         if how == .fill {
             for v in all.dropFirst() { say(first, end, .equal, v, end, 1, 0, 1000) }
             if seen.isEmpty { return }

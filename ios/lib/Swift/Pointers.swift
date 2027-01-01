@@ -363,12 +363,12 @@ func withUnsafeBytes<T, R, E: Error>(of value: inout T, _ body: (UnsafeRawBuffer
 func withUnsafeMutableBytes<T, R, E: Error>(of value: inout T, _ body: (UnsafeMutableRawBufferPointer) throws(E) -> R) throws(E) -> R {
     return try body(UnsafeMutableRawBufferPointer(start: UnsafeMutableRawPointer(_address: _address(&value)), count: _size(T.self)))
 }
-func withUnsafeTemporaryAllocation<T, R>(of type: T.Type, capacity: Int, _ body: (UnsafeMutableBufferPointer<T>) throws -> R) rethrows -> R {
+func withUnsafeTemporaryAllocation<T, R, E: Error>(of type: T.Type, capacity: Int, _ body: (UnsafeMutableBufferPointer<T>) throws(E) -> R) throws(E) -> R {
     let all = UnsafeMutableBufferPointer<T>.allocate(capacity: capacity)
     defer { all.deallocate() }
     return try body(all)
 }
-func withUnsafeTemporaryAllocation<R>(byteCount: Int, alignment: Int, _ body: (UnsafeMutableRawBufferPointer) throws -> R) rethrows -> R {
+func withUnsafeTemporaryAllocation<R, E: Error>(byteCount: Int, alignment: Int, _ body: (UnsafeMutableRawBufferPointer) throws(E) -> R) throws(E) -> R {
     let all = UnsafeMutableRawBufferPointer.allocate(byteCount: byteCount, alignment: alignment)
     defer { all.deallocate() }
     return try body(all)

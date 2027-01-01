@@ -98,7 +98,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 before?.next = row
                 before = row
                 let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : n == 0 ? (tight ? 0 : 35) : 17.5
-                let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? 17.5 : 0
+                let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? n == parts.count - 1 ? 20 : 17.5 : 0
                 out.append(over + under + kind.side > 0 ? Padded(EdgeInsets(top: over, leading: kind.side, bottom: under, trailing: kind.side), row, self) : row)
             }
             for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: x, bottom: 6, trailing: x), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: kind.side, self)) }

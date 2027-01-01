@@ -131,8 +131,88 @@ fn (w: mut Program)->solve_parts(node: u32, literal: u32, to: u32, scope: u32) ?
     return out
 }
 
+// `c ? (a, b) : (d, e)` for a tuple whose types are all said: none of these says anything of the
+// others, and all at once each way of one would be tried with each of the rest. Null where that
+// isn't what it is, or something is wrong.
+fn (w: mut Program)->solve_apart(node: u32, to: u32, scope: u32) ?u32 {
+    if w.types.kind(to) != Kd.Tuple || w.types.has(to, HAS_VAR | HAS_OPAQUE) {
+        return null
+    }
+    for i in 0..<(usize(w.types.at(to).count) / 2) {
+        // What goes to an `Any` is what all the ways have in common.
+        if w.takes_all(w.types.part(to, 2 * i + 1)) {
+            return null
+        }
+    }
+    w->fold(node)
+    if !w.has_tuples(node) {
+        return null
+    }
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    let out: u32 = w->solve_ways(node, to, scope)
+    if w.problems.len() == told {
+        return out
+    }
+    w.log->keep_first(logged)
+    w.problems->keep_first(told)
+    return null
+}
+
+fn (w: Program).has_tuples(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Paren => return w.has_tuples(n.a)
+        Nk.Ternary => return w.has_tuples(n.b) || w.has_tuples(n.c)
+        Nk.Tuple => return w.p.tree.count(n.a) > 1
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->solve_ways(node: u32, to: u32, scope: u32) u32 {
+    let n: Node = w.node(node)
+    let count: usize = usize(w.types.at(to).count) / 2
+    var out: u32 = to
+    if n.kind == Nk.Paren {
+        out = w->solve_ways(n.a, to, scope)
+    } else if n.kind == Nk.Ternary {
+        w->solve(n.a, w->core_of(W_BIG_BOOL, []), scope)
+        w->solve_ways(n.b, to, scope)
+        w->solve_ways(n.c, to, scope)
+    } else if n.kind == Nk.Tuple && w.p.tree.count(n.a) == count && w.goes_by_place(n, to) {
+        var parts = List<u32>.new()
+        for i in 0..<count {
+            let item: Node = w.node(w.p.tree.item(n.a, i))
+            parts->push(item.a)
+            parts->push(w->solve(item.b, w.types.part(to, 2 * i + 1), scope))
+        }
+        out = w.types->make(Kd.Tuple, 0, parts)
+    } else {
+        return w->solve(node, to, scope)
+    }
+    w->type_note(node, out)
+    return out
+}
+
+// Whether the parts of a tuple that is written go to those of a type one after the other
+fn (w: Program).goes_by_place(n: Node, to: u32) bool {
+    for i in 0..<w.p.tree.count(n.a) {
+        let label: u32 = w.node(w.p.tree.item(n.a, i)).a
+        if label != 0 && label != w.types.part(to, 2 * i) {
+            return false
+        }
+    }
+    return true
+}
+
 // Solves an expression; `to` is the type it goes to, or 0. Its own type.
 pub fn (w: mut Program)->solve(node: u32, to: u32, scope: u32) u32 {
+    if to != 0 && !w.forward {
+        let out: ?u32 = w->solve_apart(node, to, scope)
+        if out != null {
+            return out
+        }
+    }
     let literal: u32 = w.long_literal(node)
     if literal != 0 && !w.forward {
         let out: ?u32 = w->solve_split(node, literal, to, scope)
@@ -916,7 +996,8 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
         Nk.Do => {
             let before: Caught = w->catches(n)
             w->each_way(n.a, scope, to, mut ways)
-            let error: u32 = w->caught(before)
+            let error: u32 = w->caught(before, n)
+            w->type_note(node, error)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->catch_scope(w.p.tree.item(n.b, i), error, scope)
@@ -1137,12 +1218,9 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             if wanted == 0 {
                 wanted = w->any_error()
             }
-            var type: u32 = w->solve(n.a, wanted, scope)
-            if w.throwing == 0 {
-                // Only calls say more of what they throw.
-                type = w->any_error()
-            }
-            w->throws(type)
+            w->solve(n.a, wanted, scope)
+            // Whatever it is: only calls and `do throws(E)` say more.
+            w->throws(w->any_error())
         }
         Nk.Break, Nk.Continue, Nk.Fallthrough => {}
         Nk.If => {
@@ -1185,7 +1263,8 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
         Nk.Do => {
             let before: Caught = w->catches(n)
             w->block(n.a, scope, mut f)
-            let error: u32 = w->caught(before)
+            let error: u32 = w->caught(before, n)
+            w->type_note(node, error)
             for i in 0..<w.p.tree.count(n.b) {
                 let c: Node = w.node(w.p.tree.item(n.b, i))
                 let inside: u32 = w->catch_scope(w.p.tree.item(n.b, i), error, scope)
@@ -1242,6 +1321,32 @@ fn (w: mut Program)->for_scope(node: u32, scope: u32) u32 {
         }
     }
     w.log->push(Note{ what: Nt.Type, how: 0, node: node, a: element, b: 0, c: 0 })
+    if element != T_ERROR && w.types.kind(type) != Kd.Any {
+        // What can be waited for, and what is there, are gone through in ways of their own.
+        var all: u32 = W_BIG_SEQUENCE
+        if (flags & 2) != 0 {
+            all = W_BIG_ASYNC_SEQUENCE
+        }
+        let lent: bool = (
+            all == W_BIG_SEQUENCE && w->satisfies(type, w.core_type(W_BIG_ITERABLE), w.env)
+        )
+        if !lent && !w->satisfies(type, w.core_type(all), w.env) {
+            let text: String = w->show_type(type)
+            w->problem(over, "`${text}` isn't a `${w.name_of(all)}`, as this `for` asks for")
+        }
+    }
+    if (flags & 2) != 0 && element != T_ERROR {
+        var error: u32 = w->member_type(type, W_BIG_FAILURE, w.env)
+        if w.types.kind(type) == Kd.Any {
+            error = w->bound_member(type, W_BIG_FAILURE)
+        }
+        if !w.is_never(error) {
+            w.log->push(
+                Note{ what: Nt.Does, how: u8(EFFECT_THROWS), node: node, a: error, b: 0, c: 0 },
+            )
+            w->throws(error)
+        }
+    }
     var inside: u32 = scope
     if (flags & 1) != 0 {
         inside = w->pattern(pattern, element, scope, false, 0)
@@ -1433,7 +1538,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 }
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
-    w->check_vars(node, false)
+    w->check_vars(node, false, false)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
@@ -1615,18 +1720,18 @@ fn (w: mut Program)->catches(n: Node) Caught {
         w.thrown = 0
         w.throwing = 0
         if n.c != 0 {
-            // `do throws(E)`
-            w.throwing = w->written(n.c)
+            w.throwing = w->type_at(n.c, w.s.ctx)
         }
     }
     return before
 }
 
 // After it: the type of what its `catch` gets.
-fn (w: mut Program)->caught(before: Caught) u32 {
+fn (w: mut Program)->caught(before: Caught, n: Node) u32 {
     var found: u32 = w.thrown
-    if w.catching && w.throwing != 0 {
-        found = w.throwing
+    if n.c != 0 {
+        // `do throws(E)`
+        found = w->type_at(n.c, w.s.ctx)
     }
     w.catching = before.catching
     w.thrown = before.thrown
@@ -2027,6 +2132,7 @@ fn (w: mut Program)->begin_body(decl: u32) {
     w.s.place = 0
     w.env = w->generics_of(decl)
     w.entry_self = 0
+    w.entry_accessor = 0
     w.told = w.problems.len()
 }
 
@@ -2038,6 +2144,10 @@ fn (w: mut Program)->end_body() {
     }
     let log: List<Note> = mem::replace(mut w.log, List<Note>.new())
     w->write(log)
+    let clean: bool = w.problems.len() == w.told
+    if clean && (w.whole || !w.modules[usize(w.module_of(w.s.ctx))].library) {
+        w->check_tries()
+    }
     w->check_places()
     w->check_covers()
     w->check_ways()
@@ -2085,7 +2195,30 @@ fn (w: mut Program)->write(notes: []Note) {
             }
             Nt.Forced => w.facts[at].flags |= FACT_FORCED
             Nt.Splat => w.facts[at].flags |= FACT_SPLAT
+            Nt.Does => w->keep_effects(n)
+            Nt.Later => {
+                w.facts[at].flags |= FACT_LATER
+                if (u32(n.how) & EFFECT_THROWS) != 0 {
+                    w.facts[at].flags |= FACT_LATER_THROWS
+                }
+                if (u32(n.how) & EFFECT_ASYNC) != 0 {
+                    w.facts[at].flags |= FACT_LATER_WAITS
+                }
+            }
             Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
+        }
+    }
+}
+
+fn (w: mut Program)->keep_effects(n: Note) {
+    let at: usize = usize(n.node)
+    if (u32(n.how) & EFFECT_ASYNC) != 0 {
+        w.facts[at].flags |= FACT_WAITS
+    }
+    if (u32(n.how) & EFFECT_THROWS) != 0 && !w.is_never(n.a) {
+        w.facts[at].flags |= FACT_THROWS
+        if w->said_error(n.a) != 0 {
+            w.errors->put(n.node, n.a)
         }
     }
 }
@@ -2352,6 +2485,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         let waits: bool = w.may_wait
         w.may_wait = (w.decl(decl).flags & D_ASYNC) != 0
         w->say_self(a)
+        w.entry_accessor = w.p.tree.item(list, i)
         w->check_body(inner, inside, result, builder)
         w.may_wait = waits
         if (a.a == W_X_MODIFY || a.a == W_X_READ) && w.ways.len() > 0 {
