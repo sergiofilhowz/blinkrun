@@ -5,7 +5,7 @@ import XCTest
 // The app under test: a process of its own, which whoever runs the tests opens when this one asks for it. The two talk through a
 // socket: a line for each request, and an answer for each one. What the app does with them is in UIKit/AskedApp.swift.
 
-@MainActor func _fail(_ why: String) { _XCTAutomationFail(why) }
+@MainActor func _fail(_ why: String, _ shows: [(String, Data, String)] = []) { _XCTAutomationFail(why, shows) }
 /// Lets the test's own work go on for a while.
 @MainActor func rest(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
@@ -18,6 +18,7 @@ import XCTest
     private var isBoard: Bool { bundle == "com.apple.springboard" }
     /// What the app calls itself
     var name: String { isOwn ? Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.bundleIdentifier ?? bundle : bundle }
+    override var words: String { "\(isOwn ? "Target Application" : "Application") '\(name)'" }
     /// What is open of each app: another object for the same app finds it here.
     private static var open: [String: Talk] = [:]
     private static let own = "the app under test"
@@ -35,29 +36,34 @@ import XCTest
 
     // MARK: Its life
 
-    public func launch() {
-        _step("Open \(name)") { start() }
-    }
-    private func start() {
-        guard isOwn else { unready("another app than the one under test: \(bundle)") }
-        terminate()
+    public func launch() { _step("Open \(name)") { _step("Launch \(name)") { start() } } }
+    private func start(opens url: URL? = nil) {
+        guard isOwn else {
+            // Apple's own are on every phone. Another one is only there where somebody has put it, and here nobody has.
+            if bundle.hasPrefix("com.apple.") { unready("another app than the one under test: \(bundle)") }
+            return _fail("Failed to launch \(bundle): The request to open \"\(bundle)\" failed. (Underlying Error: The operation couldn’t be completed. Application info provider (FBSApplicationLibrary) returned nil for \"\(bundle)\")")
+        }
+        if url == nil { terminate() } else { end() }
         Self.listen()
-        _step("Launch \(name)") {
-            let from = DispatchTime.now().uptimeNanoseconds
-            do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch the app: \(error)") }
-            let seen = DispatchTime.now().uptimeNanoseconds
-            settle()
-            XCTApplicationLaunchMetric._launches.append((from, seen, DispatchTime.now().uptimeNanoseconds))
-        }
+        let from = DispatchTime.now().uptimeNanoseconds
+        do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch \(name): \(error)") }
+        let seen = DispatchTime.now().uptimeNanoseconds
+        _step("Setting up automation session")
+        settle()
+        if let url { _ = talk?.ask("open \(url.absoluteString)"); settle(aloud: false) }
+        XCTApplicationLaunchMetric._launches.append((from, seen, DispatchTime.now().uptimeNanoseconds))
     }
-    public func terminate() { if let talk { _step("Terminate \(name):\(talk.pid)") { talk.end() } }; talk = nil }
+    func end() { talk?.end(); talk = nil }
+    public func terminate() { if let talk { _step("Terminate \(name):\(talk.pid)") { end() } } }
     public func activate() {
-        _step("Activate \(name)") {
-            // The phone's own is always there.
-            if isBoard { return }
-            if talk == nil { start() } else { _ = talk?.ask("back"); settle() }
+        // The phone's own is always there.
+        if isBoard { return }
+        _step("Open \(name)") {
+            if talk == nil { _step("Launch \(name)") { start() } } else { _step("Activate \(name)") { _ = talk?.ask("back"); settle() } }
         }
     }
+    /// It is open.
+    var isOpen: Bool { line != nil }
     public var state: State {
         if isBoard { return .runningForeground }
         guard let talk else { return .notRunning }
@@ -68,32 +74,46 @@ import XCTest
         }
     }
     @discardableResult public func wait(for s: State, timeout: TimeInterval) -> Bool {
+        _step("Wait for \(name) to become \(["Unknown", "Not Running", "Running Background Suspended", "Running Background", "Running Foreground"][Int(s.rawValue)])")
         let end = ProcessInfo.processInfo.systemUptime + timeout
         while state != s { if ProcessInfo.processInfo.systemUptime >= end { return false }; rest(0.05) }
         return true
     }
-    public func open(_ url: URL) { if talk == nil { launch() }; _ = talk?.ask("open \(url.absoluteString)"); settle() }
+    /// The app is opened with it, anew where it is open already.
+    public func open(_ url: URL) { _step("Open \(name) with URL \(url.absoluteString)") { _step("Launch \(name)") { start(opens: url) } } }
+    fileprivate func take(_ url: URL) { if talk == nil { start(opens: url) } else { _ = talk?.ask("open \(url.absoluteString)"); settle() } }
     /// What this process has used, for a metric
     fileprivate var used: _Used { talk.map { _Used.now(of: $0.pid) } ?? _Used() }
     /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
     private static func listen() {
         guard _DarwinNotes.also == nil else { return }
         // Where a test fails, the screen and what is on it are kept with the report.
-        _seesFailure = {
+        _seesFailure = { has in
             Self.open.sorted { $0.key < $1.key }.filter { !$0.value.isOver }.flatMap { bundle, _ in
                 let app = bundle == own ? XCUIApplication() : XCUIApplication(bundleIdentifier: bundle)
-                return [("Screenshot", app.picture().pngRepresentation, "public.png"), ("App UI hierarchy for \(app.name)", Data(app.debugDescription.utf8), "public.plain-text")]
+                return [("Screenshot", app.picture("").pngRepresentation, "public.png")] + (has ? [] : [("App UI hierarchy for \(app.name)", Data(app.debugDescription.utf8), "public.plain-text")])
             }
+        }
+        // An app that crashed is told of when the test is over.
+        _afterTest = {
+            let all = Self.crashed
+            Self.crashed = []
+            if !all.isEmpty { _step("Checking for reports corresponding to termination of \(all.count) app(s).") }
+            all.forEach(_XCTCrashFail)
         }
         _DarwinNotes.also = { name in DispatchQueue.main.async { MainActor.assumeIsolated { _askAll("note \(name)") } } }
         _DarwinNotes.pull = { MainActor.assumeIsolated { for t in open.values { t.bring() } } }
         XCTOSSignpostMetric._elsewhere = { a, b, c in MainActor.assumeIsolated { open.values.flatMap { $0.intervals(a, b, c) } } }
     }
+    /// What became of those that crashed in this test
+    fileprivate static var crashed: [String] = []
     public static func _askAll(_ s: String) { for t in open.values where !t.isOver { _ = t.ask(s) } }
 
     // MARK: What is asked of it
 
     private static var looks = 0
+    /// The room that it has, as it was last seen
+    private(set) var room = UIScreen.main.bounds
     /// All that it says of itself now.
     func look() -> Seen? {
         guard let told = line?.ask(isBoard ? "see board" : "see") else {
@@ -111,7 +131,7 @@ import XCTest
             at += 1
             s.elementType = ElementType(rawValue: type) ?? .other
             (s.isEnabled, s.isSelected, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0)
-            if s.elementType != .application { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
+            if s.elementType == .window { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))
             (s.identifier, s.label, s.title) = (w[7], w[8], w[9])
@@ -123,16 +143,19 @@ import XCTest
             s.isMain = s.elementType == .window && root?.kids.count == 1
             above.append(s)
         }
+        if let root { room = root.frame }
         return root
     }
     /// Waits until nothing moves in it any more.
-    func settle() { _step("Wait for \(name) to idle"); _ = line?.ask("rest") }
+    func settle(aloud: Bool = true) { if aloud { _step("Wait for \(name) to idle") }; _ = line?.ask("rest") }
     /// Waits for so long, or until its screen has come to rest as another one.
     func stir(_ most: TimeInterval) { rest(line?.ask("stir \(most)") == nil ? most : 0) }
-    /// What lies over one of its elements and waits for an answer: whose it is, what it is called, and the answer that only makes it go.
-    func over(_ s: Seen) -> (XCUIApplication, String, String)? {
-        guard !isBoard, let w = talk?.ask("over \(s.at)").map({ String(decoding: $0, as: UTF8.self).components(separatedBy: "\u{1F}") }), w.count == 3 else { return nil }
-        return (w[0] == "board" ? XCUIApplication(bundleIdentifier: "com.apple.springboard") : self, w[1], w[2])
+    /// What lies over one of its elements and waits for an answer: whose it is, what it is called, whether that is its identifier, and the answer that
+    /// only makes it go, which is a no or what is suggested.
+    struct Over { let whose: XCUIApplication, name: String, isNamed: Bool, answer: String, isNo: Bool }
+    func over(_ s: Seen) -> Over? {
+        guard !isBoard, let w = talk?.ask("over \(s.at)").map({ String(decoding: $0, as: UTF8.self).components(separatedBy: "\u{1F}") }), w.count == 5 else { return nil }
+        return Over(whose: w[0] == "board" ? XCUIApplication(bundleIdentifier: "com.apple.springboard") : self, name: w[1].isEmpty ? w[2] : w[1], isNamed: !w[1].isEmpty, answer: w[3], isNo: w[4] == "no")
     }
     private func words(_ s: String) -> [Double]? { line?.ask(s).map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Double($0) } } }
     /// Where a finger gets hold of it, or nil where something else is over it.
@@ -147,7 +170,7 @@ import XCTest
         drag(CGPoint(x: x(from), y: r.midY), to: CGPoint(x: x(to), y: r.midY), after: 0.25, speed: 500, then: 0)
     }
     func turnWheel(_ s: Seen, to v: String) -> Bool { words("wheel \(s.at) \(v)") == [1] }
-    func picture() -> XCUIScreenshot { XCUIScreenshot(line?.ask("picture").map { Data($0) } ?? Data()) }
+    func picture(_ name: String) -> XCUIScreenshot { XCUIScreenshot(line?.ask("picture").map { Data($0) } ?? Data(), name) }
 
     // MARK: Fingers and keys
 
@@ -228,7 +251,7 @@ import XCTest
     /// has the speed in it. Gives what is wrong with the scale.
     func pinch(_ whole: CGRect, _ scale: CGFloat, _ speed: CGFloat) -> String? {
         // It keeps off the edges of the screen, where a finger leads back.
-        let r = whole.intersection(frame.insetBy(dx: 50, dy: 50)), c = CGPoint(x: r.midX, y: r.midY)
+        let r = whole.intersection(room.insetBy(dx: 50, dy: 50)), c = CGPoint(x: r.midX, y: r.midY)
         let near = CGPoint(x: 5, y: 5), far = CGPoint(x: max(5.01, r.width / 2 - 5), y: max(5.01, r.height / 2 - 5))
         let way = hypot(far.x - near.x, far.y - near.y), u = CGPoint(x: (far.x - near.x) / way, y: (far.y - near.y) / way)
         let from = scale > 1 ? near : far, size = hypot(from.x, from.y), goes = (scale - 1) * size, most = 1 + way / size, least = 1 - way / size
@@ -320,7 +343,7 @@ import XCTest
         while true {
             var one = pollfd(fd: door, events: Int16(POLLIN), revents: 0)
             if poll(&one, 1, 50) > 0 { break }
-            if let why = Self.why(path) { throw XCUIError(why: "it ended before it was open, \(why)") }
+            if let why = Self.why(path) { throw XCUIError(why: "it ended before it was open\(why)") }
             if ProcessInfo.processInfo.systemUptime > end { throw XCUIError(why: "it isn't open after \(Int(Self.patience)) s" + Self.stop(path)) }
         }
         file = accept(door, nil, nil)
@@ -370,14 +393,17 @@ import XCTest
         close(file)
         let end = ProcessInfo.processInfo.systemUptime + 2
         while Self.why(path) == nil, ProcessInfo.processInfo.systemUptime < end { usleep(5000) }
-        if let why = Self.why(path), !why.isEmpty { _XCTSystemFail("The app crashed, \(why)") }
+        guard let why = Self.why(path), !why.isEmpty else { return }
+        // What isn't ready here is nothing that Apple's would do: that is said at once.
+        if why.hasPrefix("not ready") { return _XCTSystemFail("The app stopped, \(why)") }
+        XCUIApplication.crashed.append("\(XCUIApplication().name) crashed\(why)")
     }
     /// How the app of a socket ended, in words; "" where it meant to.
     private static func why(_ path: String) -> String? {
         guard let all = try? String(contentsOfFile: path + ".over", encoding: .utf8), let code = all.split(separator: "\n").first.flatMap({ Int($0) }) else { return nil }
         guard code != 0, code != 265 else { return "" }
         let lines = all.split(separator: "\n").dropFirst(), told = lines.filter { $0.hasPrefix("not ready: ") || $0.hasPrefix("not understood: ") || $0.hasPrefix("Fatal error") || $0.contains("Fatal error: ") }
-        return (code > 256 ? "by signal \(code - 256)" : "with \(code)") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
+        return (code == 86 ? "not ready: " : told.isEmpty ? code > 256 ? ", by signal \(code - 256)" : ", with \(code)" : "") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
     }
     private var brought: [String: Int] = [:], last = 0.0
     /// Notifications that it posted since the last time are posted here.
@@ -405,7 +431,8 @@ import XCTest
     @_foreign("XCUIDeviceButton") public enum Button: Int, Sendable { case home = 1, volumeUp, volumeDown, action, camera }
     @_foreign("XCUIDeviceAppearance") public enum Appearance: Int, Sendable { case unspecified, light, dark }
     public static let shared = XCUIDevice()
-    private var held = UIDeviceOrientation.portrait, look = Appearance.light
+    /// Nobody knows how it is held until somebody has said so.
+    private var held = UIDeviceOrientation.unknown, look = Appearance.light
     /// A test that is run once for each way that its app can be shown finds the phone so; the next one finds it as it was.
     private var borrowed: (by: XCTestCase, held: UIDeviceOrientation, look: Appearance)?
     private func take() {
@@ -416,22 +443,35 @@ import XCTest
         light(Appearance(rawValue: way.look) ?? .light)
     }
     /// Something isn't as it was: an app that is open is told of it.
-    private func turn(_ o: UIDeviceOrientation) { if o != held { held = o; XCUIApplication._askAll("turn \(o.rawValue)"); XCUIApplication._askAll("rest") } }
+    private func turn(_ o: UIDeviceOrientation) {
+        let was = held == .unknown ? .portrait : held, new = o == .unknown ? .portrait : o
+        held = o
+        if new != was { XCUIApplication._askAll("turn \(new.rawValue)"); XCUIApplication._askAll("rest") }
+    }
     private func light(_ a: Appearance) { if a != look { look = a; XCUIApplication._askAll("look \(a == .dark ? "dark" : "light")"); XCUIApplication._askAll("rest") } }
-    public var orientation: UIDeviceOrientation { get { take(); return held } set { take(); _step("Set device orientation to \(newValue)") { turn(newValue) } } }
-    public var appearance: Appearance { get { take(); return look } set { take(); _step("Set device appearance to \(newValue)") { light(newValue) } } }
+    private func rested() { let app = XCUIApplication(); if app.isOpen { _step("Wait for \(app.name) to idle") } }
+    public var orientation: UIDeviceOrientation {
+        get { take(); _step("Getting device orientation"); return held }
+        set {
+            take()
+            let words = _Configuration.ways[newValue.rawValue] ?? "Unknown"
+            _step("Setting device orientation to \(words)") { if held != newValue { _step("Device orientation changed to \(words)") }; turn(newValue); rested() }
+        }
+    }
+    public var appearance: Appearance { get { take(); return look } set { take(); _step("Setting appearance mode to \(newValue == .dark ? "Dark" : "Light")") { light(newValue); rested() } } }
+    public override var description: String { "Local device" }
     /// What an app finds as it opens.
     var told: [String: String] {
         take()
         var all: [String: String] = [:]
         if look == .dark { all["BLINKRUN_LOOK"] = "dark" }
-        if held != .portrait { all["BLINKRUN_HELD"] = String(held.rawValue) }
+        if held != .portrait, held != .unknown { all["BLINKRUN_HELD"] = String(held.rawValue) }
         if location != nil { all["BLINKRUN_PLACE"] = Self.words }
         return all
     }
     public func press(_ b: Button) {
         guard b == .home else { unready("the \(b) button of the phone") }
-        _step("Press the Home button") { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") }
+        _step("Pressing Home button") { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") }
     }
     public func hasHardwareButton(_ b: Button) -> Bool { b != .camera }
     public var supportsPointerInteraction: Bool { false }
@@ -450,10 +490,10 @@ public var XCUI_UI_TESTING_AVAILABLE: Int32 { 1 }
     public func open(_ url: URL) {
         let app = XCUIApplication(), types = Bundle(path: ProcessInfo.processInfo.environment["BLINKRUN_BUNDLE"] ?? "")?.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
         guard let scheme = url.scheme, types.contains(where: { ($0["CFBundleURLSchemes"] as? [String] ?? []).contains { $0.lowercased() == scheme.lowercased() } }) else { unready("opening \(url) in another app than the one under test") }
-        app.open(url)
+        _step("Opening default application for URL \(url.absoluteString)") { app.take(url) }
     }
 }
-@MainActor @preconcurrency public final class XCUISiriService: NSObject { public func activate(voiceRecognitionText: String) { unready("Siri, which a test wants to ask “\(voiceRecognitionText)”") } }
+@MainActor @preconcurrency public final class XCUISiriService: NSObject { public override var debugDescription: String { "Query chain:\n →Find: Application 'com.apple.siri'\n" }; public func activate(voiceRecognitionText: String) { unready("Siri, which a test wants to ask “\(voiceRecognitionText)”") } }
 @MainActor @preconcurrency public final class XCUIHinge: NSObject { public var angle: CGFloat = 180 }
 public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIVoiceOverService: NSObject {
@@ -481,24 +521,27 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIScreen: NSObject, XCUIScreenshotProviding {
     public static let main = XCUIScreen()
     public static var screens: [XCUIScreen] { [main] }
-    public func screenshot() -> XCUIScreenshot { XCUIApplication().picture() }
+    public func screenshot() -> XCUIScreenshot { XCUIApplication().picture("Screenshot of main screen (ID 1)") }
+    public override var description: String { "XCUIScreen (displayID: 1, main: YES, integrated)" }
 }
 @MainActor @preconcurrency public final class XCUIScreenshot: NSObject {
     public let pngRepresentation: Data
-    init(_ d: Data) { pngRepresentation = d }
+    /// As what it is put by
+    let name: String
+    init(_ d: Data, _ n: String) { (pngRepresentation, name) = (d, n) }
     public var image: UIImage { UIImage(data: pngRepresentation, scale: UIScreen.main.scale) ?? UIImage() }
     func part(_ r: CGRect) -> XCUIScreenshot {
         let k = UIScreen.main.scale
         guard let all = image.cgImage, let cut = all.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral) else { return self }
-        return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data())
+        return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data(), name)
     }
 }
-extension XCTCPUMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
+extension XCTCPUMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_of: a.name) { a.used } } }
 extension XCTHitchMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init() } }
-extension XCTMemoryMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
-extension XCTStorageMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_asking: { a.used }) } }
+extension XCTMemoryMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_of: a.name) { a.used } } }
+extension XCTStorageMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_of: a.name) { a.used } } }
 extension XCTAttachment {
-    @MainActor public convenience init(screenshot s: XCUIScreenshot) { self.init(data: s.pngRepresentation, uniformTypeIdentifier: "public.png") }
-    @MainActor public convenience init(screenshot s: XCUIScreenshot, quality: ImageQuality) { self.init(screenshot: s) }
+    @MainActor public convenience init(screenshot s: XCUIScreenshot) { self.init(data: s.pngRepresentation, uniformTypeIdentifier: "public.png"); name = s.name.isEmpty ? nil : s.name + ".png" }
+    @MainActor public convenience init(screenshot s: XCUIScreenshot, quality: ImageQuality) { if quality == .original { self.init(screenshot: s) } else { self.init(data: s.image.jpegData(compressionQuality: quality == .low ? 0.3 : 0.7) ?? Data(), uniformTypeIdentifier: "public.jpeg"); name = s.name.isEmpty ? nil : s.name + ".jpeg" } }
 }
 

@@ -34,14 +34,42 @@ final class AskingTests: XCTestCase {
 
     func testAMonitorAnswersThePhone() {
         _ = addUIInterruptionMonitor(withDescription: "camera") { alert in
-            XCTAssertTrue(alert.label.contains("Camera"))
-            alert.buttons["Allow"].tap()
+            XCTAssertTrue(alert.label.hasSuffix("to access your camera?"), alert.label)
+            XCTAssertEqual(alert.identifier, "kTCCServiceCamera-alert")
+            // Each of its buttons has another one in it, which is called the same.
+            XCTAssertEqual(alert.buttons.matching(identifier: "Allow").count, 2)
+            alert.buttons["Allow"].firstMatch.tap()
             return true
         }
         app.buttons["Camera"].tap()
         XCTAssertTrue(phone.alerts.firstMatch.waitForExistence(timeout: 2))
         app.buttons["Count"].tap()
         XCTAssertEqual(heard, "Heard camera")
+    }
+
+    /// What nobody takes care of: a question of the phone's gets the answer that it suggests, one of the app's its no.
+    func testWithoutAMonitor() {
+        app.buttons["Camera"].tap()
+        XCTAssertTrue(phone.alerts.firstMatch.waitForExistence(timeout: 2))
+        app.buttons["Count"].tap()
+        XCTAssertEqual(heard, "Heard camera")
+        app.buttons["Ask"].tap()
+        XCTAssertTrue(app.alerts["Sure?"].waitForExistence(timeout: 2))
+        app.buttons["Count"].tap()
+        XCTAssertEqual(heard, "Heard no")
+        XCTAssertEqual(app.staticTexts["count"].label, "Counted 2")
+    }
+
+    /// Whoever says so ten times isn't believed any more.
+    func testAMonitorThatOnlySaysSo() {
+        var asked = 0
+        _ = addUIInterruptionMonitor(withDescription: "liar") { _ in asked += 1; return true }
+        app.buttons["Ask"].tap()
+        XCTAssertTrue(app.alerts["Sure?"].waitForExistence(timeout: 2))
+        XCTExpectFailure { $0.compactDescription.hasPrefix("Failed to tap \"Count\" Button: Handler claimed to have handled \"Sure?\" Alert but it's still interrupting Button, {{") }
+        continueAfterFailure = true
+        app.buttons["Count"].tap()
+        XCTAssertEqual(asked, 10)
     }
 
     func testThePhonesAlertIsInSpringboard() {
@@ -59,7 +87,7 @@ final class AskingTests: XCTestCase {
 
     func testThePhoneAsksOnce() {
         app.buttons["Camera"].tap()
-        phone.alerts.buttons["Allow"].tap()
+        phone.alerts.buttons["Allow"].firstMatch.tap()
         app.terminate()
         app.launch()
         app.buttons["Camera"].tap()
@@ -86,7 +114,7 @@ final class LaunchTests: XCTestCase {
         app.launch()
         let lies = app.frame.width > app.frame.height
         XCTAssertEqual(lies, XCUIDevice.shared.orientation.isLandscape)
-        XCTAssertEqual(app.staticTexts.firstMatch.verticalSizeClass, lies ? .compact : .regular)
+        XCTAssertEqual(app.windows.firstMatch.verticalSizeClass, lies ? .compact : .regular)
     }
     func testLettersByAnArgument() {
         let app = XCUIApplication()

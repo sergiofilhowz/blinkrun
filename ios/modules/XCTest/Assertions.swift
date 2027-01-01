@@ -35,9 +35,16 @@ struct UnwrappingOptional: Error, CustomNSError {
 }
 
 /// What a test of the interface couldn't do: it ends with that, whatever it says of going on.
-public func _XCTAutomationFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, ._automation, ends: true) }
+public func _XCTAutomationFail(_ m: String, _ shows: [(String, Data, String)] = []) { let (f, l) = Going.caller(); Going.fail(m, f, l, ._automation, ends: true, shows: shows.map { XCTAttachment(uniformTypeIdentifier: $0.2, name: $0.0, payload: $0.1) }) }
 /// Something around the test went wrong; it goes on.
 public func _XCTSystemFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, .system) }
+/// The app ended by itself while the test was on, which is found out at its end.
+@MainActor public func _XCTCrashFail(_ m: String) {
+    let test = Going.now?.test
+    test?.place = .unknown
+    Going.fail(m, "<unknown>", 0, ._automation)
+    test?.place = nil
+}
 /// What nobody may do, in the words of the exception that Apple's throws.
 public func _XCTException(_ m: String, _ name: String) { Going.breaks(m, name) }
 public func XCTFail(_ m: String = "", file: StaticString = #filePath, line: UInt = #line) { Going.fail("failed" + (m.isEmpty ? "" : " - \(m)"), "\(file)", line) }
