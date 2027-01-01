@@ -2199,6 +2199,10 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 if type == 0 && b.literals != 0 {
                     // `(x ? 1 : 0) | y`
                     type = w->type_of_literals(b.literals)
+                    if type != 0 && (b.literals & (u32(1) << LIT_NIL)) != 0 {
+                        // `[nil, 1].last! == 1`
+                        type = w->optional(type)
+                    }
                 }
                 if type == 0 {
                     // `(x ? [1] : []) + (y ? [2] : [])`
@@ -2632,6 +2636,13 @@ fn (b: Bounds).is_of_lists() bool {
     )
 }
 
+// Whether what goes into it is one literal of a list or of a dictionary, or some of the same kind.
+fn (b: Bounds).has_lists() bool {
+    return (
+        b.is_of_lists() || (b.below == 1 && b.lower == 0 && b.upper == 0 && b.lists + b.tables == 1)
+    )
+}
+
 // Whether it can only be the one thing that goes into it.
 fn (b: Bounds).is_direct() bool {
     return b.conforms && b.only != 0 && b.below == 1 && b.upper == 0
@@ -2945,6 +2956,14 @@ fn (w: mut Program)->next_step() Step {
             Ck.Wrap => {
                 // `let x: Int? = try? f { throw Bad() }`: what it goes to says what is tried.
                 let goal: u32 = w->head(c.b)
+                let from: u32 = w->head(c.a)
+                if best.rank > 189 && w.types.kind(from) == Kd.Var {
+                    // `[[1]].first?[0] == x`: whichever number it is, it isn't an optional.
+                    let b: Bounds = w->bounds_of(from)
+                    if b.literals != 0 && b.lower == 0 && (b.literals & (u32(1) << LIT_NIL)) == 0 {
+                        best = Step{ kind: Sk.Wrap, at: u32(i), rank: 189 }
+                    }
+                }
                 if best.rank > 440 && w.types.kind(goal) != Kd.Var {
                     best = Step{ kind: Sk.Wrap, at: u32(i), rank: 440 }
                 }
@@ -3109,6 +3128,18 @@ fn (w: mut Program)->next_step() Step {
         }
         if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
+            rank = 189
+        }
+        if (
+            rank > 189
+            && info.kind == V_PLAIN
+            && b.lower == 0
+            && (b.literals != 0 || b.has_lists())
+            && best.rank > 189
+            && w->is_member_base(i)
+        ) {
+            // `["a"].first?.isEmpty == false`, `[[1]].first?.count == 1`: what is asked of the text
+            // or the list says what is compared.
             rank = 189
         }
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
@@ -3478,12 +3509,13 @@ fn (w: mut Program)->is_asked_member(v: u32) bool {
     return false
 }
 
+// Whether something is asked of this variable: a member, or what is in it.
 fn (w: mut Program)->is_member_base(variable: usize) bool {
     var at: u32 = w.s.infos[variable].wait
     for at != 0 {
         let one: Wait = w.s.waits[usize(at)]
         let c: Con = w.s.cons[usize(one.con)]
-        if c.kind == Ck.Member && !c.done {
+        if (c.kind == Ck.Member || c.kind == Ck.Unwrap) && !c.done {
             let base: u32 = w->head(c.a)
             if w.types.kind(base) == Kd.Var && usize(w.types.at(base).a - w.s.base) == variable {
                 return true
@@ -3812,6 +3844,8 @@ fn (w: mut Program)->try_types(v: u32) bool {
         }
     } else if b.is_direct() && info.kind == V_PLAIN {
         ways->push(b.only)
+    } else if info.kind == V_PLAIN && b.has_lists() {
+        ways->push(w->default_type(b.only))
     } else if b.lower != 0 {
         var first: u32 = b.lower
         if (b.literals & (u32(1) << LIT_NIL)) != 0 && w.unwrapped(first) == 0 {

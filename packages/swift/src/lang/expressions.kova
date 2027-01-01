@@ -288,7 +288,9 @@ fn (p: mut Parser)->member_name() u32 {
 // `<Int>` and `(x:_:)` after a name.
 fn (p: mut Parser)->with_arguments(name: u32, at: u32) u32 {
     var id: u32 = name
-    if p.begins('<') && !p.tok.fresh && p.tok.at == p.last_end {
+    // `V<-1>()` isn't one in an expression: `<-` is an operator there, which nobody has.
+    let joined: bool = p.tok.end > p.tok.at + 1 && p.src[usize(p.tok.at) + 1] == '-'
+    if p.begins('<') && !joined && !p.tok.fresh && p.tok.at == p.last_end {
         let here: Place = p.place()
         // Only what reads as a list of types, with the right thing after it, is one.
         if p->angles_are_types() {
