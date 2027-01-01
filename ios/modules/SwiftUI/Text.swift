@@ -55,7 +55,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { say(formatter.string(for: v) ?? "\(v)") }
-        public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { say(format.format(v)) }
+        public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces.append(.value("%@", .of(format.format(v), v))) }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
     private let pieces: [Piece]
@@ -103,14 +103,15 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         }
         // A letter that no text has stands for each value and each other text, whose own marks don't count.
         var held: [Piece] = [], words = ""
-        for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(0xF0000 + UInt32(held.count))!); held.append(one) } }
-        func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - 0xF0000; return held.indices.contains(n) ? held[n] : nil }
+        for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(AttributedString.firstPlace + UInt32(held.count))!); held.append(one) } }
+        func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - Int(AttributedString.firstPlace); return held.indices.contains(n) ? held[n] : nil }
         func said(_ s: String) -> String { s.unicodeScalars.reduce(into: "") { if case .value(let mark, let v)? = place($1) { $0 += v.said(mark, l) } else { $0.unicodeScalars.append($1) } } }
         guard var read = try? AttributedString(markdown: words, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [Inline(said: said(words))] }
         // `^[3 cup](inflect: true)`: words that go with a number, which has to be there to be counted.
         if words.contains("^["), read.runs.contains(where: { $0.inflect != nil }) {
-            read = read.runs.reduce(into: AttributedString()) { $0 += AttributedString(said(String(read[$1.range].characters)), attributes: $1.attributes) }
-            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text: .some(nil) } })
+            read = read.filled(held.enumerated().map { n, one in
+                if case .value(let mark, let v) = one { .init(v.said(mark, l), v, n) } else { .init(String(UnicodeScalar(AttributedString.firstPlace + UInt32(n))!), .words(""), n) }
+            }).inflected((bundle ?? .main).tongue(l))
         }
         var out: [Inline] = []
         for run in read.runs {

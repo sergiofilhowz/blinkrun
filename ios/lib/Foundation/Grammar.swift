@@ -1,5 +1,6 @@
-// Words that go with the number beside them: `^[3 cup](inflect: true)` is "3 cups". It is done in English; words of another language
-// stay as they are written. Apple's has the grammar of whole languages behind it: what is here is the noun that a number counts.
+// Words that go with the number beside them: `^[\(3) cup](inflect: true)` is "3 cups". It is done in English; words of another language
+// stay as they are written. Apple's has the grammar of whole languages behind it; what is here bends the same word as that does, which
+// isn't always the one that a reader would take: "2 cup and saucers", "2 day ago".
 
 /// What a word is in its language.
 public struct Morphology: Hashable, Codable, Sendable {
@@ -29,12 +30,18 @@ public struct Morphology: Hashable, Codable, Sendable {
 public enum InflectionRule: Hashable, Codable, Sendable {
     case automatic, explicit(Morphology)
     public init(morphology m: Morphology) { self = .explicit(m) }
-    public static func canInflect(language l: String) -> Bool { Grammar.knows(l) }
-    public static var canInflectPreferredLocalization: Bool { Grammar.knows(Bundle.main.preferredLocalizations.first ?? "en") }
+    /// Apple's can in all of these, and here the words of all but English stay as they are.
+    public static func canInflect(language l: String) -> Bool { ["en", "es", "fr", "de", "it", "pt"].contains(String(l.prefix { $0 != "-" && $0 != "_" })) }
+    public static var canInflectPreferredLocalization: Bool { canInflect(language: Bundle.main.preferredLocalizations.first ?? "en") }
 }
 extension AttributeScopes.FoundationAttributes {
     public enum InflectionRuleAttribute: CodableAttributedStringKey { public typealias Value = InflectionRule; public static let name = "NSInflect", markdownName = "inflect" }
     public enum MorphologyAttribute: CodableAttributedStringKey { public typealias Value = Morphology; public static let name = "NSMorphology", markdownName = "morphology" }
+    /// A number that was put between words, which those go with.
+    public enum LocalizedNumericArgumentAttribute: CodableAttributedStringKey {
+        public enum Value: Hashable, Codable, Sendable { case int(Int64), uint(UInt64), double(Double) }
+        public static let name = "Foundation.LocalizedNumericArgumentAttribute"
+    }
     public enum InflectionAlternativeAttribute: CodableAttributedStringKey { public typealias Value = AttributedString; public static let name = "NSInflectionAlternative", markdownName = "inflectionAlternative" }
     public enum AgreementArgumentAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementArgument", markdownName = "agreeWithArgument" }
     public enum AgreementConceptAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementConcept", markdownName = "agreeWithConcept" }
@@ -45,11 +52,10 @@ extension NSAttributedString.Key {
 }
 
 extension AttributedString {
-    /// With the words that were told to be bent: in English those that a number counts.
-    public func inflected() -> AttributedString { inflected(Bundle.main.preferredLocalizations.first ?? "en", []) }
+    /// With the words that were told to be bent: in English the one that goes with the first number that was put between them.
+    public func inflected() -> AttributedString { inflected(Bundle.main.preferredLocalizations.first ?? "en") }
 
-    /// `counts`: the values of the text, for a word that goes with one of them (`agreeWithArgument: 1`).
-    @_spi(Modules) public func inflected(_ language: String, _ counts: [Double?]) -> AttributedString {
+    @_spi(Modules) public func inflected(_ language: String) -> AttributedString {
         typealias All = AttributeScopes.FoundationAttributes
         guard parts.contains(where: { $0.look[All.InflectionRuleAttribute.self] != nil }) else { return self }
         var out = self, i = parts.count
@@ -57,19 +63,53 @@ extension AttributedString {
         while i > 0 {
             i -= 1
             guard let rule = parts[i].look[All.InflectionRuleAttribute.self] else { continue }
-            let z = end(i)
-            func same(_ a: AttributeContainer) -> Bool { a[All.InflectionRuleAttribute.self] == rule && a[All.AgreementArgumentAttribute.self] == parts[i].look[All.AgreementArgumentAttribute.self] }
-            while i > 0, same(parts[i - 1].look) { i -= 1 }
-            let look = parts[i].look, from = parts[i].start, s = words(from, z)
+            let z = end(i), last = i
+            while i > 0, parts[i - 1].look[All.InflectionRuleAttribute.self] == rule { i -= 1 }
+            var look = parts[i].look
             if look[All.AgreementConceptAttribute.self] != nil || look[All.ReferentConceptAttribute.self] != nil { unready("words that go with a concept (agreeWithConcept) in an AttributedString") as Void }
-            var number: Morphology.GrammaticalNumber?
-            if case .explicit(let m) = rule { number = m.number } else if let n = look[All.AgreementArgumentAttribute.self], n > 0, n <= counts.count, let c = counts[n - 1] { number = abs(c) == 1 ? .singular : .plural }
-            for (r, word) in Grammar.bent(s, in: look[All.LanguageIdentifierAttribute.self] ?? language, number).reversed() {
-                let a = from + s.prefix(r.lowerBound).utf8.count, e = a + s.dropFirst(r.lowerBound).prefix(r.count).utf8.count
-                out.replace(a..<e, AttributedString(word, attributes: parts[part(a)].look))
+            var isMany = false
+            if case .explicit(let m) = rule { isMany = m.number != nil && m.number != .singular } else if let n = (i...last).lazy.compactMap({ parts[$0].look[All.LocalizedNumericArgumentAttribute.self] }).first {
+                isMany = switch n { case .int(let n): abs(n) != 1; case .uint(let n): n != 1; case .double(let d): abs(d) != 1 }
             }
+            let s = words(parts[i].start, z)
+            guard isMany, Grammar.knows(look[All.LanguageIdentifierAttribute.self] ?? language), let new = Grammar.many(s) else { continue }
+            // All of it looks as its beginning then, and a bold word in it isn't bold any more.
+            look[All.InflectionRuleAttribute.self] = nil
+            out.replace(parts[i].start..<z, AttributedString(new, attributes: look))
         }
         out.look(0..<out.text.utf8.count) { $0[All.InflectionRuleAttribute.self] = nil }
+        return out
+    }
+
+    /// What goes to the place of a letter that no text has: a value, which one it is, and its words.
+    @_spi(Modules) public struct Filling { public let words: String, held: Between, index: Int; public init(_ w: String, _ h: Between, _ i: Int) { (words, held, index) = (w, h, i) } }
+    /// The first of those letters; the next ones are for the values after it.
+    @_spi(Modules) public static let firstPlace: UInt32 = 0xF0000
+    /// With the values in the places of their letters, each number being known as one.
+    @_spi(Modules) public func filled(_ all: [Filling], numbered: Bool = false) -> AttributedString {
+        typealias All = AttributeScopes.FoundationAttributes
+        func number(_ h: Between) -> All.LocalizedNumericArgumentAttribute.Value? { switch h { case .words: nil; case .whole(let n): .int(n); case .natural(let n): .uint(n); case .real(let d): .double(d); case .styled(_, let h): number(h) } }
+        func filling(_ u: UnicodeScalar) -> Filling? { u.value >= Self.firstPlace && Int(u.value - Self.firstPlace) < all.count ? all[Int(u.value - Self.firstPlace)] : nil }
+        guard text.unicodeScalars.contains(where: { filling($0) != nil }) || parts.contains(where: { $0.look[All.LinkAttribute.self] != nil }) else { return self }
+        var out = AttributedString()
+        for i in parts.indices {
+            var look = parts[i].look, s = ""
+            if let u = look[All.LinkAttribute.self]?.absoluteString, u.contains("%F3%B") {
+                var new = u
+                for (n, one) in all.enumerated() { new = new.replacingOccurrences(of: "%F3%B\(n >> 12)%\(String(0x80 + n >> 6 & 63, radix: 16, uppercase: true))%\(String(0x80 + n & 63, radix: 16, uppercase: true))", with: one.words.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "") }
+                look[All.LinkAttribute.self] = URL(string: new)
+            }
+            for u in words(parts[i].start, end(i)).unicodeScalars {
+                guard let one = filling(u) else { s.unicodeScalars.append(u); continue }
+                out += AttributedString(s, attributes: look)
+                s = ""
+                var its = look
+                its[All.LocalizedNumericArgumentAttribute.self] = number(one.held)
+                if numbered { its[All.ReplacementIndexAttribute.self] = one.index + 1 }
+                out += AttributedString(one.words, attributes: its)
+            }
+            out += AttributedString(s, attributes: look)
+        }
         return out
     }
 }
@@ -123,50 +163,40 @@ enum Grammar {
         typealias All = AttributeScopes.FoundationAttributes
         let d = marks(s)
         if let m = d["morphology"] as? [String: Any] { c[All.MorphologyAttribute.self] = Morphology(marked: m) }
-        if let b = d["inflect"] as? Bool { if b { c[All.InflectionRuleAttribute.self] = .automatic } } else if let m = d["inflect"] as? [String: Any] { c[All.InflectionRuleAttribute.self] = .explicit(Morphology(marked: m)) }
+        // (`inflect: { number: "plural" }` changes nothing at Apple's either.)
+        if d["inflect"] as? Bool == true { c[All.InflectionRuleAttribute.self] = .automatic }
         if let t = d["inflectionAlternative"] as? String { c[All.InflectionAlternativeAttribute.self] = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t) }
         if let n = d["agreeWithArgument"] as? Int { c[All.AgreementArgumentAttribute.self] = n }
         if let n = d["agreeWithConcept"] as? Int { c[All.AgreementConceptAttribute.self] = n }
         if let n = d["referentConcept"] as? Int { c[All.ReferentConceptAttribute.self] = n }
     }
-    /// `number`: that of the words before any number in them.
-    static func bent(_ s: String, in language: String, _ number: Morphology.GrammaticalNumber?) -> [(Range<Int>, String)] {
-        guard knows(language) else { return [] }
+    /// The same for many, or nil if no word of it changes. It is the last word that does, or the last one before "of", "in" and the like:
+    /// "new messages in this folder", but "cup and saucers".
+    static func many(_ s: String) -> String? {
         let c = Array(s)
-        var out: [(Range<Int>, String)] = [], single = number.map { $0 == .singular }, i = 0
-        /// The words since the number, of which the last is the one that it counts; and whether that is behind already: in "cups of tea" or "days ago".
-        var phrase: [Range<Int>] = [], past = false
+        /// The words, and nil for each number
+        var all: [Range<Int>?] = [], i = 0
         func word(_ r: Range<Int>) -> String { String(c[r]) }
-        func put(_ r: Range<Int>, _ w: String) { if w != word(r) { out.append((r, w)) } }
-        func close() {
-            if let single, !past, !phrase.isEmpty {
-                while phrase.count > 1, follows(word(phrase.last!)) { phrase.removeLast() }
-                let r = phrase.last!, w = word(r)
-                if !follows(w) { put(r, single ? English.one(w) : English.many(w)) }
-            }
-            phrase = []
-        }
         while i < c.count {
+            let from = i
             if c[i].isNumber {
-                close()
-                let from = i
-                while i < c.count, c[i].isNumber || (c[i] == "." || c[i] == "," || c[i] == "\u{A0}" || c[i] == "\u{202F}") && i + 1 < c.count && c[i + 1].isNumber { i += 1 }
-                (single, past) = (i - from == 1 && c[from].wholeNumberValue == 1, false)
+                while i < c.count, c[i].isNumber || ".,\u{A0}\u{202F}".contains(c[i]) && i + 1 < c.count && c[i + 1].isNumber { i += 1 }
+                all.append(nil)
             } else if c[i].isLetter {
-                let from = i
-                while i < c.count, c[i].isLetter || (c[i] == "'" || c[i] == "’" || c[i] == "-") && i + 1 < c.count && c[i + 1].isLetter { i += 1 }
-                let w = word(from..<i).lowercased()
-                if joins.contains(w) { close() } else if relations.contains(w) { close(); past = true } else if let single, let verb = verbs.first(where: { $0.0 == w || $0.1 == w }) { close(); past = true; put(from..<i, English.cased(single ? verb.0 : verb.1, like: word(from..<i))) } else { phrase.append(from..<i) }
-            } else {
-                if !c[i].isWhitespace, c[i] != "\"", c[i] != "“", c[i] != "”" { close(); if !"/&+".contains(c[i]) { past = true } }
-                i += 1
-            }
+                while i < c.count, c[i].isLetter || "'’-".contains(c[i]) && i + 1 < c.count && c[i + 1].isLetter { i += 1 }
+                all.append(from..<i)
+            } else { i += 1 }
         }
-        close()
-        return out
+        func says(_ k: Int, _ set: Set<String>) -> Bool { all[k].map { set.contains(word($0).lowercased()) } ?? false }
+        if let cut = all.indices.first(where: { $0 > 0 && all[$0 - 1] != nil && says($0, relations) }) { all.removeSubrange(cut...) }
+        guard let last = all.last, let r = last, !follows(word(r)) else { return nil }
+        let number = all.firstIndex { $0 == nil } ?? 0, new = English.many(word(r))
+        // "3 person is happy": what is said of them
+        if (number..<all.count).contains(where: { says($0, verbs) }), !["this", "that"].contains(word(r).lowercased()) { return nil }
+        return new == word(r) ? nil : String(c[..<r.lowerBound]) + new + String(c[r.upperBound...])
     }
-    private static let joins: Set<String> = ["and", "or"], verbs = [("is", "are"), ("was", "were"), ("has", "have"), ("does", "do")]
-    private static let relations: Set<String> = ["of", "in", "on", "at", "to", "for", "from", "by", "with", "without", "per", "about", "under", "over", "than", "that", "which", "who", "until", "since", "before", "after", "between", "into", "near", "as", "will", "can", "could", "may", "must", "should", "would"]
+    private static let verbs: Set<String> = ["is", "are", "was", "were", "has", "have", "does", "do", "will", "can", "could", "may", "must", "should", "would"]
+    private static let relations: Set<String> = ["of", "in", "on", "at", "to", "for", "from", "by", "with", "without", "per", "about", "under", "over", "than", "like", "that", "which", "who", "until", "since", "before", "after", "between", "into", "near", "as"]
     /// What comes after the noun: "3 days ago", "2 items selected".
     private static func follows(_ w: String) -> Bool {
         let w = w.lowercased()
@@ -176,25 +206,23 @@ enum Grammar {
     private static let nouns: Set<String> = ["biped", "moped", "hotbed", "seabed", "flowerbed", "watershed", "bobsled", "hundred"]
 }
 
-/// One and many of a noun in English.
+/// Many of a noun in English.
 enum English {
     /// By the end of the word, so that "grandchild" goes with "child".
     private static let odd: [(String, String)] = [
         ("person", "people"), ("child", "children"), ("woman", "women"), ("man", "men"), ("mouse", "mice"), ("louse", "lice"), ("goose", "geese"), ("foot", "feet"), ("tooth", "teeth"), ("ox", "oxen"),
         ("leaf", "leaves"), ("loaf", "loaves"), ("half", "halves"), ("calf", "calves"), ("elf", "elves"), ("shelf", "shelves"), ("self", "selves"), ("thief", "thieves"), ("wolf", "wolves"), ("knife", "knives"), ("wife", "wives"), ("life", "lives"), ("scarf", "scarves"),
-        ("quiz", "quizzes"), ("criterion", "criteria"), ("phenomenon", "phenomena"), ("datum", "data"), ("bacterium", "bacteria"), ("matrix", "matrices"), ("vertex", "vertices"), ("appendix", "appendices"),
-        ("cactus", "cacti"), ("fungus", "fungi"), ("nucleus", "nuclei"), ("radius", "radii"), ("stimulus", "stimuli"), ("alumnus", "alumni"), ("axis", "axes"), ("passerby", "passersby"),
+        ("quiz", "quizzes"), ("criterion", "criteria"), ("phenomenon", "phenomena"), ("datum", "data"), ("bacterium", "bacteria"), ("vertex", "vertices"), ("gâteau", "gâteaux"), ("this", "these"), ("that", "those"),
+        ("fungus", "fungi"), ("nucleus", "nuclei"), ("stimulus", "stimuli"), ("alumnus", "alumni"), ("axis", "axes"), ("passerby", "passersby"),
     ]
     /// Those of `odd` that are so only as a word of their own, as others end alike.
-    private static let alone: Set<String> = ["ox", "elf", "life", "man", "half", "louse", "radius"]
+    private static let alone: Set<String> = ["ox", "elf", "life", "man", "half", "louse", "this", "that"]
     private static let usualMen: Set<String> = ["human", "german", "roman", "shaman", "talisman", "ottoman", "caiman", "norman"]
-    private static let still: Set<String> = ["sheep", "fish", "deer", "series", "species", "aircraft", "spacecraft", "hovercraft", "moose", "salmon", "trout", "shrimp", "bison", "swine", "offspring", "jellyfish", "shellfish", "goldfish", "starfish", "swordfish", "news", "information", "equipment", "software", "hardware", "furniture", "luggage", "homework", "metadata", "feedback", "headquarters", "crossroads", "means", "pants", "jeans", "shorts", "scissors", "glasses", "trousers"]
+    private static let still: Set<String> = ["sheep", "fish", "deer", "series", "species", "aircraft", "spacecraft", "hovercraft", "moose", "salmon", "trout", "shrimp", "bison", "swine", "offspring", "jellyfish", "shellfish", "goldfish", "starfish", "swordfish", "news", "yen", "min", "sec", "hr", "kg", "lb", "equipment", "software", "hardware", "furniture", "luggage", "homework", "metadata", "headquarters", "crossroads", "means", "pants", "jeans", "shorts", "scissors", "glasses", "trousers"]
     /// An `o` that takes `es`.
     private static let os: Set<String> = ["hero", "superhero", "potato", "tomato", "echo", "torpedo", "veto", "mosquito", "tornado", "volcano", "embargo", "buffalo", "domino", "cargo"]
     /// A `ch` that is a `k`.
     private static let hard: Set<String> = ["stomach", "monarch", "patriarch", "matriarch", "epoch", "tech", "eunuch", "loch"]
-    /// Whose one ends in `ie`, `che`, `xe`, `oe` or `use`, where others lose more than the `s`.
-    private static let whole: Set<String> = ["movie", "cookie", "brownie", "smoothie", "rookie", "genie", "hoodie", "selfie", "zombie", "calorie", "pie", "tie", "lie", "die", "birdie", "pixie", "cutie", "goalie", "hippie", "junkie", "newbie", "eerie", "prairie", "collie", "necktie", "magpie", "veggie", "foodie", "indie", "talkie", "walkie", "bookie", "groupie", "sortie", "lingerie", "menagerie", "camaraderie", "aerie", "zombie", "untie", "vie", "oldie", "goodie", "newsie", "onesie", "beanie", "doggie", "kiddie", "laddie", "lassie", "townie", "yuppie", "eyrie", "auntie", "sweetie", "softie", "freebie", "ache", "headache", "toothache", "stomachache", "backache", "earache", "heartache", "cache", "niche", "moustache", "mustache", "avalanche", "quiche", "creche", "pastiche", "brioche", "axe", "pickaxe", "deluxe", "shoe", "horseshoe", "toe", "tiptoe", "foe", "hoe", "canoe", "oboe", "doe", "floe", "roe", "woe", "aloe"]
     /// Ends in `s` and is one.
     private static let ones: Set<String> = ["bus", "minibus", "omnibus", "gas", "lens", "atlas", "canvas", "alias", "bias", "iris", "pancreas", "christmas", "texas", "pyjamas", "trellis", "tennis", "chassis", "cosmos", "chaos", "thermos", "rhinoceros", "albatross", "pus", "plus", "minus", "yes", "ibis", "pelvis", "clitoris", "penis", "mantis", "metropolis", "portcullis", "debris", "cutlass"]
 
@@ -202,56 +230,37 @@ enum English {
         if s.count > 1, s == s.uppercased() { return w.uppercased() }
         return s.first?.isUppercase == true ? w.prefix(1).uppercased() + w.dropFirst() : w
     }
-    /// The last part of a word that has more of them; "sister-in-law" has its noun first.
-    private static func noun(_ w: String) -> (String, String, String) {
-        guard let last = w.lastIndex(of: "-") else { return ("", w, "") }
-        for s in ["-in-", "-of-", "-at-", "-to-", "-by-"] { if let r = w.range(of: s), r.lowerBound > w.startIndex { return ("", String(w[..<r.lowerBound]), String(w[r.lowerBound...])) } }
-        return (String(w[...last]), String(w[w.index(after: last)...]), "")
-    }
-    private static func given(_ l: String, _ from: (_: (String, String)) -> String, _ to: (_: (String, String)) -> String) -> String? {
-        guard !usualMen.contains(l), !(l.hasSuffix("s") && usualMen.contains(String(l.dropLast()))) else { return nil }
-        for one in odd where l == from(one) || l.hasSuffix(from(one)) && !alone.contains(one.0) { return l.dropLast(from(one).count) + to(one) }
-        // "policeman", "fisherman": any other word that ends so.
-        if from(("man", "men")) == "man" ? l.hasSuffix("man") : l.hasSuffix("men") && !["specimen", "regimen", "abdomen", "omen", "semen", "acumen", "ramen", "hymen", "amen", "stamen", "yemen"].contains(l) { return l.dropLast(3) + to(("man", "men")) }
-        return nil
-    }
+    private static let notMen: Set<String> = ["specimen", "regimen", "abdomen", "omen", "semen", "acumen", "ramen", "hymen", "amen", "stamen", "yemen"]
     private static func isVowel(_ c: Character?) -> Bool { c.map { "aeiou".contains($0) } ?? false }
 
     /// Whether it says many already.
     private static func isMany(_ l: String) -> Bool {
-        if odd.contains(where: { l == $0.1 || l.hasSuffix($0.1) && !alone.contains($0.0) }) || l.hasSuffix("men") && given(l, { $0.1 }, { $0.0 }) != nil { return true }
-        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l) || l == "menus" || l == "gurus" || l == "skis" || l == "taxis" || l == "emus" || l == "bikinis" || l == "kiwis" || l == "emojis"
+        if odd.contains(where: { l == $0.1 || l.hasSuffix($0.1) && !alone.contains($0.0) }) || l.hasSuffix("men") && !notMen.contains(l) { return true }
+        return l.count > 2 && l.hasSuffix("s") && !l.hasSuffix("ss") && !l.hasSuffix("us") && !l.hasSuffix("is") && !ones.contains(l) || ["menus", "gurus", "skis", "taxis", "emus", "bikinis", "kiwis", "emojis"].contains(l)
+    }
+    /// A name that is letters, "TV" or "MB", and one written like "iPhone" stay; "CUP" is a word.
+    private static func isName(_ w: String) -> Bool {
+        let c = Array(w)
+        guard w == w.uppercased() else { return c.dropFirst().contains { $0.isUppercase } }
+        return c.count < 3 || !c.indices.contains { $0 > 0 && isVowel(c[$0].lowercased().first) && !isVowel(c[$0 - 1].lowercased().first) }
     }
     static func many(_ word: String) -> String {
-        let (head, w, tail) = noun(word), l = w.lowercased()
-        // "TV", "km": "3 TVs", but a measure stays.
-        if still.contains(l) || isMany(l) || word.count < 3 && w == l { return word }
-        if w.count > 1, w == w.uppercased(), w.count < 5 { return head + w + "s" + tail }
-        return head + cased(given(l, { $0.0 }, { $0.1 }) ?? usual(l), like: w) + tail
+        // "sister-in-law" has its noun first, and stays.
+        if ["-in-", "-of-", "-at-", "-to-", "-by-"].contains(where: { word.contains($0) }) { return word }
+        let cut = word.lastIndex(of: "-").map { word.index(after: $0) } ?? word.startIndex, w = String(word[cut...]), l = w.lowercased()
+        if still.contains(l) || isMany(l) || isName(w) || w.count < 3 && w == l && l != "ox" { return word }
+        return word[..<cut] + cased(new(l), like: w)
     }
-    private static func usual(_ l: String) -> String {
-        if l.hasSuffix("y"), !isVowel(l.dropLast().last) { return l.dropLast() + "ies" }
+    private static func new(_ l: String) -> String {
+        if !usualMen.contains(l) {
+            for one in odd where l == one.0 || l.hasSuffix(one.0) && !alone.contains(one.0) { return l.dropLast(one.0.count) + one.1 }
+            // "policeman", "fisherman": any other word that ends so.
+            if l.hasSuffix("man") { return l.dropLast(3) + "men" }
+        }
+        if l.hasSuffix("y"), !isVowel(l.dropLast().last) || l.hasSuffix("quy") { return l.dropLast() + "ies" }
         if l.hasSuffix("sis") { return l.dropLast(2) + "es" }
         if l.hasSuffix("z"), !l.hasSuffix("zz"), isVowel(l.dropLast().last), l.count < 5 { return l + "zes" }
         if l.hasSuffix("s") || l.hasSuffix("x") || l.hasSuffix("z") || l.hasSuffix("sh") || l.hasSuffix("ch") && !hard.contains(l) || os.contains(l) { return l + "es" }
         return l + "s"
-    }
-    static func one(_ word: String) -> String {
-        let (head, w, tail) = noun(word), l = w.lowercased()
-        if still.contains(l) || !isMany(l) { return word }
-        if w.count > 2, w.hasSuffix("s"), w.dropLast() == w.dropLast().uppercased() { return head + w.dropLast() + tail }
-        return head + cased(given(l, { $0.1 }, { $0.0 }) ?? single(l), like: w) + tail
-    }
-    private static func single(_ l: String) -> String {
-        let less = String(l.dropLast())
-        if whole.contains(less) || !l.hasSuffix("es") { return less }
-        let stem = String(l.dropLast(2))
-        if l.hasSuffix("ies") { return l.count > 4 ? l.dropLast(3) + "y" : less }
-        if os.contains(stem) || stem.hasSuffix("ss") || stem.hasSuffix("sh") || stem.hasSuffix("ch") || stem.hasSuffix("x") || ones.contains(stem) || stem.hasSuffix("us") && !["house", "cause", "pause", "clause", "spouse", "blouse", "use", "excuse", "ruse", "fuse", "muse", "recluse", "warehouse", "lighthouse", "greenhouse", "applause", "grouse", "rouse"].contains(less) { return stem }
-        if stem.hasSuffix("zz") { return ["quizz", "whizz"].contains(stem) ? String(stem.dropLast()) : stem }
-        if stem.hasSuffix("tz") { return stem }
-        // "analyses", "crises".
-        if ["analys", "paralys", "cris", "thes", "hypothes", "diagnos", "bas", "oas", "parenthes", "synthes", "emphas", "neuros", "prognos", "ellips", "catalys", "metamorphos", "genes"].contains(stem), less != "base" { return stem + "is" }
-        return less
     }
 }
