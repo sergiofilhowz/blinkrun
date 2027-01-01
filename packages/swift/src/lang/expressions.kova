@@ -95,6 +95,9 @@ fn (p: mut Parser)->operand() u32 {
                             var inner: u32 = 0
                             if word == W_UNSAFE {
                                 inner = p->expression()
+                                if p.tree.at(inner).kind == Nk.AddressOf {
+                                    return inner
+                                }
                             } else {
                                 inner = p->operand()
                             }

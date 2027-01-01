@@ -90,10 +90,31 @@ extension BinaryInteger {
     static func &= (lhs: inout Self, rhs: Self) { lhs = lhs & rhs }
     static func |= (lhs: inout Self, rhs: Self) { lhs = lhs | rhs }
     static func ^= (lhs: inout Self, rhs: Self) { lhs = lhs ^ rhs }
+    static func & (lhs: Self, rhs: Self) -> Self { var made = lhs; made &= rhs; return made }
+    static func | (lhs: Self, rhs: Self) -> Self { var made = lhs; made |= rhs; return made }
+    static func ^ (lhs: Self, rhs: Self) -> Self { var made = lhs; made ^= rhs; return made }
     static func >>= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs >> rhs }
     static func <<= <R: BinaryInteger>(lhs: inout Self, rhs: R) { lhs = lhs << rhs }
     func quotientAndRemainder(dividingBy rhs: Self) -> (quotient: Self, remainder: Self) { return (self / rhs, self % rhs) }
     func isMultiple(of other: Self) -> Bool { return other == 0 ? self == 0 : self % other == 0 }
+    func distance(to other: Self) -> Int {
+        let whole: Int?
+        if !Self.isSigned {
+            whole = self > other ? Int(exactly: self - other).map { 0 - $0 } : Int(exactly: other - self)
+        } else if (self < (0 as Self)) == (other < (0 as Self)) {
+            whole = Int(exactly: other - self)
+        } else {
+            let apart = Int(exactly: magnitude + other.magnitude)
+            whole = self < (0 as Self) ? apart : apart.map { 0 - $0 }
+        }
+        guard let whole else { preconditionFailure("Distance is not representable in Int") }
+        return whole
+    }
+    func advanced(by n: Int) -> Self {
+        if !Self.isSigned { return n < 0 ? self - Self(n.magnitude) : self + Self(n) }
+        if (self < (0 as Self)) == (n < 0) { return self + Self(n) }
+        return magnitude < n.magnitude ? Self(Int(self) + n) : self + Self(n)
+    }
     func signum() -> Self { return self == 0 ? 0 : (self < 0 ? 0 - 1 : 1) }
     // Of two types of integers
     static func == <R: BinaryInteger>(lhs: Self, rhs: R) -> Bool { return _compareIntegers(lhs, rhs) == 0 }
@@ -129,7 +150,7 @@ extension UnsignedInteger {
     var magnitude: Self { return self }
 }
 
-protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible, Codable where Magnitude: FixedWidthInteger & UnsignedInteger {
+protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible where Magnitude: FixedWidthInteger & UnsignedInteger {
     static var bitWidth: Int { get }
     static var max: Self { get }
     static var min: Self { get }
@@ -138,8 +159,11 @@ protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible, Codable wh
     func multipliedReportingOverflow(by rhs: Self) -> (partialValue: Self, overflow: Bool)
     func dividedReportingOverflow(by rhs: Self) -> (partialValue: Self, overflow: Bool)
     func remainderReportingOverflow(dividingBy rhs: Self) -> (partialValue: Self, overflow: Bool)
+    func multipliedFullWidth(by other: Self) -> (high: Self, low: Magnitude)
+    func dividingFullWidth(_ dividend: (high: Self, low: Magnitude)) -> (quotient: Self, remainder: Self)
     var nonzeroBitCount: Int { get }
     var leadingZeroBitCount: Int { get }
+    init(_truncatingBits bits: UInt)
     init(bigEndian value: Self)
     init(littleEndian value: Self)
     var bigEndian: Self { get }
@@ -155,8 +179,56 @@ protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible, Codable wh
 }
 extension FixedWidthInteger {
     var bitWidth: Int { return Self.bitWidth }
-    var _lowWord: UInt64 { return UInt64(truncatingIfNeeded: self) }
-    var _highWord: UInt64 { return self < (0 as Self) ? UInt64.max : 0 }
+    static prefix func ~ (x: Self) -> Self { return 0 &- x &- 1 }
+    static func &+ (lhs: Self, rhs: Self) -> Self { return lhs.addingReportingOverflow(rhs).partialValue }
+    static func &- (lhs: Self, rhs: Self) -> Self { return lhs.subtractingReportingOverflow(rhs).partialValue }
+    static func &* (lhs: Self, rhs: Self) -> Self { return lhs.multipliedReportingOverflow(by: rhs).partialValue }
+    static func &>> (lhs: Self, rhs: Self) -> Self { var made = lhs; made &>>= rhs; return made }
+    static func &<< (lhs: Self, rhs: Self) -> Self { var made = lhs; made &<<= rhs; return made }
+    init<T: BinaryInteger>(truncatingIfNeeded source: T) {
+        if Self.bitWidth <= 64 {
+            self.init(_truncatingBits: UInt(source._lowWord))
+            return
+        }
+        var made: Self = source < (0 as T) ? ~0 : 0, at = 0
+        for word in source.words {
+            if at >= Self.bitWidth { break }
+            let bits = Self(_truncatingBits: source < (0 as T) ? ~word : word)
+            made ^= at == 0 ? bits : bits &<< Self(_truncatingBits: UInt(at))
+            at += 64
+        }
+        self = made
+    }
+    init<T: BinaryInteger>(clamping source: T) { self = source < Self.min ? Self.min : source > Self.max ? Self.max : Self(truncatingIfNeeded: source) }
+    init(bigEndian value: Self) { self = value.byteSwapped }
+    init(littleEndian value: Self) { self = value }
+    var bigEndian: Self { return byteSwapped }
+    var littleEndian: Self { return self }
+    init?(_ description: String) { self.init(description, radix: 10) }
+    init<T: BinaryFloatingPoint>(_ source: T) {
+        guard let made = Self._without(Double(source)).whole else {
+            preconditionFailure(source.isFinite ? "\(T.self) value cannot be converted to \(Self.self) because it is outside the representable range" : "\(T.self) value cannot be converted to \(Self.self) because it is either infinite or NaN")
+        }
+        self = made
+    }
+    init?<T: BinaryFloatingPoint>(exactly source: T) {
+        guard case (let made?, true) = Self._without(Double(source)) else { return nil }
+        self = made
+    }
+    // A real number without what comes after its point, and whether there was nothing there
+    static func _without(_ x: Double) -> (whole: Self?, exact: Bool) {
+        if x == 0 { return (0, true) }
+        if !x.isFinite { return (nil, false) }
+        let places = x.exponent
+        if places < 0 { return (0, false) }
+        if places >= Self.bitWidth { return (nil, false) }
+        let digits = Magnitude(truncatingIfNeeded: x.significandBitPattern | 1 << 52)
+        let size = places < 52 ? Magnitude(truncatingIfNeeded: (x.significandBitPattern | 1 << 52) >> UInt64(52 - places)) : digits << (places - 52)
+        let exact = x.rounded(.towardZero) == x
+        if x > 0 { return (Self(exactly: size), exact) }
+        let made = Self(truncatingIfNeeded: 0 &- size)
+        return (made < (0 as Self) ? made : nil, exact)
+    }
     /// Apple's, which packages use as well: the place of the highest bit.
     func _binaryLogarithm() -> Int { precondition(self > (0 as Self)); return Self.bitWidth - 1 - leadingZeroBitCount }
     static func &+= (lhs: inout Self, rhs: Self) { lhs = lhs &+ rhs }
@@ -178,20 +250,12 @@ extension FixedWidthInteger {
         if n < 0 { return _shiftedRight(x, n == Int.min ? Int.max : 0 - n) }
         return 0
     }
-    func multipliedFullWidth(by other: Self) -> (high: Self, low: Magnitude) {
-        let whole = _multiplyWide(UInt64(truncatingIfNeeded: self), UInt64(truncatingIfNeeded: other))
-        if Self.bitWidth < 64 {
-            let product = Int64(truncatingIfNeeded: self) &* Int64(truncatingIfNeeded: other)
-            return (Self(truncatingIfNeeded: product >> Int64(Self.bitWidth)), Magnitude(truncatingIfNeeded: product))
-        }
-        var high = whole.0
-        if Self.isSigned {
-            if self < 0 { high = high &- UInt64(truncatingIfNeeded: other) }
-            if other < 0 { high = high &- UInt64(truncatingIfNeeded: self) }
-        }
-        return (Self(truncatingIfNeeded: high), Magnitude(truncatingIfNeeded: whole.1))
-    }
     init?<S: StringProtocol>(_ text: S, radix: Int = 10) {
+        if Self.bitWidth > 64 {
+            guard let made = Self._parsed(String(text), radix) else { return nil }
+            self = made
+            return
+        }
         guard let made = _parseInteger(String(text), radix, Self.isSigned) else { return nil }
         if made.negative {
             if made.value > UInt64(truncatingIfNeeded: Self.max) + 1 { return nil }
@@ -200,6 +264,25 @@ extension FixedWidthInteger {
             if made.value > UInt64(truncatingIfNeeded: Self.max) { return nil }
             self.init(truncatingIfNeeded: made.value)
         }
+    }
+    // One of more than 64 bits
+    static func _parsed(_ text: String, _ radix: Int) -> Self? {
+        var value: Self = 0, digits = 0, negative = false
+        for (i, byte) in text.utf8.enumerated() {
+            if i == 0 && (byte == 43 || byte == 45) {
+                negative = byte == 45
+                continue
+            }
+            let digit = _digitOf(byte)
+            if digit >= radix { return nil }
+            let (more, over) = value.multipliedReportingOverflow(by: Self(truncatingIfNeeded: radix))
+            let one = Self(truncatingIfNeeded: digit)
+            let (sum, past) = negative ? more.subtractingReportingOverflow(one) : more.addingReportingOverflow(one)
+            if over || past { return nil }
+            value = sum
+            digits += 1
+        }
+        return digits == 0 ? nil : value
     }
     static func random(in range: Range<Self>) -> Self {
         var source = SystemRandomNumberGenerator()
@@ -218,6 +301,54 @@ extension FixedWidthInteger {
         let span = Magnitude(truncatingIfNeeded: range.upperBound &- range.lowerBound)
         if span == Magnitude.max { return Self(truncatingIfNeeded: source.next() as Magnitude) }
         return Self(truncatingIfNeeded: Magnitude(truncatingIfNeeded: range.lowerBound) &+ source.next(upperBound: span + 1))
+    }
+}
+// What is ours, of up to 64 bits
+extension FixedWidthInteger where Self: _ExpressibleByBuiltinIntegerLiteral {
+    var _lowWord: UInt64 { return UInt64(truncatingIfNeeded: self) }
+    var _highWord: UInt64 { return self < (0 as Self) ? UInt64.max : 0 }
+    func multipliedFullWidth(by other: Self) -> (high: Self, low: Magnitude) {
+        let whole = _multiplyWide(UInt64(truncatingIfNeeded: self), UInt64(truncatingIfNeeded: other))
+        if Self.bitWidth < 64 {
+            let product = Int64(truncatingIfNeeded: self) &* Int64(truncatingIfNeeded: other)
+            return (Self(truncatingIfNeeded: product >> Int64(Self.bitWidth)), Magnitude(truncatingIfNeeded: product))
+        }
+        var high = whole.0
+        if Self.isSigned {
+            if self < 0 { high = high &- UInt64(truncatingIfNeeded: other) }
+            if other < 0 { high = high &- UInt64(truncatingIfNeeded: self) }
+        }
+        return (Self(truncatingIfNeeded: high), Magnitude(truncatingIfNeeded: whole.1))
+    }
+    func dividingFullWidth(_ dividend: (high: Self, low: Magnitude)) -> (quotient: Self, remainder: Self) {
+        precondition(self != 0, "Division by zero")
+        if Self.bitWidth < 64 {
+            let whole = Int64(truncatingIfNeeded: dividend.high) << Int64(Self.bitWidth) | Int64(truncatingIfNeeded: dividend.low)
+            if !Self.isSigned {
+                let by = UInt64(truncatingIfNeeded: self)
+                let quotient = UInt64(bitPattern: whole) / by
+                precondition(quotient <= UInt64(truncatingIfNeeded: Self.max), "Quotient is not representable")
+                return (Self(truncatingIfNeeded: quotient), Self(truncatingIfNeeded: UInt64(bitPattern: whole) % by))
+            }
+            let by = Int64(truncatingIfNeeded: self)
+            guard let quotient = Self(exactly: whole / by) else { preconditionFailure("Quotient is not representable") }
+            return (quotient, Self(truncatingIfNeeded: whole % by))
+        }
+        var high = UInt64(truncatingIfNeeded: dividend.high), low = UInt64(truncatingIfNeeded: dividend.low)
+        let down = dividend.high < 0
+        if down {
+            low = 0 &- low
+            high = ~high &+ (low == 0 ? 1 : 0)
+        }
+        let by = UInt64(truncatingIfNeeded: magnitude)
+        precondition(high < by, "Quotient is not representable")
+        let (quotient, remainder) = _divideWide(high, low, by)
+        if Self.isSigned {
+            let other = down != (self < 0)
+            precondition(quotient <= UInt64(Int64.max) + (other ? 1 : 0), "Quotient is not representable")
+            return (Self(truncatingIfNeeded: other ? 0 &- quotient : quotient), Self(truncatingIfNeeded: down ? 0 &- remainder : remainder))
+        }
+        return (Self(truncatingIfNeeded: quotient), Self(truncatingIfNeeded: remainder))
     }
 }
 @_native("mul_wide") func _multiplyWide(_ a: UInt64, _ b: UInt64) -> (UInt64, UInt64)

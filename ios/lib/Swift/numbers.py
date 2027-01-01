@@ -13,7 +13,7 @@ for name, bits, signed in INTS:
     least = -(1 << (bits - 1)) if signed else 0
     most = (1 << (bits - 1)) - 1 if signed else (1 << bits) - 1
     magnitude = 'UInt' + name[3:] if signed else name
-    out.append(f'''@frozen @_native("{layout}") struct {name}: FixedWidthInteger, {'SignedInteger' if signed else 'UnsignedInteger'}, _ExpressibleByBuiltinIntegerLiteral, CVarArg {{
+    out.append(f'''@frozen @_native("{layout}") struct {name}: FixedWidthInteger, {'SignedInteger' if signed else 'UnsignedInteger'}, _ExpressibleByBuiltinIntegerLiteral, CVarArg, Codable {{
     typealias IntegerLiteralType = {name}
     typealias Magnitude = {magnitude}
     typealias Stride = Int
@@ -88,7 +88,7 @@ for name, bits, signed in INTS:
     }}
     var magnitude: {magnitude} {{ {'return ' + magnitude + '(truncatingIfNeeded: self < 0 ? 0 &- self : self)' if signed else 'return self'} }}
     func hash(into hasher: inout Hasher) {{ hasher._feed(UInt64(truncatingIfNeeded: self)) }}
-    func advanced(by n: Int) -> {name} {{ return {'self + ' + name + '(n)' if signed else 'n < 0 ? self - ' + name + '(0 - n) : self + ' + name + '(n)'} }}
+    func advanced(by n: Int) -> {name} {{ return {('self + n' if name == 'Int' else 'self + ' + name + '(n)' if bits == 64 else name + '(Int(self) + n)') if signed else 'n < 0 ? self - ' + name + '(0 - n) : self + ' + name + '(n)'} }}
     func distance(to other: {name}) -> Int {{ return {'Int(other) - Int(self)' if signed else 'other < self ? 0 - Int(self - other) : Int(other - self)'} }}
     var words: [UInt] {{ return [UInt(truncatingIfNeeded: self)] }}
     var description: String {{ return {'_textOf(Int64(self))' if signed else '_textOf(UInt64(self))'} }}
@@ -112,10 +112,7 @@ for name, bits, signed in INTS:
     out.append(f'''    @_native("same_bits") init(bitPattern x: {other})''')
     if name in ('Int', 'UInt'):
         out.append('''    init(bitPattern pointer: OpaquePointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init(bitPattern pointer: UnsafeRawPointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init(bitPattern pointer: UnsafeMutableRawPointer?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init<P>(bitPattern pointer: UnsafePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }
-    init<P>(bitPattern pointer: UnsafeMutablePointer<P>?) { self = %s(bitPattern: _bits(pointer, %s.self)) }''' % ((name, other) * 5))
+    init<P: _Pointer>(bitPattern pointer: P?) { self = %s(bitPattern: _bits(pointer, %s.self)) }''' % ((name, other) * 2))
     out.append('}\n')
 out.append('\nfunc numericCast<T: BinaryInteger, U: BinaryInteger>(_ x: T) -> U { return U(x) }\n')
 open(os.path.join(HERE, 'Integers.swift'), 'w').write('\n'.join(out))
@@ -130,7 +127,7 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     normal = {64: '2.2250738585072014e-308', 32: '1.1754943508222875e-38', 16: '6.103515625e-05'}[bits]
     least = '4.9406564584124654e-324' if bits == 64 else '1.401298464324817e-45'
     ulp = {64: '2.220446049250313e-16', 32: '1.1920928955078125e-07', 16: '0.0009765625'}[bits]
-    out.append(f'''@frozen @_native("{layout}") struct {name}: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, {'TextOutputStreamable, ' if name != 'CGFloat' else ''}{'CVarArg, ' if bits > 16 else ''}Codable {{
+    out.append(f'''@frozen @_native("{layout}") struct {name}: BinaryFloatingPoint, LosslessStringConvertible, CustomDebugStringConvertible, {'TextOutputStreamable, ' if name != 'CGFloat' else ''}{'CVarArg, ' if bits > 16 else ''}Codable, _ExpressibleByBuiltinIntegerLiteral {{
     typealias FloatLiteralType = {name}
     typealias IntegerLiteralType = {name}
     typealias RawExponent = UInt
@@ -288,11 +285,12 @@ for name, signed in WIDE:
     other = 'UInt128' if signed else 'Int128'
     word = 'Int64' if signed else 'UInt64'
     top = 'Int64(bitPattern: %s)' if signed else '%s'
-    out.append(f"""@frozen struct {name}: FixedWidthInteger, {'SignedInteger' if signed else 'UnsignedInteger'}, _ExpressibleByBuiltinIntegerLiteral {{
+    out.append(f"""@frozen struct {name}: FixedWidthInteger, {'SignedInteger' if signed else 'UnsignedInteger'}, _ExpressibleByBuiltinIntegerLiteral, Codable {{
     typealias IntegerLiteralType = {name}
     typealias Magnitude = UInt128
     typealias Stride = Int
     typealias Words = [UInt]
+    init(_truncatingBits bits: UInt) {{ self.init(truncatingIfNeeded: bits) }}
     var _low: UInt64, _high: UInt64
     init(_low: UInt64, _high: UInt64) {{ self._low = _low; self._high = _high }}
     init() {{ _low = 0; _high = 0 }}

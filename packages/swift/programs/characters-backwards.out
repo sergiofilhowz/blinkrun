@@ -1,0 +1,23 @@
+flags 80 80 true true
+true
+odd 81 81 true true
+true
+with marks 47 47 true true
+true
+families 61 61 true true
+true
+accents 100 100 true true
+true
+one long 2 2 true true
+true
+devanagari 160 160 true true
+true
+without spaces 120 120 true true
+true
+thai 140 140 true true
+true
+lines 120 120 true true
+true
+conjoining 60 60 true true
+true
+exit 0
