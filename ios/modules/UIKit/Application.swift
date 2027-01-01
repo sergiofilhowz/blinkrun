@@ -83,7 +83,6 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 @_foreign public nonisolated struct UIBackgroundTaskIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let invalid = Self(rawValue: 0) }
 
 @MainActor @preconcurrency public protocol UIApplicationDelegate: NSObjectProtocol {
-    var window: UIWindow? { get set }
     func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool
     func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask
@@ -97,7 +96,6 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
 }
 extension UIApplicationDelegate {
-    public var window: UIWindow? { get { nil } set {} }
     public func application(_ a: UIApplication, willFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
     public func application(_ a: UIApplication, didFinishLaunchingWithOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
     public func application(_ a: UIApplication, supportedInterfaceOrientationsFor: UIWindow?) -> UIInterfaceOrientationMask { Turning.said }
@@ -191,8 +189,7 @@ extension UISceneDelegate {
     public func sceneDidDisconnect(_ s: UIScene) {}
     public func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
 }
-@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { var window: UIWindow? { get set } }
-extension UIWindowSceneDelegate { public var window: UIWindow? { get { nil } set {} } }
+@MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate {}
 
 // MARK: An app that is open
 
