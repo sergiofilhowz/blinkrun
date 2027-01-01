@@ -527,7 +527,7 @@ fn (w: mut Program)->has_type_of(who: Debtor, one: u32, ask: u32, holder: u32) b
         args->push(w->new_var(0))
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
-    let given: u32 = w->clear(w->substitute_self(p, of, pack, g, who.type))
+    let given: u32 = w->clear(w->reduce(w->substitute_self(p, of, pack, g, who.type), g))
     if of > NO_GENERICS && w.generics[usize(of)].owner == one {
         w->ask_requirements(of, pack, 0)
     }
