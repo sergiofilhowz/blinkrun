@@ -115,7 +115,7 @@ struct Weak<T: AnyObject> { weak var it: T? }
 /// Where the others reach what this program has: one port for all of it, which is open as long as there is something to be reached.
 enum Door {
     nonisolated(unsafe) static var advertisers: [UInt64: Weak<MCNearbyServiceAdvertiser>] = [:], sessions: [UInt64: Weak<MCSession>] = [:], browsers: [UInt64: Weak<MCNearbyServiceBrowser>] = [:]
-    nonisolated(unsafe) private static var listener: NWListener?, air: Air?, watches = false
+    nonisolated(unsafe) private static var listener: NWListener?, air: _Air?, watches = false
 
     /// The port; 0 if there can't be one
     static var port: UInt16 {
@@ -141,7 +141,7 @@ enum Door {
     /// What goes to all programs of this machine, if they can be reached
     static func call(_ words: [String]) {
         if _isOffline { return }
-        if air == nil { air = Air() }
+        if air == nil { air = _Air("blinkrun nearby 1") { w in Line.queue.async { heard(w) } } }
         air?.say(words)
     }
     static func began(_ a: MCNearbyServiceAdvertiser) {
@@ -187,31 +187,4 @@ enum Door {
             for b in browsers.values { b.it?.goOn() }
         }
     }
-}
-
-/// Words to every program of this machine that listens for them, over the address of 127.0.0.0/8 that is everybody's. They say who is
-/// there and where; that one has gone is known by its connection, which ends with it however that came about.
-private final class Air {
-    private static let port: UInt16 = 27353, greeting = "blinkrun nearby 1"
-    private let file = _socket(2, 2), me = "\(UInt64.random(in: 1 ... .max))"
-    private var stack = 0, over = false
-    init?() {
-        let all = _Address(v4: [127, 255, 255, 255], port: Air.port)
-        guard file >= 0, _setOption(file, 1, 2, 1) == 0, _setOption(file, 1, 6, 1) == 0, _bind(file, all) == 0 else { if file >= 0 { _ = _native_close(file) }; return nil }
-        stack = _spawn { [self] in
-            var room = [UInt8](repeating: 0, count: 1024)
-            while !over {
-                let n = room.withUnsafeMutableBytes { _receive(file, $0.baseAddress!, 1024) }
-                if n < 0 { _ = _waitFiles([(file, 1)]); continue }
-                let w = String(decoding: room[..<n], as: UTF8.self).split(separator: "\n").map(String.init)
-                if w.count > 2, w[0] == Air.greeting, w[1] != me { Line.queue.async { Door.heard(Array(w[2...])) } }
-            }
-            _ = _native_close(file)
-        }
-    }
-    func say(_ words: [String]) {
-        let b = Array(([Air.greeting, me] + words).joined(separator: "\n").utf8)
-        _ = b.withUnsafeBytes { _send(file, $0.baseAddress!, b.count, to: _Address(v4: [127, 255, 255, 255], port: Air.port)) }
-    }
-    func close() { over = true; _wake(stack) }
 }

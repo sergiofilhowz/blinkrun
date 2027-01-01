@@ -1010,6 +1010,12 @@ static const uint8_t lib_Foundation_NSAttributedString_swift[] = {
 static const uint8_t lib_Foundation_NSString_swift[] = {
 #embed "../../ios/lib/Foundation/NSString.swift"
 };
+static const uint8_t lib_Foundation_Neighbours_swift[] = {
+#embed "../../ios/lib/Foundation/Neighbours.swift"
+};
+static const uint8_t lib_Foundation_NetServices_swift[] = {
+#embed "../../ios/lib/Foundation/NetServices.swift"
+};
 static const uint8_t lib_Foundation_Notifications_swift[] = {
 #embed "../../ios/lib/Foundation/Notifications.swift"
 };
@@ -1897,6 +1903,9 @@ static const uint8_t modules_NaturalLanguage_NaturalLanguage_swift[] = {
 };
 static const uint8_t modules_NaturalLanguage_Tokens_swift[] = {
 #embed "../../ios/modules/NaturalLanguage/Tokens.swift"
+};
+static const uint8_t modules_Network_Browser_swift[] = {
+#embed "../../ios/modules/Network/Browser.swift"
 };
 static const uint8_t modules_Network_Connection_swift[] = {
 #embed "../../ios/modules/Network/Connection.swift"
@@ -3128,6 +3137,8 @@ static const struct {
     {"lib/Foundation/Mirrors.swift", lib_Foundation_Mirrors_swift, sizeof lib_Foundation_Mirrors_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
     {"lib/Foundation/NSString.swift", lib_Foundation_NSString_swift, sizeof lib_Foundation_NSString_swift},
+    {"lib/Foundation/Neighbours.swift", lib_Foundation_Neighbours_swift, sizeof lib_Foundation_Neighbours_swift},
+    {"lib/Foundation/NetServices.swift", lib_Foundation_NetServices_swift, sizeof lib_Foundation_NetServices_swift},
     {"lib/Foundation/Notifications.swift", lib_Foundation_Notifications_swift, sizeof lib_Foundation_Notifications_swift},
     {"lib/Foundation/NumberFormatter.swift", lib_Foundation_NumberFormatter_swift, sizeof lib_Foundation_NumberFormatter_swift},
     {"lib/Foundation/NumberText.swift", lib_Foundation_NumberText_swift, sizeof lib_Foundation_NumberText_swift},
@@ -3424,6 +3435,7 @@ static const struct {
     {"modules/MultipeerConnectivity/Session.swift", modules_MultipeerConnectivity_Session_swift, sizeof modules_MultipeerConnectivity_Session_swift},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift},
     {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift},
+    {"modules/Network/Browser.swift", modules_Network_Browser_swift, sizeof modules_Network_Browser_swift},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift},
