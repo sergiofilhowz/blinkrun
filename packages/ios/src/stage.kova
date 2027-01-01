@@ -148,7 +148,7 @@ fn (built: own Built).open(
     r.arguments->clear()
     r.arguments->push(own executable)
     r.environment = own given
-    var screen: Screen = Screen.new()
+    var screen: Screen = Screen.new(r.environment)
     screen.page = own shown
     let code: u8!std::IoError = r->run_in(mut screen, io)
     if code.error != null {

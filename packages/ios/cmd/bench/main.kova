@@ -39,7 +39,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         return 2
     }
     let checks: bool = args.len() > 2
-    var easel: paint::Easel = try paint::Easel.open(["/usr/share/fonts"], io)
+    var easel: paint::Easel = try paint::Easel.open(["/usr/share/fonts"], "", io)
     var total: std::Duration = 0s
     var longest: std::Duration = 0s
     var count: i64 = 0

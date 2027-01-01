@@ -178,8 +178,16 @@ extension Sequence where Element: Equatable {
         for one in self where one == element { return true }
         return false
     }
-    func starts<P: Sequence>(with prefix: P) -> Bool where P.Element == Element { return starts(with: prefix, by: ==) }
-    func elementsEqual<O: Sequence>(_ other: O) -> Bool where O.Element == Element { return elementsEqual(other, by: ==) }
+    // Whether two that lie in memory begin with the same, both being as long where `whole`; nil where one has to go through them
+    private func _beginsAs<O: Sequence>(_ other: O, _ whole: Bool) -> Bool? where O.Element == Element {
+        if !_isBits(Element.self) { return nil }
+        let known = withContiguousStorageIfAvailable { a in
+            other.withContiguousStorageIfAvailable { b in (whole ? a.count == b.count : a.count >= b.count) && (b.count == 0 || _compareBytes(a._from, b._from, b.count * _stride(Element.self)) == 0) }
+        }
+        return known ?? nil
+    }
+    func starts<P: Sequence>(with prefix: P) -> Bool where P.Element == Element { return _beginsAs(prefix, false) ?? starts(with: prefix, by: ==) }
+    func elementsEqual<O: Sequence>(_ other: O) -> Bool where O.Element == Element { return _beginsAs(other, true) ?? elementsEqual(other, by: ==) }
     func split(separator: Element, maxSplits: Int = Int.max, omittingEmptySubsequences: Bool = true) -> [ArraySlice<Element>] {
         return split(maxSplits: maxSplits, omittingEmptySubsequences: omittingEmptySubsequences, whereSeparator: { $0 == separator })
     }

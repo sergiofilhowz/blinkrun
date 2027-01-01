@@ -213,6 +213,8 @@ pub enum Nt implements std::Equality {
     Throws,
     // What is thrown inside of the node doesn't leave it
     Quiet,
+    // The node may name another as well as what was chosen.
+    Tied,
 }
 
 pub struct Note {
@@ -253,6 +255,8 @@ pub struct Solver {
     calls: List<CallInfo>,
     // For each argument of the call that was looked at last, the parameter it goes to
     fits: List<u32>,
+    // Whether there is a dictionary among it that is written out
+    keyed: bool,
     opened: u32,
     score: u64,
     best: ?Solution,
@@ -296,6 +300,7 @@ pub fn Solver.new(base: u32) Solver {
         args: List<ArgInfo>.new(),
         calls: List<CallInfo>.new(),
         fits: List<u32>.new(),
+        keyed: false,
         opened: 0,
         score: 0,
         best: null,

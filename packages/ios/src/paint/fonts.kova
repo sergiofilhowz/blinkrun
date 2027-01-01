@@ -3,9 +3,11 @@ import gfx
 import gfx::raster
 import gfx::sfnt
 import std
+import std::fs
 import std::math
 import std::mem
 import std::ptr
+import std::stderr
 import text::unicode
 import text::utf16
 
@@ -80,6 +82,8 @@ struct Fonts {
     scope: u32,
     known: Map<u32, ListFont>,
     letters: Map<LetterKey, Letter>,
+    // Whether the system's own font was given, which needs no fitting.
+    given: bool,
 }
 
 #c(never_blocks)
@@ -92,8 +96,16 @@ fn own_font(which: usize) List<u8> {
     return ptr::read_bytes(at, length)
 }
 
+const MOST_OF_A_FONT: usize = 1 << 28
+
+fn read_font(at: String, io: std::Io) List<u8>!std::IoError {
+    var input: fs::FileReader = try fs::FileReader.open(at, io)
+    let text: String = try input->read_all(MOST_OF_A_FONT, io)
+    return List<u8>.from(text.bytes())
+}
+
 // `folders` have the fonts of the machine, for what ours lack: emoji, Chinese, Arabic and so on.
-fn Fonts.open(folders: []String, io: std::Io) Fonts!std::IoError {
+fn Fonts.open(folders: []String, given: String, io: std::Io) Fonts!std::IoError {
     var system: gfx::FontSystem = try gfx::FontSystem.open([], io)
     system->set_dense(true)
     let scope: u32 = system->add_scope()
@@ -104,8 +116,20 @@ fn Fonts.open(folders: []String, io: std::Io) Fonts!std::IoError {
         scope: scope,
         known: Map<u32, ListFont>.new(),
         letters: Map<LetterKey, Letter>.new(),
+        given: false,
     }
-    fonts->declare(FAMILIES[SANS], own_font(SANS))
+    if given != "" {
+        let file: List<u8>!std::IoError = read_font(given, io)
+        if file.error == null {
+            fonts.given = fonts->declare(FAMILIES[SANS], file.clone())
+        }
+        if !fonts.given {
+            stderr::print("blinkrun: ${given} isn't a font that can be read\n", io)
+        }
+    }
+    if !fonts.given {
+        fonts->declare(FAMILIES[SANS], own_font(SANS))
+    }
     fonts->declare(FAMILIES[MONO], own_font(MONO))
     return fonts
 }
@@ -181,7 +205,13 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
             font.file = f.files.len()
             f.files->push(FileFont{ family: own family, weight: weight, wishes: own wishes })
         }
-        1, 3 => font.kind = FontKind.Stand{ family: SANS, shrink: SANS_SHRINK, optical: true }
+        1, 3 => {
+            var shrink: f32 = SANS_SHRINK
+            if f.given {
+                shrink = 1.0
+            }
+            font.kind = FontKind.Stand{ family: SANS, shrink: shrink, optical: true }
+        }
         2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
         _ => return ListError.Unknown{ what: "kind of font", code: kind }
     }

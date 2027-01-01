@@ -59,7 +59,7 @@ extension Gesture {
         return body.felt() as Any as? Feel<Value> ?? unready("the gesture \(Self.self)")
     }
 }
-@MainActor private final class Following<V>: Feel<V> {
+@MainActor final class Following<V>: Feel<V> {
     let f: (Point) -> Feeling<V>, time: () -> TimeInterval?, end: () -> Void, certain: () -> Bool, pulls: (CGFloat) -> Bool, both: Bool, count: Int
     init(wants: @escaping () -> TimeInterval? = { nil }, sure: @escaping () -> Bool = { true }, drags: @escaping (CGFloat) -> Bool = { _ in false }, pairs: Bool = false, taps: Int = 0, end: @escaping () -> Void = {}, _ f: @escaping (Point) -> Feeling<V>) { (self.f, time, self.end, certain, pulls, both, count) = (f, wants, end, sure, drags, pairs, taps) }
     override var sure: Bool { certain() }

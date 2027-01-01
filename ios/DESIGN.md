@@ -1,20 +1,20 @@
-# blinkrun ios: the design of stage 3
+# blinkrun ios: the design
 
-What it has to be in the end: `blinkrun ios`, in the one program that there already is, takes an iPhone app's sources, compiles them, opens the app, shows it, runs its tests. On the machine there is nothing else:
-no Docker, no Swift toolchain, no C compiler, no linker, no Python, no library or program of others. `ldd blinkrun` stays what it is today.
+`blinkrun ios`, in the one program that there is, takes an iPhone app's sources, compiles them, opens the app, shows it, runs its tests. On the machine there is nothing else: no Docker, no Swift toolchain, no C compiler, no linker,
+no Python, no library or program of others. `ldd blinkrun` has `libc`, `libm` and nothing more.
 
-So these go, one by one, and each has its place taken by our own:
+Each thing that an app is built with and on is our own:
 
-| Today | Then |
+| Elsewhere | Here |
 | --- | --- |
 | `swiftc`, `swift build`, Clang, `lld` | `packages/swift`: a compiler of Swift and C, in Kova, that makes machine code in memory |
-| Swift's standard library, `libswiftCore`, `lib_Concurrency` | `ios/lib/Swift`: our own, in Swift, over what the compiler knows by itself |
-| Linux's Foundation, ICU | `ios/lib/Foundation`: our own, in Swift, over `packages/text` and `packages/net` |
-| swift-crypto (BoringSSL) | CryptoKit and Security over Kova's `std::crypto` and `packages/net` |
-| `ios/tools/*.py` | `packages/ios`: the command |
-| `git`, `swift package resolve` | `packages/git` and `packages/ios/src/project/choice.kova` |
-
-Until all of it stands, stage 2's container goes on being the judge of what we write: what our compiler runs has to do what `swiftc`'s does.
+| Swift's standard library, `libswiftCore`, `lib_Concurrency` | `ios/lib/Swift`: in Swift, over what the compiler knows by itself |
+| Foundation, ICU | `ios/lib/Foundation`: in Swift, over `packages/text` and `packages/net` |
+| CryptoKit, Security, swift-crypto's BoringSSL | `ios/lib/CryptoKit` over Kova's `std::crypto` and `packages/net` |
+| UIKit, SwiftUI, WebKit, AVFoundation… | `ios/modules` |
+| XCTest, Swift Testing, XCUITest | `ios/modules` too, and the runner in `packages/ios` |
+| QuartzCore's server, the simulator's window | `packages/ios/src/paint` over `packages/gfx`, and a page that shows it |
+| `git`, `swift package resolve`, `xcodebuild` | `packages/git` and `packages/ios/src/project` |
 
 What an app brings as *source* is compiled like the app: its Swift packages, its C targets (`cmark`, `quickjs`). What it brings as a binary of Apple's kind (`.xcframework`) can't run; a module of ours has the same names.
 
@@ -155,7 +155,7 @@ listens; `ON=1` shows that each of them leads there when there is a network.
 ## The command
 
 ```
-blinkrun ios run   [PROJECT]      opens the app in a window
+blinkrun ios run   [PROJECT]      opens the app, on a page that has its screen
 blinkrun ios test  [PROJECT]      its tests, XCTest and Swift Testing
 blinkrun ios shot  [PROJECT]      a picture of a screen
 blinkrun ios check [PROJECT]      every error of its sources
@@ -167,11 +167,3 @@ Where the time of tests goes, `--profile` says: each process leaves a text in `p
 program. A clock that only counts this thread's work has the instruction looked at each millisecond, and the calls on the program's stack; the text has the functions by their own time with who called
 them, by the time of all that they call, and those that took long to be made. Without it there is no clock, and nothing is counted.
 
-## In what order
-
-1. The compiler reads all of the app and its tests.
-2. Small programs run, each checked against what `swiftc` makes of them.
-3. The standard library, then Foundation; `ios/example` passes with neither container nor toolchain.
-4. The whole app: the same tests pass as in stage 2.
-5. Meanwhile, apart from it, the pixels: first with stage 2's build, as they only need `ios/modules`.
-6. The command, on a system that has nothing: a bare image with the program alone.

@@ -39,6 +39,42 @@ final class Listing: NSEnumerator {
     public static let concurrent = Self(rawValue: 1), stable = Self(rawValue: 16)
 }
 
+// MARK: Keys
+
+/// What a key gives of each of them: `@sum.price` and its like say what becomes of it, and are no keys.
+private func many(_ all: [Any], _ path: String, _ above: (String) -> Any?) -> Any? {
+    guard path.hasPrefix("@") else { return above(path) }
+    let parts = path.dropFirst().split(separator: ".", maxSplits: 1), rest = parts.count > 1 ? String(parts[1]) : nil
+    if parts.first == "count" { return NSNumber(value: all.count) }
+    guard let name = parts.first, let rest else { fatalError("[<NSArray> valueForKeyPath:]: \(path) says no key") }
+    let values = all.compactMap { ($0 as AnyObject as? NSObject)?.value(forKeyPath: rest) }.filter { !($0 is NSNull) }
+    func flat() -> [Any] { values.flatMap { ($0 as? NSArray)?.held ?? ($0 as? NSSet)?.allObjects ?? ($0 as? NSOrderedSet)?.array ?? [] } }
+    func once(_ x: [Any]) -> NSArray { NSArray(array: NSOrderedSet(array: x).array) }
+    func sum() -> Decimal { values.reduce(0) { $0 + (($1 as AnyObject as? NSNumber)?.decimalValue ?? 0) } }
+    func most(_ wanted: ComparisonResult) -> Any? { values.dropFirst().reduce(values.first) { ordered($0!, $1) == wanted ? $1 : $0 } }
+    switch name {
+    case "sum": return NSDecimalNumber(decimal: sum())
+    case "avg": return all.isEmpty ? nil : NSDecimalNumber(decimal: sum() / Decimal(all.count))
+    case "min": return most(.orderedDescending)
+    case "max": return most(.orderedAscending)
+    case "unionOfObjects": return NSArray(array: values)
+    case "distinctUnionOfObjects": return once(values)
+    case "unionOfArrays": return NSArray(array: flat())
+    case "distinctUnionOfArrays": return once(flat())
+    case "distinctUnionOfSets": return NSSet(array: flat())
+    default: fatalError("[<NSArray> valueForKeyPath:]: this class does not implement the \(name) operation.")
+    }
+}
+private func ordered(_ a: Any, _ b: Any) -> ComparisonResult {
+    switch (a as AnyObject, b as AnyObject) {
+    case let (a as NSNumber, b as NSNumber): a.compare(b)
+    case let (a as NSString, b as NSString): a.compare(b as String)
+    case let (a as NSDate, b as NSDate): a.compare(b as Date)
+    default: .orderedSame
+    }
+}
+private func keyed(_ x: Any, _ key: String) -> Any? { (x as AnyObject as? NSObject)?.value(forKey: key) }
+
 // MARK: Lists
 
 open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
@@ -64,6 +100,10 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableArray(array: held) }
 
     open var count: Int { held.count }
+    /// That of each of them, with a `NSNull` for what has none
+    open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSArray(array: held.map { keyed($0, key) ?? NSNull() }) }
+    open override func value(forKeyPath path: String) -> Any? { many(held, path) { super.value(forKeyPath: $0) } }
+    open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
     open func object(at i: Int) -> Any { held[i] }
     public subscript(i: Int) -> Any { held[i] }
     open var firstObject: Any? { held.first }
@@ -201,7 +241,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     open var allKeys: [Any] { held.keys.map { $0.base as AnyObject } }
     open var allValues: [Any] { held.values.map { $0 as AnyObject } }
     open func object(forKey key: Any) -> Any? { held[plainKey(key)] }
-    open func value(forKey key: String) -> Any? { held[key] }
+    open override func value(forKey key: String) -> Any? { key.hasPrefix("@") ? super.value(forKey: String(key.dropFirst())) : held[key] }
     open subscript(key: Any) -> Any? { held[plainKey(key)] }
     public func makeIterator() -> AnyIterator<(key: Any, value: Any)> { var i = held.makeIterator(); return AnyIterator { i.next().map { ($0.key.base, $0.value) } } }
     open func keyEnumerator() -> NSEnumerator { Listing(allKeys) }
@@ -241,7 +281,7 @@ open class NSMutableDictionary: NSDictionary, @unchecked Sendable {
     public override func copy(with zone: NSZone? = nil) -> Any { NSDictionary(held: held) }
     open override subscript(key: Any) -> Any? { get { held[plainKey(key)] } set { held[plainKey(key)] = newValue } }
     open func setObject(_ x: Any, forKey key: Any) { held[plainKey(key)] = x }
-    open func setValue(_ x: Any?, forKey key: String) { held[key] = x }
+    open override func setValue(_ x: Any?, forKey key: String) { held[key] = x }
     open func removeObject(forKey key: Any) { held[plainKey(key)] = nil }
     open func removeObjects(forKeys keys: [Any]) { for k in keys { removeObject(forKey: k) } }
     open func removeAllObjects() { held = [:] }
@@ -268,6 +308,9 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
 
     open var count: Int { held.count }
     open var allObjects: [Any] { held.map { $0.base } }
+    open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSSet(array: held.compactMap { keyed($0.base, key) }) }
+    open override func value(forKeyPath path: String) -> Any? { many(allObjects, path) { super.value(forKeyPath: $0) } }
+    open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one.base as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
     open func anyObject() -> Any? { held.first?.base }
     open func contains(_ x: Any) -> Bool { held.contains(plainKey(x)) }
     open func member(_ x: Any) -> Any? { held.firstIndex(of: plainKey(x)).map { held[$0].base } }
@@ -329,6 +372,9 @@ open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, Expres
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableOrderedSet(array: list) }
     open var count: Int { list.count }
     open var array: [Any] { list }
+    open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSOrderedSet(array: list.compactMap { keyed($0, key) }) }
+    open override func value(forKeyPath path: String) -> Any? { many(list, path) { super.value(forKeyPath: $0) } }
+    open override func setValue(_ x: Any?, forKey key: String) { for one in list { (one as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
     open var set: Set<AnyHashable> { there }
     open var firstObject: Any? { list.first }
     open var lastObject: Any? { list.last }
@@ -364,7 +410,7 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     public convenience init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool) { self.init(keyPath: keyPath, ascending: ascending, comparator: NSSortDescriptor.natural) }
     public init(key: String?, ascending: Bool, comparator: @escaping Comparator) {
         (self.key, self.ascending, how) = (key, ascending, comparator)
-        value = { x in key == nil || key == "self" ? x : (x as? NSDictionary)?.value(forKey: key!) ?? (x as? [String: Any])?[key!] }
+        value = { x in key == nil || key == "self" ? x : (x as AnyObject as? NSObject)?.value(forKeyPath: key!) }
     }
     public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural) }
     public func copy(with zone: NSZone? = nil) -> Any { self }

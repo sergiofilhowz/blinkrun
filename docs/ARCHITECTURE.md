@@ -55,9 +55,12 @@ worker process
 | `web` | `Page`: the browser realm's bindings and behaviour (events, input, editing, fetch, storage, canvas, workers…) | all above |
 | `play` | Test runner, Playwright API, expect, fixtures, reporters, Node shims, screenshots and video | `web` |
 | `android` | `blinkrun android`: the system out of the SDK's image, the device's sandbox, a round of an app's instrumented tests ([android/](../android/README.md)) | |
-| root `src/` | The `blinkrun` command | `play`, `android` |
+| `swift` | A compiler of Swift and C that makes x86-64 in memory, function by function as they are called, and runs it ([ios/DESIGN.md](../ios/DESIGN.md)) | `jscore`, `net`, `text` |
+| `git` | Fetches one commit of a public repository over HTTPS, without its history | `net` |
+| `ios` | `blinkrun ios`: reads an Xcode project or a package, runs and tests the app, paints its screen; has `ios/modules` and `ios/lib` inside ([ios/](../ios/README.md)) | `swift`, `git`, `gfx`, `net`, `text` |
+| root `src/` | The `blinkrun` command | `play`, `android`, `ios` |
 
-[ios/](../ios/README.md) stands apart: modules in Swift with the names of an iPhone's, and the tools that build an app with them. The program doesn't use it yet.
+[ios/](../ios/README.md) has what is in Swift: the modules with the names of an iPhone's, and the standard library. `packages/ios/library.c` holds all of it, for the program; `packages/ios/tools/embed.py` writes that.
 
 Packages can't depend on each other in a circle. A package must check, test and build **on its own**.
 

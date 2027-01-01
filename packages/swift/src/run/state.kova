@@ -89,6 +89,12 @@ pub const AT_LOCKS: u64 = 296
 // `C/src/kernel.c`: only they use it.
 pub const AT_FILES: u64 = 304
 
+// The large block that was given back last, whose pages the system doesn't have back yet, or 0
+pub const SPARE: u64 = 312
+
+// How many bytes the last large block was of that somebody asked for
+pub const LAST_LARGE: u64 = 320
+
 // From 512 to 672 are the texts that are shown, `SHOWN` in `text.kova`.
 
 // From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.

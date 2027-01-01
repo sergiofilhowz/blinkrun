@@ -4,6 +4,8 @@
 
 @_native("rt.str_make") func _strMake(_ at: Int, _ count: Int) -> String
 @_native("rt.str_repair") func _strRepair(_ at: Int, _ count: Int) -> String
+// Puts a text of these bytes there if they are UTF-8.
+@_native("rt.str_check") func _strCheck(_ out: inout String, _ at: Int, _ count: Int) -> Bool
 @_native("rt.str_valid") func _strValid(_ at: Int, _ count: Int) -> Bool
 @_native("rt.str_append") func _strAppend(_ to: inout String, _ from: String, _ low: Int, _ high: Int)
 @_native("rt.str_append_scalar") func _strAppendScalar(_ to: inout String, _ scalar: UInt32)
@@ -304,10 +306,17 @@ extension String: StringProtocol, RangeReplaceableCollection {
         for one in elements { append(one) }
     }
     init(repeating repeatedValue: String, count: Int) {
+        precondition(count >= 0, "Negative count not allowed")
         self.init()
+        if count == 0 || repeatedValue._count == 0 { return }
+        // Some are put together first, so that most of it is copied many bytes at a time.
+        var part = repeatedValue, n = 1
+        while n * 2 <= count && part._count < 4096 { let half = part; part.append(half); n *= 2 }
+        append(part)
         _strReserve(&self, repeatedValue._count * count)
-        var n = 0
-        while n < count { append(repeatedValue); n += 1 }
+        var left = count - n
+        while left >= n { append(part); left -= n }
+        while left > 0 { append(repeatedValue); left -= 1 }
     }
     init(repeating repeatedValue: Character, count: Int) { self.init(repeating: repeatedValue._text, count: count) }
     init<T: BinaryInteger>(_ value: T, radix: Int = 10, uppercase: Bool = false) {
@@ -329,8 +338,9 @@ extension String: StringProtocol, RangeReplaceableCollection {
     init(cString: [CChar]) { self = cString.withUnsafeBufferPointer { _strRepair($0._from, _cLength($0._from)) } }
     init?(validatingUTF8 cString: UnsafePointer<CChar>) {
         let n = _cLength(cString._address)
-        if !_strValid(cString._address, n) { return nil }
-        self = _strMake(cString._address, n)
+        var made = ""
+        if !_strCheck(&made, cString._address, n) { return nil }
+        self = made
     }
     init?(validatingCString cString: UnsafePointer<CChar>) { self.init(validatingUTF8: cString) }
     init<C: Collection, E: _UnicodeEncoding>(decoding units: C, as encoding: E.Type) where C.Element == E.CodeUnit { self = E._decode(units) }
@@ -793,7 +803,11 @@ protocol UnicodeCodec: _UnicodeEncoding {
             return Array(units).withUnsafeBufferPointer { _strRepair($0._from, $0.count) }
         }
         static func _validate<C: Collection>(_ units: C) -> String? where C.Element == UInt8 {
-            return Array(units).withUnsafeBufferPointer { _strValid($0._from, $0.count) ? _strMake($0._from, $0.count) : nil }
+            func check(_ all: UnsafeBufferPointer<UInt8>) -> String? {
+                var made = ""
+                return _strCheck(&made, all._from, all.count) ? made : nil
+            }
+            return units.withContiguousStorageIfAvailable(check) ?? Array(units).withUnsafeBufferPointer(check)
         }
         static func width(_ x: Unicode.Scalar) -> Int { return _bytesOf(x.value) }
         static func isASCII(_ x: UInt8) -> Bool { return x < 0x80 }

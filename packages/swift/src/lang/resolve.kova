@@ -436,7 +436,7 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
         Nk.TypeDictionary => {
             let key: u32 = w->read_type(n.a, at)
             let value: u32 = w->read_type(n.b, at)
-            return w->core_of(W_BIG_DICTIONARY, [key, value])
+            return w->dictionary(node, key, value, at)
         }
         Nk.TypeOptional, Nk.TypeForced => {
             let of: u32 = w->read_type(n.a, at)
@@ -735,6 +735,9 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             return T_ERROR
         }
     }
+    if given > 0 {
+        w->note_written(node, g, list, at)
+    }
     if d.kind == Dk.Alias {
         let under: u32 = w->alias_type(decl)
         if total == 0 && base == 0 {
@@ -758,6 +761,101 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
         return done
     }
     return w.types->make(Kd.Nominal, decl, list)
+}
+
+// `[Key: Value]`
+fn (w: mut Program)->dictionary(node: u32, key: u32, value: u32, at: Where) u32 {
+    let whole: u32 = w->core_of(W_BIG_DICTIONARY, [key, value])
+    if whole != T_ERROR {
+        let g: u32 = w->generics_of(w.types.at(whole).a)
+        w->note_written(node, g, [key, value], at)
+    }
+    return whole
+}
+
+// Keeps the arguments of a type that the program writes, to look at them when all is known that
+// they may rest on. What an expression leaves open is asked for where it is solved.
+fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
+    let count: usize = w.generics[usize(g)].requirements.len()
+    if count == 0 || w.modules[usize(w.files[usize(at.file)].module)].library {
+        return
+    }
+    for one in list {
+        if w.types.has(one, HAS_VAR | HAS_ERROR) {
+            return
+        }
+    }
+    if w.applied_at.contains(node) {
+        return
+    }
+    w.applied_at->add(node)
+    let pack: u32 = w.types->make(Kd.Pack, 0, list)
+    w->ask_by_signature(node, g, pack, at.ctx)
+    w.applied->push(Written{ node: node, of: g, pack: pack, ctx: at.ctx })
+}
+
+// `func f<K>(_ all: [K: Int])`: that `K` is `Hashable` goes without saying, as `all` couldn't be
+// otherwise. So it is for all that a function's parameters and result name, and not for its body.
+fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
+    let d: Decl = w.decl(ctx)
+    if d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript {
+        return
+    }
+    let g: u32 = w->generics_of(ctx)
+    if w.generics[usize(g)].owner != ctx || (d.flags & D_SYNTHETIC) != 0 {
+        return
+    }
+    let record: u32 = w.node(d.node).c
+    var body: u32 = w.field(record, FN_BODY)
+    if d.kind == Dk.Subscript && body != 0 && (w.field(record, FN_KIND) & 4) != 0 {
+        body = w.p.tree.item(body, 0)
+    }
+    if body != 0 && w.node(node).at >= w.node(body).at {
+        return
+    }
+    for i in 0..<w.generics[usize(of)].requirements.len() {
+        let r: Requirement = w.generics[usize(of)].requirements[i]
+        if r.kind != Rk.Conforms {
+            continue
+        }
+        let a: u32 = w->reduce(w->substitute(r.a, of, pack, g), g)
+        var root: u32 = a
+        for w.types.kind(root) == Kd.Member {
+            root = w.types.at(root).a
+        }
+        if w.types.kind(root) != Kd.Param || w->satisfies(a, r.b, g) {
+            continue
+        }
+        let from: usize = usize(w.generics[usize(g)].count_around)
+        if w.generics[usize(g)].all[from..].contains(w.types.at(root).a) {
+            w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Conforms, a: a, b: r.b })
+            w.bounds->remove(pair(g, a))
+        }
+    }
+}
+
+// Says of the types that were written since the last time which of them can't be.
+pub fn (w: mut Program)->check_written() {
+    for let one = w.applied->pop() {
+        let g: u32 = w->generics_of(one.ctx)
+        let which: usize = w->unmet(one.of, one.pack, g)
+        if which == 0 {
+            continue
+        }
+        let r: Requirement = w.generics[usize(one.of)].requirements[which - 1]
+        let given: u32 = w->substitute(r.a, one.of, one.pack, g)
+        let text: String = w->show_type(given)
+        match r.kind {
+            Rk.Conforms => {
+                let name: String = w.name_of(w.decl(r.b).name)
+                w->problem(one.node, "`${text}` doesn't conform to `${name}`")
+            }
+            Rk.Same, Rk.Inherits => {
+                let wanted: u32 = w->substitute(r.b, one.of, one.pack, g)
+                w->problem(one.node, "`${text}` isn't `${w->show_type(wanted)}`")
+            }
+        }
+    }
 }
 
 // Several arguments for `each T` are one pack.

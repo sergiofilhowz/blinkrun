@@ -1090,6 +1090,7 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
     let nearest: Found = best
     rank = 0
     let all: List<u32> = m.w->protocols_of(type)
+    let nominal: bool = m.kind_of(type) == lang::Kd.Nominal
     for protocol in all {
         let list: List<u32> = m.w->members_of(protocol, m.w.decl(decl).name)
         for one in list {
@@ -1108,7 +1109,8 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
             }
             let refines: u32 = u32(m.w.nominal(protocol).refines.len())
             let r: u32 = 1 + refines * 1000 + m->specific(one)
-            if r > rank {
+            // A joined sequence is a `Collection` only where what it joins is.
+            if r > rank && (!nominal || m.w->satisfies(type, protocol, lang::NO_GENERICS)) {
                 best = made
                 rank = r
             }

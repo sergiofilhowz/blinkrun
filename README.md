@@ -9,6 +9,7 @@ and Chromium differ, it does what Chromium 145 does.
 blinkrun test                 # or `blinkrun web test`; in a folder with a playwright.config.ts: the same configuration, specs and npm dependencies
 blinkrun test --help          # Playwright's options, and a few of our own (--serve, --worker-memory, --file-order)
 blinkrun android test APP.apk TESTS.apk    # an Android app's instrumented tests, without an emulator: android/README.md
+blinkrun ios test             # an iPhone app's tests, compiled from its Swift, without Xcode or a Mac: ios/README.md
 ```
 
 ## Install
@@ -27,7 +28,7 @@ It takes the latest [release](https://github.com/sergiofilhowz/blinkrun/releases
 ## Build
 
 ```
-kova build --release          # Kova 0.3.2 or 0.3.3; writes kova-out/release/blinkrun: 41 MB, 9 MB with zstd -19
+kova build --release          # Kova 0.3.2 or 0.3.3; writes kova-out/release/blinkrun: 57 MB, 12 MB with zstd -19
 tools/check.sh --test         # what is committed: every package checked and tested; wants what docs/SUITES.md names
 ```
 
@@ -61,7 +62,7 @@ One real suite, 370 desktop tests, 4 CPUs, trace and video on, a quiet machine (
 | [docs/WEB.md](docs/WEB.md) | the browser side |
 | [docs/KOVA_NOTES.md](docs/KOVA_NOTES.md) | what is easy to trip over in Kova |
 | [android/](android/README.md) | Android: what runs inside the device, and how to use it; the command is `packages/android` |
-| [ios/](ios/README.md) | iPhone apps' code on Linux, with nothing of Apple's: stage 2 of 3, on its own and not in the program yet |
+| [ios/](ios/README.md) | `blinkrun ios`: an iPhone app compiled from its Swift, shown and tested on Linux, with nothing of Apple's and no toolchain |
 | [docs/SUITES.md](docs/SUITES.md) | the public suites and the fonts that the tests want, and where to get them |
 | [site/](site/index.html) | the landing page; `cd site && ../kova-out/release/blinkrun test` tests it, `site/art/make.sh` makes its pictures again, and a push to `main` puts it on GitHub Pages |
 

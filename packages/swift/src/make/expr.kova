@@ -993,6 +993,10 @@ pub fn (m: mut Maker)->read_member(
         return m->read_storage(d.info, self, self_type)
     }
     if (d.flags & lang::D_SYNTHETIC) != 0 && m.w.name_of(d.name)[0] == '$' && d.info != 0 {
+        let through: u32 = m.w->through_object(decl)
+        if through != 0 {
+            return m->read_member(through, pack, self, self_type, true)
+        }
         let of: Val = m->read_storage(m.w.decl(d.info).info, self, self_type)
         return m->property(of, lang::W_PROJECTED_VALUE)
     }

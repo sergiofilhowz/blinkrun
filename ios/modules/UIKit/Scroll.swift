@@ -273,6 +273,10 @@ extension UIScrollViewDelegate {
         guard isEnabled, let t = finger, touches.contains(t) else { return }
         isTouchInside = near(t)
         endTracking(t, with: event)
+        if let s = self as? UISlider, s.goesOn({ [weak self] in self?.lifted(event) }) { return isHighlighted = false }
+        lifted(event)
+    }
+    private func lifted(_ event: UIEvent?) {
         let inside = isTouchInside
         (finger, isTouchInside, isHighlighted) = (nil, false, false)
         if inside { tapped(event) } else { tell(.touchUpOutside, event) }
@@ -289,7 +293,7 @@ extension UIScrollViewDelegate {
         if let f = self as? UITextField { _ = f.becomeFirstResponder() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b) }
         tell(.touchUpInside, event)
-        if !(self is UISlider) { tell(.primaryActionTriggered, event) }
+        if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
     public func performPrimaryAction() { tapped() }
