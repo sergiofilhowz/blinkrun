@@ -205,6 +205,9 @@ pub fn (p: Page).journey() List<JourneyStop> {
         let at: ?usize = p.history.find(item)
         if at != null {
             let entry: HistoryEntry = p.history.entries[at]
+            if entry.is_only_now {
+                continue
+            }
             out->push(
                 JourneyStop{
                     item: item,

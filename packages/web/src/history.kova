@@ -15,6 +15,8 @@ pub struct HistoryEntry {
     scroll: Point,
     // `scrollRestoration` is "manual".
     manual: bool,
+    // It gives way to what comes after it: the blank page that a web view of an app begins with.
+    is_only_now: bool = false,
 }
 
 // The entries of a frame, in no order: that is the trail's.
@@ -72,7 +74,9 @@ fn (p: mut Page)->put_entry(
     adds: bool,
     is_new_document: bool,
 ) {
-    let is_first: bool = p.history.entries.len() == 0
+    let is_first: bool = (
+        p.history.entries.len() == 0 || p.history.entries[p.history.index].is_only_now
+    )
     let item: u32 = p.history->put(address, own state, document)
     p.trail->put(p.frame, item, adds && !is_first, is_new_document && !p.has_parent)
     if p.history.entries.len() <= p.trail.steps.len() {
@@ -99,6 +103,7 @@ fn (h: mut SessionHistory)->put(address: url::Url, state: own Parcel, document: 
         document: document,
         scroll: Point{ x: 0.0, y: 0.0 },
         manual: h.entries.len() > 0 && h.entries[h.index].manual,
+        ..
     }
     h.entries->push(own entry)
     h.index = h.entries.len() - 1
