@@ -38,7 +38,7 @@ c.timeoutIntervalForRequest = 1
 let s = URLSession(configuration: c)
 func go(_ u: URL, _ change: (inout URLRequest) -> Void = { _ in }) {
     var r = URLRequest(url: u); change(&r)
-    print(u.isFileURL ? u.lastPathComponent.count > 5 ? "file " + u.lastPathComponent : "a folder" : u.path.isEmpty ? u.absoluteString : u.path)
+    print(u.isFileURL ? u.lastPathComponent.hasPrefix("blinkrun") ? "file " + u.lastPathComponent : "a folder" : u.path.isEmpty ? u.absoluteString : u.path)
     wait { done in s.dataTask(with: r) { d, r, e in
         print("  ", d.map { "\($0.count) " + String(decoding: $0, as: UTF8.self) } ?? "nil")
         if let h = r as? HTTPURLResponse { print("  ", h.statusCode, h.allHeaderFields.map { "\($0.key)=\("\($0.key)" == "Date" ? "" : $0.value)" }.sorted(), h.expectedContentLength, h.mimeType ?? "nil", h.textEncodingName ?? "nil", h.suggestedFilename ?? "nil") } else { print("  ", r.map { "\($0.expectedContentLength) \($0.mimeType ?? "nil") \($0.textEncodingName ?? "nil") \($0.suggestedFilename ?? "nil") \($0.url!.scheme == "file" ? "file" : $0.url!.absoluteString)" } ?? "nil") }

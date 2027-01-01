@@ -127,8 +127,14 @@ extension LabeledContent where Label == Text, Content == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ k: LocalizedStringResource, value: S) { self.init(LocalizedStringKey(k), value: value) }
     @_disfavoredOverload public nonisolated init<F: FormatStyle>(_ k: LocalizedStringResource, value: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(LocalizedStringKey(k), value: value, format: format) }
 }
+extension TabSection where Header == Text, Content: View, Footer == EmptyView {
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, @TabContentBuilder content: () -> Content) { self.init(LocalizedStringKey(k), content: content) }
+}
 extension Picker where Label == SwiftUI.Label<Text, Image> {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, selection: selection, content: content) }
+}
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), isExpanded: isExpanded, content: content) }
 }
 extension Tab where Label == SwiftUI.Label<Text, Image> {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, value: value, role: role, content: content) }

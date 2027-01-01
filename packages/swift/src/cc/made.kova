@@ -178,6 +178,26 @@ pub fn (w: World).function_count() u32 {
     return u32(w.m.functions.len())
 }
 
+// A number that is another one once anything was read or made: two processes that had the same
+// world, and did the same with it, have the same number.
+pub fn (w: World).standing() u64 {
+    var n: u64 = u64(w.decls.len())
+    for one in [_]usize([
+        w.nodes.len(),
+        w.lists.len(),
+        w.bytes.len(),
+        w.inits.len(),
+        w.sources.len(),
+        w.m.functions.len(),
+        w.m.homes.len(),
+        w.m.waiting.len(),
+        w.r.names.spans.len(),
+    ]) {
+        n = (n ^ u64(one)) *% 0x9E3779B97F4A7C15
+    }
+    return n ^ (n >> 29)
+}
+
 // Whether a function is one of the C library's
 pub fn (w: World).is_of_library(number: u32) bool {
     let id: u32 = w.m.functions[usize(number)]

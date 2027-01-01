@@ -404,8 +404,24 @@ fn (r: mut Reader)->filters_spread() ?f32 {
                 far += math::max(dx, dy) + r->number() * 4.0
                 r.at += 4
             }
-            3 => {}
+            3, 6, 7 => {}
             4 => r.at += 8
+            5 => {
+                // Nothing at all may be enough.
+                if r->number() <= 0.0 {
+                    return null
+                }
+                r.at += 1
+            }
+            8 => {
+                let dx: f32 = math::abs(r->number())
+                let dy: f32 = math::abs(r->number())
+                far += math::max(dx, dy) + r->number() * 4.0
+                r.at += 5
+                if (r->word() & 4) != 0 {
+                    return null
+                }
+            }
             _ => return null
         }
     }

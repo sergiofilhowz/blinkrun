@@ -239,10 +239,84 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
             }
             3 => out->push(gfx::Filter.Luma)
             4 => out->push(r->tone())
+            5 => {
+                let least: f32 = r->number()
+                out->push(threshold(least, r->number()))
+            }
+            6 => out->push(gfx::Filter.ToLinear)
+            7 => out->push(gfx::Filter.FromLinear)
+            8 => out->push(try r->shade())
             _ => return ListError.Unknown{ what: "filter", code: kind }
         }
     }
     return out
+}
+
+// What is as opaque as that, or between the two, is wholly there, and nothing else is.
+fn threshold(least: f32, most: f32) gfx::Filter {
+    var same: [256]u8 = [256]u8.filled(0)
+    var a: [256]u8 = [256]u8.filled(0)
+    for i in 0..<256 {
+        same[i] = u8(i)
+        let share: f32 = f32(i) / 255.0
+        if share >= least && share <= most {
+            a[i] = 255
+        }
+    }
+    return gfx::Filter.Table{ r: same, g: same, b: same, a: a }
+}
+
+// How far filters that are parts of another reach: all there is.
+const EVERYWHERE: raster::Rect = raster::Rect{
+    left: -1.0e6,
+    top: -1.0e6,
+    right: 1.0e6,
+    bottom: 1.0e6,
+}
+
+// A shadow that lies over what casts it, or is there alone, or is where that isn't.
+fn (r: mut Reader)->shade() gfx::Filter!ListError {
+    let dx: f32 = r->number()
+    let dy: f32 = r->number()
+    let sigma: f32 = math::max(r->number(), 0.0)
+    let color: gfx::Color = r->color()
+    let blend: gfx::Blend = try r->blend()
+    let flags: u32 = r->word()
+    // Only how opaque it is counts, or how clear.
+    var ink: [20]f32 = [20]f32.filled(0.0)
+    ink[4] = color.r
+    ink[9] = color.g
+    ink[14] = color.b
+    if (flags & 4) != 0 {
+        ink[18] = -color.a
+        ink[19] = color.a
+    } else {
+        ink[18] = color.a
+    }
+    let plain = List<gfx::Filter>.from([
+        gfx::Filter.Blur{ x: sigma, y: sigma },
+        gfx::Filter.Matrix{ m: ink },
+    ])
+    let source = gfx::FilterInput.Source
+    var nodes = List<gfx::FilterNode>.new()
+    nodes->push(node(gfx::Primitive.Offset{ dx: dx, dy: dy }, [source]))
+    nodes->push(node(gfx::Primitive.Plain{ filters: own plain }, [gfx::FilterInput.Node{ at: 0 }]))
+    let shadow = gfx::FilterInput.Node{ at: 1 }
+    if (flags & 2) == 0 && (flags & 1) != 0 {
+        nodes->push(node(gfx::Primitive.Blend{ mode: blend }, [shadow, source]))
+    } else if (flags & 2) == 0 {
+        nodes->push(node(gfx::Primitive.Merge, [shadow, source]))
+    }
+    return gfx::Filter.Graph{ nodes: own nodes, bounds: null }
+}
+
+fn node(make: own gfx::Primitive, inputs: []gfx::FilterInput) gfx::FilterNode {
+    return gfx::FilterNode{
+        does: own make,
+        inputs: List<gfx::FilterInput>.from(inputs),
+        region: EVERYWHERE,
+        linear: false,
+    }
 }
 
 fn (r: mut Reader)->tone() gfx::Filter {

@@ -151,8 +151,15 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
         9 => try e.stroke(mut h, mut r)
         10 => try h->shadow(mut r)
         11 => try e.picture(mut h, mut r)
-        12 => try e->letters(mut h, mut r, io)
-        13 => try e->glyphs(mut h, mut r)
+        12, 13 => {
+            if h.misses(mut r, code) {
+                r.at = r.end
+            } else if code == 12 {
+                try e->letters(mut h, mut r, io)
+            } else {
+                try e->glyphs(mut h, mut r)
+            }
+        }
         14 => {
             let g: Glass = r->glass()
             let shape: Shape = try r->shape()
@@ -172,6 +179,30 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
         20 => try e.fonts->add(mut r, io)
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
+}
+
+// Whether nothing of an operation shows where px can change. A long text has most of its lines
+// there, and shapes that nobody sees cost as much as others.
+fn (h: Hand).misses(r: mut Reader, code: u32) bool {
+    let at: usize = r.at
+    let drawn: ?raster::Rect = r->drawn(code)
+    let bad: bool = r.bad
+    r.at = at
+    if drawn == null || bad {
+        return false
+    }
+    if drawn.left > drawn.right || drawn.top > drawn.bottom {
+        return true
+    }
+    let there: raster::Region = drawn.mapped(h.painter.matrix()).outset(2.0, 2.0).region(FAR_PX)
+    return there.intersect(h.painter.clip_region()).is_empty()
+}
+
+const FAR_PX: raster::Region = raster::Region{
+    left: -1 << 24,
+    top: -1 << 24,
+    right: 1 << 24,
+    bottom: 1 << 24,
 }
 
 // How bright what is painted there is on the whole, from 0 to 1.

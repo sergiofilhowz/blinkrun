@@ -9,6 +9,8 @@ import CoreGraphics
     static weak var now: MenuStage?
     /// Whether a menu is open.
     public static var isOpen: Bool { now != nil }
+    /// The menu of a selection is a list of all its words: the keys have no row over them as long as it is.
+    fileprivate(set) static weak var list: MenuStage? { didSet { if oldValue !== list { Keyboard.update(again: true) } } }
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
     /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
     public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 16, lift: ((DisplayList, CGFloat) -> Void)? = nil, lifted: (() -> [NSObject])? = nil, gone: (() -> Void)? = nil) {
@@ -36,7 +38,7 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
     }
-    public static func close() { guard let s = now else { return }; now = nil; s.leaves(); let f = s.gone; s.gone = nil; f?() }
+    public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
 final class MenuStage: UIView {
@@ -150,6 +152,7 @@ final class MenuStage: UIView {
         add(MenuPanel(menu, self))
         layoutIfNeeded()
         comes(out: nil)
+        Menus.list = self
     }
     func open(_ m: UIMenu, from row: MenuRow) { panels.last?.opened = row; add(MenuPanel(m, self, inside: true)) }
     func back() { guard panels.count > 1 else { return Menus.close() }; panels.removeLast().removeFromSuperview(); panels.last?.opened = nil; setNeedsLayout() }

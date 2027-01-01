@@ -233,7 +233,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         }
     }
     for id in o.texts_at("fileSystemSynchronizedGroups") {
-        let folder: String = x.place_of(id)
+        let folder: String = as_it_is(x.place_of(id), io)
         if !is_folder(folder, io) {
             return wrong("${t.name}: there is no folder ${folder}")
         }
@@ -250,6 +250,12 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
                 m->take(at, path::basename(at))
             }
         }
+    }
+    for i in 0..<m.files.len() {
+        m.files[i] = as_it_is(m.files[i], io)
+    }
+    for i in 0..<m.resources.len() {
+        m.resources[i].from = as_it_is(m.resources[i].from, io)
     }
     return m
 }
@@ -403,7 +409,7 @@ fn (x: Xcode).info(t: Target, io: std::Io) Map<String, plist::Value>!ProjectErro
     }
     let file: String = s.get("INFOPLIST_FILE")
     if file != "" {
-        let at: String = path::resolve(file, x.folder)
+        let at: String = as_it_is(path::resolve(file, x.folder), io)
         let v: plist::Value!plist::PlistError = plist::parse(try read_text(at, io))
         if v.error != null {
             return wrong("${at}: ${v.error}")

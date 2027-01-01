@@ -64,6 +64,29 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
+    /// Whether the boxes of this one under it are its own, and nothing is done to each: many asleep may go up as one.
+    func joins(_ kid: Node) -> Bool { false }
+    /// In how many trees it is that change by themselves: what is in one is made once all around it is there, so that it hears later that it came. 255 until somebody asks.
+    private final var wave_: UInt8 = 255
+    final var wave: UInt8 {
+        if wave_ == 255 { wave_ = up.map { min(254, $0.wave + ($0.opens ? 1 : 0)) } ?? 0 }
+        return wave_
+    }
+    /// What is under it is such a tree: what holds several, one of which may come and go, or a view that may be another by itself.
+    var opens: Bool { false }
+    /// Something that is under it, and goes up as it is, comes and goes.
+    final var changesInside: Bool {
+        func look(_ n: Node) -> Bool { n.comesAndGoes || n.kids.contains { n.passes($0) && look($0) } }
+        return kids.contains(where: look)
+    }
+    var comesAndGoes: Bool { false }
+    /// Nothing around it puts it with others.
+    final var isAlone: Bool {
+        var from: Node = self
+        while let n = from.up { if !n.passes(from) { return !n.holds }; from = n }
+        return true
+    }
+    var holds: Bool { false }
     /// What is around others comes before them, and of two beside each other the first.
     final func isBefore(_ n: Node) -> Bool {
         guard depth == n.depth else { return depth < n.depth }
@@ -261,6 +284,7 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
+    override func joins(_ kid: Node) -> Bool { true }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
@@ -302,4 +326,5 @@ class OneNode: Node {
 class SomeNode: Node {
     var all: [Node] = []
     override var kids: [Node] { all }
+    override func joins(_ kid: Node) -> Bool { true }
 }
