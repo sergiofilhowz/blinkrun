@@ -110,7 +110,7 @@ enum Running {
         }
     }
     private static func inside(_ s: Step) async throws {
-        for one in s.inside { await withTaskGroup(of: Void.self) { g in g.addTask { try? await run(one) }; await g.waitForAll() } }
+        for one in s.inside where one.written == nil || _takesBeside(one.id) { await withTaskGroup(of: Void.self) { g in g.addTask { try? await run(one) }; await g.waitForAll() } }
     }
     private static func run(_ c: Test.Case, _ s: Step, _ t: Test) async {
         await withTaskGroup(of: Void.self) { g in

@@ -1,4 +1,5 @@
 import Foundation
+import Native
 
 // How tests are put together and run. The compiler writes down which there are (swift/src/lang/tests.kova), as there is no
 // Objective-C runtime to ask.
@@ -82,6 +83,8 @@ import Foundation
     open override var testRunClass: AnyClass? { XCTestSuiteRun.self }
     open override func perform(_ run: XCTestRun) {
         testRun = run
+        // All that it had others have taken.
+        if Going.now == nil, kind != nil, !tests.isEmpty, tests.allSatisfy({ ($0 as? XCTestCase).map { Turns.isGone(Tests.name($0)) } ?? false }) { run.start(); return run.stop() }
         let center = XCTestObservationCenter.shared
         run.start()
         print("Test Suite '\(name)' started at \(moment(run.startDate)).")
@@ -90,6 +93,7 @@ import Foundation
         setUp()
         kind?.setUp()
         for t in tests {
+            if Going.now == nil, let one = t as? XCTestCase, !Turns.takes(Tests.name(one)) { continue }
             t.run()
             if let r = t.testRun { (run as? XCTestSuiteRun)?.addTestRun(r) }
         }
@@ -330,6 +334,26 @@ public func _knownBeside(_ said: String, _ place: String?) {
 public func _skipBeside(_ why: String?, _ file: String, _ line: Int) -> any Error { XCTSkip(XCTSkippedTestContext(why, why.map { ": \($0)" } ?? "", file, UInt(line))) }
 /// What `#expect` and the others put by in one of these tests
 public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(uniformTypeIdentifier: nil, name: name, payload: data); a.lifetime = .keepAlways; a.keep() }
+
+/// Whoever has nothing to do takes tests from another process that it hasn't come to yet: whose each one is stands in memory that both
+/// have. Who is first has it: this one puts a 1 there.
+@MainActor enum Turns {
+    private static var all: [String: Int] = [:]
+    static func open(_ names: some Sequence<String>, at: Int) {
+        guard at != 0 else { return }
+        // One that is asked for twice is nobody else's.
+        for (i, n) in names.enumerated() { all[n] = all[n] == nil ? at + 4 * i : 0 }
+    }
+    static func takes(_ name: String) -> Bool {
+        guard let at = all[name], at != 0 else { return true }
+        guard _native_change(at, 0, 1) else { return false }
+        all[name] = nil
+        return true
+    }
+    static func isGone(_ name: String) -> Bool { all[name].map { $0 != 0 && UnsafePointer<UInt32>(bitPattern: $0)!.pointee == 2 } ?? false }
+}
+/// Whether a test of Swift Testing's is still this process's when its turn has come
+public func _takesBeside(_ name: String) -> Bool { here { Turns.takes(name) } }
 /// The bundle that the tests are in
 @MainActor private(set) var _testBundle = Bundle.main
 
@@ -354,6 +378,7 @@ public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(un
     defer { _ = principal }
     var wanted: [String: Int] = [:]
     for one in CommandLine.arguments.dropFirst() { wanted[one, default: 0] += 1 }
+    Turns.open(CommandLine.arguments.dropFirst(), at: around["BLINKRUN_TURNS"].flatMap { Int($0) } ?? 0)
     // After a test that took the process along, those that are left
     let again = around["BLINKRUN_AGAIN"] != nil
     let all = XCTestSuite(name: around["BLINKRUN_SOME"] == nil ? "All tests" : "Selected tests"), bundle = XCTestSuite(name: _testBundle.bundleURL.lastPathComponent)

@@ -44,6 +44,7 @@ public func _wordsBytes() -> [UInt8] {
 @_native("rt.size") func _size(_ at: Int) -> Int
 @_native("rt.resize") func _resize(_ at: Int, _ bytes: Int)
 @_native("rt.tell") func _tell(_ place: Int)
+@_native("rt.word_change") func _wordChange(_ at: Int, _ was: Int, _ now: Int) -> Int
 @_native("rt.at_ends") func _atEnds(_ who: Int)
 @_native("rt.is_offline") func _flies(_ x: Int) -> Int
 
@@ -256,6 +257,8 @@ public func _native_normalize(_ text: String, _ form: Int32) -> String { _strNor
 public func _native_find(_ at: UnsafeRawPointer, _ n: Int, _ what: UnsafeRawPointer, _ m: Int, _ how: Int = 0) -> Int { _memFind(Int(bitPattern: at), n, Int(bitPattern: what), m, how) }
 /// Below 0, 0 or above it, as the bytes of one are less than the other's, the same or more
 public func _native_compare(_ a: UnsafeRawPointer, _ b: UnsafeRawPointer, _ n: Int) -> Int { _memCompare(Int(bitPattern: a), Int(bitPattern: b), n) }
+/// Puts a word in the place of another, if that one is still there, in memory that other processes have too. Whether it did.
+public func _native_change(_ at: Int, _ was: UInt32, _ now: UInt32) -> Bool { _wordChange(at, Int(was), Int(now)) != 0 }
 public func _native_fold(_ text: String, _ what: Int32) -> String { _fold(text, Int(what)) }
 /// `order` is what `_nativeOrder` gives for a place, `sv` or `de+phonebook`: 0 when it has none of its own.
 public func _native_collate(_ a: String, _ b: String, _ order: Int, _ ignore: Int32) -> Int32 { Int32(_collate(a, b, order, Int(ignore))) }

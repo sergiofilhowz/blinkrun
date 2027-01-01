@@ -36,7 +36,9 @@ test "tests of two bundles that are called the same" {
 
 test "for the next round and for CI" {
     let all = List<TestResult>.from([Verdict.Failed.one_of("a < b")])
-    testing::expect((past_times(results_json(all)).get("ATests/testOne") ?? 0) == 0.02)
+    let past: Map<String, f64> = past_times(results_json(all))
+    testing::expect((past.get("ATests/testOne") ?? 0) == 0.02)
+    testing::expect((past_times(times_json(past)).get("ATests/testOne") ?? 0) == 0.02)
     testing::expect(
         junit_xml(all).contains("name=\"testOne\" time=\"0.020\"><failure message=\"a &lt; b\""),
     )
