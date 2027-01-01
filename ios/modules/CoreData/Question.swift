@@ -29,6 +29,8 @@ extension _Kept {
         case let d as Data: self = .blob(_Blob(d))
         case let o as NSManagedObject: self = .key(o._id._key)
         case let i as NSManagedObjectID: self = .key(i._key)
+        case let k as any _Keyed: self = k._keptKey.map { .key($0._key) } ?? .none
+        case let r as ComparisonResult: self = .whole(Int64(r.rawValue))
         default: self = .any(_Thing(v!))
         }
     }
@@ -78,6 +80,8 @@ extension _Kept {
         return same(a, b)
     }
 }
+/// What stands for an object without being one
+public protocol _Keyed { var _keptKey: NSManagedObjectID? { get } }
 func CFNumberIsFloat(_ n: NSNumber) -> Bool { let c = n.objCType.pointee; return c == 100 || c == 102 }
 
 /// What a path of names leads to
@@ -290,6 +294,9 @@ final class _Question {
     func test(_ p: NSPredicate, _ e: NSEntityDescription, _ bound: Bound = [:]) -> Test {
         let p = p._itself
         if let v = p._value { return { _ in v ? 1 : 0 } }
+        if let s = p._says {
+            do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { fatalError("Unsupported predicate \(p)") }
+        }
         if let c = p as? NSCompoundPredicate {
             let parts = c.subpredicates.map { test($0 as! NSPredicate, e, bound) }
             switch c.compoundPredicateType {

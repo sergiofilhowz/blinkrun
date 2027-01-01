@@ -962,6 +962,9 @@ static const uint8_t lib_Foundation_Paths_swift[] = {
 static const uint8_t lib_Foundation_Permissions_swift[] = {
 #embed "../../ios/lib/Foundation/Permissions.swift"
 };
+static const uint8_t lib_Foundation_Predicate_swift[] = {
+#embed "../../ios/lib/Foundation/Predicate.swift"
+};
 static const uint8_t lib_Foundation_Predicates_swift[] = {
 #embed "../../ios/lib/Foundation/Predicates.swift"
 };
@@ -1267,6 +1270,9 @@ static const uint8_t modules_CoreData_Fetch_swift[] = {
 };
 static const uint8_t modules_CoreData_File_swift[] = {
 #embed "../../ios/modules/CoreData/File.swift"
+};
+static const uint8_t modules_CoreData_Inquiry_swift[] = {
+#embed "../../ios/modules/CoreData/Inquiry.swift"
 };
 static const uint8_t modules_CoreData_Managed_swift[] = {
 #embed "../../ios/modules/CoreData/Managed.swift"
@@ -2254,6 +2260,7 @@ static const struct {
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift},
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift},
+    {"lib/Foundation/Predicate.swift", lib_Foundation_Predicate_swift, sizeof lib_Foundation_Predicate_swift},
     {"lib/Foundation/Predicates.swift", lib_Foundation_Predicates_swift, sizeof lib_Foundation_Predicates_swift},
     {"lib/Foundation/Process.swift", lib_Foundation_Process_swift, sizeof lib_Foundation_Process_swift},
     {"lib/Foundation/Progress.swift", lib_Foundation_Progress_swift, sizeof lib_Foundation_Progress_swift},
@@ -2356,6 +2363,7 @@ static const struct {
     {"modules/CoreData/Errors.swift", modules_CoreData_Errors_swift, sizeof modules_CoreData_Errors_swift},
     {"modules/CoreData/Fetch.swift", modules_CoreData_Fetch_swift, sizeof modules_CoreData_Fetch_swift},
     {"modules/CoreData/File.swift", modules_CoreData_File_swift, sizeof modules_CoreData_File_swift},
+    {"modules/CoreData/Inquiry.swift", modules_CoreData_Inquiry_swift, sizeof modules_CoreData_Inquiry_swift},
     {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift},
     {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift},
     {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift},

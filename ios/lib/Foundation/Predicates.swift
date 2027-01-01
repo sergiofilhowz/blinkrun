@@ -219,7 +219,7 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     /// What was read from a text, as what it is: a comparison, or several.
     fileprivate var itself: NSPredicate { read?.itself ?? self }
 
-    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? "BLOCKPREDICATE") }
+    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE") }
     open func evaluate(with object: Any?) -> Bool { evaluate(with: object, substitutionVariables: nil) }
     open func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool { read?.evaluate(with: object, substitutionVariables: bound) ?? asked?(object, bound) ?? always ?? false }
     open func withSubstitutionVariables(_ v: [String: Any]) -> Self { unsafeDowncast(_bound(v), to: Self.self) }
@@ -228,6 +228,10 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
         if let asked { return NSPredicate { asked($0, ($1 ?? [:]).merging(v) { $1 }) } }
         return self
     }
+    /// What a `#Predicate` says that this one was made of
+    public private(set) var _says: _Asked?
+    public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
+    public convenience init?<Input: NSObject>(_ p: Predicate<Input>) { self.init(_says: p._says) { try ($0 as? Input).map { try p.evaluate($0) } ?? false } }
     /// What it is, for who wants to ask in a way of their own
     public var _itself: NSPredicate { itself }
     public var _value: Bool? { itself.always }

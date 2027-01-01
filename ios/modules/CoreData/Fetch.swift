@@ -87,6 +87,7 @@ extension NSManagedObjectContext {
     /// All that fit, as rows where there is no newer object here, without an order
     final func _found(_ e: NSEntityDescription, _ below: Bool, _ p: NSPredicate?, pending: Bool, _ only: [NSPersistentStore]? = nil) throws -> [_Who] {
         processPendingChanges()
+        if let s = p?._says { _ = try _Inquiry(_Question(self, nil, nil)).test(s, e) }
         var all: [_Who] = []
         let changed = _inserted.count + _updated.count + _deleted.count > 0
         func isMine(_ k: _Key) -> Bool { guard changed, pending, let o = registeredObject(for: k) else { return false }; return !o._state.isDisjoint(with: [.inserted, .updated, .deleted]) }

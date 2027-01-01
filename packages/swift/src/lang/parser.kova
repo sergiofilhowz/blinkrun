@@ -122,6 +122,13 @@ pub fn (p: mut Parser)->members_at(from: u32, to: u32) u32 {
     return p->member_items()
 }
 
+// An expression that nobody wrote
+pub fn (p: mut Parser)->expression_at(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->expression()
+}
+
 // Reads a body that was left for later, and gives its `Block`.
 pub fn (p: mut Parser)->body(node: u32) u32 {
     let body: Node = p.tree.at(node)

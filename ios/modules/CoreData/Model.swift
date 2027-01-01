@@ -190,6 +190,10 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return all
     }
     private var _class: NSManagedObject.Type?
+    /// Whether it is what a class of an app stands for: its own, or a model's of SwiftData.
+    final func _stands(for t: AnyClass) -> Bool { _modelType == t || _modelType == nil && _type == t }
+    /// SwiftData's class, whose values are in an object of ours
+    public final var _modelType: AnyClass?
     final var _type: NSManagedObject.Type {
         if let _class { return _class }
         let found = _found

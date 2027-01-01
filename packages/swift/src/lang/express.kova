@@ -1323,6 +1323,12 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
             w.key_texts->put(node, own text)
             return w->literal(node, LIT_TEXT)
         }
+        W_BIG_PREDICATE, W_BIG_EXPRESSION => {
+            if !w->ask(node, n) {
+                return T_ERROR
+            }
+            return w->visit(node)
+        }
         _ => {}
     }
     // Others are functions of that name with a mark before it, or macros that somebody declares.

@@ -2750,6 +2750,28 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     return out
 }
 
+// Whether `v` is inside of what something is, or goes to, that isn't known yet
+fn (w: mut Program)->is_said_later(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        let waits: bool = c.kind == Ck.Convert || c.kind == Ck.Argument
+        if c.done || (!waits && c.kind != Ck.Apply && c.kind != Ck.Body && c.kind != Ck.Give) {
+            continue
+        }
+        if waits {
+            let from: u32 = w->head(c.a)
+            if w.types.kind(from) != Kd.Var {
+                continue
+            }
+        }
+        let to: u32 = w->clear(c.b)
+        if to != v && w.occurs(v, to) {
+            return true
+        }
+    }
+    return false
+}
+
 // Of two types that something goes to, the one that goes to the other: a `T: Base` that is to be a
 // `Sub?` is a `Sub`.
 fn (w: mut Program)->meet(a: u32, b: u32) u32 {
@@ -3135,6 +3157,11 @@ fn (w: mut Program)->next_step() Step {
         if rank == 250 && info.kind == V_PLAIN && best.rank > 189 && w->is_asked_member(v) {
             // `kind("a") * 2` of an `X.T`: what the operator is depends on what the text is.
             rank = 189
+        }
+        if rank == 25 && b.below == 0 && w->is_said_later(v) {
+            // `f({ [n] in make(n) }())` where `f` takes a `Box<T>` of a `T: Base`: the closure says
+            // which.
+            rank = 505
         }
         if info.kind == V_LITERAL && rank > 28 && w->is_member_base(i) {
             // `"a,b".split(…)`: nothing else says what it is.
