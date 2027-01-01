@@ -21,6 +21,9 @@ typedef uint16_t in_port_t;
 #define major(x) ((int32_t)(((uint32_t)(x) >> 24) & 0xff))
 #define minor(x) ((int32_t)((x) & 0xffffff))
 #define makedev(x, y) ((dev_t)(((x) << 24) | (y)))
-#include <endian.h>
+#include <machine/endian.h>
 #include <sys/select.h>
 #include <sys/_threads.h>
+typedef unsigned short ushort;
+typedef unsigned int uint;
+typedef quad_t *qaddr_t;

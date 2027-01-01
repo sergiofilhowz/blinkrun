@@ -11,35 +11,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <sys/file.h>
 #include <sys/param.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
-#include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/statvfs.h>
-#include <sys/sysinfo.h>
 #include <sys/time.h>
-#include <sys/timerfd.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
 #include <termios.h>
 #include <unistd.h>
-
-long syscall(long n, ...) {
-    va_list more;
-    va_start(more, n);
-    long a = va_arg(more, long), b = va_arg(more, long), c = va_arg(more, long);
-    long d = va_arg(more, long), e = va_arg(more, long), f = va_arg(more, long);
-    return __call(n, a, b, c, d, e, f);
-}
 
 // ---- files ----
 
@@ -148,13 +135,6 @@ int ioctl(int file, unsigned long what, ...) {
         if (controls[i].ours == what) return (int)CALL3(ioctl, file, controls[i].own, x);
     }
     __not_ready("ioctl", (long)what);
-}
-
-int prctl(int what, ...) {
-    va_list more;
-    va_start(more, what);
-    long a = va_arg(more, long), b = va_arg(more, long), c = va_arg(more, long);
-    return (int)CALL5(prctl, what, a, b, c, va_arg(more, long));
 }
 
 int creat(const char *path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
@@ -536,28 +516,6 @@ int pselect(int n, fd_set *in, fd_set *out, fd_set *wrong, const struct timespec
     if (time) own = *time;
     return (int)CALL6(pselect6, n, in, out, wrong, time ? &own : 0, &with);
 }
-int epoll_create(int size) { return (int)CALL1(epoll_create1, 0); }
-int epoll_create1(int flags) { return (int)CALL1(epoll_create1, flags); }
-int epoll_ctl(int set, int what, int file, struct epoll_event *event) {
-    return (int)CALL4(epoll_ctl, set, what, file, event);
-}
-int epoll_wait(int set, struct epoll_event *to, int n, int time) {
-    return (int)CALL4(epoll_wait, set, to, n, time);
-}
-int epoll_pwait(int set, struct epoll_event *to, int n, int time, const sigset_t *signals) {
-    unsigned long own = signals ? __own_signals(*signals) : 0;
-    return (int)CALL6(epoll_pwait, set, to, n, time, signals ? &own : 0, 8);
-}
-int eventfd(unsigned first, int flags) { return (int)CALL2(eventfd2, first, flags); }
-int eventfd_read(int file, eventfd_t *to) { return read(file, to, sizeof *to) == 8 ? 0 : -1; }
-int eventfd_write(int file, eventfd_t x) { return write(file, &x, sizeof x) == 8 ? 0 : -1; }
-int timerfd_create(clockid_t clock, int flags) { return (int)CALL2(timerfd_create, __own_clock(clock), flags); }
-int timerfd_settime(int file, int flags, const struct itimerspec *to, struct itimerspec *was) {
-    return (int)CALL4(timerfd_settime, file, flags, to, was);
-}
-int timerfd_gettime(int file, struct itimerspec *to) {
-    return (int)CALL2(timerfd_gettime, file, to);
-}
 
 // ---- memory ----
 
@@ -592,13 +550,11 @@ int madvise(void *at, size_t n, int what) {
 int posix_madvise(void *at, size_t n, int what) { return madvise(at, n, what) ? errno : 0; }
 int mlock(const void *at, size_t n) { return (int)CALL2(mlock, at, n); }
 int munlock(const void *at, size_t n) { return (int)CALL2(munlock, at, n); }
-int memfd_create(const char *name, unsigned flags) { return (int)CALL2(memfd_create, name, flags); }
 
 // ---- the process and the machine ----
 
 pid_t getpid(void) { return (pid_t)CALL0(getpid); }
 pid_t getppid(void) { return (pid_t)CALL0(getppid); }
-pid_t gettid(void) { return (pid_t)CALL0(gettid); }
 pid_t getpgid(pid_t p) { return (pid_t)CALL1(getpgid, p); }
 pid_t getpgrp(void) { return getpgid(0); }
 pid_t getsid(pid_t p) { return (pid_t)CALL1(getsid, p); }
@@ -616,7 +572,6 @@ int uname(struct utsname *to) {
     strcpy(to->machine, "arm64");
     return 0;
 }
-int sysinfo(struct sysinfo *to) { return (int)CALL1(sysinfo, to); }
 
 // The kernel's number of each limit
 static const unsigned char limits[RLIM_NLIMITS] = {0, 1, 2, 3, 4, 9, 8, 6, 7};
@@ -646,22 +601,13 @@ int getrusage(int whose, struct rusage *to) {
     to->ru_maxrss *= 1024;
     return 0;
 }
-ssize_t getrandom(void *to, size_t n, unsigned flags) { return CALL3(getrandom, to, n, flags); }
 int getentropy(void *to, size_t n) {
     if (n > 256) {
         errno = EIO;
         return -1;
     }
-    return getrandom(to, n, 0) == (ssize_t)n ? 0 : -1;
+    return CALL3(getrandom, to, n, 0) == (long)n ? 0 : -1;
 }
-int get_nprocs(void) {
-    unsigned long set[16] = {0};
-    int n = 0;
-    if (CALL3(sched_getaffinity, 0, sizeof set, set) < 0) return 1;
-    for (int i = 0; i < 16; i++) n += __builtin_popcountl(set[i]);
-    return n;
-}
-int get_nprocs_conf(void) { return get_nprocs(); }
 int getpagesize(void) { return 16384; }
 int getdtablesize(void) { return 256; }
 int issetugid(void) { return 0; }
@@ -674,9 +620,8 @@ int gethostname(char *to, size_t n) {
     return -1;
 }
 
-// What an iPhone has; how much memory is what there is.
+// What an iPhone has
 long sysconf(int what) {
-    struct sysinfo s;
     switch (what) {
     case _SC_ARG_MAX: return ARG_MAX;
     case _SC_CHILD_MAX: return CHILD_MAX;
@@ -707,7 +652,7 @@ long sysconf(int what) {
     case _SC_ATEXIT_MAX: return INT_MAX;
     case _SC_SYMLOOP_MAX: return 32;
     case _SC_MONOTONIC_CLOCK: return -1;
-    case _SC_PHYS_PAGES: return sysinfo(&s) ? -1 : (long)(s.totalram * s.mem_unit / 16384);
+    case _SC_PHYS_PAGES: return (8L << 30) / 16384;
     }
     errno = EINVAL;
     return -1;

@@ -1,0 +1,6 @@
+#pragma once
+#include <AvailabilityVersions.h>
+#define __IPHONE_OS_VERSION_MAX_ALLOWED __IPHONE_27_3
+#ifndef __IPHONE_OS_VERSION_MIN_REQUIRED
+#define __IPHONE_OS_VERSION_MIN_REQUIRED __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__
+#endif

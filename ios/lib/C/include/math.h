@@ -215,3 +215,23 @@ long lrintl(long double);
 long long llrintl(long double);
 long lroundl(long double);
 long long llroundl(long double);
+#define FP_SUPERNORMAL 6
+#define FP_SNAN FP_NAN
+#define FP_QNAN FP_NAN
+double j0(double);
+double j1(double);
+double jn(int, double);
+double y0(double);
+double y1(double);
+double yn(int, double);
+double scalb(double, double);
+double drem(double, double);
+double gamma(double);
+double significand(double);
+double nexttoward(double, long double);
+float nexttowardf(float, long double);
+long double nexttowardl(long double, long double);
+long rinttol(double);
+long roundtol(double);
+int finite(double);
+extern int signgam;

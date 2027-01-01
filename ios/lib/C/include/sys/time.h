@@ -38,3 +38,12 @@ int setitimer(int, const struct itimerval *, struct itimerval *);
         (to)->tv_usec = (suseconds_t)((from)->tv_nsec / 1000); \
     } while (0)
 #include <sys/select.h>
+struct clockinfo {
+    int hz;
+    int tick;
+    int tickadj;
+    int stathz;
+    int profhz;
+};
+int adjtime(const struct timeval *, struct timeval *);
+int settimeofday(const struct timeval *, const struct timezone *);

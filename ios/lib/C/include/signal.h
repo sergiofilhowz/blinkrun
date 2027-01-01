@@ -136,3 +136,14 @@ int siginterrupt(int, int);
 void psignal(unsigned int, const char *);
 int pthread_kill(pthread_t, int);
 int pthread_sigmask(int, const sigset_t *, sigset_t *);
+struct sigvec;
+int sighold(int);
+int sigignore(int);
+int sigpause(int);
+int sigrelse(int);
+void (*sigset(int, void (*)(int)))(int);
+int sigblock(int);
+int sigsetmask(int);
+int sigvec(int, struct sigvec *, struct sigvec *);
+void (*bsd_signal(int, void (*)(int)))(int);
+#include <sys/signal.h>

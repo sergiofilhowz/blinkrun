@@ -18,3 +18,4 @@ ssize_t listxattr(const char *, char *, size_t, int);
 ssize_t flistxattr(int, char *, size_t, int);
 int removexattr(const char *, const char *, int);
 int fremovexattr(int, const char *, int);
+#define XATTR_NOFOLLOW_ANY 0x0040

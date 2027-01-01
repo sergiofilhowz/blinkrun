@@ -38,3 +38,8 @@ void seekdir(DIR *, long);
 int scandir(const char *, struct dirent ***, int (*)(const struct dirent *),
             int (*)(const struct dirent **, const struct dirent **));
 int alphasort(const struct dirent **, const struct dirent **);
+#define DIRBLKSIZ 1024
+#define DTF_HIDEW 0x0001
+#define DTF_NODUP 0x0002
+#define DTF_REWIND 0x0004
+int fdclosedir(DIR *);

@@ -274,7 +274,7 @@ long mrand48(void) { return (long)(int)(wide() >> 16); }
 void arc4random_buf(void *to, size_t n) {
     while (n) {
         size_t some = n < 256 ? n : 256;
-        if (getrandom(to, some, 0) != (ssize_t)some) abort();
+        if (getentropy(to, some)) abort();
         to = (char *)to + some;
         n -= some;
     }
