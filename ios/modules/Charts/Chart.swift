@@ -27,8 +27,8 @@ extension View { fileprivate func spot(_ r: CGRect) -> some View { layoutValue(k
 /// A canvas that what is drawn in it may leave: half a sign at the edge of the plot, half a word above it.
 private struct Beyond: View {
     let draw: (inout GraphicsContext) -> Void
-    private let by: CGFloat = 50
-    nonisolated init(_ f: @escaping (inout GraphicsContext) -> Void) { draw = f }
+    private let by: CGFloat
+    nonisolated init(by: CGFloat = 50, _ f: @escaping (inout GraphicsContext) -> Void) { (self.by, draw) = (by, f) }
     var body: some View { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) }.padding(-by).allowsHitTesting(false) }
 }
 
@@ -39,12 +39,12 @@ private struct Face: View {
     var body: some View {
         let s = solved, proxy = ChartProxy(solved: s, room: room, shift: s.rolls == nil ? .zero : CGPoint(x: shift.x, y: shift.y - s.lift))
         Spots {
-            s.parts(rolling: false, CGPoint.zero, s.room)
-            if s.rolls == nil { plot(proxy).spot(s.plot) } else { rolling(proxy).spot(s.strip) }
+            s.parts(rolling: false, CGPoint.zero)
+            if s.rolls == nil { plot(proxy).spot(s.plot) } else { rolling(proxy).spot(s.plot) }
         }
         .background { ForEach(s.said.under.indices, id: \.self) { i in s.said.under[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.under[i].0) } }
         .overlay { ForEach(s.said.over.indices, id: \.self) { i in s.said.over[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.over[i].0) } }
-        .speaks { s.heard(shift) }
+        .modifier(Heard(solved: s, on: s.rolls == nil))
     }
     private func plot(_ p: ChartProxy) -> some View {
         let own = AnyView(ChartPlotContent(solved: solved).modifier(Picks(said: solved.said, proxy: p)))
@@ -52,18 +52,26 @@ private struct Face: View {
     }
     private func rolling(_ p: ChartProxy) -> some View {
         let s = solved, along = s.rolls!, way = along == .horizontal ? s.said.x : s.said.y, strip = s.strip, hold = hold
-        let size = along == .horizontal ? CGSize(width: s.field.width, height: strip.height) : CGSize(width: strip.width, height: s.field.height)
         return ScrollView(along == .horizontal ? .horizontal : .vertical, showsIndicators: false) {
             Spots {
-                s.parts(rolling: true, CGPoint(x: strip.minX, y: strip.minY - s.lift), size)
-                plot(p).spot(CGRect(origin: CGPoint(x: s.plot.minX - strip.minX, y: s.plot.minY - strip.minY), size: s.field))
+                s.parts(rolling: true, CGPoint(x: s.plot.minX, y: s.plot.minY))
+                plot(p).spot(CGRect(origin: .zero, size: s.field))
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: s.field.width, height: s.field.height)
+            .modifier(Heard(solved: s, on: true))
         }
+        // The axis that goes with it is beside what a finger can take hold of.
+        .scrollClipDisabled()
+        .clipShape(Path(strip.offsetBy(dx: -s.plot.minX, dy: -s.plot.minY)))
         .scrollPosition(Binding(get: { hold.place(way, s) }, set: { _ in }))
         .scrollTargetBehavior(Aiming(solved: s))
         .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, at in shift = at; hold.went(to: at, way, s) }
     }
+}
+/// What is heard of the marks, in the plot or in what of it is scrolled.
+private struct Heard: ViewModifier {
+    let solved: Solved, on: Bool
+    func body(content: Content) -> some View { if on { let s = solved; content.speaks { s.heard() }.accessibilityElement(children: .contain) } else { content } }
 }
 /// What a chart was last scrolled to, and by whom.
 @MainActor private final class Hold {
@@ -95,14 +103,10 @@ private struct Face: View {
         }
     }
 }
-/// An axis beside the plot, as `chartXAxisStyle` has it in its hand: as thick as its words need, and as long as the plot.
+/// The lines, ticks and words of an axis, as `chartXAxisStyle` has them in its hand: as large as the plot, and what is beside it sticks out.
 @MainActor @preconcurrency public struct ChartAxisContent: View {
-    var across: Bool, thick: CGFloat, solved: Solved?, strip: Strip?
-    public var body: some View {
-        // Words keep their places beside the plot when the app makes more room around them.
-        let own = Group { if let solved, let strip { Spots { solved.parts(rolling: strip.rolls, of: strip.side, CGPoint(x: strip.side == .leading ? strip.at.maxX - thick : strip.at.minX, y: strip.side == .top ? strip.at.maxY - thick : strip.at.minY), strip.at.size) } } else { Color.clear } }
-        if across { own.frame(width: thick) } else { own.frame(height: thick) }
-    }
+    let solved: Solved, way: Axis
+    public var body: some View { let size = solved.plot.size; Spots { solved.layer([way], size) }.frame(width: size.width, height: size.height) }
 }
 
 /// The forms of a plot, which go from where they were to where they are when the change is animated.
@@ -136,16 +140,26 @@ extension Solved {
     var strip: CGRect { rolls == .horizontal ? CGRect(x: plot.minX, y: 0, width: plot.width, height: room.height) : CGRect(x: 0, y: plot.minY, width: room.width, height: plot.height) }
     var places: Places { var all: [CGFloat] = []; for f in forms { f.path.corners { all.append($0.x); all.append($0.y) } }; return Places(all: all) }
 
-    /// Lines, words and views beside the plot, or those that scroll along with it: the words of an axis with a style of the app's are only `of` that one.
-    @ViewBuilder func parts(rolling: Bool, of side: Edge? = nil, _ from: CGPoint, _ size: CGSize) -> some View {
-        Beyond { c in c.translateBy(x: -from.x, y: -from.y); self.axes(&c, rolling: rolling, of: side) }.spot(CGRect(origin: .zero, size: size))
-        ForEach(views.indices.filter { views[$0].rolls == rolling && views[$0].side == side }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
-        if side == nil { ForEach(strips.indices.filter { strips[$0].rolls == rolling }, id: \.self) { i in let t = self.strips[i]; t.style(ChartAxisContent(across: t.side == .leading || t.side == .trailing, thick: t.thick, solved: self, strip: t)).spot(t.at.offsetBy(dx: -from.x, dy: -from.y)) } }
+    /// What is beside the plot and behind it: both axes, or the one that scrolls with the plot, or the one that doesn't.
+    @ViewBuilder func parts(rolling: Bool, _ from: CGPoint) -> some View {
+        let size = rolling ? field : plot.size, at = CGRect(x: plot.minX - from.x, y: plot.minY - from.y, width: size.width, height: size.height), ways = [Axis.horizontal, .vertical].filter { (rolls == $0) == rolling }
+        let (x, y) = (rolls == .horizontal ? nil : said.x.style, rolls == .vertical ? nil : said.y.style)
+        ForEach(views.indices.filter { views[$0].way == nil && views[$0].rolls == rolling }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
+        if x == nil && y == nil { Spots { layer(ways, size) }.spot(at) } else {
+            if ways.contains(.horizontal) { if let x { x(ChartAxisContent(solved: self, way: .horizontal)).spot(at) } else { Spots { layer([.horizontal], size) }.spot(at) } }
+            if ways.contains(.vertical) { if let y { y(ChartAxisContent(solved: self, way: .vertical)).spot(at) } else { Spots { layer([.vertical], size, cut: true) }.spot(at) } }
+        }
     }
-    func axes(_ c: inout GraphicsContext, rolling: Bool, of side: Edge?) {
-        for w in wires where w.rolls == rolling && side == nil { var p = Path(); p.move(to: w.from); p.addLine(to: w.to); c.stroke(p, with: .style(w.ink), style: w.stroke) }
-        for w in words where w.rolls == rolling && w.side == side {
-            let t = w.text.font(w.font ?? .caption).foregroundStyle(secondary(or: w.ink))
+    /// `cut`: of an axis that is drawn alone because the app styles the one under the plot, nothing is seen below the plot.
+    @ViewBuilder func layer(_ ways: [Axis], _ size: CGSize, cut: Bool = false) -> some View {
+        let by = words.map { max(50, $0.at.maxX - size.width, $0.at.maxY - size.height, -$0.at.minX, -$0.at.minY) }.max() ?? 50
+        Beyond(by: by) { c in if cut { c.clip(to: Path(CGRect(x: -by, y: -by, width: size.width + 2 * by, height: size.height + by))) }; self.axes(&c, ways) }.spot(CGRect(origin: .zero, size: size))
+        ForEach(views.indices.filter { views[$0].way.map(ways.contains) ?? false }, id: \.self) { i in self.views[i].view.spot(self.views[i].at) }
+    }
+    func axes(_ c: inout GraphicsContext, _ ways: [Axis]) {
+        for w in wires where ways.contains(w.way) { var p = Path(); p.move(to: w.from); p.addLine(to: w.to); c.stroke(p, with: .style(w.ink), style: w.stroke) }
+        for w in words where ways.contains(w.way) {
+            let t = w.text.font(w.font ?? Measures.words).foregroundStyle(secondary(or: w.ink))
             guard w.turn != 0 else { c.draw(c.resolve(t), in: CGRect(x: w.at.minX, y: w.at.minY, width: w.at.width + 1, height: w.at.height + 1)); continue }
             var d = c
             d.translateBy(x: w.at.midX, y: w.at.midY); d.rotate(by: .degrees(w.turn))
@@ -191,13 +205,40 @@ extension Solved {
 
     // MARK: Listening
 
-    func heard(_ shift: CGPoint) -> [SpokenPart] {
+    func heard() -> [SpokenPart] {
         marks.indices.compactMap { i in
             let m = marks[i]
             guard m.look.hidden != true, !boxes[i].isNull else { return nil }
-            let (label, value) = told(m)
-            return SpokenPart(at: boxes[i].offsetBy(dx: plot.minX - (rolls == .horizontal ? shift.x : 0), dy: plot.minY - (rolls == .vertical ? shift.y : 0)), label: m.look.label.map(spoken) ?? label, value: m.look.value.map(spoken) ?? value, name: m.look.name)
+            let (label, value) = told(m), (at, bin) = m.angle == nil ? spot(i) : (boxes[i], nil)
+            return SpokenPart(at: rolls == nil ? at.offsetBy(dx: plot.minX, dy: plot.minY) : at, label: m.look.label.map(spoken) ?? bin ?? label, value: m.look.value.map(spoken) ?? value, name: m.look.name)
         }
+    }
+    /// Where somebody finds a mark who listens: across all of the plot, as wide as its name has room, or as the one of about ten round steps that its number or time is in, and times are counted from where the axis begins. That one has words of its own.
+    private func spot(_ i: Int) -> (CGRect, String?) {
+        let m = marks[i], flat = Self.stands(m), s = flat ? x : y, length = flat ? field.width : field.height
+        guard let t = (flat ? m.x : m.y).told.first else { return (boxes[i], nil) }
+        var (from, to, words) = (CGFloat(0), length, String?.none)
+        if s.isNames {
+            guard let at = s.at(t.from) else { return (boxes[i], nil) }
+            (from, to) = (at - s.step / 2, at + s.step / 2)
+        } else if let v = t.span.map({ ($0.0 + $0.1) / 2 }) ?? t.from.along {
+            let low = min(s.low, s.high), high = max(s.low, s.high), ends: (Double, Double), name: (Double) -> String
+            if s.isMoment {
+                let moment = { Date(timeIntervalSinceReferenceDate: $0) }, pace = Ticks.pace(of: high - low, near: 10), c = s.calendar
+                var a = moment(low)
+                while let b = c.date(byAdding: pace.part, value: pace.count, to: a), b.timeIntervalSinceReferenceDate <= v, b > a { a = b }
+                ends = (a.timeIntervalSinceReferenceDate, (c.date(byAdding: pace.part, value: pace.count, to: a) ?? a).timeIntervalSinceReferenceDate)
+                name = { moment($0).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: self.env.locale, calendar: c, timeZone: c.timeZone)) }
+            } else {
+                let step = Ticks.step(low, high, about: 11), k = (v / step + 1e-9).rounded(.down)
+                ends = (k * step, (k + 1) * step)
+                name = { $0.formatted(.number.locale(self.env.locale)) }
+            }
+            (from, to) = (s.at(ends.0), s.at(ends.1))
+            words = "\(name(ends.0)) to \(name(ends.1))"
+        }
+        (from, to) = (min(from, to), max(from, to))
+        return (flat ? CGRect(x: from, y: 0, width: to - from, height: field.height) : CGRect(x: 0, y: from, width: field.width, height: to - from), words)
     }
     private func spoken(_ t: Text) -> String { t._said(env) }
     /// A mark is called by what it was given for the axis that it stands on, and worth what the other one says.
