@@ -7,7 +7,7 @@ import XCTest
 /// Who has a finger, and until when.
 @MainActor final class RoomTests: XCTestCase {
     private var window: UIWindow!
-    override func setUp() async throws { window = UIWindow(frame: UIScreen.main.bounds) }
+    override func setUp() async throws { window = .ofThePhone() }
     override func tearDown() async throws { window.isHidden = true }
     private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); window.layoutIfNeeded() }
     private func wait(_ s: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
