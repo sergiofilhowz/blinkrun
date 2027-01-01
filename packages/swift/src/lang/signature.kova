@@ -259,7 +259,7 @@ fn (w: mut Program)->type_of_case(decl: u32) u32 {
     return w->params_type(0, own_id, 0, first, count)
 }
 
-// The place of `name` in a pattern gets what stands there in `type`.
+// What stands in `type` where `name` does in a pattern
 fn (w: mut Program)->pattern_part(pattern: u32, name: u32, type: u32) u32 {
     let n: Node = w.node(pattern)
     match n.kind {
@@ -270,12 +270,21 @@ fn (w: mut Program)->pattern_part(pattern: u32, name: u32, type: u32) u32 {
         }
         Nk.PatternTyped => return w->pattern_part(n.a, name, type)
         Nk.PatternTuple => {
-            for i in 0..<w.p.tree.count(n.a) {
-                if 2 * i + 1 >= usize(w.types.at(type).count) || w.types.kind(type) != Kd.Tuple {
-                    return 0
+            let count: usize = w.p.tree.count(n.a)
+            let fits: bool = w.has_parts(type, count)
+            let told: usize = w.problems.len()
+            // Another name of the same pattern may have said it.
+            if !fits && type != T_ERROR && (told == 0 || w.problems[told - 1].node != pattern) {
+                let text: String = w->show_type(type)
+                w->problem(pattern, "`${text}` hasn't ${count} parts")
+            }
+            for i in 0..<count {
+                var part: u32 = T_ERROR
+                if fits {
+                    part = w.types.part(type, 2 * i + 1)
                 }
                 let item: Node = w.node(w.p.tree.item(n.a, i))
-                let found: u32 = w->pattern_part(item.b, name, w.types.part(type, 2 * i + 1))
+                let found: u32 = w->pattern_part(item.b, name, part)
                 if found != 0 {
                     return found
                 }

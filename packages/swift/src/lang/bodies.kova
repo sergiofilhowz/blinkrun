@@ -1520,7 +1520,8 @@ fn (w: mut Program)->binding(pattern: u32, type: u32, scope: u32, changes: u32) 
     return w->bind_names(pattern, type, scope, flags)
 }
 
-fn (w: Program).has_parts(type: u32, count: usize) bool {
+// Whether a type is a tuple of so many parts
+pub fn (w: Program).has_parts(type: u32, count: usize) bool {
     return w.types.kind(type) == Kd.Tuple && usize(w.types.at(type).count) == 2 * count
 }
 

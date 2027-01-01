@@ -235,7 +235,7 @@ pub fn (m: mut Maker)->bind_names(pattern: u32, v: Val, changes: bool) {
         lang::Nk.PatternTyped => m->bind_names(n.a, v, changes)
         lang::Nk.PatternTuple => {
             let count: usize = m.w.p.tree.count(n.a)
-            if m.kind_of(v.type) != lang::Kd.Tuple {
+            if !m.w.has_parts(v.type, count) {
                 return
             }
             // Each name has its part for itself: one may get another value, or end before.

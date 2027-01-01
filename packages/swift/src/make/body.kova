@@ -956,6 +956,9 @@ fn (m: Maker).name_pattern(bind: u32) u32 {
 
 fn (m: mut Maker)->tuple_part(v: Val, pattern: u32, name: u32) Val {
     let n: lang::Node = m.w.node(pattern)
+    if !m.w.has_parts(v.type, m.w.p.tree.count(n.a)) {
+        return Val.nothing(lang::T_ERROR)
+    }
     for i in 0..<m.w.p.tree.count(n.a) {
         let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
         let inner: lang::Node = m.w.node(item.b)
