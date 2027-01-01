@@ -1433,6 +1433,9 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
         ) {
             let type: u32 = w->type_of(at)
             var found: u32 = w.part_at(pattern, type, wanted)
+            if found != 0 && !w.takes_alike(pattern, type) {
+                found = 0
+            }
             if found != 0 && holder == decl && !w->takes_known(decl, pattern, type, wanted) {
                 found = 0
             }
@@ -1452,6 +1455,21 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
     return 0
 }
 
+// `Range<Index>` isn't what takes an `Int`, and a `RangeSet<Index>` isn't a `Range<Index>`.
+fn (w: Program).takes_alike(pattern: u32, type: u32) bool {
+    if w.types.kind(pattern) != Kd.Function {
+        return true
+    }
+    for i in 0..<w.types.arity(pattern) {
+        let asked: Ty = w.types.at(w.types.param(pattern, i))
+        let given: Ty = w.types.at(w.types.param(type, i))
+        if asked.kind == Kd.Nominal && given.kind == Kd.Nominal && given.a != asked.a {
+            return false
+        }
+    }
+    return true
+}
+
 // Whether a function takes what is known of the other associated types: of two `subscript`s, the
 // one that takes an `Index` says what the `Element` is.
 fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32) bool {
@@ -1460,13 +1478,6 @@ fn (w: mut Program)->takes_known(decl: u32, pattern: u32, type: u32, wanted: u32
     }
     for i in 0..<w.types.arity(pattern) {
         let asked: u32 = w.types.param(pattern, i)
-        if w.types.kind(asked) == Kd.Nominal {
-            // `Range<Index>` isn't what takes an `Int`.
-            let given: Ty = w.types.at(w.types.param(type, i))
-            if given.kind == Kd.Nominal && given.a != w.types.at(asked).a {
-                return false
-            }
-        }
         if (
             asked == wanted
             || w.types.kind(asked) != Kd.Member

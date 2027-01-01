@@ -26,4 +26,5 @@ onetwothree
 [2, 3, 6] 2 5
 [1, 2] 0 [3, 3] true
 Array<Int> Range<Int>
+[1, 2, 3]
 exit 0
