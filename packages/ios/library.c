@@ -633,6 +633,9 @@ IN_A_ROW modules_SwiftUI_State_swift[] = {
 IN_A_ROW modules_SwiftUI_Stacks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Stacks.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Stacked_swift[] = {
+#embed "../../ios/modules/SwiftUI/Stacked.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Springs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Springs.swift" suffix(,)
 10};
@@ -3799,6 +3802,7 @@ static const struct {
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift - 1},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift - 1},
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift - 1},
+    {"modules/SwiftUI/Stacked.swift", modules_SwiftUI_Stacked_swift, sizeof modules_SwiftUI_Stacked_swift - 1},
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift - 1},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
