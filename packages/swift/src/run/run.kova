@@ -523,6 +523,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.cryptor", raw::at8(cryptor_step))
     r->name("rt.curve", raw::at8(curve_step))
     r->name("rt.twisted", raw::at6(twisted_step))
+    r->name("rt.lattice", raw::at6(lattice_step))
     r->name("rt.rsa", raw::at4(rsa_step))
     r->name("rt.cipher", raw::at4(cipher_step))
     r->name("rt.str_make", raw::at3(str_make))

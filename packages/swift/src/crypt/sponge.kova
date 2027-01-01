@@ -1,0 +1,177 @@
+// SHA-3 and SHAKE (FIPS 202): one permutation of 1,600 bits that takes bytes in and gives bytes
+// out.
+
+const ROUNDS: [24]u64 = [
+    0x1,
+    0x8082,
+    0x800000000000808a,
+    0x8000000080008000,
+    0x808b,
+    0x80000001,
+    0x8000000080008081,
+    0x8000000000008009,
+    0x8a,
+    0x88,
+    0x80008009,
+    0x8000000a,
+    0x8000808b,
+    0x800000000000008b,
+    0x8000000000008089,
+    0x8000000000008003,
+    0x8000000000008002,
+    0x8000000000000080,
+    0x800a,
+    0x800000008000000a,
+    0x8000000080008081,
+    0x8000000000008080,
+    0x80000001,
+    0x8000000080008008,
+]
+pub const SHA3: u8 = 6
+pub const SHAKE: u8 = 31
+
+pub struct Sponge {
+    pub words: [25]u64,
+    pub at: usize,
+    rate: usize,
+}
+
+pub fn Sponge.new(rate: usize) Sponge {
+    return Sponge{ words: [25]u64.filled(0), at: 0, rate: rate }
+}
+
+// One that went on: its words, and how many bytes of them are taken
+pub fn Sponge.kept(words: [25]u64, at: usize, rate: usize) Sponge {
+    return Sponge{ words: words, at: at, rate: rate }
+}
+
+fn turned_left(x: u64, n: u64) u64 {
+    return (x << n) | (x >> (64 - n))
+}
+
+fn (s: mut Sponge)->permute() {
+    var w: [25]u64 = s.words
+    for round in ROUNDS {
+        let a: u64 = w[0] ^ w[5] ^ w[10] ^ w[15] ^ w[20]
+        let b: u64 = w[1] ^ w[6] ^ w[11] ^ w[16] ^ w[21]
+        let c: u64 = w[2] ^ w[7] ^ w[12] ^ w[17] ^ w[22]
+        let d: u64 = w[3] ^ w[8] ^ w[13] ^ w[18] ^ w[23]
+        let e: u64 = w[4] ^ w[9] ^ w[14] ^ w[19] ^ w[24]
+        let sides: [5]u64 = [
+            e ^ turned_left(b, 1),
+            a ^ turned_left(c, 1),
+            b ^ turned_left(d, 1),
+            c ^ turned_left(e, 1),
+            d ^ turned_left(a, 1),
+        ]
+        for j in 0..<5 {
+            for i in 0..<5 {
+                w[5 * j + i] ^= sides[i]
+            }
+        }
+        // Each word turns on its way to the place of another, all in one round trip.
+        let t: u64 = w[1]
+        w[1] = turned_left(w[6], 44)
+        w[6] = turned_left(w[9], 20)
+        w[9] = turned_left(w[22], 61)
+        w[22] = turned_left(w[14], 39)
+        w[14] = turned_left(w[20], 18)
+        w[20] = turned_left(w[2], 62)
+        w[2] = turned_left(w[12], 43)
+        w[12] = turned_left(w[13], 25)
+        w[13] = turned_left(w[19], 8)
+        w[19] = turned_left(w[23], 56)
+        w[23] = turned_left(w[15], 41)
+        w[15] = turned_left(w[4], 27)
+        w[4] = turned_left(w[24], 14)
+        w[24] = turned_left(w[21], 2)
+        w[21] = turned_left(w[8], 55)
+        w[8] = turned_left(w[16], 45)
+        w[16] = turned_left(w[5], 36)
+        w[5] = turned_left(w[3], 28)
+        w[3] = turned_left(w[18], 21)
+        w[18] = turned_left(w[17], 15)
+        w[17] = turned_left(w[11], 10)
+        w[11] = turned_left(w[7], 6)
+        w[7] = turned_left(w[10], 3)
+        w[10] = turned_left(t, 1)
+        for j in 0..<5 {
+            let from: usize = 5 * j
+            let first: u64 = w[from]
+            let second: u64 = w[from + 1]
+            let third: u64 = w[from + 2]
+            let fourth: u64 = w[from + 3]
+            let fifth: u64 = w[from + 4]
+            w[from] = first ^ (~second & third)
+            w[from + 1] = second ^ (~third & fourth)
+            w[from + 2] = third ^ (~fourth & fifth)
+            w[from + 3] = fourth ^ (~fifth & first)
+            w[from + 4] = fifth ^ (~first & second)
+        }
+        w[0] ^= round
+    }
+    s.words = w
+}
+
+pub fn (s: mut Sponge)->take(bytes: []u8) {
+    var i: usize = 0
+    for i < bytes.len() {
+        if s.at % 8 == 0 && bytes.len() - i >= 8 {
+            s.words[s.at / 8] ^= u64.from_little_endian(bytes[i..<(i + 8)])
+            s.at += 8
+            i += 8
+        } else {
+            s.words[s.at / 8] ^= u64(bytes[i]) << u64(8 * (s.at % 8))
+            s.at += 1
+            i += 1
+        }
+        if s.at == s.rate {
+            s->permute()
+            s.at = 0
+        }
+    }
+}
+
+// From here on it gives.
+pub fn (s: mut Sponge)->end(pad: u8) {
+    s.words[s.at / 8] ^= u64(pad) << u64(8 * (s.at % 8))
+    s.words[(s.rate - 1) / 8] ^= 0x80 << u64(8 * ((s.rate - 1) % 8))
+    s->permute()
+    s.at = 0
+}
+
+pub fn (s: mut Sponge)->give(out: mut List<u8>, count: usize) {
+    for _ in 0..<count {
+        if s.at == s.rate {
+            s->permute()
+            s.at = 0
+        }
+        out->push(u8.wrap(s.words[s.at / 8] >> u64(8 * (s.at % 8))))
+        s.at += 1
+    }
+}
+
+fn shake(rate: usize, a: []u8, b: []u8) Sponge {
+    var s = Sponge.new(rate)
+    s->take(a)
+    s->take(b)
+    s->end(SHAKE)
+    return s
+}
+
+fn shake256(a: []u8, b: []u8, count: usize) List<u8> {
+    var out = List<u8>.new()
+    var s: Sponge = shake(136, a, b)
+    s->give(mut out, count)
+    return out
+}
+
+fn sha3(rate: usize, a: []u8, b: []u8) List<u8> {
+    var out = List<u8>.new()
+    var s = Sponge.new(rate)
+    s->take(a)
+    s->take(b)
+    s->end(SHA3)
+    s->give(mut out, 100 - rate / 2)
+    return out
+}

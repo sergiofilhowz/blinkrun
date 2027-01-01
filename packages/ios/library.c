@@ -2217,6 +2217,9 @@ IN_A_ROW lib_Darwin_Constants_swift[] = {
 IN_A_ROW lib_Darwin_Apple_swift[] = {
 #embed "../../ios/lib/Darwin/Apple.swift" suffix(,)
 10};
+IN_A_ROW lib_CryptoKit_KEM_swift[] = {
+#embed "../../ios/lib/CryptoKit/KEM.swift" suffix(,)
+10};
 IN_A_ROW lib_CryptoKit_Hashes_swift[] = {
 #embed "../../ios/lib/CryptoKit/Hashes.swift" suffix(,)
 10};
@@ -2225,6 +2228,9 @@ IN_A_ROW lib_CryptoKit_HPKE_swift[] = {
 10};
 IN_A_ROW lib_CryptoKit_Enclave_swift[] = {
 #embed "../../ios/lib/CryptoKit/Enclave.swift" suffix(,)
+10};
+IN_A_ROW lib_CryptoKit_DSA_swift[] = {
+#embed "../../ios/lib/CryptoKit/DSA.swift" suffix(,)
 10};
 IN_A_ROW lib_CryptoKit_Curves_swift[] = {
 #embed "../../ios/lib/CryptoKit/Curves.swift" suffix(,)
@@ -3288,9 +3294,11 @@ static const struct {
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift - 1},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift - 1},
     {"lib/CryptoKit/Curves.swift", lib_CryptoKit_Curves_swift, sizeof lib_CryptoKit_Curves_swift - 1},
+    {"lib/CryptoKit/DSA.swift", lib_CryptoKit_DSA_swift, sizeof lib_CryptoKit_DSA_swift - 1},
     {"lib/CryptoKit/Enclave.swift", lib_CryptoKit_Enclave_swift, sizeof lib_CryptoKit_Enclave_swift - 1},
     {"lib/CryptoKit/HPKE.swift", lib_CryptoKit_HPKE_swift, sizeof lib_CryptoKit_HPKE_swift - 1},
     {"lib/CryptoKit/Hashes.swift", lib_CryptoKit_Hashes_swift, sizeof lib_CryptoKit_Hashes_swift - 1},
+    {"lib/CryptoKit/KEM.swift", lib_CryptoKit_KEM_swift, sizeof lib_CryptoKit_KEM_swift - 1},
     {"lib/Darwin/Apple.swift", lib_Darwin_Apple_swift, sizeof lib_Darwin_Apple_swift - 1},
     {"lib/Darwin/Constants.swift", lib_Darwin_Constants_swift, sizeof lib_Darwin_Constants_swift - 1},
     {"lib/Darwin/Darwin.swift", lib_Darwin_Darwin_swift, sizeof lib_Darwin_Darwin_swift - 1},
