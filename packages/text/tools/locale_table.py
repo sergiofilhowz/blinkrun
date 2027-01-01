@@ -103,6 +103,7 @@ def get_own(n, path):
 
 def core(n, out):
     own = get(n, ['NumberElements', 'default']) or 'latn'
+    out.put('X', [get(n, ['ExemplarCharacters']) or ''])
     out.put('nu', [own, get(n, ['NumberElements', 'native']) or own])
     for s in dict.fromkeys(('latn', own)):
         # Another way to write digits has what it lacks from ours.
@@ -336,6 +337,7 @@ def world():
     # As Apple's has it.
     week = week | {'CN': [1] + week.get('CN', base)[1:]}
     out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
+    out.put('within', [k + '~' + ','.join(v) for k, v in sorted(sup['territoryContainment'].items()) if isinstance(v, list)])
     # Where a day has twice twelve hours, and the languages that do otherwise there.
     hours = {r: v for r, v in sup['timeData'].items() if isinstance(v, dict) and 'preferred' in v}
     out.put('twelve', sorted(r for r, v in hours.items() if v['preferred'] in ('h', 'hb', 'hB') and '_' not in r))
@@ -343,6 +345,9 @@ def world():
     out.put('hours', sorted(r + '~' + v['preferred'] + ',' + (v['allowed'] if isinstance(v['allowed'], str) else ' '.join(v['allowed'])) for r, v in hours.items()))
     out.put('likely', sorted('~'.join(x) for x in re.findall(r'<likelySubtag from="(\w+)" to="(\w+)"/>', open(sys.argv[2], encoding='utf-8').read())))
     meta = misc('metaZones'); by, then = {}, {}
+    # As an iPhone has it: the part of Chile that stays in summer is still Chile's, and Morocco goes back to Western Europe's time.
+    meta['metazoneInfo'] |= {'America:Punta_Arenas': [['Chile']], 'America:Coyhaique': [['Chile']]}
+    for z in 'Casablanca', 'El_Aaiun': meta['metazoneInfo']['Africa:' + z] += [['', '2018-10-28 02:00', '2026-09-20 02:00'], ['Europe_Western', '2026-09-20 02:00', '9999-12-31 23:59']]
     for z, all in meta['metazoneInfo'].items():
         z, all = z.replace(':', '/'), [x if len(x) == 3 else x + ['', '9999-12-31 23:59'] for x in all]
         if all[-1][2][0] == '9': by.setdefault(all[-1][0], []).append(z)
@@ -353,11 +358,11 @@ def world():
     out.put('zones', [k.replace(':', '/') + '~' + v.replace(':', '/') for k, v in misc('timezoneTypes')['typeAlias']['timezone'].items() if not re.match('[A-Z]{3}[0-9]', k)])
     out.put('metas', [m + '~' + ','.join(sorted(z)) for m, z in sorted(by.items())])
     out.put('formers', [z + '~' + v for z, v in sorted(then.items())])
-    # Which zone of them a place has: what it is called by is another's name elsewhere.
-    out.put('meant', sorted(m + '~' + r + '~' + z.replace(':', '/') for m, all in meta['mapTimezones'].items() for r, z in all.items() if r != '001'))
-    info, only = misc('zoneinfo64'), {}
-    for n, r, z in zip(info['Names'], info['Regions'], info['Zones']):
-        if r != '001' and isinstance(z, dict): only.setdefault(r, []).append(n)
+    # Whose clock tells the time of them in each country, and in the world: one that differs says where it is.
+    out.put('meant', sorted(m + '~' + r + '~' + z.replace(':', '/') for m, all in meta['mapTimezones'].items() for r, z in all.items()))
+    info, only, other = misc('zoneinfo64'), {}, {k.replace(':', '/') for k in misc('timezoneTypes')['typeAlias']['timezone']}
+    for n, r in zip(info['Names'], info['Regions']):
+        if r != '001' and n not in other and '/' in n: only.setdefault(r, []).append(n)
     # The countries that go by one zone, which has their name.
     out.put('sole', [f'{z}~{r}' for r, z in sorted(({r: v[0] for r, v in only.items() if len(v) == 1} | {r: z.replace(':', '/') for r, z in meta['primaryZones'].items()}).items())])
     # The parts of the day: `noon,12` is that hour alone and `night1,21,6` from one to the other.

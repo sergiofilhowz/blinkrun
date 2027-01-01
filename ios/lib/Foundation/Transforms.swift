@@ -344,6 +344,13 @@ struct TransformReader {
         guard let r = RegexSet.named(n) else { throw Transform.Fault.wrong }
         return not != no ? .not(r) : r
     }
+    /// The characters of a set that is only a list of them
+    static func characters(_ said: String) -> CharacterSet? {
+        var t = TransformReader(Transform.scalars(said), backwards: false), out = CharacterSet()
+        guard case .runs(let at)? = try? t.set().rule else { return nil }
+        for i in stride(from: 0, to: at.count, by: 2) { if let a = Unicode.Scalar(at[i]), let b = Unicode.Scalar(at[i + 1] - 1) { out.insert(charactersIn: a...b) } }
+        return out
+    }
     mutating func set() throws -> (rule: RegexSet.Rule, texts: [[UInt32]]) {
         if here == 92 || i + 1 < b.count && b[i + 1] == 58 { return (try property(), []) }
         i += 1
