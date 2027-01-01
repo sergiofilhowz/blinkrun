@@ -210,7 +210,7 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
 }
 
 // The type that an extension names: a path, an alias, or `[T]` and its like.
-fn (w: mut Program)->extended(node: u32, file: u32) u32 {
+pub fn (w: mut Program)->extended(node: u32, file: u32) u32 {
     let n: Node = w.node(node)
     match n.kind {
         Nk.TypeArray => return w.core_type(W_BIG_ARRAY)

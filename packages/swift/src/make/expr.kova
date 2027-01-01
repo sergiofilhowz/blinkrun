@@ -1432,6 +1432,10 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
     }
     // `T(…)`, or `x(…)` with a `callAsFunction`
     if x.found && x.main.how == lang::HOW_SELF {
+        if m.w.p.tree.count(n.b) == 0 {
+            // `Void()`
+            return Val.nothing(lang::T_VOID)
+        }
         return m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b)
     }
     if x.found {

@@ -536,6 +536,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 }
                 self = 0
             }
+            if w.s.choices.len() == first + 1 {
+                // What a class above calls its parameter isn't known by that name here.
+                let only: Decl = w.decl(w.s.choices[first].decl)
+                if only.kind == Dk.Generic && w.subject(only.parent) != w.subject(ctx) {
+                    w.s.choices->keep_first(first)
+                }
+            }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
                 return self
             }
@@ -569,6 +576,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
+        if w.only_by_name(m, file) {
+            continue
+        }
         var one: u32 = w.globals.get(pair(m, name)) ?? 0
         for one != 0 {
             if w.visible(one, file) {

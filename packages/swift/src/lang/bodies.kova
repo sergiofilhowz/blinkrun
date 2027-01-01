@@ -1926,6 +1926,22 @@ fn (w: mut Program)->solve_default(decl: u32, p: ParamInfo) u32 {
         w->solve(p.value, to, w.outside.get(decl) ?? 0)
         return p.type
     }
+    let problems: usize = w.problems.len()
+    let notes: usize = w.log.len()
+    let said: u32 = w->solve_saying(decl, p)
+    if w.problems.len() == problems {
+        return said
+    }
+    // `options: Options = .init()` in a `Box<T>` says nothing of `T`: others have to.
+    w.problems->keep_first(problems)
+    w.log->keep_first(notes)
+    w->solve(p.value, to, w.outside.get(decl) ?? 0)
+    return p.type
+}
+
+// Solves the default value of a parameter that says what type parameters of the function are.
+fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
+    var to: u32 = p.type
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = decl

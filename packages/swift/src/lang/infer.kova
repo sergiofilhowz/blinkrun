@@ -14,6 +14,7 @@ fn (w: mut Program)->infer_inside(c: Con) bool {
     var open = List<u32>.new()
     var names = List<u32>.new()
     var body: u32 = c.node
+    var deep = true
     if closure {
         for i in 0..<w.types.arity(type) {
             w.open_in(w.types.param(type, i), mut open)
@@ -35,23 +36,25 @@ fn (w: mut Program)->infer_inside(c: Con) bool {
                 names->push(w.p.atoms->intern("$${i}".bytes()))
             }
         }
-    } else {
-        var at: u32 = c.c
-        for at != 0 {
-            let s: Scope = w.scopes[usize(at)]
-            let of: u32 = w->clear(w.decl(s.decl).type)
-            if w.types.has(of, HAS_VAR) {
-                w.open_in(of, mut open)
-                names->push(s.name)
-            }
-            at = s.before
+        deep = shape.named || shape.count == 0
+    }
+    // What is around it may be told by what is in it as well:
+    // `{ c in queue.async { work(); c.resume() } }`.
+    var at: u32 = c.c
+    for at != 0 {
+        let s: Scope = w.scopes[usize(at)]
+        let of: u32 = w->clear(w.decl(s.decl).type)
+        if w.types.has(of, HAS_VAR) {
+            w.open_in(of, mut open)
+            names->push(s.name)
         }
+        at = s.before
     }
     if open.len() == 0 || names.len() == 0 {
         return false
     }
     var tries = List<u32>.new()
-    w.values_in(body, mut tries)
+    w.values_in(body, deep, mut tries)
     var count: usize = 0
     for one in tries {
         if !w.names_any(one, names) {
@@ -142,43 +145,55 @@ fn (w: Program).open_in(type: u32, out: mut List<u32>) {
 }
 
 // The expressions that the statements of a body are made of, in order
-fn (w: Program).values_in(node: u32, out: mut List<u32>) {
+fn (w: Program).values_in(node: u32, deep: bool, out: mut List<u32>) {
     if node == 0 {
         return
     }
     let n: Node = w.node(node)
     match n.kind {
-        Nk.Block => w.values_of(n.a, mut out)
+        Nk.Block => w.values_of(n.a, deep, mut out)
         Nk.If => {
-            w.values_of(n.a, mut out)
-            w.values_in(n.b, mut out)
-            w.values_in(n.c, mut out)
+            w.values_of(n.a, deep, mut out)
+            w.values_in(n.b, deep, mut out)
+            w.values_in(n.c, deep, mut out)
         }
         Nk.Guard, Nk.While => {
-            w.values_of(n.a, mut out)
-            w.values_in(n.b, mut out)
+            w.values_of(n.a, deep, mut out)
+            w.values_in(n.b, deep, mut out)
         }
         Nk.Switch => {
-            w.values_in(n.a, mut out)
+            w.values_in(n.a, deep, mut out)
             for x in w.p.tree.items(n.b) {
-                w.values_in(w.node(x).b, mut out)
+                w.values_in(w.node(x).b, deep, mut out)
             }
         }
-        Nk.Do, Nk.Return, Nk.Throw => w.values_in(n.a, mut out)
-        Nk.Var => w.values_of(n.a, mut out)
-        Nk.Bind, Nk.ConditionLet => w.values_in(n.b, mut out)
+        Nk.Do, Nk.Return, Nk.Throw => w.values_in(n.a, deep, mut out)
+        Nk.Var => w.values_of(n.a, deep, mut out)
+        Nk.Bind, Nk.ConditionLet => w.values_in(n.b, deep, mut out)
         Nk.Assign => out->push(node)
         _ => {
             if n.kind.is_value() {
+                if deep && n.kind == Nk.Call {
+                    // `queue.async { c.resume() }`: what is done there says it too.
+                    for x in w.p.tree.items(n.b) {
+                        let given: Node = w.node(w.node(x).b)
+                        if given.kind == Nk.Closure {
+                            let params: u32 = w.field(given.a, CL_PARAMETERS)
+                            if w.p.tree.count(params) == 0 {
+                                w.values_in(w.field(given.a, CL_BLOCK), deep, mut out)
+                            }
+                        }
+                    }
+                }
                 out->push(node)
             }
         }
     }
 }
 
-fn (w: Program).values_of(list: u32, out: mut List<u32>) {
+fn (w: Program).values_of(list: u32, deep: bool, out: mut List<u32>) {
     for x in w.p.tree.items(list) {
-        w.values_in(x, mut out)
+        w.values_in(x, deep, mut out)
     }
 }
 
