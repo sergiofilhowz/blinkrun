@@ -47,6 +47,20 @@ final class AskingTests: XCTestCase {
         XCTAssertEqual(heard, "Heard camera")
     }
 
+    /// A key writes what it has with those that are held, and the first letter large, as text that is typed doesn't.
+    func testKeys() {
+        let field = app.textFields["name"]
+        field.tap()
+        field.typeKey("a", modifierFlags: [])
+        field.typeKey("b", modifierFlags: .shift)
+        field.typeKey("c", modifierFlags: [])
+        field.typeKey("1", modifierFlags: .shift)
+        XCTAssertEqual(field.value as? String, "ABc!")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("d e")
+        XCTAssertEqual(field.value as? String, "d e")
+    }
+
     /// What nobody takes care of: a question of the phone's gets the answer that it suggests, one of the app's its no.
     func testWithoutAMonitor() {
         app.buttons["Camera"].tap()

@@ -6,6 +6,7 @@ struct AskingView: View {
     @State private var heard = "nothing"
     @State private var count = 0
     @State private var asks = false
+    @State private var name = ""
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -13,6 +14,7 @@ struct AskingView: View {
             Text("Heard \(heard)").accessibilityIdentifier("heard")
             Text("Counted \(count)").accessibilityIdentifier("count")
             Text(phase == .active ? "Active" : "Not active").accessibilityIdentifier("phase")
+            TextField("Name", text: $name).accessibilityIdentifier("name").padding(.horizontal, 40)
             Button("Count") { count += 1 }
             Button("Ask") { asks = true }
             Button("Camera") { AVCaptureDevice.requestAccess(for: .video) { yes in Task { @MainActor in heard = yes ? "camera" : "no camera" } } }

@@ -13,6 +13,8 @@ import CoreGraphics
     static var over: UIView? { stand.over }
     /// Where it begins in a window, with what the app has over the keys.
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
+    /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
+    static var writesLarge: Bool { stand.keys.writesLarge }
     /// Whoever had the focus may be gone with its window.
     public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
     private static var room: CGRect?, turn = 0
@@ -163,6 +165,7 @@ final class KeysView: UIView {
         letGo()
         look()
     }
+    var writesLarge: Bool { input is any UITextInput && shift == .once }
     private var before: String {
         guard let i = input as? any UITextInput, let r = i.selectedTextRange, let t = i.textRange(from: i.beginningOfDocument, to: r.start) else { return "" }
         return i.text(in: t) ?? ""

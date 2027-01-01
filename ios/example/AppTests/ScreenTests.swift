@@ -495,7 +495,8 @@ import XCTest
         window!.type(.keyboardDownArrow); settle()
         window!.type(.keyboardDeleteOrBackspace); settle()
         window!.type(.keyboardS, "s", holding: .command); settle()
-        XCTAssertEqual(log, ["a", "q", "down", "", "saved"])
+        // The first letter of a text is large, by a key too.
+        XCTAssertEqual(log, ["A", "q", "down", "", "saved"])
         log = []
         let red = (view.accessibilityElements as? [NSObject])?.first { $0.accessibilityLabel == "Red" }
         XCTAssertEqual(red?.accessibilityActivate(), true); settle()

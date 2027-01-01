@@ -163,8 +163,10 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     private static func press(_ letters: String, _ held: UIKeyModifierFlags) {
         guard let w = UIWindow.seen.last(where: { $0.holder != nil }) ?? UIApplication.shared.keyWindow else { return }
         let code = named[letters] ?? letters.lowercased().unicodeScalars.first.flatMap { (97...122).contains($0.value) ? UIKeyboardHIDUsage(rawValue: Int($0.value) - 97 + 4) : nil } ?? UIKeyboardHIDUsage(rawValue: 0)
-        w.type(code, named[letters] == nil ? letters : "", holding: held)
+        w.type(code, named[letters] == nil ? held.contains(.shift) ? shifted[letters] ?? letters.uppercased() : letters : "", holding: held)
     }
+    /// What an American keyboard has over its numbers and signs
+    private static let shifted = ["1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")", "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?", "`": "~"]
     private static func write(_ c: Character) {
         if named[String(c)] != nil { press(String(c), []) } else { (UIWindow.seen.reversed().lazy.compactMap(\.holder).first as? any UIKeyInput)?.insertText(String(c)) }
     }
