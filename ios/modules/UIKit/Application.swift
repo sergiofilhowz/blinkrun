@@ -52,7 +52,7 @@ public nonisolated struct Phone: Sendable {
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way }
         made = new
         return new
     }
@@ -184,7 +184,9 @@ extension UIApplicationDelegate {
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }
     open var preferredContentSizeCategory: UIContentSizeCategory { UIScreen.main.traitCollection.preferredContentSizeCategory }
-    open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { .leftToRight }
+    open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.way }
+    /// That of the language that the app speaks, or the one that Xcode's language "Right-to-Left" asks for.
+    static let way: UIUserInterfaceLayoutDirection = UserDefaults.standard.bool(forKey: "NSForceRightToLeftWritingDirection") || Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en").characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
     open var statusBarOrientation: UIInterfaceOrientation { .portrait }
     /// What the app asked to open outside, in order.
     public private(set) var opened: [URL] = []
@@ -334,6 +336,9 @@ extension UIApplication {
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
+    private lazy var undoing = UndoManager()
+    /// The last in the chain: who has none of their own share the window's.
+    open override var undoManager: UndoManager? { undoing }
     open var canBecomeKey: Bool { true }
     public override init(frame: CGRect) { super.init(frame: frame); isHidden = true }
     /// One of no size that was said is as large as the screen.

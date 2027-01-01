@@ -71,7 +71,6 @@ final class ZoomMover: NSObject, UIViewControllerTransitioningDelegate, UIViewCo
     func animationController(forPresented who: UIViewController, presenting: UIViewController, source: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
         goes = false
         who.loadViewIfNeeded()
-        who.view.layoutIfNeeded()
         key = (who.view as? HostView)?.host.root.zooms
         return at == nil ? nil : self
     }

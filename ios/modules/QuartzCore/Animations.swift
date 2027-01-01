@@ -190,14 +190,23 @@ public final class CATransaction: NSObject {
 public final class CADisplayLink: NSObject, @unchecked Sendable {
     private var target: AnyObject?, selector: Selector, timer: Timer?
     public private(set) var timestamp: CFTimeInterval = 0, duration: CFTimeInterval = 1 / 60
-    public var targetTimestamp: CFTimeInterval { timestamp + duration }
+    /// A screen shows a picture each 60th of a second. Who asks for fewer hears of every second one, or third.
+    private var every: Double {
+        let range = preferredFrameRateRange, wanted = preferredFramesPerSecond > 0 ? Double(preferredFramesPerSecond) : Double(range.preferred ?? range.maximum)
+        return wanted > 0 ? max(1, (60 / wanted).rounded()) : 1
+    }
+    public var targetTimestamp: CFTimeInterval { timestamp + duration * every }
     public var isPaused = false, preferredFrameRateRange = CAFrameRateRange.default, preferredFramesPerSecond = 0
     public init(target: Any, selector: Selector) { (self.target, self.selector) = (target as AnyObject, selector) }
     public func add(to loop: RunLoop, forMode mode: RunLoop.Mode) {
-        let timer = self.timer ?? Timer(timeInterval: duration, repeats: true) { [weak self] _ in
+        // It goes with the screen, whose pictures are at whole 60ths: one that comes late is told when it was due, and one that was missed is not made up for.
+        let now = CACurrentMediaTime(), first = ((now * 60).rounded(.down) + 1) / 60
+        let timer = self.timer ?? Timer(fire: Date(timeIntervalSinceNow: first - now), interval: duration, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let target = self.target, !self.isPaused else { return }
-                self.timestamp = CACurrentMediaTime()
+                let due = (CACurrentMediaTime() * 60 + 0.05).rounded(.down)
+                guard due - (self.timestamp * 60).rounded() >= self.every else { return }
+                self.timestamp = due / 60
                 self.selector.send(to: target, self)
             }
         }

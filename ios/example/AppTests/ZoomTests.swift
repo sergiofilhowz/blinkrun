@@ -71,6 +71,24 @@ import XCTest
             window.isHidden = true
         }
     }
+    private struct Heard: View {
+        @ObservedObject var model: Model
+        let say: (String) -> Void
+        var body: some View {
+            Color.clear.sheet(isPresented: $model.isOn) {
+                Text("in it").onAppear { say("appears") }.task { say("task") }.onChange(of: 0, initial: true) { say("first value") }
+            }
+        }
+    }
+    /// Who asks a sheet whether it grows out of something doesn't have it begin before it is there. Measured.
+    func testWhatASheetHearsFirst() {
+        let model = Model()
+        var heard: [String] = []
+        show(Heard(model: model) { heard.append($0) })
+        model.isOn = true
+        wait(1)
+        XCTAssertEqual(heard, ["appears", "task", "first value"])
+    }
     func testAMaskMovesWithItsView() {
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         window.rootViewController = UIViewController()

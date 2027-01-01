@@ -88,7 +88,13 @@ answer too. Please keep to 15 cases in a question, and mark ready what you need 
 **Two phones, and time.** Two simulators, the second a copy of the first, share the questions; a question stays on one. Pictures, trees and measures are the same on both, to the pixel.
 What goes by the clock isn't: how far an animation is when it's looked at, how many pictures a second come out. So `quiet` ones run when the other phone is done.
 Even then others build on that machine: a series of pictures may have a hole of a second, so take times from what the app itself writes down, and ask twice
-before you build on one of them. A question that uses `typeKey` goes best into its own folder: whoever comes after it in the same case has a keyboard with keys.
+before you build on one of them.
+
+**Since 18:13 on 2027-01-01 the phones are not in en_US.** They are in the region en-BR, with the languages en-BR and pt-BR; a mistake of ours, to be put right. Your app is still opened with en-US and
+en_US: its dates, numbers and words are right, and so were all words of UIKit and SwiftUI that we looked at ("AutoFill", "Vertical scroll bar"). But **the bar says 09:41 instead of 9:41**, and the keyboard's
+suggestions are missing at times. Don't take either for Apple's rule, nor a Portuguese word of the system. An answer from such a phone begins with the line `region en-BR, pt-BR: …` in `log.txt`.
+Until then these are kept back (nothing to do for you, they keep their place): what types into fields or opens the keyboard, and what shows things that the system writes: permissions, share sheets,
+file and photo pickers, the pasteboard, mail, web views. So is what uses `typeKey`: after it a phone shows no keyboard of its own any more.
 
 ## What comes back
 

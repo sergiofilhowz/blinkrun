@@ -35,9 +35,17 @@ public struct Font: Hashable, Sendable {
     public func width(_ w: Width) -> Font { with(.width(w)) }
 }
 
+/// A value in the words of its style, which are others in another language.
+struct Formed: Equatable, @unchecked Sendable {
+    let said: String, other: (Locale) -> String
+    init<F: FormatStyle>(_ v: F.FormatInput, _ format: F) where F.FormatOutput == String { (said, other) = (format.format(v), { format.locale($0).format(v) }) }
+    static func == (a: Formed, b: Formed) -> Bool { a.said == b.said }
+    func words(_ l: Locale) -> String { l.identifier == Locale.current.identifier ? said : other(l) }
+}
+
 public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @unchecked Sendable {
     /// What a literal is made of: its own words, where marks as in Markdown count, values, where they don't, with their place in the key, and other texts.
-    enum Piece: Equatable { case own(String), value(String, Between), text(Text) }
+    enum Piece: Equatable { case own(String), value(String, Between), text(Text), formed(Formed) }
     public struct StringInterpolation: StringInterpolationProtocol {
         var pieces: [Piece] = []
         public init(literalCapacity: Int, interpolationCount: Int) {}
@@ -55,40 +63,60 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { say(formatter.string(for: v) ?? "\(v)") }
-        public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { say(format.format(v)) }
+        public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces.append(.formed(Formed(v, format))) }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
     private let pieces: [Piece]
     /// Where its words are looked for.
     var table: String?, bundle: Bundle?
+    /// One that knows itself where its words are.
+    private var resource: LocalizedStringResource?
     private init(pieces p: [Piece]) { pieces = p }
     public init(_ s: String) { self.init(pieces: [.own(s)]) }
     public init(stringLiteral s: String) { self.init(pieces: [.own(s)]) }
     public init(stringInterpolation i: StringInterpolation) { self.init(pieces: i.pieces) }
-    init(_ r: LocalizedStringResource) { self.init(String(localized: r)) }
+    init(_ r: LocalizedStringResource) { self.init(r.key); resource = r }
+    /// Those with the same words and the same values. To an app two of them that have values never are the same.
+    func isLike(_ o: Self) -> Bool { pieces == o.pieces && table == o.table && bundle === o.bundle && resource == o.resource }
+    public static func == (a: Self, b: Self) -> Bool { a.isLike(b) && a.pieces.allSatisfy { if case .own = $0 { true } else { false } } }
 
     /// `%lld files`; a literal with no values is its own key, signs and all.
     private var key: String {
         if pieces.count == 1, case .own(let s) = pieces[0] { return s }
-        return pieces.map { switch $0 { case .own(let s): s.replacingOccurrences(of: "%", with: "%%"); case .value(let mark, _): mark; case .text: "%@" } }.joined()
+        return pieces.map { switch $0 { case .own(let s): s.replacingOccurrences(of: "%", with: "%%"); case .value(let mark, _): mark; case .text, .formed: "%@" } }.joined()
     }
     /// The pieces of its translation, or its own if there is none.
     private func told(_ l: Locale) -> [Piece] {
-        let b = bundle ?? .main
-        guard b.hasWords, let found = b.wording(key, table, l) else { return pieces }
+        if var r = resource {
+            if l.identifier != Locale.current.identifier { r.locale = l }
+            return [.own(String(localized: r))]
+        }
+        let b = bundle ?? .main, words = { (p: Piece) in if case .formed(let f) = p { Piece.value("%@", .words(f.words(l))) } else { p } }
+        // What a style wrote is put in as it is.
+        func apart(_ all: [Piece]) -> [Piece] {
+            guard all.count > 1, all.contains(where: { switch $0 { case .own(let s): s.goesLeft; case .value(_, .words(let s)): s.goesLeft; default: false } }) else { return all.map(words) }
+            return all.flatMap { one -> [Piece] in
+                switch one {
+                case .value(let mark, .words(let s)): [.value(mark, .words(s.isolated))]
+                case .text: [.own("\u{2068}"), one, .own("\u{2069}")]
+                default: [words(one)]
+                }
+            }
+        }
+        guard b.hasWords, let found = b.wording(key, table, l) else { return apart(pieces) }
         let values = pieces.filter { if case .own = $0 { false } else { true } }
-        return found.parts(values.map { if case .value(_, let v) = $0 { v } else { .words("") } }, l).compactMap {
+        return apart(found.parts(values.map { if case .value(_, let v) = words($0) { v } else { .words("") } }, l).compactMap {
             switch $0 {
             case .own(let s): .own(s)
             case .value(let i, let mark): i >= values.count ? nil : if case .value(_, let v) = values[i] { .value(mark, v) } else { values[i] }
             }
-        }
+        })
     }
     /// The language that the app says it in, which is that of its hyphens too, whatever its own letters are.
     func language(_ l: Locale) -> String? {
         let b = bundle ?? .main
         guard l.languageCode != Locale.current.languageCode, b.localizations.count > 1 else { return b.preferredLocalizations.first }
-        return Bundle.preferredLocalizations(from: b.localizations.filter { $0 != "Base" } + [b.developmentLocalization].compactMap { $0 }, forPreferences: [l.identifier] + Locale.preferredLanguages).first
+        return b.tongue(l)
     }
     func words(_ l: Locale) -> String { inlines(l).map { $0.text?.words ?? $0.said }.joined() }
 
@@ -99,7 +127,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         // Words that can't have a mark of Markdown in them are as they are.
         func isMarked(_ s: String) -> Bool { s.utf8.contains { $0 < 0x80 && ($0 == 0x2A || $0 == 0x5F || $0 == 0x60 || $0 == 0x7E || $0 == 0x5B || $0 == 0x5C || $0 == 0x3C || $0 == 0x26 || $0 == 0x40) } || s.contains("://") || s.contains("www.") }
         guard all.contains(where: { if case .own(let s) = $0 { isMarked(s) } else if case .text = $0 { true } else { false } }) else {
-            return [Inline(said: all.map { switch $0 { case .own(let s): s; case .value(let mark, let v): v.said(mark, l); case .text: "" } }.joined())]
+            return [Inline(said: all.map { switch $0 { case .own(let s): s; case .value(let mark, let v): v.said(mark, l); case .text, .formed: "" } }.joined())]
         }
         // A letter that no text has stands for each value and each other text, whose own marks don't count.
         var held: [Piece] = [], words = ""
@@ -110,7 +138,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         // `^[3 cup](inflect: true)`: words that go with a number, which has to be there to be counted.
         if words.contains("^["), read.runs.contains(where: { $0.inflect != nil }) {
             read = read.runs.reduce(into: AttributedString()) { $0 += AttributedString(said(String(read[$1.range].characters)), attributes: $1.attributes) }
-            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text: .some(nil) } })
+            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text, .formed: .some(nil) } })
         }
         var out: [Inline] = []
         for run in read.runs {
@@ -131,13 +159,32 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
     }
 }
 
+/// What an app finds that looks into one: its key above all.
+extension LocalizedStringKey: CustomReflectable {
+    struct FormatArgument { enum Storage { case value(Any, Formatter?), text(Text) }; let storage: Storage }
+    public var customMirror: Mirror {
+        let all = pieces.compactMap { one -> FormatArgument? in
+            switch one {
+            case .own: nil
+            case .text(let t): FormatArgument(storage: .text(t))
+            case .formed(let f): FormatArgument(storage: .value(f.said, nil))
+            case .value(_, .words(let s)): FormatArgument(storage: .value(s, nil))
+            case .value(_, .whole(let n)): FormatArgument(storage: .value(Int(n), nil))
+            case .value(_, .natural(let n)): FormatArgument(storage: .value(UInt(n), nil))
+            case .value(_, .real(let d)): FormatArgument(storage: .value(d, nil))
+            }
+        }
+        return Mirror(self, children: ["key": key, "hasFormatting": !all.isEmpty, "arguments": all], displayStyle: .struct)
+    }
+}
+
 /// Words and what each part of them looks like.
 public struct Text: Equatable, Basic, @unchecked Sendable {
     public enum TruncationMode: Sendable { case head, tail, middle }
     public enum Case: Sendable { case uppercase, lowercase }
     public struct DateStyle: Hashable, Sendable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
     public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self() }
-    indirect enum Own { case verbatim(String), key(LocalizedStringKey), attributed(AttributedString), image(Image), date(Date, DateStyle), span(ClosedRange<Date>, Date?, Bool, Bool), both(Text, Text) }
+    indirect enum Own { case verbatim(String), key(LocalizedStringKey), formed(Formed), between(Date, Date), attributed(AttributedString), image(Image), date(Date, DateStyle), span(ClosedRange<Date>, Date?, Bool, Bool), both(Text, Text) }
     let own: Own
     private(set) var looks: [(name: String, value: Any)] = []
     nonisolated init(_ o: Own) { own = o }
@@ -148,17 +195,19 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     @_disfavoredOverload public nonisolated init(_ a: AttributedString) { own = .attributed(a) }
     public nonisolated init(_ i: Image) { own = .image(i) }
     public nonisolated init(_ d: Date, style: DateStyle) { own = .date(d, style) }
-    public nonisolated init(_ r: ClosedRange<Date>) { own = .verbatim((r.lowerBound..<r.upperBound).formatted()) }
-    public nonisolated init(_ i: DateInterval) { own = .verbatim((i.start..<i.end).formatted()) }
+    public nonisolated init(_ r: ClosedRange<Date>) { own = .between(r.lowerBound, r.upperBound) }
+    public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
-    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .verbatim(format.format(v)) }
-    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(.current); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
+    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
+    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(.current); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, .current, .current); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The same words with the same looks, in each of its parts.
     public nonisolated static func == (a: Text, b: Text) -> Bool {
         guard a.looks.map(\.name) == b.looks.map(\.name), alikeAll(a.looks.map(\.value), b.looks.map(\.value)) else { return false }
         switch (a.own, b.own) {
         case (.verbatim(let x), .verbatim(let y)): return x == y
-        case (.key(let x), .key(let y)): return x == y
+        case (.key(let x), .key(let y)): return x.isLike(y)
+        case (.formed(let x), .formed(let y)): return x == y
+        case (.between(let x, let y), .between(let z, let w)): return x == z && y == w
         case (.attributed(let x), .attributed(let y)): return x == y
         case (.image(let x), .image(let y)): return x == y
         case (.date(let x, let s), .date(let y, let t)): return x == y && s == t

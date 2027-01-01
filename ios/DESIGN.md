@@ -11,6 +11,7 @@ Each thing that an app is built with and on is our own:
 | Swift's standard library, `libswiftCore`, `lib_Concurrency` | `ios/lib/Swift`: in Swift, over what the compiler knows by itself |
 | Foundation, ICU | `ios/lib/Foundation`: in Swift, over `packages/text` and `packages/net` |
 | CryptoKit, Security, swift-crypto's BoringSSL | `ios/lib/CryptoKit` over Kova's `std::crypto` and `packages/net` |
+| Compression, zlib | `ios/lib/Compression` over `packages/swift/src/pack` (LZFSE, LZ4, xz) and `packages/net` (deflate, Brotli's reading); `import zlib` is zlib's own source, `ios/lib/C/src/zlib.c.z`, compiled only for who calls it |
 | UIKit, SwiftUI, WebKit, AVFoundation… | `ios/modules` |
 | XCTest, Swift Testing, XCUITest | `ios/modules` too, and the runner in `packages/ios` |
 | QuartzCore's server, the simulator's window | `packages/ios/src/paint` over `packages/gfx`, and a page that shows it |

@@ -111,7 +111,6 @@ class Phone:
     def open(self):
         while os.path.exists(os.path.join(BUILD, "cloning")) and passed() < 400:  # it has to be shut while the second one is made from it
             time.sleep(2)
-        self.forget()
         simctl("bootstatus", self.udid, "-b", limit=400)
         if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
             simctl("bootstatus", self.udid, "-b", limit=400)
@@ -119,20 +118,22 @@ class Phone:
         together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
         say("simulator %s is open" % self.letter)
 
-    def forget(self):
-        """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none
-        of its own. Then it's erased, as it was when it was made. Gives whether it was."""
+    def keeps(self, file, key):
+        """What the phone has written down for itself. This only reads: nothing of it is ever changed from here."""
         try:
-            with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences/com.apple.keyboard.preferences.plist"), "rb") as f:
-                seen = plistlib.load(f).get("HardwareKeyboardLastSeen")
+            with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences", file + ".plist"), "rb") as f:
+                return plistlib.load(f).get(key)
         except (OSError, ValueError):
-            return False
-        if not seen or not self.is_ours():
-            return False
-        simctl("shutdown", self.udid)
-        code, said = simctl("erase", self.udid, limit=120)
-        say("%s has seen a keyboard with keys, so it's erased%s" % (self.letter, ", they say: " + said.strip() if code else ""))
-        return not code
+            return None
+
+    def region(self):
+        """The languages and the region that it was made with, if that isn't en_US: its apps are opened with en_US, but what the system itself writes isn't."""
+        languages, place = self.keeps(".GlobalPreferences", "AppleLanguages") or [], self.keeps(".GlobalPreferences", "AppleLocale")
+        return None if place == "en_US" and languages[:1] == ["en-US"] else ", ".join(languages) or place or "unknown"
+
+    def marked(self):
+        """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none of its own."""
+        return bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
 
     def turn(self, dark):
         """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
@@ -145,10 +146,7 @@ class Phone:
         """It starts anew, as it was."""
         self.anew = True
         simctl("shutdown", self.udid)
-        erased = self.forget()
         simctl("bootstatus", self.udid, "-b", limit=400)
-        if erased:
-            together(("ui", self.udid, "content_size", "large"), *[("install", self.udid, os.path.join(PRODUCTS, m + ".app")) for m in set(self.has)])
         together(("ui", self.udid, "appearance", "dark" if self.dark else "light"), self.bar())
 
 
@@ -433,6 +431,11 @@ def watch(phone, log, questions, over):
             simctl("terminate", phone.udid, "dev.blinkrun.ask.xctrunner")
 
 
+def noted(phone):
+    """What whoever reads an answer has to know of the phone that gave it."""
+    return "region %s: bar 09:41, no suggestions (or not always)\n" % phone.region() if phone.region() else ""
+
+
 def chunk(phone, part):
     """Runs some launches of some questions on a phone in one go: a list of a question and the names of its units. Gives whether anything ran."""
     began, questions = time.time(), [q for q, _ in part]
@@ -471,7 +474,7 @@ def chunk(phone, part):
         for u in us:
             if u in ran:
                 DURATIONS[u] = ran[u]
-        text = ""
+        text = noted(phone)
         for m in re.finditer(r"(?ms)^Test Case '-\[(?:Asks\.)?%s (\w+)\]' started.*?^Test Case '-\[(?:Asks\.)?%s \1\]' \w+ .*?$" % (q.module, q.module), said):
             text += m.group(0) + "\n"
         for m in re.finditer(r"(?ms)^Test Suite '%s_\w+\.xctest' started.*?^Test Suite '%s_\w+\.xctest' \w+ at .*?$" % (q.module, q.module), said):
@@ -482,7 +485,7 @@ def chunk(phone, part):
             if printed.strip():
                 text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) or "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
             if what:
                 with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
                     f.write(what)
@@ -519,7 +522,7 @@ def project(phone, q):
         shutil.rmtree(to, ignore_errors=True)
         return False
     all, raw = results(bundle)
-    write(os.path.join(to, "log.txt"), plain(said, q))
+    write(os.path.join(to, "log.txt"), noted(phone) + plain(said, q))
     write(os.path.join(to, "tests.txt"), told(all) or "no test ran\n")
     if all:
         write(os.path.join(to, "tests.json"), raw)
@@ -566,11 +569,35 @@ def turn(q):
     return 1000 if place is None else place, os.path.getmtime(at) if os.path.exists(at) else 0, q.name
 
 
+TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
+SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
+    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteboard|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
+
+
+def kept(folder):
+    """Why a question has to wait for more than its turn, or None."""
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")
+    if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in (read(at).split() if os.path.exists(at) else [])):
+        return "hold.txt"
+    said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
+    if re.search(r"\btypeKey\b", said):
+        return "it uses typeKey, after which a phone shows no keyboard of its own any more"
+    if TYPES.search(said) and any(p.marked() for p in PHONES):
+        return "it types, and a phone has seen a keyboard with keys"
+    if (TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
+        return "it types or shows what the system writes, and the phones aren't in en_US"
+    return None
+
+
 def take():
     """What is complete and waits. From here on it's ours: what comes under the same name is another question."""
-    got = []
+    got, held = [], {}
     for name in sorted(os.listdir(INCOMING), key=lambda n: os.path.getmtime(os.path.join(INCOMING, n))):
         if name.startswith("."):
+            continue
+        why = kept(os.path.join(INCOMING, name))
+        if why:
+            held.setdefault(why, []).append(name)
             continue
         to = os.path.join(WORK, name)
         shutil.rmtree(to, ignore_errors=True)
@@ -583,6 +610,8 @@ def take():
             os.makedirs(os.path.join(OUT, name), exist_ok=True)
             write(os.path.join(OUT, name, "failed.txt"), "not a question yet: %s\n" % e)
             write(os.path.join(OUT, name + ".whole"), "")
+    for why, names in held.items():
+        say("kept back: %s: %s" % (why, ", ".join(names)))
     return got
 
 
@@ -856,6 +885,8 @@ if __name__ == "__main__":
     DURATIONS = json.loads(read(memory)) if os.path.exists(memory) else {}
     say("the slot is ours")
     for p in phones():
+        if p.region() or p.marked():
+            say("%s: %s" % (p.letter, "; ".join(x for x in ("its region is " + p.region() if p.region() else "", "it has seen a keyboard with keys, so it shows none of its own" if p.marked() else "") if x)))
         p.opening = threading.Thread(target=p.open, daemon=True)
         p.opening.start()
     try:

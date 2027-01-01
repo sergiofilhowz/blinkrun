@@ -151,7 +151,8 @@ public final class DispatchQueue: DispatchObject, @unchecked Sendable {
             if let target { target.async(execute: run) } else { _ = _spawn(run) }
         }
     }
-    private func drain() {
+    /// Between two of them others have their turn, also where all that is done is the library's own work.
+    @_mayTurn private func drain() {
         while mayBegin && entries[first].runs {
             let entry = takeFirst()
             running += 1
