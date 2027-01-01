@@ -453,6 +453,19 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         m->close(f.base)
         return none
     }
+    if m.accessor(decl, lang::W_X_MODIFY) != 0 {
+        // Where a class below may have its own, it is set by calling this.
+        var args = List<Val>.new()
+        for i in 0..<usize(d.count) {
+            let local: u32 = m.local_at(m.w.params[usize(d.info) + i].node)
+            args->push(m->local_value(local))
+        }
+        var one: Request = r
+        one.above = true
+        m->set_member(one, args, self, new)
+        m->close(f.base)
+        return none
+    }
     let before: u32 = m.accessor(decl, lang::W_WILL_SET)
     let after: u32 = m.accessor(decl, lang::W_DID_SET)
     let above: u32 = m->overridden(decl)

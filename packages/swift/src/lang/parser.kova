@@ -51,6 +51,8 @@ pub struct Parser {
     // In a pattern, `let x` is an operand
     matching: bool,
     pub failure: ?Failure,
+    // Where `override` is said in the body of a function: in a class that is declared there
+    pub overrides: List<u32>,
 }
 
 const NO_TOKEN: Token = Token{ kind: Tk.End, at: 0, end: 0, atom: 0, fresh: true, quoted: false }
@@ -69,6 +71,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         plain: false,
         matching: false,
         failure: null,
+        overrides: List<u32>.new(),
     }
 }
 

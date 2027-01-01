@@ -22,21 +22,35 @@ extension CTFont: SizedFont {
         let leans = number((descriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any])?[kCTFontSymbolicTrait]) ?? 0
         return matrix.c + (file == nil && UInt32(leans) & 1 != 0 ? 0.176 : 0)
     }
+    /// The same letters without what its matrix does to them.
+    public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
     /// How wide a glyph is. Those of the system's font have the number of their letter.
-    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size / CGFloat(file.unitsPerEm) } ?? 0 }; return advance(UInt32(g)) }
+    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size / CGFloat(file.unitsPerEm) } ?? 0 }; return Clusters.text(g) == nil ? advance(UInt32(g)) : picture.advance }
+    func isPicture(ofGlyph g: CGGlyph) -> Bool { file == nil && (Clusters.text(g) != nil || isPicture(UInt32(g))) }
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
         guard let file, file.glyphs[c] == nil else { return self }
-        return rest.first { $0.file?.glyphs[c] != nil } ?? fallback
+        if let one = rest.first(where: { $0.file?.glyphs[c] != nil }) { return one }
+        if fallback == nil { fallback = makeFallback() }
+        return fallback!
     }
-    private var fallback: CTFont { CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size) }
+    private func makeFallback() -> CTFont {
+        let f = CTFont(CTFontDescriptor([kCTFontNameAttribute: isWide ? ".AppleSystemUIFontMonospaced-Regular" : ".SFUI-Regular", kCTFontTraitsAttribute: [kCTFontWeightTrait: weight]]), size: size)
+        f.isForeign = true
+        return f
+    }
     /// Whether every letter of it is as wide as the others, which its stand-in should then be too.
     private var isWide: Bool { guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
 
-    /// The shapes of glyphs, y up, at the font's size.
+    /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
     func outlines(_ all: [CGGlyph]) -> [CGPath] {
-        guard file != nil else { unready("the shapes of the letters of the system's font") }
-        return DisplayList.outlines(self, size: size, all)
+        file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
+    }
+    /// How wide a letter with all that belongs to it is.
+    func advance(ofLetter text: String) -> CGFloat {
+        if text.utf16.count == 1 { return advance(text.unicodeScalars.first!.value) }
+        if text.unicodeScalars.contains(where: { $0.value == 0xFE0F }) { return picture.advance }
+        return text.precomposedStringWithCanonicalMapping.unicodeScalars.reduce(0) { max($0, advance($1.value)) }
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
@@ -74,7 +88,7 @@ extension CTFont: SizedFont {
             if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
-            } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: (text.utf16.count == 1 ? text : text.precomposedStringWithCanonicalMapping).unicodeScalars.reduce(0) { max($0, has.advance($1.value)) })) }
+            } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: has.advance(ofLetter: text))) }
         }
         flush()
     }

@@ -42,7 +42,7 @@ private struct Rooms: TextRenderer {
         }
     }
 }
-private struct Leaning: TextRenderer {
+private struct LeaningLines: TextRenderer {
     var displayPadding: EdgeInsets { EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 12) }
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         for line in layout {
@@ -66,7 +66,7 @@ struct RendererScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             (Text("Some words, ") + Text("marked").customAttribute(Mark()) + Text(" and ") + Text("bold").bold() + Text(", on as many lines as they need")).textRenderer(Rooms())
             Text("Whole runs at once").font(.title).textRenderer(Rooms(waves: false))
-            Text("Every line leans by itself, and goes on to the next one when it is full").textRenderer(Leaning()).foregroundStyle(.blue)
+            Text("Every line leans by itself, and goes on to the next one when it is full").textRenderer(LeaningLines()).foregroundStyle(.blue)
             (Text("Measured ") + Text("line").bold() + Text("\nby line")).lineSpacing(4)
                 .overlayPreferenceValue(Text.LayoutKey.self) { all in
                     GeometryReader { g in

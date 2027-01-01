@@ -85,7 +85,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// Nil for the system's own font, which isn't on this machine.
     public let file: FontFile?
     public init(_ descriptor: CTFontDescriptor, size: CGFloat, matrix: CGAffineTransform = .identity) {
-        (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix)
+        (self.descriptor, self.size, self.matrix) = (descriptor, size == 0 ? descriptor.size ?? 12 : size, matrix.isIdentity ? descriptor.matrix ?? matrix : matrix)
         file = descriptor.name.flatMap(FontShelf.named) ?? descriptor.family.flatMap(FontShelf.named)
     }
     public static var supportsSecureCoding: Bool { true }
@@ -167,6 +167,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return g
     }
     /// What has the letters that this one lacks.
+    var fallback: CTFont?
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
@@ -181,6 +182,35 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     }
     private var known: [UInt32: CGFloat] = [:]
     private let lock = NSLock()
+    /// Whether it writes what an app's own font lacks: squares and emoji have other widths there than among the system's letters.
+    public internal(set) var isForeign = false
+    /// How far the pen goes on for an emoji, and how far from it the picture is.
+    lazy var picture: (advance: CGFloat, from: CGFloat) = {
+        let all = Signs.pictures, other = file != nil || isForeign, k = all.firstIndex { $0.size >= size } ?? all.count - 1, b = all[k], a = b.size == size || k == 0 || size > b.size ? b : all[k - 1]
+        // In whole points at the sizes that were measured; those beyond them keep what the last has for its size.
+        guard a.size != b.size else { let s = size / b.size; return ((other ? b.other : b.system) * s, (other ? b.fromOther : b.from) * s) }
+        let t = (size - a.size) / (b.size - a.size)
+        return other ? ((a.other + (b.other - a.other) * t).rounded(.up), a.fromOther + (b.fromOther - a.fromOther) * t) : ((a.system + (b.system - a.system) * t).rounded(.up), a.from + (b.from - a.from) * t)
+    }()
+    /// Where an emoji's picture is, y up.
+    var pictureBox: CGRect {
+        let side = size < 16 ? size * 1.25 : max(size, 12 + size / 2)
+        return CGRect(x: picture.from, y: size < 16 ? size * -0.275 : min(0.1 * size - 6, size * -0.15), width: side, height: side)
+    }
+    /// A part of the size that is measured for some sizes.
+    private func part(_ all: [(size: CGFloat, part: CGFloat)]) -> CGFloat {
+        guard file == nil, !isForeign else { return 1 }
+        let k = all.firstIndex { $0.size >= size } ?? all.count - 1
+        return k == 0 || size >= all[k].size ? all[k].part : all[k - 1].part + (all[k].part - all[k - 1].part) * (size - all[k - 1].size) / (all[k].size - all[k - 1].size)
+    }
+    /// Whether a letter is an emoji wherever nothing else is said of it.
+    func isPicture(_ c: UInt32) -> Bool {
+        if (0x1F000..<0x20000).contains(c) { return true }
+        guard c >= Signs.first, c < 0x2C00, glyph(c) == nil else { return false }
+        return (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] == Signs.emoji
+    }
+    /// How far the pen goes on for a letter that another follows: a sign may be said to be a picture.
+    public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && letter > 0x20 ? lock.withLock { picture.advance } : advance(letter) }
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
     private func freshAdvance(_ c: UInt32) -> CGFloat {
@@ -188,13 +218,17 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if file != nil, let other = rest.first(where: { $0.file?.glyphs[c] != nil }) { return other.advance(c) }
         if file == nil, (0x30...0x39).contains(c), c != 0x30, features.contains("tnum") { return freshAdvance(0x30) }
         // What joins the letter before it, or says how to show it, has no width of its own.
-        if (0x300..<0x370).contains(c) || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
-        if isMono, c < 0x2E80 { return size * 1266 / 2048 }
+        if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x200B...0x200F).contains(c) || (0xFE00...0xFE0F).contains(c) || (0x1F3FB...0x1F3FF).contains(c) || c == 0x2060 || c == 0xFEFF || (0xE0000...0xE01FF).contains(c) || c < 0x20 { return 0 }
+        if isPicture(c) { return picture.advance }
+        let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
+        if isMono, c < 0x2E80 { return sign != 0 ? CGFloat(sign) / 16_384 * size : size * 1266 / 2048 }
         if c == 0xA0 { return freshAdvance(0x20) }
         if let w = Self.width(c, system == .serif ? Letters.serif : Letters.system, system == .serif ? Letters.latin : Letters.ranges, place) ?? (system == .serif ? Self.width(c, Letters.system, Letters.ranges, place) : nil) { return w * size }
-        // Chinese, Japanese and Korean fill a square; an emoji is a little wider than one; other scripts are about as wide as a Latin letter.
-        if (0x2E80..<0xA4D0).contains(c) || (0xAC00..<0xD7B0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size }
-        if (0x1F000..<0x20000).contains(c) || (0x2600..<0x27C0).contains(c) { return size * 1.25 }
+        if sign != 0 { return CGFloat(sign) / 16_384 * size }
+        // Chinese, Japanese and Korean fill a square; other scripts are about as wide as a Latin letter.
+        if (0xAC00..<0xD7B0).contains(c) { return size * 0.865 }
+        if (0x3041..<0x3100).contains(c) { return size * part(Signs.kana) }
+        if (0x2E80..<0xA4D0).contains(c) || (0xF900..<0xFB00).contains(c) || (0xFF00..<0xFF61).contains(c) || (0x20000..<0x40000).contains(c) { return size * part(Signs.squares) }
         return size * 0.6
     }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
@@ -223,6 +257,12 @@ public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendab
     public var name: String? { attributes[kCTFontNameAttribute] as? String }
     public var family: String? { attributes[kCTFontFamilyNameAttribute] as? String }
     public var size: CGFloat? { number(attributes[kCTFontSizeAttribute]).map { CGFloat($0) } }
+    /// How the letters are turned, as a value or as its bytes.
+    var matrix: CGAffineTransform? {
+        let v = attributes[kCTFontMatrixAttribute]
+        if let d = v as? NSData, d.length == MemoryLayout<CGAffineTransform>.size { return (d as Data).withUnsafeBytes { $0.loadUnaligned(as: CGAffineTransform.self) } }
+        return (v as? NSValue)?.held as? CGAffineTransform
+    }
     public func adding(_ more: [NSString: Any]) -> CTFontDescriptor { CTFontDescriptor(attributes.merging(more) { $1 }) }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CTFontDescriptor).map { ($0.attributes as NSDictionary).isEqual(attributes as NSDictionary) } ?? false }
     public override var hash: Int { Set(attributes.keys).hashValue ^ (name ?? family ?? "").hashValue }

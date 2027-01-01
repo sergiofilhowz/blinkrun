@@ -56,6 +56,11 @@ extension NSAttributedString {
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
         return (m, m.lines(font: usual))
     }
+    /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
+    @_spi(Modules) @MainActor public func write(_ range: Range<Int>, of line: TextLines.Line, pens: [CGFloat], stop: CGFloat, at p: CGPoint, font usual: UIFont, ink: Ink, tint: CGColor?, room: CGRect, into list: DisplayList) {
+        HeldInk.room = room
+        write(Array(string.utf16), range, { pens[$0] }, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
+    }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
     @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
         if t.truncated, line.range == t.lines.last?.range { return cut(t, line, .byTruncatingTail, room, p, .systemFont(ofSize: 12), .color(.black), nil, into: list) }

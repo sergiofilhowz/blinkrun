@@ -272,7 +272,7 @@ extension CGContext {
             let down = at.map { CGPoint(x: $0.x, y: -$0.y) }
             if font.listKind == 0 { list.glyphs(font, size: size, Array(zip(all, down)), .color(pen.fill), blend: blend, opacity: alpha) }
             // The system's font isn't here: its glyphs have the numbers of their letters.
-            else { list.letters(font, size: size, zip(all, down).map { ListLetter(String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, .color(pen.fill), blend: blend, opacity: alpha) }
+            else { list.letters(font, size: size, zip(all, down).map { ListLetter(Clusters.text($0) ?? String(decoding: [$0], as: UTF16.self), x: $1.x, y: $1.y, advance: (font as! any SizedFont).listAdvance($0)) }, .color(pen.fill), blend: blend, opacity: alpha) }
         case .letters(let font, let size, let all, let line, let up):
             if up { list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0)) }
             list.letters(font, size: size, all, .color(line == nil ? pen.fill : pen.stroke), line: line, blend: blend, opacity: alpha)

@@ -79,7 +79,7 @@ def main():
         data = b''.join(struct.pack('<HH4b', ord(p[0]), ord(p[1]), *k) for p, k in sorted(pairs.items()) if any(k))
         w('    static let pairs: [UInt32: [Int8]] = {\n        let d = numbers(' + text(data)[:-1].replace('\n        """', '\n        """)', 1) + '\n')
         w('        var out: [UInt32: [Int8]] = [:]\n        for i in stride(from: 0, to: d.count, by: 4) { out[UInt32(d[i]) << 16 | UInt32(d[i + 1])] = [d[i + 2], d[i + 3]].flatMap { [Int8(truncatingIfNeeded: $0), Int8(truncatingIfNeeded: $0 >> 8)] } }\n        return out\n    }()\n')
-        w('    private static func numbers(_ text: String) -> [UInt16] { let d = [UInt8](Data(base64Encoded: text)!); return stride(from: 0, to: d.count, by: 2).map { UInt16(d[$0]) | UInt16(d[$0 + 1]) << 8 } }\n}\n')
+        w('    static func numbers(_ text: String) -> [UInt16] { let d = [UInt8](Data(base64Encoded: text)!); return stride(from: 0, to: d.count, by: 2).map { UInt16(d[$0]) | UInt16(d[$0 + 1]) << 8 } }\n}\n')
 
 
 main()
