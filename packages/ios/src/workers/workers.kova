@@ -32,7 +32,7 @@ pub struct End {
     pub memory: i64,
 }
 
-// Starts a worker in a folder of its own. Nothing may be left to write in what the two share.
+// Starts a worker in a folder. Nothing may be left to write in what the two share.
 #c(never_blocks)
 pub fn begin(folder: String) Begun {
     let text: ?ptr::CString = ptr::CString.from(folder.clone())
