@@ -977,6 +977,9 @@ static const uint8_t lib_Foundation_Markdown_swift[] = {
 static const uint8_t lib_Foundation_Measurement_swift[] = {
 #embed "../../ios/lib/Foundation/Measurement.swift"
 };
+static const uint8_t lib_Foundation_Messages_swift[] = {
+#embed "../../ios/lib/Foundation/Messages.swift"
+};
 static const uint8_t lib_Foundation_Mirrors_swift[] = {
 #embed "../../ios/lib/Foundation/Mirrors.swift"
 };
@@ -1036,6 +1039,9 @@ static const uint8_t lib_Foundation_PropertyListCoders_swift[] = {
 };
 static const uint8_t lib_Foundation_Ranges_swift[] = {
 #embed "../../ios/lib/Foundation/Ranges.swift"
+};
+static const uint8_t lib_Foundation_RegexParts_swift[] = {
+#embed "../../ios/lib/Foundation/RegexParts.swift"
 };
 static const uint8_t lib_Foundation_RegularExpression_swift[] = {
 #embed "../../ios/lib/Foundation/RegularExpression.swift"
@@ -1114,6 +1120,9 @@ static const uint8_t lib_Foundation_URLResource_swift[] = {
 };
 static const uint8_t lib_Foundation_URLSession_swift[] = {
 #embed "../../ios/lib/Foundation/URLSession.swift"
+};
+static const uint8_t lib_Foundation_URLStyle_swift[] = {
+#embed "../../ios/lib/Foundation/URLStyle.swift"
 };
 static const uint8_t lib_Foundation_UUID_swift[] = {
 #embed "../../ios/lib/Foundation/UUID.swift"
@@ -2676,6 +2685,7 @@ static const struct {
     {"lib/Foundation/LocaleText.swift", lib_Foundation_LocaleText_swift, sizeof lib_Foundation_LocaleText_swift},
     {"lib/Foundation/Markdown.swift", lib_Foundation_Markdown_swift, sizeof lib_Foundation_Markdown_swift},
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift},
+    {"lib/Foundation/Messages.swift", lib_Foundation_Messages_swift, sizeof lib_Foundation_Messages_swift},
     {"lib/Foundation/Mirrors.swift", lib_Foundation_Mirrors_swift, sizeof lib_Foundation_Mirrors_swift},
     {"lib/Foundation/NSAttributedString.swift", lib_Foundation_NSAttributedString_swift, sizeof lib_Foundation_NSAttributedString_swift},
     {"lib/Foundation/NSString.swift", lib_Foundation_NSString_swift, sizeof lib_Foundation_NSString_swift},
@@ -2696,6 +2706,7 @@ static const struct {
     {"lib/Foundation/PropertyList.swift", lib_Foundation_PropertyList_swift, sizeof lib_Foundation_PropertyList_swift},
     {"lib/Foundation/PropertyListCoders.swift", lib_Foundation_PropertyListCoders_swift, sizeof lib_Foundation_PropertyListCoders_swift},
     {"lib/Foundation/Ranges.swift", lib_Foundation_Ranges_swift, sizeof lib_Foundation_Ranges_swift},
+    {"lib/Foundation/RegexParts.swift", lib_Foundation_RegexParts_swift, sizeof lib_Foundation_RegexParts_swift},
     {"lib/Foundation/RegularExpression.swift", lib_Foundation_RegularExpression_swift, sizeof lib_Foundation_RegularExpression_swift},
     {"lib/Foundation/Requests.swift", lib_Foundation_Requests_swift, sizeof lib_Foundation_Requests_swift},
     {"lib/Foundation/RunLoop.swift", lib_Foundation_RunLoop_swift, sizeof lib_Foundation_RunLoop_swift},
@@ -2722,6 +2733,7 @@ static const struct {
     {"lib/Foundation/URLProtocol.swift", lib_Foundation_URLProtocol_swift, sizeof lib_Foundation_URLProtocol_swift},
     {"lib/Foundation/URLResource.swift", lib_Foundation_URLResource_swift, sizeof lib_Foundation_URLResource_swift},
     {"lib/Foundation/URLSession.swift", lib_Foundation_URLSession_swift, sizeof lib_Foundation_URLSession_swift},
+    {"lib/Foundation/URLStyle.swift", lib_Foundation_URLStyle_swift, sizeof lib_Foundation_URLStyle_swift},
     {"lib/Foundation/UUID.swift", lib_Foundation_UUID_swift, sizeof lib_Foundation_UUID_swift},
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift},
     {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift},

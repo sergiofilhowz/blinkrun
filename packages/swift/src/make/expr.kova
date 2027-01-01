@@ -366,7 +366,7 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         lang::Nk.KeyPath => return m->key_path(node, n, x, type)
         lang::Nk.TypeValue => return m->meta(m.w.types.at(type).a)
         lang::Nk.Available => {
-            let known: u32 = m.c->number(i64(n.b == 0))
+            let known: u32 = m.c->number(i64(n.c))
             return m.yes_or_no(known)
         }
         lang::Nk.AddressOf => {
@@ -1823,8 +1823,12 @@ fn (m: mut Maker)->call_function(f: Val, list: u32, node: u32, mark: u32) Val {
     let kept: Val = m->steady(f)
     let writes: usize = m.writes.len()
     var order = List<u32>.new()
-    for i in 0..<m.w.p.tree.count(list) {
-        order->push(u32(i))
+    if m.w.types.takes_many(type) {
+        order = m.w->fit_of(list, 0, 0, type)
+    } else {
+        for i in 0..<m.w.p.tree.count(list) {
+            order->push(u32(i))
+        }
     }
     let r: Request = Request.of(0, 0, 0, mark)
     let fits: u32 = m->keep_list(order)

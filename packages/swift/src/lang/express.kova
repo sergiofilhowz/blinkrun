@@ -1774,6 +1774,7 @@ pub fn (w: mut Program)->shape_of(node: u32) Shape {
         others: false,
     }
     let block: u32 = w.field(record, CL_BLOCK)
+    w->wrap_given(w.field(record, CL_PARAMETERS), block, true)
     let list: u32 = w.node(block).a
     w.scan_list(mut shape, list, true)
     let signed: u32 = w.field(record, CL_SIGNED)
@@ -2195,7 +2196,11 @@ fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
         }
     } else {
         for i in 0..<w.types.arity(type) {
-            types->push(w.types.param(type, i))
+            var one: u32 = w.types.param(type, i)
+            if (w.types.param_flags(type, i) & ARG_VARIADIC) != 0 {
+                one = w->array(one)
+            }
+            types->push(one)
         }
     }
     for i, t in types {
