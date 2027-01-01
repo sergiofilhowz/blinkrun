@@ -590,8 +590,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
     private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
-    /// Moves that are on: SymbolEffects.swift
-    var effects: [SymbolEffectConfiguration] = [] { didSet { setNeedsDisplay() } }
+    /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
+    var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { startAnimating() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
@@ -634,10 +634,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
-        guard let r = i.isSymbolImage && !effects.isEmpty ? SymbolEffectConfiguration.rest(effects, place(i.size)) : place(i.size) else { return }
+        let r = place(i.size)
+        if swap?.way.isOver == true { swap = nil }
+        if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes) }
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft && (i.flipsForRightToLeftLayoutDirection || i.symbolName.map { Symbol($0).turns } == true)
         if turned { list.save(); list.mirror(in: r) }
-        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor) }
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving) }
         if turned { list.restore() }
     }
 }

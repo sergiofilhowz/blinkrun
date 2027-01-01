@@ -33,9 +33,8 @@ extension View {
     public nonisolated func symbolVariant(_ v: SymbolVariants) -> some View { kept("symbolVariant", v) }
     public nonisolated func symbolVariableValueMode(_ m: SymbolVariableValueMode?) -> some View { kept("symbolVariableValueMode", m as Any) }
     public nonisolated func symbolColorRenderingMode(_ m: SymbolColorRenderingMode?) -> some View { kept("symbolColorRenderingMode", m as Any) }
-    public nonisolated func symbolEffect<T: IndefiniteSymbolEffect & SymbolEffect>(_ effect: T, options: SymbolEffectOptions = .default, isActive: Bool = true) -> some View { kept("symbolEffect", effect.configuration, isActive) }
-    /// It plays once and is then where it was.
-    public nonisolated func symbolEffect<T: DiscreteSymbolEffect & SymbolEffect, U: Equatable>(_ effect: T, options: SymbolEffectOptions = .default, value: U) -> some View { self }
+    public nonisolated func symbolEffect<T: IndefiniteSymbolEffect & SymbolEffect>(_ effect: T, options: SymbolEffectOptions = .default, isActive: Bool = true) -> some View { kept("symbolEffect", SymbolCall(effect: effect.configuration, options: options, isOn: isActive, value: nil)) }
+    public nonisolated func symbolEffect<T: DiscreteSymbolEffect & SymbolEffect, U: Equatable>(_ effect: T, options: SymbolEffectOptions = .default, value: U) -> some View { kept("symbolEffect", SymbolCall(effect: effect.configuration, options: options, isOn: nil, value: value)) }
     public nonisolated func symbolEffectsRemoved(_ on: Bool = true) -> some View { kept("symbolEffectsRemoved", on) }
 }
 extension Image {
@@ -43,22 +42,45 @@ extension Image {
     public nonisolated func symbolVariableValueMode(_ m: SymbolVariableValueMode?) -> Image { look("symbolVariableValueMode", m as Any) }
     public nonisolated func symbolColorRenderingMode(_ m: SymbolColorRenderingMode?) -> Image { look("symbolColorRenderingMode", m as Any) }
 }
+/// A move that was asked for, of all the symbols inside.
+struct SymbolCall: Equatable, @unchecked Sendable {
+    let effect: SymbolEffectConfiguration, options: SymbolEffectOptions
+    /// For as long as it is on; or once each time that a value is another
+    let isOn: Bool?, value: Any?
+    static func == (a: Self, b: Self) -> Bool { a.effect == b.effect && a.options == b.options && a.isOn == b.isOn && (a.value == nil) == (b.value == nil) && (a.value.map { equals($0, b.value!) } ?? true) }
+}
+extension LeafNode where V == Image {
+    /// Sets going and ends what is asked for now and wasn't before. What a symbol is to be like when it is first seen needs no way there.
+    func move(_ was: EnvironmentValues?, _ e: EnvironmentValues) {
+        let new = e.told["symbolEffect"] ?? [], old = was.map { $0.told["symbolEffect"] ?? [] }
+        if new.isEmpty, old?.isEmpty != false { return }
+        if old.map({ $0.count != new.count }) ?? true { moving = nil }
+        let first = moving == nil, m = moving ?? SymbolMoving(), still = host?.isStill == true
+        moving = m
+        for (i, v) in new.enumerated() {
+            guard let c = v as? SymbolCall else { continue }
+            let before = first ? nil : old?[i] as? SymbolCall
+            guard let on = c.isOn else { if let b = before?.value, let v = c.value, !equals(b, v) { m.begin(c.effect, c.options, held: false, still: still) }; continue }
+            guard on != (before?.isOn ?? false) else { continue }
+            // One that is to appear isn't there while that is on.
+            let appears = c.effect.name == "appear", e = appears ? SymbolEffectConfiguration.gone : c.effect
+            if on { m.begin(e, c.options, held: true, still: still || first && e.rest != .none) } else { m.end(e, as: appears ? (c.effect, c.options) : nil, still: still) }
+        }
+    }
+}
 public struct SymbolEffectTransition: Transition {
-    private let gone: Bool
-    public init<T: TransitionSymbolEffect & SymbolEffect>(effect: T, options: SymbolEffectOptions = .default) { gone = true }
-    public func body(content: Content, phase: TransitionPhase) -> some View { content.opacity(phase.isIdentity ? 1 : 0) }
+    private let effect: SymbolEffectConfiguration, options: SymbolEffectOptions
+    public init<T: TransitionSymbolEffect & SymbolEffect>(effect: T, options: SymbolEffectOptions = .default) { (self.effect, self.options) = (effect.configuration, options) }
+    /// Symbols inside are gone before and after, and all else comes and goes as it does by itself.
+    public func body(content: Content, phase: TransitionPhase) -> some View { content.kept("symbolEffect", SymbolCall(effect: effect.rest == .gone ? effect : .gone, options: options, isOn: !phase.isIdentity, value: nil)) }
 }
 extension Transition where Self == SymbolEffectTransition {
     public static var symbolEffect: Self { Self(effect: .automatic) }
     public static func symbolEffect<T: TransitionSymbolEffect & SymbolEffect>(_ e: T, options: SymbolEffectOptions = .default) -> Self { Self(effect: e, options: options) }
 }
-extension AnyTransition {
-    public static var symbolEffect: Self { .opacity }
-    public static func symbolEffect<T: TransitionSymbolEffect & SymbolEffect>(_ e: T, options: SymbolEffectOptions = .default) -> Self { .opacity }
-}
 extension ContentTransition {
-    public static var symbolEffect: Self { .interpolate }
-    public static func symbolEffect<T: ContentTransitionSymbolEffect & SymbolEffect>(_ e: T, options: SymbolEffectOptions = .default) -> Self { .interpolate }
+    public static var symbolEffect: Self { symbolEffect(.automatic) }
+    public static func symbolEffect<T: ContentTransitionSymbolEffect & SymbolEffect>(_ e: T, options: SymbolEffectOptions = .default) -> Self { var t = Self(own: 4); t.symbol = SymbolCall(effect: e.configuration, options: options, isOn: nil, value: nil); return t }
 }
 
 extension EnvironmentValues {
@@ -74,8 +96,7 @@ extension EnvironmentValues {
     mutating func tell(symbol name: String, _ v: [Any]) -> Bool {
         switch name {
         case "symbolVariant": let v = v[0] as! SymbolVariants; symbolVariants = v == .none ? .none : v.over(symbolVariants)
-        // One that is to appear isn't there while that is on.
-        case "symbolEffect": if let c = v[0] as? SymbolEffectConfiguration, v[1] as? Bool == true, c.rest != .none || c.name == "appear" { self[told: name] = (told[name] ?? []) + [c.rest == .none ? SymbolEffectConfiguration.gone : c] }
+        case "symbolEffect": self[told: name] = (told[name] ?? []) + v
         case "symbolEffectsRemoved": if v[0] as? Bool == true { self[told: "symbolEffect"] = nil }
         default: return false
         }
@@ -105,7 +126,6 @@ extension Image {
 
     /// Draws it in the colours that were asked for.
     @MainActor func paintSymbol(_ s: Symbol, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
-        guard let r = SymbolEffectConfiguration.rest((e.told["symbolEffect"] ?? []).compactMap { $0 as? SymbolEffectConfiguration }, r) else { return }
         // One that is stretched fills its room with what is painted, and nothing stays free around that.
         var room = r
         if let _: (EdgeInsets, ResizingMode) = look("resizable") {
@@ -125,6 +145,6 @@ extension Image {
         case .palette: (dye, share) = (.each([HierarchicalShapeStyle.primary, .secondary, .tertiary][...min(2, last)].map { let d = pen.dye($0, e); return (d.ink(at), d.share) }), 1)
         default: (dye, share) = (.one(ink.ink(at)), ink.share)
         }
-        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned)
+        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving)
     }
 }

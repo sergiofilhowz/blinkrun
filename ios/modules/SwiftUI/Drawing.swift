@@ -10,6 +10,8 @@
     var seen: CGRect?
     /// What the view that is being written says and hasn't come to yet.
     var node: Node?
+    /// The moves of the symbol that is being written
+    var moving: SymbolMoving?
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
     /// The parts as one: faded together.
@@ -536,13 +538,20 @@ extension PictureBox {
         var pen = pen
         pen.node = node
         let r = pen.snap(frame)
+        pen.moving = (node as? LeafNode<Image>)?.moving
         func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
         guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
         let k = w.part
         if !w.isMoving { node!.ways![3] = nil }
-        if k >= 1 { return put(image, r, env, pen) }
+        if k >= 1, !(w is SwapsSymbol) { return put(image, r, env, pen) }
         // Each as large as it is itself, both in the same middle.
         func room(_ s: CGSize) -> CGRect { pen.snap(CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width, height: s.height)) }
+        if let s = w as? SwapsSymbol {
+            pen.moving = s.swap.goes
+            put(w.image, room(w.size), w.env, pen)
+            pen.moving = s.swap.comes
+            return put(image, room(spot.size), env, pen)
+        }
         pen.list.layer()
         pen.list.layer(opacity: 1 - k, blend: .plusLighter)
         put(w.image, room(w.size), w.env, pen)

@@ -23,7 +23,7 @@ public struct SymbolEffectConfiguration: Hashable, Sendable {
     /// The angle that it was asked to go by, in degrees
     @_spi(Modules) public var angle: Double? { said.last { $0.hasPrefix("custom ") }.flatMap { Double($0.dropFirst(7)) } }
     init(_ name: String, rest: Rest = .none) { (said, self.rest) = ([name], rest) }
-    @_spi(Modules) public static let gone = Self("disappear", rest: .gone)
+    @_spi(Modules) public static let gone = Self("disappear", rest: .gone), comes = Self("appear")
     func with(_ more: String, rest r: Rest? = nil) -> Self { var c = self; c.said.append(more); if let r { c.rest = r }; return c }
     @_spi(Modules) public var name: String { said[0] }
 }

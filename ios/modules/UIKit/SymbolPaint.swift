@@ -10,7 +10,7 @@
 extension Symbol {
     /// Draws it into a room that has its size, or stretched into another.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) { write(into: list, in: r, look: look, .one(ink), opacity: opacity, blend: blend, turned: turned) }
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false, moving: SymbolMoving? = nil) {
         guard r.width > 0, r.height > 0 else { return }
         var dye = dye, all = own.map { $0.pieces(size: r.size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: r.size, look: look)
         // One that has no colours of its own is as one of one colour.
@@ -24,6 +24,7 @@ extension Symbol {
         }
         // What a value does is known of each of the system's; a part may have steps that the whole has not.
         if own == nil, let value { if facts.value != .steps { for i in all.indices { all[i].from = nil } }; if facts.value == .line, draws != false { all = Self.drawn(all, value) } }
+        if let moving, !moving.isEmpty { guard let m = Self.moved(all, r.size, moving) else { return }; all = m }
         list.save()
         if turned, turns { list.mirror(in: r) }
         list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
@@ -47,6 +48,40 @@ extension Symbol {
         part.path = p
         out.insert(part, at: i + 1)
         return out
+    }
+    /// Which layer each part of it is of: what is of one rank, and of one step, moves together, and a badge with the ring that is free around it.
+    private static func layers(_ all: [SymbolPiece]) -> (of: [Int], count: Int) {
+        struct Name: Hashable { let rank: Int, from: CGFloat?, mark: Bool }
+        var seen: [Name] = [], of = [Int](repeating: 0, count: all.count), rings: [Int] = []
+        for i in all.indices {
+            let p = all[i]
+            if p.cut == .always { rings.append(i); continue }
+            // A sign in something full goes with that.
+            if p.cut != .no, i > 0 { of[i] = of[i - 1]; continue }
+            let n = Name(rank: p.rank, from: p.from, mark: false)
+            of[i] = seen.firstIndex(of: n) ?? { seen.append(n); return seen.count - 1 }()
+            for r in rings { of[r] = of[i] }
+            rings = []
+        }
+        return (of, max(1, seen.count))
+    }
+    /// What its moves make of it at this moment: nil if nothing of it is there.
+    @MainActor private static func moved(_ all: [SymbolPiece], _ s: CGSize, _ moving: SymbolMoving) -> [SymbolPiece]? {
+        let (of, count) = layers(all), poses = (0..<count).map { moving.pose($0, of: count) }, c = CGPoint(x: s.width / 2, y: s.height / 2)
+        var out: [SymbolPiece] = []
+        for i in all.indices {
+            guard let q = poses[of[i]], q.share > 0 || all[i].cut != .no, q.scale > 0.001 else { continue }
+            var p = all[i]
+            if q.scale != 1 || q.turn != 0 || q.move != .zero {
+                var t = CGAffineTransform(translationX: c.x + q.move.x * s.width, y: c.y + q.move.y * s.height).rotated(by: q.turn).scaledBy(x: q.scale, y: q.scale).translatedBy(x: -c.x, y: -c.y)
+                p.path = p.path.copy(using: &t) ?? p.path
+                p.line *= q.scale
+            }
+            if let l = q.line, !p.filled, p.line > 0 { if l.to <= l.from { continue }; p.path = p.path.part(from: l.from, to: l.to) }
+            if p.cut == .no { p.share *= q.share }
+            out.append(p)
+        }
+        return out.isEmpty ? nil : out
     }
     /// A step of a variable value that isn't reached is still there, faintly.
     private static let faint: CGFloat = 0.3
