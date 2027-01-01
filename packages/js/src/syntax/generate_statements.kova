@@ -262,6 +262,8 @@ fn (g: mut Generator)->bind(target: u32, from: u32, source: u32) {
         E_ARRAY_PATTERN => {
             if source == 0 || source == WITHIN_PATTERN {
                 g->array_pattern(t, from, t.pos)
+            } else if g.p.webkit {
+                g->array_pattern(t, from, t.pos)
             } else {
                 g->array_pattern(t, from, g.p.start_of(source))
             }
@@ -747,7 +749,7 @@ fn (g: mut Generator)->for_of(node: u32, n: Node) {
     let walker: u32 = g->take(3)
     let mistake: u32 = g->take(1)
     let r: u32 = g->head_value(s, from)
-    g->mark(g.node(from).pos)
+    g->mark(g.p.list_place(from))
     g->emit(OP_ITERATE, u32(async), walker, r, 0)
     g.top = r
     let end: u32 = g->new_label()

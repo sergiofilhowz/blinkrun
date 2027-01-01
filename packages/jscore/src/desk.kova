@@ -13,6 +13,9 @@ type Thrown = jsvm::Thrown
 // The one native that runs functions of the program.
 const N_CALL: u32 = jsvm::HOST_NATIVES
 
+// Does nothing: `console.log` and the like.
+const N_QUIET: u32 = jsvm::HOST_NATIVES + 1
+
 // A machine's table: what both sides have there.
 struct Desk implements jsvm::Host {
     // Where who waits for an answer stands, and where who has just left does.
@@ -101,7 +104,10 @@ fn (d: mut Desk)->put_argument(vm: mut Vm, t: mut Tree, v: Value, kind: u8) !Thr
 
 // Calls a function of the program: the request that led here is answered with what to call, and the
 // next one is what it gave.
-pub fn (d: mut Desk)->native(vm: mut Vm, _: u32, args: Args) Value!Thrown {
+pub fn (d: mut Desk)->native(vm: mut Vm, which: u32, args: Args) Value!Thrown {
+    if which == N_QUIET {
+        return jsvm::UNDEFINED
+    }
     let callee: Value = vm.callee(args)
     let data: Value = vm.function_data(callee)
     let id: u32 = u32.wrap(vm.host_data(data))

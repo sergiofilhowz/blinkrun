@@ -190,6 +190,7 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
             var n: u32 = 0
             if d.begun {
                 n = jslib::add_realm(mut vm)
+                d->furnish(mut vm)
                 if d.contexts == 0 {
                     // The first one went when there was no other that could run.
                     vm->drop_realm(0)
@@ -223,10 +224,10 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         ASK_RUN => {
             let source: String = r->text()
             let url: String = r->text()
-            let options = jsvm::Options{ first_line: r->word(), .. }
+            let options = jsvm::Options{ first_line: r->word(), webkit: true, .. }
             let code: jsvm::Code!jsvm::SyntaxError = jsvm::compile(source, url, options)
             if code.error != null {
-                return vm->throw_syntax(code.error.message)
+                return no_program(mut vm, code.error, url)
             }
             let v: Value = try vm->run_script(mut d, code)
             out->push(R_VALUE)
@@ -447,6 +448,17 @@ fn (d: mut Desk)->perform(vm: mut Vm, what: u8, r: mut Reader, out: mut List<u8>
         _ => out->push(R_NOTHING)
     }
     return true
+}
+
+// A text that is no program: its error says the line, and the file if it has a name.
+fn no_program(vm: mut Vm, e: jsvm::SyntaxError, url: String) Thrown {
+    let it: Value = vm->error(jsvm::ErrorKind.Syntax, e.message)
+    vm->define(it, vm->key("line"), Value.number(f64(e.line)), jsvm::HIDDEN)
+    if url.len() > 0 {
+        let name: Value = vm->string(url)
+        vm->define(it, vm->key("sourceURL"), name, jsvm::HIDDEN)
+    }
+    return vm->throw_value(it)
 }
 
 fn (d: mut Desk)->formed(vm: mut Vm, t: mut Tree, v: Value, form: Form) bool!Thrown {

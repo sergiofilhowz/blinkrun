@@ -84,6 +84,9 @@ fn (vm: mut Vm)->next_of(host: mut Host, walked: Value) Value!Thrown {
 }
 
 fn (vm: mut Vm)->throw_not_iterable(v: Value) Thrown {
+    if vm.webkit {
+        return vm->webkit_not_iterable(v)
+    }
     let site: syntax::Site = vm->find_site(syntax::Complaint.Iterate)
     match site.manner {
         syntax::Manner.Plain => return vm->throw_type("${site.text} is not iterable")

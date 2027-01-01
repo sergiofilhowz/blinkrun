@@ -91,7 +91,9 @@ fn (all: mut All)->start(request: own List<u8>) List<u8> {
         var vm: Vm = jslib::template()
         vm.library.locale = r->text()
         vm.library.time_zone = r->text()
-        let room = Room{ vm: own vm, desk: Desk.new() }
+        var desk: Desk = Desk.new()
+        desk->furnish(mut vm)
+        let room = Room{ vm: own vm, desk: own desk }
         all.machines->push(Machine{ rooms: List<Room>.from([own room]) })
         var out = List<u8>.new()
         put_word(mut out, 0)

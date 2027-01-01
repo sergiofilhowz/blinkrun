@@ -471,7 +471,15 @@ fn (p: mut Parser)->binary(first: u32, least: u8) u32 {
             }
             left = p->new_flagged(E_LOGICAL, op, flags, at, left, right, 0)
         } else {
-            left = p->new_flagged(E_BINARY, op, flags, at, left, right, 0)
+            var place: u32 = at
+            if p.webkit {
+                if op == TK_IN || op == TK_INSTANCEOF {
+                    place = p.beginning_of(right)
+                } else {
+                    place = p.beginning_of(left)
+                }
+            }
+            left = p->new_flagged(E_BINARY, op, flags, place, left, right, 0)
         }
     }
 }
@@ -518,7 +526,7 @@ fn (p: mut Parser)->unary() u32 {
                         p->fail(start, "Private fields can not be deleted")
                     }
                 }
-                return p->new_flagged(E_UNARY, u8(w), 0, start, value, 0, 0)
+                return p->new_flagged(E_UNARY, u8(w), 0, start, value, 0, p.last_end)
             }
         }
         TK_NAME => {
@@ -584,8 +592,10 @@ fn (p: mut Parser)->links(first: u32, start: u32, calls: bool) u32 {
     for {
         match p.tok {
             TK_DOT => {
+                let dot: u32 = p.start
                 p->next()
                 e = p->member(e, 0)
+                p->stand_at(e, dot)
             }
             TK_QUESTION_DOT => {
                 if !calls {
@@ -593,6 +603,7 @@ fn (p: mut Parser)->links(first: u32, start: u32, calls: bool) u32 {
                     return e
                 }
                 chain = true
+                let dot: u32 = p.start
                 p->next()
                 if p.tok == TK_LPAREN {
                     e = p->call(e, NF_OPTIONAL)
@@ -605,6 +616,7 @@ fn (p: mut Parser)->links(first: u32, start: u32, calls: bool) u32 {
                     e = p->call(e, NF_OPTIONAL)
                 } else {
                     e = p->member(e, NF_OPTIONAL)
+                    p->stand_at(e, dot)
                 }
             }
             TK_LBRACK => e = p->index(e, 0)
@@ -754,7 +766,7 @@ fn (p: mut Parser)->call(callee: u32, flags: u16) u32 {
         all |= NF_ASSIGNS
     }
     let pos: u32
-    if (c.flags & NF_PAREN) != 0 || (flags & NF_OPTIONAL) != 0 {
+    if (c.flags & NF_PAREN) != 0 || (flags & NF_OPTIONAL) != 0 || p.webkit {
         pos = arguments_start
     } else if c.kind == E_MEMBER || c.kind == E_NAME {
         // V8's place for a call is the name before the parenthesis, if there is one.
@@ -871,13 +883,17 @@ fn (p: mut Parser)->new_expression() u32 {
     }
     let whole: u32 = p->links(callee, at, false)
     var flags: u16 = 0
+    var place: u32 = start
     let list: u32
     if p.tok == TK_LPAREN {
+        if p.webkit {
+            place = p.start
+        }
         list = p->arguments(mut flags)
     } else {
         list = 0
     }
-    return p->new_flagged(E_NEW, 0, flags, start, whole, list, 0)
+    return p->new_flagged(E_NEW, 0, flags, place, whole, list, 0)
 }
 
 fn (p: Parser).in_arrow() bool {

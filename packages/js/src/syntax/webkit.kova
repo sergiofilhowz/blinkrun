@@ -1,0 +1,502 @@
+// What is different where errors are to be JavaScriptCore's and not V8's: where they stand, the
+// pieces of the source that they show, and the words for what is no program.
+
+import std
+import std::math
+
+// Where a node of this kind stands for JavaScriptCore.
+fn (p: mut Parser)->stand_at(node: u32, place: u32) {
+    if p.webkit && !p.failed {
+        p.nodes[usize(node)].pos = place
+    }
+}
+
+// A name that isn't there is missed where it ends.
+fn (p: Parser).name_place(n: Node) u32 {
+    if !p.webkit || n.kind != E_NAME {
+        return n.pos
+    }
+    return n.pos + p.names[usize(n.a)].length
+}
+
+// A property is missed at its `.`, whatever is done with it.
+fn (p: Parser).link_place(n: Node, place: u32) u32 {
+    if p.webkit {
+        return n.pos
+    }
+    return place
+}
+
+// Where what is spread stands: V8 has it at its operator, the other where it begins.
+fn (p: Parser).spread_place(node: u32) u32 {
+    if p.webkit {
+        return p.beginning_of(node)
+    }
+    return p.nodes[usize(node)].pos
+}
+
+// Where a loop takes what it goes through: V8 has that there, the other at the `of` before it.
+fn (p: Parser).list_place(node: u32) u32 {
+    if !p.webkit {
+        return p.nodes[usize(node)].pos
+    }
+    var at: u32 = p.beginning_of(node)
+    for at > 0 && p.text[usize(at) - 1] <= ' ' {
+        at -= 1
+    }
+    if at < 2 {
+        return 0
+    }
+    return at - 2
+}
+
+// Where `delete` and `await` are to blame: behind what they are for, and at what that does last.
+fn (p: Parser).unary_place(n: Node) u32 {
+    if p.webkit && n.kind == E_UNARY && u32(n.op) == W_DELETE {
+        return n.c
+    }
+    if p.webkit && n.kind == E_AWAIT {
+        return p.nodes[usize(n.a)].pos
+    }
+    return n.pos
+}
+
+// What an error shows of the source: all of the expression, and the part of it that is to blame.
+pub struct Excerpt {
+    pub found: bool,
+    pub whole: String,
+    pub part: String,
+}
+
+pub enum Asked implements std::Equality {
+    // `f(…)`, and `f`
+    Call,
+    // `new C(…)`, and `C`
+    Construct,
+    // `o.x`, or `delete o.x`
+    Read,
+    // `o.x = …`
+    Write,
+    // `a in b`, and `b`
+    Operation,
+    // `x of list`, the pattern `[a, b]`, or "..."
+    Iterate,
+}
+
+// Finds what stands at `position` of a source that was compiled with `webkit`.
+pub fn find_excerpt(
+    source: String,
+    options: Options,
+    eval: bool,
+    position: u32,
+    asked: Asked,
+) Excerpt {
+    var p: Parser = Parser.new(source, options.typescript, options.kind == Kind.Module)
+    p.webkit = true
+    p.ends = List<u32>.filled(p.nodes.len(), 0)
+    if eval {
+        p.eval = true
+        p.new_target = true
+        p.super_property = true
+        p.super_call = true
+        p->open_program(FN_TOP | FN_SIMPLE, SCOPE_EVAL)
+        p->statement_list(true)
+    } else {
+        p->parse_program(options.kind, options.parameters)
+    }
+    var best = Excerpt{ found: false, whole: "", part: "" }
+    for i in 0..<p.nodes.len() {
+        if p.excerpt_at(u32(i), position, asked, mut best) {
+            break
+        }
+    }
+    return best
+}
+
+// Whether the node is what was asked for; what may be less than that goes to `best` meanwhile.
+fn (p: Parser).excerpt_at(node: u32, position: u32, asked: Asked, best: mut Excerpt) bool {
+    let n: Node = p.nodes[usize(node)]
+    match asked {
+        Asked.Call => {
+            if n.kind != E_CALL || n.pos != position {
+                return false
+            }
+            let from: u32 = p.beginning_of(n.a)
+            let part: String = p.source_text(from, position).trim().trim_suffix("?.").clone()
+            best.* = p.excerpt(from, p.ends[usize(node)], part)
+            return true
+        }
+        Asked.Construct => {
+            if n.kind != E_NEW || n.pos != position {
+                return false
+            }
+            let its: u32 = p.beginning_of(n.a)
+            var from: u32 = its
+            for from > 0 && p.text[usize(from) - 1] <= ' ' {
+                from -= 1
+            }
+            if from >= 3 {
+                from -= 3
+            }
+            let part: String = p.source_text(its, p.ends[usize(n.a)])
+            best.* = p.excerpt(from, p.ends[usize(node)], part)
+            return true
+        }
+        Asked.Read => {
+            match n.kind {
+                E_MEMBER, E_INDEX, E_PRIVATE => {
+                    if n.pos != position {
+                        return false
+                    }
+                    best.* = p.excerpt(p.beginning_of(n.a), p.ends[usize(node)], "")
+                    return true
+                }
+                E_UNARY => {
+                    if u32(n.op) != W_DELETE || n.c != position {
+                        return false
+                    }
+                    best.* = p.excerpt(n.pos, p.ends[usize(node)], "")
+                    return true
+                }
+                _ => return false
+            }
+        }
+        Asked.Write => {
+            if n.kind == E_ASSIGN && p.nodes[usize(n.a)].pos == position {
+                best.* = p.excerpt(p.beginning_of(n.a), p.ends[usize(node)], "")
+                return true
+            }
+            if (n.kind == E_MEMBER || n.kind == E_INDEX) && n.pos == position {
+                best.* = p.excerpt(p.beginning_of(n.a), p.ends[usize(node)], "")
+            }
+            return false
+        }
+        Asked.Operation => {
+            if n.kind != E_BINARY || n.pos != position {
+                return false
+            }
+            let part: String = p.source_text(p.beginning_of(n.b), p.ends[usize(node)])
+            best.* = p.excerpt(p.beginning_of(n.a), p.ends[usize(node)], part)
+            return true
+        }
+        Asked.Iterate => {
+            match n.kind {
+                S_FOR_OF => {
+                    let at = usize(n.a)
+                    let list: u32 = p.extra[at + 1]
+                    if p.list_place(list) != position {
+                        return false
+                    }
+                    best.* = p.excerpt(p.beginning_of(p.extra[at]), p.ends[usize(list)], "")
+                    return true
+                }
+                E_SPREAD => {
+                    if p.spread_place(n.a) != position {
+                        return false
+                    }
+                    best.* = Excerpt{ found: true, whole: "...", part: "" }
+                    return true
+                }
+                E_ARRAY_PATTERN => {
+                    if n.pos == position {
+                        best.* = p.excerpt(n.pos, p.ends[usize(node)], "")
+                    }
+                    return false
+                }
+                _ => return false
+            }
+        }
+    }
+}
+
+fn (p: Parser).excerpt(from: u32, end: u32, part: String) Excerpt {
+    return Excerpt{ found: true, whole: p.source_text(from, end), part: part.clone() }
+}
+
+// Where the text of an expression begins, with the parentheses around it.
+fn (p: Parser).beginning_of(node: u32) u32 {
+    let n: Node = p.nodes[usize(node)]
+    var at: u32 = n.pos
+    match n.kind {
+        E_BINARY, E_LOGICAL, E_ASSIGN, E_CONDITION, E_CALL, E_TAGGED => at = p.beginning_of(n.a)
+        E_MEMBER, E_INDEX, E_PRIVATE, E_CHAIN => at = p.beginning_of(n.a)
+        E_SEQUENCE => at = p.beginning_of(p.extra[usize(n.a + 1)])
+        E_NEW => {
+            at = p.beginning_of(n.a)
+            for at > 0 && p.text[usize(at) - 1] <= ' ' {
+                at -= 1
+            }
+            if at >= 3 {
+                at -= 3
+            }
+        }
+        _ => {}
+    }
+    if (n.flags & NF_PAREN) != 0 {
+        for at > 0 {
+            at -= 1
+            if p.text[usize(at)] == '(' {
+                break
+            }
+        }
+    }
+    return at
+}
+
+// ---- what is no program ----
+
+// The mistake as JavaScriptCore tells it.
+fn (p: Parser).webkit_mistake() String {
+    let at: u32 = p.mistake_at
+    let ours: String = p.mistake.clone()
+    match ours {
+        "Unexpected end of input", "Missing catch or finally after try" => {
+            return p.met(at, "Try statements must have at least a catch or finally block.")
+        }
+        "Invalid or unexpected token", "Unterminated template literal" => {
+            if at < p.end && (p.text[usize(at)] == '\'' || p.text[usize(at)] == '"') {
+                return "Unexpected EOF"
+            }
+            if at >= p.end || ours == "Unterminated template literal" {
+                return "Unexpected EOF"
+            }
+            return "Invalid character: '${p.source_text(at, p.character_end(at))}'"
+        }
+        "Invalid regular expression: missing /" => {
+            return "Unterminated regular expression literal '${p.source_text(at, p.line_end(at))}'"
+        }
+        "missing ) after argument list" => return p.met(at, "Expected ')' to end an argument list.")
+        "Illegal return statement" => return "Return statements are only valid inside functions."
+        "Illegal break statement" => {
+            return "'break' is only valid inside a switch or loop statement."
+        }
+        "Illegal continue statement: no surrounding iteration statement" => {
+            return "'continue' is only valid inside a loop statement."
+        }
+        "Invalid left-hand side in assignment" => {
+            return "Left side of assignment is not a reference."
+        }
+        "Illegal newline after throw" => return "Cannot have a newline after 'throw'."
+        "Octal literals are not allowed in strict mode." => {
+            return "Decimal integer literals with a leading zero are forbidden in strict mode"
+        }
+        "Decimals with leading zeros are not allowed in strict mode." => {
+            return "Decimal integer literals with a leading zero are forbidden in strict mode"
+        }
+        "Octal escape sequences are not allowed in strict mode." => {
+            return "The only valid numeric escape in strict mode is '\\0'"
+        }
+        "Strict mode code may not include a with statement" => {
+            return "'with' statements are not valid in strict mode."
+        }
+        "'super' keyword unexpected here" => return "super is not valid in this context."
+        "new.target expression is not allowed here" => {
+            return "new.target is only valid inside functions or static blocks."
+        }
+        "Function statements require a function name" => {
+            return "Function statements must have a name."
+        }
+        "Duplicate parameter name not allowed in this context" => {
+            return "Invalid parameters or function name in strict mode."
+        }
+        "Getter must not have any formal parameters." => {
+            return p.met(at, "getter functions must have no parameters.")
+        }
+        "Unexpected number", "Unexpected string", "Unexpected strict mode reserved word" => {
+            return p.met(at, "")
+        }
+        "Unexpected reserved word", "Unexpected template string" => return p.met(at, "")
+        "Cannot use import statement outside a module" => {
+            return p.met(p.token_after(at), "import call expects one or two arguments.")
+        }
+        "await is only valid in async functions and the top level bodies of modules" => {
+            return p.met(p.token_after(at), "")
+        }
+        _ => {}
+    }
+    if ours.starts_with("Unexpected token '") || ours.starts_with("Unexpected identifier '") {
+        return p.met(at, "")
+    }
+    if ours.starts_with("Identifier '") {
+        return p.declared_twice(at, quoted(ours))
+    }
+    if ours.starts_with("Undefined label '") {
+        return "Cannot use the undeclared label '${quoted(ours)}'."
+    }
+    if ours.starts_with("Label '") {
+        return p.met(at, "Attempted to redeclare the label '${quoted(ours)}'.")
+    }
+    if ours.starts_with("Invalid regular expression: /") {
+        return "Invalid regular expression: ${webkit_pattern(ours)}"
+    }
+    return ours
+}
+
+// What a message has between its first two quotes.
+fn quoted(text: String) String {
+    let first: ?std::Cut = text.cut("'")
+    if first == null {
+        return ""
+    }
+    let second: ?std::Cut = first.after.cut("'")
+    if second == null {
+        return first.after.clone()
+    }
+    return second.before.clone()
+}
+
+fn (p: Parser).line_end(from: u32) u32 {
+    var at: u32 = from
+    for at < p.end && p.text[usize(at)] != '\n' && p.text[usize(at)] != '\r' {
+        at += 1
+    }
+    return at
+}
+
+fn (p: Parser).character_end(from: u32) u32 {
+    var at: u32 = from + 1
+    for at < p.end && (p.text[usize(at)] & 0xC0) == 0x80 {
+        at += 1
+    }
+    return at
+}
+
+fn is_name_byte(b: u8) bool {
+    return (
+        (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '_'
+        || b == '$'
+        || b >= 0x80
+    )
+}
+
+fn (p: Parser).token_end(from: u32) u32 {
+    var at: u32 = from
+    for at < p.end && is_name_byte(p.text[usize(at)]) {
+        at += 1
+    }
+    if at == from && at < p.end {
+        return at + 1
+    }
+    return at
+}
+
+// Where the token behind the one at `from` begins.
+fn (p: Parser).token_after(from: u32) u32 {
+    var at: u32 = p.token_end(from)
+    for at < p.end && p.text[usize(at)] <= ' ' {
+        at += 1
+    }
+    return at
+}
+
+// "Unexpected …" of the token at `at`, and what was expected there.
+fn (p: Parser).met(at: u32, expected: String) String {
+    if at >= p.end {
+        return "Unexpected end of script"
+    }
+    let b: u8 = p.text[usize(at)]
+    var end: u32 = p.token_end(at)
+    let what: String
+    if b == '"' || b == '\'' {
+        end = at + 1
+        for end < p.end && p.text[usize(end)] != b {
+            if p.text[usize(end)] == '\\' {
+                end += 1
+            }
+            end += 1
+        }
+        what = "Unexpected string literal ${p.source_text(at, math::min(end + 1, p.end))}"
+    } else if b == '`' {
+        what = "Unexpected token '`'"
+    } else if b >= '0' && b <= '9' {
+        for end < p.end && p.text[usize(end)] == '.' {
+            end = p.token_end(end + 1)
+        }
+        what = "Unexpected number '${p.source_text(at, end)}'"
+    } else if is_name_byte(b) {
+        let word: String = p.source_text(at, end)
+        if p.is_keyword_text(word) {
+            what = "Unexpected keyword '${word}'"
+        } else {
+            what = "Unexpected identifier '${word}'"
+        }
+    } else {
+        var text: String = quoted(p.mistake)
+        if !p.mistake.starts_with("Unexpected token '") || text.len() == 0 {
+            text = p.source_text(at, end)
+        }
+        what = "Unexpected token '${text}'"
+    }
+    if expected.len() == 0 {
+        return what
+    }
+    return "${what}. ${expected}"
+}
+
+fn (_: Parser).is_keyword_text(word: String) bool {
+    match word {
+        "break", "case", "catch", "class", "const", "continue", "debugger", "default" => return true
+        "delete", "do", "else", "export", "extends", "finally", "for", "function" => return true
+        "if", "import", "in", "instanceof", "new", "return", "super", "switch" => return true
+        "this", "throw", "try", "typeof", "var", "void", "while", "with" => return true
+        "null", "true", "false", "enum" => return true
+        _ => return false
+    }
+}
+
+// A second declaration: the keyword before it says how.
+fn (p: Parser).declared_twice(at: u32, name: String) String {
+    var end: u32 = math::min(at, p.end)
+    for end > 0 && p.text[usize(end) - 1] <= ' ' {
+        end -= 1
+    }
+    var from: u32 = end
+    for from > 0 && is_name_byte(p.text[usize(from) - 1]) {
+        from -= 1
+    }
+    let word: String = p.source_text(from, end)
+    match word {
+        "let", "const" => return "Cannot declare a ${word} variable twice: '${name}'."
+        "class" => return "Cannot declare a class twice: '${name}'."
+        "function" => {
+            return "Cannot declare a function that shadows a let/const/class/function variable '${name}' in strict mode."
+        }
+        "var" => {
+            return "Cannot declare a var variable that shadows a let/const/class variable: '${name}'."
+        }
+        _ => return "Cannot declare a let variable twice: '${name}'."
+    }
+}
+
+// Why a pattern is none: V8's "…/pattern/flags: Reason" in the other's words.
+pub fn webkit_pattern(text: String) String {
+    let cut: ?std::Cut = text.cut_last(": ")
+    let reason: String
+    if cut == null {
+        reason = text.clone()
+    } else {
+        reason = cut.after.clone()
+    }
+    match reason {
+        "Unterminated group" => return "missing )"
+        "Nothing to repeat" => return "nothing to repeat"
+        "Unterminated character class" => return "missing terminating ] for character class"
+        "\\ at end of pattern" => return "\\ at end of pattern"
+        "Unmatched ')'" => return "unmatched parentheses"
+        "Invalid group" => return "unrecognized character after (?"
+        "Invalid capture group name" => return "invalid group specifier name"
+        "Duplicate capture group name" => return "duplicate group specifier name"
+        "Lone quantifier brackets" => return "unmatched ] or } bracket for Unicode pattern"
+        "Incomplete quantifier" => return "incomplete {} quantifier for Unicode pattern"
+        "Range out of order in character class" => return "range out of order in character class"
+        "numbers out of order in {} quantifier" => return "numbers out of order in {} quantifier"
+        "Invalid escape" => return "invalid escaped character for Unicode pattern"
+        "Invalid Unicode escape" => return "invalid Unicode \\u escape"
+        "Invalid property name" => return "invalid property expression"
+        "Invalid named reference" => return "invalid \\k<> named backreference for Unicode pattern"
+        _ => return reason
+    }
+}

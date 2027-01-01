@@ -9,6 +9,10 @@ struct Parser {
     end: u32,
     typescript: bool,
     module: bool,
+    // Places and mistakes are JavaScriptCore's: see webkit.kova. `ends`: where the text of each
+    // node ends, when somebody asks for that; else empty.
+    webkit: bool,
+    ends: List<u32>,
     // The text of an `eval`, and whether it can see the scopes around the call.
     eval: bool,
     direct_eval: bool,
@@ -134,6 +138,8 @@ fn Parser.new(source: String, typescript: bool, module: bool) Parser {
         end: u32(source.len()),
         typescript: typescript,
         module: module,
+        webkit: false,
+        ends: List<u32>.new(),
         eval: false,
         direct_eval: false,
         url_at: 0,
@@ -206,6 +212,9 @@ fn Parser.new(source: String, typescript: bool, module: bool) Parser {
 fn (p: mut Parser)->new_node(kind: u8, pos: u32, a: u32, b: u32, c: u32) u32 {
     let n = u32(p.nodes.len())
     p.nodes->push(Node{ kind: kind, op: 0, flags: 0, pos: pos, a: a, b: b, c: c })
+    if p.ends.len() > 0 {
+        p.ends->push(p.last_end)
+    }
     return n
 }
 
@@ -220,6 +229,9 @@ fn (p: mut Parser)->new_flagged(
 ) u32 {
     let n = u32(p.nodes.len())
     p.nodes->push(Node{ kind: kind, op: op, flags: flags, pos: pos, a: a, b: b, c: c })
+    if p.ends.len() > 0 {
+        p.ends->push(p.last_end)
+    }
     return n
 }
 

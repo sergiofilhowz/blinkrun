@@ -152,6 +152,9 @@ fn (p: Parser).slice(vm: mut Vm, start: usize, end: usize) Value {
 
 // Throws "… in JSON at position 3 (line 1 column 4)".
 fn (p: Parser).fail_at(vm: mut Vm, at: usize, text: String) Thrown {
+    if vm.is_webkit() {
+        return vm->throw_syntax("JSON Parse error: ${webkit_json(p.bytes)}")
+    }
     var line: u32 = 1
     var line_start: usize = 0
     var i: usize = 0
@@ -174,6 +177,9 @@ fn (p: Parser).fail_at(vm: mut Vm, at: usize, text: String) Thrown {
 
 // Throws what V8 says of a character that can't be there; at the end of the text, that it ended.
 fn (p: Parser).unexpected(vm: mut Vm, at: usize) Thrown {
+    if vm.is_webkit() {
+        return vm->throw_syntax("JSON Parse error: ${webkit_json(p.bytes)}")
+    }
     let length: u32 = vm.string_length(p.source)
     if length == 3 || length == 8 || length == 9 || length == 15 {
         let text: String = vm.text(p.source)

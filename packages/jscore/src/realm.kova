@@ -1,0 +1,53 @@
+import jsvm
+
+// What a realm of JavaScriptCore has that differs from one of V8's.
+
+// Globals of ours that it doesn't know
+const STRANGERS: [1]String = ["Temporal"]
+
+// `console` is there, and what is written to it goes to an inspector that nobody has open.
+const CONSOLE: [25]String = [
+    "debug",
+    "error",
+    "log",
+    "info",
+    "warn",
+    "clear",
+    "dir",
+    "dirxml",
+    "table",
+    "trace",
+    "assert",
+    "count",
+    "countReset",
+    "profile",
+    "profileEnd",
+    "time",
+    "timeLog",
+    "timeEnd",
+    "takeHeapSnapshot",
+    "timeStamp",
+    "group",
+    "groupCollapsed",
+    "groupEnd",
+    "record",
+    "recordEnd",
+]
+
+// Makes the realm that runs one of JavaScriptCore's. Comes after its built-ins.
+fn (d: mut Desk)->furnish(vm: mut Vm) {
+    vm->speak_webkit()
+    for name in STRANGERS {
+        let gone: bool!Thrown = vm->delete(mut d, vm.global(), vm->key(name))
+        if gone.error != null {
+            vm->take_exception()
+        }
+    }
+    let console: Value = vm->object()
+    for name in CONSOLE {
+        vm->method(console, name, N_QUIET, 0)
+    }
+    let tag: Value = vm->string("console")
+    vm->define(console, Key.atom(jsvm::SYM_TO_STRING_TAG), tag, jsvm::CONFIGURABLE)
+    vm->define(vm.global(), vm->key("console"), console, jsvm::HIDDEN)
+}
