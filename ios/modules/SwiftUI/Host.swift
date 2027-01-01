@@ -350,8 +350,10 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
     open override func loadView() {
         own.host.controller = self
+        // One for as long as it is here: what has it in its environment isn't laid out again for another.
+        let goes = DismissAction { [weak self] in self?.presentingViewController?.dismiss(animated: true) }
         own.host.more = { [weak self] e in
-            e.dismiss = DismissAction { [weak self] in self?.presentingViewController?.dismiss(animated: true) }
+            e.dismiss = goes
             e.isPresented = self?.presentingViewController != nil
             self?.tells(&e)
         }

@@ -10,6 +10,7 @@ gfx    = { path = "../gfx" }
 git    = { path = "../git" }
 net    = { path = "../net" }
 swiftc = { path = "../swift" }
+text   = { path = "../text" }
 
 [release]
 checks = true

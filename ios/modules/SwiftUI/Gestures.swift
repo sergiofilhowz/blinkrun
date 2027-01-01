@@ -65,6 +65,7 @@ public struct KeyboardShortcut: Hashable, Sendable { public enum Localization: H
 public struct KeyPress: Sendable { public struct Phases: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let down = Self(rawValue: 1), `repeat` = Self(rawValue: 2), up = Self(rawValue: 4), all: Self = [.down, .repeat, .up] }; public enum Result: Sendable { case handled, ignored }; public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers }
 public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
 public struct HoverEffect: Sendable { let own: Int; public static let automatic = Self(own: 0), highlight = Self(own: 1), lift = Self(own: 2) }
+public struct DefaultFocusEvaluationPriority: Sendable { let own: Int; public static let automatic = Self(own: 0), userInitiated = Self(own: 1) }
 public struct FocusInteractions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let activate = Self(rawValue: 1), edit = Self(rawValue: 2), automatic: Self = [.activate, .edit] }
 
 extension View {
@@ -97,7 +98,9 @@ extension View {
     public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", Focuses(b, true, none: false)) }
     public nonisolated func focusedValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedValue", path, v) }
     public nonisolated func focusedSceneValue<V>(_ path: WritableKeyPath<FocusedValues, V?>, _ v: V) -> some View { kept("focusedSceneValue", path, v) }
-    public nonisolated func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V) -> some View { kept("defaultFocus", b, v) }
+    /// Where the focus goes when it is moved by a remote control or the like. On an iPhone nothing gets it by this, neither when a
+    /// view comes nor later, whatever the priority: a field has to be asked for.
+    public nonisolated func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View { kept("defaultFocus", b, v) }
     public nonisolated func focusSection() -> some View { kept("focusSection") }
     public nonisolated func focusScope(_ n: Namespace.ID) -> some View { kept("focusScope", n) }
     public nonisolated func defersSystemGestures(on: Edge.Set) -> some View { kept("defersSystemGestures", on) }

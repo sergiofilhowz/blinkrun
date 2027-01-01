@@ -25,9 +25,10 @@
     var others: [Node] { [] }
 }
 /// The values of two modifiers of the same name.
-func alikeAll(_ a: [Any], _ b: [Any]) -> Bool {
+func alikeAll(_ a: [Any], _ b: [Any]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { alikeAny($0, $1) } }
+func alikeAny(_ a: Any, _ b: Any) -> Bool {
     func one<T>(_ x: T, _ y: Any) -> Bool { (y as? T).map { alike(x, $0) } ?? false }
-    return a.count == b.count && zip(a, b).allSatisfy { one($0, $1) }
+    return one(a, b)
 }
 
 final class KeptNode<Content: View>: Node {
@@ -114,11 +115,11 @@ private let afterwards: Set<String> = ["accessibilityFocused"]
 
 /// Said for all the views inside, by the modifier's name.
 extension EnvironmentValues {
-    subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue, let was = told[name], alikeAll(v, was) { return }; told[name] = newValue; stamp = Self.next() } }
+    subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue { if let was = told[name], alikeAll(v, was) { return } } else if told[name] == nil { return }; told[name] = newValue; changed(acts: Self.tellingWhatToDo.contains(name)) } }
     func told<T>(_ name: String, _ i: Int = 0) -> T? { told[name].flatMap { i < $0.count ? $0[i] as? T : nil } }
 }
 private let inherited: Set<String> = [
-    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "bold", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
+    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
     "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariant", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
     "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "speechSpellsOutCharacters", "searchFocused", "searchField", "privacySensitive",
@@ -129,6 +130,11 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it.
         e[told: "foregroundStyle"] = v[0] is ForegroundStyle || (v[0] as? HierarchicalShapeStyle)?.level == 0 && e.told["foregroundStyle"] == nil ? e.told["foregroundStyle"] : v.count == 1 ? (v[0] as? HierarchicalShapeStyle).map { [Deeper(level: $0.level, of: e.foregrounds)] } ?? (v[0] as? any ShapeStyle).map { [$0] } : v
+        return
+    }
+    // No weight leaves the one that was said, and not bold only takes bold away.
+    if name == "fontWeight", !(v[0] is Font.Weight) {
+        if let on = v[0] as? Bool, on || e.told(name) == true { e[told: name] = on ? v : nil }
         return
     }
     if inherited.contains(name) || forNext.contains(name) {

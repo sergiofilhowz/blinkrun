@@ -16,7 +16,9 @@ final class Presents: Doing {
 
     final class Over: UIHostingController<AnyView> {
         let id: AnyHashable
-        var left: (() -> Void)?
+        var left: (() -> Void)?, off: () -> Void = {}
+        /// One for as long as it is there, whoever says what shows it.
+        private(set) lazy var goes = DismissAction { [weak self] in self?.off() }
         init(_ id: AnyHashable, _ v: AnyView) { self.id = id; super.init(rootView: v) }
         required init?(coder: NSCoder) { unready() }
         private var said: [AnyHashable] = [], under: HostView?
@@ -55,19 +57,21 @@ final class Presents: Doing {
         let shown = reading { now() }
         if let over, over.id != shown?.id { self.over = nil; over.left = nil; let gone = gone; if let from = over.presentingViewController { from.dismiss(animated: true) { gone?() } } else { gone?() } }
         guard let shown else { return }
-        let env = node.env, off = off, full = way == .full, tells: (inout EnvironmentValues) -> Void = { e in
+        let env = node.env, off = off, full = way == .full
+        func tells(_ goes: DismissAction) -> (inout EnvironmentValues) -> Void { { e in
             let (scheme, wide, tall) = (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass)
             e = env
             // Where it comes from says nothing of what it is in.
             for name in ["inList", "inStack", "inBar", "largeTitle", "drawer", "onGlass"] { e[told: name] = nil }
             e[told: "barTop"] = full ? nil : [CGFloat(16)]
             (e.colorScheme, e.horizontalSizeClass, e.verticalSizeClass, e.isPresented) = (scheme, wide, tall, true)
-            e.dismiss = DismissAction { off() }
-        }
-        if let over { over.tells = tells; over.rootView = AnyView(shown.view); return }
+            e.dismiss = goes
+        } }
+        if let over { over.off = off; over.tells = tells(over.goes); over.rootView = AnyView(shown.view); return }
         guard let from = h.presenter, from.presentedViewController == nil else { asked = false; return }
         let c = Over(shown.id, AnyView(shown.view))
-        c.tells = tells
+        c.off = off
+        c.tells = tells(c.goes)
         c.modalPresentationStyle = way == .full ? .fullScreen : way == .popover ? .popover : .pageSheet
         c.left = { [weak self] in guard let self else { return }; self.over = nil; off(); self.gone?() }
         over = c

@@ -341,3 +341,26 @@ test "a picture stays under its number until it is forgotten" (sim: testing::Wor
     testing::expect(easel->answer(9, id, mut problem, sim.io()).len() == 0)
     testing::expect(problem == "no such picture: 7")
 }
+
+test "words that go to the left say so, and what stands in their brackets" (sim: testing::World) {
+    var easel: Easel!std::IoError = Easel.open([], sim.io())
+    if easel.error != null {
+        panic("no easel")
+    }
+    // "a (\u{5D0})" in a line to the left, then by its own first letter
+    var problem: String = ""
+    let text: [_]u8 = [0x61, 0x20, 0x28, 0xD7, 0x90, 0x29]
+    for way in [u32(2), 0] {
+        var ask = List<u8>.new()
+        ask->append(u32.to_little_endian(way))
+        ask->append(text)
+        let all: List<u8> = easel->answer(17, ask, mut problem, sim.io())
+        testing::expect(problem == "" && all.len() == 20 && all[12] == 1)
+        // The one that opens is the one that closes
+        if way == 2 {
+            testing::expect(all[0] == 2 && all[8] == 1 && all[9] == 0x29)
+        } else {
+            testing::expect(all[0] == 0 && all[8] == 0 && all[9] == 0)
+        }
+    }
+}

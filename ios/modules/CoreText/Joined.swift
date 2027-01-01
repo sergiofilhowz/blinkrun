@@ -51,7 +51,7 @@ extension CTFont {
     nonisolated(unsafe) private static var known: [String: [String: JoinedLetters]] = [:]
 
     /// The stretches of a text that have such letters. `spaced`: the letters stand farther apart than usual, and two are never one then.
-    public func joined(_ units: ArraySlice<UInt16>, spaced: Bool = false) -> [JoinedLetters] {
+    public func joined(_ units: ArraySlice<UInt16>, spaced: Bool = false, _ ways: Ways? = nil) -> [JoinedLetters] {
         guard let file, units.count > 1, !joiners.isEmpty || units.contains(where: { $0 >= 0x300 }) else { return [] }
         var out: [JoinedLetters] = [], from = units.startIndex, i = from, some = false
         func close() {
@@ -61,6 +61,7 @@ extension CTFont {
         while i < units.endIndex {
             let c = units[i]
             // What the font lacks is another's, and a line ends where it is told to.
+            if let ways, i > from, ways.isLeftward(i) != ways.isLeftward(i - 1) { close(); from = i }
             if c < 0x20 || c & 0xF800 == 0xD800 || file.glyphs[UInt32(c)] == nil { close(); i += 1; from = i; continue }
             if !some { some = (0x300..<0x370).contains(c) || (0x590..<0x1100).contains(c) || joiners.contains(c) }
             i += 1

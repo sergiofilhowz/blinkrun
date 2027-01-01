@@ -9,6 +9,10 @@ extension CTFont: SizedFont {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         return "\(system) \(cssWeight.rounded()) \(slant)"
     }
+    public func listPicture(_ text: String) -> CGRect? {
+        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F else { return nil }
+        return pictureBox
+    }
     public var listKind: UInt32 { file == nil ? system.rawValue : 0 }
     public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
     public var listSlant: CGFloat { slant }
@@ -65,7 +69,7 @@ extension CTFont: SizedFont {
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
     public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
         let joined = line == nil ? joined(units, spaced: spaced) : []
-        var next = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
+        var next = 0, done = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
             if !glyphs.isEmpty { list.glyphs(font, size: font.size, glyphs, ink, opacity: opacity) }
             if !letters.isEmpty { list.letters(font, size: font.size, letters, ink, line: line, opacity: opacity) }
@@ -83,9 +87,16 @@ extension CTFont: SizedFont {
                 continue
             }
             guard let first = text.unicodeScalars.first?.value, first > 0x20, first != 0xA0, first != 0xFFFC, first != 0x2028, first != 0x2029 else { continue }
+            guard i >= done else { continue }
             let has = having(first)
             if has !== font { flush(); font = has }
-            if has.file != nil, line == nil {
+            let end = has.file == nil ? has.word(units, i) : i
+            if end > i {
+                // The letters of a word of Arabic are joined: it is one for the painter.
+                let all = Array(units[i..<end])
+                letters.append(ListLetter(String(decoding: all, as: UTF16.self), x: x + (i..<end).reduce(CGFloat.infinity) { min($0, pens($1)) }, y: y, advance: has.arabic(all, 0..<all.count).values.reduce(0, +)))
+                done = end
+            } else if has.file != nil, line == nil {
                 var at = i
                 for c in text.unicodeScalars { if let g = has.glyph(c.value) { glyphs.append((g, CGPoint(x: x + pens(at), y: y))) }; at += c.utf16.count }
             } else { letters.append(ListLetter(text, x: x + pens(i), y: y, advance: has.advance(ofLetter: text))) }

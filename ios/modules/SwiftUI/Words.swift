@@ -33,6 +33,11 @@ extension Font {
         }
         for c in changes {
             switch c {
+            case .bold:
+                // A style of text has its own bold letters; others have them when they are neither lighter nor heavier than usual.
+                if f.file != nil { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
+                else if case .style(let s, _, _) = own { f = leaning(system(f.pointSize, s.isLarge ? .bold : .semibold, design(f)), f) }
+                else if f.weight == 0 { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
             case .weight(let w): f = f.file == nil ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
             case .design(let d): f = f.file == nil ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
             case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.file == nil ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
@@ -60,28 +65,58 @@ extension Font {
         return m
     }
 }
-extension EnvironmentValues {
-    /// The font that words have here, with what modifiers said of it.
-    var words: UIFont {
-        var f = font ?? .body
-        if let d: Font.Design = told("fontDesign") { f = f.design(d) }
-        if let on: Bool = told("monospaced"), on { f = f.monospaced() }
-        if let w: Font.Weight = told("fontWeight") { f = f.weight(w) }
-        if let on: Bool = told("bold"), on { f = f.bold() }
-        if let on: Bool = told("italic"), on { f = f.italic() }
-        if told["monospacedDigit"] != nil { f = f.monospacedDigit() }
-        return f.uiKit(self)
+/// What was said of letters. Who is nearest to them is heard, and what others say of the same is not.
+struct Voice {
+    enum Weight { case bold, own(Font.Weight) }
+    var font: Font?, weight: Weight?, neverBold = false, design: Font.Design??, italic: Bool?, mono: Bool?, width: Font.Width?, evenDigits = false
+    mutating func hear(_ name: String, _ v: Any) {
+        switch name {
+        case "font": if font == nil { font = v as? Font ?? .body }
+        case "bold", "fontWeight": if weight == nil { if let w = v as? Font.Weight { weight = .own(w) } else if v as? Bool == false { neverBold = true } else if v as? Bool == true, !neverBold { weight = .bold } }
+        case "fontDesign": if design == nil { design = .some(v as? Font.Design) }
+        case "italic": if italic == nil { italic = v as? Bool }
+        case "monospaced": if mono == nil { mono = v as? Bool }
+        case "fontWidth": if width == nil { width = v as? Font.Width ?? .standard }
+        case "monospacedDigit": evenDigits = true
+        default: break
+        }
     }
+    /// What is said from farther away.
+    func around(_ o: Voice) -> Voice {
+        var far = o.weight
+        if neverBold, case .bold? = far { far = nil }
+        return Voice(font: font ?? o.font, weight: weight ?? far, neverBold: neverBold || o.neverBold, design: design ?? o.design, italic: italic ?? o.italic, mono: mono ?? o.mono, width: width ?? o.width, evenDigits: evenDigits || o.evenDigits)
+    }
+    var all: Font {
+        var f = font ?? .body
+        if let design, let d = design { f = f.design(d) }
+        if mono == true { f = f.monospaced() }
+        switch weight { case .bold?: f = f.bold(); case .own(let w)?: f = f.weight(w); default: break }
+        if italic == true { f = f.italic() }
+        if let width, width != .standard { f = f.width(width) }
+        return evenDigits ? f.monospacedDigit() : f
+    }
+}
+extension EnvironmentValues {
+    var voice: Voice {
+        var s = Voice()
+        s.font = font
+        for name in ["fontWeight", "fontDesign", "italic", "monospaced", "fontWidth", "monospacedDigit"] { if let v = told[name] { s.hear(name, v.first ?? true) } }
+        return s
+    }
+    /// The font that words have here, with what modifiers said of it.
+    var words: UIFont { voice.all.uiKit(self) }
 }
 
 extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
-        if let k: CGFloat = e.told("kerning") ?? e.told("tracking") { a[.kern] = NSNumber(value: Double(k)) }
+        if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
+        if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
         for (key, name) in [(NSAttributedString.Key.underlineStyle, "underline"), (.strikethroughStyle, "strikethrough")] { if let v = e.told[name] { Self.rule(v, key, e, &a) } }
-        return attributed(e, e.font ?? .body, a)
+        return attributed(e, e.voice, a)
     }
     /// A line under the words or through them: whether there is one, how it is dotted, its colour.
     private static func rule(_ v: [Any], _ key: NSAttributedString.Key, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
@@ -95,18 +130,18 @@ extension Text {
         let d = e.dye(s)
         if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else if case .room(let f) = d.own { a[.heldInk] = HeldInk(f) } else { unready("words of a material") as Void }
     }
-    private func attributed(_ e: EnvironmentValues, _ font: Font, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
-        var font = font, a = given, changed = false, wordCase: Case? = e.told("textCase")
-        for (name, v) in looks {
+    private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")
+        for (name, v) in looks { voice.hear(name, v) }
+        // Of designs the last one is heard.
+        if let d = looks.last(where: { $0.name == "fontDesign" }) { voice.design = .some(d.value as? Font.Design) }
+        voice = voice.around(over)
+        let font = voice.all
+        // What was said first is nearest, and so it is the last to be done.
+        for (name, v) in looks.reversed() {
             switch name {
-            case "font": if let f = v as? Font { font = f; changed = true }
-            case "fontWeight": if let w = v as? Font.Weight { font = font.weight(w); changed = true }
-            case "bold": if v as? Bool == true { font = font.bold(); changed = true }
-            case "italic": if v as? Bool == true { font = font.italic(); changed = true }
-            case "monospaced": if v as? Bool == true { font = font.monospaced(); changed = true }
-            case "fontDesign": if let d = v as? Font.Design { font = font.design(d); changed = true }
-            case "monospacedDigit": font = font.monospacedDigit(); changed = true
-            case "kerning", "tracking": a[.kern] = NSNumber(value: Double(v as! CGFloat))
+            case "kerning": a[.kern] = NSNumber(value: Double(v as! CGFloat))
+            case "tracking": a[.tracking] = NSNumber(value: Double(v as! CGFloat))
             case "baselineOffset": a[.baselineOffset] = NSNumber(value: Double(v as! CGFloat))
             case "foregroundColor", "foregroundStyle": if let s = v as? any ShapeStyle { Self.ink(s, e, &a) }
             case "underline": Self.rule(v as! [AnyHashable], .underlineStyle, e, &a)
@@ -115,37 +150,35 @@ extension Text {
             default: break
             }
         }
-        if changed { a[.font] = font.uiKit(e) }
-        func said(_ s: String) -> NSAttributedString {
+        if looks.contains(where: { $0.name.hasPrefix("font") || ["bold", "italic", "monospaced", "monospacedDigit"].contains($0.name) }) { a[.font] = font.uiKit(e) }
+        func written(_ s: String) -> NSAttributedString {
             let s = wordCase == .uppercase ? s.uppercased() : wordCase == .lowercase ? s.lowercased() : s
             return font.capitals(s, a) ?? NSAttributedString(string: s, attributes: a)
         }
         switch own {
         case .key(let k):
             let parts = k.inlines
-            if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return said(parts[0].said) }
+            if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
             let m = NSMutableAttributedString()
             for one in parts {
-                if let t = one.text { m.append(t.attributed(e, font, a)); continue }
-                var f = font, b = a
-                if one.look & 1 != 0 { f = f.bold() }
-                if one.look & 2 != 0 { f = f.italic() }
-                if one.look & 4 != 0 { f = f.monospaced() }
-                if one.look & 7 != 0 { b[.font] = f.uiKit(e) }
+                if let t = one.text { m.append(t.attributed(e, voice, a)); continue }
+                var b = a
+                if one.look & 7 != 0 { b[.font] = Voice(weight: one.look & 1 != 0 ? .bold : nil, italic: one.look & 2 != 0 ? true : nil, mono: one.look & 4 != 0 ? true : nil).around(voice).all.uiKit(e) }
                 if one.look & 8 != 0 { b[.strikethroughStyle] = NSNumber(value: 1) }
                 if let to = one.link { b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) }; if let u = URL(string: to) { b[.link] = u } }
-                let s = said(one.said).string
+                let s = written(one.said).string
                 m.append(NSAttributedString(string: s, attributes: b))
             }
             return m
-        case .both(let x, let y): let m = NSMutableAttributedString(attributedString: x.attributed(e, font, a)); m.append(y.attributed(e, font, a)); return m
+        case .both(let x, let y): let m = NSMutableAttributedString(attributedString: x.attributed(e, voice, a)); m.append(y.attributed(e, voice, a)); return m
         case .attributed(let t):
             let m = NSMutableAttributedString()
             for run in t.runs {
                 var b = a
-                if let f = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self] { b[.font] = f.uiKit(e) }
-                if let i = run.inlinePresentationIntent { var f = font; if i.contains(.stronglyEmphasized) { f = f.bold() }; if i.contains(.code) { f = f.monospaced() }; if i.contains(.emphasized) { f = f.italic() }; b[.font] = f.uiKit(e) }
-                if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] ?? run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
+                let own = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self], i = run.inlinePresentationIntent ?? []
+                if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
+                if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
+                if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
                 if let c = run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] { b[.backgroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
@@ -161,11 +194,11 @@ extension Text {
             at.image = i.symbolName.map { UIImage(systemName: $0) ?? UIImage() } ?? i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
             a[.attachment] = at
             return NSAttributedString(string: "\u{FFFC}", attributes: a)
-        case .date(let d, let style): return said(Text.say(d, style, e))
+        case .date(let d, let style): return written(Text.say(d, style, e))
         case .span(let r, let pause, let down, _):
             let now = pause ?? Date(), left = down ? r.upperBound.timeIntervalSince(max(r.lowerBound, now)) : min(r.upperBound, now).timeIntervalSince(r.lowerBound), n = Int(max(0, left))
-            return said(n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60))
-        default: return said(words)
+            return written(n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60))
+        default: return written(words)
         }
     }
     static func say(_ d: Date, _ style: DateStyle, _ e: EnvironmentValues) -> String {
@@ -179,7 +212,7 @@ extension Text {
 final class TextBox: Box {
     let text: Text
     /// The words with letters as large as they should be, and smaller by some part.
-    private var words: [(k: CGFloat, of: NSAttributedString)] = [], laid: [(width: CGFloat, lines: Int, k: CGFloat, of: TextLines)] = [], fits: [(p: ProposedViewSize, k: CGFloat, width: CGFloat, lines: Int)] = []
+    private var words: [(k: CGFloat, of: NSAttributedString)] = [], laid: [(width: CGFloat, lines: Int, k: CGFloat, of: TextLines)] = [], fits: [(p: ProposedViewSize, k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?)] = []
     init(_ t: Text, _ n: Node) { text = t; super.init(n) }
     override func forget() { super.forget(); (words, laid, fits) = ([], [], []) }
     var string: NSAttributedString { string(1) }
@@ -199,9 +232,11 @@ final class TextBox: Box {
         words.append((k, t))
         return t
     }
-    private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1) -> TextLines {
+    /// `tight`: the words with letters nearer to each other, which are kept as letters of a size less than none.
+    private func lines(_ width: CGFloat, _ most: Int, _ k: CGFloat = 1, tight: NSAttributedString? = nil) -> TextLines {
+        let k = tight == nil ? k : -1
         if let l = laid.first(where: { $0.width == width && $0.lines == most && $0.k == k }) { return l.of }
-        let l = string(k).measured(width: width, atMost: most, font: env.words)
+        let l = (tight ?? string(k)).measured(width: width, atMost: most, font: env.words)
         if laid.count > 5 { laid.removeFirst() }
         laid.append((width, most, k, l))
         return l
@@ -226,8 +261,8 @@ final class TextBox: Box {
         return all[i] + (all[i + 1] - all[i]) * (at - CGFloat(i))
     }
     /// How the words are set for a proposal: how much smaller, how wide and on how many lines at most: no more than the limit, nor than fit.
-    private func fit(_ p: ProposedViewSize) -> (k: CGFloat, width: CGFloat, lines: Int) {
-        if let f = fits.first(where: { $0.p == p }) { return (f.k, f.width, f.lines) }
+    private func fit(_ p: ProposedViewSize) -> (k: CGFloat, width: CGFloat, lines: Int, tight: NSAttributedString?) {
+        if let f = fits.first(where: { $0.p == p }) { return (f.k, f.width, f.lines, f.tight) }
         let width = p.width.map { $0.isFinite ? $0 : .infinity } ?? .infinity, limit = env.lineLimit ?? 0
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
@@ -242,12 +277,39 @@ final class TextBox: Box {
             if now.whole { for _ in 0..<7 { let mid = (low + high) / 2, m = most(mid); if m.whole { (low, k, now) = (mid, mid, m) } else { high = mid } } }
         }
         if fits.count > 5 { fits.removeFirst() }
-        fits.append((p, k, width, now.lines))
-        return (k, width, now.lines)
+        let tight = !now.whole && width.isFinite && env.minimumScaleFactor >= 1 && env.told("allowsTightening") == true ? tightened(width, now.lines) : nil
+        fits.append((p, k, width, now.lines, tight))
+        return (k, width, now.lines, tight)
     }
-    func laid(_ p: ProposedViewSize) -> TextLines { let f = fit(p); return lines(f.width, f.lines, f.k) }
+    /// The letters of the last line come nearer to each other for all of it to fit, or, where that isn't enough, as near as they may for
+    /// more of them to be there before it is cut off. No word comes up from the next line for that.
+    private func tightened(_ width: CGFloat, _ most: Int) -> NSAttributedString? {
+        let t = string(1), all = lines(width, most)
+        guard all.truncated, let from = all.lines.last?.range.lowerBound, from < t.length else { return nil }
+        let rest = NSRange(location: from, length: t.length - from), one = t.attributedSubstring(from: rest).lines(font: env.words), letters = (0..<rest.length).filter { one.advances[$0] > 0 }
+        guard one.lines.count == 1, let end = letters.last else { return nil }
+        let m = NSMutableAttributedString(attributedString: t), own = letters.dropLast()
+        func nearer(_ i: Int) -> CGFloat { Self.nearer((t.attribute(.font, at: from + i, effectiveRange: nil) as? UIFont) ?? env.words) }
+        let over = one.size.width - width + 0.002, can = own.reduce(0) { $0 + nearer($1) }, part = can > 0 ? min(1, over / can) : 0
+        guard part > 0 else { return nil }
+        t.enumerateAttributes(in: NSRange(location: from, length: end)) { a, r, _ in
+            m.addAttribute(a[.tracking] == nil ? .kern : .tracking, value: NSNumber(value: ((a[.tracking] as? NSNumber ?? a[.kern] as? NSNumber)?.doubleValue ?? 0) - Double(nearer(r.location - from) * part)), range: r)
+        }
+        return m
+    }
+    /// How much nearer than usual a letter may come to the one before it: as measured. The system's own font says it for itself, by its size.
+    private static func nearer(_ f: UIFont) -> CGFloat {
+        let size = f.pointSize, name = f.fontName
+        guard name.hasPrefix(".") else { return name == "Courier" ? 0 : 0.03 * size }
+        if name.contains("Mono") { return 0.03 * size }
+        if name.contains("Serif") || name.contains("NewYork") { return 0 }
+        let more: [CGFloat] = [0.01367, 0.014, 0.0143, 0.0146, 0.0156, 0.0166, 0.0181, 0.0195, 0.0178, 0.0166, 0.0149, 0.01367], at = size - 17
+        guard at > 0, at < 11, !name.contains("Rounded") else { return 0.01367 * size }
+        return (more[Int(at)] + (more[Int(at) + 1] - more[Int(at)]) * (at - at.rounded(.down))) * size
+    }
+    func laid(_ p: ProposedViewSize) -> TextLines { let f = fit(p); return lines(f.width, f.lines, f.k, tight: f.tight) }
     /// The words and where each letter of them goes.
-    func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: env.words)) }
+    func drawn(_ p: ProposedViewSize) -> (NSAttributedString, TextLines) { let f = fit(p), t = f.tight ?? string(f.k); return (t, t.lines(width: f.width, atMost: f.lines, font: env.words)) }
     override func measure(_ p: ProposedViewSize) -> CGSize { env.renderer.map { $0.sizeThatFits(proposal: p, text: TextProxy(box: self)) } ?? plain(p) }
     /// How large the words are, whoever draws them.
     func plain(_ p: ProposedViewSize) -> CGSize {

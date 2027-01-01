@@ -120,7 +120,7 @@ extension View {
     public nonisolated func fontWeight(_ w: Font.Weight?) -> some View { kept("fontWeight", w as Any) }
     public nonisolated func fontDesign(_ d: Font.Design?) -> some View { kept("fontDesign", d as Any) }
     public nonisolated func fontWidth(_ w: Font.Width?) -> some View { kept("fontWidth", w as Any) }
-    public nonisolated func bold(_ on: Bool = true) -> some View { kept("bold", on) }
+    public nonisolated func bold(_ on: Bool = true) -> some View { kept("fontWeight", on) }
     public nonisolated func italic(_ on: Bool = true) -> some View { kept("italic", on) }
     public nonisolated func monospaced(_ on: Bool = true) -> some View { kept("monospaced", on) }
     public nonisolated func monospacedDigit() -> some View { kept("monospacedDigit") }

@@ -197,6 +197,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tight: Bool, drawer: Seek.At?, scheme: ColorScheme? }
     private var heads: [Head] = []
+    private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { over.last?.node ?? root }
     override var kids: [Node] { [root].compactMap { $0 } + over.map(\.node) + [back_].compactMap { $0 } }
     override func passes(_ kid: Node) -> Bool { false }
@@ -222,7 +223,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns {
                 e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large] : nil
                 e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
-                if i > 0 { e.dismiss = DismissAction { [weak self] in self?.back() }; e.isPresented = true }
+                if i > 0 { e.dismiss = goesBack; e.isPresented = true }
                 func open<V: View>(_ v: V) { had = grow(had, v, e, self) }
                 open(v)
                 let now = head(i, Notes(under: had))
@@ -305,7 +306,7 @@ extension EnvironmentValues {
     func lit(_ s: ColorScheme?) -> EnvironmentValues { guard let s, s != colorScheme else { return self }; var e = self; e.colorScheme = s; return e }
     /// What a button in a bar starts from, whatever the screen beside it said.
     mutating func dress(forBar at: ToolbarItemPlacement.Own) {
-        for name in ["foregroundStyle", "inList", "tint", "buttonStyle", "labelStyle", "fontWeight", "bold", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
+        for name in ["foregroundStyle", "inList", "tint", "buttonStyle", "labelStyle", "fontWeight", "italic", "textCase", "controlSize", "toggleStyle", "pickerStyle"] { self[told: name] = nil }
         self[told: "barTint"] = told["tint"]
         if let s: ColorScheme = told("barScheme") { colorScheme = s }
         self[told: "inBar"] = [at]
@@ -553,7 +554,7 @@ final class ScreenBox: Box, Drawn {
         if shows {
             let share = max(0, min(1, (gone - (large ? seek?.at == .under ? Self.tall : 36 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
-            if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: dark, scale: pen.scale) }
+            if share > 0, ground == nil { list.scrolled(under: CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000), share, dark: scheme.map { $0 == .dark } ?? dark, over: !dark, scale: pen.scale) }
             if let big, gone < Self.tall {
                 list.save()
                 if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: Self.tall))) }

@@ -25,13 +25,13 @@ extension NSAttributedString {
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             if n == t.lines.count - 1, t.truncated, mode != .byClipping { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
-            write(units, line.range, { t.pens[$0] }, end: line.width, x, y, usual, color, tint, line, into: list)
+            write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
     }
     /// The last line of a text that goes on: as much as there is room for, and an ellipsis where the rest is missing.
     @MainActor private func cut(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ p: CGPoint, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, into list: DisplayList) {
         let (m, one) = ending(t, line, mode, room, usual)
-        for (n, own) in one.lines.enumerated() where n == 0 { m.write(Array(m.string.utf16), own.range, { one.pens[$0] }, end: own.width, p.x, p.y, usual, color, tint, own, into: list) }
+        for (n, own) in one.lines.enumerated() where n == 0 { m.write(Array(m.string.utf16), own.range, one, end: own.width, p.x, p.y, usual, color, tint, own, into: list) }
     }
     /// What the last line has in the end, and how wide that is.
     @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ usual: UIFont) -> (NSAttributedString, TextLines) {
@@ -57,9 +57,9 @@ extension NSAttributedString {
         return (m, m.lines(font: usual))
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
-    @_spi(Modules) @MainActor public func write(_ range: Range<Int>, of line: TextLines.Line, pens: [CGFloat], stop: CGFloat, at p: CGPoint, font usual: UIFont, ink: Ink, tint: CGColor?, room: CGRect, into list: DisplayList) {
+    @_spi(Modules) @MainActor public func write(_ range: Range<Int>, of line: TextLines.Line, in t: TextLines, stop: CGFloat, at p: CGPoint, font usual: UIFont, ink: Ink, tint: CGColor?, room: CGRect, into list: DisplayList) {
         HeldInk.room = room
-        write(Array(string.utf16), range, { pens[$0] }, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
+        write(Array(string.utf16), range, t, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
     @MainActor func write(_ t: TextLines, _ line: TextLines.Line, _ range: Range<Int>, at p: CGPoint, room: CGFloat, hides: [NSLayoutManager.GlyphProperty]?, into list: DisplayList) {
@@ -72,25 +72,31 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, { t.pens[$0] }, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
-            else { write(a, units, at..<to, { t.pens[$0] }, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
+            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }; i = k } }
+            else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .systemFont(ofSize: 12), .color(.black), nil, line, into: list) }
             at = to
         }
     }
-    @MainActor private func write(_ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, end: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+    @MainActor private func write(_ units: [UInt16], _ range: Range<Int>, _ t: TextLines, end: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         var at = range.lowerBound
         while at < range.upperBound {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
-            write(a, units, at..<to, { pens($0) }, stop: to < range.upperBound ? pens(to) : end, x, y, usual, color, tint, line, into: list)
+            write(a, units, at..<to, t, stop: to < range.upperBound ? t.pens[to] : end, x, y, usual, color, tint, line, into: list)
             at = to
         }
     }
-    /// Letters that are written alike.
-    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+    /// Letters that are written alike, in parts where not all go to the right.
+    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ t: TextLines, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+        guard let ways = t.ways else { return write(a, units, range, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
+        var units = units
+        for (i, c) in ways.turned where range.contains(i) { units[i] = c }
+        for one in t.parts(range) { write(a, units, one.range, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
+    }
+    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? 0) }
-        let font = a[.font] as? UIFont ?? usual, from = pens(range.lowerBound), y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
+        let font = a[.font] as? UIFont ?? usual, y = y - number(.baselineOffset), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }
