@@ -94,23 +94,23 @@ enum Formatted {
                 i += 1
                 // What asks for nothing takes nothing.
                 guard c >= 64, "@dDiuUxXoOpcCsSfFeEgGaA".utf8.contains(c) else { out.append(c); continue }
-                let arg = which.map { arg($0) } ?? take()
-                guard let arg else { continue }
+                let given = which.map { arg($0) } ?? take()
+                guard let given else { continue }
                 switch c {
                 // An object takes no width.
-                case 64: out += shown(arg, locale).utf8
-                case 100, 105, 68: let v = whole(arg, s.size); integer(v.signed.magnitude, v.signed < 0, 10, false, s, locale, &out)
-                case 117, 85: integer(whole(arg, s.size).unsigned, nil, 10, false, s, locale, &out)
-                case 120: integer(whole(arg, s.size).unsigned, nil, 16, false, s, nil, &out)
-                case 88: integer(whole(arg, s.size).unsigned, nil, 16, true, s, nil, &out)
-                case 111, 79: integer(whole(arg, s.size).unsigned, nil, 8, false, s, nil, &out)
-                case 112: s.alternate = true; integer(pointer(arg), nil, 16, false, s, nil, &out)
-                case 99: let v = UInt8(truncatingIfNeeded: whole(arg, 4).unsigned); pad(v == 0 ? [] : Array(String(Character(Unicode.Scalar(v))).utf8), s, &out)
-                case 67: pad(Array(String(Character(Unicode.Scalar(UInt32(truncatingIfNeeded: whole(arg, 4).unsigned)) ?? "\u{FFFD}")).utf8), s, &out)
-                case 102, 70, 101, 69, 103, 71, 97, 65: real(double(arg), c, s, locale, &out)
+                case 64: out += shown(given, locale).utf8
+                case 100, 105, 68: let v = whole(given, s.size); integer(v.signed.magnitude, v.signed < 0, 10, false, s, locale, &out)
+                case 117, 85: integer(whole(given, s.size).unsigned, nil, 10, false, s, locale, &out)
+                case 120: integer(whole(given, s.size).unsigned, nil, 16, false, s, nil, &out)
+                case 88: integer(whole(given, s.size).unsigned, nil, 16, true, s, nil, &out)
+                case 111, 79: integer(whole(given, s.size).unsigned, nil, 8, false, s, nil, &out)
+                case 112: s.alternate = true; integer(pointer(given), nil, 16, false, s, nil, &out)
+                case 99: let v = UInt8(truncatingIfNeeded: whole(given, 4).unsigned); pad(v == 0 ? [] : Array(String(Character(Unicode.Scalar(v))).utf8), s, &out)
+                case 67: pad(Array(String(Character(Unicode.Scalar(UInt32(truncatingIfNeeded: whole(given, 4).unsigned)) ?? "\u{FFFD}")).utf8), s, &out)
+                case 102, 70, 101, 69, 103, 71, 97, 65: real(double(given), c, s, locale, &out)
                 case 115, 83:
                     var bytes: [UInt8] = []
-                    let at = UInt(pointer(arg))
+                    let at = UInt(pointer(given))
                     if at == 0 { bytes = Array("(null)".utf8.prefix(s.precision ?? 6)) }
                     else if c == 115, let p = UnsafePointer<UInt8>(bitPattern: at) { var k = 0; while p[k] != 0, k < s.precision ?? .max { bytes.append(p[k]); k += 1 } }
                     else if let p = UnsafePointer<UInt16>(bitPattern: at) { var u: [UInt16] = [], k = 0; while p[k] != 0, k < s.precision ?? .max { u.append(p[k]); k += 1 }; bytes = Array(String(decoding: u, as: UTF16.self).utf8) }

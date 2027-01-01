@@ -47,7 +47,8 @@ import CoreGraphics
     /// The view that keeps it: the nearest that both ends are in, or are.
     private weak var holder: UIView?
     init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
-    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, b == nil ? 0 : multiplier, constant) }
+    public convenience override init() { self.init(nil, .notAnAttribute, .equal, nil, .notAnAttribute, 1, 0) }
+    public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, multiplier, constant) }
     static func view(_ i: AnyObject?) -> UIView? { i as? UIView ?? (i as? UILayoutGuide)?.owningView }
     open var isActive = false {
         didSet {

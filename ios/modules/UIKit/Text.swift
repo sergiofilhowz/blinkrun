@@ -344,6 +344,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         MainActor.assumeIsolated {
             own.processing = true
             own.told?.textStorage(own, willProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
+            own.fix()
             own.told?.textStorage(own, didProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
             for one in own.layouts { one.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange) }
             own.watcher?.processEditing(for: own, edited: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength, invalidatedRange: own.editedRange)
@@ -352,6 +353,19 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
     }
     open func ensureAttributesAreFixed(in: NSRange) {}
+    /// In a storage of somebody's own, words of no font get the usual one at once. (For words that a font doesn't have Apple's looks for another, which isn't done.)
+    private func fix() {
+        guard type(of: self) != NSTextStorage.self, let font = UIFont(name: "Helvetica", size: 12) else { return }
+        let to = min(NSMaxRange(editedRange), length)
+        var i = editedRange.location
+        while i < to {
+            var r = NSRange()
+            var all = attributes(at: i, effectiveRange: &r)
+            let end = min(NSMaxRange(r), to)
+            if all[.font] == nil { all[.font] = font; setAttributes(all, range: NSRange(location: i, length: end - i)) }
+            i = end
+        }
+    }
     // The usual text keeps the words and the looks; every way of changing them ends in one of these two.
     open override func replaceCharacters(in range: NSRange, with s: String) { beginEditing(); super.replaceCharacters(in: range, with: s); edited(.editedCharacters, range: range, changeInLength: s.utf16.count - range.length); endEditing() }
     open override func setAttributes(_ a: [NSAttributedString.Key: Any]?, range: NSRange) { beginEditing(); super.setAttributes(a, range: range); edited(.editedAttributes, range: range, changeInLength: 0); endEditing() }

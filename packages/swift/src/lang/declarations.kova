@@ -85,7 +85,14 @@ fn (p: mut Parser)->reaches_declaration(member: bool) bool {
         if (
             !p.is(Tk.Name)
             || p.tok.quoted
-            || (!first && p.tok.fresh && !member && p.tok.atom > LAST_RESERVED)
+            || (
+                !first
+                && p.tok.fresh
+                && !member
+                && p.tok.atom > LAST_RESERVED
+                && modifier_bit(p.tok.atom) == 0
+                && access_level(p.tok.atom) == 0
+            )
         ) {
             return false
         }

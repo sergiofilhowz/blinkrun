@@ -783,6 +783,10 @@ protocol GlobalActor {
     associatedtype ActorType: Actor
     static var shared: ActorType { get }
 }
+extension GlobalActor {
+    nonisolated static func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { shared.assertIsolated(message(), file: file, line: line) }
+    nonisolated static func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line) { shared.preconditionIsolated(message(), file: file, line: line) }
+}
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()
     init() {}

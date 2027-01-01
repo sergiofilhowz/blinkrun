@@ -10,10 +10,10 @@
 65536
 1.5 (15, 0, 0, 0, 0, 0, 0, 0) -1 1 0 positiveNormal 15 1.5
 1.5
--0.7
+-58983.1
 NaN
-true false false false plus 0 0 1 quietNaN true false true
-true false false false plus 0 0 1 quietNaN true false true
-true false false false plus 0 0 1 quietNaN true false true
+true false false false minus 0 0 1 quietNaN true false true
+true false false false minus 0 0 1 quietNaN true false true
+true false false false minus 0 0 1 quietNaN true false true
 positiveZero plus negativeNormal
 exit 0
