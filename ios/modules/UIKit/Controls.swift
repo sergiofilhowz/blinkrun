@@ -135,6 +135,8 @@ import CoreGraphics
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, isOn ? "1" : "0", [.button, .toggleButton]) }
     /// It is always as large as it is.
     open override var intrinsicContentSize: CGSize { CGSize(width: 61, height: 28) }
+    open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Looks.switchSize.width - 61) }
+    override var usualHug: UILayoutPriority { .defaultHigh }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { Looks.switchSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft

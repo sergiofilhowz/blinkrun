@@ -52,13 +52,18 @@ import CoreGraphics
     // MARK: Place
     open var frame: CGRect { get { layer.frame } set { let old = bounds.size; layer.frame = newValue; sized(from: old) } }
     open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
-    open var center: CGPoint { get { layer.position } set { layer.position = newValue } }
+    open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
-    open var autoresizingMask: AutoresizingMask = [], autoresizesSubviews = true, translatesAutoresizingMaskIntoConstraints = true
-    var held: [NSLayoutConstraint] = []
+    open var autoresizingMask: AutoresizingMask = [], autoresizesSubviews = true
+    open var translatesAutoresizingMaskIntoConstraints = true { didSet { if translatesAutoresizingMaskIntoConstraints != oldValue { superview?.tiesChanged() } } }
+    /// What constraints have to do with it, if they do
+    var tied: Tied?
+    /// It went somewhere by itself, and something outside of it is tied to it, or to what is in it.
+    private func pulls() { if let t = tied, t.ends + t.crossed > 0, translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
     private func sized(from old: CGSize) {
+        pulls()
         guard bounds.size != old else { return }
         if contentMode == .redraw { setNeedsDisplay() }
         guard autoresizesSubviews else { return }
@@ -103,6 +108,8 @@ import CoreGraphics
         subviews.insert(view, at: at)
         view.superview = self
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
+        if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
+        if view.wantsRules { needRules() }
         if new { view.enter(window) ; didAddSubview(view); view.didMoveToSuperview() }
         setNeedsLayout()
     }
@@ -115,6 +122,7 @@ import CoreGraphics
         guard let from = superview else { return }
         willMove(toSuperview: nil)
         from.willRemoveSubview(self)
+        untie()
         if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
         from.subviews.removeAll { $0 === self }
         layer.removeFromSuperlayer()
@@ -145,7 +153,7 @@ import CoreGraphics
 
     // MARK: Look
     open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { let old = alpha; layer.opacity = Float(newValue); changed(\UIView.alpha, from: old, to: newValue) } }
-    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; changed(\UIView.isHidden, from: old, to: newValue) } }
+    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
@@ -153,9 +161,11 @@ import CoreGraphics
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified
+    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0, semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { tiesChanged(); setNeedsDisplay() } } }
     open var mask: UIView? { didSet { layer.mask = mask?.layer } }
-    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { traitCollection.layoutDirection }
+    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
+    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
+    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
@@ -183,30 +193,118 @@ import CoreGraphics
 
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
-    open func layoutIfNeeded() { layer.layoutIfNeeded() }
+    open func layoutIfNeeded() {
+        bringRules()
+        // What ties it may be another by now, and then the views around it are to be laid out first.
+        if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
+        layer.layoutIfNeeded()
+        // An edge of the system's that only a place gave asks for places again.
+        for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() }
+    }
     open func layoutSubviews() {}
-    open func layoutSublayers(of layer: CALayer) { if layer === self.layer { seen { placeByConstraints(); layoutSubviews(); (controller?.viewDidLayoutSubviews)?() } } }
+    open func layoutSublayers(of layer: CALayer) {
+        guard layer === self.layer else { return }
+        seen {
+            (controller?.viewWillLayoutSubviews)?()
+            placeByConstraints()
+            layoutSubviews()
+            (controller?.viewDidLayoutSubviews)?()
+        }
+    }
+    private func placeByConstraints() {
+        guard let t = tied else { return }
+        let g = ground
+        if g === self { _ = solved() } else {
+            t.ties = nil
+            // Where it is now may have changed what the system says of its edges, or it scrolled.
+            if g.tied?.ties?.isStale == true { _ = g.solved(); if g.layer.needsLayout() { Ties.again = true } }
+        }
+        let all = t.waiting
+        t.waiting = []
+        for v in all where v.superview === self { if let r = v.tied?.place { v.tied!.place = nil; v.go(to: r) } }
+    }
+    private func go(to r: CGRect) {
+        let old = bounds.size, a = layer.anchorPoint
+        if r.size != old { layer.bounds.size = r.size }
+        layer.position = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
+        sized(from: old)
+    }
+    open class var requiresConstraintBasedLayout: Bool { false }
+    /// Whether it is to say its constraints anew; and whether one of those in it is.
+    private var saysRules = true, wantsRules = true
+    open func updateConstraints() { saysRules = false }
+    open func needsUpdateConstraints() -> Bool { saysRules }
+    open func setNeedsUpdateConstraints() { saysRules = true; needRules() }
+    private func needRules() { wantsRules = true; var v = superview; while let up = v, !up.wantsRules { up.wantsRules = true; v = up.superview }; Frame.ask() }
+    open func updateConstraintsIfNeeded() { bringRules() }
+    /// Those in it say theirs first.
+    func bringRules() {
+        guard wantsRules else { return }
+        wantsRules = false
+        for v in subviews { v.bringRules() }
+        if saysRules { saysRules = false; if let controller { controller.updateViewConstraints() } else { updateConstraints() } }
+    }
+    /// What of it stands in line with others, without its shadow and the like
+    open var alignmentRectInsets: UIEdgeInsets { .zero }
+    open func alignmentRect(forFrame r: CGRect) -> CGRect { r.inset(by: alignmentRectInsets) }
+    open func frame(forAlignmentRect r: CGRect) -> CGRect { let e = alignmentRectInsets; return r.inset(by: UIEdgeInsets(top: -e.top, left: -e.left, bottom: -e.bottom, right: -e.right)) }
+    /// Who has its first and its last line of words
+    open var forFirstBaselineLayout: UIView { self }
+    open var forLastBaselineLayout: UIView { self }
+    /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
+    func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (last ? 1 : 0, 0) }
+    /// How high it is depends on how wide.
+    var wraps: Bool { false }
     open func sizeThatFits(_ size: CGSize) -> CGSize { bounds.size }
     open func sizeToFit() { bounds.size = sizeThatFits(bounds.size) }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
-    open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout() }
+    open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(); if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
     open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { systemLayoutSizeFitting(size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
     open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize {
-        guard !subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) else { return tightened(size, withHorizontalFittingPriority == .required, verticalFittingPriority == .required) }
-        // Without constraints inside, it is what it says of itself: as wide as it is told, or as it likes best.
-        var own = intrinsicContentSize
-        if withHorizontalFittingPriority == .required { let tall = sizeThatFits(CGSize(width: size.width, height: .greatestFiniteMagnitude)).height; own = CGSize(width: size.width, height: own.height >= 0 ? max(own.height, self is UILabel ? tall : 0) : 0) }
-        if verticalFittingPriority == .required { own.height = size.height }
-        for c in held where c.secondItem == nil && c.relation == .equal { if c.firstAttribute == .width { own.width = c.constant } else if c.firstAttribute == .height { own.height = c.constant } }
-        return CGSize(width: max(0, own.width), height: max(0, own.height))
+        bringRules()
+        // None says anything of it.
+        if tied?.held.isEmpty != false, !(self is UIStackView), !subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
+            let own = intrinsicContentSize, free = translatesAutoresizingMaskIntoConstraints ? bounds.size : .zero
+            func one(_ own: CGFloat, _ free: CGFloat, _ to: CGFloat, _ p: UILayoutPriority) -> CGFloat { p == .required ? to : own >= 0 ? own : free }
+            return CGSize(width: one(own.width, free.width, size.width, withHorizontalFittingPriority), height: one(own.height, free.height, size.height, verticalFittingPriority))
+        }
+        let n = Ties(self, fit: (size, withHorizontalFittingPriority.rawValue, verticalFittingPriority.rawValue)).fitting, k = max(1, traitCollection.displayScale)
+        return CGSize(width: (n.width * k - 0.001).rounded(.up) / k, height: (n.height * k - 0.001).rounded(.up) / k)
     }
-    private var hugs: [NSLayoutAxis: UILayoutPriority] = [:], resists: [NSLayoutAxis: UILayoutPriority] = [:]
-    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { hugs[axis] = p }
-    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { resists[axis] = p }
-    open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { hugs[axis] ?? .defaultLow }
-    open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { resists[axis] ?? .defaultHigh }
-    open var layoutMargins = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8), directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8), preservesSuperviewLayoutMargins = false, insetsLayoutMarginsFromSafeArea = true
+    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().hugs[axis.rawValue] = p; superview?.tiesChanged() }
+    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().resists[axis.rawValue] = p; superview?.tiesChanged() }
+    open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.hugs[axis.rawValue] ?? usualHug }
+    open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.resists[axis.rawValue] ?? usualResistance }
+    /// Before somebody says something else
+    var usualHug: UILayoutPriority { .defaultLow }
+    var usualResistance: UILayoutPriority { .defaultHigh }
+    /// What is to stay free at its edges: what it was told, and as much more as is not safe there.
+    open var layoutMargins: UIEdgeInsets {
+        get {
+            let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            func plain(_ e: NSDirectionalEdgeInsets) -> UIEdgeInsets { UIEdgeInsets(top: e.top, left: turned ? e.trailing : e.leading, bottom: e.bottom, right: turned ? e.leading : e.trailing) }
+            var m = tied?.margins ?? plain(tied?.ways ?? usualMargins)
+            if let controller, controller.viewRespectsSystemMinimumLayoutMargins { let e = plain(controller.systemMinimumLayoutMargins); m = UIEdgeInsets(top: max(m.top, e.top), left: max(m.left, e.left), bottom: max(m.bottom, e.bottom), right: max(m.right, e.right)) }
+            if insetsLayoutMarginsFromSafeArea { let e = safeAreaInsets; m.top += e.top; m.left += e.left; m.bottom += e.bottom; m.right += e.right }
+            if preservesSuperviewLayoutMargins, let superview {
+                let u = superview.layoutMargins, f = frame, b = superview.bounds
+                m = UIEdgeInsets(top: max(m.top, u.top - f.minY + b.minY), left: max(m.left, u.left - f.minX + b.minX), bottom: max(m.bottom, u.bottom - b.maxY + f.maxY), right: max(m.right, u.right - b.maxX + f.maxX))
+            }
+            return m
+        }
+        set { let t = needTied(); (t.margins, t.ways) = (newValue, nil); marginsChanged() }
+    }
+    open var directionalLayoutMargins: NSDirectionalEdgeInsets {
+        get { let m = layoutMargins, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft; return NSDirectionalEdgeInsets(top: m.top, leading: turned ? m.right : m.left, bottom: m.bottom, trailing: turned ? m.left : m.right) }
+        set { let t = needTied(); (t.margins, t.ways) = (nil, newValue); marginsChanged() }
+    }
+    open var preservesSuperviewLayoutMargins = false { didSet { if preservesSuperviewLayoutMargins != oldValue { marginsChanged() } } }
+    open var insetsLayoutMarginsFromSafeArea = true { didSet { if insetsLayoutMarginsFromSafeArea != oldValue { marginsChanged() } } }
+    /// Before somebody says something else
+    var usualMargins: NSDirectionalEdgeInsets { controller == nil ? NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8) : .zero }
+    private func marginsChanged() { layoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
+    open func layoutMarginsDidChange() { setNeedsLayout() }
     /// The part of the window's own safe area that falls on this view.
     open var safeAreaInsets: UIEdgeInsets {
         guard let window, window !== self else { return .zero }
@@ -376,12 +474,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
 }
 @MainActor @preconcurrency open class UILabel: UIView {
-    open var text: String? { didSet { setNeedsDisplay() } }
-    open var attributedText: NSAttributedString? { didSet { setNeedsDisplay() } }
-    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { setNeedsDisplay() } }
+    open var text: String? { didSet { resized() } }
+    open var attributedText: NSAttributedString? { didSet { resized() } }
+    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { resized() } }
     open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
-    open var numberOfLines = 1 { didSet { setNeedsDisplay() } }
+    open var numberOfLines = 1 { didSet { resized() } }
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, preferredMaxLayoutWidth: CGFloat = 0
     open var isEnabled = true { didSet { setNeedsDisplay() } }
@@ -428,7 +526,17 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
-    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width) }
+    /// How wide it is to be while constraints are worked out; 0 as wide as its words.
+    var given: CGFloat?
+    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : given ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
+    override var wraps: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
+    override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
+        let all = attributedText ?? NSAttributedString(string: text ?? " ", attributes: [.font: font as Any]), l = all.lines(width: wide ?? .infinity, atMost: numberOfLines, font: font)
+        guard let one = last ? l.lines.last : l.lines.first else { return (last ? 1 : 0, 0) }
+        // The words are in the middle of it.
+        return (0.5, one.baseline - l.size.height / 2)
+    }
+    private func resized() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
