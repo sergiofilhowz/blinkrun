@@ -336,10 +336,10 @@ extension StringProtocol {
         let a = String(self), b = String(other)
         if a.utf8.elementsEqual(b.utf8) { return .orderedSame }
         let folds = o.contains(.caseInsensitive)
-        let r = _native_collate(folds ? folded(a, .caseInsensitive) : a, folds ? folded(b, .caseInsensitive) : b, locale.identifier, o.native | (o.contains(.numeric) ? 8 : 0))
+        let r = _native_collate(folds ? folded(a, .caseInsensitive) : a, folds ? folded(b, .caseInsensitive) : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
         if r != 0 { return r < 0 ? .orderedAscending : .orderedDescending }
         guard o.contains(.forcedOrdering) else { return .orderedSame }
-        let finer = _native_collate(a, b, locale.identifier, 8)
+        let finer = _native_collate(a, b, locale.held.order, 8)
         return finer < 0 ? .orderedAscending : finer > 0 ? .orderedDescending : a.tied(b)
     }
     public func caseInsensitiveCompare<T: StringProtocol>(_ other: T) -> ComparisonResult {

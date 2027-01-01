@@ -127,6 +127,8 @@ import XCTest
     }
     /// Waits until nothing moves in it any more.
     func settle() { _step("Wait for \(name) to idle"); _ = line?.ask("rest") }
+    /// Waits for so long, or until its screen has come to rest as another one.
+    func stir(_ most: TimeInterval) { rest(line?.ask("stir \(most)") == nil ? most : 0) }
     /// What lies over one of its elements and waits for an answer: whose it is, what it is called, and the answer that only makes it go.
     func over(_ s: Seen) -> (XCUIApplication, String, String)? {
         guard !isBoard, let w = talk?.ask("over \(s.at)").map({ String(decoding: $0, as: UTF8.self).components(separatedBy: "\u{1F}") }), w.count == 3 else { return nil }

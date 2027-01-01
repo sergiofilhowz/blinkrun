@@ -405,6 +405,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
         guard let i = entity._place(key) else { return }
         if let e = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee) { throw e }
+        if let ask = entity._asked(of: self).first(where: { $0.0 == i })?.1, let other = try _ask(ask, value.pointee) { value.pointee = other is NSNull ? nil : other as AnyObject }
     }
     open func validateForInsert() throws { try _validate() }
     open func validateForUpdate() throws { try _validate() }

@@ -26,9 +26,11 @@ public func bzero(_ at: UnsafeMutableRawPointer!, _ count: Int) { memset(at, 0, 
 /// The optimizer of no compiler takes it away here.
 @discardableResult public func memset_s(_ at: UnsafeMutableRawPointer!, _ room: Int, _ byte: Int32, _ count: Int) -> Int32 { memset(at, byte, min(room, count)); return 0 }
 public func memcmp(_ a: UnsafeRawPointer!, _ b: UnsafeRawPointer!, _ count: Int) -> Int32 {
-    let x = a.assumingMemoryBound(to: UInt8.self), y = b.assumingMemoryBound(to: UInt8.self)
-    for i in 0..<count where x[i] != y[i] { return Int32(x[i]) - Int32(y[i]) }
-    return 0
+    guard count > 0, _native_compare(a, b, count) != 0 else { return 0 }
+    // How far apart the first two are that differ, as Apple's says it
+    var at = 0, left = count
+    while left > 1 { let half = left / 2; if _native_compare(a + at, b + at, half) == 0 { at += half; left -= half } else { left = half } }
+    return Int32((a + at).load(as: UInt8.self)) - Int32((b + at).load(as: UInt8.self))
 }
 public func memchr(_ at: UnsafeRawPointer!, _ byte: Int32, _ count: Int) -> UnsafeMutableRawPointer! {
     let p = at.assumingMemoryBound(to: UInt8.self)

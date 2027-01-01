@@ -128,6 +128,3 @@ extension Menu: Made {
     }
 }
 private func apart<L: View>(_ b: Button<L>) -> Button<L> { var b = b; b.isApart = true; return b }
-extension ControlGroup: Made {
-    func made(_ n: Node) -> some View { if n.inMenu { VStack { content.kept("menuInside") }.kept("menuPart", MenuPart.small) } else { HStack { content } } }
-}

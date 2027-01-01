@@ -349,11 +349,12 @@ extension XCUIElementTypeQueryProvider {
 
     // MARK: What it is
 
-    /// It, once it is there; what is missing is waited for as Xcode's does it, a few times for a second. The test fails without it.
+    /// It, once it is there; what is missing is waited for as Xcode's does it, a few times for a second, or until it comes. The test
+    /// fails without it.
     func itself(_ doing: String, wait: Bool = false) -> Seen? {
         var why = ""
         for turn in 0..<(wait ? 4 : 1) {
-            if turn > 0 { rest(1) }
+            if turn > 0 { _ = until(1) { isThere } }
             if wait { _step("Find the \(way.words)" + (turn > 0 ? " (retry \(turn))" : "")) }
             guard let root = app.look() else { _fail("Failed to application \(app.name) is not running"); return nil }
             let all = way.found(root)
@@ -390,11 +391,14 @@ extension XCUIElementTypeQueryProvider {
     }
     private func wait(_ most: TimeInterval, _ what: String, _ f: () -> Bool) -> Bool {
         _step("Waiting \(most)s for \(way.words) to \(what)")
+        return until(most, f)
+    }
+    private func until(_ most: TimeInterval, _ f: () -> Bool) -> Bool {
         let end = ProcessInfo.processInfo.systemUptime + most
         while true {
             if f() { return true }
             if ProcessInfo.processInfo.systemUptime >= end { return false }
-            rest(0.1)
+            app.stir(0.1)
         }
     }
     @discardableResult public func waitForExistence(timeout: TimeInterval) -> Bool { wait(timeout, "exist") { isThere } }

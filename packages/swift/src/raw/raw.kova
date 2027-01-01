@@ -59,6 +59,13 @@ pub fn compare(a: u64, b: u64, count: u64) i32 {
     return c::sw_compare(a, b, count)
 }
 
+// Puts a word in the place of another, if that one is still there, in memory that other processes
+// have too. Whether it did.
+#c(never_blocks)
+pub fn change(at: u64, was: u32, now: u32) bool {
+    return c::sw_change(at, was, now) != 0
+}
+
 // Where bytes are among others, or all ones. `how` is 1 for the last place, and 2 for letters in
 // either case, those that are looked for being small.
 #c(never_blocks)

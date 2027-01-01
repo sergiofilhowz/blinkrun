@@ -1,5 +1,6 @@
-@_exported import SwiftUI
-@_exported import AppIntents
+@_exported import Foundation
+import SwiftUI
+import AppIntents
 
 // What an app's widgets are written with. There is no Home Screen here to put them on, so no extension is run; an app that wants its
 // widgets drawn anew goes on, and a test can draw a widget's view as large as it would be.

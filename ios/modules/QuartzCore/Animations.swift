@@ -18,6 +18,7 @@ public final class CAMediaTimingFunction: NSObject, @unchecked Sendable {
         }
     }
     public override func isEqual(_ other: Any?) -> Bool { (other as? CAMediaTimingFunction).map { $0.points == points } ?? false }
+    public override var description: String { let n: [(CAMediaTimingFunctionName, String)] = [(.linear, "linear"), (.easeIn, "easeIn"), (.easeOut, "easeOut"), (.easeInEaseOut, "easeInEaseOut"), (.default, "default")]; return n.first { CAMediaTimingFunction(name: $0.0).points == points }?.1 ?? "(\(points.0), \(points.1), \(points.2), \(points.3))" }
     public override var hash: Int { [points.0, points.1, points.2, points.3].hashValue }
 }
 
@@ -55,10 +56,17 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, speed: Float = 1, timeOffset: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
     /// Says how far it is, in the place of the clock.
     @_spi(Modules) public var meter: Meter?
+    /// The same for a place that goes across by one and down by another.
+    @_spi(Modules) public var axes: (Meter, Meter)?
     /// Who takes it in the place of the layer, to make something else of it.
     @_spi(Modules) public var taken: ((CALayer, CAAnimation) -> Void)?
     /// Counts those that were said at once, until all of them are over.
     @_spi(Modules) public var tally: Tally?
+    /// Where a finger finds what moves: where it is going, or where it is seen, and there either it and what is in it, or it alone.
+    @_spi(Modules) public enum Reach: Int, Sendable { case going, seen, alone }
+    @_spi(Modules) public var reach = Reach.going
+    /// It begins with the value that there was, though another movement hasn't got there yet.
+    @_spi(Modules) public var jumps = false
     public required override init() { super.init() }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
@@ -67,7 +75,8 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     func fill(_ to: CAAnimation) {
         (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
         (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
-        (to.meter, to.taken, to.tally) = (meter, taken, tally)
+        (to.meter, to.axes, to.taken, to.tally) = (meter, axes, taken, tally)
+        (to.reach, to.jumps) = (reach, jumps)
     }
 }
 /// Those that were said at once: calls it when the last of them is over, and says whether all came to their end.
@@ -87,7 +96,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     open var part: Double { 1 }
     open var isMoving: Bool { false }
     private var held: [(layer: CALayer, key: String)] = [], was: [() -> Void] = [], keys: [(layer: CALayer, key: String)] = []
-    public var isEmpty: Bool { held.isEmpty }
+    public var isEmpty: Bool { held.isEmpty && was.isEmpty }
     func holds(_ l: CALayer, _ key: String) { held.append((l, key)) }
     /// What brings back something that was changed. The layers tell of theirs themselves.
     public func keep(_ back: @escaping () -> Void) { was.append(back) }

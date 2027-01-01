@@ -1,0 +1,894 @@
+import std::math
+import text::coder
+
+// What a language says of one matter is lines of `key=item|item`, by the order of their keys, under
+// a line `<de` for each place that says something of its own: `tools/locale_table.py` has them. It
+// is walked as it is written, and at each step something is asked whose answer is likely: whether
+// the next of all keys there are is here, whether the next of the names that its items go by, and
+// then letter by letter what it says, beside what English says there, a language that is near, and
+// the same language elsewhere. What is likely is learned on the way, first from English and the
+// near one.
+
+// What a question is about: who asks. Those of a letter begin at GUESS and at LETTER.
+const PLACE: usize = 0
+const OWN: usize = 1
+const LINE: usize = 2
+const UNNAMED: usize = 3
+const NUMBER: usize = 4
+const KEY: usize = 18
+const NAME: usize = 28
+const GUESS: usize = 64
+const LETTER: usize = 1216
+
+const NEW_LINE: u32 = 10
+const SPELLED: u32 = 90_001
+
+struct Span {
+    from: u32,
+    to: u32,
+}
+
+const NOTHING: Span = Span{ from: 0, to: 0 }
+
+// A name that items of a line go by, and how many of ten languages have it.
+struct Name {
+    span: Span,
+    level: u8,
+    hash: u32,
+}
+
+// A key that there is in some language.
+struct Key {
+    span: Span,
+    level: u8,
+    kind: u32,  // of keys that say the same of different things
+    names: usize,
+    count: usize,
+    has_coins: bool,  // items end at `;` too
+    is_city: bool,
+    is_coin: bool,
+    widths: bool,  // the second letter is how long it is: w, s or n
+}
+
+// The text of a language that was walked: where the value of each key begins in each place, 0 when
+// there is none.
+pub struct Said {
+    places: List<Span>,
+    values: List<u32>,
+}
+
+// The items of a line: those without a name, and those that have one by its number.
+struct Items {
+    plain: List<Span>,
+    named: List<Span>,
+}
+
+// Where one goes along in a text that says something alike, and how many letters were the same of
+// late.
+struct Beside {
+    at: u32,
+    to: u32,
+    same: u32,
+}
+
+pub struct Walker {
+    pub model: Finer,
+    pub room: List<u8>,  // all keys and names, and behind them the texts that were walked
+    keys: List<Key>,
+    names: List<Name>,
+    truth: List<u8>,  // the text when it is known, and how far it was walked
+    reached: usize,
+    // What was written last: 8 letters, and the word.
+    last: u32,
+    before: u32,
+    word: u32,
+    after_three: List<u8>,
+    after_five: List<u8>,
+    beside: [3]Beside,
+    kind: u32,
+    english: Items,
+    near: Items,
+    elsewhere: Items,
+}
+
+fn no_items() Items {
+    return Items{ plain: List<Span>.new(), named: List<Span>.new() }
+}
+
+// `all` has every key and every name of an item, with how many of ten languages have it.
+pub fn Walker.new(all: []u8, bits: u32, has_zones: bool, has_money: bool) Walker {
+    var w = Walker{
+        model: Finer.new(bits),
+        room: List<u8>.new(),
+        keys: List<Key>.new(),
+        names: List<Name>.new(),
+        truth: List<u8>.new(),
+        reached: 0,
+        last: 0,
+        before: 0,
+        word: 0,
+        after_three: List<u8>.filled(65_536, 0),
+        after_five: List<u8>.filled(65_536, 0),
+        beside: [3]Beside.filled(Beside{ at: 0, to: 0, same: 0 }),
+        kind: 0,
+        english: no_items(),
+        near: no_items(),
+        elsewhere: no_items(),
+    }
+    for c in all {
+        w.room->push(c)
+    }
+    // The first line is that of a place.
+    var at: usize = w.end_of(0, 10) + 1
+    for at < all.len() {
+        let equals: usize = w.end_of(at, '=')
+        let end: usize = w.end_of(at, 10)
+        let first: u8 = all[at]
+        let long: usize = equals - at
+        let key = Span{ from: u32(at), to: u32(equals) }
+        let is_cities: bool = has_zones && long == 2 && all[at + 1] == 'c'
+        let is_plain: bool = first == 'k' || first == 'w' || (has_zones && !is_cities)
+        w.keys->push(
+            Key{
+                span: key,
+                level: all[equals + 1] - '0',
+                kind: w.kind_of(key),
+                names: w.names.len(),
+                count: 0,
+                has_coins: has_money && !(long == 2 && all[at + 1] == 'p'),
+                is_city: is_cities,
+                is_coin: first == 'c' && has_money,
+                widths: (first == 'u' || first == 'r') && long > 2,
+            },
+        )
+        var i: usize = equals + 2
+        for i < end {
+            let to: usize = w.end_of(i + 1, '~')
+            let span = Span{ from: u32(i + 1), to: u32(to) }
+            if !is_plain {
+                w.names->push(
+                    Name{ span: span, level: all[to + 1] - '0', hash: w.hash_of(7, span) },
+                )
+            }
+            i = to + 2
+        }
+        let mine: usize = w.keys.len() - 1
+        w.keys[mine].count = w.names.len() - w.keys[mine].names
+        at = end + 1
+    }
+    return w
+}
+
+fn (w: Walker).end_of(from: usize, stop: u8) usize {
+    var at: usize = from
+    for w.room[at] != stop {
+        at += 1
+    }
+    return at
+}
+
+fn (w: Walker).hash_of(start: u32, span: Span) u32 {
+    var h: u32 = start
+    for i in span.from..<span.to {
+        h = coder::mix(h, u32(w.room[usize(i)]))
+    }
+    return h
+}
+
+fn (w: Walker).kind_of(key: Span) u32 {
+    let first: u8 = w.room[usize(key.from)]
+    let long: u32 = key.to - key.from
+    if first == 'u' && long > 2 {
+        return w.hash_of(7, Span{ from: key.from, to: key.from + 2 })
+    }
+    if first == 'c' && long == 4 {
+        return 3
+    }
+    if first == 'z' && long > 2 {
+        return 4 + u32(w.room[usize(key.from) + 1] == '/')
+    }
+    if first == 'y' || first == 'i' {
+        for i in key.from..<key.to {
+            if w.room[usize(i)] == ':' {
+                if first == 'y' {
+                    return w.hash_of(11, Span{ from: i, to: key.to })
+                }
+                return w.hash_of(7, Span{ from: key.from, to: i })
+            }
+        }
+    }
+    return w.hash_of(7, key)
+}
+
+pub fn Said.nothing() Said {
+    return Said{ places: List<Span>.new(), values: List<u32>.new() }
+}
+
+// Puts a text there that nothing is learned from.
+pub fn (w: mut Walker)->lay(text: []u8) Said {
+    var at: usize = w.room.len()
+    for c in text {
+        w.room->push(c)
+    }
+    var out = Said{ places: List<Span>.new(), values: List<u32>.filled(w.keys.len(), 0) }
+    if text.len() == 0 {
+        return out
+    }
+    at = w.end_of(at, 10) + 1
+    var k: usize = 0
+    for at < w.room.len() {
+        let equals: usize = w.end_of(at, '=')
+        let long: u32 = u32(equals - at)
+        for w.keys[k].span.to - w.keys[k].span.from != long || !w.has(w.keys[k].span, u32(at)) {
+            k += 1
+        }
+        out.values[k] = u32(equals + 1)
+        at = w.end_of(at, 10) + 1
+    }
+    return out
+}
+
+// ---- what is known by then --------------------------------------------------------
+
+// Whether what is to be written goes on so.
+fn (w: Walker).goes_on(at: usize, span: Span, stop: u8) bool {
+    let long: usize = usize(span.to - span.from)
+    if at + long >= w.truth.len() || w.truth[at + long] != stop {
+        return false
+    }
+    for i in 0..<long {
+        if w.truth[at + i] != w.room[usize(span.from) + i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Walker).truth_at(at: usize) u32 {
+    if at < w.truth.len() {
+        return u32(w.truth[at])
+    }
+    return 0
+}
+
+fn (w: Walker).has(a: Span, at: u32) bool {
+    for i in a.from..<a.to {
+        if w.room[usize(i)] != w.room[usize(at + i - a.from)] {
+            return false
+        }
+    }
+    return true
+}
+
+// The items of a line whose value begins at `at`.
+fn (w: Walker).read_items(into: mut Items, key: Key, at: u32) {
+    into.plain->clear()
+    into.named->clear()
+    if at == 0 {
+        return
+    }
+    for _ in 0..<key.count {
+        into.named->push(NOTHING)
+    }
+    var from: u32 = at
+    var next: usize = 0
+    for {
+        var to: u32 = from
+        var sign: u32 = 0
+        for {
+            let c: u8 = w.room[usize(to)]
+            if c == 10 || c == '|' || (c == ';' && key.has_coins) {
+                break
+            }
+            if c == '~' && sign == 0 {
+                sign = to
+            }
+            to += 1
+        }
+        var is_named: bool = false
+        if sign > 0 {
+            for n in next..<key.count {
+                let name: Span = w.names[key.names + n].span
+                if name.to - name.from == sign - from && w.has(name, from) {
+                    into.named[n] = Span{ from: sign + 1, to: to }
+                    next = n + 1
+                    is_named = true
+                    break
+                }
+            }
+        }
+        if !is_named {
+            into.plain->push(Span{ from: from, to: to })
+        }
+        if w.room[usize(to)] == 10 {
+            return
+        }
+        from = to + 1
+    }
+}
+
+// The letter that stands beside, or one before or after it; 0 behind the end.
+fn (w: Walker).letter_beside(which: usize, on: u32, back: u32) u32 {
+    let b: Beside = w.beside[which]
+    if b.to == 0 || b.at + on >= b.to + back {
+        return 0
+    }
+    let c: u8 = w.room[usize(b.at + on - back)]
+    if c == '_' {
+        return 32
+    }
+    return u32(c)
+}
+
+// A letter was written: the same goes on in the text beside, or not far from there, or behind the
+// word.
+fn (w: mut Walker)->go_on(which: usize, letter: u32) {
+    let b: Beside = w.beside[which]
+    if b.at < b.to && w.letter_beside(which, 0, 0) == letter {
+        w.beside[which].at += 1
+        if b.same < 15 {
+            w.beside[which].same += 1
+        }
+        return
+    }
+    w.beside[which].same = 0
+    for d in u32(1)..=5 {
+        if b.at + d < b.to && w.letter_beside(which, d, 0) == letter {
+            w.beside[which].at += d + 1
+            return
+        }
+    }
+    if letter == 32 || letter == u32('-') {
+        var q: u32 = b.at
+        for q < b.to && w.room[usize(q)] != ' ' {
+            q += 1
+        }
+        if q < b.to {
+            w.beside[which].at = q + 1
+        }
+    } else if b.at < b.to && w.room[usize(b.at)] != ' ' {
+        w.beside[which].at += 1
+    }
+}
+
+// ---- what is asked ----------------------------------------------------------------
+
+fn (w: mut Walker)->ask(asker: usize, a: u32, b: u32, c: u32, told: bool) bool {
+    let two: u32 = coder::mix(a, b)
+    let like: [HEARD]u32 = [
+        coder::mix(a, 1),
+        coder::mix(b, 2),
+        coder::mix(c, 3),
+        two,
+        coder::mix(two, c),
+        coder::mix(a, 5),
+        coder::mix(a, 6),
+        coder::mix(a, 7),
+    ]
+    return w.model->answer(asker, like, 777, told)
+}
+
+// A number, by how many bits it has and then those
+fn (w: mut Walker)->ask_number(told: u32) u32 {
+    var bits: u32 = 0
+    for w->ask(NUMBER + usize(bits), 1, bits, 0, ((told + 1) >> (bits + 1)) != 0) {
+        bits += 1
+    }
+    var out: u32 = 1
+    for i in 0..<bits {
+        let bit: u32 = bits - 1 - i
+        out = (
+            out * 2
+            + u32(w->ask(NUMBER + 13, 1, bit + 100 * bits, 0, (((told + 1) >> bit) & 1) == 1))
+        )
+    }
+    return out - 1
+}
+
+// The next letter; `told` is which it is, when that is known.
+fn (w: mut Walker)->ask_letter(is_first: bool, told: u32) u32 {
+    let a: u32 = w.letter_beside(0, 0, 0)
+    let b: u32 = w.letter_beside(1, 0, 0)
+    let c: u32 = w.letter_beside(2, 0, 0)
+    let a_same: u32 = math::min(w.beside[0].same, 3)
+    let b_same: u32 = math::min(w.beside[1].same, 3)
+    let c_same: u32 = math::min(w.beside[2].same, 7)
+    let one: u32 = w.last & 255
+    let three: u32 = w.last & 0xFF_FFFF
+    let five: u32 = coder::mix(w.last, w.before & 255)
+    let like: [HEARD]u32 = [
+        coder::mix(one, w.kind *% 7 +% 1),
+        coder::mix(w.last & 0xFFFF, 77_777),
+        coder::mix(three, 1_234_567),
+        coder::mix(w.last, 99),
+        coder::mix(w.word, 5555 +% w.kind *% (64 * u32(is_first))),
+        coder::mix(c * 65_536 + w.letter_beside(2, 1, 0) * 256 + one, c_same + 31),
+        coder::mix(b * 65_536 + w.letter_beside(1, 1, 0) * 256 + one, b_same + 4321),
+        coder::mix(
+            a * 65_536 + w.letter_beside(0, 1, 0) * 256 + w.letter_beside(0, 0, 1),
+            one + 99_991,
+        ),
+    ]
+    let by_five: usize = usize(five >> 16)
+    let by_three: usize = usize(coder::mix(three, 5) >> 16)
+    let of_five: u32 = u32(w.after_five[by_five])
+    let of_three: u32 = u32(w.after_three[by_three])
+    // First which letter seems likeliest, and whether it is that.
+    var guess: u32 = a
+    var from: u32 = 8
+    var sure: u32 = 0
+    if c_same >= 2 || (c > 0 && is_first) {
+        guess = c
+        from = 1
+        sure = c_same
+    } else if b_same >= 2 {
+        guess = b
+        from = 2
+        sure = b_same
+    } else if of_five > 0 {
+        guess = of_five
+        from = 3
+        sure = u32(guess == c || guess == b || guess == a)
+    } else if c > 0 && c_same > 0 {
+        guess = c
+        from = 4
+        sure = 1
+    } else if of_three > 0 {
+        guess = of_three
+        from = 5
+        sure = u32(guess == c || guess == b || guess == a)
+    } else if a_same >= 1 {
+        from = 6
+        sure = a_same
+    } else if b > 0 {
+        guess = b
+        from = 7
+    }
+    let agree: u32 = u32(guess == a) + 2 * u32(guess == b) + 4 * u32(guess == c)
+    let asker: usize = GUESS + usize(((from * 8 + sure) * 8 + agree) * 2 + u32(is_first))
+    var letter: u32 = guess
+    if !w.model->answer(asker, like, 256 + guess, told == guess) {
+        var level: usize = 0
+        if c_same > 1 {
+            level = 16
+        } else if b_same > 1 {
+            level = 8
+        }
+        letter = 1
+        for i in u32(0)..<8 {
+            let bit: u32 = 7 - i
+            let sides: u32 = (
+                (side(a, letter, bit) * 3 + side(b, letter, bit)) * 3 + side(c, letter, bit)
+            )
+            let yes: bool = w.model->answer(
+                LETTER + usize(sides) * 24 + usize(bit) + level,
+                like,
+                letter,
+                ((told >> bit) & 1) == 1,
+            )
+            letter = letter * 2 + u32(yes)
+        }
+        letter &= 255
+    }
+    w.after_five[by_five] = u8(letter)
+    w.after_three[by_three] = u8(letter)
+    w.before = (w.before << 8) | (w.last >> 24)
+    w.last = (w.last << 8) | letter
+    if letter >= 128 || ((letter | 32) >= u32('a') && (letter | 32) <= u32('z')) {
+        w.word = coder::mix(w.word, letter)
+    } else {
+        w.word = 0
+    }
+    for i in 0..<3 {
+        w->go_on(i, letter)
+    }
+    return letter
+}
+
+// What a letter beside says of the next bit, when it was the same up to here: 1 for no, 2 for yes
+fn side(letter: u32, so_far: u32, bit: u32) u32 {
+    if ((letter | 256) >> (bit + 1)) != so_far {
+        return 0
+    }
+    return 1 + ((letter >> bit) & 1)
+}
+
+// ---- the walk ---------------------------------------------------------------------
+
+fn (w: mut Walker)->put(span: Span) {
+    for i in span.from..<span.to {
+        w.room->push(w.room[usize(i)])
+    }
+}
+
+// Writes what a language says into the room. `truth` is that, when it is known. `english` and
+// `near` were walked before, `root` is what those say that say nothing. Of those two it is enough
+// to have what they say everywhere, which is their first place.
+pub fn (w: mut Walker)->walk(
+    language: String,
+    truth: own List<u8>,
+    is_enough: bool,
+    root: Said,
+    english: Said,
+    near: Said,
+) Said {
+    w.truth = own truth
+    w.reached = 0
+    var out = Said{ places: List<Span>.new(), values: List<u32>.new() }
+    let keys: usize = w.keys.len()
+    for {
+        let place: usize = out.places.len()
+        if place > 0 && is_enough {
+            return out
+        }
+        if !w->ask(PLACE, u32(place > 0), 0, 0, w.reached < w.truth.len()) {
+            return out
+        }
+        // The name of the place
+        w.room->push('<')
+        w.reached += 1
+        let name: u32 = u32(w.room.len())
+        for i in 0..<language.len() {
+            w.room->push(language[i])
+        }
+        w.reached += language.len()
+        var is_own: bool = false
+        if place == 0 {
+            is_own = w->ask(OWN, 0, 0, 0, w.truth_at(w.reached) == NEW_LINE)
+        }
+        if !is_own {
+            w.kind = SPELLED
+            for i in 0..<3 {
+                w.beside[i] = Beside{ at: 0, to: 0, same: 0 }
+            }
+            var is_first: bool = true
+            for {
+                let letter: u32 = w->ask_letter(is_first, w.truth_at(w.reached))
+                if letter == NEW_LINE {
+                    break
+                }
+                is_first = false
+                w.room->push(u8(letter))
+                w.reached += 1
+            }
+        }
+        out.places->push(Span{ from: name, to: u32(w.room.len()) })
+        w.room->push(10)
+        w.reached += 1
+        for _ in 0..<keys {
+            out.values->push(0)
+        }
+        let whole: usize = w.closest(out, place)
+        var k: usize = 0
+        var had: u32 = 1
+        for {
+            if is_own {
+                // Each key is asked of.
+                if k == keys {
+                    break
+                }
+                let known: u32 = u32(near.has_value(k)) * 2 + u32(english.has_value(k))
+                let yes: bool = w->ask(
+                    KEY + usize(w.keys[k].level),
+                    had,
+                    w.keys[k].kind,
+                    known,
+                    w.goes_on(w.reached, w.keys[k].span, '='),
+                )
+                had = (had * 2 + u32(yes)) & 7
+                if yes {
+                    w->line(mut out, k, place, whole, is_own, root, english, near)
+                }
+                k += 1
+            } else {
+                // There are few, and it is said how many are between two.
+                let goes: bool = w.reached < w.truth.len() && w.truth[w.reached] != '<'
+                if !w->ask(LINE, 0, 0, 0, goes) {
+                    break
+                }
+                var skipped: u32 = 0
+                if w.truth.len() > 0 {
+                    for !w.goes_on(w.reached, w.keys[k + usize(skipped)].span, '=') {
+                        skipped += 1
+                    }
+                }
+                k += usize(w->ask_number(skipped))
+                w->line(mut out, k, place, whole, is_own, root, english, near)
+                k += 1
+            }
+        }
+    }
+}
+
+fn (s: Said).has_value(key: usize) bool {
+    return key < s.values.len() && s.values[key] != 0
+}
+
+// The place before this one that has the longest beginning of its name.
+fn (w: Walker).closest(s: Said, place: usize) usize {
+    var out: usize = 0
+    var long: u32 = 0
+    let mine: Span = s.places[place]
+    for i in 0..<place {
+        let one: Span = s.places[i]
+        let size: u32 = one.to - one.from
+        if size > long && size <= mine.to - mine.from && w.has(one, mine.from) {
+            out = i
+            long = size
+        }
+    }
+    return out
+}
+
+// The value that the language has of this elsewhere: in the closest place, the first, or the last
+// one that has it; else what it says shorter or longer.
+fn (w: Walker).value_elsewhere(s: Said, k: usize, place: usize, whole: usize) u32 {
+    let keys: usize = w.keys.len()
+    if place > 0 {
+        if s.values[whole * keys + k] != 0 {
+            return s.values[whole * keys + k]
+        }
+        if s.values[k] != 0 {
+            return s.values[k]
+        }
+        for back in 1..=place {
+            let value: u32 = s.values[(place - back) * keys + k]
+            if value != 0 {
+                return value
+            }
+        }
+    }
+    if w.keys[k].widths {
+        for width in [_]u8(['s', 'n', 'w']) {
+            let other: usize = w.with_width(k, width)
+            if other < k && s.values[place * keys + other] != 0 {
+                return s.values[place * keys + other]
+            }
+        }
+    }
+    return 0
+}
+
+// The key that is the same but for its second letter, or this one.
+fn (w: Walker).with_width(k: usize, width: u8) usize {
+    let mine: Span = w.keys[k].span
+    var low: usize = 0
+    var high: usize = w.keys.len()
+    for low < high {
+        let middle: usize = (low + high) / 2
+        let one: Span = w.keys[middle].span
+        var order: i32 = 0
+        var i: u32 = 0
+        for order == 0 {
+            if one.from + i >= one.to || mine.from + i >= mine.to {
+                if one.to - one.from == mine.to - mine.from {
+                    return middle
+                }
+                order = -1
+                if one.from + i < one.to {
+                    order = 1
+                }
+                break
+            }
+            var want: u8 = w.room[usize(mine.from + i)]
+            if i == 1 {
+                want = width
+            }
+            order = i32(w.room[usize(one.from + i)]) - i32(want)
+            i += 1
+        }
+        if order < 0 {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    return k
+}
+
+fn (items: Items).plain_at(i: usize) Span {
+    if i < items.plain.len() {
+        return items.plain[i]
+    }
+    return NOTHING
+}
+
+fn (items: Items).named_at(i: usize) Span {
+    if i < items.named.len() {
+        return items.named[i]
+    }
+    return NOTHING
+}
+
+// Whether a name is among the items: 2 when there is no line to have it.
+fn (items: Items).has_name(i: usize) u32 {
+    if items.named.len() == 0 {
+        return 2
+    }
+    return u32(items.named[i].from > 0)
+}
+
+fn (w: mut Walker)->line(
+    out: mut Said,
+    k: usize,
+    place: usize,
+    whole: usize,
+    is_own: bool,
+    root: Said,
+    english: Said,
+    near: Said,
+) {
+    let key: Key = w.keys[k]
+    w->put(key.span)
+    w.room->push('=')
+    w.reached += usize(key.span.to - key.span.from) + 1
+    out.values[place * w.keys.len() + k] = u32(w.room.len())
+    var theirs: u32 = 0
+    if english.has_value(k) {
+        theirs = english.values[k]
+    } else if root.has_value(k) {
+        theirs = root.values[k]
+    }
+    var its: u32 = 0
+    if near.has_value(k) {
+        its = near.values[k]
+    }
+    let other: u32 = w.value_elsewhere(out, k, place, whole)
+    w->lay_beside(key, theirs, its, other)
+    // Items without a name go first.
+    var said_last: Span = NOTHING
+    var i: u32 = 0
+    for key.count == 0 || w->ask(UNNAMED, key.kind, i, 0, !w.is_named(key)) {
+        let number: usize = usize(i)
+        let of_it: Span = w.elsewhere.plain_at(number)
+        let a: Span = w.english.plain_at(number)
+        let b: Span = w.near.plain_at(number)
+        w.kind = coder::mix(key.kind, math::min(i, 9))
+        let end: u32 = w->item(a, b, of_it, mut said_last, key.has_coins, false)
+        w.room->push(u8(end))
+        w.reached += 1
+        i += 1
+        if end == NEW_LINE {
+            return
+        }
+    }
+    var had: u32 = 3
+    var is_first: bool = true
+    var place_kind: usize = 0
+    if !is_own {
+        place_kind = 2
+        if other > 0 {
+            place_kind = 1
+        }
+    }
+    for n in 0..<key.count {
+        let name: Name = w.names[key.names + n]
+        var of_kind: u32 = key.kind
+        if key.count < 8 {
+            of_kind = coder::mix(key.kind, name.hash)
+        }
+        var known: u32 = (
+            w.elsewhere.has_name(n) * 9 + w.near.has_name(n) * 3 + w.english.has_name(n)
+        )
+        if place_kind > 0 {
+            known += 100
+        }
+        var from: usize = w.reached
+        if !is_first {
+            from += 1
+        }
+        let is_there: bool = w->ask(
+            NAME + usize(name.level) * 3 + place_kind,
+            had,
+            of_kind,
+            known,
+            w.goes_on(from, name.span, '~'),
+        )
+        had = (had * 2 + u32(is_there)) & 7
+        if !is_there {
+            continue
+        }
+        if !is_first {
+            if key.has_coins {
+                w.room->push(';')
+            } else {
+                w.room->push('|')
+            }
+            w.reached += 1
+        }
+        is_first = false
+        w->put(name.span)
+        w.room->push('~')
+        w.reached += usize(name.span.to - name.span.from) + 1
+        var a: Span = w.english.named_at(n)
+        if a.from == 0 && key.is_coin && w.english.plain.len() > 2 {
+            a = w.english.plain[2]
+        }
+        if a.from == 0 && key.is_city {
+            a = w.city(name.span)
+        }
+        w.kind = coder::mix(key.kind, 1)
+        if key.count < 8 {
+            w.kind = of_kind
+        }
+        let b: Span = w.near.named_at(n)
+        let c: Span = w.elsewhere.named_at(n)
+        w->item(a, b, c, mut said_last, key.has_coins, true)
+    }
+    w.room->push(10)
+    w.reached += 1
+}
+
+fn (w: mut Walker)->lay_beside(key: Key, english: u32, near: u32, elsewhere: u32) {
+    var a: Items = no_items()
+    var b: Items = no_items()
+    var c: Items = no_items()
+    w.read_items(mut a, key, english)
+    w.read_items(mut b, key, near)
+    w.read_items(mut c, key, elsewhere)
+    w.english = own a
+    w.near = own b
+    w.elsewhere = own c
+}
+
+// The last part of a zone's name is what its city is called in many languages.
+fn (w: Walker).city(name: Span) Span {
+    var from: u32 = name.to
+    for from > name.from && w.room[usize(from) - 1] != '/' {
+        from -= 1
+    }
+    return Span{ from: from, to: name.to }
+}
+
+// Whether the item that is to be written goes by one of the names.
+fn (w: Walker).is_named(key: Key) bool {
+    if w.truth.len() == 0 {
+        return false
+    }
+    for n in 0..<key.count {
+        if w.goes_on(w.reached, w.names[key.names + n].span, '~') {
+            return true
+        }
+    }
+    return false
+}
+
+fn is_end(letter: u32, has_coins: bool) bool {
+    return letter == NEW_LINE || letter == u32('|') || (letter == u32(';') && has_coins)
+}
+
+// One item, and the sign that it ends with; with a name it ends with none.
+fn (w: mut Walker)->item(
+    english: Span,
+    near: Span,
+    elsewhere: Span,
+    said_last: mut Span,
+    has_coins: bool,
+    has_name: bool,
+) u32 {
+    var beside: Span = elsewhere
+    if beside.from == 0 {
+        beside = said_last
+    }
+    w.beside[0] = Beside{ at: english.from, to: english.to, same: 0 }
+    w.beside[1] = Beside{ at: near.from, to: near.to, same: 0 }
+    w.beside[2] = Beside{ at: beside.from, to: beside.to, same: 0 }
+    let from: u32 = u32(w.room.len())
+    var is_first: bool = true
+    for {
+        var told: u32 = w.truth_at(w.reached)
+        if has_name && is_end(told, has_coins) {
+            told = 0
+        }
+        let letter: u32 = w->ask_letter(is_first, told)
+        is_first = false
+        if letter == 0 || (!has_name && is_end(letter, has_coins)) {
+            if u32(w.room.len()) > from {
+                said_last.* = Span{ from: from, to: u32(w.room.len()) }
+            }
+            return letter
+        }
+        w.room->push(u8(letter))
+        w.reached += 1
+    }
+}

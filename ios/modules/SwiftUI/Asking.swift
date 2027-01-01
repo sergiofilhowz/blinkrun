@@ -230,12 +230,25 @@ extension Marked {
             let picture = piece(.image, name: n, at: at)
             picture.isMore = true
             return [n == "chevron.forward" ? picture : n == "bar" ? { picture.more!.symbol = "bar"; return picture }() : node?.inList == true ? piece(.button, at: frame, in: [picture]) : picture]
+        case "named":
+            // The button is as large as its words.
+            guard let b = all.first as? Voiced, let name = values[0] as? String else { return all }
+            let font = UINavigationBar.words(large: false)[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: .semibold), size = NSAttributedString(string: name, attributes: [.font: font]).size(), k = max(1, env.displayScale), y = ((self.frame.midY - size.height / 2) * k).rounded(.down) / k
+            b.accessibilityLabel = name
+            b.more = AskedPart(.button, [], frame: seen(CGRect(x: self.frame.minX, y: y, width: (size.width * k).rounded(.up) / k, height: 20.667)))
+            return [b]
+        case "token":
+            let one = piece(.other, all.compactMap(\.accessibilityLabel).last ?? "", at: CGRect(x: frame.minX - 1.667, y: frame.midY - 10.167, width: frame.width + 3, height: 20.333))
+            if values[0] as? Bool == true { one.accessibilityTraits.insert(.selected) }
+            return [one]
         case "sought":
             // The field with its glass and what empties it.
             let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, "Search", name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 20))
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
-                $0.accessibilityValue = field?.text
+                // A token counts as its words and the sign that stands for it.
+                let tokens = all.compactMap { ($0 as? Voiced)?.more?.kind == .other ? $0.accessibilityLabel : nil }.map { $0 + ", \u{FFFC}" }.joined()
+                $0.accessibilityValue = tokens + (field?.text ?? "")
                 // At the top it is the glass, at the bottom what is within it.
                 var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)

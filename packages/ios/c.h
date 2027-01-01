@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -139,6 +140,17 @@ static inline int32_t ios_ended(int32_t pid, int64_t *ms, int64_t *memory) {
   *ms = (used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000;
   *memory = used.ru_maxrss;
   return WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+// Words that this program and all its workers see, each 0 at first: where the first one is, or 0. They are there until the end.
+static inline uint64_t ios_words(size_t count) {
+  void *at = mmap(NULL, count * 4, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  return at == MAP_FAILED ? 0 : (uint64_t)(uintptr_t)at;
+}
+
+// Puts one in the place of another, if that one is still there. Whether it did.
+static inline int32_t ios_change(uint64_t at, uint32_t was, uint32_t now) {
+  return __atomic_compare_exchange_n((uint32_t *)(uintptr_t)at, &was, now, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }
 
 static inline void ios_exit(int32_t code) { _exit(code); }

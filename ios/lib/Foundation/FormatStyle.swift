@@ -162,7 +162,8 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         return l.around(before, after, number, money: money)
     }
     /// The number that a text starts with; what comes after it is let be.
-    func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? {
+    func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? { reader(lenient: lenient, said).map { ($0.value, $0.minus) } }
+    func reader(lenient: Bool, _ said: String) -> (value: NumberReader.Value, minus: Bool, end: Int, count: Int)? {
         let l = locale.held, s = l.symbols, p = LocaleData.pattern(percent ? s[10] : code == nil ? s[9] : books ? s[12] : s[11]), g = LocaleData.groups(l)
         var r = NumberReader(s)
         r.lenient = lenient
@@ -170,14 +171,12 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         (r.first, r.second) = grouping ? g : (0, 0)
         if let code { let c = l.currency(code); r.money = presentation == 1 ? [c.narrow, code] : [c.symbol, code] }
         (r.before, r.after, r.minusBefore, r.minusAfter) = (p.prefix, p.suffix, p.minusPrefix ?? "-" + p.prefix, p.minusSuffix ?? p.suffix)
-        return r.read(said).map { ($0.value, $0.minus) }
+        return r.read(said)
     }
-    func double(_ s: String, lenient: Bool) -> Double? { read(s, lenient: lenient).map { let d = $0.value.double($0.minus); return scale == nil || scale == 0 ? d : d / scale! } }
-    func decimal(_ s: String, lenient: Bool) -> Decimal? {
-        guard var d = read(s, lenient: lenient).flatMap({ $0.value.decimal($0.minus) }) else { return Decimal(string: s, locale: locale) }
-        if let scale, scale != 0 { d /= NumberDigits(scale).decimal }
-        return d
-    }
+    func double(_ s: String, lenient: Bool) -> Double? { read(s, lenient: lenient).map { double($0.value, $0.minus) } }
+    func double(_ v: NumberReader.Value, _ minus: Bool) -> Double { let d = v.double(minus); return scale == nil || scale == 0 ? d : d / scale! }
+    func decimal(_ s: String, lenient: Bool) -> Decimal? { read(s, lenient: lenient).flatMap { decimal($0.value, $0.minus) } ?? Decimal(string: s, locale: locale) }
+    func decimal(_ v: NumberReader.Value, _ minus: Bool) -> Decimal? { v.decimal(minus).map { d in scale.map { $0 == 0 ? d : d / NumberDigits($0).decimal } ?? d } }
 }
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
@@ -295,6 +294,9 @@ public struct IntegerParseStrategy<Format: NumberStyled>: ParseStrategy where Fo
     public init(format: Format, lenient: Bool = true) { (formatStyle, self.lenient) = (format, lenient) }
     public func parse(_ s: String) throws -> Format.FormatInput {
         guard let (value, minus) = formatStyle.how.read(s, lenient: lenient) else { throw misread(s, formatStyle.how.text(NumberDigits(123))) }
+        return try self.value(value, minus)
+    }
+    func value(_ value: NumberReader.Value, _ minus: Bool) throws -> Format.FormatInput {
         let d = value.double(minus)
         if d.isNaN { return 0 }
         if let n = value.decimal(minus), abs(d) < 9.3e18 || Format.FormatInput(exactly: UInt64.max) != nil && d < 1.85e19 {

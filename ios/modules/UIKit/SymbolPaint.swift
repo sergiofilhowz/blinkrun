@@ -14,7 +14,14 @@ extension Symbol {
         guard r.width > 0, r.height > 0 else { return }
         var dye = dye, all = own.map { $0.pieces(size: r.size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: r.size, look: look)
         // One that has no colours of its own is as one of one colour.
-        if case .own(let i) = dye, !all.contains(where: { $0.colour != 0 || $0.dye != nil }) { dye = .one(i) }
+        let hues = own == nil && facts.colours.contains { $0 != UInt8(ascii: "-") && $0 != UInt8(ascii: ".") } ? facts.colours : []
+        if case .own(let i) = dye {
+            // Where nothing of ours stands for a sign in something full, all is of the colour of that.
+            let all0 = hues.count == 4 && hues[1] == UInt8(ascii: ".") && hues[2] != UInt8(ascii: ".") && !all.contains { $0.rank == 2 }
+            if hues.isEmpty, !all.contains(where: { $0.colour != 0 || $0.dye != nil }) { dye = .one(i) } else if !hues.isEmpty {
+                for i in all.indices where all[i].colour == 0 { all[i].colour = hues[all[i].cut == .sign ? 3 : all0 ? 2 : min(2, all[i].rank)]; if all[i].cut == .sign, all[i].colour != UInt8(ascii: ".") { all[i].cut = .no; all[i].rank = 3 } }
+            }
+        }
         if draws, let value { all = Self.drawn(all, value) }
         list.save()
         if turned, turns { list.mirror(in: r) }
@@ -57,7 +64,7 @@ extension Symbol {
             }
         }
         // Where there is one colour for all, what stands in front of something full is taken out of it.
-        func cuts(_ p: SymbolPiece) -> Bool { p.cut == .always || p.cut == .alone && plain }
+        func cuts(_ p: SymbolPiece) -> Bool { p.cut == .always || p.cut == .sign || p.cut == .alone && plain }
         var clear = false
         for p in all { if case .color(let c) = look(p).ink, c.alpha < 1 { clear = true } }
         let apart = all.contains(where: cuts) || (clear || opacity < 1 || blend != .normal) && all.count > 1
@@ -100,6 +107,14 @@ extension Symbol {
         case UInt8(ascii: "n"): .systemBrown
         case UInt8(ascii: "a"): .systemGray
         case UInt8(ascii: "w"): .white
+        case UInt8(ascii: "d"): .black
+        case UInt8(ascii: "h"): UIColor(white: 0.15, alpha: 1)
+        case UInt8(ascii: "e"): UIColor(red: 0.87, green: 0.73, blue: 0.58, alpha: 1)
+        case UInt8(ascii: "j"): UIColor(red: 0.73, green: 0.92, blue: 0, alpha: 1)
+        case UInt8(ascii: "v"): UIColor(red: 0.58, green: 0.97, blue: 0.68, alpha: 1)
+        case UInt8(ascii: "s"): .secondaryLabel
+        case UInt8(ascii: "l"): .tertiaryLabel
+        case UInt8(ascii: "q"): .tertiaryLabel.withAlphaComponent(0.09)
         default: nil
         }
         return u?.cgColor

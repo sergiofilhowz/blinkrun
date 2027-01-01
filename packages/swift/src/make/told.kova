@@ -273,7 +273,7 @@ fn (m: mut Maker)->can_be_told(node: u32) bool {
     }
 }
 
-// `#expect(a == b)`: a call of the function that stands for it.
+// `#expect(a == b)`, `#Rule(x) { … }`: a call of the function that stands for it, `_macro_Rule`.
 fn (m: mut Maker)->expectation(node: u32, n: lang::Node, x: Names) Val {
     let before: u32 = m.expecting
     m.expecting = 0

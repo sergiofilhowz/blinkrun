@@ -221,9 +221,7 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     if w.nominals[info].opened != S_NEW {
         w->open_part(id, subject, members)
         if w.nominals[info].opened == S_KNOWN {
-            var late = List<u32>.new()
-            w.add_wrapped_of_type(subject, id, mut late)
-            for one in late {
+            for one in w.wrapped_statics(subject, id) {
                 w->declare_storage(subject, one)
             }
         }

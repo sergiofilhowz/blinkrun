@@ -59,6 +59,11 @@ static inline void sw_fill(uint64_t at, uint8_t byte, uint64_t bytes) {
     memset((void *)at, byte, bytes);
 }
 
+// Puts a word in the place of another, if that one is still there. Another process may do so to the same memory.
+static inline int32_t sw_change(uint64_t at, uint32_t was, uint32_t now) {
+    return __atomic_compare_exchange_n((uint32_t *)at, &was, now, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+
 static inline int32_t sw_compare(uint64_t a, uint64_t b, uint64_t bytes) {
     return memcmp((const void *)a, (const void *)b, bytes);
 }
