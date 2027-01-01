@@ -335,7 +335,7 @@ fn mask_of(bits: u32) i64 {
     if bits >= 64 {
         return -1
     }
-    return (i64(1) << i64(bits)) - 1
+    return (i64(1) << i64(bits)) -% 1
 }
 
 fn (w: mut World)->masked(v: u32, mask: i64) u32 {
@@ -446,9 +446,69 @@ fn (w: mut World)->read_bits(s: Spot) u32 {
         let v: u32 = w->held_bits(s.home, u32(s.at) * 8 + u32(f.bit), u32(f.bits))
         return w->as_field(v, f)
     }
-    let width: u8 = w.unit_of(f)
-    let v: u32 = w->load_at(width, s.base, s.at)
+    if f.tight {
+        return w->as_field(w->read_pieces(s, f), f)
+    }
+    let v: u32 = w->load_at(w.unit_of(f), s.base, s.at)
     return w->as_field(w->shifted(code::Op.Shr, v, u32(f.bit)), f)
+}
+
+// Of the bytes that the bits of a tight field are in, the widest word that begins at byte `at`
+fn (f: Field).piece(at: u32) u8 {
+    let left: u32 = (u32(f.bit) + u32(f.bits) + 7) / 8 - at
+    if left >= 8 {
+        return code::AS_64
+    }
+    if left >= 4 {
+        return code::AS_U32
+    }
+    if left >= 2 {
+        return code::AS_U16
+    }
+    return code::AS_U8
+}
+
+// The bits of a tight field, and maybe some above them
+fn (w: mut World)->read_pieces(s: Spot, f: Field) u32 {
+    let bit: u32 = u32(f.bit)
+    var out: u32 = 0
+    var at: u32 = 0
+    for at * 8 < bit + u32(f.bits) {
+        let width: u8 = f.piece(at)
+        var v: u32 = w->load_at(width, s.base, s.at + i64(at))
+        if at == 0 {
+            out = w->shifted(code::Op.Shr, v, bit)
+        } else {
+            v = w->shifted(code::Op.Shl, v, at * 8 - bit)
+            out = w.m.c->operate(code::Op.Or, code::AS_64, out, v, 0)
+        }
+        at += size_of(width)
+    }
+    return out
+}
+
+fn (w: mut World)->write_pieces(s: Spot, f: Field, bits: u32) {
+    let bit: u32 = u32(f.bit)
+    let end: u32 = bit + u32(f.bits)
+    var at: u32 = 0
+    for at * 8 < end {
+        let width: u8 = f.piece(at)
+        let first: u32 = at * 8
+        let low: u32 = math::max(bit, first) - first
+        let high: u32 = math::min(end, first + size_of(width) * 8) - first
+        var part: u32 = bits
+        if at > 0 {
+            part = w->shifted(code::Op.Shr, bits, first - bit)
+        }
+        part = w->shifted(code::Op.Shl, w->masked(part, mask_of(high - low)), low)
+        if high - low < size_of(width) * 8 {
+            let was: u32 = w->load_at(width, s.base, s.at + i64(at))
+            let kept: u32 = w->masked(was, ~(mask_of(high) & ~mask_of(low)))
+            part = w.m.c->operate(code::Op.Or, code::AS_64, kept, part, 0)
+        }
+        w->store_at(width, s.base, s.at + i64(at), part)
+        at += size_of(width)
+    }
 }
 
 // The word that a bit field is in, in memory
@@ -463,11 +523,11 @@ fn (w: mut World)->write_bits(s: Spot, v: u32) {
         w->put_held_bits(s.home, u32(s.at) * 8 + u32(f.bit), u32(f.bits), bits)
         return
     }
-    let width: u8 = w.unit_of(f)
-    if u32(f.bit) + u32(f.bits) > size_of(width) * 8 {
-        w->not_ready("a packed bit field over the end of its type")
+    if f.tight {
+        w->write_pieces(s, f, bits)
         return
     }
+    let width: u8 = w.unit_of(f)
     let gone: i64 = mask_of(u32(f.bits)) << i64(f.bit)
     let was: u32 = w->load_at(width, s.base, s.at)
     let kept: u32 = w->masked(was, ~gone)

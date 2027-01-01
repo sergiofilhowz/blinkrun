@@ -272,6 +272,10 @@ fn (w: mut World)->convert(n: u32, to: u32) u32 {
     let from: u32 = w.t.bare(one.type)
     let type: u32 = w.t.bare(to)
     if from == type {
+        if one.op == Nk.Member && one.b != 0 {
+            // From here on it is a whole one, which counts when it meets others.
+            return w->node(Nk.Cast, type, n, 0)
+        }
         return n
     }
     let was: Kd = w.t.base(from)
@@ -286,7 +290,14 @@ fn (w: mut World)->convert(n: u32, to: u32) u32 {
     if one.op == Nk.Num && !was.is_wide() {
         if kind.is_real() {
             var value: f64 = 0.0
-            if was.is_signed() {
+            if type == T_FLOAT {
+                // Rounded once
+                if was.is_signed() {
+                    value = f64(f32(one.v))
+                } else {
+                    value = f64(f32(u64.wrap(one.v)))
+                }
+            } else if was.is_signed() {
                 value = f64(one.v)
             } else {
                 value = f64(u64.wrap(one.v))

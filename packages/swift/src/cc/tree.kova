@@ -393,7 +393,11 @@ fn (w: mut World)->number(value: i64, type: u32) u32 {
     return w->node_with(Nk.Num, type, 0, 0, 0, w.t.cut(value, type))
 }
 
-fn (w: mut World)->real(value: f64, type: u32) u32 {
+fn (w: mut World)->real(given: f64, type: u32) u32 {
+    var value: f64 = given
+    if type == T_FLOAT {
+        value = f64(f32(given))
+    }
     return w->node_with(Nk.Real, type, 0, 0, 0, i64.wrap(f64.to_bits(value)))
 }
 

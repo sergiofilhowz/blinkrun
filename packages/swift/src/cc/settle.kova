@@ -89,15 +89,22 @@ fn (w: World).wide_source(n: u32) u32 {
     return one.type
 }
 
+// Byte by byte: a tight field may have bits in nine of them.
 fn (w: mut World)->set_bits(at: u64, f: Field, n: u32) {
     let v: u64 = w->known(n)
-    let mask: u64 = u64.wrap(mask_of(u32(f.bits))) << u64(f.bit)
-    let new: u64 = (v << u64(f.bit)) & mask
-    match w.t.size(f.type) {
-        1 => raw::set8(at, u8.wrap((u64(raw::get8(at)) & ~mask) | new))
-        2 => raw::set16(at, u16.wrap((u64(raw::get16(at)) & ~mask) | new))
-        4 => raw::set32(at, u32.wrap((u64(raw::get32(at)) & ~mask) | new))
-        _ => raw::set64(at, (raw::get64(at) & ~mask) | new)
+    let bit: u32 = u32(f.bit)
+    let end: u32 = bit + u32(f.bits)
+    for i in 0..<((end + 7) / 8) {
+        let first: u32 = i * 8
+        let low: u32 = math::max(bit, first) - first
+        let high: u32 = math::min(end, first + 8) - first
+        let mask: u64 = ((u64(1) << u64(high)) - 1) & ~((u64(1) << u64(low)) - 1)
+        var part: u64 = v << u64(low)
+        if i > 0 {
+            part = v >> u64(first - bit)
+        }
+        let to: u64 = at + u64(i)
+        raw::set8(to, u8.wrap((u64(raw::get8(to)) & ~mask) | (part & mask)))
     }
 }
 

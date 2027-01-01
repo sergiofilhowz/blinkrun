@@ -136,6 +136,8 @@ pub struct Field {
     pub bit: u8,
     pub bits: u8,
     pub is_bits: bool,
+    // Its bits begin in any byte and may go on over the end of its type.
+    pub tight: bool,
 }
 
 // One word of a value that is held in registers
@@ -574,7 +576,15 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
                     size = math::max(size, (at + 7) / 8)
                 }
                 t.fields->push(
-                    Field{ name: 0, type: p.type, at: u32(at / 8), bit: 0, bits: 0, is_bits: true },
+                    Field{
+                        name: 0,
+                        type: p.type,
+                        at: u32(at / 8),
+                        bit: 0,
+                        bits: 0,
+                        is_bits: true,
+                        tight: false,
+                    },
                 )
                 continue
             }
@@ -595,6 +605,7 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
                     bit: u8(at - from * 8),
                     bits: p.bits,
                     is_bits: true,
+                    tight: close,
                 },
             )
             at += u64(p.bits)
@@ -607,7 +618,15 @@ fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u3
         at = align_up(at, u64(one) * 8)
         align = math::max(align, one)
         t.fields->push(
-            Field{ name: p.name, type: p.type, at: u32(at / 8), bit: 0, bits: 0, is_bits: false },
+            Field{
+                name: p.name,
+                type: p.type,
+                at: u32(at / 8),
+                bit: 0,
+                bits: 0,
+                is_bits: false,
+                tight: false,
+            },
         )
         at += bytes * 8
         size = math::max(size, at / 8)

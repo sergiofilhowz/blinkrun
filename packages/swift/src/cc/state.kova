@@ -274,6 +274,19 @@ fn (w: mut World)->asm_statement(out: mut List<u32>) {
     w->needs(Tk.Semi, "`;`")
 }
 
+// Passes over values that there is no room for, up to the `}`.
+fn (w: mut World)->pass_values() {
+    var depth: usize = 0
+    for !w.is(Tk.End) && (depth > 0 || !w.is(Tk.RightBrace)) {
+        match w.r.tok.kind {
+            Tk.LeftBrace, Tk.LeftParen, Tk.LeftBracket => depth += 1
+            Tk.RightBrace, Tk.RightParen, Tk.RightBracket => depth -%= 1
+            _ => {}
+        }
+        w.r->next()
+    }
+}
+
 fn (w: mut World)->inside_loop() u32 {
     return w->one_statement()
 }
@@ -625,7 +638,7 @@ fn (w: mut World)->fill_items(
         }
         if i >= limit {
             if braced {
-                w->fail("there is no room for so many values")
+                w->pass_values()
             }
             break
         }
