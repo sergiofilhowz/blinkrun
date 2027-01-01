@@ -260,6 +260,12 @@ fn (p: Parser).opens_string(i: usize) bool {
 
 // Past the bracket that closes the one at `i`; strings and comments inside count for nothing.
 pub fn (p: Parser).past_group(i: usize) usize {
+    var none = List<u32>.new()
+    return p.past_group_noting(i, mut none)
+}
+
+// The same; `overrides` gets where `override` is said in it.
+pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
     var at: usize = i
     var depth: usize = 0
     for at < p.src.len() {
@@ -306,11 +312,57 @@ pub fn (p: Parser).past_group(i: usize) usize {
                     continue
                 }
             }
+            'o' => {
+                if p.src[at..].starts_with("override ") {
+                    overrides->push(u32(at))
+                }
+            }
             _ => {}
         }
         at += 1
     }
     return at
+}
+
+// The name that is declared after the words that stand at a place: `override public func f()`;
+// or 0.
+pub fn (p: mut Parser)->name_declared(i: usize) u32 {
+    var at: usize = i
+    for _ in 0..<8 {
+        let from: usize = at
+        for p.is_name_part(at) {
+            at += 1
+        }
+        let word: u32 = p.atoms->intern(p.src[from..<at])
+        for p.byte(at) == ' ' || p.byte(at) == '\n' || p.byte(at) == '`' {
+            at += 1
+        }
+        if word == W_SUBSCRIPT {
+            return word
+        }
+        if at == from || word == W_INIT {
+            return 0
+        }
+        if word == W_FUNC || word == W_VAR || word == W_LET {
+            let name: usize = at
+            for p.is_name_part(at) {
+                at += 1
+            }
+            return p.atoms->intern(p.src[name..<at])
+        }
+    }
+    return 0
+}
+
+fn (p: Parser).is_name_part(at: usize) bool {
+    let b: u8 = p.byte(at)
+    return (
+        b == '_'
+        || b >= 128
+        || (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+    )
 }
 
 // Past `#/…/#`, or 0 if it doesn't end.

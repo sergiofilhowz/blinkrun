@@ -42,7 +42,7 @@ public struct GraphicsContext: @unchecked Sendable {
     public struct ResolvedImage { let own: Image, env: EnvironmentValues; public var shading: Shading?; public var size: CGSize { own.natural(env) }; public var baseline: CGFloat { size.height } }
     public struct ResolvedSymbol { public var size: CGSize { unready("the size of a view in a canvas") } }
 
-    public enum Mark { case fill(Path, Shading, FillStyle), stroke(Path, Shading, StrokeStyle), text(ResolvedText, CGRect?, CGPoint, UnitPoint), image(ResolvedImage, CGRect?, CGPoint, UnitPoint), layer([Drawn]), lines(Any), core(CGContext) }
+    public enum Mark { case fill(Path, Shading, FillStyle), stroke(Path, Shading, StrokeStyle), text(ResolvedText, CGRect?, CGPoint, UnitPoint), image(ResolvedImage, CGRect?, CGPoint, UnitPoint), layer([Drawn]), letters(LaidLine, Range<Int>, CGSize), core(CGContext) }
     struct Clip { let path: Path, evenOdd: Bool, inverse: Bool }
     /// A mark and how things stood when it was made. What cuts it off is in the canvas's own space.
     public struct Drawn { let mark: Mark, opacity: Double, blend: BlendMode, transform: CGAffineTransform, clips: [Clip], filters: [Filter] }
@@ -77,9 +77,9 @@ public struct GraphicsContext: @unchecked Sendable {
     public func draw(_ i: Image, at p: CGPoint, anchor: UnitPoint = .center) { draw(resolve(i), at: p, anchor: anchor) }
     public func draw(_ s: ResolvedSymbol, in r: CGRect) { unready("a view in a canvas") as Void }
     public func draw(_ s: ResolvedSymbol, at p: CGPoint, anchor: UnitPoint = .center) { unready("a view in a canvas") as Void }
-    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.lines(l)) }
-    public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.lines(l)) }
-    public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.lines(l)) }
+    public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.line.range, l.moved)) }
+    public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.letters(l.line.of, l.units, l.line.moved)) }
+    public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.letters(l.run.line.of, l.units, l.run.line.moved)) }
     public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows { var c = GraphicsContext(); c.environment = environment; try content(&c); add(.layer(c.marks.all)) }
     public func withCGContext(content: (CGContext) throws -> Void) rethrows { let c = CGContext(marksIn: .zero); try content(c); add(.core(c)) }
 }

@@ -367,6 +367,7 @@ extension TextBox {
         let e = env, (text, lines) = drawn(proposal)
         var p = pen
         p.node = node
+        if let now = node?.ways?[4]?.now() as? any TextRenderer ?? e.renderer { return drawn(by: now, p) }
         let d = p.dye(ForegroundStyle(), e), now = frame
         // Letters aren't stretched on their way: they are in the middle of where they are to be.
         func room(_ s: CGSize) -> CGRect { going == nil && s == now.size ? now : CGRect(x: now.midX - s.width / 2, y: now.midY - s.height / 2, width: s.width, height: s.height) }
@@ -576,7 +577,7 @@ extension GraphicsContext {
                 i.own.paint(to, e, pen)
                 if share < 1 || mix != .normal { list.restore() }
             case .layer(let marks): write(marks, pen, e)
-            case .lines: unready("a line of a text in a canvas") as Void
+            case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }
             if layer { list.restore() }

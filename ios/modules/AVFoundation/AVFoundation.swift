@@ -3,7 +3,7 @@
 @_exported import QuartzCore
 @_exported import UniformTypeIdentifiers
 
-// Films. An item knows where it comes from and a player what it was asked; nothing is read or shown yet.
+// Films and sounds. Their headers are read, and a player goes along them by the clock; no sound comes out, and their pictures aren't shown yet.
 
 public let AVFoundationErrorDomain = "AVFoundationErrorDomain"
 public struct AVError: Error, CustomNSError, Sendable {
@@ -20,90 +20,81 @@ public struct AVMediaType: Hashable, Sendable { public let rawValue: String; pub
 public struct AVFileType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"), m4a = Self(rawValue: "com.apple.m4a-audio"), wav = Self(rawValue: "com.microsoft.waveform-audio") }
 public struct AVLayerVideoGravity: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let resizeAspect = Self(rawValue: "AVLayerVideoGravityResizeAspect"), resizeAspectFill = Self(rawValue: "AVLayerVideoGravityResizeAspectFill"), resize = Self(rawValue: "AVLayerVideoGravityResize") }
 /// Something of a file that has to be read first.
-public struct AVAsyncProperty<Root, Value>: Sendable { let name: String }
+public struct AVAsyncProperty<Root, Value>: Sendable { let get: @Sendable (Root) async throws -> Value }
 public protocol AVAsynchronousKeyValueLoading {}
 extension AVAsynchronousKeyValueLoading {
-    public func load<A>(_ a: AVAsyncProperty<Self, A>) async throws -> A { unready("reading a film: \(a.name)") }
-    public func load<A, B>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>) async throws -> (A, B) { unready("reading a film: \(a.name)") }
-    public func load<A, B, C>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>) async throws -> (A, B, C) { unready("reading a film: \(a.name)") }
+    public func load<A>(_ a: AVAsyncProperty<Self, A>) async throws -> A { try await a.get(self) }
+    public func load<A, B>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>) async throws -> (A, B) { (try await a.get(self), try await b.get(self)) }
+    public func load<A, B, C>(_ a: AVAsyncProperty<Self, A>, _ b: AVAsyncProperty<Self, B>, _ c: AVAsyncProperty<Self, C>) async throws -> (A, B, C) { (try await a.get(self), try await b.get(self), try await c.get(self)) }
 }
 extension AVAsyncProperty where Root: AVAsset {
-    public static var duration: AVAsyncProperty<Root, CMTime> { .init(name: "duration") }
-    public static var tracks: AVAsyncProperty<Root, [AVAssetTrack]> { .init(name: "tracks") }
-    public static var isPlayable: AVAsyncProperty<Root, Bool> { .init(name: "isPlayable") }
-    public static var preferredTransform: AVAsyncProperty<Root, CGAffineTransform> { .init(name: "preferredTransform") }
+    public static var duration: AVAsyncProperty<Root, CMTime> { .init { try await $0.film().duration } }
+    public static var tracks: AVAsyncProperty<Root, [AVAssetTrack]> { .init { try await $0.allTracks() } }
+    /// Asked of a file that can't be read, it is no error but the answer.
+    public static var isPlayable: AVAsyncProperty<Root, Bool> { .init { a in do { return try await a.film().isPlayable } catch is AVError { return false } } }
+    public static var preferredTransform: AVAsyncProperty<Root, CGAffineTransform> { .init { try await $0.film().tracks.first { $0.type == .video }?.turn ?? .identity } }
 }
 extension AVAsyncProperty where Root: AVAssetTrack {
-    public static var naturalSize: AVAsyncProperty<Root, CGSize> { .init(name: "naturalSize") }
-    public static var formatDescriptions: AVAsyncProperty<Root, [CMFormatDescription]> { .init(name: "formatDescriptions") }
-    public static var nominalFrameRate: AVAsyncProperty<Root, Float> { .init(name: "nominalFrameRate") }
-    public static var estimatedDataRate: AVAsyncProperty<Root, Float> { .init(name: "estimatedDataRate") }
-    public static var preferredTransform: AVAsyncProperty<Root, CGAffineTransform> { .init(name: "preferredTransform") }
+    public static var naturalSize: AVAsyncProperty<Root, CGSize> { .init { $0.track.size } }
+    public static var formatDescriptions: AVAsyncProperty<Root, [CMFormatDescription]> { .init { t in t.track.format.map { [$0] } ?? [] } }
+    public static var nominalFrameRate: AVAsyncProperty<Root, Float> { .init { $0.track.rate } }
+    public static var estimatedDataRate: AVAsyncProperty<Root, Float> { .init { $0.track.bits } }
+    public static var preferredTransform: AVAsyncProperty<Root, CGAffineTransform> { .init { $0.track.turn } }
+    public static var timeRange: AVAsyncProperty<Root, CMTimeRange> { .init { CMTimeRange(start: .zero, duration: $0.track.duration) } }
 }
-open class AVAssetTrack: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable { public let mediaType: AVMediaType; init(_ t: AVMediaType) { mediaType = t } }
-open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable { open func loadTracks(withMediaType: AVMediaType) async throws -> [AVAssetTrack] { unready("reading a film: its tracks") }; open func cancelLoading() {} }
-open class AVURLAsset: AVAsset, @unchecked Sendable { public let url: URL; public let resourceLoader = AVAssetResourceLoader(); public init(url: URL, options: [String: Any]? = nil) { self.url = url; super.init() } }
+open class AVAssetTrack: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable {
+    let track: Film.Track
+    public var mediaType: AVMediaType { track.type }
+    public var trackID: Int32 { track.id }
+    init(_ t: Film.Track) { track = t }
+}
+open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var reading: Task<Film, any Error>?
+    /// What the file says of itself. It is read once.
+    func film() async throws -> Film {
+        let t = lock.withLock { () -> Task<Film, any Error> in
+            if let reading { return reading }
+            let t = Task.detached { [self] in try await read() }
+            reading = t
+            return t
+        }
+        return try await t.value
+    }
+    func read() async throws -> Film { unready("an asset that isn't a file") }
+    func allTracks() async throws -> [AVAssetTrack] { try await film().tracks.map { AVAssetTrack($0) } }
+    open func loadTracks(withMediaType t: AVMediaType) async throws -> [AVAssetTrack] { try await allTracks().filter { $0.mediaType == t } }
+    open func cancelLoading() { lock.withLock { reading?.cancel() } }
+}
+open class AVURLAsset: AVAsset, @unchecked Sendable {
+    public let url: URL, resourceLoader = AVAssetResourceLoader()
+    public init(url: URL, options: [String: Any]? = nil) { self.url = url; super.init() }
+    override func read() async throws -> Film { try await Film.read(FilmBytes(url, resourceLoader)) }
+}
 public let AVURLAssetPreferPreciseDurationAndTimingKey = "AVURLAssetPreferPreciseDurationAndTimingKey", AVURLAssetOverrideMIMETypeKey = "AVURLAssetOverrideMIMETypeKey"
 public protocol AVAssetResourceLoaderDelegate: NSObjectProtocol { func resourceLoader(_ l: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource: AVAssetResourceLoadingRequest) -> Bool; func resourceLoader(_ l: AVAssetResourceLoader, didCancel: AVAssetResourceLoadingRequest) }
 extension AVAssetResourceLoaderDelegate { public func resourceLoader(_ l: AVAssetResourceLoader, didCancel: AVAssetResourceLoadingRequest) {} }
 public final class AVAssetResourceLoader: NSObject, @unchecked Sendable { public private(set) weak var delegate: (any AVAssetResourceLoaderDelegate)?; public private(set) var delegateQueue: DispatchQueue?; public func setDelegate(_ d: (any AVAssetResourceLoaderDelegate)?, queue: DispatchQueue?) { (delegate, delegateQueue) = (d, queue) } }
 public final class AVAssetResourceLoadingContentInformationRequest: NSObject { public var contentType: String?, contentLength: Int64 = 0, isByteRangeAccessSupported = false }
 public final class AVAssetResourceLoadingDataRequest: NSObject { public let requestedOffset: Int64, requestedLength: Int, requestsAllDataToEndOfResource: Bool; public private(set) var currentOffset: Int64, given = Data(); init(_ at: Int64, _ n: Int, _ all: Bool) { (requestedOffset, requestedLength, requestsAllDataToEndOfResource, currentOffset) = (at, n, all, at) }; public func respond(with d: Data) { given += d; currentOffset += Int64(d.count) } }
-public final class AVAssetResourceLoadingRequest: NSObject { public let request: URLRequest, contentInformationRequest: AVAssetResourceLoadingContentInformationRequest?, dataRequest: AVAssetResourceLoadingDataRequest?; public private(set) var isFinished = false, isCancelled = false, error: (any Error)?; init(_ r: URLRequest, _ i: AVAssetResourceLoadingContentInformationRequest?, _ d: AVAssetResourceLoadingDataRequest?) { (request, contentInformationRequest, dataRequest) = (r, i, d) }; public func finishLoading() { isFinished = true }; public func finishLoading(with e: (any Error)?) { isFinished = true; error = e } }
-public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; public init(asset: AVAsset) { super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { unready("a picture of a film") }; public func cancelAllCGImageGeneration() {} }
+public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable {
+    public let request: URLRequest, contentInformationRequest: AVAssetResourceLoadingContentInformationRequest?, dataRequest: AVAssetResourceLoadingDataRequest?
+    private let lock = NSLock()
+    private var done = false, gone = false, told: (((any Error)?) -> Void)?
+    public var isFinished: Bool { lock.withLock { done } }
+    public var isCancelled: Bool { lock.withLock { gone } }
+    init(_ r: URLRequest, _ i: AVAssetResourceLoadingContentInformationRequest?, _ d: AVAssetResourceLoadingDataRequest?) { (request, contentInformationRequest, dataRequest) = (r, i, d) }
+    func whenDone(_ f: @escaping ((any Error)?) -> Void) { lock.withLock { told = f } }
+    private func end(_ e: (any Error)?) {
+        let f = lock.withLock { () -> (((any Error)?) -> Void)? in defer { (done, told) = (true, nil) }; return told }
+        f?(e)
+    }
+    func cancel() { lock.withLock { gone = true }; end(CancellationError()) }
+    public func finishLoading() { end(nil) }
+    public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
+}
+public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; private let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
 
-public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
-public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
-public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"
-open class AVPlayerItem: NSObject, @unchecked Sendable {
-    public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
-    public let asset: AVAsset
-    public init(asset: AVAsset) { self.asset = asset }
-    public convenience init(url: URL) { self.init(asset: AVURLAsset(url: url)) }
-    open var status: Status { .unknown }
-    open var error: (any Error)? { nil }
-    open var duration: CMTime { .indefinite }
-    open var presentationSize: CGSize { .zero }
-    open var loadedTimeRanges: [NSValue] { [] }
-    open var isPlaybackLikelyToKeepUp: Bool { false }
-    open var isPlaybackBufferEmpty: Bool { true }
-    open var preferredForwardBufferDuration: TimeInterval = 0
-    open var audioTimePitchAlgorithm = AVAudioTimePitchAlgorithm.timeDomain
-    open func currentTime() -> CMTime { .zero }
-    open func errorLog() -> AVPlayerItemErrorLog? { nil }
-    public static let didPlayToEndTimeNotification = Notification.Name("AVPlayerItemDidPlayToEndTimeNotification"), failedToPlayToEndTimeNotification = Notification.Name("AVPlayerItemFailedToPlayToEndTimeNotification"), playbackStalledNotification = Notification.Name("AVPlayerItemPlaybackStalledNotification"), newErrorLogEntryNotification = Notification.Name("AVPlayerItemNewErrorLogEntryNotification")
-}
-public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
-@MainActor open class AVPlayer: NSObject {
-    public enum TimeControlStatus: Int, Sendable { case paused, waitingToPlayAtSpecifiedRate, playing }
-    public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
-    public enum ActionAtItemEnd: Int, Sendable { case advance, pause, none }
-    public struct WaitingReason: Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
-    @MainActor public override init() { super.init() }
-    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init() }
-    public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
-    open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }
-    open func replaceCurrentItem(with i: AVPlayerItem?) { currentItem = i }
-    open private(set) var timeControlStatus = TimeControlStatus.paused { didSet { changed(\AVPlayer.timeControlStatus, from: oldValue, to: timeControlStatus) } }
-    open var rate: Float = 0 { didSet { if rate != 0, currentItem != nil { unready("playing a film") as Void } } }
-    open var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
-    open var status: Status { .unknown }
-    open var error: (any Error)? { nil }
-    open var reasonForWaitingToPlay: WaitingReason? { nil }
-    open func play() { rate = defaultRate }
-    open func pause() { rate = 0 }
-    open func playImmediately(atRate r: Float) { rate = r }
-    open func currentTime() -> CMTime { .zero }
-    open func seek(to: CMTime) { if currentItem != nil { unready("playing a film") as Void } }
-    open func seek(to: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) { seek(to: to) }
-    open func seek(to t: CMTime, completionHandler: @escaping (Bool) -> Void) { seek(to: t); completionHandler(true) }
-    open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler: @escaping (Bool) -> Void) { seek(to: t); completionHandler(true) }
-    @discardableResult open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) async -> Bool { seek(to: t) as Void; return true }
-    /// Called while it plays, so not at all yet.
-    open func addPeriodicTimeObserver(forInterval: CMTime, queue: DispatchQueue?, using: @escaping @Sendable (CMTime) -> Void) -> Any { NSObject() }
-    open func removeTimeObserver(_ o: Any) {}
-}
-@MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable { open override func paint(into list: DisplayList, scale: CGFloat) { if player != nil { unready("the picture of an AVPlayer") } }; open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect; open var isReadyForDisplay: Bool { false }; open var videoRect: CGRect { .zero } }
 public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
     /// The last picture it was given.
@@ -122,4 +113,4 @@ open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
 public enum AVAuthorizationStatus: Int, Sendable { case notDetermined, restricted, denied, authorized }
 public final class AVCaptureDevice: NSObject, @unchecked Sendable { public class func authorizationStatus(for: AVMediaType) -> AVAuthorizationStatus { .notDetermined }; public class func requestAccess(for: AVMediaType) async -> Bool { false } }
 
-extension NSValue { public var timeRangeValue: CMTimeRange { unready("a stretch of a film") }; public static func timeRange(_ r: CMTimeRange) -> NSValue { unready("a stretch of a film") } }
+extension NSValue { public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }

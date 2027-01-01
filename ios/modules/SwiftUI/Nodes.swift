@@ -366,6 +366,10 @@ final class LeafNode<V: Leaf>: Node {
         if !same { if old != env.stamp || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.stamp { resize() }
     }
     override func makeBoxes() -> [Box] { [view.box(self)] }
+    override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
+        guard K.self == Text.LayoutKey.self, let b = boxes.first as? TextBox, b.canvas != nil || b.over != nil else { return super.preference(key) }
+        return [Text.LayoutKey.AnchoredLayout(origin: Anchor(source: .topLeading, spot: GeometryProxy.Spot(box: b), at: b.frame(in: .global)), layout: b.layout())] as? K.Value
+    }
 }
 extension Spacer: Leaf { func box(_ n: Node) -> Box { SpacerBox(minLength, n) } }
 extension Divider: Leaf { func box(_ n: Node) -> Box { LineBox(n) } }
@@ -393,6 +397,7 @@ extension Text: Leaf {
     func box(_ n: Node) -> Box { TextBox(self, n) }
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
         n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
+        if let a = was.renderer, let b = e.renderer { n.set(4, from: a, was, to: b, e) }
         guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
         let how: ContentTransition = e.told("contentTransition") ?? .interpolate
         if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }

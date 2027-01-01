@@ -850,7 +850,8 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
         m->close(mark)
         return
     }
-    if d.kind == lang::Dk.Subscript && m.accessor(r.decl, lang::W_SET) == 0 {
+    let changed: bool = m.accessor(r.decl, lang::W_X_MODIFY) != 0
+    if d.kind == lang::Dk.Subscript && m.accessor(r.decl, lang::W_SET) == 0 && !changed {
         let at: Val = m->run_address(r, args, self, lang::W_UNSAFE_MUTABLE_ADDRESS)
         m->replace(value, at.v[0], 0, false)
         m->close(mark)
