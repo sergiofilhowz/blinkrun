@@ -63,3 +63,31 @@ extension Measurement where UnitType: Dimension {
     public static func + (a: Self, b: Self) -> Self { a.unit.isEqual(b.unit) ? Self(value: a.value + b.value, unit: a.unit) : { let u = UnitType.baseUnit(); return Self(value: a.converted(to: u).value + b.converted(to: u).value, unit: u) }() }
     public static func - (a: Self, b: Self) -> Self { a + b * -1 }
 }
+
+open class NSMeasurement: NSObject, NSCopying, @unchecked Sendable {
+    public let unit: Unit, doubleValue: Double
+    public init(doubleValue: Double, unit: Unit) { (self.doubleValue, self.unit) = (doubleValue, unit) }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    /// Grams are those of kilograms, and nothing of metres.
+    private static func base(_ u: Unit) -> Unit? { (u as? Dimension).map { type(of: $0).baseUnit() } }
+    open func canBeConverted(to u: Unit) -> Bool { u.isEqual(unit) || NSMeasurement.base(unit).map { a in NSMeasurement.base(u).map { $0.isEqual(a) } ?? false } ?? false }
+    private func value(in u: Unit) -> Double {
+        if u.isEqual(unit) { return doubleValue }
+        guard canBeConverted(to: u), let a = unit as? Dimension, let b = u as? Dimension else { fatalError("Cannot convert measurements of differing unit types! self: \(type(of: unit)) unit: \(type(of: u))") }
+        return b.converter.value(fromBaseUnitValue: a.converter.baseUnitValue(fromValue: doubleValue))
+    }
+    open func converting(to u: Unit) -> Measurement<Unit> { Measurement(value: value(in: u), unit: u) }
+    private func with(_ m: Measurement<Unit>, _ sign: Double) -> Measurement<Unit> {
+        if m.unit.isEqual(unit) { return Measurement(value: doubleValue + sign * m.value, unit: unit) }
+        guard let u = NSMeasurement.base(unit) else { fatalError("Cannot convert measurements of differing unit types! self: \(type(of: unit)) unit: \(type(of: m.unit))") }
+        return Measurement(value: value(in: u) + sign * NSMeasurement(doubleValue: m.value, unit: m.unit).value(in: u), unit: u)
+    }
+    open func adding(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, 1) }
+    open func subtracting(_ m: Measurement<Unit>) -> Measurement<Unit> { with(m, -1) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSMeasurement).map { $0.doubleValue == doubleValue && $0.unit.isEqual(unit) } ?? false }
+    open override var hash: Int { doubleValue.hashValue }
+}
+extension Measurement: ObjectBridged {
+    public func _bridgeToObjectiveC() -> NSMeasurement { NSMeasurement(doubleValue: value, unit: unit) }
+    public static func from(_ o: NSMeasurement) -> Measurement? { (o.unit as? UnitType).map { Measurement(value: o.doubleValue, unit: $0) } }
+}

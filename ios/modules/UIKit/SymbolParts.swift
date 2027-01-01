@@ -17,6 +17,7 @@ import CoreText
 //   h             taken out together with a rim around it, and there still to be painted
 //   @name x y w h another drawing in this box;  x@name  taken out,  h@name  with a rim around it,  i@name  as by `i`
 //   #n, #nc       what follows is of the n-th rank, and of the colour c where a symbol has its own
+//   #0            what follows are other drawings that keep their ranks
 //   %k/n          what follows is the k-th of n steps of a variable value
 //   ~             what follows goes past the box and doesn't count for it
 //   $ x y w h     where another symbol goes, if the name begins with one: `plus.folder`
@@ -179,11 +180,11 @@ nonisolated struct SymbolSketch {
         var out: [SymbolPiece] = []
         for m in marks {
             if let (name, b) = m.other {
-                guard var all = part(name, b.applying(t)) else { continue }
+                guard var all = part(name, b.applying(t)).map({ m.rank < 0 ? $0 : SymbolMaker.flat($0, m.rank) }) else { continue }
                 if m.rim { out += all.compactMap { p in p.cut == .no ? SymbolPiece(path: p.path, line: p.line + 1.5 * line, filled: p.filled, cut: .always, counts: false) : nil } }
                 for i in all.indices {
                     if m.cut == .always { all[i].cut = all[i].cut == .no ? .always : .no } else if m.cut == .alone, all[i].cut == .no { all[i].cut = .alone }
-                    (all[i].rank, all[i].colour, all[i].from) = (all[i].rank + m.rank, m.colour == 0 ? all[i].colour : m.colour, m.step.map(Self.above) ?? all[i].from)
+                    (all[i].colour, all[i].from) = (m.colour == 0 ? all[i].colour : m.colour, m.step.map(Self.above) ?? all[i].from)
                 }
                 out += all
                 continue

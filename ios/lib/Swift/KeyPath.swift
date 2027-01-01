@@ -1,7 +1,8 @@
 // A path is made by the compiler: what it is made of (so that two can be compared), and the functions that go through it.
 
 struct _PathPart: Hashable {
-    // A number for the property, or -1 for `!`, -2 for `?`, -3 for one more argument
+    // A number for the property, or -1 for `!`, -2 for `?`, -3 for one more argument, -4 where a path
+    // with a `?` in it makes an optional of what it leads to
     let what: Int
     let name: String
     let argument: AnyHashable?
@@ -19,7 +20,7 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible {
     func _readAny(_ root: Any) -> Any? { fatalError() }
     var debugDescription: String {
         var out = "\\" + _typeName(type(of: self).rootType, false)
-        for one in _parts where one.what != -3 { out.append(one.what == -1 ? "!" : (one.what == -2 ? "?" : "." + one.name)) }
+        for one in _parts where one.what != -3 { out.append(one.what == -1 ? "!" : (one.what == -2 || one.what == -4 ? "?" : "." + one.name)) }
         return out
     }
     var _place: Int? {

@@ -9,7 +9,7 @@ import UIKit
 @MainActor func rest(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
 @MainActor @preconcurrency public final class XCUIApplication: XCUIElement {
-    public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
+    @_foreign("XCUIApplicationState") public enum State: UInt, Sendable { case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground }
     public var launchArguments: [String] = [], launchEnvironment: [String: String] = [:]
     let bundle: String
     let isOwn: Bool
@@ -393,6 +393,7 @@ import UIKit
         var all: [String: String] = [:]
         if look == .dark { all["BLINKRUN_LOOK"] = "dark" }
         if held != .portrait { all["BLINKRUN_HELD"] = String(held.rawValue) }
+        if location != nil { all["BLINKRUN_PLACE"] = Self.words }
         return all
     }
     public func press(_ b: Button) {

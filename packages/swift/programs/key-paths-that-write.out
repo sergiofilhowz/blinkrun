@@ -1,0 +1,15 @@
+WritableKeyPath<S, Int>
+ReferenceWritableKeyPath<C, Int>
+ReferenceWritableKeyPath<C, Int>
+ReferenceWritableKeyPath<S, Int>
+ReferenceWritableKeyPath<S, Int>
+ReferenceWritableKeyPath<C, Int>
+WritableKeyPath<S, Int>
+WritableKeyPath<S, S>
+WritableKeyPath<Array<Int>, Int>
+WritableKeyPath<Dictionary<String, Int>, Optional<Int>>
+WritableKeyPath<(a: Int, b: Int), Int>
+7
+9
+["a"] ["a"] 1
+exit 0

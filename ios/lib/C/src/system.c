@@ -62,14 +62,18 @@ static long let_go(int file, long got) {
     return got;
 }
 
+static int stays(int folder, const char *path, int grows);
+
 int openat(int folder, const char *path, int flags, ...) {
     va_list more;
     va_start(more, flags);
     int mode = flags & O_CREAT ? va_arg(more, int) : 0;
     int how = (flags & O_NOFOLLOW_ANY ? NO_LINKS : 0) | (flags & O_RESOLVE_BENEATH ? BENEATH : 0);
     if (flags & O_UNIQUE) __not_ready("open", O_UNIQUE);
+    if (((flags & O_ACCMODE) != O_RDONLY || flags & O_TRUNC) && stays(folder, path, flags & O_APPEND)) return -1;
     int file = how ? open_within(folder, path, __open_flags(flags), mode, how)
                    : (int)CALL4(openat, OWN_FOLDER(folder), path, __open_flags(flags), mode);
+    __fork_closes_is(file, flags & O_CLOFORK);
     if (file < 0 || !(flags & (O_SHLOCK | O_EXLOCK))) return file;
     if (!flock(file, (flags & O_EXLOCK ? LOCK_EX : LOCK_SH) | (flags & O_NONBLOCK ? LOCK_NB : 0))) return file;
     close(file);
@@ -138,7 +142,7 @@ static int allocate(int file, fstore_t *s) {
 
 // A second number of a file, of which the program thinks the same
 static int twin(int file, int new) {
-    if (new >= 0 && new != file) __file_way_is(new, __file_way(file));
+    if (new >= 0 && new != file) __file_way_is(__fork_closes_is(new, 0), __file_way(file));
     return new;
 }
 
@@ -149,8 +153,16 @@ int fcntl(int file, int what, ...) {
     switch (what) {
     case F_DUPFD: return twin(file, (int)CALL3(fcntl, file, 0, (int)x));
     case F_DUPFD_CLOEXEC: return twin(file, (int)CALL3(fcntl, file, 1030, (int)x));
-    case F_GETFD:
-    case F_SETFD: return (int)CALL3(fcntl, file, what, (int)x);
+    case F_DUPFD_CLOFORK: return __fork_closes_is(twin(file, (int)CALL3(fcntl, file, 0, (int)x)), 1);
+    case F_GETFD: {
+        int own = (int)CALL3(fcntl, file, 1, 0);
+        return own < 0 ? own : own | (__fork_closes(file) ? FD_CLOFORK : 0);
+    }
+    case F_SETFD: {
+        int out = (int)CALL3(fcntl, file, 2, (int)x & FD_CLOEXEC);
+        if (!out) __fork_closes_is(file, (int)x & FD_CLOFORK);
+        return out;
+    }
     case F_GETFL: {
         int own = (int)CALL3(fcntl, file, 3, 0);
         if (own >= 0 && __file_way(file) == 1) own &= ~OWN_NONBLOCK;
@@ -211,7 +223,7 @@ int ioctl(int file, unsigned long what, ...) {
 
 int creat(const char *path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
 int close(int file) {
-    __file_way_is(file, 0);
+    __file_way_is(__fork_closes_is(file, 0), 0);
     return (int)CALL1(close, file);
 }
 ssize_t read(int file, void *to, size_t n) {
@@ -267,14 +279,18 @@ off_t lseek(int file, off_t to, int from) {
 }
 int dup(int file) { return twin(file, (int)CALL1(dup, file)); }
 int dup2(int from, int to) { return twin(from, (int)CALL2(dup2, from, to)); }
-int dup3(int from, int to, int flags) { return twin(from, (int)CALL3(dup3, from, to, __open_flags(flags))); }
+int dup3(int from, int to, int flags) { return __fork_closes_is(twin(from, (int)CALL3(dup3, from, to, __open_flags(flags))), flags & O_CLOFORK); }
 int pipe(int ends[2]) { return (int)CALL1(pipe, ends); }
-int pipe2(int ends[2], int flags) { return (int)CALL2(pipe2, ends, __open_flags(flags)); }
+int pipe2(int ends[2], int flags) {
+    if (CALL2(pipe2, ends, __open_flags(flags))) return -1;
+    for (int i = 0; i < 2; i++) __fork_closes_is(ends[i], flags & O_CLOFORK);
+    return 0;
+}
 int fsync(int file) { return (int)CALL1(fsync, file); }
 int fdatasync(int file) { return (int)CALL1(fdatasync, file); }
 void sync(void) { CALL0(sync); }
 int ftruncate(int file, off_t size) { return (int)CALL2(ftruncate, file, size); }
-int truncate(const char *path, off_t size) { return (int)CALL2(truncate, path, size); }
+int truncate(const char *path, off_t size) { return stays(AT_FDCWD, path, 0) ? -1 : (int)CALL2(truncate, path, size); }
 int flock(int file, int how) {
     long got;
 #ifdef __IN_SWIFT
@@ -296,10 +312,10 @@ int faccessat(int folder, const char *path, int how, int flags) {
     int own = (flags & AT_EACCESS ? 0x200 : 0) | (flags & AT_SYMLINK_NOFOLLOW ? OWN_NOFOLLOW : 0);
     return (int)CALL4(faccessat2, OWN_FOLDER(folder), path, how, own);
 }
-int unlink(const char *path) { return (int)CALL1(unlink, path); }
+int unlink(const char *path) { return stays(AT_FDCWD, path, 0) ? -1 : (int)CALL1(unlink, path); }
 int unlinkat(int folder, const char *path, int flags) {
     int in = within("unlinkat", flags, AT_REMOVEDIR), own = flags & AT_REMOVEDIR ? 0x200 : 0;
-    if (in < 0) return -1;
+    if (in < 0 || stays(folder, path, 0)) return -1;
     if (!in) return (int)CALL3(unlinkat, OWN_FOLDER(folder), path, own);
     // The folder that it is in, which may not be gone to otherwise, and the last name
     char where[PATH_MAX];
@@ -316,7 +332,7 @@ int unlinkat(int folder, const char *path, int flags) {
     int file = held(folder, !slash ? "." : slash == where ? "/" : where, 0, in);
     return file < 0 ? -1 : (int)let_go(file, CALL3(unlinkat, file, last, own));
 }
-int rmdir(const char *path) { return (int)CALL1(rmdir, path); }
+int rmdir(const char *path) { return stays(AT_FDCWD, path, 0) ? -1 : (int)CALL1(rmdir, path); }
 int mkdir(const char *path, mode_t mode) { return (int)CALL2(mkdir, path, mode); }
 int mkdirat(int folder, const char *path, mode_t mode) {
     return (int)CALL3(mkdirat, OWN_FOLDER(folder), path, mode);
@@ -325,11 +341,13 @@ int mknod(const char *path, mode_t mode, dev_t which) {
     return (int)CALL3(mknod, path, mode, which);
 }
 int mkfifo(const char *path, mode_t mode) { return mknod(path, mode | S_IFIFO, 0); }
-int rename(const char *from, const char *to) { return (int)CALL2(rename, from, to); }
+int rename(const char *from, const char *to) { return renameat(AT_FDCWD, from, AT_FDCWD, to); }
 int renameat(int from_in, const char *from, int to_in, const char *to) {
+    if (stays(from_in, from, 0) || stays(to_in, to, 0)) return -1;
     return (int)CALL4(renameat, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to);
 }
 int renameatx_np(int from_in, const char *from, int to_in, const char *to, unsigned flags) {
+    if (stays(from_in, from, 0) || stays(to_in, to, 0)) return -1;
     unsigned own = (flags & RENAME_EXCL ? 1 : 0) | (flags & RENAME_SWAP ? 2 : 0);
     return (int)CALL5(renameat2, OWN_FOLDER(from_in), from, OWN_FOLDER(to_in), to, own);
 }
@@ -363,6 +381,51 @@ int lchown(const char *path, uid_t user, gid_t group) {
 }
 int fchown(int file, uid_t user, gid_t group) { return (int)CALL3(fchown, file, user, group); }
 mode_t umask(mode_t mode) { return (mode_t)CALL1(umask, mode); }
+
+// ---- flags ----
+
+// The kernel lets nobody but root say these of a file, so they are written beside it, by a name that no program has for its own.
+#define FLAGS "user.\1flags"
+
+// Where a file is: a path that is good from anywhere
+static const char *place(int folder, const char *path, char *room, size_t n) {
+    if (folder == HERE || *path == '/') return path;
+    snprintf(room, n, *path ? "/proc/self/fd/%d/%s" : "/proc/self/fd/%d", folder, path);
+    return room;
+}
+static uint32_t flags_at(int folder, const char *path) {
+    char room[PATH_MAX + 32];
+    uint32_t flags = 0;
+    long n = __native_system(SYS_getxattr, (long)place(folder, path, room, sizeof room), (long)FLAGS, (long)&flags, sizeof flags, 0, 0, 0);
+    return n == sizeof flags ? flags : 0;
+}
+// Whether a file is to stay as it is, as `uchg` and, unless it only grows, `uappnd` say
+static int stays(int folder, const char *path, int grows) {
+    uint32_t flags = flags_at(OWN_FOLDER(folder), path);
+    if (!(flags & UF_IMMUTABLE) && !(flags & UF_APPEND && !grows)) return 0;
+    errno = EPERM;
+    return 1;
+}
+static int set_flags(int folder, const char *path, uint32_t flags, int of_link) {
+    struct stat now;
+    if (fstatat(folder, path, &now, of_link ? AT_SYMLINK_NOFOLLOW : 0)) return -1;
+    if (S_ISLNK(now.st_mode)) __not_ready("lchflags", flags);
+    if (flags & ~UF_SETTABLE) {
+        errno = EPERM;
+        return -1;
+    }
+    char room[PATH_MAX + 32];
+    const char *at = place(OWN_FOLDER(folder), path, room, sizeof room);
+    if (flags) return (int)CALL5(setxattr, at, FLAGS, &flags, sizeof flags, 0);
+    return now.st_flags ? (int)CALL2(removexattr, at, FLAGS) : 0;
+}
+int chflags(const char *path, unsigned flags) { return set_flags(AT_FDCWD, path, flags, 0); }
+int lchflags(const char *path, uint32_t flags) { return set_flags(AT_FDCWD, path, flags, 1); }
+int fchflagsat(int folder, const char *path, uint32_t flags, int how) { return set_flags(folder, path, flags, how & AT_SYMLINK_NOFOLLOW); }
+int fchflags(int file, unsigned flags) {
+    char room[PATH_MAX];
+    return path_of(file, room, sizeof room) ? -1 : set_flags(AT_FDCWD, place(file, "", room, sizeof room), flags, 0);
+}
 
 // `struct statx`, the one that knows when a file was made
 struct own_time { long seconds; unsigned nanos; int pad; };
@@ -401,6 +464,7 @@ static int look(int folder, const char *path, int flags, struct stat *to) {
     to->st_size = (off_t)s.size;
     to->st_blocks = (blkcnt_t)s.blocks;
     to->st_blksize = 4096;
+    if (S_ISREG(s.mode) || S_ISDIR(s.mode)) to->st_flags = flags_at(folder, path);
     return 0;
 }
 
@@ -469,6 +533,7 @@ static int of_volume(const struct own_volume *from, struct statfs *to) {
     // An iPhone has nothing but these.
     strcpy(to->f_fstypename, "apfs");
     strcpy(to->f_mntonname, "/");
+    strcpy(to->f_mntfromname, "/dev/disk1s1");
     return 0;
 }
 
@@ -558,7 +623,7 @@ int fremovexattr(int file, const char *name, int how) {
 static ssize_t names(ssize_t had, const char *all, char *to, size_t n) {
     size_t out = 0;
     for (const char *at = all; had > 0 && at < all + had; at += strlen(at) + 1) {
-        if (strncmp(at, "user.", 5)) continue;
+        if (strncmp(at, "user.", 5) || !strcmp(at, FLAGS)) continue;
         size_t k = strlen(at + 5) + 1;
         if (to && out + k > n) {
             errno = ERANGE;

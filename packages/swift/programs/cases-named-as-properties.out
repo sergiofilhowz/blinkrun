@@ -1,0 +1,3 @@
+r Optional(K(stringValue: "r", intValue: nil)) other rawValue 1 Optional(main.L.rawValue) true
+stringValue Optional(N(stringValue: "intValue", intValue: nil))
+exit 0

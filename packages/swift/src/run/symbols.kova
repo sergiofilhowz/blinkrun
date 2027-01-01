@@ -1,0 +1,197 @@
+import swiftc::lang
+import swiftc::make
+
+// Functions of the program by their symbols, as `dlsym` is asked for them:
+// `$s4Main5greet4nameySS_tF`.
+
+// Reads the names in a symbol. The words of those before come back as letters.
+struct Symbol {
+    text: String,
+    at: usize,
+    words: List<String>,
+}
+
+fn (s: Symbol).byte() u8 {
+    if s.at < s.text.len() {
+        return s.text[s.at]
+    }
+    return 0
+}
+
+fn is_digit(c: u8) bool {
+    return c >= '0' && c <= '9'
+}
+
+fn is_upper(c: u8) bool {
+    return c >= 'A' && c <= 'Z'
+}
+
+fn is_lower(c: u8) bool {
+    return c >= 'a' && c <= 'z'
+}
+
+fn (s: mut Symbol)->number() usize {
+    var n: usize = 0
+    for is_digit(s.byte()) && n < 100_000 {
+        n = n * 10 + usize(s.byte() - '0')
+        s.at += 1
+    }
+    return n
+}
+
+// The next name, or "" where there isn't one.
+fn (s: mut Symbol)->name() String {
+    var out = ""
+    if !is_digit(s.byte()) {
+        return out
+    }
+    var mixed = false
+    if s.byte() == '0' {
+        s.at += 1
+        mixed = true
+        if s.byte() == '0' {
+            // One that isn't of ASCII
+            return ""
+        }
+    }
+    for {
+        for mixed && (is_lower(s.byte()) || is_upper(s.byte())) {
+            let c: u8 = s.byte()
+            var which: usize = 0
+            if is_lower(c) {
+                which = usize(c - 'a')
+            } else {
+                which = usize(c - 'A')
+                mixed = false
+            }
+            s.at += 1
+            if which >= s.words.len() {
+                return ""
+            }
+            out->append(s.words[which])
+        }
+        if s.byte() == '0' {
+            s.at += 1
+            return out
+        }
+        let count: usize = s->number()
+        if count == 0 || s.at + count > s.text.len() {
+            return ""
+        }
+        let part: String = s.text[s.at..<(s.at + count)].clone()
+        s.at += count
+        s->keep_words(part)
+        out->append(part)
+        if !mixed {
+            return out
+        }
+    }
+}
+
+// `IssueReporting` has two words, and `_withKnown` too.
+fn (s: mut Symbol)->keep_words(text: String) {
+    var from: usize = text.len()
+    for i in 0..<(text.len() + 1) {
+        var ends: bool = i == text.len() || text[i] == '_'
+        if !ends && i > 0 && is_upper(text[i]) && !is_upper(text[i - 1]) {
+            ends = true
+        }
+        if ends && from < i {
+            if i - from >= 2 && s.words.len() < 26 {
+                s.words->push(text[from..<i].clone())
+            }
+            from = text.len()
+        }
+        if i < text.len() && from == text.len() && !is_digit(text[i]) && text[i] != '_' {
+            from = i
+        }
+    }
+}
+
+// Where a function of this symbol begins: 0 if the program has none, 1 if that can't be told.
+fn (r: mut Runner)->symbol(name: String) u64 {
+    var s = Symbol{ text: name.clone(), at: 2, words: List<String>.new() }
+    let module: String = s->name()
+    if module == "" {
+        return 1
+    }
+    var of: u32 = 0
+    var there = false
+    for i, m in r.m.w.modules {
+        if r.m.w.name_of(m.name) == module {
+            of = u32(i)
+            there = true
+        }
+    }
+    if !there {
+        return 0
+    }
+    let called: String = s->name()
+    if called == "" || !name.ends_with("F") {
+        return 1
+    }
+    var labels = List<String>.new()
+    for s.byte() == '_' || is_digit(s.byte()) {
+        if s.byte() == '_' {
+            s.at += 1
+            labels->push("")
+        } else {
+            let label: String = s->name()
+            if label == "" {
+                return 1
+            }
+            labels->push(own label)
+        }
+    }
+    let rest: String = s.text[s.at..<s.text.len()]
+    // Without labels it takes nothing, or nothing that has one: `ypyF` and `yS2iF`.
+    var bare = false
+    for ending in ["yF", "yKF", "yYaF", "yYaKF", "yYbF", "yYbKF", "yYaYbF", "yYaYbKF"] {
+        bare = bare || (labels.len() == 0 && rest.ends_with(ending))
+    }
+    let id: u32 = r.m.w.p.atoms->intern(called.bytes())
+    var at: u32 = r.m.w.global_named(of, id)
+    var found: u32 = 0
+    for at != 0 {
+        let next: u32 = r.m.w.decl(at).next
+        if r.m.w.decl(at).kind == lang::Dk.Function {
+            r.m.w->type_of(at)
+            if r.fits(at, labels, bare) {
+                let g: u32 = r.m.w->generics_of(at)
+                if found != 0 || r.m.w.generics[usize(g)].all.len() > 0 {
+                    return 1
+                }
+                found = at
+            }
+        }
+        at = next
+    }
+    if found == 0 {
+        return 0
+    }
+    let pack: u32 = r.m->empty_pack()
+    let made: u32 = r.m->instance(make::Key.of(make::Ik.Body, found, pack))
+    return r.m.entries[usize(made)]
+}
+
+fn (r: Runner).fits(decl: u32, labels: []String, bare: bool) bool {
+    let d: lang::Decl = r.m.w.decl(decl)
+    if labels.len() == 0 {
+        for i in 0..<d.count {
+            if r.m.w.params[usize(d.info + i)].label != 0 {
+                return false
+            }
+        }
+        return bare == (d.count == 0)
+    }
+    if usize(d.count) != labels.len() {
+        return false
+    }
+    for i, label in labels {
+        let own_one: u32 = r.m.w.params[usize(d.info) + i].label
+        if (own_one == 0) != (label == "") || (own_one != 0 && r.m.w.name_of(own_one) != label) {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,17 @@
+main.Plain Optional(main.Plain)
+main.Below Optional(main.Below)
+Below nil
+Other Optional(main.Renamed)
+main.Renamed Optional(main.Renamed)
+main.Value nil
+main.Of nil
+main.Missing nil
+Missing nil
+NSObject Optional(NSObject)
+NSString Optional(NSString)
+NSMutableArray Optional(NSMutableArray)
+main.Space nil
+ nil
+Optional(below)
+NSObject
+exit 0

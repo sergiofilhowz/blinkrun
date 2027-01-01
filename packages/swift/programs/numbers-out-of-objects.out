@@ -1,0 +1,23 @@
+3 3 3.0 3.0 true | Optional(3) Optional(3) Optional(3.0) Optional(3.0) nil
+300 44 300.0 300.0 true | Optional(300) nil Optional(300.0) Optional(300.0) nil
+-1 255 -1.0 -1.0 true | Optional(-1) nil Optional(-1.0) Optional(-1.0) nil
+2 2 2.5 2.5 true | nil nil Optional(2.5) Optional(2.5) nil
+1 1 1.0 1.0 true | Optional(1) Optional(1) Optional(1.0) Optional(1.0) Optional(true)
+-1 255 1.8446744073709552e+19 1.8446744e+19 true | nil nil nil nil nil
+9223372036854775807 255 1e+20 1e+20 true | nil nil Optional(1e+20) nil nil
+16777217 1 16777217.0 16777216.0 true | Optional(16777217) nil Optional(16777217.0) nil nil
+1.5 true 1.5 2.0
+[97] "a" 1
+[0] "\0" 1
+[195, 169] "\u{00E9}" 2
+[226, 130, 172] "\u{20AC}" 3
+[240, 159, 152, 128] "\u{0001F600}" 4
+wrong: 1
+wrong: 2
+[65] "A" 1
+wrong: 1
+wrong: 1
+wrong: 1
+wrong: 2
+3 2 2 4
+exit 0

@@ -116,6 +116,10 @@ pub struct Frame {
     pub self_decl: u32,
     // Which of the object's fields that aren't copied are there, in its `init`: a `Spot`, or 0
     pub spot: u32,
+    // In an `init` that may put another object in the place of the one it was given: where that is
+    // kept, all zeros before, and a variable with the one that `self` is. Else 0.
+    pub other: Val,
+    pub now: u32,
     // What a function inside of another one holds, or 0
     pub context: u32,
     // Where what it does is done, whether it is `async`, and whether it was called from the main
@@ -156,6 +160,8 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             marked: false,
             self_decl: 0,
             spot: 0,
+            other: Val.nothing(lang::T_VOID),
+            now: 0,
             context: 0,
             home: home,
             awaits: false,

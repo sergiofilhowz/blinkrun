@@ -134,13 +134,31 @@ fn read_text(file: String, io: std::Io) String!ProjectError {
     return text
 }
 
-// What is in a folder by name, nothing when it isn't there.
+// What is in a folder by name, nothing when it isn't there. A link is what it leads to, and is left
+// out when that is a folder around it or nothing at all.
 fn entries(folder: String, io: std::Io) List<fs::DirEntry> {
     let found: ?List<fs::DirEntry>!std::IoError = fs::readdir(folder, io)
     if found.error != null || found == null {
         return List<fs::DirEntry>.new()
     }
-    var out: List<fs::DirEntry> = found.clone()
+    var out = List<fs::DirEntry>.new()
+    for one in found {
+        if one.kind != fs::Kind.Symlink {
+            out->push(one.clone())
+            continue
+        }
+        let at: String = "${folder}/${one.name}"
+        let real: ?String!std::IoError = fs::realpath(at, io)
+        let here: ?String!std::IoError = fs::realpath(folder, io)
+        if real.error != null || real == null || here.error != null || here == null {
+            continue
+        }
+        if !is_folder(at, io) {
+            out->push(fs::DirEntry{ name: one.name.clone(), kind: fs::Kind.File })
+        } else if real != here && !path::within(here, real) {
+            out->push(fs::DirEntry{ name: one.name.clone(), kind: fs::Kind.Dir })
+        }
+    }
     out->sort_by(fn(a: fs::DirEntry, b: fs::DirEntry) bool {
         return a.name < b.name
     })
@@ -250,7 +268,7 @@ pub fn info_xml(info: Map<String, plist::Value>) String {
 }
 
 // The project in a folder, or the one that is named: a `.xcodeproj`, or a `.xcworkspace` that has
-// one. Without one, a package.
+// one. Without one, a package, which its `Package.swift` names where there is a project beside it.
 pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
     let here: String!std::IoError = fs::cwd(io)
     if here.error != null {
@@ -262,6 +280,9 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
     }
     if whole.ends_with(".xcworkspace") {
         return try read_workspace(whole, wanted, configuration, io)
+    }
+    if whole.ends_with("/Package.swift") && is_file(whole, io) {
+        return try read_package(path::dirname(whole), io)
     }
     let workspace: String = workspace_in(whole, io)
     if workspace != "" {

@@ -1,0 +1,8 @@
+[1] [main.A(rawValue: 1, mark: nil)]
+[1] [main.B(rawValue: 1, mark: nil)]
+[1] [main.C(rawValue: 1, mark: nil)]
+[1] [main.E(rawValue: 1, mark: nil)]
+[1] [main.F(rawValue: 1, mark: nil)]
+[{"v":3}] [main.G(v: main.F(rawValue: 3, mark: nil))]
+[{"v":3}] [main.H(v: 3, x: nil)]
+exit 0

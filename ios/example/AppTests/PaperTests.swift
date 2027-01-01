@@ -1,0 +1,128 @@
+import PDFKit
+import SwiftUI
+import Testing
+import UIKit
+
+// Files of PDF: what an app draws into one, what it reads from it, and what PDFKit makes of it.
+
+@MainActor struct PaperTests {
+    private static let about: [String: Any] = [kCGPDFContextTitle as String: "A bill", kCGPDFContextAuthor as String: "Somebody"]
+    /// Two pages: a heading, a few lines, a shape with a link on it, and a small page after that.
+    private func bill() -> Data {
+        let f = UIGraphicsPDFRendererFormat()
+        f.documentInfo = Self.about
+        return UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400), format: f).pdfData { c in
+            c.beginPage()
+            ("Bill 2027" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 24)])
+            ("Apples and pears\nBananas" as NSString).draw(in: CGRect(x: 20, y: 60, width: 260, height: 80), withAttributes: [.font: UIFont.systemFont(ofSize: 14)])
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 20, y: 200, width: 100, height: 50))
+            c.setURL(URL(string: "https://example.com/pay")!, for: CGRect(x: 20, y: 200, width: 100, height: 50))
+            c.beginPage(withBounds: CGRect(x: 0, y: 0, width: 100, height: 120), pageInfo: [:])
+            ("Second" as NSString).draw(at: CGPoint(x: 10, y: 10), withAttributes: nil)
+        }
+    }
+    private func dots(_ i: UIImage, _ x: Int, _ y: Int) -> [UInt8] {
+        var b = [UInt8](repeating: 0, count: 4)
+        let c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let g = i.cgImage!, k = Int(i.scale)
+        c.draw(g, in: CGRect(x: -x * k, y: y * k + k - g.height, width: g.width, height: g.height))
+        return b
+    }
+
+    @Test func pagesThatAnAppDrawsAreRead() throws {
+        let d = try #require(PDFDocument(data: bill()))
+        #expect(d.pageCount == 2)
+        #expect(d.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String == "A bill")
+        let p = d.page(at: 0)!, q = d.page(at: 1)!
+        #expect(p.bounds(for: .mediaBox) == CGRect(x: 0, y: 0, width: 300, height: 400))
+        #expect(q.bounds(for: .mediaBox).size == CGSize(width: 100, height: 120))
+        let words = p.string!.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(words == ["Bill 2027", "Apples and pears", "Bananas"])
+        #expect(q.string!.contains("Second"))
+        let link = try #require(p.annotations.first)
+        #expect(link.type == "Link" && link.url?.absoluteString == "https://example.com/pay")
+        #expect(link.bounds == CGRect(x: 20, y: 150, width: 100, height: 50))
+    }
+    @Test func pagesAreDrawnAsPictures() throws {
+        let d = try #require(PDFDocument(data: bill())), i = d.page(at: 0)!.thumbnail(of: CGSize(width: 300, height: 400), for: .mediaBox)
+        #expect(i.size == CGSize(width: 300, height: 400))
+        #expect(dots(i, 70, 225)[0] > 200 && dots(i, 70, 225)[1] < 80)
+        #expect(dots(i, 200, 225) == [255, 255, 255, 255])
+        // The same through Core Graphics
+        let c = try #require(CGPDFDocument(CGDataProvider(data: bill() as CFData)!)), p = try #require(c.page(at: 1))
+        #expect(c.numberOfPages == 2 && p.getBoxRect(.mediaBox).width == 300)
+        let r = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).image { x in
+            UIColor.white.setFill(); x.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+            x.cgContext.translateBy(x: 0, y: 400); x.cgContext.scaleBy(x: 1, y: -1); x.cgContext.drawPDFPage(p)
+        }
+        #expect(dots(r, 70, 225)[0] > 200 && dots(r, 200, 225) == [255, 255, 255, 255])
+    }
+    @Test func wordsAreFound() throws {
+        let d = try #require(PDFDocument(data: bill())), p = d.page(at: 0)!
+        #expect(d.findString("AND", withOptions: .caseInsensitive).count == 1 && d.findString("AND", withOptions: []).isEmpty)
+        let s = try #require(d.findString("pears", withOptions: []).first), b = s.bounds(for: p)
+        #expect(s.string == "pears" && s.pages == [p])
+        #expect(b.minX > 80 && b.maxX < 140 && b.minY > 300 && b.maxY < 345, "\(b)")
+        #expect(p.selectionForWord(at: CGPoint(x: b.midX, y: b.midY))?.string == "pears")
+        #expect(p.selectionForLine(at: CGPoint(x: b.midX, y: b.midY))?.string?.trimmingCharacters(in: .whitespacesAndNewlines) == "Apples and pears")
+        #expect(p.selection(for: NSRange(location: 0, length: 4))?.string == "Bill")
+    }
+    @Test func whatIsChangedIsWritten() throws {
+        let d = try #require(PDFDocument(data: bill())), p = d.page(at: 0)!
+        let a = PDFAnnotation(bounds: CGRect(x: 20, y: 300, width: 100, height: 30), forType: .highlight, withProperties: nil)
+        a.color = .yellow
+        a.contents = "Look"
+        p.addAnnotation(a)
+        d.exchangePage(at: 0, withPageAt: 1)
+        d.insert(PDFPage(), at: 2)
+        d.documentAttributes = [PDFDocumentAttribute.titleAttribute: "Changed"]
+        let top = PDFOutline(), one = PDFOutline()
+        one.label = "The bill"
+        one.destination = PDFDestination(page: p, at: CGPoint(x: 0, y: 400))
+        top.insertChild(one, at: 0)
+        d.outlineRoot = top
+        let e = try #require(PDFDocument(data: try #require(d.dataRepresentation())))
+        #expect(e.pageCount == 3)
+        #expect(e.page(at: 2)!.bounds(for: .mediaBox) == CGRect(x: 0, y: 0, width: 612, height: 792))
+        #expect(e.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String == "Changed")
+        let q = e.page(at: 1)!
+        #expect(q.string!.contains("Bananas") && e.page(at: 0)!.string!.contains("Second"))
+        #expect(Set(q.annotations.compactMap(\.type)) == ["Link", "Highlight"])
+        let h = try #require(q.annotations.first { $0.type == "Highlight" })
+        #expect(h.contents == "Look" && h.bounds == a.bounds && h.hasAppearanceStream)
+        let o = try #require(e.outlineRoot?.child(at: 0))
+        #expect(o.label == "The bill" && o.destination?.page === q)
+    }
+    @Test func aViewShowsItsPages() throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = PDFView(frame: w.bounds), c = UIViewController()
+        w.rootViewController = c
+        c.view.addSubview(v)
+        w.isHidden = false
+        v.autoScales = true
+        v.document = PDFDocument(data: bill())
+        v.layoutIfNeeded()
+        let d = v.document!
+        #expect(v.currentPage === d.page(at: 0) && v.canGoToNextPage && !v.canGoToPreviousPage)
+        #expect(abs(v.scaleFactor - v.scaleFactorForSizeToFit) < 0.001 && v.scaleFactor > 0.8 && v.scaleFactor <= 1)
+        v.goToNextPage(nil)
+        #expect(v.currentPage === d.page(at: 1) && !v.canGoToNextPage)
+        v.go(to: d.page(at: 0)!)
+        let p = CGPoint(x: 50, y: 100), q = v.convert(v.convert(p, from: d.page(at: 0)!), to: d.page(at: 0)!)
+        #expect(abs(p.x - q.x) < 0.01 && abs(p.y - q.y) < 0.01)
+    }
+    @Test func aViewOfSwiftUIBecomesAPage() throws {
+        let r = ImageRenderer(content: Text("Written by a view").font(.system(size: 20)).padding(10).background(.yellow)), to = NSMutableData()
+        r.render { size, draw in
+            var box = CGRect(origin: .zero, size: size)
+            let c = CGContext(consumer: CGDataConsumer(data: to)!, mediaBox: &box, nil)!
+            c.beginPDFPage(nil)
+            draw(c)
+            c.endPDFPage()
+            c.closePDF()
+        }
+        let d = try #require(PDFDocument(data: to as Data)), p = try #require(d.page(at: 0))
+        #expect(p.string?.trimmingCharacters(in: .whitespacesAndNewlines) == "Written by a view")
+        #expect(dots(p.thumbnail(of: p.bounds(for: .mediaBox).size, for: .mediaBox), 3, 3)[2] < 80)
+    }
+}
