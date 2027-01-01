@@ -76,6 +76,10 @@ import CoreGraphics
     private var high: CGFloat { progressViewStyle == .bar ? 8 / 3.0 : 4 }
     /// It is never higher than it is.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
+    /// Its upper end stays where constraints have it, which give it less than that.
+    open override var bounds: CGRect { get { super.bounds } set { over = (high - newValue.height) / 2; super.bounds = CGRect(x: newValue.minX, y: newValue.minY, width: newValue.width, height: high) } }
+    open override var center: CGPoint { get { super.center } set { super.center = CGPoint(x: newValue.x, y: newValue.y + over); over = 0 } }
+    private var over: CGFloat = 0
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)

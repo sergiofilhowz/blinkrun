@@ -744,7 +744,7 @@ import CoreGraphics
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
-        p.after = Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
+        p.after = still != nil ? sides.all.flatMap(\.pieces) : Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
         return p
     }
 }

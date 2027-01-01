@@ -276,4 +276,59 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertTrue(nav.barHideOnTapGestureRecognizer.isEnabled)
         XCTAssertEqual(nav.view.gestureRecognizers?.contains(nav.barHideOnTapGestureRecognizer), true)
     }
+    /// Things as a layout places them: a control of segments has a line more than it is lined up by, and a field with a border is higher.
+    func testWhatALayoutMakesOfControls() {
+        let c = UIViewController(), all = UISegmentedControl(items: ["One", "Two"]), line = UITextField(), bezel = UITextField(), bare = UITextField(), bar = UIProgressView(progressViewStyle: .bar), last = UIView()
+        (line.borderStyle, bezel.borderStyle) = (.line, .bezel)
+        let views = [all, line, bezel, bare, bar, last]
+        for v in views { v.translatesAutoresizingMaskIntoConstraints = false; c.view.addSubview(v); (v as? UITextField)?.font = .systemFont(ofSize: 14); (v as? UITextField)?.text = "Words" }
+        var ties = [all.topAnchor.constraint(equalTo: c.view.topAnchor, constant: 100), last.heightAnchor.constraint(equalToConstant: 5)]
+        for (a, b) in zip(views, views.dropFirst()) { ties.append(b.topAnchor.constraint(equalTo: a.bottomAnchor)) }
+        ties += views.flatMap { [$0.leadingAnchor.constraint(equalTo: c.view.leadingAnchor), $0.widthAnchor.constraint(equalToConstant: 200)] }
+        NSLayoutConstraint.activate(ties)
+        show(c)
+        c.view.layoutIfNeeded()
+        func n(_ v: CGFloat) -> Int { Int((v * 100).rounded()) }
+        XCTAssertEqual(all.intrinsicContentSize.height, 31)
+        XCTAssertEqual(views.map { n($0.frame.minY) }, [10000, 13100, 15767, 18633, 20500, 20667])
+        XCTAssertEqual(views.map { n($0.frame.height) }, [3200, 2667, 2867, 1867, 267, 500])
+    }
+    /// What an app adds to the view of a controller stays where it is while the collection in it scrolls.
+    func testACollectionIsInTheViewOfItsController() {
+        let c = UICollectionViewController(collectionViewLayout: UICollectionViewFlowLayout())
+        XCTAssertTrue(c.collectionView.superview === c.view)
+        let own = UICollectionView(frame: CGRect(x: 0, y: 0, width: 100, height: 100), collectionViewLayout: UICollectionViewFlowLayout()), was = c.collectionView
+        c.collectionView = own
+        XCTAssertTrue(c.collectionView === own && own.superview === c.view)
+        XCTAssertNil(was?.superview)
+    }
+    /// A view of an app's own in a bar is as large as it wants to be, and not as it was made.
+    func testAViewInABarHasItsOwnSize() {
+        let c = UIViewController(), b = UIButton(type: .system), v = UIView(frame: CGRect(x: 0, y: 0, width: 50, height: 20)), nav = UINavigationController(rootViewController: c)
+        b.setTitle("Own", for: .normal)
+        b.frame.size = CGSize(width: 90, height: 40)
+        c.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: b)
+        c.navigationItem.leftBarButtonItem = UIBarButtonItem(customView: v)
+        show(nav)
+        nav.view.layoutIfNeeded()
+        XCTAssertEqual(b.bounds.size, b.intrinsicContentSize)
+        XCTAssertEqual(v.bounds.size, CGSize(width: 50, height: 20))
+    }
+    /// Constraints tell a view of its bounds and its centre, and not of its frame.
+    func testAViewHearsWhereConstraintsPutIt() {
+        final class Heard: UIView {
+            var log: [String] = []
+            override var bounds: CGRect { didSet { log.append("bounds \(bounds.width) \(bounds.height)") } }
+            override var center: CGPoint { didSet { log.append("center \(center.x) \(center.y)") } }
+            override var frame: CGRect { didSet { log.append("frame") } }
+        }
+        let c = UIViewController(), v = Heard()
+        v.translatesAutoresizingMaskIntoConstraints = false
+        show(c)
+        c.view.addSubview(v)
+        v.log = []
+        NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: c.view.leadingAnchor, constant: 10), v.topAnchor.constraint(equalTo: c.view.topAnchor, constant: 20), v.widthAnchor.constraint(equalToConstant: 30), v.heightAnchor.constraint(equalToConstant: 40)])
+        c.view.layoutIfNeeded()
+        XCTAssertEqual(Set(v.log), ["bounds 30.0 40.0", "center 25.0 40.0"])
+    }
 }

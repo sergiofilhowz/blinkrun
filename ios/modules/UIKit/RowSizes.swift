@@ -21,7 +21,13 @@ import CoreGraphics
     }
     /// The same of a title with words under it; what is between the two; how far both stand over the middle
     private static let unders: [(CGFloat, CGFloat, CGFloat)] = [(18, 7 / 3.0, 0.5), (55 / 3.0, 8 / 3.0, 1), (59 / 3.0, 8 / 3.0, 2 / 3.0), (20, 3, 4 / 3.0), (22, 10 / 3.0, 1.5), (71 / 3.0, 11 / 3.0, 5 / 3.0), (77 / 3.0, 4, 2), (30, 5, 13 / 6.0), (106 / 3.0, 17 / 3.0, 2.5), (125 / 3.0, 7, 3), (146 / 3.0, 25 / 3.0, 23 / 6.0), (160 / 3.0, 28 / 3.0, 25 / 6.0)]
-    var under: (room: CGFloat, gap: CGFloat, up: CGFloat) { let u = Self.unders[i]; return (u.0, u.1, u.2) }
+    /// With letters that an app chose for the two, it goes by how far they are from the usual ones.
+    func under(_ title: UIFont?, _ more: UIFont?) -> (room: CGFloat, gap: CGFloat, up: CGFloat) {
+        let u = Self.unders[i], a = title.map { $0.pointSize - UIFont.TextStyle.body.points(Self.all[i]) } ?? 0, b = more.map { $0.pointSize - UIFont.TextStyle.subheadline.points(Self.all[i]) } ?? 0
+        if a == 0, b == 0 { return (u.0, u.1, u.2) }
+        func third(_ v: CGFloat) -> CGFloat { max(0, (v * 3).rounded() / 3) }
+        return (max(0, u.0 + 4 * a / 9 + 2 * b / 9), third(u.1 - a / 9 + b / 3), u.2 + a / 18 + 2 * b / 9)
+    }
 
     private static let fields: [CGFloat] = [38, 40, 42, 44, 48, 52, 58, 68, 80, 96, 112, 124]
     /// A field of a search bar that stands by itself
