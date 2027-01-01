@@ -101,4 +101,10 @@ import XCTest
         near(colour(s, 20, 20), [255, 0, 0, 255])
         XCTAssertEqual(colour(s, 14, 20)[3], 0)
     }
+    func testAFingerGoesThroughOneThatIsOff() {
+        let b = button(.custom, "Title", nil, CGSize(width: 80, height: 40)), room = window.rootViewController!.view!
+        XCTAssertTrue(room.hitTest(CGPoint(x: 20, y: 20), with: nil) === b)
+        b.isEnabled = false
+        XCTAssertTrue(room.hitTest(CGPoint(x: 20, y: 20), with: nil) === room)
+    }
 }
