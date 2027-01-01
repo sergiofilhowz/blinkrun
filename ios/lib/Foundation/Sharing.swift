@@ -106,9 +106,32 @@ public class NSItemProvider: NSObject, @unchecked Sendable {
 }
 @_foreign public enum NSItemProviderRepresentationVisibility: Int, Sendable { case all, team = 1, group, ownProcess }
 
-public class NSUserActivity: NSObject, @unchecked Sendable {
+/// What somebody is doing in an app, for it to be taken up again. There's no other device here that could take it up.
+open class NSUserActivity: NSObject, @unchecked Sendable {
+    public typealias PersistentIdentifier = String
     public let activityType: String
-    public var title: String?, userInfo: [AnyHashable: Any]?, webpageURL: URL?, targetContentIdentifier: String?
+    open var title: String?, userInfo: [AnyHashable: Any]?, webpageURL: URL?, referrerURL: URL?, targetContentIdentifier: String?, persistentIdentifier: String?
+    open var requiredUserInfoKeys: Set<String>?, keywords: Set<String> = [], expirationDate: Date = .distantFuture, needsSave = false, supportsContinuationStreams = false
+    open var isEligibleForHandoff = true, isEligibleForSearch = false, isEligibleForPublicIndexing = false, isEligibleForPrediction = false
+    open weak var delegate: (any NSUserActivityDelegate)?
     public init(activityType: String) { self.activityType = activityType }
+    /// Of the first type that the Info.plist names
+    public override convenience init() {
+        guard let t = (Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String])?.first else { preconditionFailure("*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: 'Caller did not provide an activityType, and this process does not have a NSUserActivityTypes in its Info.plist.'") }
+        self.init(activityType: t)
+    }
+    open func addUserInfoEntries(from d: [AnyHashable: Any]) { userInfo = (userInfo ?? [:]).merging(d) { $1 } }
+    open func becomeCurrent() { if needsSave { needsSave = false; delegate?.userActivityWillSave(self) } }
+    open func resignCurrent() {}
+    open func invalidate() { resignCurrent() }
+    open func getContinuationStreams(completionHandler f: @escaping @Sendable (InputStream?, OutputStream?, (any Error)?) -> Void) { f(nil, nil, CocoaError(.userActivityConnectionUnavailable)) }
+    open class func deleteSavedUserActivities(withPersistentIdentifiers i: [PersistentIdentifier], completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
+    open class func deleteAllSavedUserActivities(completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
 }
+public protocol NSUserActivityDelegate: NSObjectProtocol {
+    func userActivityWillSave(_ a: NSUserActivity)
+    func userActivityWasContinued(_ a: NSUserActivity)
+    func userActivity(_ a: NSUserActivity, didReceive i: InputStream, outputStream: OutputStream)
+}
+extension NSUserActivityDelegate { public func userActivityWillSave(_ a: NSUserActivity) {}; public func userActivityWasContinued(_ a: NSUserActivity) {}; public func userActivity(_ a: NSUserActivity, didReceive i: InputStream, outputStream: OutputStream) {} }
 public let NSUserActivityTypeBrowsingWeb = "NSUserActivityTypeBrowsingWeb"

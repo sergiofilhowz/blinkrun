@@ -30,6 +30,27 @@ extension View {
     public nonisolated func searchFocused(_ b: FocusState<Bool>.Binding) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, true))) }
     public nonisolated func searchFocused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, equals))) }
 }
+/// When the scopes come: with the first letter, or with the search.
+public struct SearchScopeActivation: Sendable { let own: Int; public static let automatic = Self(own: 0), onTextEntry = Self(own: 1), onSearchPresentation = Self(own: 2) }
+extension View {
+    public nonisolated func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, @ViewBuilder scopes: () -> S) -> some View { searchScopes(scope, activation: .automatic, scopes) }
+    public nonisolated func searchScopes<V: Hashable, S: View>(_ scope: Binding<V>, activation: SearchScopeActivation, @ViewBuilder _ scopes: () -> S) -> some View { kept("searchScopes", AnyView(ScopeBar(scope: scope, scopes: scopes())), activation) }
+}
+extension View {
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { Searched(content: self, text: text, shown: nil, place: placement, prompt: prompt, tokens: Tokens(tokens, token)) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token) }
+    @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { Searched(content: self, text: text, shown: isPresented, place: placement, prompt: prompt, tokens: Tokens(tokens, token)) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: Text(prompt), token: token) }
+    @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: Text(prompt), token: token) }
+    /// A phone shows no such tokens: they aren't seen on Apple's either, neither as the search begins nor as one writes.
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, placement: placement, prompt: prompt, token: token) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, placement: placement, prompt: prompt, token: token) }
+    @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, placement: placement, prompt: prompt, token: token) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
+    public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
+    @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
+}
 public struct ToolbarDefaultItemKind: Sendable, Equatable { let own: Int; public static let search = Self(own: 0), sidebarToggle = Self(own: 1), title = Self(own: 2) }
 /// Says where the field stands among the buttons.
 public struct DefaultToolbarItem: ToolbarContent, Basic {
@@ -53,28 +74,49 @@ struct Seek: Equatable {
     /// The place doesn't change.
     static func == (a: Seek, b: Seek) -> Bool { a.on == b.on }
 }
+/// The tokens that stand before the words of a field, whatever they are.
+struct Tokens {
+    struct One: Identifiable { let id: AnyHashable, view: AnyView }
+    let all: () -> [One], drop: (Int?) -> Void
+    init<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(_ b: Binding<C>, _ view: @escaping (C.Element) -> T) where C.Element: Identifiable {
+        all = { b.wrappedValue.map { One(id: AnyHashable($0.id), view: AnyView(view($0))) } }
+        drop = { i in var now = b.wrappedValue; if let i { guard i < now.count else { return }; now.remove(at: now.index(now.startIndex, offsetBy: i)) } else { now.removeAll() }; b.wrappedValue = now }
+    }
+}
 struct Searched<Content: View>: View {
-    let content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?
+    let content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens?
+    nonisolated init(content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens? = nil) { (self.content, self.text, self.shown, self.place, self.prompt, self.tokens) = (content, text, shown, place, prompt, tokens) }
     @State private var own = false
-    private func ends() { withAnimation(.keys) { (shown ?? $own).wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" } } }
+    private func ends() { withAnimation(.keys) { (shown ?? $own).wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } } }
     var body: some View {
         let on = shown ?? $own
         content
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
-            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, ends: ends), Seek(on: on.wrappedValue, place: place.own))
+            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, ends: ends), Seek(on: on.wrappedValue, place: place.own))
     }
 }
-/// The field without its glass, and while it is used the button that ends that.
+/// The field without its glass, and while it is used the button that ends that, and the scopes under it.
 struct SearchField: View {
-    let text: Binding<String>, on: Binding<Bool>, prompt: Text?, ends: () -> Void
+    let text: Binding<String>, on: Binding<Bool>, prompt: Text?, tokens: Tokens?, ends: () -> Void
     @FocusState private var typing: Bool
+    /// The last token is picked: what goes before the first letter takes it away.
+    @State private var picked = false
+    @Environment(\.self) private var env
+    /// The one before the first letter is picked first, and goes with the next.
+    private func wipes() -> Bool {
+        guard let tokens, case let count = tokens.all().count, count > 0 else { return false }
+        if picked { picked = false; tokens.drop(count - 1) } else { picked = true }
+        return true
+    }
     var body: some View {
+        let all = tokens?.all() ?? [], hasAny = !text.wrappedValue.isEmpty || !all.isEmpty
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
-            Looking(field: TextField(text: text, prompt: prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing))
-            if !text.wrappedValue.isEmpty {
-                Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, 13.333).frame(maxHeight: .infinity) }
+            ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
+            Looking(field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text("Search")) { prompt ?? Text("Search") }.focused($typing)).kept("wipes", wipes)
+            if hasAny {
+                Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel("Clear text").accessibilityIdentifier("")
             } else { Color.clear.frame(width: 13.333, height: 1) }
         }
@@ -82,10 +124,29 @@ struct SearchField: View {
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
-        .onChange(of: typing) { _, now in if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
+        .onChange(of: typing) { _, now in if !now { picked = false }; if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
+        .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
         if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel("close").accessibilityIdentifier("") }
+        if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
     }
+}
+/// A word, or a picture and a word, on a plate among the letters.
+private struct TokenView: View {
+    let own: AnyView, isPicked: Bool
+    private struct Look: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 5) { c.icon.imageScale(.small); c.title } } }
+    var body: some View {
+        own.labelStyle(Look()).font(.body).foregroundStyle(.white).lineLimit(1)
+            .padding(.horizontal, 4).frame(height: 24.333)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isPicked ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.gray)))
+            .kept("token", isPicked)
+            .padding(.leading, 0.667).padding(.trailing, 1.333)
+    }
+}
+/// What is searched in, under the field.
+private struct ScopeBar<V: Hashable, S: View>: View {
+    let scope: Binding<V>, scopes: S
+    var body: some View { Picker(selection: scope) { scopes } label: { EmptyView() }.pickerStyle(.segmented).kept("scopes").accessibilityIdentifier("scopeBar") }
 }
 /// What the app keeps of who has the focus, for the field to be bound to.
 struct SearchFocus { let own: Doing }

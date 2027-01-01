@@ -230,7 +230,7 @@
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
-            watching.removeAll { $0.node == nil || $0.node!.gone }
+            watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
             for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
@@ -500,7 +500,14 @@ extension State: Installed { mutating func install(_ node: Node, _ slot: inout A
 extension LateState: Kept__ {}
 extension LateState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = own.fresh; slot = own } } }
 extension SceneStorage: Kept__ {}
-extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension SceneStorage: Installed {
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) {
+        if let c = slot as? Cell<Value> { own = c; return }
+        let name = "\(Value.self) \(key)"
+        own = sceneKept[name] as? Cell<Value> ?? Cell(own.quiet)
+        (slot, sceneKept[name]) = (own, own)
+    }
+}
 extension FocusState: Kept__ {}
 extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own } } }
 extension AccessibilityFocusState: Kept__ {}

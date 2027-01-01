@@ -20,11 +20,14 @@ fn number(answer: []u8, i: usize) i32 {
 test "a symbol is found by its name, and says how much room it takes" {
     for name in ["0.circle", "circle", "star.fill", "xmark", "zzz"] {
         let answer: List<u8> = asked(0, name)
-        testing::expect(answer.len() == 19 + 15 * 4)
+        // Four letters for its colours, twelve bytes for what stays free, and eighteen numbers more
+        // where something sticks out
+        let numbers: usize = (answer.len() - 19) / 4
+        testing::expect(numbers == 15 || numbers == 15 + 18)
         testing::expect(answer[0] == 1)
         // The usual weight's width, in letters of 1 em
         let width: i32 = number(answer, 5)
-        testing::expect(width > 9000 && width < 55000)
+        testing::expect(width > 15_000 && width < 55_000)
     }
 }
 

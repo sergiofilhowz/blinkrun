@@ -194,7 +194,7 @@ public struct AnyRegexOutput: RandomAccessCollection, @unchecked Sendable {
         public var substring: Substring? { range.map { text[$0] } }
     }
     private let all: [Element], found: RegexFound
-    fileprivate init(_ f: RegexFound) { found = f; all = zip(f.ranges, f.types).enumerated().map { i, r in Element(name: f.names.first { $0.1 == i }?.0, range: r.0, type: r.1, value: f.value(i), text: f.text) } }
+    fileprivate init(_ f: RegexFound) { found = f; all = zip(f.ranges, f.types).enumerated().map { i, r in Element(name: f.names.first { $0.1 == i }?.0, range: r.0, type: r.1, value: f.value(i) ?? (r.1 as? any Maybe.Type)?.holding(nil), text: f.text) } }
     public init<Output>(_ match: Regex<Output>.Match) { self.init(match.found) }
     public func extractValues<Output>(as: Output.Type = Output.self) -> Output? { let shape = RegexShape(Output.self); return shape.fits(found.types) ? shape.make(found) : nil }
     public var startIndex: Int { 0 }
@@ -239,8 +239,6 @@ extension BidirectionalCollection where SubSequence == Substring {
         return out
     }
 }
-public func ~=<R: RegexComponent>(r: R, s: String) -> Bool { s.wholeMatch(of: r) != nil }
-public func ~=<R: RegexComponent>(r: R, s: Substring) -> Bool { s.wholeMatch(of: r) != nil }
 extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSequence == Substring {
     /// The matches in a part of the text, each one changed for what `f` gives.
     private func changed<R: RegexComponent>(_ r: R, _ part: Substring, _ most: Int, _ f: (Regex<R.RegexOutput>.Match) throws -> String) rethrows -> Self {

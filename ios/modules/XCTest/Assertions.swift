@@ -6,8 +6,8 @@
 /// What a skip says, and where
 public final class XCTSkippedTestContext: NSObject {
     public let message: String?
-    let said: String, file: StaticString, line: UInt
-    init(_ message: String?, _ said: String, _ file: StaticString, _ line: UInt) { (self.message, self.said, self.file, self.line) = (message, said, file, line) }
+    let said: String, file: String, line: UInt
+    init(_ message: String?, _ said: String, _ file: String, _ line: UInt) { (self.message, self.said, self.file, self.line) = (message, said, file, line) }
 }
 /// A test that has no more to say: skipped.
 public struct XCTSkip: Error, CustomNSError {
@@ -16,8 +16,9 @@ public struct XCTSkip: Error, CustomNSError {
     public static var errorDomain: String { "com.apple.XCTestErrorDomain" }
     public var errorUserInfo: [String: Any] { ["XCTestErrorUserInfoKeyShouldIgnore": true, "XCTestErrorUserInfoKeySkippedTestContext": skippedTestContext] }
     public var message: String? { skippedTestContext.message }
-    public init(_ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) { self.init(m(), "", file, line) }
-    init(_ m: String?, _ said: String, _ file: StaticString, _ line: UInt) { (skippedTestContext, errorCode) = (XCTSkippedTestContext(m, said, file, line), 106) }
+    public init(_ m: String? = nil, file: StaticString = #filePath, line: UInt = #line) { self.init(m, "", file, line) }
+    init(_ m: String?, _ said: String, _ file: StaticString, _ line: UInt) { self.init(XCTSkippedTestContext(m, said, "\(file)", line)) }
+    init(_ c: XCTSkippedTestContext) { (skippedTestContext, errorCode) = (c, 106) }
 }
 /// What is asked before a skip may throw, which is a skip as well.
 private func skip(_ m: () -> String?, _ file: StaticString, _ line: UInt, _ on: () throws -> Bool) throws {
@@ -27,7 +28,11 @@ private func skip(_ m: () -> String?, _ file: StaticString, _ line: UInt, _ on: 
 public func XCTSkipIf(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { try skip(m, file, line) { try on() } }
 public func XCTSkipUnless(_ on: @autoclosure () throws -> Bool, _ m: @autoclosure () -> String? = nil, file: StaticString = #filePath, line: UInt = #line) throws { try skip(m, file, line) { try !on() } }
 
-struct Unwrapped: Error, CustomStringConvertible { let description: String }
+struct UnwrappingOptional: Error, CustomNSError {
+    let errorCode: Int, errorUserInfo: [String: Any]
+    static var errorDomain: String { "com.apple.XCTestErrorDomain" }
+    init() { (errorCode, errorUserInfo) = (105, ["XCTestErrorUserInfoKeyShouldIgnore": true]) }
+}
 
 /// What a test of the interface couldn't do: it ends with that, whatever it says of going on.
 public func _XCTAutomationFail(_ m: String) { let (f, l) = Going.caller(); Going.fail(m, f, l, ._automation, ends: true) }
@@ -60,9 +65,8 @@ public func XCTUnwrap<T>(_ e: @autoclosure () throws -> T?, _ m: @autoclosure ()
         Going.fail("XCTUnwrap failed: threw error \"\(error)\"" + more(), "\(file)", line)
         throw error
     }
-    let said = "XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + more()
-    Going.fail(said, "\(file)", line)
-    throw Unwrapped(description: said)
+    Going.fail("XCTUnwrap failed: expected non-nil value of type \"\(T.self)\"" + more(), "\(file)", line)
+    throw UnwrappingOptional()
 }
 
 public func XCTAssertEqual<T: Equatable>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T, _ m: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) { check("XCTAssertEqual", m, file, line) { let (x, y) = (try a(), try b()); return x == y ? nil : "(\"\(x)\") is not equal to (\"\(y)\")" } }

@@ -66,6 +66,14 @@ struct Running {
     worker: workers::Worker,
     whose: Whose,
     home: String,
+    // All that it was given, and where it is written down whose they are now: see `share`
+    tests: List<usize>,
+    turns: u64,
+    // How long those took that it has done, and how many they are
+    spent: f64,
+    done: usize,
+    // It has begun with the first: what it has besides is known.
+    begun: bool,
     // Those without a turn yet
     left: List<usize>,
     on: ?usize,
@@ -77,6 +85,7 @@ struct Running {
     // Of the test that is on: what is wrong with it, and the files that it put by
     wrong: List<String>,
     files: List<String>,
+    known: usize,
     opened: bool,
     late: bool,
     // That it has open
@@ -84,6 +93,9 @@ struct Running {
 }
 
 struct Round {
+    // How long each took the last time
+    past: Map<String, f64>,
+    turns: workers::Turns,
     // Those of the app, and what its classes say while they run that they have besides
     cases: List<lang::TestCase>,
     // For each of them
@@ -279,6 +291,7 @@ fn (o: Order).start(
         try make_folder(folder, io)
         profile = "${folder}/${round.homes_made}-${round.cases[tests[0]].group}.txt"
     }
+    let turns: u64 = round.turns->of(tests.len())
     let lesson: ?run::Lesson = round->next_lesson(io)
     // An app begins at the root, where it may write nothing.
     let begun: workers::Begun = workers::begin("/")
@@ -290,6 +303,11 @@ fn (o: Order).start(
                     worker: begun.worker,
                     whose: whose.clone(),
                     home: own home,
+                    tests: tests.clone(),
+                    turns: turns,
+                    spent: 0,
+                    done: 0,
+                    begun: false,
                     left: tests.clone(),
                     on: null,
                     since: time::monotonic(io),
@@ -298,6 +316,7 @@ fn (o: Order).start(
                     between: "",
                     wrong: List<String>.new(),
                     files: List<String>.new(),
+                    known: 0,
                     opened: false,
                     late: false,
                     apps: List<Driven>.new(),
@@ -316,6 +335,7 @@ fn (o: Order).start(
                 r.environment->push("BLINKRUN_STAGE=asks")
             }
             r.environment->push("BLINKRUN_TESTS=${whose.module}")
+            r.environment->push("BLINKRUN_TURNS=${turns}")
             if job.again {
                 r.environment->push("BLINKRUN_AGAIN=1")
             }
@@ -478,12 +498,15 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 if k != null {
                     round.running[at].on = round.running[at].left->remove_at(k)
                 }
+                round.running[at].begun = true
                 round.running[at].since = time::monotonic(io)
                 round.running[at].wrong->clear()
                 round.running[at].files->clear()
+                round.running[at].known = 0
             }
             "wrong", "why" => round.running[at].wrong->push(own words)
             "kept" => round.running[at].files->push(own words)
+            "known" => round.running[at].known += 1
             // Something around the tests of a class
             "aside" => {
                 let whose: ?std::Cut = words.cut(" ")
@@ -499,6 +522,7 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                         said: "${whose.after}\n",
                         printed: "",
                         files: List<String>.new(),
+                        known: 0,
                         took: 0s,
                     },
                 )
@@ -514,11 +538,10 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                 } else if parts.before == "skipped" {
                     verdict = Verdict.Skipped
                 }
+                // One that passed has its warnings there.
                 var said = ""
-                if verdict != Verdict.Passed {
-                    for one in round.running[at].wrong {
-                        said->append("${one}\n")
-                    }
+                for one in round.running[at].wrong {
+                    said->append("${one}\n")
                 }
                 let case: lang::TestCase = round.cases[on].clone()
                 let result = TestResult{
@@ -529,9 +552,12 @@ fn (round: mut Round)->hear(at: usize, io: std::Io) !Failure {
                     said: own said,
                     printed: round.running[at].between.clone(),
                     files: round.running[at].files.clone(),
+                    known: round.running[at].known,
                     took: time::monotonic(io) - round.running[at].since,
                 }
                 round.running[at].on = null
+                round.running[at].done += 1
+                round.running[at].spent += seconds(result.took)
                 try round->note(case, result, io)
             }
             _ => {}
@@ -654,6 +680,7 @@ fn (round: mut Round)->bury(at: usize, io: std::Io) !Failure {
             said: own all,
             printed: "",
             files: gone.files.clone(),
+            known: gone.known,
             took: time::monotonic(io) - gone.since,
         }
         try round->note(case, result, io)
@@ -704,8 +731,9 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         return 0
     }
     var past = Map<String, f64>.new()
-    if is_there("${o.output}/results.json", io) {
-        past = past_times(try read_whole("${o.output}/results.json", io))
+    let times: String = "${o.output}/times.json"
+    if is_there(times, io) {
+        past = past_times(try read_whole(times, io))
     }
     var open = Map<String, usize>.new()
     for i in chosen {
@@ -722,6 +750,8 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     workers::listen()
     let homes: Homes = try make_homes(io)
     var round = Round{
+        past: past.clone(),
+        turns: workers::Turns.new(),
         cases: b.cases.clone(),
         whose: own whose,
         jobs: b.jobs_of(chosen, past),
@@ -745,8 +775,8 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
         asked: List<Asked>.new(),
     }
     var most: usize = o.workers
-    if round.jobs.len() < most {
-        most = round.jobs.len()
+    if chosen.len() < most {
+        most = chosen.len()
     }
     try say(
         "\nRunning ${plural(chosen.len(), "test", "tests")} using ${plural(most, "worker", "workers")} (read in ${duration_text(time::monotonic(io) - from)})\n\n",
@@ -797,6 +827,10 @@ pub fn (o: Order).run_tests(io: std::Io) u8!Failure {
     }
     try write_whole("${o.output}/results.json", results_json(results).bytes(), io)
     try write_whole("${o.output}/junit.xml", junit_xml(results).bytes(), io)
+    for one in results {
+        past->put(one.name.clone(), seconds(one.took))
+    }
+    try write_whole(times, times_json(past).bytes(), io)
     try say(summary(results, wall), io)
     try say(
         "  ${duration_text(round.cpu)} of processor, ${round.memory / 1024} MB at most in a process\n",
@@ -822,13 +856,20 @@ fn (o: Order).go(b: App, r: mut run::Runner, round: mut Round, most: usize, io: 
         let more: bool = round->learn(mut r, io)
         try o.open_asked(b, mut r, mut round, io)
         for (
-            round.jobs.len() > 0
-            && round.running.len() < most
+            round.running.len() < most
             && round.shut == ""
             // The first may have ended before it showed anything: nobody is left to wait for then.
             && (round.running.len() == 0 || !round.waits_for_lead(false))
         ) {
-            let job: Job = round.jobs->remove_at(0)
+            var job: ?Job = null
+            if round.jobs.len() > 0 {
+                job = round.jobs->remove_at(0)
+            } else {
+                job = round->share(time::monotonic(io))
+            }
+            if job == null {
+                break
+            }
             try o.start(b, mut r, mut round, own job, io)
         }
         if round.running.len() == 0 || workers::stopped() != 0 {
