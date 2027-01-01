@@ -3,7 +3,6 @@ ReferenceWritableKeyPath<C, Int>
 ReferenceWritableKeyPath<C, Int>
 ReferenceWritableKeyPath<S, Int>
 ReferenceWritableKeyPath<S, Int>
-ReferenceWritableKeyPath<C, Int>
 WritableKeyPath<S, Int>
 WritableKeyPath<S, S>
 WritableKeyPath<Array<Int>, Int>

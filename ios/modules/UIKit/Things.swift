@@ -125,7 +125,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// What one of its buttons is found by
     private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
-    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
+    private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 || Menus.took($0) } == true }
     /// It, or what is in it where it is nothing by itself.
     private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
         if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }

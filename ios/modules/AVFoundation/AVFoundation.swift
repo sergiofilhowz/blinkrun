@@ -2,6 +2,7 @@
 @_exported import AVFAudio
 @_exported import QuartzCore
 @_exported import UniformTypeIdentifiers
+@_exported import simd
 
 // Films and sounds. Their headers are read, and a player goes along them by the clock; no sound comes out, and their pictures aren't shown yet.
 

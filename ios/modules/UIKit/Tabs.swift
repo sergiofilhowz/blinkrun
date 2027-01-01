@@ -79,7 +79,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
-            let p = item.picture(false).map { i -> NSObject in let s = i.size, px = max(1, traitCollection.displayScale); return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, CGRect(x: ((bounds.height < 50 ? 6 : bounds.midX - s.width / 2) * px).rounded() / px, y: (((bounds.height < 50 || item.words.isEmpty ? bounds.midY : Looks.tabMiddle) - s.height / 2) * px).rounded() / px, width: s.width, height: s.height)) }
+            let p = item.picture(false).map { i -> NSObject in let lies = bounds.height < 50; return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, Looks.place(i, middle: CGPoint(x: lies ? 6 + i.size.width / 2 : bounds.midX, y: lies || item.words.isEmpty ? bounds.midY : Looks.tabMiddle), scale: max(1, traitCollection.displayScale))) }
             return AskedPart(.button, p.map { [$0] } ?? [])
         }
     }
@@ -339,6 +339,8 @@ extension UITabBarControllerDelegate {
     open override var childForStatusBarHidden: UIViewController? { selectedViewController }
 
     /// The view of the tab that shows, with the bar over it.
+    /// One tab in the place of another, as the app itself moves them: nobody can go along with it, measured.
+    fileprivate var shift: Passing?
     private final class Seat: UIView {
         private unowned let own: UITabBarController
         private let room = Panel()
@@ -368,29 +370,35 @@ extension UITabBarControllerDelegate {
         }
         /// As the app itself moves them. A hand may let the old one come back.
         private func passes(_ was: UIViewController, _ c: UIViewController, _ mover: any UIViewControllerAnimatedTransitioning, _ told: (() -> Void)?) {
-            own.passing?.completeTransition(true)
-            var left: (() -> Void)?, there: (() -> Void)?
-            let p = Passing(in: room, from: was, was.view, to: c, c.view, mover: mover, hand: own.delegate?.tabBarController(own, interactionControllerFor: mover), stands: { [unowned self] _, _ in place(c) }) { [weak self, weak own] ok in
-                guard let self, let own else { return }
-                own.passing = nil
-                if ok {
-                    was.viewIfLoaded?.removeFromSuperview()
-                    if c.view.superview !== room { c.view.frame = place(c); room.addSubview(c.view) }
-                    left?(); there?()
-                } else {
-                    let back = was.coming(true), out = c.parts(true)
-                    c.viewIfLoaded?.removeFromSuperview()
-                    shown = was
-                    own.comesBack(to: was)
-                    back(); out(); left?(); there?()
-                }
-            }
-            own.passing = p
-            c.view.frame = place(c)
-            c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            left = was.parts(true)
-            there = c.coming(true) { p.begins(); room.layoutIfNeeded() }
+            own.shift?.completeTransition(true)
+            let p = Passing(in: room, from: was, to: c, mover: mover, hand: own.delegate?.tabBarController(own, interactionControllerFor: mover), known: true)
+            own.shift = p
             told?()
+            Frame.first { [weak self, weak own] in
+                guard let self, let own, own.shift === p else { return }
+                var left: (() -> Void)?, there: (() -> Void)?
+                p.views = (was.view, c.view)
+                p.stands = { [unowned self] who, first in who === c ? first ? .zero : place(c) : first ? place(was) : .zero }
+                p.over = { [weak self, weak own] ok in
+                    guard let self, let own else { return }
+                    let stays = ok ? c : was
+                    if !ok { c.parts(true)() }
+                    for v in room.subviews where v !== stays.viewIfLoaded { v.removeFromSuperview() }
+                    if ok {
+                        c.view.frame = place(c)
+                        if c.view.superview !== room { room.addSubview(c.view) }
+                        there?(); left?()
+                    } else {
+                        shown = was
+                        own.comesBack(to: was)
+                        was.view.frame = place(was)
+                        was.coming(true) { if was.view.superview !== self.room { self.room.addSubview(was.view) } }()
+                    }
+                    own.shift = nil
+                }
+                c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                there = c.coming(true) { left = was.parts(true); p.begins(); self.room.layoutIfNeeded() }
+            }
         }
         /// Whether a screen that was pushed doesn't want the bar
         private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
@@ -414,34 +422,43 @@ extension UITabBarControllerDelegate {
     }
 }
 /// The list of the tabs that have no room.
-private final class MoreTabs: UITableViewController {
-    private weak var tabs: UITabBarController?
-    init(_ t: UITabBarController) { tabs = t; super.init(style: .plain); title = "More" }
-    /// Their pictures take the same room, that of the widest.
+@_spi(Modules) public final class MoreTabs: UITableViewController {
+    private let all: () -> [UITabBarItem], pick: (Int) -> Void
+    private var canMove: () -> Bool = { false }
+    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = "More" }
+    fileprivate convenience init(_ t: UITabBarController) {
+        self.init({ [weak t] in t?.rest.map { $0.tabBarItem! } ?? [] }) { [weak t] in if let t { t.moreNavigationController.pushViewController(t.rest[$0], animated: true) } }
+        canMove = { [weak t] in t?.customizableViewControllers?.isEmpty == false }
+    }
+    /// Their pictures take the same room, that of the widest. What a badge says is at the end.
     private final class Row: UITableViewCell {
         var wide: CGFloat = 0
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard wide > 0, let i = imageView, let t = textLabel else { return }
-            i.frame = CGRect(x: 15, y: ((contentView.bounds.height - i.frame.height) / 2 * 3).rounded() / 3, width: wide, height: i.frame.height)
-            t.frame = CGRect(x: 30 + wide, y: t.frame.minY, width: t.frame.maxX - 30 - wide, height: t.frame.height)
+            guard let t = textLabel else { return }
+            if let i = imageView, wide > 0 { i.frame = CGRect(x: 15, y: ((contentView.bounds.height - i.frame.height) / 2 * 3).rounded() / 3, width: wide, height: i.frame.height) }
+            let end = detailTextLabel.map { $0.text == nil ? t.frame.maxX : $0.frame.minX - 8 } ?? t.frame.maxX
+            t.frame = CGRect(x: 30 + wide, y: 0, width: end - 30 - wide, height: contentView.bounds.height)
+            separatorInset.left = 30 + wide
         }
     }
     func dress() {
-        navigationItem.rightBarButtonItem = tabs?.customizableViewControllers?.isEmpty ?? true ? nil : UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { _ in unready("tabs that somebody puts in another order") })
+        navigationItem.rightBarButtonItem = canMove() ? UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { _ in unready("tabs that somebody puts in another order") }) : nil
     }
     required init?(coder: NSCoder) { nil }
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); dress(); tableView.reloadData() }
-    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { tabs?.rest.count ?? 0 }
-    override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
-        let c = Row(style: .default, reuseIdentifier: nil), all = tabs!.rest.map { $0.tabBarItem! }, item = all[i.row]
+    public override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); dress(); tableView.reloadData() }
+    public override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { all().count }
+    public override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+        let all = all(), item = all[i.row], c = Row(style: item.badgeValue == nil ? .default : .value1, reuseIdentifier: nil)
         c.textLabel?.text = item.words
+        c.detailTextLabel?.text = item.badgeValue
+        c.accessibilityValue = item.badgeValue
         c.imageView?.image = item.image
-        c.wide = item.image == nil ? 0 : all.compactMap { $0.image?.size.width }.max() ?? 0
+        c.wide = all.compactMap { $0.image?.size.width }.max() ?? 0
         c.accessoryType = .disclosureIndicator
         return c
     }
-    override func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { guard let c = tabs?.rest[i.row] else { return }; navigationController?.pushViewController(c, animated: true) }
+    public override func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { pick(i.row) }
 }
 extension UIViewController {
     public var tabBarController: UITabBarController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UITabBarController }.first { _ in true } }

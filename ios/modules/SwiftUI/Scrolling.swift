@@ -173,7 +173,7 @@ class ScrollNode: OneNode, Scrolls {
         override func measure(_ p: ProposedViewSize) -> CGSize {
             guard let scroll else { return .zero }
             let m = scroll.margins, q = ProposedViewSize(width: p.width.map { max(0, $0 - m.leading - m.trailing) }, height: p.height.map { max(0, $0 - m.top - m.bottom) }), s = own.size(inner(q))
-            return CGSize(width: scroll.axes.contains(.horizontal) ? p.width ?? s.width : s.width + m.leading + m.trailing, height: scroll.axes.contains(.vertical) ? p.height ?? s.height : s.height + m.top + m.bottom)
+            return CGSize(width: scroll.axes.contains(.horizontal) || scroll is any Listing ? p.width ?? s.width : s.width + m.leading + m.trailing, height: scroll.axes.contains(.vertical) ? p.height ?? s.height : s.height + m.top + m.bottom)
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
@@ -300,7 +300,7 @@ extension Node {
     /// What has this name: said by `id(_:)`, or by the `ForEach` that made it, which may not have a view for it yet.
     func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
         if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
-        if let e = self as? any Named, let i = e.place(of: id) {
+        if let e = self as? any Named, let i = (e.isNamed ? e.place(of: id) : nil) ?? e.sleeper(called: id) {
             if let n = e.node(at: i) { return (n, nil) }
             _ = e.boxes
             if let b = (e as? any Sleeper)?.sleeping.first(where: { $0.from <= i && i < $0.from + $0.count }) { return (e, (b, i - b.from)) }
@@ -346,8 +346,12 @@ final class ScrollWatch<T: Equatable>: Doing {
     /// What it said before the scroll view had its insets, and where that was then.
     private struct First { let screen: Early?, at: CGPoint; var silent: ScrollGeometry? }
     nonisolated init(_ of: @escaping (ScrollGeometry) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    /// What wasn't said is once what is around it is made again.
-    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first?.silent == nil ? old.first : nil) } }
+    /// What wasn't said is once what is around it is made again, but for a screen of a tab.
+    override func began(after old: Doing?) {
+        guard let old = old as? ScrollWatch<T> else { return }
+        (was, first) = (old.was, old.first)
+        if first?.silent != nil, node?.ups().contains(where: { $0 is any Tabbed }) != true { first = nil }
+    }
     override func settle(_ h: Host) {
         guard let node, let v = node.firstScroll?.scroll else { return }
         if was == nil {

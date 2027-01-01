@@ -14,7 +14,8 @@ import swiftc::sources
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
 // file called `main.swift`, or the only one, has the program's statements. `--c=` is a folder with
 // a target in C: its headers are in `include`. `--profile=` is a file that is to say where the time
-// went. `--swift-6` is the language of the program, which is Swift 5 without it.
+// went. `--swift-6` is the language of the program, which is Swift 5 without it. `--check=` is a
+// module that the program imports: what is wrong in it is said, and nothing run.
 
 fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
     var files = List<String>.new()
@@ -38,6 +39,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var timed = false
     var six = false
     var look = ""
+    var check = ""
     var profile = ""
     var given = List<sources::File>.new()
     var words = List<String>.new()
@@ -56,6 +58,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             six = true
         } else if path.starts_with("--look=") {
             look = path[7..].clone()
+        } else if path.starts_with("--check=") {
+            check = path[8..].clone()
         } else if path.starts_with("--profile=") {
             profile = path[10..].clone()
         } else if path.starts_with("--tests=") {
@@ -99,6 +103,9 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             return 0
         }
     }
+    if check.len() > 0 {
+        w->check_modules([w->module_named(check)])
+    }
     var wrong = ""
     for p in w.problems {
         wrong->append("${w.place_of(p.at)}: ${p.text}\n")
@@ -107,6 +114,9 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         var err = fs::FileWriter.stderr(io)
         try err->write(wrong.bytes(), io)
         return 1
+    }
+    if check.len() > 0 {
+        return 0
     }
     var r: run::Runner = run::Runner.new(own w)
     r.look_at = own look

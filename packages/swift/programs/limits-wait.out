@@ -1,0 +1,6 @@
+[] a1 One<B>
+Many<B> Many<A>
+Array<A> Array<B>
+Base B A
+b Optional<Base>
+exit 0

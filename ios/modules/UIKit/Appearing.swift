@@ -78,20 +78,30 @@ extension UIPresentationController: UIAppearanceContainer {}
             v.rare!.stamped[i] = new
         }
     }
-    /// What an app's own kind has besides, by the names that are known outside of Swift
+    /// What an app's own kind has besides, by the names that are known outside of Swift: what it keeps, and what it only says through others,
+    /// as `@objc dynamic var ink: UIColor? { get { label.textColor } set { label.textColor = newValue } }`.
     private static func own(_ s: UIView, _ f: UIView, _ v: UIView) {
+        func one(_ name: String, _ new: Any?, _ none: Any?) {
+            guard !same(new, none) else { return }
+            let now = v.value(forKey: name)
+            guard same(now, none) || v.rare?.named[name].map({ same(now, $0) }) == true else { return }
+            v.setValue(open(new), forKey: name)
+            if v.rare == nil { v.rare = Rare() }
+            v.rare!.named[name] = .some(new)
+        }
+        let names = Set(_written(s))
+        for name in names { one(name, s.value(forKey: name), f.value(forKey: name)) }
         var m: Mirror? = Mirror(reflecting: s), n: Mirror? = Mirror(reflecting: f)
         while let a = m, let b = n, let kind = a.subjectType as? AnyClass, !String(reflecting: kind).hasPrefix("UIKit.") {
-            for (x, y) in zip(a.children, b.children) {
-                guard let name = x.label, !same(x.value, y.value), v.responds(to: Selector(name)) else { continue }
-                if same(v.value(forKey: name), y.value) { v.setValue(open(x.value), forKey: name) }
-            }
+            for (x, y) in zip(a.children, b.children) { if let name = x.label, !names.contains(name), v.responds(to: Selector(name)) { one(name, x.value, y.value) } }
             (m, n) = (a.superclassMirror, b.superclassMirror)
         }
     }
+    /// What holds for some traits alone is asked anew when they are others.
+    static func turned(_ v: UIView) { if all.contains(where: { $0.traits != nil }), v.window != nil { press(v) } }
     private static let states: [UIControl.State] = [.normal, .highlighted, .disabled, .selected]
     private static let looks: [Look] = [
-        one(\UIView.backgroundColor), two(UIView.self, { (v: UIView) -> UIColor? in v.givenTint }, { (v: UIView, c: UIColor?) -> Void in v.tintColor = c }), one(\UIView.semanticContentAttribute), one(\UIView.overrideUserInterfaceStyle), one(\UIView.isExclusiveTouch), one(\UIView.alpha), one(\UIView.isUserInteractionEnabled), one(\UIView.tintAdjustmentMode),
+        one(\UIView.backgroundColor), two(UIView.self, { (v: UIView) -> UIColor? in v.givenTint }, { (v: UIView, c: UIColor?) -> Void in v.tintColor = c }), one(\UIView.semanticContentAttribute), one(\UIView.overrideUserInterfaceStyle), one(\UIView.isExclusiveTouch), one(\UIView.alpha), one(\UIView.isHidden), one(\UIView.isUserInteractionEnabled), one(\UIView.tintAdjustmentMode),
         one(\UILabel.font), one(\UILabel.textColor), one(\UILabel.textAlignment), one(\UILabel.numberOfLines), one(\UILabel.adjustsFontSizeToFitWidth), one(\UILabel.minimumScaleFactor), one(\UILabel.shadowColor), one(\UILabel.shadowOffset), one(\UILabel.highlightedTextColor), one(\UILabel.adjustsFontForContentSizeCategory),
         one(\UIScrollView.bounces), one(\UIScrollView.alwaysBounceVertical), one(\UIScrollView.keyboardDismissMode), one(\UIScrollView.showsVerticalScrollIndicator), one(\UIScrollView.showsHorizontalScrollIndicator), one(\UIScrollView.isPagingEnabled), one(\UIScrollView.isScrollEnabled), one(\UIScrollView.delaysContentTouches), one(\UIScrollView.contentInsetAdjustmentBehavior), one(\UIScrollView.indicatorStyle), one(\UIScrollView.scrollsToTop), one(\UIScrollView.contentInset),
         one(\UITableView.separatorColor), one(\UITableView.separatorStyle), one(\UITableView.separatorInset), one(\UITableView.sectionHeaderTopPadding), one(\UITableView.rowHeight), one(\UITableView.sectionHeaderHeight), one(\UITableView.sectionFooterHeight), one(\UITableView.tableFooterView), one(\UITableView.tableHeaderView), one(\UITableView.allowsSelection), one(\UITableView.estimatedRowHeight),

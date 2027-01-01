@@ -1,0 +1,16 @@
+one 1 2
+one 1 2
+Optional(3) Optional(3) nil nil Optional(3) 1
+one 1 2
+Optional(3) Optional(3)
+5 1
+data 3
+complete true
+data 0
+invalid true
+nil
+invalid false
+complete true
+data 1
+data 0
+exit 0

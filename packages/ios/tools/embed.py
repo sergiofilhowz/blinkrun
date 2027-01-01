@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Writes library.c, which builds the modules of ios/lib and ios/modules into the program. Run it when a file there was
 added, renamed or removed: python3 packages/ios/tools/embed.py
+
+They lie there as they are, 9.8 MB. Measured on 2027-01-01, each file deflated by itself: the program goes from 37.1 to
+29.4 MB, but what is fetched, which is gzipped anyway, from 13.6 to 13.9 MB, and a start takes 14 ms more. As LZ4: 6.4 MB
+less, 0.45 MB more to fetch, 3 ms or so.
 """
 import os
 import re
