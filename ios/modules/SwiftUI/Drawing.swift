@@ -79,12 +79,26 @@ extension EnvironmentValues {
         case let d as Deeper:
             guard let first = d.of.first else { return plain([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .quaternaryLabel][min(4, d.level)]) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
+            switch first {
+            case is ForegroundStyle: return dye(Deeper(level: d.level, of: foregrounds))
+            case let h as HierarchicalShapeStyle: return dye(Deeper(level: d.level + h.level, of: foregrounds))
+            case let b as Deeper: return dye(Deeper(level: d.level + b.level, of: b.of))
+            case let a as AnyShapeStyle: return dye(Deeper(level: d.level, of: [a.own]))
+            // The system's own, each with its name
+            case is BackgroundStyle where told["backgroundStyle"] == nil, is WindowBackgroundShapeStyle: return plain([UIColor.systemBackground, .secondarySystemBackground, .tertiarySystemBackground][min(2, d.level)])
+            case is FillShapeStyle: return plain([UIColor.systemFill, .secondarySystemFill, .tertiarySystemFill, .quaternarySystemFill][min(3, d.level)])
+            default: break
+            }
             var under = dye(first)
             under.opacity *= [1, 0.5, 0.25, 0.18, 0.18][min(4, d.level)]
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
         case is TintShapeStyle: return dye(tint_)
         case is SeparatorShapeStyle: return plain(.separator)
+        case is FillShapeStyle: return plain(.systemFill)
+        case is LinkShapeStyle: return plain(.link)
+        case is PlaceholderTextShapeStyle: return plain(.placeholderText)
+        case is WindowBackgroundShapeStyle: return plain(.systemBackground)
         case let m as Material: return Dye(own: .material(m.level))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(gradient: g.shown(self), startPoint: .top, endPoint: .bottom))
@@ -822,7 +836,7 @@ extension ListFilter {
         guard size.width > 0, size.height > 0 else { return nil }
         list.transform(CGAffineTransform(scaleX: scale, y: scale))
         list.append(own)
-        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), scale: 1, opaque: isOpaque)
+        return list.image(width: Int((size.width * scale).rounded(.up)), height: Int((size.height * scale).rounded(.up)), opaque: isOpaque, wide: colorMode == .nonLinear ? CGColorSpace.extendedSRGB : colorMode == .linear ? CGColorSpace.linearSRGB : CGColorSpace.extendedLinearSRGB)
     }
     public var uiImage: UIImage? { cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func render(rasterizationScale: CGFloat = 1, renderer: (CGSize, (CGContext) -> Void) -> Void) {

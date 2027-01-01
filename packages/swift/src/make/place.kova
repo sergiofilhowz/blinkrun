@@ -889,6 +889,10 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
         }
         return out
     }
+    if m.w.holder(p.decl) == 0 && goes_by_wrapper(d) {
+        let r: Request = Request.of(p.decl, m->pack_here(0), 0, m.mark())
+        return m->aim_in(r, Val.nothing(lang::T_VOID), 0)
+    }
     if m.w.holder(p.decl) == 0 {
         if (d.flags & (lang::D_OBSERVED | lang::D_COMPUTED)) != 0 && !m.watches(p.decl) {
             var out: Aim = Aim.at(Val.nothing(lang::T_VOID))
@@ -949,6 +953,9 @@ fn (m: Maker).leaves_base(decl: u32) bool {
 fn (m: mut Maker)->aim_index(node: u32, n: lang::Node, x: Names) Aim {
     if x.main.how == lang::HOW_DYNAMIC && x.main.decl == 0 {
         return m->aim_path(node, n)
+    }
+    if x.main.how == lang::HOW_DYNAMIC {
+        return m->aim_dynamic(node, n, x)
     }
     let p: lang::Pick = x.main
     let pack: u32 = m->pack_here(p.pack)

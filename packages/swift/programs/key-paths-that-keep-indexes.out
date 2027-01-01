@@ -1,0 +1,19 @@
+10
+10 10 1
+2 2
+[1, 2, 8] 3 3
+[1, 7, 8]
+1
+[2, 3] 1 Optional(1)
+Optional(1) Optional(2) 2
+Optional(2) true
+11 true
+[3, 4, 1, 2] true
+753 777
+[Optional(1), Optional(1)] [nil, nil]
+Optional(2) true
+9 false
+[3, 4, 1, 2] false
+753 777
+[Optional(1), Optional(1)] [nil, nil]
+exit 0
