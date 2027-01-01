@@ -367,7 +367,7 @@ final class TextBox: Box {
             s.width = max(s.width, all.map(\.1).max()! - all.map(\.0).min()!)
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
-        if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words).1.size.width) }
+        if l.truncated, env.truncationMode != .tail, let w = p.width, case let (t, l) = drawn(p), let last = l.lines.last { s.width = max(l.lines.dropLast().map(\.width).max() ?? 0, t.ending(l, last, env.truncationMode == .head ? .byTruncatingHead : .byTruncatingMiddle, w, env.words, fills: true).1.size.width) }
         if let least: Int = env.told("leastLines"), l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
         return CGSize(width: max(0, (s.width * scale - 0.001).rounded(.up) / scale) + 0, height: (s.height * scale - 0.001).rounded(.up) / scale)
     }

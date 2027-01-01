@@ -138,7 +138,7 @@ extension TextBox {
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
             let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (line.baseline * k).rounded() / k)
             if n == lines.lines.count - 1, lines.truncated {
-                let mode: NSLineBreakMode = e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, (cut, one) = text.ending(lines, line, mode, width, e.words)
+                let mode: NSLineBreakMode = e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, (cut, one) = text.ending(lines, line, mode, cutRoom(width), e.words, fills: true)
                 if let own = one.lines.first { return Text.Layout.Line(of: LaidLine(cut, one, own, at: at, e.words, e, spot.size)) }
             }
             return Text.Layout.Line(of: LaidLine(text, lines, line, at: at, e.words, e, spot.size))

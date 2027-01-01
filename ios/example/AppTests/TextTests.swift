@@ -149,6 +149,11 @@ import XCTest
         for a in [TextAlignment.leading, .center, .trailing] { XCTAssertEqual(wide(a, 0), 0); XCTAssertEqual(wide(a, 5), 5); XCTAssertEqual(wide(a, 13), 12.667, accuracy: 0.01) }
         XCTAssertEqual(UIHostingController(rootView: Button("Two") {}.buttonStyle(.bordered)).sizeThatFits(in: CGSize(width: 0, height: 200)).width, 24, accuracy: 0.01)
     }
+    /// Dots in the middle leave the end what the beginning didn't take. Measured: "…fox ju…next day comes around."
+    func testDotsInTheMiddle() {
+        let t = Text("The quick brown fox jumps over the lazy dog, and then it goes home to sleep until the next day comes around.").lineLimit(1).truncationMode(.middle)
+        XCTAssertEqual(UIHostingController(rootView: t).sizeThatFits(in: CGSize(width: 370, height: 200)).width, 366, accuracy: 1.5)
+    }
     func testLettersStandApartAsATextAsks() {
         func wide(_ looks: [NSAttributedString.Key: Any]) -> CGFloat { NSAttributedString(string: "apart", attributes: looks.merging([.font: UIFont.systemFont(ofSize: 17)]) { $1 }).size().width }
         XCTAssertEqual(wide([.kern: 2]) - wide([:]), 10, accuracy: 0.01)

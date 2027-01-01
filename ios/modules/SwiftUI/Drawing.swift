@@ -541,6 +541,8 @@ extension TextBox {
         pen.list.restore()
         pen.list.restore()
     }
+    /// Dots that aren't at the end have as much on each side as there was room for, and the words are as wide as what came of it.
+    func cutRoom(_ now: CGFloat) -> CGFloat { env.truncationMode == .tail ? now : proposal.width.map { $0.isFinite ? max(now, $0) : now } ?? now }
     private func paint(_ text: NSAttributedString, _ lines: TextLines, _ room: CGRect, _ d: Dye, _ e: EnvironmentValues, _ pen: Pen) {
         guard text.length > 0 else { return }
         let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
@@ -561,7 +563,7 @@ extension TextBox {
         }
         for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: e).cgColor)]) }
         if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: r.width + 0.01, apart: true, scale: pen.scale, into: pen.list)
+        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, mode: e.truncationMode == .head ? .byTruncatingHead : e.truncationMode == .middle ? .byTruncatingMiddle : .byTruncatingTail, room: cutRoom(r.width) + 0.01, apart: true, fills: true, scale: pen.scale, into: pen.list)
         if d.share < 1 || d.blend != .normal { pen.list.restore() }
         for _ in d.shadows { pen.list.restore() }
     }

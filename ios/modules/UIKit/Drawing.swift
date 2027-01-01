@@ -18,34 +18,34 @@ extension NSAttributedString {
     /// Writes laid out lines, whose top left corner is at `p`. `mode` says what a line that is cut off ends in; `room` is how wide it may be.
     /// Letters stand on whole px, `scale` of them a point (the screen's, if nobody says): with `apart` a line is no nearer to the first one than it should be.
     @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, color: CGColor, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, into list: DisplayList) { write(t, at: p, font: usual, ink: .color(color), tint: tint, mode: mode, room: room, into: list) }
-    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, apart: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
+    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, mode: NSLineBreakMode = .byTruncatingTail, room: CGFloat = .infinity, apart: Bool = false, fills: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             if let mode = line.ending { cut(t, line, mode, room - line.x, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
-            if n == t.lines.count - 1, t.truncated { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
+            if n == t.lines.count - 1, t.truncated { cut(t, line, mode, room, CGPoint(x: x, y: y), usual, color, tint, fills: fills, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
     }
     /// The last line of a text that goes on: as much as there is room for, and an ellipsis where the rest is missing.
-    @MainActor private func cut(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ p: CGPoint, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, into list: DisplayList) {
-        let (m, one) = ending(t, line, mode, room, usual)
+    @MainActor private func cut(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ p: CGPoint, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, fills: Bool = false, into list: DisplayList) {
+        let (m, one) = ending(t, line, mode, room, usual, fills: fills)
         for (n, own) in one.lines.enumerated() where n == 0 { m.write(Array(m.string.utf16), own.range, one, end: own.width, p.x, p.y, usual, color, tint, own, into: list) }
     }
     /// What the last line has in the end, and how wide that is. Without dots it has the letters that there is room for, and of several lines,
     /// where words stay whole, the words.
-    @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ usual: UIFont) -> (NSAttributedString, TextLines) {
+    @_spi(Modules) @MainActor public func ending(_ t: TextLines, _ line: TextLines.Line, _ mode: NSLineBreakMode, _ room: CGFloat, _ usual: UIFont, fills: Bool = false) -> (NSAttributedString, TextLines) {
         let whole = Array(string.utf16), end = whole[line.range].firstIndex { $0 == 10 || $0 == 0x2029 || $0 == 13 || $0 == 0x2028 } ?? line.range.upperBound, all = line.range.lowerBound..<end
-        let font = attribute(.font, at: max(all.lowerBound, min(length, end) - 1), effectiveRange: nil) as? UIFont ?? usual, dotted = [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode), dots = dotted ? font.advance(0x2026) : 0, most = min(room, max(line.width, dots)) - dots
+        let font = attribute(.font, at: max(all.lowerBound, min(length, end) - 1), effectiveRange: nil) as? UIFont ?? usual, dotted = [.byTruncatingHead, .byTruncatingTail, .byTruncatingMiddle].contains(mode), dots = dotted ? font.advance(0x2026) : 0, most = (room.isFinite && mode != .byTruncatingTail && dotted ? room : min(room, max(line.width, dots))) - dots
         var front = all.lowerBound, back = end, wide: CGFloat = 0
         if mode == .byTruncatingHead { while back > front, wide + t.advances[back - 1] <= most + 0.01 { back -= 1; wide += t.advances[back] } }
         else {
             let half = mode == .byTruncatingMiddle ? most / 2 : most
             while front < end, wide + t.advances[front] <= half + 0.01 { wide += t.advances[front]; front += 1 }
-            // Each side has half the room, whatever the other one leaves of its own.
-            if mode == .byTruncatingMiddle { wide = 0; while back > front, wide + t.advances[back - 1] <= half + 0.01 { back -= 1; wide += t.advances[back] } } else { back = end }
+            // Each side has half the room, whatever the other one leaves of its own; with `fills`, which is SwiftUI's way, the end has that too.
+            if mode == .byTruncatingMiddle { let half = fills ? most - wide : half; wide = 0; while back > front, wide + t.advances[back - 1] <= half + 0.01 { back -= 1; wide += t.advances[back] } } else { back = end }
         }
         // A letter of two units, or an accent, isn't parted from its letter; and no space is left before the dots.
         while front > all.lowerBound, front < end, t.advances[front] == 0 { front -= 1 }
