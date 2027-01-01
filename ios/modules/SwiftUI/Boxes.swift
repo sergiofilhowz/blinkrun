@@ -460,7 +460,7 @@ final class Cells: Arranged, Runs {
 }
 
 /// A `Grid`: every column as wide as its widest cell.
-final class Table: Arranged {
+final class GridBox: Arranged {
     let layout: GridLayout, rows: [(cells: Range<Int>, alignment: VerticalAlignment?, whole: Bool)]
     init(_ l: GridLayout, _ rows: [(boxes: [Box], alignment: VerticalAlignment?, whole: Bool)], _ node: Node) {
         layout = l

@@ -2003,6 +2003,9 @@ static const uint8_t modules_SwiftUI_Symbols_swift[] = {
 static const uint8_t modules_SwiftUI_TabContents_swift[] = {
 #embed "../../ios/modules/SwiftUI/TabContents.swift"
 };
+static const uint8_t modules_SwiftUI_Tables_swift[] = {
+#embed "../../ios/modules/SwiftUI/Tables.swift"
+};
 static const uint8_t modules_SwiftUI_Tabs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Tabs.swift"
 };
@@ -3129,6 +3132,7 @@ static const struct {
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift},
     {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift},
     {"modules/SwiftUI/TabContents.swift", modules_SwiftUI_TabContents_swift, sizeof modules_SwiftUI_TabContents_swift},
+    {"modules/SwiftUI/Tables.swift", modules_SwiftUI_Tables_swift, sizeof modules_SwiftUI_Tables_swift},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift},
     {"modules/SwiftUI/Text.swift", modules_SwiftUI_Text_swift, sizeof modules_SwiftUI_Text_swift},
     {"modules/SwiftUI/Titles.swift", modules_SwiftUI_Titles_swift, sizeof modules_SwiftUI_Titles_swift},
