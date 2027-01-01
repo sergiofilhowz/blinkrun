@@ -36,7 +36,7 @@ private final class Air: @unchecked Sendable {
     var advertisers: [Weak<MCNearbyServiceAdvertiser>] = [], browsers: [Weak<MCNearbyServiceBrowser>] = []
     func add(_ a: MCNearbyServiceAdvertiser) { let all = lock.withLock { advertisers.append(Weak(it: a)); return browsers.compactMap(\.it) }; for b in all { meet(b, a) } }
     func add(_ b: MCNearbyServiceBrowser) { let all = lock.withLock { browsers.append(Weak(it: b)); return advertisers.compactMap(\.it) }; for a in all { meet(b, a) } }
-    func drop(_ a: MCNearbyServiceAdvertiser) { let all = lock.withLock { advertisers.removeAll { $0.it == nil || $0.it === a }; return browsers.compactMap(\.it) }; for b in all where b.serviceType == a.serviceType && b.myPeerID != a.myPeerID { queue.async { b.delegate?.browser(b, lostPeer: a.myPeerID) } } }
+    func drop(_ a: MCNearbyServiceAdvertiser) { let all = lock.withLock { advertisers.removeAll { $0.it == nil || $0.it === a }; return browsers.compactMap(\.it) }; for b in all where b.serviceType == a.serviceType && b.myPeerID != a.myPeerID { queue.asyncAfter(deadline: .now() + 1) { b.delegate?.browser(b, lostPeer: a.myPeerID) } } }
     func drop(_ b: MCNearbyServiceBrowser) { lock.withLock { browsers.removeAll { $0.it == nil || $0.it === b } } }
     private func meet(_ b: MCNearbyServiceBrowser, _ a: MCNearbyServiceAdvertiser) { if b.serviceType == a.serviceType, b.myPeerID != a.myPeerID { queue.async { b.delegate?.browser(b, foundPeer: a.myPeerID, withDiscoveryInfo: a.discoveryInfo) } } }
     func advertiser(_ p: MCPeerID, _ t: String) -> MCNearbyServiceAdvertiser? { lock.withLock { advertisers.compactMap(\.it).first { $0.myPeerID == p && $0.serviceType == t } } }
@@ -65,9 +65,9 @@ open class MCNearbyServiceBrowser: NSObject, @unchecked Sendable {
         let once = Mutex(false)
         func end(_ yes: Bool, _ other: MCSession?) {
             guard once.withLock({ let was = $0; $0 = true; return !was }) else { return }
-            if yes, let other { s.join(other) } else { s.tell(p, .notConnected) }
+            if yes, let other { Air.shared.queue.async { other.tell(self.myPeerID, .connecting); s.tell(p, .connecting); s.join(other) } } else { s.tell(p, .notConnected) }
         }
-        Air.shared.queue.async { s.tell(p, .connecting); a.delegate?.advertiser(a, didReceiveInvitationFromPeer: self.myPeerID, withContext: c, invitationHandler: end) }
+        Air.shared.queue.async { a.delegate?.advertiser(a, didReceiveInvitationFromPeer: self.myPeerID, withContext: c, invitationHandler: end) }
         Air.shared.queue.asyncAfter(deadline: .now() + (timeout > 0 ? timeout : 30)) { end(false, nil) }
     }
 }
@@ -93,16 +93,18 @@ open class MCSession: NSObject, @unchecked Sendable {
     /// Who joins is joined to all that are there.
     fileprivate func join(_ o: MCSession) {
         let mine = Air.shared.lock.withLock { [self] + others.values.compactMap(\.it) }, theirs = Air.shared.lock.withLock { [o] + o.others.values.compactMap(\.it) }
-        for a in mine { for b in theirs where a !== b { a.has(b); b.has(a); Air.shared.queue.async { a.tell(b.myPeerID, .connected); b.tell(a.myPeerID, .connected) } } }
+        for a in mine { for b in theirs where a !== b { a.has(b); b.has(a); b.tell(a.myPeerID, .connected); a.tell(b.myPeerID, .connected) } }
     }
     private func at(_ p: [MCPeerID]) throws -> [MCSession] {
         guard !p.isEmpty else { throw MCError(.invalidParameter) }
-        return try p.map { p in guard let o = Air.shared.lock.withLock({ others[p]?.it }) else { throw MCError(.notConnected) }; return o }
+        let all = Air.shared.lock.withLock { p.map { others[$0]?.it } }, lost = zip(p, all).filter { $1 == nil }.map(\.0.displayName)
+        guard lost.isEmpty else { throw NSError(domain: "MCSession", code: 1, userInfo: [NSLocalizedDescriptionKey: "Peers (\n    \(lost.joined(separator: ",\n    "))\n) not connected"]) }
+        return all.compactMap { $0 }
     }
     open func send(_ d: Data, toPeers p: [MCPeerID], with: MCSessionSendDataMode) throws { for o in try at(p) { Air.shared.queue.async { o.delegate?.session(o, didReceive: d, fromPeer: self.myPeerID) } } }
     open func disconnect() {
         let all = Air.shared.lock.withLock { let a = others.values.compactMap(\.it); (others, order) = ([:], []); for o in a { o.others[myPeerID] = nil; o.order.removeAll { $0 == myPeerID } }; return a }
-        for o in all { Air.shared.queue.async { o.tell(self.myPeerID, .notConnected); self.tell(o.myPeerID, .notConnected) } }
+        for o in all { Air.shared.queue.async { self.tell(o.myPeerID, .notConnected); o.tell(self.myPeerID, .notConnected) } }
     }
     @discardableResult open func sendResource(at u: URL, withName n: String, toPeer p: MCPeerID, withCompletionHandler done: (@Sendable ((any Error)?) -> Void)? = nil) -> Progress? {
         let progress = Progress(totalUnitCount: 1)
