@@ -707,7 +707,7 @@ final class Aspect: Around {
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize {
         let r = ratio ?? { let s = own.size(.unspecified); return s.height > 0 ? s.width / s.height : 1 }()
         switch (p.width, p.height) {
-        case (nil, nil): if ratio == nil { return p }; let s = own.size(p); return s.width > 0 && s.height > 0 ? fit(s, r) : p
+        case (nil, nil): return p
         case (let w?, nil): return ProposedViewSize(width: w, height: w / r)
         case (nil, let h?): return ProposedViewSize(width: h * r, height: h)
         case (let w?, let h?): return fit(CGSize(width: w, height: h), r)

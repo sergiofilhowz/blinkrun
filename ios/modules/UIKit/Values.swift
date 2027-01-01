@@ -626,13 +626,17 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public convenience init?(contentsOfFile path: String) { guard let data = FileManager.default.contents(atPath: path) else { return nil }; self.init(data: data) }
     /// What a catalogue calls it, and the bundle that is of
     @_spi(Modules) public internal(set) var named: (name: String, bundle: String)?
+    /// Made of a catalogue's: tests still find it by its name, but it doesn't say it.
+    private var isCopy = false
+    func call(_ n: String, of bundle: String) { (named, isCopy) = ((n, bundle), false) }
     public override var description: String {
         let mode = switch renderingMode { case .automatic: isSymbolImage ? "automatic(template)" : "automatic(original)"; case .alwaysOriginal: "alwaysOriginal"; case .alwaysTemplate: "alwaysTemplate" }
-        func n(_ v: CGFloat) -> String { String(format: "%g", Double(v)) }
-        return "<UIImage:0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) \(named.map { "\(symbolName == nil ? "named" : "symbol")(\($0.bundle): \($0.name))" } ?? symbolName.map { "symbol(system: \($0))" } ?? "anonymous") {\(n(size.width)), \(n(size.height))} renderingMode=\(mode)>"
+        let name = named.flatMap { n in symbolName != nil ? "symbol(\(n.bundle): \(n.name))" : isCopy ? nil : "named(\(n.bundle.isEmpty ? "" : n.bundle + ": ")\(n.name))" } ?? symbolName.map { "symbol(system: \($0))" } ?? "anonymous"
+        let kind = more?.frames != nil ? "_UIAnimatedImage" : edges != nil ? "_UIResizableImage" : "UIImage", stands = symbolName == nil && alignmentRectInsets != .zero ? " alignmentRectInsets=" + NSCoder.string(for: alignmentRectInsets) : ""
+        return "<\(kind):0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) \(name) \(NSCoder.string(for: size))\(stands) renderingMode=\(mode)>"
     }
     /// Another one that is the same
-    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) }
+    convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more, isCopy) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more, true) }
     /// What few pictures have: Pictures.swift
     struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject?, label: String?, sign: String? }
     var more: More?
@@ -643,7 +647,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
         guard let looks else { return self }
         let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
-        (i.symbolLook, i.tint, i.edges, i.named, i.more) = (symbolLook, tint, edges ?? v.edges, named, more)
+        (i.symbolLook, i.tint, i.edges, i.named, i.more, i.isCopy) = (symbolLook, tint, edges ?? v.edges, named, more, isCopy)
         return i
     }
     /// Nil for a name that Apple has no symbol for. Its drawings are its own and aren't here: Symbols.swift has ours, and says how large each is.
@@ -670,9 +674,11 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
     @_spi(Modules) public convenience init(recipe: AnyObject, px: CGImage, scale: CGFloat, orientation: Orientation) { self.init(cgImage: px, scale: scale, orientation: orientation); more = More(recipe: recipe) }
     @_spi(Modules) public var recipe: AnyObject? { more?.recipe }
-    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .symbol, .lines: MainActor.assumeIsolated { pixels() } } }
-    public func withRenderingMode(_ m: RenderingMode) -> UIImage { with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); return i }
+    public var cgImage: CGImage? { switch own { case .pixels(let c): recipe == nil ? c : nil; case .none: nil; case .marks(let ctx): ctx.makeImage(); case .lines: MainActor.assumeIsolated { pixels() }
+        // Without what is free around a symbol
+        case .symbol(let n): MainActor.assumeIsolated { let f = Symbol(n).free(symbolLook); return pixels().flatMap { $0.cropping(to: CGRect(x: f.left * scale, y: f.top * scale, width: CGFloat($0.width) - (f.left + f.right) * scale, height: CGFloat($0.height) - (f.top + f.bottom) * scale)) } } } }
+    public func withRenderingMode(_ m: RenderingMode) -> UIImage { m == renderingMode ? self : with(m) }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); i.isCopy = true; return i }
     public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { let i = with(); i.say(c); return i }
     private(set) var edges: Edges?
@@ -709,7 +715,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality, drawn: true); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality, drawn: true, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }

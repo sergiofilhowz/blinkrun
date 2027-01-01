@@ -210,7 +210,7 @@ class ScrollNode: OneNode, Scrolls {
         if view.contentSize != size { view.contentSize = size }
         lastRoom = room.size
         // What is shorter than its room is at the start of it, or where the anchor says.
-        let a = anchor(.alignment) ?? UnitPoint(x: axes.contains(.horizontal) && !axes.contains(.vertical) ? 0 : 0.5, y: axes.contains(.vertical) ? 0 : 0.5)
+        let a = anchor(.alignment) ?? UnitPoint(x: 0, y: axes.contains(.vertical) ? 0 : 0.5)
         let at = CGPoint(x: max(0, max(size.width, seen.width) - s.width) * a.x, y: max(0, max(size.height, seen.height) - s.height) * a.y)
         canvas.start()
         // What lies under a bar that it doesn't scroll from under is not safe for who is in it: a background goes on there.

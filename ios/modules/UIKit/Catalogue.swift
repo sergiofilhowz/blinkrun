@@ -60,8 +60,8 @@ import Foundation
             let own = places["imageset:" + name], sign = own == nil ? places["symbolset:" + name] : nil
             guard files || own != nil || sign != nil else { return nil }
             if let p = pictures[name] { return p }
-            let p = own.map(set) ?? sign.flatMap { f in SymbolTemplate.of(f) == nil ? nil : UIImage(.symbol(f), points: nil, scale: 3) } ?? file(name)
-            p?.named = (name, title)
+            let found = own.map(set) ?? sign.flatMap { f in SymbolTemplate.of(f) == nil ? nil : UIImage(.symbol(f), points: nil, scale: 3) }, p = found ?? file(name)
+            p?.call(name, of: found == nil ? "" : title)
             pictures[name] = .some(p)
             return p
         }
@@ -132,16 +132,17 @@ import Foundation
         func part(_ n: String) -> CGFloat {
             let s = has[n] as? String ?? (has[n] as? NSNumber)?.stringValue ?? (n == "alpha" ? "1.0" : "0.0")
             if s.lowercased().hasPrefix("0x") { return CGFloat(Int(s.dropFirst(2), radix: 16) ?? 0) / 255 }
-            return s.contains(".") ? CGFloat(Double(s) ?? 0) : CGFloat(Double(s) ?? 0) / (n == "alpha" && Double(s) ?? 0 <= 1 ? 1 : 255)
+            // The compiler of catalogues keeps those as numbers of 32 bits.
+            return s.contains(".") ? CGFloat(Float(s) ?? 0) : CGFloat(Double(s) ?? 0) / (n == "alpha" && Double(s) ?? 0 <= 1 ? 1 : 255)
         }
-        let a = part("alpha")
+        func of(_ space: CFString, _ names: String...) -> UIColor? { CGColorSpace(name: space).flatMap { CGColor(colorSpace: $0, components: (names + ["alpha"]).map(part)) }.map { UIColor(cgColor: $0) } }
         switch c["color-space"] as? String ?? "srgb" {
-        case "gray-gamma-22", "extended-gray": return UIColor(white: part("white"), alpha: a)
-        case "display-p3": return UIColor(displayP3Red: part("red"), green: part("green"), blue: part("blue"), alpha: a)
-        case "extended-linear-srgb":
-            func bent(_ x: CGFloat) -> CGFloat { let m = abs(x), y = m <= 0.0031308 ? 12.92 * m : 1.055 * pow(m, 1 / 2.4) - 0.055; return x < 0 ? -y : y }
-            return UIColor(red: bent(part("red")), green: bent(part("green")), blue: bent(part("blue")), alpha: a)
-        default: return UIColor(red: part("red"), green: part("green"), blue: part("blue"), alpha: a)
+        case "gray-gamma-22": return of(CGColorSpace.genericGrayGamma2_2, "white")
+        case "extended-gray": return of(CGColorSpace.extendedGray, "white")
+        case "display-p3": return of(CGColorSpace.displayP3, "red", "green", "blue")
+        case "extended-linear-srgb": return of(CGColorSpace.extendedLinearSRGB, "red", "green", "blue")
+        case "extended-srgb": return of(CGColorSpace.extendedSRGB, "red", "green", "blue")
+        default: return of(CGColorSpace.sRGB, "red", "green", "blue")
         }
     }
     /// The colour of what can be tapped, when the app has one

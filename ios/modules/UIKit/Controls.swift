@@ -194,7 +194,7 @@ import CoreGraphics
         if i.width > 0 {
             // A symbol stands on the line that the words stand on, whether there are any or not.
             if let low = imageView!.image!.baselineOffsetFromBottom { let px = max(1, traitCollection.displayScale); s.height = ((max(font.ascender, i.height - low) + max(line - font.ascender, low)) * px).rounded() / px } else { s.height = max(i.height, line) }
-        } else { if e == .zero, ground == .zero { s.height += 12 }; s.width = max(30, s.width) }
+        } else { if e == .zero, ground == .zero { s.height += 12 }; if ground == .zero { s.width = max(30, s.width) } }
         return CGSize(width: max(ground.width, s.width + e.left + e.right), height: max(ground.height, s.height + e.top + e.bottom))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { update(); return look?.places(nil, wide: size.width > 0 ? size.width : .infinity).size ?? intrinsicContentSize }

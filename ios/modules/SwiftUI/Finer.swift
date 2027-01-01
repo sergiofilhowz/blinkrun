@@ -16,10 +16,10 @@ extension EnvironmentValues {
     public var labelIconToTitleSpacing: CGFloat? { get { told("labelSpacing") } set { self[told: "labelSpacing"] = newValue.map { [$0] } } }
     public var labelReservedIconWidth: CGFloat? { get { told("labelRoom") } set { self[told: "labelRoom"] = newValue.map { [$0] } } }
 }
-/// A picture and the words beside it.
+/// A picture and the words beside it, whose lines start together in a button too.
 struct Pair: Made {
     let icon: LabelStyleConfiguration.Icon, title: LabelStyleConfiguration.Title
-    func made(_ n: Node) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self), spacing: n.env.labelIconToTitleSpacing) { if let w = n.env.labelReservedIconWidth { icon.frame(width: w) } else { icon }; title } }
+    func made(_ n: Node) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self), spacing: n.env.labelIconToTitleSpacing) { if let w = n.env.labelReservedIconWidth { icon.frame(width: w) } else { icon }; title.multilineTextAlignment(.leading) } }
 }
 
 // MARK: Menus and rows
