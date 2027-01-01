@@ -429,11 +429,22 @@ static inline void sw_stop_soon(uint64_t sp, uint64_t end) {
     }
 }
 
+// The clock is held while either of the two below works: if it rang while the places are changed, a stop
+// would stay that nobody remembers, or a byte of one place would be written to another. Whoever asks for a
+// turn may leave for another stack, and come back much later: the clock goes on before that.
+static inline void sw_let_clock(void) {
+    sigset_t clock;
+    sigemptyset(&clock);
+    sigaddset(&clock, SIGVTALRM);
+    sigprocmask(SIG_UNBLOCK, &clock, NULL);
+}
+
 static void sw_turn(int signal, siginfo_t *info, void *context) {
     ucontext_t *u = context;
     uint64_t at = (uint64_t)u->uc_mcontext.gregs[REG_RIP], sp = (uint64_t)u->uc_mcontext.gregs[REG_RSP];
     if (at >= sw_turn_from && at < sw_turn_to) {
         int why = errno;
+        sw_let_clock();
         ((sw_go1)sw_turn_ask)(at);
         errno = why;
         return;
@@ -455,6 +466,7 @@ static void sw_stopped(int signal, siginfo_t *info, void *context) {
     sw_clear_stops();
     u->uc_mcontext.gregs[REG_RIP] = (int64_t)at;
     int why = errno;
+    sw_let_clock();
     ((sw_go1)sw_turn_ask)(at | (uint64_t)1 << 63);
     errno = why;
 }
@@ -474,6 +486,8 @@ static inline void sw_take_turns(uint64_t from, uint64_t to, uint64_t ask) {
     memset(&act, 0, sizeof act);
     act.sa_sigaction = sw_turn;
     act.sa_flags = SA_SIGINFO | SA_RESTART | SA_NODEFER;
+    sigemptyset(&act.sa_mask);
+    sigaddset(&act.sa_mask, SIGVTALRM);
     sigaction(SIGVTALRM, &act, NULL);
     act.sa_sigaction = sw_stopped;
     sigaction(SIGTRAP, &act, NULL);
