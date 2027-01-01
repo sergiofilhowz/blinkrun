@@ -61,8 +61,36 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if u32(d.access) == ACCESS_PRIVATE || u32(d.access) == ACCESS_FILE {
         return false
     }
-    let from: usize = usize(w.files[usize(file)].module) * w.modules.len()
-    return w.reach[from + usize(w.files[usize(d.file)].module)]
+    let here: u32 = w.files[usize(file)].module
+    let there: u32 = w.files[usize(d.file)].module
+    if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
+        return false
+    }
+    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+}
+
+// Whether other modules see a declaration. All of the standard library says nothing of it.
+fn (w: Program).is_public(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    let module: u32 = w.files[usize(d.file)].module
+    if module == w.core || w.modules[usize(module)].c != 0 {
+        return true
+    }
+    if d.access != 0 {
+        return u32(d.access) >= ACCESS_PACKAGE
+    }
+    if d.parent == 0 {
+        return d.kind == Dk.Module
+    }
+    let around: Decl = w.decl(d.parent)
+    if around.kind == Dk.Extension {
+        // `public extension`
+        return u32(around.access) >= ACCESS_PACKAGE
+    }
+    if around.kind == Dk.Protocol || d.kind == Dk.Case {
+        return w.is_public(d.parent)
+    }
+    return d.kind == Dk.Generic || d.kind == Dk.Associated || d.kind == Dk.Module
 }
 
 // The first of a chain of declarations that is a type and can be seen. One that holds only at times

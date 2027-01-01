@@ -1315,6 +1315,9 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
         let text: String = w->show_type(w->clear(type))
         return w->fail(c.node, "`${text}` has no `init`")
     }
+    if w->calls_what_it_makes(type, usize(first), call) {
+        return w->make_and_call(c, call, first)
+    }
     let made: u32 = w->new_var(c.node)
     if !w->pick_from(made, first, c.c + 1, c.node) {
         return false
@@ -1333,6 +1336,77 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             node: c.node,
         },
     )
+    return true
+}
+
+// `Grid(spacing: 8) { … }` where no `init` takes the closure and a `callAsFunction` does
+fn (w: mut Program)->calls_what_it_makes(type: u32, first: usize, call: CallInfo) bool {
+    if call.count == 0 || w.types.kind(type) != Kd.Nominal {
+        return false
+    }
+    if !w.s.args[usize(call.first + call.count) - 1].trailing {
+        return false
+    }
+    let at: u32 = u32(w.s.calls.len())
+    w.s.calls->push(call)
+    let count: usize = w.s.choices.len()
+    var takes = false
+    for i in first..<count {
+        let one: Choice = w.s.choices[i]
+        if w->takes_labels(one, at) {
+            takes = true
+            break
+        }
+    }
+    w.s.calls->pop()
+    if takes {
+        return false
+    }
+    w->look_up(type, W_CALL_AS_FUNCTION, HOW_PLAIN)
+    let found: bool = w.s.choices.len() > count
+    for w.s.choices.len() > count {
+        w.s.choices->pop()
+    }
+    return found
+}
+
+// The call becomes two in the tree: one that makes it, and one of what is made.
+fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
+    var plain: u32 = call.count
+    for plain > 0 && w.s.args[usize(call.first + plain) - 1].trailing {
+        plain -= 1
+    }
+    let n: Node = w.node(c.node)
+    var inner: u32 = n.a
+    if w.p.tree.count(n.b) == usize(call.count) {
+        // Else an earlier try has done it.
+        let args: List<u32> = w.p.tree.items(n.b).clone()
+        let before: u32 = w.p.tree->list(args[0..<usize(plain)])
+        let after: u32 = w.p.tree->list(args[usize(plain)..])
+        let trailing: u32 = n.c & 255
+        inner = w.p.tree->push(
+            Node{ kind: n.kind, at: n.at, end: n.end, a: n.a, b: before, c: n.c - trailing },
+        )
+        w.p.tree.nodes[usize(c.node)] = Node{
+            kind: n.kind,
+            at: n.at,
+            end: n.end,
+            a: inner,
+            b: after,
+            c: n.c,
+        }
+    }
+    let making: u32 = u32(w.s.calls.len())
+    w.s.calls->push(CallInfo{ first: call.first, count: plain, node: inner })
+    w.s.calls->push(CallInfo{ first: call.first + plain, count: call.count - plain, node: c.node })
+    let maker: u32 = w->new_var(inner)
+    let made: u32 = w->new_var(inner)
+    w->note(Nt.Type, inner, made, 0, 0, 0)
+    if !w->pick_from(maker, first, making + 1, inner) {
+        return false
+    }
+    w->add_for(made, Program.plain(Ck.Apply, maker, made, making, 0, inner))
+    w->add_for(c.b, Program.plain(Ck.Apply, made, c.b, making + 1, 0, c.node))
     return true
 }
 
@@ -1865,6 +1939,7 @@ enum Sk implements std::Equality {
     Give,
     Named,
     Element,
+    Infer,
 }
 
 struct Step {
@@ -2114,16 +2189,16 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Body => {
-                if c.d == 1 && best.rank > 5 {
+                if c.d == 1 && best.rank > 32 {
                     // Several statements, and nothing says what they are to give.
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 5 }
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
                 }
                 let single: bool = w.node(c.node).kind != Nk.Closure || w->is_single(c.node)
                 var rank: u32 = 280
                 if w.node(c.node).kind != Nk.Closure {
                     rank = 130
                 }
-                if single && best.rank > rank {
+                if single && c.d < 2 && best.rank > rank {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: rank }
                 }
             }
@@ -2171,8 +2246,19 @@ fn (w: mut Program)->next_step() Step {
                 let base: u32 = w->head(c.a)
                 if w.types.kind(base) == Kd.Var && best.rank > 30 {
                     let b: Bounds = w->bounds_of(base)
+                    if b.lower == 0 && b.upper != 0 && w.types.kind(b.upper) == Kd.Nominal {
+                        // `.list(all.map { … })` where one is wanted: what it takes says what the
+                        // closure is to give.
+                        best = Step{ kind: Sk.Bind, at: base, rank: 26 }
+                    }
                     if b.lower == 0 && b.upper == 0 {
-                        if b.conforms {
+                        if b.conforms && !w->protocols_have(base, c.c) {
+                            // `Write(field: .name)` where a field is any `F: Field`: what the whole
+                            // goes to says it.
+                            if best.rank > 330 {
+                                best = Step{ kind: Sk.Implicit, at: u32(i), rank: 330 }
+                            }
+                        } else if b.conforms {
                             best = Step{ kind: Sk.Implicit, at: u32(i), rank: 30 }
                         } else {
                             // `.percent.rounded(…)`: what is asked for is asked of the last one.
@@ -2182,6 +2268,9 @@ fn (w: mut Program)->next_step() Step {
                                 var rank: u32 = 320
                                 if there.lower == 0 && there.upper == 0 && there.below < 2 {
                                     rank = 30
+                                    if !w->protocols_have(base, c.c) {
+                                        rank = 330
+                                    }
                                 }
                                 if best.rank > rank {
                                     best = Step{ kind: Sk.Implicit, at: u32(i), rank: rank }
@@ -2296,6 +2385,12 @@ fn (w: mut Program)->next_step() Step {
         }
     }
     if best.rank == 1000 {
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if c.kind == Ck.Body && !c.done && c.d != 3 {
+                return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
@@ -2506,6 +2601,15 @@ fn (w: mut Program)->search() bool {
             w->add(again)
             return w->search()
         }
+        Sk.Infer => {
+            // Nothing around it says what it is given: what it does with that may.
+            var c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            w->infer_inside(c)
+            c.d = 3
+            w->add(c)
+            return w->search()
+        }
         Sk.Body => {
             var c: Con = w.s.cons[usize(step.at)]
             w->close(step.at)
@@ -2610,6 +2714,17 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
             }
         }
     }
+}
+
+// Whether a protocol that `base` is to conform to has a `.name` for everyone.
+fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
+    let first: u32 = w->begin_choices()
+    w->look_by_protocols(base, name)
+    let found: bool = w.s.choices.len() > usize(first)
+    for w.s.choices.len() > usize(first) {
+        w.s.choices->pop()
+    }
+    return found
 }
 
 fn (w: Program).says_self(g: u32) bool {
@@ -2718,12 +2833,41 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if other != 0 && !ways.contains(other) {
             ways->push(other)
         }
+        if u32(info.lit) == LIT_INT && b.upper == 0 {
+            // `500.squareRoot()`
+            let real: u32 = w->core_of(W_BIG_DOUBLE, [])
+            if !ways.contains(real) {
+                ways->push(real)
+            }
+        }
+    }
+    if w.s.loose && info.kind == V_PLAIN && b.upper == 0 && ways.len() > 0 {
+        // `same(["a"], [all["b"]])`: a list of optionals
+        let plain: u32 = ways[0]
+        if b.lower == 0 && w.unwrapped(plain) == 0 {
+            ways->push(w->optional(plain))
+        } else if w.is_core(plain, W_BIG_ARRAY) {
+            let element: u32 = w->head(w.types.part(plain, 0))
+            if w.types.kind(element) != Kd.Var && w.unwrapped(element) == 0 {
+                let maybe: u32 = w->optional(element)
+                ways->push(w->array(maybe))
+            }
+        }
     }
     let numbers: u32 = u32(1) << LIT_INT
     let number: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_INT
     if w.s.loose && b.upper == 0 && b.lower == 0 && (number || b.literals == numbers) {
         for name in LOOSE_TYPES {
             ways->push(w->core_of(name, []))
+        }
+    }
+    let texts: u32 = u32(1) << LIT_TEXT
+    let text: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_TEXT
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (text || b.literals == texts) {
+        // `["a", "b"].contains { isLetter($0) }`
+        let one: u32 = w->core_of(W_BIG_CHARACTER, [])
+        if info.kind != V_LITERAL || w->takes_literal(one, LIT_TEXT, info.node) {
+            ways->push(one)
         }
     }
     if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 {
@@ -2963,12 +3107,43 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         // The one that leaves less to its default values
         return count < w.types.arity(q)
     }
+    if w->types_go(x.decl, y.decl, As.Whole) {
+        return true
+    }
+    // `extension A where F == Never` and `extension A where F == any Error`: nobody has both, so
+    // what they take says which one is meant.
+    return (
+        holder_x != 0
+        && holder_y != 0
+        && w.subject(holder_x) == w.subject(holder_y)
+        && w.requirement_count(holder_x) > 0
+        && w.requirement_count(holder_y) > 0
+        && !w->types_go(x.decl, y.decl, As.Selves)
+        && !w->types_go(y.decl, x.decl, As.Selves)
+        && w->types_go(x.decl, y.decl, As.Taken)
+    )
+}
+
+// What of two declarations is compared: all there is, the types that they are of, or what they take
+enum As implements std::Equality {
+    Whole,
+    Selves,
+    Taken,
+}
+
+// Whether the types of `x` go where those of `y` do, its own type parameters being whatever they
+// are.
+fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
+    let p: u32 = w->type_of(x)
+    let q: u32 = w->type_of(y)
+    let holder_x: u32 = w.holder(x)
+    let holder_y: u32 = w.holder(y)
     let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
     w.s.ctx = saved.ctx
     let env: u32 = w.env
-    w.env = w->generics_of(x.decl)
+    w.env = w->generics_of(x)
     // `y` with variables for its parameters, `Self` too
-    let g: u32 = w->generics_of(y.decl)
+    let g: u32 = w->generics_of(y)
     var args = List<u32>.new()
     for _ in 0..<w.generics[usize(g)].all.len() {
         args->push(w->new_var(0))
@@ -2976,35 +3151,29 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
     let open_type: u32 = w->clear(w->substitute(q, g, pack, w.env))
     var at: u32 = g
-    for at > NO_GENERICS {
+    for at > NO_GENERICS && how != As.Taken {
         w->ask_requirements(at, pack, 0)
         at = w.generics[usize(at)].parent
     }
     var fits = true
-    if holder_x != 0 && holder_y != 0 {
-        let from: u32 = w->self_type(x.decl)
-        let to: u32 = w->clear(w->substitute(w->self_type(y.decl), g, pack, w.env))
+    if holder_x != 0 && holder_y != 0 && how != As.Taken {
+        let from: u32 = w->self_type(x)
+        let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)
     }
-    for i in 0..<count {
-        if fits {
+    for i in 0..<w.types.arity(p) {
+        if fits && how != As.Selves {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             fits = w->relate_heads(from, to, Ck.Convert, 0)
         }
     }
-    let score: u64 = w.s.score
     fits = fits && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
     w.member_vars->clear()
     w.new_members->clear()
     w.s = own saved
     w.env = env
-    if fits && score == 0 {
-        // Both ways the same: what is asked for beats what everyone has, and the nearer the
-        // farther.
-        return true
-    }
     return fits
 }
 

@@ -86,6 +86,9 @@ fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
     for i in first..<w.decls.len() {
         // Who writes them says nothing of the main actor.
         w.decls[i].flags |= D_NONISOLATED
+        if w.decls[i].access == 0 {
+            w.decls[i].access = u8(ACCESS_PUBLIC)
+        }
     }
 }
 

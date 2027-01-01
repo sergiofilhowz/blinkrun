@@ -368,8 +368,18 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return Val.nothing(type)
         }
         lang::Nk.RegexLiteral => {
-            m->unready("a regex literal")
-            return Val.nothing(m.ids.never)
+            let whole: String = m.w.p.src[usize(n.at)..<usize(n.end)].clone()
+            let text: Val = m->text_value(lang::regex_body(whole))
+            let decl: u32 = m.w.global_named(
+                m.w.module_of(m.decl_of(type)),
+                lang::W_X_REGEX_LITERAL,
+            )
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [m.w.types.part(type, 0)])
+            return m->call(
+                Request.of(decl, pack, 0, m.mark()),
+                vals([text]),
+                Val.nothing(lang::T_VOID),
+            )
         }
         _ => {
             m->say("this isn't a value")

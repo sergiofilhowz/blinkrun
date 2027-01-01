@@ -5,7 +5,7 @@
 // What gives something else leaves the errno for `_native_error()`.
 
 @_native("rt.system") func _ask(_ call: Int, _ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int) -> Int
-@_native("rt.flush") func _flush()
+@_native("rt.flush") public func _flush()
 @_native("rt.given") func _given(_ out: inout String, _ kind: Int, _ at: Int) -> Bool
 @_native("rt.exit") func _exit(_ code: Int)
 @_native("rt.class_above") func _classAbove(_ type: AnyClass) -> AnyClass?
