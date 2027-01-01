@@ -98,6 +98,25 @@ test "two keys with one symbol, and words that fit no symbol, are mistakes" {
     )
     testing::expect(both.contains("would generate the same symbol as “a.b.c”"))
     testing::expect(both.contains("(a_b__c)"))
+    testing::expect(both.contains("as “a_b__c”. Please"))
+    let all: String = refused(
+        """{ "sourceLanguage" : "en", "strings" : { "A B" : { "extractionState" : "manual" }, "aB" : { "extractionState" : "manual" }, "a+b" : { "extractionState" : "manual" }, "self" : { "extractionState" : "manual" }, "Self" : { "extractionState" : "manual" }, "!" : { "extractionState" : "manual" }, "h" : { "extractionState" : "manual", "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "%(c)x" } } } } } }""",
+    )
+    testing::expect(
+        all.contains(
+            "as “A B” and “aB”. Please change the key or disable symbol generation for this string. (a+b)",
+        ),
+    )
+    testing::expect(
+        all.contains(
+            "This key is too close to a reserved keyword in Swift. Please rename the key. (self)",
+        ),
+    )
+    testing::expect(!all.contains("(Self)"))
+    testing::expect(all.contains("It only contains characters that are invalid in Swift. (!)"))
+    testing::expect(
+        all.contains("Unable to create a Swift type from the format specifier “%(c)x”. (h)"),
+    )
     let one: String = refused(
         """{ "sourceLanguage" : "en", "strings" : { "a.b.c" : { "extractionState" : "manual" }, "a_b__c" : { } } }""",
     )
