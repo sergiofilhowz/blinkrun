@@ -55,6 +55,8 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
     /// Whether the app says itself when a case is over, and whether there is something to be looked at.
     var answers = false, shows = true
 
+    private static var upright = false
+
     func run(_ test: XCTestCase, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws {
         test.continueAfterFailure = true
         let device = XCUIDevice.shared
@@ -64,7 +66,11 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
         switch turn {
         case "left": device.orientation = .landscapeLeft
         case "right": device.orientation = .landscapeRight
-        default: if [.landscapeLeft, .landscapeRight].contains(device.orientation) { device.orientation = .portrait }  // somebody left it so
+        default:
+            #if !BLINKRUN_IOS
+            if !Self.upright { device.orientation = .portrait }  // other tests may have left it on its side, which it doesn't tell
+            Self.upright = true
+            #endif
         }
         defer {
             #if BLINKRUN_IOS
