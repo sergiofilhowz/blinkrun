@@ -51,6 +51,23 @@ extension View {
     public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
     @_disfavoredOverload public nonisolated func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, S: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable { searchable(text: text, tokens: tokens, isPresented: isPresented, placement: placement, prompt: prompt, token: token) }
 }
+/// The field is small, a button, until somebody touches it.
+public struct SearchToolbarBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), minimize = Self(own: 1) }
+/// Whether choosing the tab to search in begins the search.
+public struct TabSearchActivation: Sendable { let own: Int; public static let automatic = Self(own: 0), searchTabSelection = Self(own: 1) }
+public struct TextInputDictationActivation: Hashable, Sendable { let own: Int; public static let onSelect = Self(own: 0), onLook = Self(own: 1) }
+public struct TextInputDictationBehavior: Hashable, Sendable {
+    let own: TextInputDictationActivation?
+    public static let automatic = Self(own: nil)
+    public static func inline(activation: TextInputDictationActivation) -> Self { Self(own: activation) }
+}
+extension View {
+    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior") } }
+    @ViewBuilder public nonisolated func tabViewSearchActivation(_ a: TabSearchActivation) -> some View { if a.own == 0 { self } else { kept("tabViewSearchActivation") } }
+    public nonisolated func searchSelection(_ b: Binding<TextSelection?>) -> some View { kept("searchSelection", b) }
+    /// A phone that nobody speaks to writes nothing down either way.
+    public nonisolated func searchDictationBehavior(_ b: TextInputDictationBehavior) -> some View { self }
+}
 public struct ToolbarDefaultItemKind: Sendable, Equatable { let own: Int; public static let search = Self(own: 0), sidebarToggle = Self(own: 1), title = Self(own: 2) }
 /// Says where the field stands among the buttons.
 public struct DefaultToolbarItem: ToolbarContent, Basic {
