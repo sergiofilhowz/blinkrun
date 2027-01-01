@@ -213,7 +213,7 @@ struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configurat
 struct Badged<V: View>: Made {
     let own: V, badge: Text?
     func made(_ n: Node) -> some View {
-        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) } } else { own }
+        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", badge.words) } else { own }
     }
 }
 /// What something is called, and what it is worth, at the two ends of a row.

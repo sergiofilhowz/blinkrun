@@ -15,6 +15,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     required init?(coder: NSCoder) { nil }
     override var part: AskedPart? { AskedPart(.pickerWheel, [], frame: superview.map { p in p.convert(CGRect(x: frame.minX, y: 0, width: frame.width, height: p.bounds.height), to: nil) }) }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
+    override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
+    /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
+    private var isChosen: Bool {
+        guard let p = superview as? UIPickerView, let d = p.superview as? UIDatePicker else { return false }
+        return d.datePickerMode == .date || d.datePickerMode == .dateAndTime && p.subviews.first { $0 is Wheel } !== self
+    }
     override func layoutSubviews() { super.layoutSubviews(); let n = rows; if contentSize.width != bounds.width { rows = n } }
 
     /// The row it goes to, or that is the nearest to its middle.

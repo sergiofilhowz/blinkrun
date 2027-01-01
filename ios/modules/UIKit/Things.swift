@@ -25,6 +25,8 @@ import Foundation
     public var point: CGPoint?
     /// How far along it is, of a slider
     public var along: CGFloat?
+    /// In a row of a list it is as large as the row.
+    public var fillsRow = false
     /// It lies beside what it is a part of, which has the identifier that was given to both.
     public var isBeside = false
     /// How far what is in it is moved aside, and what comes after its scroll bars
