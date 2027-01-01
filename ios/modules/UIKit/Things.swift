@@ -181,7 +181,7 @@ final class AskedPiece: UIAccessibilityElement {
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : t.kind == .cell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView, t.kind != .pickerWheel { t.bars(s) }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
@@ -195,7 +195,7 @@ final class AskedPiece: UIAccessibilityElement {
         return name.contains(".") && !name.hasPrefix("SwiftUI.")
     }
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
-    /// From the top to the bottom, and those of a line from one side to the other. A row is one line, whatever it has over each other.
+    /// From the top to the bottom, and those of a line from one side to the other. A row of a table is one line, whatever it has over each other; one of SwiftUI's isn't.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
