@@ -160,7 +160,7 @@ extension UIEditMenuInteractionDelegate {
         if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
         guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
         if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
-        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) })
+        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) }, lifted: { [weak view] in view.map { [$0] } ?? [] })
     }
     public func dismissMenu() { Menus.close() }
 }

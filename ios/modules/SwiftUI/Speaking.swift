@@ -119,7 +119,7 @@ extension Marked {
             }
             return [voice { v in if how == .combine { Self.merge(inside, into: v) } }]
         case "accessibilityRepresentation", "accessibilityChildren": let all = (node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []; return all.isEmpty ? own.spoken() : all
-        case "kind", "one", "stepper", "choice", "menu", "sign", "worth", "well", "sought": return Asked.isOn ? kinds() : own.spoken()
+        case "kind", "one", "stepper", "choice", "pick", "along", "menu", "sign", "worth", "well", "sought": return Asked.isOn ? kinds() : own.spoken()
         case "labelled":
             if Asked.isOn { return labelled(words(values[0])) }
             let inside = own.spoken().filter { !$0.accessibilityTraits.contains(.image) }
@@ -141,7 +141,14 @@ extension Marked {
         case "accessibilityLabel": return each { $0.accessibilityLabel = words(values[0]) }
         case "accessibilityValue": return each { $0.accessibilityValue = words(values[0]) }
         case "accessibilityHint": return each { $0.accessibilityHint = words(values[0]) }
-        case "accessibilityIdentifier": return each { $0.accessibilityIdentifier = values[0] as? String }
+        case "accessibilityIdentifier":
+            return each {
+                let name = values[0] as? String, more = ($0 as? Voiced)?.more
+                guard more?.isBeside != true else { return }
+                $0.accessibilityIdentifier = name
+                guard more?.kind == .stepper, let name, !name.isEmpty else { return }
+                for case let b as Voiced in more?.inside ?? [] { b.accessibilityIdentifier = "\(name)-\(b.accessibilityIdentifier ?? "")" }
+            }
         case "accessibilityInputLabels": return each { $0.accessibilityUserInputLabels = (values[0] as? [Text])?.map(\.words) }
         case "accessibilityAddTraits": return each { $0.accessibilityTraits.formUnion(UIAccessibilityTraits(values[0] as! AccessibilityTraits)) }
         case "accessibilityRemoveTraits": return each { $0.accessibilityTraits.subtract(UIAccessibilityTraits(values[0] as! AccessibilityTraits)) }

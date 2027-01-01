@@ -31,6 +31,8 @@ final class HostingScrollView: UIScrollView {
     }
     private let kept = Written()
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
+    override var isRows: Bool { node is ListNode }
+    override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
     override func went(from: Going, to: Going) { (node as? ScrollNode)?.went(from, to) }
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }

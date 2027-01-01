@@ -77,6 +77,7 @@ import UIKit
             (s.identifier, s.label, s.title) = (w[7], w[8], w[9])
             switch w[10].first { case "s": s.value = String(w[10].dropFirst()); case "n": s.value = Int(w[10].dropFirst()) ?? 0; default: break }
             s.placeholderValue = w[11].isEmpty ? nil : String(w[11].dropFirst())
+            if s.value == nil, let hint = s.placeholderValue { (s.value, s.isHollow) = (hint, true) }
             above.removeLast(max(0, above.count - depth))
             if let up = above.last { up.kids.append(s); s.up = up } else if root == nil { root = s; s.pid = talk!.pid }
             s.isMain = s.elementType == .window && root?.kids.count == 1
@@ -150,13 +151,14 @@ import UIKit
 
 /// The line to an app that is open.
 @MainActor private final class Talk {
-    private let file: Int32
+    private let file: Int32, path: String
     let pid: pid_t
     private(set) var isOver = false
     private static var count = 0
     init(_ arguments: [String], _ environment: [String: String]) throws {
         Self.count += 1
-        let path = NSTemporaryDirectory() + "asks-\(Self.count)", door = socket(AF_UNIX, SOCK_STREAM, 0)
+        path = NSTemporaryDirectory() + "asks-\(Self.count)"
+        let path = path, door = socket(AF_UNIX, SOCK_STREAM, 0)
         unlink(path)
         guard door >= 0, _socketAddress(path, { bind(door, $0, $1) }) == 0, listen(door, 1) == 0 else { throw XCUIError(why: "no socket at \(path): \(String(cString: strerror(errno)))") }
         defer { close(door); unlink(path) }
@@ -166,7 +168,7 @@ import UIKit
         while true {
             var one = pollfd(fd: door, events: Int16(POLLIN), revents: 0)
             if poll(&one, 1, 50) > 0 { break }
-            if let over = try? String(contentsOfFile: path + ".over", encoding: .utf8) { throw XCUIError(why: "it ended with \(over) before it was open") }
+            if let why = Self.why(path) { throw XCUIError(why: "it ended before it was open, \(why)") }
             if ProcessInfo.processInfo.systemUptime > end { throw XCUIError(why: "it isn't open after 60 s") }
         }
         file = accept(door, nil, nil)
@@ -200,8 +202,23 @@ import UIKit
         guard let all = Self.read(file, count) else { over(); return nil }
         return all
     }
-    private func over() { if !isOver { isOver = true; close(file) } }
-    func end() { if !isOver { if pid > 0 { kill(pid, SIGKILL) }; var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; over() } }
+    /// It closed the line by itself: if it didn't mean to, the test says why.
+    private func over() {
+        guard !isOver else { return }
+        isOver = true
+        close(file)
+        let end = ProcessInfo.processInfo.systemUptime + 2
+        while Self.why(path) == nil, ProcessInfo.processInfo.systemUptime < end { usleep(5000) }
+        if let why = Self.why(path), !why.isEmpty { _XCTSystemFail("The app crashed, \(why)") }
+    }
+    /// How the app of a socket ended, in words; "" where it meant to.
+    private static func why(_ path: String) -> String? {
+        guard let all = try? String(contentsOfFile: path + ".over", encoding: .utf8), let code = all.split(separator: "\n").first.flatMap({ Int($0) }) else { return nil }
+        guard code != 0, code != 265 else { return "" }
+        let lines = all.split(separator: "\n").dropFirst(), told = lines.filter { $0.hasPrefix("not ready: ") || $0.hasPrefix("not understood: ") || $0.hasPrefix("Fatal error") || $0.contains("Fatal error: ") }
+        return (code > 256 ? "by signal \(code - 256)" : "with \(code)") + ((told.isEmpty ? lines.suffix(6) : told.prefix(6)).map { "\n" + $0 }.joined())
+    }
+    func end() { if !isOver { if pid > 0 { kill(pid, SIGKILL) }; var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; isOver = true; close(file) } }
 }
 
 // MARK: The phone

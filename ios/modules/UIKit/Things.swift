@@ -23,6 +23,10 @@ import Foundation
     public var hasFocus = false
     /// Where a finger goes for it, when that isn't its middle
     public var point: CGPoint?
+    /// How far along it is, of a slider
+    public var along: CGFloat?
+    /// It lies beside what it is a part of, which has the identifier that was given to both.
+    public var isBeside = false
     public init(_ k: Kind? = nil, _ inside: [NSObject]? = nil, byPlace: Bool = false, frame: CGRect? = nil, symbol: String? = nil) { (kind, self.inside, self.byPlace, self.frame, self.symbol) = (k, inside, byPlace, frame, symbol) }
 }
 /// An element that only a test finds: there is no view for it.
@@ -81,10 +85,7 @@ final class AskedPiece: UIAccessibilityElement {
         case let a as UITextView: t.hasFocus = a.isFirstResponder; if a.isField { if a.text.isEmpty { t.placeholder = t.label }; t.label = "" } else if t.label == a.text { t.label = "" }; if t.value == nil, !a.text.isEmpty { t.value = a.text }
         default: break
         }
-        // What a question or a sheet is over can't be reached.
-        var over: [NSObject]?
-        if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true }) { over = Array(w.subviews[i...]) }
-        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        let inside = part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && $0 is UIImageView && (view as! UIButton).currentTitle == nil) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         t.kids = inside.flatMap { of($0, t.isEnabled) }
         if part?.byPlace == true { sort(&t.kids) }
         if let s = view as? UIScrollView { t.bars(s) }
@@ -177,7 +178,7 @@ final class AskedPiece: UIAccessibilityElement {
         return did
     }
     /// How far along a slider is
-    var part_: CGFloat? { value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
+    var part_: CGFloat? { part?.along ?? value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
     func turnWheel(to v: String) -> Bool {
         guard let w = who as? Wheel, let p = w.superview as? UIPickerView else { return false }
         return p.turn(w, to: v)

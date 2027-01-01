@@ -39,7 +39,18 @@ extension Box {
             // Only the page that shows is there.
             let r = seen(frame), here = b.own.spoken().flatMap { ($0 as? UIScrollView)?.accessibilityElements as? [NSObject] ?? [$0] }.filter { o in let f = (o as? UIResponder)?.part?.frame ?? (o as? UIView).map { $0.convert($0.bounds, to: nil) } ?? o.accessibilityFrame; return f.intersection(r).width > 1 }
             return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: here)])] + (n > 0 ? [piece(.pageIndicator, value: "page \(at + 1) of \(n)", at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
-        case let b as RowBox: return cell(b.own.spoken(), b.frame)
+        case let b as RowBox:
+            guard let side = b.side, side.aside.to > 0 else { return cell(b.own.spoken(), b.frame) }
+            // It is where it was moved to, and the buttons at its side are in it.
+            let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
+            func move(_ o: NSObject) { if let v = o as? Voiced { v.more = v.more ?? AskedPart(); v.more!.frame = (v.more!.frame ?? v.accessibilityFrame).offsetBy(dx: by, dy: 0); v.more!.inside?.forEach(move) } }
+            inside.forEach(move)
+            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r in
+                let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
+                p.act = one.press
+                return p
+            }
+            return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
         case let b as HeadBox: return cell(b.own.spoken(), b.frame.insetBy(dx: b.side, dy: 0))
         default: return nil
         }
@@ -121,7 +132,18 @@ extension Marked {
         case "stepper":
             let buttons = all.suffix(2), rest = all.dropLast(2), label = words(values[0]) ?? rest.first?.accessibilityLabel, value = values[1] as? String
             for b in buttons { let n = b.accessibilityLabel ?? ""; b.accessibilityValue = value; (b as? Voiced)?.accessibilityIdentifier = n; b.accessibilityLabel = [label, n].compactMap { $0 }.joined(separator: ", ") }
+            for case let v as Voiced in rest { v.more = v.more ?? AskedPart(); v.more!.isBeside = true }
             return [voice { $0.accessibilityLabel = label; $0.accessibilityValue = value; $0.more = AskedPart(.stepper, Array(buttons)) }] + rest
+        case "along":
+            for case let v as Voiced in all { v.more?.along = values[0] as? CGFloat }
+            return all
+        case "pick":
+            // In a list the button is the whole line, and its name lies over it.
+            guard let b = all.last as? Voiced, all.count > 1 else { return all }
+            let r = b.more?.frame ?? b.accessibilityFrame
+            b.more?.frame = CGRect(x: frame.minX, y: r.minY, width: frame.width, height: r.height)
+            for case let v as Voiced in all.dropLast() { v.more = v.more ?? AskedPart(); v.more!.isBeside = true }
+            return [b] + all.dropLast()
         case "choice":
             for case let v as Voiced in all {
                 let now = v.accessibilityLabel

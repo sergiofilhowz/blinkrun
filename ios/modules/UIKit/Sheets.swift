@@ -24,8 +24,6 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); place() }
-    /// Only what it shows can be reached.
-    var hidesBelow: Bool { !goes && (way != .sheet || shade > 0 || !isGlass) }
     override var part: AskedPart? {
         guard let c = shown, let view = c.viewIfLoaded else { return nil }
         // A tap beside what is shown sends it away.
