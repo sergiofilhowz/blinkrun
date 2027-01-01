@@ -5645,18 +5645,25 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
         let score: u64 = w.s.score
         w.s.dearer = false
+        w.s.in_any = false
         if w->unify(v, type) && w->search() {
             w->undo(m)
             let best: ?Solution = w.s.best
+            let past: u64 = u64(SC_VIA_OPTIONAL)
             // `a ? 1.5 : b ? 2 : 0`: an `Int` in there only goes with the 1.5 in an `Any`.
-            var past: u64 = u64(SC_DISFAVORED)
-            if info.kind == V_IMPLICIT {
-                // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
-                past = u64(SC_VIA_OPTIONAL)
-            }
-            if best == null || (best.score >> past) <= (score >> past) {
+            let apart: bool = w.s.in_any && b.literals != 0 && b.lower == 0
+            w.s.in_any = w.s.in_any || (type == T_ANY && !is_any)
+            if (
+                !apart
+                && (
+                    info.kind != V_IMPLICIT
+                    || best == null
+                    || (best.score >> past) <= (score >> past)
+                )
+            ) {
                 return true
             }
+            // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
             found = true
             continue
         }
