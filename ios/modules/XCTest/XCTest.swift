@@ -225,12 +225,12 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
         _ = w.over(r)
     }
     public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async { _ = await waiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
-    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail("Asynchronous wait failed: " + said, f, l) }
+    private nonisolated func say(_ w: XCTWaiter, _ said: String, _ kind: String = "Asynchronous wait failed: ") { let (f, l) = w.place ?? Going.caller(); Going.fail(kind + said, f, l) }
     nonisolated open func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {
         say(w, "Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
     }
     nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\".") }
-    nonisolated open func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) { say(w, "Fulfilled inverted expectation \"\(e.expectationDescription)\".") }
+    nonisolated open func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) { say(w, "Fulfilled inverted expectation \"\(e.expectationDescription)\".", "") }
     nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Interrupted by timeout of containing waiter") }
 
     // MARK: Measuring
