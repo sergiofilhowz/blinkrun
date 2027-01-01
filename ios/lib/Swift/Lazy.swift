@@ -47,13 +47,8 @@ extension LazyCollectionProtocol {
 extension LazyCollectionProtocol where Element: Collection {
     func joined() -> LazyCollection<FlattenCollection<Elements>> { return LazySequence(_base: FlattenSequence(_base: elements)) }
 }
-extension LazyCollectionProtocol where Self: BidirectionalCollection, Elements: BidirectionalCollection {
-    func reversed() -> LazyCollection<ReversedCollection<Elements>> { return LazySequence(_base: ReversedCollection(_base: elements)) }
-}
 extension Slice: LazySequenceProtocol where Base: LazySequenceProtocol {}
-extension Slice: LazyCollectionProtocol where Base: LazyCollectionProtocol {}
 extension ReversedCollection: LazySequenceProtocol where Base: LazySequenceProtocol {}
-extension ReversedCollection: LazyCollectionProtocol where Base: LazyCollectionProtocol {}
 
 // ---- what anything is that is lazy ----
 

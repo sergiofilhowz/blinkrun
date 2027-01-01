@@ -181,15 +181,20 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     public enum TemplateRenderingMode: Sendable { case template, original }
     public enum Scale: Sendable { case small, medium, large }
     public enum Orientation: UInt8, CaseIterable, Sendable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
-    enum Own { case ui(UIImage), named(String), symbol(String), pixels(CGImage, CGFloat), drawn(CGSize, (inout GraphicsContext) -> Void) }
+    enum Own { case ui(UIImage), named(String, Bundle), symbol(String), pixels(CGImage, CGFloat), drawn(CGSize, (inout GraphicsContext) -> Void) }
     let own: Own
     private(set) var looks: [(String, Any)] = []
     /// What is read of it: its own words, or nothing.
     var label: Text?, silent = false
     public nonisolated init(uiImage: UIImage) { own = .ui(uiImage) }
-    public nonisolated init(_ name: String, bundle: Bundle? = nil) { own = .named(name) }
-    public nonisolated init(_ name: String, bundle: Bundle? = nil, label: Text) { own = .named(name); self.label = label }
-    public nonisolated init(decorative name: String, bundle: Bundle? = nil) { own = .named(name); silent = true }
+    public nonisolated init(_ name: String, bundle: Bundle? = nil) { own = .named(name, bundle ?? .main) }
+    public nonisolated init(_ name: String, bundle: Bundle? = nil, label: Text) { own = .named(name, bundle ?? .main); self.label = label }
+    public nonisolated init(decorative name: String, bundle: Bundle? = nil) { own = .named(name, bundle ?? .main); silent = true }
+    public nonisolated init(_ r: ImageResource) { own = .named(r.name, r.bundle) }
+    public nonisolated init(_ r: ImageResource, label: Text) { own = .named(r.name, r.bundle); self.label = label }
+    public nonisolated init(decorative r: ImageResource) { own = .named(r.name, r.bundle); silent = true }
+    /// The picture of an app's catalogue that it names
+    nonisolated var kept: UIImage? { if case .named(let n, let b) = own { Catalogue.of(b).picture(n) } else { nil } }
     public nonisolated init(systemName: String) { own = .symbol(systemName) }
     public nonisolated init(systemName: String, variableValue: Double?) { own = .symbol(systemName) }
     public nonisolated init(_ c: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) { own = Self.turned(c, scale, orientation); self.label = label }
@@ -199,10 +204,17 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
         return o == .up ? .pixels(c, scale) : .ui(UIImage(cgImage: c, scale: scale, orientation: way))
     }
     public nonisolated init(size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, renderer: @escaping (inout GraphicsContext) -> Void) { own = .drawn(size, renderer); self.label = label }
-    public nonisolated static func == (a: Image, b: Image) -> Bool { guard a.looks.map({ $0.0 }) == b.looks.map({ $0.0 }), alikeAll(a.looks.map { $0.1 }, b.looks.map { $0.1 }) else { return false }; return switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x), .named(let y)), (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
+    public nonisolated static func == (a: Image, b: Image) -> Bool { guard a.looks.map({ $0.0 }) == b.looks.map({ $0.0 }), alikeAll(a.looks.map { $0.1 }, b.looks.map { $0.1 }) else { return false }; return switch (a.own, b.own) { case (.ui(let x), .ui(let y)): x === y; case (.named(let x, let b), .named(let y, let c)): x == y && b === c; case (.symbol(let x), .symbol(let y)): x == y; case (.pixels(let x, _), .pixels(let y, _)): x === y; default: false } }
     private nonisolated func look(_ n: String, _ v: Any) -> Image { var i = self; i.looks.append((n, v)); return i }
     public nonisolated func resizable(capInsets: EdgeInsets = EdgeInsets(), resizingMode: ResizingMode = .stretch) -> Image { look("resizable", (capInsets, resizingMode)) }
     public nonisolated func renderingMode(_ m: TemplateRenderingMode?) -> Image { look("renderingMode", m as Any) }
+    /// As bars show one: its shape in their colour, unless it says to be as it is; and as large as it is.
+    nonisolated var barred: Image {
+        var i = self
+        i.looks.removeAll { $0.0 == "resizable" }
+        let u: UIImage? = if case .ui(let u) = own { u } else { kept }
+        return i.looks.contains { $0.0 == "renderingMode" } || u?.renderingMode == .alwaysOriginal ? i : i.renderingMode(.template)
+    }
     public nonisolated func interpolation(_ i: Interpolation) -> Image { look("interpolation", i) }
     public nonisolated func antialiased(_ on: Bool) -> Image { look("antialiased", on) }
     public nonisolated func symbolRenderingMode(_ m: SymbolRenderingMode?) -> Image { look("symbolRenderingMode", m as Any) }

@@ -194,7 +194,7 @@ struct Side {
     /// What a view says of its own size
     private func own(_ i: Int, _ axis: Int) {
         guard let v = items[i].view, !items[i].stands else { return }
-        let words = v as? UILabel, wraps = v.wraps
+        let words = v as? UILabel, wraps = v.wrapsWords
         items[i].wraps = wraps
         words?.given = wide(i)
         let n = v.intrinsicContentSize, own = axis == 0 ? n.width : n.height

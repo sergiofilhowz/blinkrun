@@ -65,7 +65,7 @@ final class Stage: UIView {
         plate.transform = .identity
         switch way {
         case .sheet:
-            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = s.height(most), r = s.preferredCornerRadius, all = heights, low = all[0].high
+            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
             let high = reach.map { max($0, low) } ?? (own < most ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
             isGlass = high < full
             if isGlass {
@@ -83,11 +83,12 @@ final class Stage: UIView {
                 below?.covered(by: self, nil)
             }
             plate.safe = UIEdgeInsets(top: window?.windowScene == nil ? max(0, Phone.current.statusBar - plate.frame.minY) : 0, left: 0, bottom: safe.bottom, right: 0)
-            plate.overBar = 16
-            grabber.isHidden = !s.prefersGrabberVisible
+            if fills { plate.safe = safe }
+            plate.overBar = fills ? 0 : 16
+            grabber.isHidden = fills || !s.prefersGrabberVisible
             grabber.frame = CGRect(x: bounds.midX - 30, y: 6, width: 60, height: 4)
         case .question:
-            let v = view as! QuestionView, size = CGSize(width: v.wide, height: v.fit())
+            let v = view as! QuestionView, size = CGSize(width: v.wide, height: v.fit(end - safe.top - 8))
             isGlass = true
             if v.isBalloon { (plate.frame, tip) = c.popoverPresentationController!.place(size, in: self, safe: safe, end: end) }
             else { plate.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: ((safe.top + end - size.height) / 2).rounded(), width: size.width, height: size.height) }
@@ -114,19 +115,22 @@ final class Stage: UIView {
     /// A sheet begins below what the screen keeps clear. In a window without a scene it begins at the top, and keeps clear of the hour itself.
     private var edges: UIEdgeInsets { window.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
     /// As high as it gets.
-    private var full: CGFloat { bounds.height - edges.top - (below == nil ? 0 : 10) }
+    private var full: CGFloat { fills ? bounds.height : bounds.height - edges.top - (below == nil ? 0 : 10) }
+    /// On a phone that lies on its side a sheet takes all of the screen, if the app doesn't want it at an edge.
+    var fills: Bool { way == .sheet && window?.windowScene != nil && traitCollection.verticalSizeClass == .compact && shown?.sheetPresentationController?.prefersEdgeAttachedInCompactHeight != true }
     /// Where it may stand, the lowest first.
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
         guard let s = shown?.sheetPresentationController else { return [] }
         let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
+        if fills { return [(full, s.now ?? .large())] }
         return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
     }
     /// What it is taken by, in its own places, if it can be.
-    private var grab: CGRect? { guard way == .sheet, let s = shown?.sheetPresentationController, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
+    private var grab: CGRect? { guard way == .sheet, !fills, let s = shown?.sheetPresentationController, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
     private var held: CGFloat { reach ?? plate.bounds.height }
     /// Whether it goes with a finger that moves up or down, and not what scrolls in it.
     func takes(_ d: CGFloat, from s: UIScrollView) -> Bool {
-        guard way == .sheet, let how = shown?.sheetPresentationController else { return false }
+        guard way == .sheet, !fills, let how = shown?.sheetPresentationController else { return false }
         return d < 0 ? how.prefersScrollingExpandsWhenScrolledToEdge && held < (heights.last?.high ?? 0) - 0.5 : s.contentOffset.y <= s.ends.y.lowerBound + 0.5
     }
     fileprivate func taken() -> CGFloat { moving?.invalidate(); (moving, goal) = (nil, nil); reach = held; return held }
@@ -336,6 +340,7 @@ private final class Pulls: UIGestureRecognizer {
     private var start = CGPoint.zero, before = CGPoint.zero, began = 0.0, from: (finger: CGFloat, up: CGFloat) = (0, 0), isOut = false
     init(_ s: Stage) { held = s; super.init(target: nil, action: nil) }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
+        if held?.fills == true { state = .failed; return }
         guard fingers.count == 1, let f = fingers.first else { return }
         let p = f.location(in: nil)
         (start, before, began, time, steps, under, over) = (p, p, f.timestamp, f.timestamp, (0, nil), nil, 0)
@@ -400,8 +405,7 @@ private final class Pulls: UIGestureRecognizer {
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
-    var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { tell(self) } } }
-    private func tell(_ v: UIView) { v.safeAreaInsetsDidChange(); v.subviews.forEach(tell) }
+    var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
 }
@@ -438,7 +442,7 @@ extension UISheetPresentationController {
 extension UIPopoverPresentationController {
     /// Under what it comes from or over it, where there is room, with an arrow that ends there; else in its middle.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
-        let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { $0.convert(sourceRect.isNull ? $0.bounds : sourceRect, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
+        let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
         let x = max(10, min(all.maxX - 10 - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
         func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
         // Over it, under it, before it or after it: wherever its middle can be that of what it comes from, and else where it has to move aside.
@@ -513,19 +517,24 @@ final class QuestionView: UIView {
         l.attributedText = NSAttributedString(string: s ?? "", attributes: [.font: f, .foregroundColor: i, .paragraphStyle: p])
     }
     /// Puts all in its place and says how high it is.
-    func fit() -> CGFloat {
+    /// Where there is hardly room for its fields, what is over them comes closer.
+    func fit(_ most: CGFloat) -> CGFloat {
+        let high = fit(less: 0)
+        return high > most && c.textFields?.isEmpty == false ? fit(less: min(20, high - most)) : high
+    }
+    private func fit(less: CGFloat) -> CGFloat {
         let dark = traitCollection.userInterfaceStyle == .dark
         words.vibrance = dark ? 0.302 : 0.4
         let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
         func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
         set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? .left : .center, 0)
         set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : .left, 2)
-        var y: CGFloat = 65 / px
-        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 : y, width: room.width, height: h); y = title.frame.maxY }
+        var y: CGFloat = 65 / px - less * 0.4
+        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         plates = []
         let fields = c.textFields ?? []
-        if !fields.isEmpty { y = (y + 16).rounded() }
+        if !fields.isEmpty { y = (y + 16 - less * 0.6).rounded() }
         if !fields.isEmpty { plates = [CGRect(x: 15, y: y, width: wide - 30, height: 48 * CGFloat(fields.count))] }
         for f in fields {
             if f.superview !== self { addSubview(f) }

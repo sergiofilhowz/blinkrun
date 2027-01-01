@@ -88,17 +88,7 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
     var scope: u32 = c.c
     if w.node(c.node).kind == Nk.Closure {
         scope = w->closure_scope(c.node, w->clear(c.a), c.c)
-        // What is declared before it
-        let list: u32 = w.node(body).a
-        for i in 0..<w.p.tree.count(list) {
-            let one: u32 = w.p.tree.item(list, i)
-            if w.node(one).end > w.node(node).at {
-                break
-            }
-            if w.node(one).kind == Nk.Var && !w.names_any(one, names) {
-                scope = w->local_vars(one, scope)
-            }
-        }
+        scope = w->scope_before(body, node, scope, names)
         w.problems->keep_first(problems)
     }
     w.s.scope = scope
@@ -130,6 +120,52 @@ fn (w: mut Program)->learn_from(node: u32, c: Con, body: u32, names: []u32, open
         }
     }
     return learned
+}
+
+// What is declared in a body before `node`, and around it, but for what only these names say
+fn (w: mut Program)->scope_before(body: u32, node: u32, scope: u32, names: []u32) u32 {
+    if body == 0 || w.node(body).at > w.node(node).at || w.node(body).end < w.node(node).end {
+        return scope
+    }
+    let n: Node = w.node(body)
+    var at: u32 = scope
+    match n.kind {
+        Nk.Block => {
+            for i in 0..<w.p.tree.count(n.a) {
+                let one: u32 = w.p.tree.item(n.a, i)
+                if w.node(one).end > w.node(node).at {
+                    return w->scope_before(one, node, at, names)
+                }
+                if w.node(one).kind == Nk.Var && !w.names_any(one, names) {
+                    at = w->local_vars(one, at)
+                }
+            }
+        }
+        Nk.For => {
+            let block: u32 = w.field(n.a, FOR_BLOCK)
+            if w.node(block).at <= w.node(node).at {
+                if !w.names_any(w.field(n.a, FOR_OVER), names) {
+                    at = w->for_scope(body, at)
+                }
+                return w->scope_before(block, node, at, names)
+            }
+        }
+        Nk.If, Nk.While => {
+            if w.node(n.b).at <= w.node(node).at && w.node(node).end <= w.node(n.b).end {
+                if !w.part_names(n.kind, 'l', n.a, names) {
+                    at = w->conditions(n.a, at)
+                }
+                return w->scope_before(n.b, node, at, names)
+            }
+            if n.kind == Nk.If {
+                return w->scope_before(n.c, node, at, names)
+            }
+        }
+        Nk.Do, Nk.Repeat, Nk.Defer => return w->scope_before(n.a, node, at, names)
+        Nk.Labeled => return w->scope_before(n.b, node, at, names)
+        _ => {}
+    }
+    return at
 }
 
 // The variables of this solver that are open in a type
@@ -168,7 +204,12 @@ fn (w: Program).values_in(node: u32, deep: bool, out: mut List<u32>) {
                 w.values_in(w.node(x).b, deep, mut out)
             }
         }
-        Nk.Do, Nk.Return, Nk.Throw => w.values_in(n.a, deep, mut out)
+        Nk.Do, Nk.Return, Nk.Throw, Nk.Repeat, Nk.Defer => w.values_in(n.a, deep, mut out)
+        Nk.Labeled => w.values_in(n.b, deep, mut out)
+        Nk.For => {
+            w.values_in(w.field(n.a, FOR_OVER), deep, mut out)
+            w.values_in(w.field(n.a, FOR_BLOCK), deep, mut out)
+        }
         Nk.Var => w.values_of(n.a, deep, mut out)
         Nk.Bind, Nk.ConditionLet => w.values_in(n.b, deep, mut out)
         Nk.Assign => out->push(node)

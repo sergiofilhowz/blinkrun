@@ -462,7 +462,7 @@ extension Dictionary.Values: CustomStringConvertible, CustomDebugStringConvertib
     var description: String { return Array(self).description }
     var debugDescription: String { return "Dictionary.Values(" + description + ")" }
 }
-struct _DictionaryKey: CodingKey {
+struct _DictionaryCodingKey: CodingKey {
     let stringValue: String
     let intValue: Int?
     init(stringValue: String) { self.stringValue = stringValue; intValue = Int(stringValue) }
@@ -472,17 +472,35 @@ protocol CodingKeyRepresentable {
     var codingKey: any CodingKey { get }
     init?<T: CodingKey>(codingKey: T)
 }
+extension String: CodingKeyRepresentable {
+    var codingKey: any CodingKey { return _DictionaryCodingKey(stringValue: self) }
+    init?<T: CodingKey>(codingKey: T) { self = codingKey.stringValue }
+}
+extension Int: CodingKeyRepresentable {
+    var codingKey: any CodingKey { return _DictionaryCodingKey(intValue: self) }
+    init?<T: CodingKey>(codingKey: T) {
+        guard let number = codingKey.intValue else { return nil }
+        self = number
+    }
+}
+extension RawRepresentable where Self: CodingKeyRepresentable, RawValue: CodingKeyRepresentable {
+    var codingKey: any CodingKey { return rawValue.codingKey }
+    init?<T: CodingKey>(codingKey: T) {
+        guard let raw = RawValue(codingKey: codingKey) else { return nil }
+        self.init(rawValue: raw)
+    }
+}
 extension Dictionary: Encodable where Key: Encodable, Value: Encodable {
     func encode(to encoder: any Encoder) throws {
         if Key.self == String.self {
-            var c = encoder.container(keyedBy: _DictionaryKey.self)
-            for (key, value) in self { try c.encode(value, forKey: _DictionaryKey(stringValue: key as! String)) }
+            var c = encoder.container(keyedBy: _DictionaryCodingKey.self)
+            for (key, value) in self { try c.encode(value, forKey: _DictionaryCodingKey(stringValue: key as! String)) }
         } else if Key.self == Int.self {
-            var c = encoder.container(keyedBy: _DictionaryKey.self)
-            for (key, value) in self { try c.encode(value, forKey: _DictionaryKey(intValue: key as! Int)) }
+            var c = encoder.container(keyedBy: _DictionaryCodingKey.self)
+            for (key, value) in self { try c.encode(value, forKey: _DictionaryCodingKey(intValue: key as! Int)) }
         } else if Key.self is any CodingKeyRepresentable.Type {
-            var c = encoder.container(keyedBy: _DictionaryKey.self)
-            for (key, value) in self { try c.encode(value, forKey: _DictionaryKey(stringValue: (key as! any CodingKeyRepresentable).codingKey.stringValue)) }
+            var c = encoder.container(keyedBy: _DictionaryCodingKey.self)
+            for (key, value) in self { try c.encode(value, forKey: _DictionaryCodingKey(stringValue: (key as! any CodingKeyRepresentable).codingKey.stringValue)) }
         } else {
             var c = encoder.unkeyedContainer()
             for (key, value) in self {
@@ -496,10 +514,10 @@ extension Dictionary: Decodable where Key: Decodable, Value: Decodable {
     init(from decoder: any Decoder) throws {
         self.init()
         if Key.self == String.self {
-            let c = try decoder.container(keyedBy: _DictionaryKey.self)
+            let c = try decoder.container(keyedBy: _DictionaryCodingKey.self)
             for key in c.allKeys { self[key.stringValue as! Key] = try c.decode(Value.self, forKey: key) }
         } else if Key.self == Int.self {
-            let c = try decoder.container(keyedBy: _DictionaryKey.self)
+            let c = try decoder.container(keyedBy: _DictionaryCodingKey.self)
             for key in c.allKeys {
                 guard let number = key.intValue else {
                     throw DecodingError.typeMismatch(Int.self, DecodingError.Context(codingPath: decoder.codingPath + [key], debugDescription: "Expected Int key but found String key instead."))
@@ -507,7 +525,7 @@ extension Dictionary: Decodable where Key: Decodable, Value: Decodable {
                 self[number as! Key] = try c.decode(Value.self, forKey: key)
             }
         } else if let type = Key.self as? any CodingKeyRepresentable.Type {
-            let c = try decoder.container(keyedBy: _DictionaryKey.self)
+            let c = try decoder.container(keyedBy: _DictionaryCodingKey.self)
             for key in c.allKeys {
                 guard let made = type.init(codingKey: key) else {
                     throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "Could not convert key to type \(Key.self)")

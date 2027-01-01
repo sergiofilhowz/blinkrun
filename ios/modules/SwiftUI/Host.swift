@@ -13,6 +13,8 @@
     var fingers: [ObjectIdentifier: Touching] = [:], seconds: [ObjectIdentifier: Touching] = [:], held: [Touching] = []
     /// The view with the focus, when it isn't a field's.
     weak var focused: Node?
+    private(set) var focusing: Focusing?
+    func hears(_ r: Reader) -> FocusedValues? { let f = focusing ?? Focusing(); focusing = f; return f.add(r) }
     /// For one picture, in no window: its canvases are drawn all the same.
     var still = false
     /// How many bodies were asked for and boxes put, for whoever measures.
@@ -58,6 +60,10 @@
     func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
+    /// Settles once more in this frame.
+    func again() { once = true }
+    private var once = false
+    func focusMoved() { for one in watching { ((one.node as? any Told)?.toldValues.first as? Doing)?.look(self) } }
 
     /// Asks again those that something changed for, from the top down: all that changed in one way.
     @discardableResult func renew() -> Bool {
@@ -204,7 +210,11 @@
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone }
-            for one in watching { if let n = one.node as? any Settling, !n.gone { n.settle(self) } }
+            let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts) } }
+            for one in all where !one.acts && !one.node.gone { one.node.settle(self) }
+            for one in all.reversed() where one.acts && !one.node.gone { one.node.settle(self) }
+            focusing?.settle(self)
+            if once { once = false; continue }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
@@ -427,7 +437,7 @@ extension LateState: Installed { mutating func install(_ node: Node, _ slot: ino
 extension SceneStorage: Kept__ {}
 extension SceneStorage: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension FocusState: Kept__ {}
-extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
+extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own } } }
 extension AccessibilityFocusState: Kept__ {}
 extension AccessibilityFocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension GestureState: Kept__ {}
@@ -435,7 +445,7 @@ extension GestureState: Installed { mutating func install(_ node: Node, _ slot: 
 extension Namespace: Kept__ {}
 extension Namespace: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<ID> { id = c.quiet } else { slot = Cell(id) } } }
 private final class Followed { let object: AnyObject, link: AnyCancellable; init(_ o: AnyObject, _ l: AnyCancellable) { (object, link) = (o, l) } }
-@MainActor private func follow<T: ObservableObject>(_ o: T, _ node: Node, _ slot: inout AnyObject?) { if (slot as? Followed)?.object !== o { slot = Followed(o, o.objectWillChange.sink { [weak node] _ in node?.changedFromAnywhere() }) } }
+@MainActor func follow<T: ObservableObject>(_ o: T, _ node: Node, _ slot: inout AnyObject?) { if (slot as? Followed)?.object !== o { slot = Followed(o, o.objectWillChange.sink { [weak node] _ in node?.changedFromAnywhere() }) } }
 extension StateObject: Kept__ {}
 extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? T) } else { follow(wrappedValue, node, &slot) } } }
 extension ObservedObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { follow(wrappedValue, node, &slot) } }

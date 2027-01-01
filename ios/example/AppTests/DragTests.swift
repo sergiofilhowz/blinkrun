@@ -135,7 +135,7 @@ import XCTest
     }
     /// Words go into a field where they are let go, apart from those beside them.
     func testWordsGoIntoAField() {
-        @MainActor @Observable final class Words { var line = "some words", more = "some more words" }
+        @MainActor @Observable final class Words { var line = "some words"; var more = "some more words" }
         struct Fields: View {
             @State var w: Words
             var body: some View { VStack(spacing: 0) { Color.red.frame(height: 100).draggable("one"); TextField("", text: $w.line).frame(height: 100); TextEditor(text: $w.more).frame(height: 100); Spacer() } }

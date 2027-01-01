@@ -148,7 +148,9 @@ final class KeysView: UIView {
     }
     /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
     private var hasRow: Bool { !isPad && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
-    var high: CGFloat { isPad ? 302 : hasRow ? 328 : 301 }
+    var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : hasRow ? 328 : 301 }
+    /// The phone lies on its side: the keys are wide and low.
+    private var lies: Bool { Phone.current.isLying }
 
     func ask(_ i: (any UIKeyInput)?) {
         if i !== input || i == nil { input = i; plane = kind == .numbersAndPunctuation ? .signs : .letters; if shift == .locked { shift = .off } }
@@ -276,13 +278,14 @@ final class KeysView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         over.frame = bounds
-        let k = bounds.width / 402
+        let k = lies ? 1 : bounds.width / 402
         func key(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ d: Does, _ l: String = "", under: String = "", font: CGFloat = 22, plain: Bool = false) {
             // Each edge at a px, so that some are one wider.
-            let from = (x * k * 3 + 0.01).rounded(.down) / 3, to = ((x + w) * k * 3 + 0.01).rounded() / 3
+            let from = (x * k * 3 + 0.01).rounded(lies ? .toNearestOrAwayFromZero : .down) / 3, to = ((x + w) * k * 3 + 0.01).rounded() / 3
             all.append(Key(r: CGRect(x: from, y: y, width: to - from, height: h), does: d, label: l, under: under, font: font, plain: plain))
         }
         all = []
+        if lies { return lay(wide: key) }
         if isPad {
             let letters = kind == .asciiCapableNumberPad || isSecret ? [] : ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"], x: [CGFloat] = [5, 137.334, 270], wide: [CGFloat] = [125.667, 126, 125.667], y = bounds.height - 278
             for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 54, wide[i % 3], 48, .write("\(i + 1)"), "\(i + 1)", under: letters.isEmpty ? "" : letters[i]) }
@@ -318,6 +321,44 @@ final class KeysView: UIView {
         if kind != .numbersAndPunctuation, kind != .asciiCapable, !isSecret { key(20, low + 52, 45, 45, .emoji, plain: true) }
         if own != .URL || plane != .letters, !isSecret { key(337, low + 52, 45, 45, .talk, plain: true) }
         for (i, s) in words.enumerated() where !s.isEmpty { key(CGFloat(i) * 134, 0, 134, 48, .word(i), s, font: 17, plain: true) }
+    }
+
+    /// The same keys on a phone that lies on its side. They keep clear of its ends: ten of them in a row between 79 and 79 points.
+    private func lay(wide key: (_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ d: Does, _ l: String, _ under: String, _ font: CGFloat, _ plain: Bool) -> Void) {
+        let mid = bounds.midX
+        if isPad {
+            let letters = kind == .asciiCapableNumberPad || isSecret ? [] : ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"], x = [mid - 212, mid - 68.667, mid + 74.667], wide: CGFloat = 137.333, y = bounds.height - 163
+            for i in 0..<9 { key(x[i % 3], y + CGFloat(i / 3) * 40, wide, 34, .write("\(i + 1)"), "\(i + 1)", letters.isEmpty ? "" : letters[i], 22, false) }
+            if kind == .decimalPad { let point = Locale.current.decimalSeparator ?? "."; key(x[0], y + 120, wide, 34, .write(point), point, "", 22, true) }
+            if kind == .phonePad { key(x[0], y + 120, wide, 34, .plane(plane == .letters ? .signs : .letters), "+*#", "", 19, true) }
+            key(x[1], y + 120, wide, 34, .write("0"), "0", "", 22, false)
+            return key(x[2], y + 120, wide, 34, .delete, "", "", 22, true)
+        }
+        let step: CGFloat = 72.2, first = mid - 358, y = bounds.height - 174, end = first + 10 * step - 6
+        func line(_ s: String, _ x: CGFloat, _ y: CGFloat, step: CGFloat = 72.2, font: CGFloat = 20) { for (i, c) in s.enumerated() { key(x + CGFloat(i) * step, y, step - 6, 32, .write(String(c)), c == "'" ? "\u{2019}" : String(c), "", font, false) } }
+        if plane == .letters {
+            let large = shift != .off
+            for (i, s) in Self.rows.enumerated() { line(large ? s.uppercased() : s, first + [0, 0.5, 1.5][i] * step, y + CGFloat(i) * 40, font: large ? 20 : 22) }
+            key(first, y + 80, 88, 32, .shift, "", "", 22, false)
+        } else {
+            for (i, s) in (plane == .signs ? Self.signs : Self.more).enumerated() { if i < 2 { line(s, first, y + CGFloat(i) * 40) } else { line(s, first + 1.5 * step, y + 80, step: step * 1.4) } }
+            key(first, y + 80, 88, 32, .plane(plane == .signs ? .more : .signs), plane == .signs ? "#+=" : "123", "", plane == .signs ? 12 : 16, false)
+        }
+        key(end - 88, y + 80, 88, 32, .delete, "", "", 22, false)
+        let low = y + 120
+        func put(_ at: CGFloat, _ n: CGFloat, _ d: Does, _ l: String = "", font: CGFloat = 20) { key(first + at * step, low, n * step - 6, 32, d, l, "", font, false) }
+        put(0, 2, .plane(plane == .letters ? .signs : .letters), plane == .letters ? "123" : "ABC", font: 16)
+        let own = plane == .letters ? kind : .default
+        switch own {
+        case .emailAddress: put(2, 4, .space); put(6, 1, .write("@"), "@"); put(7, 1, .write("."), ".")
+        case .URL: put(2, 2, .write("."), "."); put(4, 2, .write("/"), "/"); put(6, 2, .write(".com"), ".com", font: 17)
+        case .webSearch: put(2, 5, .space); put(7, 1, .write("."), ".")
+        default: put(2, 6, .space)
+        }
+        if own == .twitter { put(8, 1, .write("@"), "@"); put(9, 1, .write("#"), "#") } else { put(8, 2, .enter) }
+        if kind != .numbersAndPunctuation, kind != .asciiCapable, !isSecret { key(mid - 417, bounds.height - 59, 45, 45, .emoji, "", "", 22, true) }
+        if own != .URL || plane != .letters, !isSecret { key(mid + 372, bounds.height - 59, 45, 45, .talk, "", "", 22, true) }
+        for (i, s) in words.enumerated() where !s.isEmpty { key(mid - 362 + CGFloat(i) * 241.333, 0, 241.333, 48, .word(i), s, "", 17, true) }
     }
 
     // Fingers.
@@ -397,7 +438,14 @@ final class KeysView: UIView {
     override var part: AskedPart? {
         guard Asked.isOn else { return nil }
         layoutIfNeeded()
-        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, k.r, selected: selected) }
+        func piece(_ k: Key, _ kind: Kind, _ label: String, _ name: String? = nil, selected: Bool = false) -> AskedPiece { AskedPiece(self, kind, label, name: name, cell(k.r), selected: selected) }
+        // Between keys there is nothing for a finger: each goes on until the next begins.
+        let left: CGFloat = isPad ? lies ? 0 : 0.333 : 2, right: CGFloat = isPad ? lies ? 6 : 6.333 : 4, up: CGFloat = isPad ? 0 : 1
+        func cell(_ r: CGRect) -> CGRect {
+            let next = all.lazy.map(\.r).filter { $0.minY == r.minY && $0.minX > r.minX }.map(\.minX).min()
+            let end = next.flatMap { $0 - r.maxX < 8 ? $0 - left : nil } ?? r.maxX + right
+            return CGRect(x: r.minX - left, y: r.minY - up, width: end - r.minX + left, height: r.height + (isPad ? 6 : lies ? 8 : 11))
+        }
         var keys: [NSObject] = [], beside: [NSObject] = [], whole = CGRect.null
         for k in all {
             let one: AskedPiece
@@ -415,11 +463,11 @@ final class KeysView: UIView {
             case .talk: beside.append(piece(k, .button, "Dictate", "dictation")); continue
             case .word: beside.append(piece(k, .other, k.label)); continue
             }
-            whole = whole.union(k.r)
+            if case .emoji = k.does {} else { whole = whole.union(cell(k.r)) }
             keys.append(one)
         }
         guard !whole.isNull else { return nil }
-        let r = CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + 14)
+        let r = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - (isPad ? 171 : 180), width: 724, height: isPad ? 168 : 177) : CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + (isPad ? 11 : 10))
         return AskedPart(.other, [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys, byPlace: true)])] + beside)
     }
     /// Each key is heard and found by its name.
@@ -453,7 +501,7 @@ final class KeysView: UIView {
         let t = traitCollection, dark = t.userInterfaceStyle == .dark, ink = CGColor(gray: dark ? 1 : 0, alpha: 1), ground = CGColor(gray: 1, alpha: dark ? 0.161 : 1)
         Looks.keys(into: list, bounds, dark: dark)
         if hasRow {
-            let ends: [CGFloat] = isLogin ? [30, 371] : [133, 267]
+            let ends: [CGFloat] = lies ? isLogin ? [bounds.midX - 332, bounds.midX + 331] : [bounds.midX - 121.333, bounds.midX + 120] : isLogin ? [30, 371] : [133, 267]
             for x in ends { list.fill(Looks.capsule(CGRect(x: x, y: 13, width: 1, height: 24)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.076 : 0.066))) }
         }
         if hasRow, isLogin {
@@ -470,11 +518,11 @@ final class KeysView: UIView {
             if !k.plain { list.fill(.rounded(k.r, [8.5, 8.5, 8.5, 8.5], smooth: true), .color(!on ? CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.398 : 0.152) : blue ? CGColor(red: 0, green: 122.0 / 255, blue: 1, alpha: 1) : isDown ? pressed(k, dark) : ground)) }
             let ink = blue && on ? CGColor(gray: 1, alpha: 1) : on ? ink : ink.copy(alpha: 0.1)!
             switch k.does {
-            case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
-            case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)
+            case .shift: KeySign.shift(on: shift != .off, line: shift == .locked).draw(into: list, in: lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19, height: 16.33) : CGRect(x: k.r.midX - 10.33, y: k.r.midY - 8.17, width: 20, height: 17.33), ink)
+            case .delete: KeySign.delete.draw(into: list, in: isPad ? CGRect(x: k.r.midX - 12, y: k.r.midY - 10.33, width: 24.67, height: 20.67) : lies ? CGRect(x: k.r.midX - 9.5, y: k.r.midY - 8.17, width: 19.33, height: 16.33) : CGRect(x: k.r.midX - 10.17, y: k.r.midY - 8.17, width: 20.67, height: 17.33), ink)
             case .emoji: KeySign.face(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 9, y: k.r.minY + 8.33, width: 27, height: 27), ink)
             case .talk: KeySign.mic(full: dark).draw(into: list, in: CGRect(x: k.r.minX + 13, y: k.r.minY + 6.67, width: 18.67, height: 28.33), ink)
-            case .enter: sign(input?.returnKeyType ?? .default).map { s, size in s.draw(into: list, in: CGRect(x: k.r.midX - size.width / 2, y: k.r.midY - size.height / 2 - 0.33, width: size.width, height: size.height), ink) }
+            case .enter: sign(input?.returnKeyType ?? .default).map { s, size in let z = lies ? 0.95 : 1; s.draw(into: list, in: CGRect(x: k.r.midX - size.width * z / 2, y: k.r.midY - size.height * z / 2 - (lies ? 1 : 0.33), width: size.width * z, height: size.height * z), ink) }
             default: if !k.label.isEmpty { write(k, into: list, ink, dark) }
             }
         }
@@ -506,13 +554,20 @@ final class KeysView: UIView {
             a.write(l, at: CGPoint(x: k.r.midX - (l.size.width - kern) / 2, y: base - (l.lines.first?.baseline ?? 0)), font: f, color: c, into: list)
         }
         if case .word = k.does { return put(k.label, .systemFont(ofSize: 17), k.r.minY + 31, CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.585 : 0.675)) }
+        if isPad, lies {
+            put(k.label, .systemFont(ofSize: k.font), k.r.minY + 25.33, ink, kern: k.font == 19 ? 8 : 0)
+            if k.under.isEmpty { return }
+            // Its letters are beside the number.
+            let f = UIFont.systemFont(ofSize: 10, weight: .semibold), a = NSAttributedString(string: k.under, attributes: [.font: f, .kern: 1.9]), l = a.lines(font: f)
+            return a.write(l, at: CGPoint(x: k.r.midX + 15.8, y: k.r.minY + 21.33 - (l.lines.first?.baseline ?? 0)), font: f, color: ink, into: list)
+        }
         if isPad {
             put(k.label, .systemFont(ofSize: k.font), k.r.minY + (k.plain ? 29 : 26), ink, kern: k.font == 19 ? 8 : 0)
             if !k.under.isEmpty { put(k.under, .systemFont(ofSize: 10, weight: .semibold), k.r.minY + 42.33, ink, kern: 1.2) }
             return
         }
         let down: [CGFloat: CGFloat] = [12: 24.67, 15: 25.67, 18: 27, 19: 25.33]
-        put(k.label, .systemFont(ofSize: k.font), k.r.minY + (down[k.font] ?? 28), ink, kern: k.font == 12 ? 1.6 : 0)
+        put(k.label, .systemFont(ofSize: k.font), k.r.minY + (lies ? k.font < 18 ? 22.2 - (16 - k.font) * 0.35 : 21.8 : down[k.font] ?? 28), ink, kern: k.font == 12 ? 1.6 : 0)
     }
 }
 

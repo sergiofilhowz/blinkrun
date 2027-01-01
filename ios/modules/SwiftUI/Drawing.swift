@@ -52,7 +52,7 @@ extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: 
 
 extension EnvironmentValues {
     /// What `foregroundStyle` said, for each level that it said something for.
-    var foregrounds: [any ShapeStyle] { told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
+    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: .label)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
     var tint_: any ShapeStyle { told["tint"]?.first as? any ShapeStyle ?? Color.accentColor }
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
@@ -498,6 +498,12 @@ extension TextBox {
         let r = CGRect(x: pen.snap(room.minX), y: pen.snap(room.minY), width: room.width, height: room.height)
         // Words that are taken out leave a bar as wide as each line, from the letters' foot to a capital's head.
         if e.isBlank {
+            var (r, lines) = (r, lines)
+            // What is private keeps its room, and the cover lies in the middle of that.
+            if !e.isTakenOut {
+                lines = blank(text).measured(width: r.width, atMost: 0, font: e.words)
+                r = CGRect(x: pen.snap(r.midX - lines.wide / 2), y: pen.snap(r.midY - lines.size.height / 2), width: lines.wide, height: lines.size.height)
+            }
             let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
             for (i, one) in lines.lines.enumerated() {
                 let w = isFull(i, lines) ? r.width : one.width, bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
@@ -560,6 +566,10 @@ extension Image {
             if mode == .original { unready("a symbol in its own colours") as Void }
             Symbol(e.varied(name)).write(into: pen.list, in: r, look: e.symbolLook, ink.ink(r), opacity: ink.share, blend: ink.blend.core, turned: e.isTurned)
         }
+        func catalogued(_ u: UIImage) {
+            let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
+            picture(u, r, shape ? ink : nil, quality, pen)
+        }
         switch own {
         case .symbol(let name): symbol(name)
         case .drawn(let size, let draw):
@@ -573,10 +583,9 @@ extension Image {
             pen.list.restore()
         case .ui(let u):
             if let name = u.symbolName, u.renderingMode != .alwaysOriginal { return symbol(name) }
-            let u = mode == nil ? u : u.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal), shape = u.renderingMode == .alwaysTemplate
-            picture(u, r, shape ? ink : nil, quality, pen)
+            catalogued(u.seen(e.traits))
         case .pixels(let c, let s): picture(UIImage(cgImage: c, scale: s, orientation: .up), r, mode == .template ? ink : nil, quality, pen)
-        case .named(let n): unready("the picture \"\(n)\" of an app's catalogue") as Void
+        case .named: if let u = kept?.seen(e.traits) { catalogued(u) }
         }
     }
     /// With an ink only where the picture is opaque counts.
@@ -595,13 +604,15 @@ extension Image {
 }
 extension EnvironmentValues {
     /// Taken out: as all is, or as what is private.
+    /// What is private is covered as it is; for a placeholder there are no words at all.
+    var isTakenOut: Bool { redactionReasons.contains(.placeholder) }
     var isBlank: Bool { redactionReasons.contains(.placeholder) || redactionReasons.contains(.privacy) && told("privacySensitive") == true }
     /// The room of a symbol that is taken out, whichever it is, and the square that it leaves there.
     var blankSymbol: (room: CGFloat, side: CGFloat) {
         let l = symbolLook, (room, side): (CGFloat, CGFloat) = switch l.scale { case .small: (0.92, 0.78); case .medium: (1.162, 1); case .large: (1.51, 1.275) }
         return ((room * l.size * 3).rounded() / 3, (side * l.size * 3).rounded() / 3)
     }
-    var symbolLook: Symbol.Look { let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
+    var symbolLook: Symbol.Look { if told["inSegment"] != nil { return Symbol.Look(size: 17, weight: UIFont.Weight.regular.rawValue, scale: .medium) }; let f = words, s: Image.Scale = told("imageScale") ?? .medium; return Symbol.Look(size: f.pointSize, weight: f.weight, scale: s == .small ? .small : s == .large ? .large : .medium) }
     /// The symbol's name with what `symbolVariant` adds to it.
     func varied(_ name: String) -> String {
         guard let v: SymbolVariants = told("symbolVariant"), v != .none else { return name }

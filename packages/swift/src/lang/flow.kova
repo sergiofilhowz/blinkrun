@@ -1858,9 +1858,10 @@ fn (w: mut Program)->is_fixed(node: u32, depth: u32, f: Walk) bool {
             return w->is_fixed(of, depth + 1, f)
         }
         Nk.Infix => {
-            // `false && x`
+            // What stands after one of these is a function of its own, and that is never worked
+            // out.
             if n.c == W_OP_AND || n.c == W_OP_OR {
-                return w->is_fixed(n.a, depth + 1, f) || w->is_fixed(n.b, depth + 1, f)
+                return false
             }
             if !w.is_plain_number(w.facts[usize(n.a)].type) {
                 return false

@@ -7,8 +7,23 @@ final class HostedBox: Box {
     let view: UIView, of: (ProposedViewSize) -> CGSize
     init(_ v: UIView, _ n: Node, _ of: @escaping (ProposedViewSize) -> CGSize) { (view, self.of) = (v, of); super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { of(p) }
-    override func place(_ g: Ground) { surround(view, g); g.canvas.add(view, frame, g) }
+    /// What is around the view, and how much of it on each side
+    var edge: (view: UIView, by: CGSize)?
+    /// Told how large the view is before it goes in
+    var fits: ((CGSize) -> Void)?
+    override func place(_ g: Ground) {
+        surround(view, g)
+        if let edge { surround(edge.view, g); g.canvas.add(edge.view, frame, g) }
+        let f = edge.map { frame.insetBy(dx: $0.by.width, dy: $0.by.height) } ?? frame
+        fits?(f.size)
+        g.canvas.add(view, f, g)
+    }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
+        if let t = view as? UITextView, t.isField, let f = t.font {
+            let edge = edge?.by.height ?? 0
+            if id == VerticalAlignment.firstTextBaseline.id { return edge + f.ascender }
+            if id == VerticalAlignment.lastTextBaseline.id { return size(p).height - edge + f.descender }
+        }
         guard let f = (view as? UITextField)?.font, id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
         return size(p).height / 2 + (f.ascender + f.descender) / 2
     }
@@ -190,7 +205,7 @@ final class AreaNode: Node {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool }
     private let area = UITextView(frame: .zero), of: (Any) -> Given
     private lazy var ear = AreaEar(self)
-    private var given: Given!, telling = false
+    private var given: Given!, telling = false, spaced: CGFloat = 0
     init(_ kind: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> Given) { self.of = of; super.init(kind, up, host, env); area.delegate = ear; area.backgroundColor = .clear }
     override func take(_ v: Any, _ env: EnvironmentValues) { given = of(v); self.env = env; waiting = false; again() }
     override func again() {
@@ -204,6 +219,14 @@ final class AreaNode: Node {
         if !same(area.font, f) { area.font = f; resize() }
         telling = true
         if area.text != text { area.text = text; resize() }
+        let side: NSTextAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
+        if spaced > 0 {
+            let p = NSMutableParagraphStyle()
+            (p.lineSpacing, p.alignment) = (spaced, side)
+            area.typingAttributes[.paragraphStyle] = p
+            area.textStorage.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: area.textStorage.length))
+        }
         if let r = picked?.range(in: text), area.selectedRange != r { area.selectedRange = r }
         telling = false
     }
@@ -212,16 +235,36 @@ final class AreaNode: Node {
     func focus() { host?.view.setNeedsLayout() }
     /// On a field that grows, Return is "done" when somebody waits for that.
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
+    private var around: UITextField?
     override func makeBoxes() -> [Box] {
-        [HostedBox(area, self) { [weak self] p in
+        // The look with a border has it around the lines.
+        let bordered = given.grows && (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil, by = bordered ? CGSize(width: 6, height: 4) : .zero
+        if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
+        let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
-            let f = env.words, px = env.displayScale, width = p.width.map { $0.isFinite ? $0 : CGFloat.infinity } ?? .infinity
-            let shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text, s = NSAttributedString(string: shown, attributes: [.font: f]).lines(width: width, font: f).size, between = max(0, f.leading), one = f.lineHeight + between, least: Int = env.told("leastLines") ?? 1
-            // The last line has the room that is between two of them under it, too.
-            let h = min(max(s.height + between, one * CGFloat(least)), env.lineLimit.map { one * CGFloat($0) } ?? .infinity)
-            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width } ?? s.width, height: (h * px - 0.001).rounded(.up) / px)
-        }]
+            let s = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
+            return CGSize(width: p.width.map { $0.isFinite ? $0 : s.width + 2 * by.width } ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
+        }
+        box.edge = around.map { ($0, by) }
+        // What has more lines than there is room for scrolls.
+        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).height > s.height + 0.5 } } }
+        return [box]
+    }
+    /// How tall so many lines are. Each has the space to the next one, the last one too, and it all ends at a whole point; but where lines are
+    /// counted, the last one goes without.
+    private func high(_ width: CGFloat, all: Bool = false) -> CGSize {
+        let f = env.words, px = env.displayScale, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
+        func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
+        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), bare = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - bare, one = (bare * px - 0.001).rounded(.up) / px
+        func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
+        var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
+        let least: Int? = env.told("leastLines")
+        if !all {
+            if let least { h = max(h, counted(least)) }
+            if let most = env.lineLimit { h = min(h, least == nil && most > 1 ? counted(most).rounded(.down) : counted(most)) }
+        }
+        return CGSize(width: s.size.width, height: h)
     }
     override func ended() { if area.isFirstResponder { area.resignFirstResponder() }; area.removeFromSuperview() }
 }
@@ -253,22 +296,42 @@ extension Box {
 }
 extension UIView { var keyboardTaker: UIView? { if canBecomeFirstResponder { return self }; for v in subviews { if let f = v.keyboardTaker { return f } }; return nil } }
 final class Focuses<V: Hashable>: Doing {
-    let to: FocusState<V>.Binding, name: V, none: V?
-    private var was: (said: Bool, has: Bool)?
-    nonisolated init(_ b: FocusState<V>.Binding, _ v: V, none: V?) { (to, name, self.none) = (b, v, none) }
-    override func began(after old: Doing?) { was = (old as? Focuses<V>)?.was }
+    let to: FocusCell<V>, name: V
+    private var had = false
+    nonisolated init(_ b: FocusState<V>.Binding, _ v: V) { (to, name) = (b.own, v) }
+    override func began(after old: Doing?) { had = (old as? Focuses<V>)?.had ?? false }
     override func settle(_ h: Host) {
         guard let node, h.view.window != nil else { return }
-        let field = node.firstField, seat = field == nil ? node.focusSeat : nil
-        func has() -> Bool { field?.isFirstResponder ?? (seat.map { h.focused === $0 } ?? false) }
-        let said = reading { to.wrappedValue == name }, had = has()
-        defer { was = (to.wrappedValue == name, has()) }
-        if said != (was?.said ?? false) {
-            if let field { if said, !had { _ = field.becomeFirstResponder() } else if !said, had { _ = field.resignFirstResponder() } }
-            else if seat != nil { if said, !had { h.focus(seat) } else if !said, had { h.focus(nil) } }
-        } else if had != (was?.has ?? false) {
-            if had { to.wrappedValue = name } else if said { if let none { to.wrappedValue = none } }
+        if let asked = reading({ to.asked.value }) {
+            let at = node.focus(h), none = FocusCell<V>.none
+            if asked == name {
+                // One that isn't on the screen yet is given it when it comes; who can't have it doesn't get it later.
+                if let v = at.field as? UIView, v.window == nil { return }
+                // Who had it is off the screen: that is said first.
+                if let none, to.now.quiet != none, to.owner?.focus(h).has == false { to.now.value = none; return h.again() }
+                to.asked.value = nil
+                if !at.has { if let field = at.field { _ = field.becomeFirstResponder() } else if let seat = at.seat { h.focus(seat) }; h.focusMoved() }
+            } else if asked == none, at.has {
+                to.asked.value = nil
+                if let field = at.field { _ = field.resignFirstResponder() } else { h.focus(nil) }
+                h.focusMoved()
+            }
         }
+        look(h)
+    }
+    override func look(_ h: Host) {
+        guard let node, h.view.window != nil else { return }
+        let now = node.focus(h).has
+        defer { had = now }
+        if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }
+    }
+    override func leaves() { if had, to.now.quiet == name, let none = FocusCell<V>.none { to.now.value = none } }
+}
+extension Node {
+    /// What in it would take the focus, and whether it has it.
+    func focus(_ h: Host) -> (field: UIResponder?, seat: Node?, has: Bool) {
+        let field = firstField, seat = field == nil ? focusSeat : nil
+        return (field, seat, field?.isFirstResponder ?? (seat.map { h.focused === $0 } ?? false))
     }
 }
 /// An empty value of an optional kind.

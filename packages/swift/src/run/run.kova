@@ -563,6 +563,7 @@ fn (r: mut Runner)->name_c_functions(h: Heap) {
     r.m.w.c->give_native("__native_room", raw::at1(rt_room))
     r.m.w.c->give_native("__native_size", raw::at1(rt_size))
     r.m.w.c->give_native("__native_resize", raw::at2(rt_resize))
+    r.m.w.c->give_native("__native_in_use", raw::at1(rt_in_use))
 }
 
 // The doors of functions in C that somebody has asked for since

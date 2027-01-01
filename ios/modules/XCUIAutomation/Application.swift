@@ -32,8 +32,7 @@ import UIKit
     public func launch() {
         guard isOwn else { unready("another app than the one under test: \(bundle)") }
         terminate()
-        do { talk = try Talk(launchArguments, launchEnvironment) } catch { _fail("Failed to launch the app: \(error)") }
-        if XCUIDevice.shared.isSet { XCUIDevice.shared.tell() }
+        do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch the app: \(error)") }
         settle()
     }
     public func terminate() { talk?.end(); talk = nil }
@@ -316,11 +315,16 @@ import UIKit
     public enum Appearance: Int, Sendable { case unspecified, light, dark }
     public static let shared = XCUIDevice()
     /// Something isn't as it was: an app that opens is told of it.
-    var isSet = false
-    public var orientation = UIDeviceOrientation.portrait { didSet { if orientation != oldValue { isSet = true; XCUIApplication._askAll("turn \(orientation.rawValue)"); XCUIApplication._askAll("rest") } } }
-    public var appearance = Appearance.light { didSet { if appearance != oldValue { isSet = true; XCUIApplication._askAll(look); XCUIApplication._askAll("rest") } } }
+    public var orientation = UIDeviceOrientation.portrait { didSet { if orientation != oldValue { XCUIApplication._askAll("turn \(orientation.rawValue)"); XCUIApplication._askAll("rest") } } }
+    public var appearance = Appearance.light { didSet { if appearance != oldValue { XCUIApplication._askAll(look); XCUIApplication._askAll("rest") } } }
     private var look: String { "look \(appearance == .dark ? "dark" : "light")" }
-    func tell() { if appearance != .unspecified { XCUIApplication._askAll(look) }; if orientation != .portrait { XCUIApplication._askAll("turn \(orientation.rawValue)") } }
+    /// What an app finds as it opens.
+    var told: [String: String] {
+        var all: [String: String] = [:]
+        if appearance == .dark { all["BLINKRUN_LOOK"] = "dark" }
+        if orientation != .portrait { all["BLINKRUN_HELD"] = String(orientation.rawValue) }
+        return all
+    }
     public func press(_ b: Button) { if b == .home { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") } }
     public func hasHardwareButton(_ b: Button) -> Bool { b != .camera }
     public var supportsPointerInteraction: Bool { false }

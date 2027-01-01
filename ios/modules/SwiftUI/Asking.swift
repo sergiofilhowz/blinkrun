@@ -4,7 +4,7 @@
 // bars, the lists and their cells, and the parts that a control is made of.
 
 extension Box {
-    fileprivate func piece(_ k: Kind, _ label: String? = nil, value: String? = nil, name: String? = nil, at r: CGRect? = nil, in inside: [NSObject] = [], byPlace: Bool = false) -> Voiced {
+    func piece(_ k: Kind, _ label: String? = nil, value: String? = nil, name: String? = nil, at r: CGRect? = nil, in inside: [NSObject] = [], byPlace: Bool = false) -> Voiced {
         let v = Voiced(self)
         v.isAccessibilityElement = inside.isEmpty
         (v.accessibilityLabel, v.accessibilityValue, v.accessibilityIdentifier) = (label, value, name)
@@ -21,20 +21,24 @@ extension Box {
         case let b as TabsBox:
             guard let row = b.row else { return nil }
             let tabs = row.spoken()
-            for case let t as Voiced in tabs {
+            for (i, one) in tabs.enumerated() {
+                guard let t = one as? Voiced else { continue }
                 let pictures = (t.more?.inside ?? []).filter { $0.accessibilityTraits.contains(.image) }
+                var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
                     p.more?.frame = nil
                     guard let n = p.more?.symbol else { continue }
+                    given = n
                     p.accessibilityLabel = SymbolWords.low(n)
-                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill" }
+                    if Symbol.isKnown(n + ".fill") { p.more!.symbol = n + ".fill"; p.accessibilityLabel = SymbolWords.low(n + ".fill") }
                 }
-                t.more = AskedPart(.button, pictures)
+                t.more = AskedPart(.button, pictures, symbol: (b.node as? any Tabbed)?.isNamed(i) == true && b.env.verticalSizeClass != .compact ? given : nil)
             }
             var whole = frame
             whole.origin.y = row.frame.minY
-            whole.size.height = 83
+            whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
+            if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             return [piece(.other, in: b.own.spoken() + [piece(.tabBar, "Tab Bar", at: seen(whole), in: tabs)])]
         case let b as PagesBox:
             let n = b.dots(), at = b.at
@@ -81,12 +85,18 @@ extension ScreenBox {
     }
 }
 extension PressBox {
+    /// One with a round border is as large as the circle in its room.
+    private var circle: CGRect? {
+        guard let n = node, (n.env.told("buttonBorderShape") as ButtonBorderShape?)?.own == 3, n.env.told["buttonStyle"] != nil else { return nil }
+        let d = min(frame.width, frame.height)
+        return seen(CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d))
+    }
     /// What is in a button: nothing, where that is one thing with a name that the button has as well.
     func pressing(_ inside: [NSObject]) -> AskedPart {
         guard Asked.isOn else { return AskedPart() }
         if inside.count == 1 {
             let one = inside[0] as? Voiced, kind = one?.more
-            return AskedPart(.button, kind?.kind == .button ? inside : [], symbol: one?.isOfLabel == true ? nil : kind?.symbol)
+            return AskedPart(.button, kind?.kind == .button ? inside : [], frame: circle, symbol: one?.isOfLabel == true && env.told["inBar"] != nil ? nil : kind?.symbol)
         }
         // A label's words are as large as a button that has a shape.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
@@ -154,8 +164,16 @@ extension Marked {
         case "stepper":
             let buttons = all.suffix(2), rest = all.dropLast(2), label = words(values[0]) ?? rest.first?.accessibilityLabel, value = values[1] as? String
             for b in buttons { let n = b.accessibilityLabel ?? ""; b.accessibilityValue = value; (b as? Voiced)?.accessibilityIdentifier = n; b.accessibilityLabel = [label, n].compactMap { $0 }.joined(separator: ", ") }
-            for case let v as Voiced in rest { v.more = v.more ?? AskedPart(); v.more!.isBeside = true }
+            for case let v as Voiced in rest { v.more = v.more ?? AskedPart(); v.more!.isBeside = true; if !env.isEnabled { v.accessibilityTraits.insert(.notEnabled) } }
             return [voice { $0.accessibilityLabel = label; $0.accessibilityValue = value; $0.more = AskedPart(.stepper, Array(buttons), frame: high(32)) }] + rest
+        case "segment":
+            // Words are on whether the whole is or not; a picture is off with it, and what it shows is not.
+            for case let v as Voiced in all {
+                v.more = v.more ?? AskedPart()
+                if v.more!.symbol == nil, let id = (own.pressed?.own.spoken().first as? Voiced)?.accessibilityIdentifier, !id.isEmpty { v.accessibilityIdentifier = id }
+                if let n = v.more!.symbol { v.more!.inside = [piece(.image, SymbolWords.low(n), name: n, at: (own.pressed?.own.spoken().first as? Voiced)?.more?.frame)]; (v.more!.inside![0] as? Voiced)?.more?.isOn = true } else { v.more!.isOn = true }
+            }
+            return all
         case "along":
             for case let v as Voiced in all { v.more?.along = values[0] as? CGFloat }
             return all
@@ -171,11 +189,14 @@ extension Marked {
                 let now = v.accessibilityLabel
                 v.accessibilityLabel = [words(values[0]), now].compactMap { $0 }.joined(separator: ", ")
                 v.more = AskedPart(.button, (v.more?.inside ?? []).isEmpty ? (own.pressed?.own.spoken() ?? []).filter { !$0.accessibilityTraits.contains(.image) } : v.more!.inside!.filter { !$0.accessibilityTraits.contains(.image) })
+                for case let w as Voiced in v.more!.inside ?? [] { w.more = w.more ?? AskedPart(); w.more!.isOn = true }
             }
             return all
         case "menu":
             for case let v as Voiced in all { 
-                let inside = own.pressed?.own.spoken() ?? []
+                let inside = own.pressed?.own.spoken() ?? [], all = seen(frame)
+                // Where it has a shape its words are as large as that.
+                if node?.inList != true, inside.count == 1, let w = inside[0] as? Voiced, w.accessibilityTraits.contains(.staticText), w.accessibilityFrame.width < all.width - 4 { w.more = AskedPart(frame: all) }
                 // A picture is the button itself.
                 v.more = AskedPart(.button, inside.allSatisfy { $0.accessibilityTraits.contains(.image) } ? [] : [piece(.button, in: inside)])
             }
@@ -202,8 +223,9 @@ extension Marked {
                 $0.accessibilityLabel = words(values[0]) ?? "Search"
                 $0.accessibilityValue = field?.text
                 // At the top it is the glass, at the bottom what is within it.
-                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
+                var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0) ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)
+                for case let wipe as Voiced in all where wipe.accessibilityLabel == "Clear text" { wipe.more?.frame = seen(CGRect(x: frame.maxX - 33.333, y: frame.midY - 10.333, width: 20, height: 20)) }
                 $0.more = p
             }]
         case "worth":

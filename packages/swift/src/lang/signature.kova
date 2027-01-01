@@ -236,6 +236,7 @@ fn (w: mut Program)->signature(decl: u32) u32 {
     var thrown: u32 = 0
     if w.field(n.c, FN_THROWS) != 0 {
         thrown = w->type_at(w.field(n.c, FN_THROWS), decl)
+        w->ask_error(w.field(n.c, FN_THROWS), thrown, decl)
     }
     return w->params_type(flags, result, thrown, first, count)
 }

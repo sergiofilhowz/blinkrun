@@ -1,0 +1,9 @@
+sequence collection anywhere collection
+4 false true (offset: 0, element: "n") ["0n", "1é", "2🇨🇦", "3!"]
+(offset: 2, element: "🇨🇦") 🇨🇦 2 true
+[2, 3] 2 true
+(offset: 3, element: 40) [3, 2, 1, 0] (offset: 2, element: 30) (offset: 1, element: 20)
+true [0, 1, 2, 3] -4
+1 20
+2 30
+exit 0

@@ -1,0 +1,27 @@
+end of 1 1
+bye 1
+Oops(n: 1)
+end of 2 5
+bye 2
+Oops(n: 2)
+bye 3
+Oops(n: 3)
+end of 4 9
+bye 4
+Oops(n: 44)
+end of 5 9
+bye 5
+55
+end of 6 7
+bye 6
+none
+deferred 2
+out ends 2
+bye 10
+bye 11
+box ends 0
+12
+C ends 21
+bye 21
+Oops(n: 21)
+exit 0

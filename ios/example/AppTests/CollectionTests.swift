@@ -24,6 +24,7 @@ private class Items: NSObject, UICollectionViewDataSource, UICollectionViewDeleg
     func collectionView(_ c: UICollectionView, didSelectItemAt i: IndexPath) { log.append("select \(i.section).\(i.item)") }
     func collectionView(_ c: UICollectionView, didDeselectItemAt i: IndexPath) { log.append("deselect \(i.section).\(i.item)") }
 }
+private final class Acting: Items { func collectionView(_ c: UICollectionView, performPrimaryActionForItemAt i: IndexPath) { log.append("act \(i.section).\(i.item)") } }
 private final class Sized: Items { func collectionView(_ c: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt i: IndexPath) -> CGSize { sizes!(i) } }
 
 /// Collections: where their cells are under each layout, which of them exist, and what changes and fingers do to them. The numbers are
@@ -184,6 +185,12 @@ private final class Sized: Items { func collectionView(_ c: UICollectionView, la
         XCTAssertEqual(d.log.suffix(2), ["select 0.1", "deselect 0.3"])
         XCTAssertFalse(c.cellForItem(at: path(3))!.isSelected)
     }
+    func testAnItemThatDoesSomethingIsChosenAlone() {
+        let d = Acting([5]), c = show(UICollectionViewFlowLayout(), d)
+        c.allowsMultipleSelection = true
+        for i in [0, 3, 3] { touch(middle(c, path(i))) }
+        XCTAssertEqual(d.log, ["select 0.0", "act 0.0", "deselect 0.0", "select 0.3", "act 0.3", "deselect 0.3", "select 0.3", "act 0.3"])
+    }
     func testASectionGoesAside() {
         let whole = NSCollectionLayoutDimension.fractionalWidth(1), one = NSCollectionLayoutItem(layoutSize: .init(widthDimension: whole, heightDimension: .fractionalHeight(1)))
         let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: .init(widthDimension: .absolute(200), heightDimension: .absolute(100)), subitems: [one]))
@@ -199,6 +206,47 @@ private final class Sized: Items { func collectionView(_ c: UICollectionView, la
         XCTAssertTrue(c.indexPathsForVisibleItems.contains(path(3)))
         XCTAssertFalse(c.indexPathsForVisibleItems.contains(path(0)))
         f.up()
+    }
+    func testAGroupInTheMiddleIsThereFromTheStart() {
+        let whole = NSCollectionLayoutDimension.fractionalWidth(1), one = NSCollectionLayoutItem(layoutSize: .init(widthDimension: whole, heightDimension: .fractionalHeight(1)))
+        let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: .init(widthDimension: .absolute(100), heightDimension: .absolute(100)), subitems: [one]))
+        (s.orthogonalScrollingBehavior, s.interGroupSpacing) = (.groupPagingCentered, 10)
+        let c = show(UICollectionViewCompositionalLayout(section: s), Items([40]))
+        XCTAssertEqual(c.cellForItem(at: path(1)).map { c.convert($0.bounds, from: $0).minX }, 151)
+    }
+    func testSignsOfARowThatIsEdited() {
+        let (c, _) = list(.insetGrouped, [["a", "b"]], ends: false) { c, _ in c.accessories = [.multiselect(), .delete(), .reorder()] }
+        c.isEditing = true
+        c.allowsMultipleSelectionDuringEditing = true
+        c.layoutIfNeeded()
+        // What takes it away is first, and what it says begins after both.
+        XCTAssertEqual(said((c.cellForItem(at: path(0)) as! UICollectionViewListCell).contentView.frame), "84 0 242 52")
+        let r = c.convert(c.cellForItem(at: path(1))!.frame, to: nil)
+        touch(CGPoint(x: r.minX + 72, y: r.midY))
+        XCTAssertEqual(c.indexPathsForSelectedItems, [path(1)])
+    }
+    func testAListLeavesRoomAtTheSidesOfTheScreen() {
+        window.rootViewController!.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 47, bottom: 0, right: 47)
+        window.layoutIfNeeded()
+        let (plain, _) = list(.plain, [["a", "b"]]), (cards, _) = list(.insetGrouped, [["a", "b"]])
+        let (a, b) = (plain.cellForItem(at: path(0)) as! UICollectionViewListCell, cards.cellForItem(at: path(0)) as! UICollectionViewListCell)
+        XCTAssertEqual([said(a.frame), said(a.contentView.frame), said(a.separatorLayoutGuide.layoutFrame)], ["0 62.333 402 52", "47 0 308 52", "63 51.667 276 0.333"])
+        XCTAssertEqual([said(b.frame), said(b.contentView.frame), said(b.separatorLayoutGuide.layoutFrame)], ["63 40.333 276 52", "0 0 276 52", "20 51.667 236 0.333"])
+    }
+    func testWhatIsInTheMiddleStaysThereInAnotherLayout() {
+        func flow(_ w: CGFloat, _ h: CGFloat) -> UICollectionViewFlowLayout { let l = UICollectionViewFlowLayout(); l.itemSize = CGSize(width: w, height: h); return l }
+        let small = flow(100, 60), large = flow(180, 100), c = show(small, Items([200]))
+        (c.contentInsetAdjustmentBehavior, c.contentInset) = (.never, UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0))
+        for (y, there, back) in [(0, 541, -62), (1000, 2851, 861), (3000, 7691, 2891)] as [(CGFloat, CGFloat, CGFloat)] {
+            c.contentOffset.y = y
+            c.layoutIfNeeded()
+            c.setCollectionViewLayout(large, animated: false)
+            c.layoutIfNeeded()
+            XCTAssertEqual(c.contentOffset.y, there)
+            c.setCollectionViewLayout(small, animated: false)
+            c.layoutIfNeeded()
+            XCTAssertEqual(c.contentOffset.y, back)
+        }
     }
     func testAnItemIsCarried() {
         let (c, d) = list(.plain, [["a", "b", "c", "d"]], ends: false) { c, _ in c.accessories = [.reorder(displayed: .always)] }

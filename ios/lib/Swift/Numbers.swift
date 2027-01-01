@@ -49,7 +49,7 @@ extension Strideable {
     static func == (x: Self, y: Self) -> Bool { return x.distance(to: y) == 0 }
 }
 
-protocol BinaryInteger: Hashable, Numeric, CustomStringConvertible, Strideable where Magnitude: BinaryInteger, Magnitude.Magnitude == Magnitude, Stride == Int {
+protocol BinaryInteger: Hashable, Numeric, CustomStringConvertible, Strideable where Magnitude: BinaryInteger, Magnitude.Magnitude == Magnitude {
     associatedtype Words: RandomAccessCollection where Words.Element == UInt, Words.Index == Int
     static var isSigned: Bool { get }
     init?<T: BinaryFloatingPoint>(exactly source: T)
@@ -90,6 +90,9 @@ extension BinaryInteger {
     static func &= (lhs: inout Self, rhs: Self) { lhs = lhs & rhs }
     static func |= (lhs: inout Self, rhs: Self) { lhs = lhs | rhs }
     static func ^= (lhs: inout Self, rhs: Self) { lhs = lhs ^ rhs }
+    init() { self = 0 }
+    static func >> <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { var made = lhs; made >>= rhs; return made }
+    static func << <R: BinaryInteger>(lhs: Self, rhs: R) -> Self { var made = lhs; made <<= rhs; return made }
     static func & (lhs: Self, rhs: Self) -> Self { var made = lhs; made &= rhs; return made }
     static func | (lhs: Self, rhs: Self) -> Self { var made = lhs; made |= rhs; return made }
     static func ^ (lhs: Self, rhs: Self) -> Self { var made = lhs; made ^= rhs; return made }
@@ -150,7 +153,7 @@ extension UnsignedInteger {
     var magnitude: Self { return self }
 }
 
-protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible where Magnitude: FixedWidthInteger & UnsignedInteger {
+protocol FixedWidthInteger: BinaryInteger, LosslessStringConvertible where Magnitude: FixedWidthInteger & UnsignedInteger, Stride: FixedWidthInteger & SignedInteger {
     static var bitWidth: Int { get }
     static var max: Self { get }
     static var min: Self { get }

@@ -1899,7 +1899,12 @@ fn (w: mut Program)->free_closure(c: Con) bool {
     let shape: Shape = w->shape_of(c.node)
     var list = List<u32>.new()
     list->push(w->new_var(c.node))
-    list->push(0)
+    let said: u32 = w.field(w.node(c.node).a, CL_THROWS)
+    if said != 0 {
+        list->push(w->written(said))
+    } else {
+        list->push(0)
+    }
     let params: u32 = w.field(w.node(c.node).a, CL_PARAMETERS)
     for i in 0..<usize(shape.count) {
         var marks: u32 = 0
@@ -1975,7 +1980,10 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
         let thrown: u32 = w->head(list[1])
         if w.types.kind(thrown) == Kd.Var {
             var of: u32 = w->core_of(W_BIG_NEVER, [])
-            if shape.throws {
+            let said: u32 = w.field(record, CL_THROWS)
+            if said != 0 {
+                of = w->written(said)
+            } else if shape.throws {
                 of = w->any_error()
             }
             w->bind(thrown, of)

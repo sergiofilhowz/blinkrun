@@ -392,6 +392,8 @@ extension Box {
                 inRow = false
             }
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
+            // A link among the words opens by itself.
+            if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {

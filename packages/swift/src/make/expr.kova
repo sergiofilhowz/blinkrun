@@ -58,7 +58,8 @@ pub fn (m: mut Maker)->expr(node: u32) Val {
     let x: Names = m.names_of(node)
     let type: u32 = m->type_of_node(node)
     var v: Val = Val.nothing(type)
-    if x.chain != 0 {
+    // A key path goes along its chain when it is read.
+    if x.chain != 0 && m.w.node(node).kind != lang::Nk.KeyPath {
         v = m->chained(node, x, type)
     } else {
         v = m->step(node, x, type)
@@ -365,8 +366,13 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
                 return m->discard(n.b)
             }
             let v: Val = m->expr(n.b)
-            if n.a == lang::W_CONSUME && m->layout(v.type).sole {
-                return m->owed(m->take(v))
+            if n.a == lang::W_CONSUME {
+                if m->layout(v.type).sole {
+                    return m->owed(m->take(v))
+                }
+                if m.may_be_empty(n.b) {
+                    return m->owed(m->empty(v))
+                }
             }
             return v
         }

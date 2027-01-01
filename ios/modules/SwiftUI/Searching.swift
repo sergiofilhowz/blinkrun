@@ -27,8 +27,8 @@ extension View {
     public nonisolated func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View { searchable(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt)) }
     @_disfavoredOverload public nonisolated func searchable<S: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View { searchable(text: text, isPresented: isPresented, placement: placement, prompt: Text(prompt)) }
     /// Said around the view that is searched, of its field.
-    public nonisolated func searchFocused(_ b: FocusState<Bool>.Binding) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, true, none: false))) }
-    public nonisolated func searchFocused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, equals, none: (V.self as? any Emptiable.Type)?.empty as? V))) }
+    public nonisolated func searchFocused(_ b: FocusState<Bool>.Binding) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, true))) }
+    public nonisolated func searchFocused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("searchFocused", SearchFocus(own: Focuses(b, equals))) }
 }
 public struct ToolbarDefaultItemKind: Sendable, Equatable { let own: Int; public static let search = Self(own: 0), sidebarToggle = Self(own: 1), title = Self(own: 2) }
 /// Says where the field stands among the buttons.

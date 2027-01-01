@@ -598,6 +598,7 @@ fn (w: mut Program)->read_function(n: Node, at: Where) u32 {
     var thrown: u32 = 0
     if w.field(n.c, FT_THROWS) != 0 {
         thrown = w->read_type(w.field(n.c, FT_THROWS), at)
+        w->ask_error(w.field(n.c, FT_THROWS), thrown, at.ctx)
     }
     list->push(thrown)
     for i in 0..<w.p.tree.count(n.a) {
@@ -658,7 +659,12 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
     }
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
     if found == 0 {
-        w->problem(node, "there is no type `${w.name_of(n.a)}` here")
+        var more = ""
+        if n.a == W_BIG_ENTRY {
+            more = ": `@Entry` is for extensions of `EnvironmentValues`, `ContainerValues`, "
+            more->append("`Transaction` and `FocusedValues`")
+        }
+        w->problem(node, "there is no type `${w.name_of(n.a)}` here${more}")
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)
@@ -809,13 +815,21 @@ fn (w: mut Program)->note_written(node: u32, g: u32, list: []u32, at: Where) {
 // `func f<K>(_ all: [K: Int])`: that `K` is `Hashable` goes without saying, as `all` couldn't be
 // otherwise. So it is for all that a function's parameters and result name, and not for its body.
 fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
+    let g: u32 = w->signed_by(node, ctx)
+    if g != 0 {
+        w->ask_all(g, of, pack)
+    }
+}
+
+// The parameters of the function that `ctx` is, if `node` is before its body; or 0
+fn (w: mut Program)->signed_by(node: u32, ctx: u32) u32 {
     let d: Decl = w.decl(ctx)
     if d.kind != Dk.Function && d.kind != Dk.Init && d.kind != Dk.Subscript {
-        return
+        return 0
     }
     let g: u32 = w->generics_of(ctx)
     if w.generics[usize(g)].owner != ctx || (d.flags & D_SYNTHETIC) != 0 {
-        return
+        return 0
     }
     let record: u32 = w.node(d.node).c
     var body: u32 = w.field(record, FN_BODY)
@@ -823,9 +837,39 @@ fn (w: mut Program)->ask_by_signature(node: u32, of: u32, pack: u32, ctx: u32) {
         body = w.p.tree.item(body, 0)
     }
     if body != 0 && w.node(node).at >= w.node(body).at {
+        return 0
+    }
+    return g
+}
+
+// `func f<E>(_ body: () throws(E) -> Void)`: that `E` is an `Error` goes without saying as well.
+pub fn (w: mut Program)->ask_error(node: u32, type: u32, ctx: u32) {
+    if w.types.kind(type) != Kd.Param && w.types.kind(type) != Kd.Member {
         return
     }
-    w->ask_all(g, of, pack)
+    let g: u32 = w->signed_by(node, ctx)
+    let error: u32 = w.core_type(W_BIG_ERROR)
+    if g != 0 && !w->satisfies(type, error, g) {
+        w->ask_one(g, type, error)
+    }
+}
+
+// Adds to what is asked of a function's own parameters.
+fn (w: mut Program)->ask_one(g: u32, type: u32, protocol: u32) {
+    var root: u32 = type
+    for w.types.kind(root) == Kd.Member {
+        root = w.types.at(root).a
+    }
+    let from: usize = usize(w.generics[usize(g)].count_around)
+    if (
+        w.types.kind(root) == Kd.Param
+        && w.generics[usize(g)].all[from..].contains(w.types.at(root).a)
+    ) {
+        w.generics[usize(g)].requirements->push(
+            Requirement{ kind: Rk.Conforms, a: type, b: protocol },
+        )
+        w.bounds->remove(pair(g, type))
+    }
 }
 
 // Asks of the parameters of a function, whose `g` is, what `of` asks of `pack`.
@@ -867,14 +911,7 @@ fn (w: mut Program)->ask_all(g: u32, of: u32, pack: u32) {
             }
             continue
         }
-        let from: usize = usize(w.generics[usize(g)].count_around)
-        if (
-            w.types.kind(root) == Kd.Param
-            && w.generics[usize(g)].all[from..].contains(w.types.at(root).a)
-        ) {
-            w.generics[usize(g)].requirements->push(Requirement{ kind: Rk.Conforms, a: a, b: r.b })
-            w.bounds->remove(pair(g, a))
-        }
+        w->ask_one(g, a, r.b)
     }
 }
 

@@ -470,9 +470,10 @@ final class Flexible: Around {
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = settled(p), d = aligned(own.dimensions(q), size(p), alignment); return own.line(id, q).map { $0 + (isAcross(id) ? d.x : d.y) } }
     override func place(_ g: Ground) { let q = settled(proposal), d = aligned(own.dimensions(q), frame.size, alignment); own.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
 }
-final class Padded: Around {
-    let by: EdgeInsets
-    init(_ by: EdgeInsets, _ own: Box, _ n: Node) { self.by = by; super.init(own, n) }
+class Padded: Around {
+    final let given: EdgeInsets
+    var by: EdgeInsets { given }
+    init(_ by: EdgeInsets, _ own: Box, _ n: Node) { given = by; super.init(own, n) }
     override var isSpacer: Bool { false }
     override var rims: ViewSpacing { own.rims.plain([by.top == 0 ? [] : .top, by.bottom == 0 ? [] : .bottom, .horizontal]) }
     private var x: CGFloat { by.leading + by.trailing }
