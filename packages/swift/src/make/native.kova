@@ -306,6 +306,12 @@ fn (m: mut Maker)->native_on(name: String, r: Request, args: []Val, x: []Val, re
         "fneg" => return Val.words(result, [m.c->unary(code::Op.FloatNeg, w, 0, a, w)])
         "fabs" => return Val.words(result, [m.c->unary(code::Op.FloatAbs, w, 0, a, w)])
         "fsqrt" => return Val.words(result, [m.c->unary(code::Op.FloatSqrt, w, 0, a, w)])
+        "fused" => return Val.words(result, [m.c->fused(w, b, x[2].v[0], a)])
+        // To the nearest, down, up and to zero
+        "fround" => return Val.words(result, [m.c->unary(code::Op.FloatRound, w, 0, a, w)])
+        "ffloor" => return Val.words(result, [m.c->unary(code::Op.FloatRound, w, 1, a, w)])
+        "fceil" => return Val.words(result, [m.c->unary(code::Op.FloatRound, w, 2, a, w)])
+        "ftrunc" => return Val.words(result, [m.c->unary(code::Op.FloatRound, w, 3, a, w)])
         "feq" => return Val.words(result, [m.c->compare_real(code::EQUAL, w, a, b)])
         "fne" => return Val.words(result, [m.c->compare_real(code::NOT_EQUAL, w, a, b)])
         "flt" => return Val.words(result, [m.c->compare_real(code::LESS, w, a, b)])
