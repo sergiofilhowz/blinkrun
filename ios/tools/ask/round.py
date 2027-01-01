@@ -129,10 +129,10 @@ def plain(text, q):
 def errors(log, q):
     """What the compiler, the linker and the others said of this question, each with the lines that go with it."""
     got, lines, i = [], log.splitlines(), 0
-    mine = "/%s/" % q.module
+    mine = re.compile(r"(?<!\w)%s(_Ask|_Tests|_UITests)?(?!\w)" % q.module)
     while i < len(lines):
         l = lines[i]
-        if re.search(r"(^|: |\s)(fatal )?error: ", l) and (mine in l or "'%s" % q.module in l or "/%s" % q.module in l):
+        if re.search(r"(^|: |\s)(fatal )?error: ", l) and mine.search(l):
             part = [l]
             while i + 1 < len(lines) and lines[i + 1].strip() and not re.match(r"/|[A-Z][A-Za-z]+ .*\(in target|note: |\*\* ", lines[i + 1]) and len(part) < 12:
                 i += 1
@@ -155,7 +155,7 @@ def errors(log, q):
             if re.match(r"[A-Z]\w+ .*\(in target '|(warning|error|note): |\*\* |The following build commands|.*In flight operation", l):
                 if ours and any(re.search(r"error|Stack dump|Assertion|[Ff]atal|signal", p) for p in part):
                     got.append(part[:80])
-                part, ours = [], "(in target '%s" % q.module in l and re.search(r"in target '%s(_Ask|_Tests|_UITests)?'" % q.module, l) is not None
+                part, ours = [], re.search(r"\(in target '%s(_Ask|_Tests|_UITests)?'" % q.module, l) is not None
             elif ours and l.strip() and not l.startswith("    "):
                 part.append(l[:1000])
     got.sort(key=lambda p: " error: " not in p[0])
