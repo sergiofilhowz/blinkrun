@@ -330,7 +330,7 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false) }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true) } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false

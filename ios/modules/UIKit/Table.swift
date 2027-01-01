@@ -82,7 +82,11 @@ import CoreGraphics
     open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
-    open var cellLayoutMarginsFollowReadableWidth = false, insetsContentViewsToSafeArea = true, selfSizingInvalidation = SelfSizingInvalidation.enabled
+    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout() } } }
+    /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
+    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
+    open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
@@ -144,7 +148,7 @@ import CoreGraphics
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; laidWidth = bounds.width } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }
@@ -333,7 +337,9 @@ import CoreGraphics
         guard !isTiling else { return }
         backgroundView?.frame = bounds
         known()
-        if bounds.width != laidWidth { laidWidth = bounds.width; for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
+        let free = free
+        if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
+        if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
         indexed()
     }

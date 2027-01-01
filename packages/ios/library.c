@@ -2354,6 +2354,9 @@ static const uint8_t modules_UIKit_Audits_swift[] = {
 static const uint8_t modules_UIKit_BarItems_swift[] = {
 #embed "../../ios/modules/UIKit/BarItems.swift"
 };
+static const uint8_t modules_UIKit_BarLooks_swift[] = {
+#embed "../../ios/modules/UIKit/BarLooks.swift"
+};
 static const uint8_t modules_UIKit_Bars_swift[] = {
 #embed "../../ios/modules/UIKit/Bars.swift"
 };
@@ -2423,6 +2426,9 @@ static const uint8_t modules_UIKit_CollectionSource_swift[] = {
 static const uint8_t modules_UIKit_CollectionTold_swift[] = {
 #embed "../../ios/modules/UIKit/CollectionTold.swift"
 };
+static const uint8_t modules_UIKit_ColorPicker_swift[] = {
+#embed "../../ios/modules/UIKit/ColorPicker.swift"
+};
 static const uint8_t modules_UIKit_Compositional_swift[] = {
 #embed "../../ios/modules/UIKit/Compositional.swift"
 };
@@ -2464,6 +2470,9 @@ static const uint8_t modules_UIKit_Fingers_swift[] = {
 };
 static const uint8_t modules_UIKit_FlowLayout_swift[] = {
 #embed "../../ios/modules/UIKit/FlowLayout.swift"
+};
+static const uint8_t modules_UIKit_FontPicker_swift[] = {
+#embed "../../ios/modules/UIKit/FontPicker.swift"
 };
 static const uint8_t modules_UIKit_Fragments_swift[] = {
 #embed "../../ios/modules/UIKit/Fragments.swift"
@@ -2560,6 +2569,9 @@ static const uint8_t modules_UIKit_Search_swift[] = {
 };
 static const uint8_t modules_UIKit_Segments_swift[] = {
 #embed "../../ios/modules/UIKit/Segments.swift"
+};
+static const uint8_t modules_UIKit_ShareSheet_swift[] = {
+#embed "../../ios/modules/UIKit/ShareSheet.swift"
 };
 static const uint8_t modules_UIKit_Sheets_swift[] = {
 #embed "../../ios/modules/UIKit/Sheets.swift"
@@ -3573,6 +3585,7 @@ static const struct {
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift},
     {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift},
     {"modules/UIKit/BarItems.swift", modules_UIKit_BarItems_swift, sizeof modules_UIKit_BarItems_swift},
+    {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift},
@@ -3596,6 +3609,7 @@ static const struct {
     {"modules/UIKit/CollectionLayout.swift", modules_UIKit_CollectionLayout_swift, sizeof modules_UIKit_CollectionLayout_swift},
     {"modules/UIKit/CollectionSource.swift", modules_UIKit_CollectionSource_swift, sizeof modules_UIKit_CollectionSource_swift},
     {"modules/UIKit/CollectionTold.swift", modules_UIKit_CollectionTold_swift, sizeof modules_UIKit_CollectionTold_swift},
+    {"modules/UIKit/ColorPicker.swift", modules_UIKit_ColorPicker_swift, sizeof modules_UIKit_ColorPicker_swift},
     {"modules/UIKit/Compositional.swift", modules_UIKit_Compositional_swift, sizeof modules_UIKit_Compositional_swift},
     {"modules/UIKit/Constraints.swift", modules_UIKit_Constraints_swift, sizeof modules_UIKit_Constraints_swift},
     {"modules/UIKit/Content.swift", modules_UIKit_Content_swift, sizeof modules_UIKit_Content_swift},
@@ -3610,6 +3624,7 @@ static const struct {
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift},
+    {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift},
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift},
@@ -3642,6 +3657,7 @@ static const struct {
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift},
+    {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift},
     {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift},
     {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift},
