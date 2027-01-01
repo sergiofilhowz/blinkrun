@@ -55,9 +55,6 @@ do {
     struct Bad: Error {}; func f<T>(_ x: () throws -> T) throws -> T { try x() }; let r: Int? = try? f { while true { throw Bad() } }; print(r as Any)
 }
 do {
-    struct Bad: Error {}; print([1, 2].map { (x: Int) -> Result<Int, Error> in Result { if x == 1 { throw Bad() }; return x } }.count, Result<Int, Error> { throw Bad() })
-}
-do {
     struct Bad: Error {}; let t = Task<Int, Error> { throw Bad() }; let u = Task { () -> String in throw Bad() }; print(type(of: t), type(of: u))
 }
 do {

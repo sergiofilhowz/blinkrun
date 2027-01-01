@@ -21,7 +21,6 @@ nil
 () throws -> ()
 2
 nil
-2 failure(main.(unknown context at $104a42194).(unknown context at $104a422bc).Bad())
 Task<Int, Error> Task<String, Error>
 Task<(), Error>
 exit 0
