@@ -42,6 +42,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             count += w->check_inner(inner)
         }
     }
+    w->check_crossings()
     return count
 }
 

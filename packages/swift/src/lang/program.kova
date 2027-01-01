@@ -183,6 +183,8 @@ pub struct Conformance {
     pub protocol: u32,
     // Where it is said: the declaration or an extension
     pub place: u32,
+    // The protocol that is named there: itself, or one that refines it
+    pub by: u32,
 }
 
 pub enum Rk implements std::Equality {
@@ -484,6 +486,8 @@ pub struct Program {
     pub throwing: u32,
     // Default values that say what a generic parameter is: their types
     pub default_types: Map<u32, u32>,
+    // What is found of actors
+    rules: Rules,
 }
 
 const NO_CUT: usize = 0xFFFFFFFF
@@ -615,6 +619,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         thrown: 0,
         throwing: 0,
         default_types: Map<u32, u32>.new(),
+        rules: Rules.new(),
     }
     w.decls->push(Decl{ .. })
     w.scopes->push(Scope{ before: 0, name: 0, decl: 0 })
@@ -632,7 +637,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
     )
     w.params->push(ParamInfo{ label: 0, name: 0, type: 0, flags: 0, value: 0, builder: 0, node: 0 })
     w.nominals->push(empty_nominal(0))
-    w.conformances->push(Conformance{ type: 0, protocol: 0, place: 0 })
+    w.conformances->push(Conformance{ type: 0, protocol: 0, place: 0, by: 0 })
     // 0 stands for "not known yet", `NO_GENERICS` for "none"
     for _ in 0..<2 {
         w.generics->push(
