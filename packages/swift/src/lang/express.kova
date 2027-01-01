@@ -1665,14 +1665,16 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
     if t.kind != Kd.Nominal {
         return false
     }
+    w->close(source)
     if (
         w.is_core(into, W_BIG_WRITABLE_KEY_PATH)
         || w.is_core(into, W_BIG_REFERENCE_WRITABLE_KEY_PATH)
     ) {
         // Whether it can be written through is seen once it's known what it goes by.
-        w.s.cons[usize(source)].b = 1
-    } else {
-        w->close(source)
+        var later: Con = c
+        later.b = 1
+        later.queued = false
+        w.s.cons->push(later)
     }
     if t.count == 2 {
         if !w->unify(v, into) {
