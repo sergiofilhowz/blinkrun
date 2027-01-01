@@ -21,6 +21,7 @@ pub struct Easel {
     fonts: Fonts,
     lines: Lines,
     pictures: Map<u32, gfx::Surface>,
+    lenses: Lenses,
     // What `paint_next` painted last
     last: ?Plan,
 }
@@ -40,6 +41,7 @@ pub fn Easel.open(folders: []String, given: String, io: std::Io) Easel!std::IoEr
         fonts: try Fonts.open(folders, given, io),
         lines: Lines.new(),
         pictures: Map<u32, gfx::Surface>.new(),
+        lenses: Lenses.new(),
         last: null,
     }
 }
@@ -95,6 +97,7 @@ pub fn (e: mut Easel)->paint_on(
     }
     hand.painter->translate(0.0, -f32(top))
     hand.painter->scale(scale, scale)
+    e.lenses->next()
     let all: usize = r.words.len()
     for r.at < all {
         r.end = all
@@ -161,10 +164,11 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             }
         }
         14 => {
+            let from: usize = r.at
             let g: Glass = r->glass()
             let shape: Shape = try r->shape()
             if !r.bad {
-                h->glass(shape, g)
+                h->glass(shape, g, r.words[from..<r.at], mut e.lenses)
             }
         }
         15 => {
