@@ -1,0 +1,4 @@
+0 wrong
+SIMD2<Float>(2.5, 12.5) SIMD2<Float>(0.104, 1.0) SIMD3<Float>(0.0, 0.5, 1.0) 1.0 SIMD2<Double>(-1.0, 0.0) 0.75
+SIMD4<Float>(1.0, 2.0, 3.0, 4.0) SIMD3<Float>(1.0, 2.0, 3.0) SIMD2<Float>(1.0, 2.0) SIMD2<Int32>(-1, 2) 10 true false
+simd_float4x4([[2.0, 0.0, 0.0, 0.0], [0.0, 4.0, 0.0, 0.0], [0.0, 0.0, 6.0, 0.0], [0.0, 0.0, 0.0, 8.0]]) simd_float2x3([[1.0, 3.0, 5.0], [2.0, 4.0, 6.0]]) true
