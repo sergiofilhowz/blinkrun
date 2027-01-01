@@ -103,8 +103,8 @@ import CoreGraphics
     }
     func read(_ s: Int) -> Part {
         var p = Part(rows: Heights(max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each: guess))
-        p.title = source?.tableView(self, titleForHeaderInSection: s) ?? still?[s].title
-        p.under = source?.tableView(self, titleForFooterInSection: s) ?? still?[s].under
+        p.title = source?.tableView(self, titleForHeaderInSection: s)
+        p.under = source?.tableView(self, titleForFooterInSection: s)
         dress(&p, s)
         if let own = still?[s].highs, !toldSays.has("tableView:heightForRowAt:") { for (r, h) in own.enumerated() where r < p.rows.count { if let h { p.rows.set(r, h) } } }
         // An app that wants no guesses is asked for every row.
@@ -801,4 +801,6 @@ extension UITableView {
     open func numberOfSections(in tableView: UITableView) -> Int { tableView.still?.count ?? 1 }
     open func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { tableView.still?[section].cells.count ?? 0 }
     open func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell { if let s = tableView.still { return s[indexPath.section].cells[indexPath.row] }; fatalError("a table controller that has rows says what is in them") }
+    open func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { tableView.still?[section].title }
+    open func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { tableView.still?[section].under }
 }

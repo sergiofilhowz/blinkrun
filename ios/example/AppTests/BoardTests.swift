@@ -1,0 +1,225 @@
+import UIKit
+import XCTest
+
+// What Boards.storyboard and the xibs beside it are made of
+
+final class BoardBox: UIView {
+    @IBInspectable var word = ""
+    @IBInspectable var part: CGFloat = 0
+    @IBInspectable var yes = false
+    @IBInspectable var room = CGSize.zero
+    @IBInspectable var tone: UIColor?
+    var woke = 0
+    override func awakeFromNib() { super.awakeFromNib(); woke += 1 }
+}
+final class BoardFirst: UIViewController {
+    @IBOutlet weak var words: UILabel!
+    @IBOutlet var box: BoardBox?
+    @IBOutlet weak var gap: NSLayoutConstraint!
+    @IBOutlet var tap: UITapGestureRecognizer!
+    @IBOutlet private(set) var go: UIButton!
+    @IBOutlet var both: [UIView]!
+    var did: [String] = [], allows = true, kept: [UIStoryboardSegue] = []
+    override func awakeFromNib() { super.awakeFromNib(); did.append("awake \(isViewLoaded) \(tap != nil)") }
+    override func viewDidLoad() { super.viewDidLoad(); did.append("loaded \(words.text ?? "nil") \(children.count)") }
+    @IBAction func went(_ sender: Any) { did.append("went \(type(of: sender))") }
+    @IBAction func wentWith(_ sender: UIButton, event: UIEvent) { did.append("went with") }
+    @IBAction func wentAlone() { did.append("went alone") }
+    override func shouldPerformSegue(withIdentifier i: String, sender: Any?) -> Bool { did.append("should \(i)"); return allows }
+    override func prepare(for s: UIStoryboardSegue, sender: Any?) {
+        did.append("prepare \(s.identifier ?? "nil") \(type(of: s.destination)) \(s.destination.isViewLoaded) \(s.source === self)")
+        (s.destination as? BoardSecond)?.given = "given"
+    }
+    @IBSegueAction func make(_ coder: NSCoder, sender: Any?, segueIdentifier: String?) -> BoardSecond? { did.append("make \(sender ?? "nobody") \(segueIdentifier ?? "nil")"); return BoardSecond(coder, "made") }
+    @IBAction func back(_ s: UIStoryboardSegue) { did.append("back \(s.identifier ?? "nil") \(type(of: s.source))") }
+}
+final class BoardSecond: UIViewController {
+    var given = ""
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+    init?(_ coder: NSCoder, _ g: String) { given = g; super.init(coder: coder) }
+}
+final class BoardWay: UIStoryboardSegue {
+    static var performed: [String] = []
+    override func perform() { Self.performed.append("\(identifier ?? "nil") \(type(of: source)) \(type(of: destination))") }
+}
+final class BoardCell: UITableViewCell { @IBOutlet var words: UILabel! }
+final class BoardTable: UITableViewController {
+    var sender: Any?
+    override func tableView(_ t: UITableView, numberOfRowsInSection: Int) -> Int { 3 }
+    override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+        let c = t.dequeueReusableCell(withIdentifier: i.row == 2 ? "Nib" : "Cell", for: i) as! BoardCell
+        c.words.text = (c.words.text ?? "") + " \(i.row)"
+        return c
+    }
+    override func prepare(for s: UIStoryboardSegue, sender: Any?) { self.sender = sender }
+}
+final class BoardOwner: NSObject {
+    @IBOutlet var card: BoardBox!
+    var taps = 0
+    @IBAction func tapped(_ g: UITapGestureRecognizer) { taps += 1 }
+}
+final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
+
+/// Storyboards and xibs: what comes out of them, when, and how it is tied
+@MainActor final class BoardTests: XCTestCase {
+    private var window: UIWindow!
+    private let bundle = Bundle(for: BoardTests.self)
+    private lazy var board = UIStoryboard(name: "Boards", bundle: bundle)
+    override func tearDown() { window?.isHidden = true; window = nil; super.tearDown() }
+    private func show(_ c: UIViewController) { window = .ofThePhone(); window.rootViewController = c; window.makeKeyAndVisible(); window.layoutIfNeeded(); turn() }
+    private func turn(_ s: Double = 0.05) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
+    private func first() -> BoardFirst { board.instantiateViewController(withIdentifier: "first") as! BoardFirst }
+
+    func testTheFirstController() throws {
+        let nav = try XCTUnwrap(board.instantiateInitialViewController() as? UINavigationController), one = try XCTUnwrap(nav.topViewController as? BoardFirst)
+        XCTAssert(nav.storyboard === board && one.storyboard === board)
+        XCTAssertEqual(one.navigationItem.title, "First")
+        XCTAssertFalse(one.isViewLoaded)
+        XCTAssertNil(one.words)
+        XCTAssertEqual(one.did, ["awake false true"])
+        XCTAssert(one.navigationItem.rightBarButtonItem?.target === one)
+        XCTAssertEqual(one.navigationItem.rightBarButtonItem?.action, #selector(BoardFirst.went(_:)))
+        XCTAssert(first() !== first())
+        XCTAssertNil(UIViewController().storyboard)
+    }
+    func testWhatTheFileTiesIsTiedWhenTheViewLoads() {
+        let c = first()
+        c.loadViewIfNeeded()
+        XCTAssertEqual(c.did, ["awake false true", "should inside", "prepare inside UIViewController false true", "loaded Words 1"])
+        XCTAssertEqual(c.both.map(ObjectIdentifier.init), [c.view.subviews[2], c.box!].map(ObjectIdentifier.init))
+        XCTAssertEqual(c.gap.constant, 20)
+        XCTAssertEqual(c.box!.woke, 1)
+    }
+    func testAttributesThatTheFileGives() {
+        let c = first()
+        c.loadViewIfNeeded()
+        let b = c.box!
+        XCTAssertEqual(b.word, "by the file")
+        XCTAssertEqual(b.part, 2.5)
+        XCTAssert(b.yes)
+        XCTAssertEqual(b.room, CGSize(width: 3, height: 4))
+        XCTAssertEqual(b.layer.cornerRadius, 9)
+        XCTAssertEqual(b.tone, UIColor(red: 1, green: 0, blue: 0, alpha: 1))
+        XCTAssertEqual(b.backgroundColor, .systemTeal)
+    }
+    func testTiesOfTheFilePlaceItsViews() {
+        let c = first()
+        show(c)
+        XCTAssertEqual(c.words.frame.origin, CGPoint(x: 20, y: 82))
+        func same(_ a: CGRect, _ b: CGRect, line: UInt = #line) { for (x, y) in zip([a.minX, a.minY, a.width, a.height], [b.minX, b.minY, b.width, b.height]) { XCTAssertEqual(x, y, accuracy: 0.001, line: line) } }
+        let b = c.box!.frame, half = c.both[0].frame
+        // The one of 70 points is there for Interface Builder alone.
+        same(b, CGRect(x: 16, y: c.words.frame.maxY + 20, width: 370, height: 100))
+        same(half, CGRect(x: 16, y: b.maxY + 10, width: 185, height: 50))
+        // A view of an older kind goes by its mask: it was 100 wide in one of 353.
+        same(c.box!.subviews[0].frame, CGRect(x: 0, y: 0, width: 117, height: 20))
+        let inner = c.children[0].view!
+        same(inner.superview!.frame, CGRect(x: 20, y: half.maxY + 10, width: 200, height: 100))
+        same(inner.frame, CGRect(x: 0, y: 0, width: 200, height: 100))
+    }
+    func testAButtonTellsAllOfThem() {
+        let c = first()
+        show(UINavigationController(rootViewController: c))
+        XCTAssertEqual(Set(c.go.actions(forTarget: c, forControlEvent: .touchUpInside) ?? []), ["went:", "wentWith:event:"])
+        XCTAssertEqual(c.go.title(for: .normal), "Go")
+        c.did = []
+        c.allows = false
+        c.go.sendActions(for: .touchUpInside)
+        XCTAssertEqual(Set(c.did), ["went UIButton", "went with", "went alone", "should byButton"])
+        XCTAssertEqual(c.navigationController?.viewControllers.count, 1)
+        c.allows = true
+        c.go.sendActions(for: .touchUpInside)
+        XCTAssertEqual(c.navigationController?.viewControllers.count, 2)
+    }
+    func testASegueShows() throws {
+        let c = first(), nav = UINavigationController(rootViewController: c)
+        show(nav)
+        c.did = []
+        c.allows = false
+        c.performSegue(withIdentifier: "show", sender: 1)
+        // Who performs it by hand isn't asked.
+        XCTAssertEqual(c.did, ["prepare show BoardSecond false true"])
+        let two = try XCTUnwrap(nav.topViewController as? BoardSecond)
+        XCTAssertEqual(two.given, "given")
+        XCTAssert(two.storyboard === board)
+    }
+    func testASegueOfItsOwn() {
+        let c = first()
+        show(c)
+        BoardWay.performed = []
+        c.performSegue(withIdentifier: "custom", sender: nil)
+        XCTAssertEqual(BoardWay.performed, ["custom BoardFirst BoardSecond"])
+        XCTAssertNil(c.presentedViewController)
+    }
+    func testASegueWhoseControllerTheAppMakes() {
+        let c = first(), nav = UINavigationController(rootViewController: c)
+        show(nav)
+        c.did = []
+        c.performSegue(withIdentifier: "made", sender: "me")
+        XCTAssertEqual(c.did, ["make me made", "prepare made BoardSecond false true"])
+        XCTAssertEqual((nav.topViewController as? BoardSecond)?.given, "given")
+    }
+    func testThereAndBack() throws {
+        let c = first()
+        show(c)
+        c.performSegue(withIdentifier: "modal", sender: nil)
+        turn(0.3)
+        let two = try XCTUnwrap(c.presentedViewController as? BoardSecond)
+        XCTAssertEqual(two.modalPresentationStyle, .fullScreen)
+        c.did = []
+        two.performSegue(withIdentifier: "back", sender: nil)
+        XCTAssertEqual(c.did, ["back back BoardSecond"])
+        turn(1)
+        XCTAssertNil(c.presentedViewController)
+    }
+    func testAControllerThatTheAppMakes() {
+        let c = board.instantiateViewController(identifier: "second") { BoardSecond($0, "by hand") }
+        XCTAssertEqual(c.given, "by hand")
+        XCTAssert(c.storyboard === board)
+        XCTAssertEqual((board.instantiateViewController(identifier: "second") as BoardSecond).given, "")
+    }
+    func testAXib() throws {
+        let o = BoardOwner(), all = try XCTUnwrap(bundle.loadNibNamed("BoardCard", owner: o))
+        XCTAssertEqual(all.map { "\(type(of: $0))" }, ["BoardBox", "UITapGestureRecognizer"])
+        XCTAssert(o.card === all[0] as? BoardBox)
+        XCTAssertEqual(o.card.woke, 1)
+        XCTAssertEqual(o.card.frame, CGRect(x: 0, y: 0, width: 300, height: 200))
+        XCTAssertEqual(o.card.gestureRecognizers?.count, 1)
+        o.card.layoutIfNeeded()
+        XCTAssertEqual(o.card.subviews[0].frame.width, 260)
+        XCTAssertEqual(UINib(nibName: "BoardCard", bundle: bundle).instantiate(withOwner: o).count, 2)
+    }
+    func testAControllerWhoseXibHasItsName() {
+        let c = BoardNamed(nibName: nil, bundle: bundle)
+        XCTAssertNil(c.words)
+        show(c)
+        XCTAssertEqual(c.words.text, "Of its name")
+        XCTAssertEqual(c.words.frame.origin, CGPoint(x: 20, y: 82))
+        XCTAssertEqual(c.view.backgroundColor, .systemGray6)
+    }
+    func testCellsOfTheFileAndOfAXib() throws {
+        let t = board.instantiateViewController(withIdentifier: "table") as! BoardTable
+        t.tableView.register(UINib(nibName: "BoardRow", bundle: bundle), forCellReuseIdentifier: "Nib")
+        let nav = UINavigationController(rootViewController: t)
+        show(nav)
+        let cells = t.tableView.visibleCells.map { $0 as! BoardCell }
+        XCTAssertEqual(cells.map { $0.words.text }, ["Proto 0", "Proto 1", "Xib 2"])
+        XCTAssertEqual(cells.map(\.reuseIdentifier), ["Cell", "Cell", "Nib"])
+        XCTAssert(t.tableView.dataSource === t && t.tableView.delegate === t)
+        t.performSegue(withIdentifier: "row", sender: cells[1])
+        XCTAssert(t.sender as? UITableViewCell === cells[1])
+        XCTAssert(nav.topViewController is BoardSecond)
+    }
+    func testATableThatTheFileFills() {
+        let t = board.instantiateViewController(withIdentifier: "still") as! UITableViewController
+        show(t)
+        let table = t.tableView!
+        XCTAssertEqual(table.numberOfSections, 2)
+        XCTAssertEqual((0..<2).map(table.numberOfRows), [2, 1])
+        XCTAssertEqual(table.visibleCells.map { $0.textLabel?.text }, ["One", "Two", "Three"])
+        XCTAssertEqual(table.cellForRow(at: IndexPath(row: 1, section: 0))?.detailTextLabel?.text, "More")
+        XCTAssertEqual(table.cellForRow(at: IndexPath(row: 1, section: 0))?.accessoryType, .disclosureIndicator)
+        XCTAssertEqual(table.dataSource?.tableView?(table, titleForHeaderInSection: 0), "Top")
+        XCTAssertEqual(table.dataSource?.tableView?(table, titleForFooterInSection: 0), "Below")
+    }
+}
