@@ -221,12 +221,13 @@ extension Section where Parent == EmptyView, Footer == EmptyView, Content: View 
 extension Section where Footer == EmptyView, Parent: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView()) } }
 extension Section where Parent == EmptyView, Footer: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(header: EmptyView(), content: content(), footer: footer()) } }
 extension Section where Parent == Text, Footer == EmptyView, Content: View { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(header: Text(k), content: content(), footer: EmptyView()) }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(header: Text(s), content: content(), footer: EmptyView()) } }
-public struct List<Selection, Content: View>: Basic { let selection: Any?, content: Content }
+public struct List<Selection, Content: View>: Basic { let choice: Choice?, content: Content }
+extension List: Choosing {}
 extension List where Selection == Never {
-    public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) }
-    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder row: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (selection, content) = (nil, ForEach(d, content: row)) }
-    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder row: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (selection, content) = (nil, ForEach(d, id: id, content: row)) }
-    public nonisolated init<R: View>(_ r: Range<Int>, @ViewBuilder row: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (selection, content) = (nil, ForEach(r, content: row)) }
+    public nonisolated init(@ViewBuilder content: () -> Content) { (choice, self.content) = (nil, content()) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder row: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: row)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder row: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: row)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, @ViewBuilder row: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (nil, ForEach(r, content: row)) }
 }
 @MainActor @preconcurrency public protocol ListStyle {}
 public struct PlainListStyle: ListStyle { public nonisolated init() {} }; public struct InsetGroupedListStyle: ListStyle { public nonisolated init() {} }; public struct GroupedListStyle: ListStyle { public nonisolated init() {} }; public struct SidebarListStyle: ListStyle { public nonisolated init() {} }; public struct InsetListStyle: ListStyle { public nonisolated init() {} }
