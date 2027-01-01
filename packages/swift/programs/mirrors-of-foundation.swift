@@ -4,7 +4,7 @@ func show(_ name: String, _ v: Any) {
     func style(_ m: Mirror) -> String { m.displayStyle.map { "\($0)" } ?? "-" }
     func walk(_ v: Any, _ label: String, _ depth: Int) {
         let m = Mirror(reflecting: v)
-        let leaf = m.children.isEmpty ? " = \(v)" : ""
+        let leaf = m.children.isEmpty && label != "pointerValue" ? " = \(v)" : ""
         print(String(repeating: "  ", count: depth) + label + ": \(m.subjectType) \(style(m))" + leaf)
         if depth < 3 { for (l, c) in m.children { walk(c, l ?? "_", depth + 1) } }
     }

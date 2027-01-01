@@ -20,7 +20,7 @@ print(opt { print("b"); print("c") })
 print(opt { for _ in 0..<1 { print("l") } })
 let b: () -> Void? = { print("x"); print("y") }
 print(b() as Any)
-let g: () -> Void? = { if Bool.random() { return }; print("z") }
+let g: () -> Void? = { if CommandLine.argc > 9 { return }; print("z") }
 print(g() as Any != nil)
 print(both { 3 })
 print(both { return 3 })

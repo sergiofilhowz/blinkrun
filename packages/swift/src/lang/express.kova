@@ -1353,7 +1353,12 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
         return T_ERROR
     }
     let f: u32 = w->new_var(node)
-    if !w->pick_from(f, first, call + 1, node) {
+    // A macro waits if what it's given does, not for where it stands.
+    let waits: bool = w.may_wait
+    w.may_wait = false
+    let picked: bool = w->pick_from(f, first, call + 1, node)
+    w.may_wait = waits
+    if !picked {
         return T_ERROR
     }
     return w->result_of(Ck.Apply, f, call, 0, node)

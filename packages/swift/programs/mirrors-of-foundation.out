@@ -43,7 +43,7 @@ notification0: Notification class
 data: Data struct
   count: Int - = 2
   pointer: UnsafeRawPointer -
-    pointerValue: UInt64 - = 140112564388016
+    pointerValue: UInt64 -
   bytes: Array<UInt8> collection
     _: UInt8 - = 1
     _: UInt8 - = 2
