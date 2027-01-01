@@ -329,7 +329,12 @@ fn (w: Program).waits_differ(ways: []u32) bool {
     var some = false
     var all = true
     for k in ways {
-        let waits: bool = (w.decl(w.s.choices[usize(k)].decl).flags & D_ASYNC) != 0
+        let d: Decl = w.decl(w.s.choices[usize(k)].decl)
+        if d.kind != Dk.Function && d.kind != Dk.Init {
+            // A property costs the same wherever it is read.
+            continue
+        }
+        let waits: bool = (d.flags & D_ASYNC) != 0
         some = some || waits
         all = all && waits
     }
@@ -3105,6 +3110,7 @@ fn (w: mut Program)->try_types(v: u32) bool {
         ways->push(T_ANY)
     }
     let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
+    var found = false
     for type in ways {
         if type == T_ANY && !is_any && w.s.best != null {
             break
@@ -3113,13 +3119,21 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if type == T_ANY && !is_any {
             w->cost(SC_DISFAVORED)
         }
+        let score: u64 = w.s.score
         if w->unify(v, type) && w->search() {
             w->undo(m)
-            return true
+            let best: ?Solution = w.s.best
+            let past: u64 = u64(SC_VIA_OPTIONAL)
+            if info.kind != V_IMPLICIT || best == null || (best.score >> past) <= (score >> past) {
+                return true
+            }
+            // `own ?? (on ? .up : nil)`: a `.up` of what is in the optional asks for less.
+            found = true
+            continue
         }
         w->undo(m)
     }
-    return false
+    return found
 }
 
 fn (w: mut Program)->try_choices(con: u32) bool {
@@ -3127,6 +3141,11 @@ fn (w: mut Program)->try_choices(con: u32) bool {
     var ways = List<u32>.new()
     for k in c.c..<c.d {
         let one: Choice = w.s.choices[usize(k)]
+        if !w.s.loose && w.is_last_resort(one.decl) {
+            // For when nothing else is found: in a long sum each would be tried at every `+`.
+            w.s.numbers = true
+            continue
+        }
         if c.b == 0 || w->plausible(one, c.b - 1) {
             ways->push(k)
         }
@@ -3165,7 +3184,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         let m: Mark = w.mark()
         w->close(con)
-        if mixed && ((w.decl(choice.decl).flags & D_ASYNC) != 0) != c.waits {
+        let chosen: Decl = w.decl(choice.decl)
+        let works: bool = chosen.kind == Dk.Function || chosen.kind == Dk.Init
+        if mixed && works && ((chosen.flags & D_ASYNC) != 0) != c.waits {
             w->cost(SC_WAITS)
         }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
@@ -3181,6 +3202,14 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// An operator of the standard library that stands for a conversion Apple's compiler does by itself
+fn (w: Program).is_last_resort(decl: u32) bool {
+    if decl == 0 || (w.decl(decl).flags & D_DISFAVORED) == 0 {
+        return false
+    }
+    return w.is_operator(w.decl(decl).name) && w.module_of(decl) == w.core
 }
 
 fn (w: mut Program)->is_plain_operator(choice: Choice) bool {
