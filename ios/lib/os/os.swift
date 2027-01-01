@@ -15,8 +15,9 @@ public struct OSAllocatedUnfairLock<State>: @unchecked Sendable {
 }
 extension OSAllocatedUnfairLock where State == Void {
     public init() { self.init(uncheckedState: ()) }
-    public func lock() { box.lock.lock() }
-    public func unlock() { box.lock.unlock() }
+    @available(*, noasync, message: "Use withLock for scoped locking") public func lock() { box.lock.lock() }
+    @available(*, noasync, message: "Use withLock for scoped locking") public func unlock() { box.lock.unlock() }
+    @available(*, noasync, message: "Use withLockIfAvailable for scoped locking") public func lockIfAvailable() -> Bool { box.lock.try() }
     public func withLock<R: Sendable>(_ body: @Sendable () throws -> R) rethrows -> R { box.lock.lock(); defer { box.lock.unlock() }; return try body() }
 }
 

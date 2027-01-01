@@ -464,31 +464,33 @@ pub fn (m: Module).symbols(shows: bool, io: std::Io) ?String {
     return m.symbols_of(all, shows)
 }
 
-// All of it is `nonisolated`: a module may belong to the main actor as a whole.
+// As Xcode's, without `nonisolated`: where a module belongs to the main actor as a whole, the
+// resources can still be read from everywhere, as constants that are `Sendable`, but what is made
+// of them, as `UIColor.brand`, only on that actor.
 fn (m: Module).symbols_of(all: Shelf, shows: bool) String {
     var out = "import Foundation\nimport UIKit\n"
     if shows {
         out->append("import SwiftUI\n")
     }
     if m.bundle != "" {
-        out->append("private nonisolated let resourceBundle = Foundation.Bundle.module\n")
+        out->append("private let resourceBundle = Foundation.Bundle.module\n")
     } else {
-        out->append("nonisolated private class ResourceBundleClass {}\n")
+        out->append("private class ResourceBundleClass {}\n")
         out->append(
-            "private nonisolated let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
+            "private let resourceBundle = Foundation.Bundle(for: ResourceBundleClass.self)\n",
         )
     }
-    out->append("nonisolated extension UIKit.ColorResource {\n")
+    out->append("extension UIKit.ColorResource {\n")
     all.resources(mut out, "UIKit.ColorResource", true)
-    out->append("}\nnonisolated extension UIKit.ImageResource {\n")
+    out->append("}\nextension UIKit.ImageResource {\n")
     all.resources(mut out, "UIKit.ImageResource", false)
     out->append("}\n")
     if !m.extends_assets {
         return out
     }
-    out->append("nonisolated extension UIKit.UIColor {\n")
+    out->append("extension UIKit.UIColor {\n")
     all.values(mut out, "UIKit.UIColor", "resource: ", "", true, OF_UICOLOR)
-    out->append("}\nnonisolated extension UIKit.UIImage {\n")
+    out->append("}\nextension UIKit.UIImage {\n")
     all.values(mut out, "UIKit.UIImage", "resource: ", "", false, OF_UIIMAGE)
     out->append("}\n")
     if shows {
@@ -496,7 +498,7 @@ fn (m: Module).symbols_of(all: Shelf, shows: bool) String {
             "extension SwiftUI.Color",
             "extension SwiftUI.ShapeStyle where Self == SwiftUI.Color",
         ] {
-            out->append("nonisolated ${head} {\n")
+            out->append("${head} {\n")
             all.values(mut out, "SwiftUI.Color", "", "", true, OF_COLOR)
             out->append("}\n")
         }

@@ -1027,6 +1027,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         w.open_holes = holes
         w->note_vars()
         type = w->reduce(w->clear(type), w.env)
+        if (d.flags & D_PACK) != 0 && w.types.kind(type) == Kd.Pack {
+            // `each P` in a type of an `each P`, which has all of them as one argument
+            if w.types.at(type).count == 1 && w.types.kind(w.types.part(type, 0)) == Kd.Each {
+                type = w.types.at(w.types.part(type, 0)).a
+            }
+        }
         let meta: u32 = w.types->make(Kd.Meta, type, [])
         w->note(Nt.Pick, node, c.decl, type, c.base, c.how)
         return w->relate(meta, into, Ck.Equal, node)
@@ -6063,6 +6069,9 @@ fn (w: mut Program)->search() bool {
     match step.kind {
         Sk.Fail => return false
         Sk.Done => {
+            if w->follow_items() {
+                return w->search()
+            }
             if w.s.firm {
                 var notes: List<Note> = w.s.notes.clone()
                 w->solve_notes(mut notes)
@@ -6806,11 +6815,14 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             ways->push(one)
         }
     }
-    let of: Nk = w.node(info.node).kind
-    let in_list: bool = of == Nk.ArrayLiteral || of == Nk.DictionaryLiteral
-    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && in_list && !w->is_of_set(v) {
-        // `[1, "a"]`: what has nothing in common is in an `any`.
+    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && w.has_list() && !w->is_of_set(v) {
+        // `[1, "a"]`, `Array([1, "a"])`, `["a": 1, "b": text ?? 2]`: what has nothing in common is
+        // in an `any`.
         ways->push(T_ANY)
+    }
+    if info.kind == V_PLAIN && b.below > 1 && b.lower != T_VOID && w->beside_nothing(v) {
+        // `both({ count() }, { log() })` of a `T` each: what the other one gives is let go of.
+        ways->push(T_VOID)
     }
     let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
     var found = false
@@ -6874,6 +6886,22 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
     }
     return found
+}
+
+// Whether one of the closures that say what a type is gives nothing.
+fn (w: mut Program)->beside_nothing(v: u32) bool {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if !c.done && c.kind == Ck.Convert && c.c == OF_A_BODY && w->head(c.a) == T_VOID {
+            if w->head(c.b) == v {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a number is among literals of these kinds.
@@ -7349,6 +7377,43 @@ fn (w: mut Program)->is_loose_operator(choice: Choice) bool {
     }
     let g: u32 = w->generics_of(choice.decl)
     return w.generics[usize(g)].owner == choice.decl
+}
+
+// `[all(), Row<Int>()] as [any View]`, where nothing says which `Row<T>` the first is: as a list of
+// one type it would be the other's, and so it is.
+fn (w: mut Program)->follow_items() bool {
+    for i in 0..<w.s.notes.len() {
+        let n: Note = w.s.notes[i]
+        if n.what != Nt.Item {
+            continue
+        }
+        let type: u32 = w->head(n.a)
+        if w.types.kind(type) != Kd.Nominal || !w.has_open_var(type) {
+            continue
+        }
+        var other: u32 = 0
+        for j in 0..<w.s.notes.len() {
+            let beside: Note = w.s.notes[j]
+            if beside.what == Nt.Item && beside.b == n.b && j != i {
+                let one: u32 = w->head(beside.a)
+                if w.types.kind(one) != Kd.Nominal || w.types.at(one).a != w.types.at(type).a {
+                    other = 0
+                    break
+                }
+                if !w.has_open_var(one) {
+                    other = one
+                }
+            }
+        }
+        if other != 0 {
+            let m: Mark = w.mark()
+            if w->relate(type, other, Ck.Equal, n.node) {
+                return true
+            }
+            w->undo(m)
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->keep_solution() {
