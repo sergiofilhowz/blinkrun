@@ -235,6 +235,13 @@ fn (o: Order).surroundings(
     io: std::Io,
 ) List<String> {
     var out: List<String> = o.app_surroundings(b, home, round, io)
+    // What the scheme says; what was asked for here is said again, as it goes before.
+    for one in b.given.variables {
+        project::put_variable(mut out, one)
+    }
+    for one in o.variables {
+        project::put_variable(mut out, one)
+    }
     out->push("BLINKRUN_TELL=${tell}")
     out->push("BLINKRUN_ATTACHMENTS=${round.attachments}")
     if o.wanted.len() > 0 || o.pattern != "" {
@@ -348,10 +355,13 @@ fn (o: Order).start(
             r.program = b.executable.clone()
             r.arguments->clear()
             r.arguments->push(b.executable.clone())
+            r.arguments->append(b.given.arguments.clone())
+            var names = List<String>.new()
             for i in tests {
-                r.arguments->push(round.cases[i].name.clone())
+                names->push(round.cases[i].name.clone())
             }
             r.environment = o.surroundings(b, home, round, begun.tell, io)
+            r.environment->push("BLINKRUN_CASES=${names.join("\n")}")
             if whose.drives {
                 r.environment->push("BLINKRUN_STAGE=asks")
             }

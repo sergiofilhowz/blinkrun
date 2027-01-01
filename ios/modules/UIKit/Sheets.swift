@@ -599,6 +599,7 @@ private final class Answer: UIControl {
     private var at = CGPoint.zero
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { at = one.location(in: nil) }; super.touchesBegan(t, with: event) }
     override var isEnabled: Bool { didSet { setNeedsDisplay() } }
+    override var standsFor: NSObject? { own }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let first = first && isEnabled

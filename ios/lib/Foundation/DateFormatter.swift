@@ -8,6 +8,14 @@ open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open func string(for v: Any?) -> String? { nil }
     open func editingString(for v: Any) -> String? { string(for: v) }
     open func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
+    /// Whether what is typed so far may go on
+    open func isPartialStringValid(_ partialString: String, newEditingString: AutoreleasingUnsafeMutablePointer<NSString?>?, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { true }
+    open func isPartialStringValid(_ partialStringPtr: AutoreleasingUnsafeMutablePointer<NSString>, proposedSelectedRange: NSRangePointer?, originalString: String, originalSelectedRange: NSRange, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+        var other: NSString?
+        if isPartialStringValid(partialStringPtr.pointee as String, newEditingString: &other, errorDescription: errorDescription) { return true }
+        if let other { partialStringPtr.pointee = other; proposedSelectedRange?.pointee = NSRange(location: other.length, length: 0) }
+        return false
+    }
 }
 
 open class DateFormatter: Formatter, @unchecked Sendable {

@@ -88,7 +88,8 @@ struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
-            task.didReceive(Data("<title>Other</title><p>Another page</p>".utf8))
+            let isLast = task.request.url!.path == "/last"
+            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p>").utf8))
             task.didFinish()
         }
         func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
@@ -98,6 +99,7 @@ struct PageView: UIViewRepresentable {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
         let web = WKWebView(frame: .zero, configuration: c)
+        web.allowsBackForwardNavigationGestures = true
         web.loadHTMLString(["parts": Self.parts, "choices": Self.choices][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
         return web
     }
@@ -141,4 +143,27 @@ struct PageView: UIViewRepresentable {
         <button onclick="this.textContent = 'Found'">Far below</button>
         <script>const nobody = document.getElementById('name')</script>
         """
+}
+
+/// Bars and menus whose parts have names of the app's own
+struct ItemsView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let c = UIViewController(), heard = UILabel(frame: CGRect(x: 20, y: 400, width: 300, height: 30))
+        c.view.backgroundColor = .systemBackground
+        (heard.text, heard.accessibilityIdentifier) = ("nothing", "heard")
+        c.view.addSubview(heard)
+        func act(_ n: String) -> UIAction { let a = UIAction(title: n) { _ in heard.text = n }; a.accessibilityIdentifier = "menu." + n.lowercased(); return a }
+        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: [act("Copy"), act("Delete")]))
+        more.accessibilityIdentifier = "more"
+        let star = UIBarButtonItem(image: UIImage(systemName: "star"), primaryAction: UIAction { _ in
+            let q = UIAlertController(title: "Sure?", message: nil, preferredStyle: .alert), yes = UIAlertAction(title: "Yes", style: .default) { _ in heard.text = "yes" }
+            yes.accessibilityIdentifier = "sure.yes"
+            q.addAction(yes)
+            c.present(q, animated: true)
+        })
+        star.accessibilityLabel = "Keep"
+        c.navigationItem.rightBarButtonItems = [more, star]
+        return UINavigationController(rootViewController: c)
+    }
+    func updateUIViewController(_ c: UINavigationController, context: Context) {}
 }

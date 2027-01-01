@@ -35,7 +35,7 @@ open class UnitConcentrationMass: Dimension, @unchecked Sendable {
     open override class func baseUnit() -> Self { of("g/L", 1, nil) }
     public static let gramsPerLiter: UnitConcentrationMass = of("g/L", 1, nil)
     public static let milligramsPerDeciliter: UnitConcentrationMass = of("mg/dL", 0.01, "milligram-ofglucose-per-deciliter")
-    open class func millimolesPerLiter(withGramsPerMole g: Double) -> UnitConcentrationMass { of("mmol/L", 18 * g, "millimole-per-liter") }
+    open class func millimolesPerLiter(withGramsPerMole g: Double) -> UnitConcentrationMass { of("mmol/L", g / 1000, "millimole-per-liter") }
 }
 open class UnitDispersion: Dimension, @unchecked Sendable {
     open override class func baseUnit() -> Self { of("ppm", 1, "part-per-1e6") }

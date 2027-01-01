@@ -371,6 +371,8 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
         APP_RULES => e->take_rules(mut r)
+        APP_SAVES => e->save(id, mut r)
+        APP_DROPS_SAVED => e->drop_saved(r->word())
         APP_COOKIES,
         APP_SETS_COOKIE,
         APP_DROPS_COOKIE,
@@ -475,6 +477,7 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             parts_version: 0,
             rules: List<u32>.new(),
             hides: Map<u32, List<String>>.new(),
+            handed: null,
         },
     )
 }

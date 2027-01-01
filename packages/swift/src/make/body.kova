@@ -2071,7 +2071,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
         list->push(context)
         m.frames[0].context = context
     } else if key.b != 0 && (d.kind == lang::Dk.Init || is_static(d)) {
-        if m.is_class(key.b) && d.kind != lang::Dk.Init {
+        if (m.is_class(key.b) && d.kind != lang::Dk.Init) || m.is_open_self(key.decl, key.b) {
             self = m->take_param(mut list, m.w.types->make(lang::Kd.Meta, key.b, []), false)
         }
     } else if key.b != 0 {
@@ -2507,6 +2507,8 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
 fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
     let d: lang::Decl = m.w.decl(decl)
     let own_type: u32 = m->plain_type(m->self_of(decl, pack))
+    // One that takes more than is asked for, which stands for it where none takes just that
+    var wider = Found{ decl: decl, pack: pack, type: own_type }
     var at: u32 = type
     for at != 0 && at != own_type {
         for one in m.w->members_of(m.decl_of(at), d.name) {
@@ -2529,15 +2531,73 @@ fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
             }
             let made: ?u32 = m->pack_like(one, at, decl, pack, own_type)
             if made != null {
-                return Found{ decl: one, pack: made, type: at }
+                let found = Found{ decl: one, pack: made, type: at }
+                let a: u32 = m->type_of_decl(one, made, at)
+                let b: u32 = m->type_of_decl(decl, pack, own_type)
+                if m.same_params(a, b) {
+                    return found
+                }
+                if wider.decl == decl && !m->has_its_like(found, a) {
+                    wider = found
+                }
             }
+        }
+        if wider.decl != decl {
+            return wider
         }
         at = m.w->superclass(at, lang::NO_GENERICS)
         if at != 0 {
             at = m->plain_type(at)
         }
     }
-    return Found{ decl: decl, pack: pack, type: own_type }
+    return wider
+}
+
+fn (m: Maker).same_params(a: u32, b: u32) bool {
+    if m.w.types.arity(a) != m.w.types.arity(b) {
+        return false
+    }
+    for i in 0..<m.w.types.arity(a) {
+        if m.w.types.param(a, i) != m.w.types.param(b, i) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether a class above has a member that takes just what this one does, whose type is `type`: then
+// it stands for that one alone.
+fn (m: mut Maker)->has_its_like(one: Found, type: u32) bool {
+    let d: lang::Decl = m.w.decl(one.decl)
+    let given: List<u32> = m.w.types.list_of(one.pack).clone()
+    let around: usize = usize(m.w.types.at(one.type).count)
+    var at: u32 = m.w->superclass(one.type, lang::NO_GENERICS)
+    for at != 0 {
+        at = m->plain_type(at)
+        for other in m.w->members_of(m.decl_of(at), d.name) {
+            let o: lang::Decl = m.w.decl(other)
+            if (
+                o.kind != d.kind
+                || is_static(o) != is_static(d)
+                || !m.w.same_labels(other, one.decl)
+            ) {
+                continue
+            }
+            var args: List<u32> = m.w.types.list_of(at).clone()
+            args->append(given[around..])
+            let g: u32 = m.w->generics_of(other)
+            if args.len() != m.w.generics[usize(g)].all.len() {
+                continue
+            }
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            let theirs: u32 = m->type_of_decl(other, pack, at)
+            if m.same_params(type, theirs) {
+                return true
+            }
+        }
+        at = m.w->superclass(at, lang::NO_GENERICS)
+    }
+    return false
 }
 
 // The arguments for an `override` that make it take what the one it stands for takes.
@@ -2573,7 +2633,9 @@ fn (m: mut Maker)->pack_like(one: u32, holder: u32, decl: u32, pack: u32, own_ty
                 return null
             }
         }
-        if !m->same_form(q, p) && !m->same_form(p, q) {
+        // It takes as much as that one, or more: of two with one name, `f(_: Cat)` is another one
+        // than `f(_: Animal)`.
+        if !m->same_form(q, p) {
             return null
         }
     }

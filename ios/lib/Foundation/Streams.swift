@@ -156,11 +156,12 @@ open class InputStream: Stream, @unchecked Sendable {
     open func getBuffer(_ b: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, length: UnsafeMutablePointer<Int>) -> Bool { false }
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }
-        if let pair { return !pair.held.isEmpty }
+        if let pair { return !pair.held.isEmpty || wire != nil && pair.over }
         return path != nil ? !waits || _look([(file, 1)])[0] != 0 : at < bytes.count
     }
     fileprivate override var next: Event? {
-        if let pair { return !pair.held.isEmpty ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
+        // That another computer has ended is read, as all else: nothing comes, and that is the end.
+        if let pair { return !pair.held.isEmpty || wire != nil && pair.over && state == .open ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
         return hasBytesAvailable ? .hasBytesAvailable : waits ? nil : .endEncountered
     }
     open override func close() { super.close(); pair?.reads.callAll(); pair?.over = true; pair?.writes.callAll(); wire?.close(self) }
@@ -202,6 +203,7 @@ open class OutputStream: Stream, @unchecked Sendable {
         case .pair(let pair):
             while pair.held.count >= pair.room || wire?.isReady == false, !pair.over, state == .open { pair.writes.wait() }
             if state != .open { return -1 }
+            if let wire, wire.isLost { wire.broke(); return -1 }
             if pair.over { fail(32); return -1 }
             let now = min(n, pair.room - pair.held.count)
             pair.held.append(contentsOf: UnsafeBufferPointer(start: from, count: now))

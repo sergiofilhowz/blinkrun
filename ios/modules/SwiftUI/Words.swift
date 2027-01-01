@@ -238,7 +238,7 @@ extension Text {
         c.timeZone = zone
         if c.isDate(a, inSameDayAs: b) {
             let f = DateIntervalFormatter()
-            (f.locale, f.timeZone, f.timeStyle) = (l, zone, .short)
+            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (l, zone, .none, .short)
             return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.string(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
         }
         let f = DateFormatter()

@@ -37,7 +37,8 @@ long __native_current(long which);
 // environment is set by `NAME=value`, and taken away by its name.
 // A stack that watches a file, `stack`, for events of `poll`, `value`, is woken by them, and told what they were: 16 bits for
 // each file, and then it watches none.
-enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END, NATIVE_GIVEN, NATIVE_SET, NATIVE_WATCH, NATIVE_WATCHED };
+// How many nanoseconds of the processor the one with the number `stack`, which isn't used again, has worked
+enum { NATIVE_PARK, NATIVE_WAKE, NATIVE_WAKE_AT, NATIVE_NEW, NATIVE_END, NATIVE_GIVEN, NATIVE_SET, NATIVE_WATCH, NATIVE_WATCHED, NATIVE_WORKED };
 long __native_stack(long what, long stack, unsigned long value);
 // Hashes, codes that prove a message, keys made of passwords and ciphers: see `digest.kova` and `cryptor.kova`.
 long __native_digest(long kind, long what, void *state, const void *from, unsigned long count, void *out);

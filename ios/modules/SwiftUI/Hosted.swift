@@ -59,6 +59,8 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
     override func take(_ v: Any, _ env: EnvironmentValues) {
+        // One that is as it was, with the same around it, isn't told again.
+        if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }
         self.env = env
         view = (v as! V)
         waiting = false
@@ -83,7 +85,7 @@ extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?
 final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewControllerType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
-    override func take(_ v: Any, _ env: EnvironmentValues) { self.env = env; view = (v as! V); waiting = false; again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }; self.env = env; view = (v as! V); waiting = false; again() }
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
