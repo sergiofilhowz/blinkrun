@@ -1,0 +1,27 @@
+import css
+
+// What an app hides in the pages of its web views, by rules of its own: `display: none` that no
+// sheet of the page has a word against. A selector that isn't one hides nothing.
+pub fn (t: mut Tab)->hide(frame: u32, selector: String) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->hide_all(selector)
+    }
+    t->leave(frame)
+}
+
+fn (p: mut Page)->hide_all(selector: String) {
+    if css::parse_selectors(selector, mut p.dom.atoms).error != null {
+        return
+    }
+    let sheet: u32 = p.styled.engine->add_user_sheet(
+        mut p.dom.atoms,
+        "${selector} { display: none !important }",
+    )
+    p.sheets.of_app->push(sheet)
+    p.sheets.version += 1
+    p->styles_changed()
+}

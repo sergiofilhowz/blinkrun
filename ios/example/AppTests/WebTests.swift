@@ -250,6 +250,47 @@ import WebKit
 
     /// A page's letters of the system are those of the app, and it finds no font that an iPhone hasn't.
     /// A script has the window that the app gives it at once, and each page reaches into the other.
+    @Test func rulesOfWhatPagesLoad() async throws {
+        let store = WKContentRuleListStore(url: FileManager.default.temporaryDirectory.appending(path: "rules"))!, e = Ears()
+        func rules(_ all: String...) async -> String {
+            do {
+                let l = try await store.compileContentRuleList(forIdentifier: "one/two", encodedContentRuleList: "[" + all.joined(separator: ",") + "]")!
+                e.web.configuration.userContentController.removeAllContentRuleLists()
+                e.web.configuration.userContentController.add(l)
+                return l.identifier
+            } catch { return (error as NSError).userInfo[NSHelpAnchorErrorKey] as? String ?? "\(error)" }
+        }
+        func rule(_ filter: String, _ more: String = "", does: String = "block", _ selector: String = "") -> String { "{\"trigger\":{\"url-filter\":\"\(filter)\"\(more)},\"action\":{\"type\":\"\(does)\"\(selector)}}" }
+        // Which of these the page gets
+        let all = ["/a.js", "/b/x.js", "/B.JS", "/aab", "/c?d=1", "/"]
+        for u in all { e.pages[String(u.prefix { $0 != "?" })] = "<p class=ad>Words<p id=b>More" }
+        func gets() async throws -> String { try await e.web.callAsyncJavaScript("let out = []; for (const u of all) { try { await fetch(u); out.push(u) } catch { out.push('-') } } return out.join(' ')", arguments: ["all": all], contentWorld: .page) as! String }
+        await e.open("app://here/")
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        #expect(await rules(rule("\\\\.js$")) == "one/two")
+        #expect(try await gets() == "- - - /aab /c?d=1 /")
+        _ = await rules(rule("\\\\.js$", ",\"url-filter-is-case-sensitive\":true"), rule("^app://[a-z]+/a(ab)?$"), rule("\\\\?d=[0-9]*"))
+        #expect(try await gets() == "- - /B.JS - - /")
+        _ = await rules(rule(".*"), rule("/b", does: "ignore-previous-rules"), rule("/(b/)?x"))
+        #expect(try await gets() == "- - /B.JS - - -")
+        _ = await rules(rule(".*", ",\"if-domain\":[\"there\"]"), rule("aab", ",\"unless-domain\":[\"*here\"]"), rule("/c", ",\"resource-type\":[\"image\",\"script\"]"), rule("B", ",\"load-type\":[\"third-party\"]"))
+        #expect(try await gets() == "/a.js /b/x.js /B.JS /aab /c?d=1 /")
+        // What is hidden stays there.
+        _ = await rules(rule(".*", ",\"resource-type\":[\"document\"]", does: "css-display-none", ",\"selector\":\".ad\""))
+        await e.open("app://here/")
+        #expect(try await e.web.evaluateJavaScript("document.querySelector('.ad').offsetHeight + ' ' + (b.offsetHeight > 0)") as? String == "0 true")
+        e.heard = []
+        _ = await rules(rule("aab", ",\"resource-type\":[\"top-document\"]"))
+        await e.open("app://here/aab")
+        #expect(e.heard == ["may app://here/aab -1", "starts app://here/aab true", "fails WebKitErrorDomain 104"])
+        #expect(await rules(rule("a|b")) == "Rule list compilation failed: Invalid or unsupported regular expression.")
+        #expect(await rules(rule("a", does: "nothing")) == "Rule list compilation failed: Invalid action type.")
+        #expect(try await store.contentRuleList(forIdentifier: "one/two")?.identifier == "one/two")
+        #expect(await store.availableIdentifiers() == ["one/two"])
+        try await store.removeContentRuleList(forIdentifier: "one/two")
+        #expect(await store.availableIdentifiers() == [])
+    }
+
     @Test func windowsOfPages() async throws {
         let e = Ears()
         e.pages = ["/one": "<title>One</title><a id=a target=_blank rel=opener href='app://x/two'>a</a>", "/two": "<title>Two</title><script>opener.said = 'from two'</script>"]

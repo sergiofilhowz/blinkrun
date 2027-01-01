@@ -77,6 +77,7 @@ struct Stand {
         Pages.tell(n)
         dresses()
         scripts()
+        if !configuration.userContentController.rules.isEmpty { rules() }
         listens()
         looksElsewhere()
     }
@@ -110,6 +111,11 @@ struct Stand {
             n.word(UInt32(all.count))
             for s in all { n.flag(s.injectionTime == .atDocumentEnd); n.flag(s.isForMainFrameOnly); n.word(s.world.id); n.text(s.source) }
         }
+    }
+    func rules() {
+        guard isOpen else { return }
+        let all = configuration.userContentController.rules.map { $0.told() }
+        tells(.usesRules) { n in n.word(UInt32(all.count)); for x in all { n.word(x) } }
     }
     func listens() {
         guard isOpen else { return }
@@ -505,7 +511,7 @@ enum Trouble {
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
         let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
-        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
+        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : said == "blocked" ? ("WebKitErrorDomain", 104, "The URL was blocked by a content blocker") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
         var more: [String: Any] = [NSLocalizedDescriptionKey: words, NSURLErrorFailingURLStringErrorKey: url]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
         return NSError(domain: domain, code: code, userInfo: more)

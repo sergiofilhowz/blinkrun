@@ -23,6 +23,8 @@ pub struct Engine {
     machine: web::Machine,
     stores: Map<u32, Store>,
     views: Map<u32, View>,
+    // Lists of rules for content, by the app's numbers.
+    rules: Map<u32, List<Rule>>,
     // By `flight_key`.
     flights: Map<u64, Flight>,
     sockets: Map<u64, Socket>,
@@ -90,6 +92,7 @@ fn Engine.new(line: own Line) Engine {
         machine: own shared.machine,
         stores: Map<u32, Store>.new(),
         views: Map<u32, View>.new(),
+        rules: Map<u32, List<Rule>>.new(),
         flights: Map<u64, Flight>.new(),
         sockets: Map<u64, Socket>.new(),
         wires: Map<u64, Wire>.new(),
@@ -367,6 +370,7 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_ENDS => e->take_end(mut r)
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
+        APP_RULES => e->take_rules(mut r)
         APP_COOKIES, APP_SETS_COOKIE, APP_DROPS_COOKIE, APP_RECORDS, APP_CLEARS => {
             var at: Reader = Reader.new(word.clone())
             at.at = 5
@@ -463,6 +467,8 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             parts: List<Part>.new(),
             next_part: 1,
             parts_version: 0,
+            rules: List<u32>.new(),
+            hides: Map<u32, List<String>>.new(),
         },
     )
 }

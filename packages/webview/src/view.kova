@@ -68,6 +68,9 @@ pub struct View {
     parts: List<Part>,
     next_part: u32,
     parts_version: u64,
+    // The lists of rules that it goes by, and what the next document of a frame has to hide.
+    rules: List<u32>,
+    hides: Map<u32, List<String>>,
 }
 
 fn (v: View).say(note: Note) {
@@ -182,6 +185,12 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_RUNS => v->run(mut r)
         APP_SCRIPTS => v->take_scripts(mut r)
         APP_LISTENS => v->take_listeners(mut r)
+        APP_USES_RULES => {
+            v.rules->clear()
+            for _ in 0..<r->word() {
+                v.rules->push(r->word())
+            }
+        }
         APP_REPLIES => v->reply(mut r)
         APP_TOUCHES => v->touch(mut r)
         APP_TYPES => v.tab->insert_text(r->text())
@@ -399,6 +408,10 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
     match event {
         web::PageEvent.Committed => {
             if !event.same_document {
+                let hides: ?List<String> = v.hides->remove(event.frame)
+                if hides != null {
+                    v->hide(event.frame, own hides)
+                }
                 v->drop_calls(event.frame)
                 v->tell_state()
                 v->tell_journey()

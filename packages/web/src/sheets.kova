@@ -70,6 +70,8 @@ pub struct Sheets {
     from_outside: Map<String, chromium::Policy>,
     // The `style` elements that the parser is in: the network has yet to bring the rest of them.
     open: List<u32>,
+    // Those of an app that shows the page, in the style engine.
+    of_app: List<u32>,
 }
 
 pub fn Sheets.new() Sheets {
@@ -80,6 +82,7 @@ pub fn Sheets.new() Sheets {
         imports: List<ImportedSheet>.new(),
         from_outside: Map<String, chromium::Policy>.new(),
         open: List<u32>.new(),
+        of_app: List<u32>.new(),
     }
 }
 
@@ -160,6 +163,9 @@ fn (p: mut Page)->order_sheets() {
             roots->push(it.key)
         }
     }
+    if p.sheets.of_app.len() > 0 && !roots.contains(p.document) {
+        roots->push(p.document)
+    }
     for root in p.sheets.roots {
         if !roots.contains(root) {
             p.styled.engine->set_sheets(p.dom, root, List<u32>.new())
@@ -167,6 +173,11 @@ fn (p: mut Page)->order_sheets() {
     }
     for root in roots {
         var ids = List<u32>.new()
+        if root == p.document {
+            for id in p.sheets.of_app {
+                ids->push(id)
+            }
+        }
         for i in p.sheets_in(root) {
             if !p.is_alternate(p.sheets.items[i].node) {
                 ids->push(p->engine_sheet(i))
