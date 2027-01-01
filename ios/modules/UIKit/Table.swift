@@ -560,7 +560,8 @@ import CoreGraphics
     }
     open override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
         guard let p = t.first?.location(in: self) else { return }
-        if sides.open != nil { sides.close(); return }
+        // It is put back once the finger goes, or does something else: another row is asked for its buttons first.
+        if let a = sides.open { shuts = a; return }
         guard let i = indexPathForRow(at: p), let c = cells[i], c.frame.contains(p) else { return super.touchesBegan(t, with: e) }
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
@@ -571,8 +572,10 @@ import CoreGraphics
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
-    /// The sign that a finger is on
+    /// The sign that a finger is on, and the open row that one elsewhere puts back
     private var sign: IndexPath?
+    private weak var shuts: Aside?
+    private func putBack() -> Bool { guard let a = shuts else { return false }; shuts = nil; sides.shut(a); return true }
     private func light() {
         waits?.invalidate(); waits = nil
         guard let i = down, !isLit else { return }
@@ -592,6 +595,7 @@ import CoreGraphics
         told?.tableView(self, didUnhighlightRowAt: i)
     }
     open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        if putBack() { return }
         if let i = sign { sign = nil; return pressed(i) }
         guard down != nil else { return super.touchesEnded(t, with: e) }
         light()
@@ -599,7 +603,7 @@ import CoreGraphics
         dim(animated: false)
         choose(i)
     }
-    open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { sign = nil; dim(animated: true) }
+    open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { _ = putBack(); sign = nil; dim(animated: true) }
     /// The sign at the start of an edited row
     private func pressed(_ i: IndexPath) {
         guard let c = cells[i] else { return }

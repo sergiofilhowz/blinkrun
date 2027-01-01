@@ -122,7 +122,7 @@ final class RowPan: UIPanGestureRecognizer {
         one.setNeedsDisplay()
     }
     private func tell(_ one: Aside, _ began: Bool) { if one.isTold != began { one.isTold = began; table.rowSwipes(table.rowPath(of: one.cell) ?? one.path, began: began) } }
-    private func shut(_ one: Aside) { tell(one, false); one.side.held = false; one.side.aside.go(0); one.side.aim(one.bounds); one.setNeedsDisplay() }
+    func shut(_ one: Aside) { tell(one, false); one.side.held = false; one.side.aside.go(0); one.side.aim(one.bounds); one.setNeedsDisplay() }
     func close(but keep: Aside? = nil) { for one in all where one !== keep { shut(one) } }
     /// Those that are closed are gone.
     func settle() { for one in all where !one.side.held && one.side.aside.to == 0 && one.side.aside.rests { end(one) } }

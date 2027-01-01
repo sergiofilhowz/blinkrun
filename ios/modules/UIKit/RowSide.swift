@@ -49,7 +49,7 @@ import CoreGraphics
     public var held = false, from: CGFloat = 0
     /// The buttons come out from under the row, and not by themselves.
     public var attached = false
-    /// In a table all are as wide as the widest, and the line over the row isn't theirs.
+    /// In a table the line over the row isn't theirs.
     var isOfTable = false
     /// `done`: once nobody can press one any more.
     public init(_ key: ObjectIdentifier, right: Bool, full: Bool, _ b: [Button], done: @escaping () -> Void = {}) {
@@ -68,15 +68,16 @@ import CoreGraphics
     private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
-    private func width(_ b: Button, _ r: CGRect) -> CGFloat { isOfTable && !isTall(r) ? buttons.reduce(0) { max($0, own($1, r)) } : own(b, r) }
+    /// All are as wide as the widest, unless that one is long.
+    private func width(_ b: Button, _ r: CGRect) -> CGFloat { let most = buttons.reduce(0) { max($0, own($1, r)) }; return most <= 100 ? most : own(b, r) }
     private func own(_ b: Button, _ r: CGRect) -> CGFloat {
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
-        let w = words(b).1.size.width, p = b.size(Self.look).width
-        return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0))
+        let w = (words(b).1.size.width * 3 - 0.01).rounded(.up) / 3, p = b.size(Self.look).width
+        return p > 0 ? 28.667 + w + p + 5 : 24 + w
     }
     /// How far aside the row is when it stays open.
-    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(10.333) { $0 + width($1, r) + 10 } }
+    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(10) { $0 + width($1, r) + 10 } }
     /// From here on, letting go presses the first.
     public func far(_ r: CGRect) -> CGFloat { max(total(r) + 50, r.width * 0.9) }
 
@@ -84,7 +85,7 @@ import CoreGraphics
     /// Says where all of it goes, once the row does.
     public func aim(_ r: CGRect) {
         let d = aside.to, all = total(r)
-        var near: CGFloat = 10.333
+        var near: CGFloat = 10
         for (i, b) in buttons.enumerated() {
             let w = width(b, r), room = (d - near - 30) / (w - 20)
             near += w + 10
@@ -99,7 +100,7 @@ import CoreGraphics
     /// Where the buttons are, the first at the edge.
     public func places(_ r: CGRect) -> [CGRect] {
         let all = total(r), d = aside.at, more = max(0, d - all)
-        var x: CGFloat = 10.333, out: [CGRect] = []
+        var x: CGFloat = 10, out: [CGRect] = []
         for (i, b) in buttons.enumerated() {
             let w = width(b, r) + (i == 0 ? more : 0), at = x + (attached ? min(0, d - all) : 0)
             out.append(CGRect(x: right ? r.maxX - at - w : r.minX + at, y: r.minY + (isOfTable ? 14 / 3.0 : 4), width: w, height: r.height - (isOfTable ? 9 : 8)))
