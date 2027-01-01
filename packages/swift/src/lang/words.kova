@@ -558,1087 +558,1096 @@ pub const W_ALL_CASES: u32 = 185
 // `callAsFunction`
 pub const W_CALL_AS_FUNCTION: u32 = 186
 
+// `dynamicallyCall`
+pub const W_DYNAMICALLY_CALL: u32 = 187
+
+// `withArguments`
+pub const W_WITH_ARGUMENTS: u32 = 188
+
+// `withKeywordArguments`
+pub const W_WITH_KEYWORD_ARGUMENTS: u32 = 189
+
 // `shared`
-pub const W_SHARED: u32 = 187
+pub const W_SHARED: u32 = 190
 
 // `borrow`
-pub const W_BORROW: u32 = 188
+pub const W_BORROW: u32 = 191
 
 // `mutate`
-pub const W_MUTATE: u32 = 189
+pub const W_MUTATE: u32 = 192
 
 // `objectFormat`
-pub const W_OBJECT_FORMAT: u32 = 190
+pub const W_OBJECT_FORMAT: u32 = 193
 
 // `_disfavoredOverload`
-pub const W_X_DISFAVORED_OVERLOAD: u32 = 191
+pub const W_X_DISFAVORED_OVERLOAD: u32 = 194
 
 // `_spi`
-pub const W_X_SPI: u32 = 192
+pub const W_X_SPI: u32 = 195
 
 // `Swift`
-pub const W_BIG_SWIFT: u32 = 193
+pub const W_BIG_SWIFT: u32 = 196
 
 // `BitwiseCopyable`
-pub const W_BIG_BITWISE_COPYABLE: u32 = 194
+pub const W_BIG_BITWISE_COPYABLE: u32 = 197
 
 // `Copyable`
-pub const W_BIG_COPYABLE: u32 = 195
+pub const W_BIG_COPYABLE: u32 = 198
 
 // `Escapable`
-pub const W_BIG_ESCAPABLE: u32 = 196
+pub const W_BIG_ESCAPABLE: u32 = 199
 
 // `SendableMetatype`
-pub const W_BIG_SENDABLE_METATYPE: u32 = 197
+pub const W_BIG_SENDABLE_METATYPE: u32 = 200
 
 // `AnyObject`
-pub const W_BIG_ANY_OBJECT: u32 = 198
+pub const W_BIG_ANY_OBJECT: u32 = 201
 
 // `AnyActor`
-pub const W_BIG_ANY_ACTOR: u32 = 199
+pub const W_BIG_ANY_ACTOR: u32 = 202
 
 // `Void`
-pub const W_BIG_VOID: u32 = 200
+pub const W_BIG_VOID: u32 = 203
 
 // `Error`
-pub const W_BIG_ERROR: u32 = 201
+pub const W_BIG_ERROR: u32 = 204
 
 // `Never`
-pub const W_BIG_NEVER: u32 = 202
+pub const W_BIG_NEVER: u32 = 205
 
 // `Optional`
-pub const W_BIG_OPTIONAL: u32 = 203
+pub const W_BIG_OPTIONAL: u32 = 206
 
 // `Array`
-pub const W_BIG_ARRAY: u32 = 204
+pub const W_BIG_ARRAY: u32 = 207
 
 // `Dictionary`
-pub const W_BIG_DICTIONARY: u32 = 205
+pub const W_BIG_DICTIONARY: u32 = 208
 
 // `Set`
-pub const W_BIG_SET: u32 = 206
+pub const W_BIG_SET: u32 = 209
 
 // `Int`
-pub const W_BIG_INT: u32 = 207
+pub const W_BIG_INT: u32 = 210
 
 // `Double`
-pub const W_BIG_DOUBLE: u32 = 208
+pub const W_BIG_DOUBLE: u32 = 211
 
 // `String`
-pub const W_BIG_STRING: u32 = 209
+pub const W_BIG_STRING: u32 = 212
 
 // `Bool`
-pub const W_BIG_BOOL: u32 = 210
+pub const W_BIG_BOOL: u32 = 213
 
 // `Character`
-pub const W_BIG_CHARACTER: u32 = 211
+pub const W_BIG_CHARACTER: u32 = 214
 
 // `Float`
-pub const W_BIG_FLOAT: u32 = 212
+pub const W_BIG_FLOAT: u32 = 215
 
 // `CGFloat`
-pub const W_BIG_CGFLOAT: u32 = 213
+pub const W_BIG_CGFLOAT: u32 = 216
 
 // `AnyHashable`
-pub const W_BIG_ANY_HASHABLE: u32 = 214
+pub const W_BIG_ANY_HASHABLE: u32 = 217
 
 // `Substring`
-pub const W_BIG_SUBSTRING: u32 = 215
+pub const W_BIG_SUBSTRING: u32 = 218
 
 // `UInt8`
-pub const W_BIG_UINT8: u32 = 216
+pub const W_BIG_UINT8: u32 = 219
 
 // `UInt`
-pub const W_BIG_UINT: u32 = 217
+pub const W_BIG_UINT: u32 = 220
 
 // `Int32`
-pub const W_BIG_INT32: u32 = 218
+pub const W_BIG_INT32: u32 = 221
 
 // `CChar`
-pub const W_BIG_CCHAR: u32 = 219
+pub const W_BIG_CCHAR: u32 = 222
 
 // `Int8`
-pub const W_BIG_INT8: u32 = 220
+pub const W_BIG_INT8: u32 = 223
 
 // `UnsafePointer`
-pub const W_BIG_UNSAFE_POINTER: u32 = 221
+pub const W_BIG_UNSAFE_POINTER: u32 = 224
 
 // `UnsafeMutablePointer`
-pub const W_BIG_UNSAFE_MUTABLE_POINTER: u32 = 222
+pub const W_BIG_UNSAFE_MUTABLE_POINTER: u32 = 225
 
 // `UnsafeRawPointer`
-pub const W_BIG_UNSAFE_RAW_POINTER: u32 = 223
+pub const W_BIG_UNSAFE_RAW_POINTER: u32 = 226
 
 // `UnsafeMutableRawPointer`
-pub const W_BIG_UNSAFE_MUTABLE_RAW_POINTER: u32 = 224
+pub const W_BIG_UNSAFE_MUTABLE_RAW_POINTER: u32 = 227
 
 // `AutoreleasingUnsafeMutablePointer`
-pub const W_BIG_AUTORELEASING_UNSAFE_MUTABLE_POINTER: u32 = 225
+pub const W_BIG_AUTORELEASING_UNSAFE_MUTABLE_POINTER: u32 = 228
 
 // `AnyKeyPath`
-pub const W_BIG_ANY_KEY_PATH: u32 = 226
+pub const W_BIG_ANY_KEY_PATH: u32 = 229
 
 // `PartialKeyPath`
-pub const W_BIG_PARTIAL_KEY_PATH: u32 = 227
+pub const W_BIG_PARTIAL_KEY_PATH: u32 = 230
 
 // `KeyPath`
-pub const W_BIG_KEY_PATH: u32 = 228
+pub const W_BIG_KEY_PATH: u32 = 231
 
 // `WritableKeyPath`
-pub const W_BIG_WRITABLE_KEY_PATH: u32 = 229
+pub const W_BIG_WRITABLE_KEY_PATH: u32 = 232
 
 // `ReferenceWritableKeyPath`
-pub const W_BIG_REFERENCE_WRITABLE_KEY_PATH: u32 = 230
+pub const W_BIG_REFERENCE_WRITABLE_KEY_PATH: u32 = 233
 
 // `ExpressibleByIntegerLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_INTEGER_LITERAL: u32 = 231
+pub const W_BIG_EXPRESSIBLE_BY_INTEGER_LITERAL: u32 = 234
 
 // `ExpressibleByFloatLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_FLOAT_LITERAL: u32 = 232
+pub const W_BIG_EXPRESSIBLE_BY_FLOAT_LITERAL: u32 = 235
 
 // `ExpressibleByStringLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_STRING_LITERAL: u32 = 233
+pub const W_BIG_EXPRESSIBLE_BY_STRING_LITERAL: u32 = 236
 
 // `ExpressibleByUnicodeScalarLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_UNICODE_SCALAR_LITERAL: u32 = 234
+pub const W_BIG_EXPRESSIBLE_BY_UNICODE_SCALAR_LITERAL: u32 = 237
 
 // `ExpressibleByExtendedGraphemeClusterLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_EXTENDED_GRAPHEME_CLUSTER_LITERAL: u32 = 235
+pub const W_BIG_EXPRESSIBLE_BY_EXTENDED_GRAPHEME_CLUSTER_LITERAL: u32 = 238
 
 // `ExpressibleByBooleanLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_BOOLEAN_LITERAL: u32 = 236
+pub const W_BIG_EXPRESSIBLE_BY_BOOLEAN_LITERAL: u32 = 239
 
 // `ExpressibleByNilLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_NIL_LITERAL: u32 = 237
+pub const W_BIG_EXPRESSIBLE_BY_NIL_LITERAL: u32 = 240
 
 // `ExpressibleByArrayLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_ARRAY_LITERAL: u32 = 238
+pub const W_BIG_EXPRESSIBLE_BY_ARRAY_LITERAL: u32 = 241
 
 // `ExpressibleByDictionaryLiteral`
-pub const W_BIG_EXPRESSIBLE_BY_DICTIONARY_LITERAL: u32 = 239
+pub const W_BIG_EXPRESSIBLE_BY_DICTIONARY_LITERAL: u32 = 242
 
 // `ExpressibleByStringInterpolation`
-pub const W_BIG_EXPRESSIBLE_BY_STRING_INTERPOLATION: u32 = 240
+pub const W_BIG_EXPRESSIBLE_BY_STRING_INTERPOLATION: u32 = 243
 
 // `ArrayLiteralElement`
-pub const W_BIG_ARRAY_LITERAL_ELEMENT: u32 = 241
+pub const W_BIG_ARRAY_LITERAL_ELEMENT: u32 = 244
 
 // `Key`
-pub const W_BIG_KEY: u32 = 242
+pub const W_BIG_KEY: u32 = 245
 
 // `Value`
-pub const W_BIG_VALUE: u32 = 243
+pub const W_BIG_VALUE: u32 = 246
 
 // `Element`
-pub const W_BIG_ELEMENT: u32 = 244
+pub const W_BIG_ELEMENT: u32 = 247
 
 // `Sequence`
-pub const W_BIG_SEQUENCE: u32 = 245
+pub const W_BIG_SEQUENCE: u32 = 248
 
 // `IteratorProtocol`
-pub const W_BIG_ITERATOR_PROTOCOL: u32 = 246
+pub const W_BIG_ITERATOR_PROTOCOL: u32 = 249
 
 // `Iterator`
-pub const W_BIG_ITERATOR: u32 = 247
+pub const W_BIG_ITERATOR: u32 = 250
 
 // `AsyncSequence`
-pub const W_BIG_ASYNC_SEQUENCE: u32 = 248
+pub const W_BIG_ASYNC_SEQUENCE: u32 = 251
 
 // `AsyncIteratorProtocol`
-pub const W_BIG_ASYNC_ITERATOR_PROTOCOL: u32 = 249
+pub const W_BIG_ASYNC_ITERATOR_PROTOCOL: u32 = 252
 
 // `AsyncIterator`
-pub const W_BIG_ASYNC_ITERATOR: u32 = 250
+pub const W_BIG_ASYNC_ITERATOR: u32 = 253
 
 // `Failure`
-pub const W_BIG_FAILURE: u32 = 251
+pub const W_BIG_FAILURE: u32 = 254
 
 // `Equatable`
-pub const W_BIG_EQUATABLE: u32 = 252
+pub const W_BIG_EQUATABLE: u32 = 255
 
 // `Hashable`
-pub const W_BIG_HASHABLE: u32 = 253
+pub const W_BIG_HASHABLE: u32 = 256
 
 // `Comparable`
-pub const W_BIG_COMPARABLE: u32 = 254
+pub const W_BIG_COMPARABLE: u32 = 257
 
 // `Codable`
-pub const W_BIG_CODABLE: u32 = 255
+pub const W_BIG_CODABLE: u32 = 258
 
 // `Encodable`
-pub const W_BIG_ENCODABLE: u32 = 256
+pub const W_BIG_ENCODABLE: u32 = 259
 
 // `Decodable`
-pub const W_BIG_DECODABLE: u32 = 257
+pub const W_BIG_DECODABLE: u32 = 260
 
 // `CodingKey`
-pub const W_BIG_CODING_KEY: u32 = 258
+pub const W_BIG_CODING_KEY: u32 = 261
 
 // `CodingKeys`
-pub const W_BIG_CODING_KEYS: u32 = 259
+pub const W_BIG_CODING_KEYS: u32 = 262
 
 // `RawRepresentable`
-pub const W_BIG_RAW_REPRESENTABLE: u32 = 260
+pub const W_BIG_RAW_REPRESENTABLE: u32 = 263
 
 // `RawValue`
-pub const W_BIG_RAW_VALUE: u32 = 261
+pub const W_BIG_RAW_VALUE: u32 = 264
 
 // `CaseIterable`
-pub const W_BIG_CASE_ITERABLE: u32 = 262
+pub const W_BIG_CASE_ITERABLE: u32 = 265
 
 // `AllCases`
-pub const W_BIG_ALL_CASES: u32 = 263
+pub const W_BIG_ALL_CASES: u32 = 266
 
 // `Identifiable`
-pub const W_BIG_IDENTIFIABLE: u32 = 264
+pub const W_BIG_IDENTIFIABLE: u32 = 267
 
 // `ID`
-pub const W_BIG_ID: u32 = 265
+pub const W_BIG_ID: u32 = 268
 
 // `Actor`
-pub const W_BIG_ACTOR: u32 = 266
+pub const W_BIG_ACTOR: u32 = 269
 
 // `hash`
-pub const W_HASH: u32 = 267
+pub const W_HASH: u32 = 270
 
 // `into`
-pub const W_INTO: u32 = 268
+pub const W_INTO: u32 = 271
 
 // `combine`
-pub const W_COMBINE: u32 = 269
+pub const W_COMBINE: u32 = 272
 
 // `hashValue`
-pub const W_HASH_VALUE: u32 = 270
+pub const W_HASH_VALUE: u32 = 273
 
 // `encode`
-pub const W_ENCODE: u32 = 271
+pub const W_ENCODE: u32 = 274
 
 // `decoder`
-pub const W_DECODER: u32 = 272
+pub const W_DECODER: u32 = 275
 
 // `encoder`
-pub const W_ENCODER: u32 = 273
+pub const W_ENCODER: u32 = 276
 
 // `makeIterator`
-pub const W_MAKE_ITERATOR: u32 = 274
+pub const W_MAKE_ITERATOR: u32 = 277
 
 // `makeAsyncIterator`
-pub const W_MAKE_ASYNC_ITERATOR: u32 = 275
+pub const W_MAKE_ASYNC_ITERATOR: u32 = 278
 
 // `next`
-pub const W_NEXT: u32 = 276
+pub const W_NEXT: u32 = 279
 
 // `id`
-pub const W_ID: u32 = 277
+pub const W_ID: u32 = 280
 
 // `a`
-pub const W_A: u32 = 278
+pub const W_A: u32 = 281
 
 // `b`
-pub const W_B: u32 = 279
+pub const W_B: u32 = 282
 
 // `lhs`
-pub const W_LHS: u32 = 280
+pub const W_LHS: u32 = 283
 
 // `rhs`
-pub const W_RHS: u32 = 281
+pub const W_RHS: u32 = 284
 
 // `hasher`
-pub const W_HASHER: u32 = 282
+pub const W_HASHER: u32 = 285
 
 // `bitPattern`
-pub const W_BIT_PATTERN: u32 = 283
+pub const W_BIT_PATTERN: u32 = 286
 
 // `integerLiteral`
-pub const W_INTEGER_LITERAL: u32 = 284
+pub const W_INTEGER_LITERAL: u32 = 287
 
 // `floatLiteral`
-pub const W_FLOAT_LITERAL: u32 = 285
+pub const W_FLOAT_LITERAL: u32 = 288
 
 // `stringLiteral`
-pub const W_STRING_LITERAL: u32 = 286
+pub const W_STRING_LITERAL: u32 = 289
 
 // `booleanLiteral`
-pub const W_BOOLEAN_LITERAL: u32 = 287
+pub const W_BOOLEAN_LITERAL: u32 = 290
 
 // `nilLiteral`
-pub const W_NIL_LITERAL: u32 = 288
+pub const W_NIL_LITERAL: u32 = 291
 
 // `arrayLiteral`
-pub const W_ARRAY_LITERAL: u32 = 289
+pub const W_ARRAY_LITERAL: u32 = 292
 
 // `dictionaryLiteral`
-pub const W_DICTIONARY_LITERAL: u32 = 290
+pub const W_DICTIONARY_LITERAL: u32 = 293
 
 // `stringInterpolation`
-pub const W_STRING_INTERPOLATION: u32 = 291
+pub const W_STRING_INTERPOLATION: u32 = 294
 
 // `unicodeScalarLiteral`
-pub const W_UNICODE_SCALAR_LITERAL: u32 = 292
+pub const W_UNICODE_SCALAR_LITERAL: u32 = 295
 
 // `extendedGraphemeClusterLiteral`
-pub const W_EXTENDED_GRAPHEME_CLUSTER_LITERAL: u32 = 293
+pub const W_EXTENDED_GRAPHEME_CLUSTER_LITERAL: u32 = 296
 
 // `dynamicMember`
-pub const W_DYNAMIC_MEMBER: u32 = 294
+pub const W_DYNAMIC_MEMBER: u32 = 297
 
 // `expect`
-pub const W_EXPECT: u32 = 295
+pub const W_EXPECT: u32 = 298
 
 // `require`
-pub const W_REQUIRE: u32 = 296
+pub const W_REQUIRE: u32 = 299
 
 // `Test`
-pub const W_BIG_TEST: u32 = 297
+pub const W_BIG_TEST: u32 = 300
 
 // `Suite`
-pub const W_BIG_SUITE: u32 = 298
+pub const W_BIG_SUITE: u32 = 301
 
 // `Issue`
-pub const W_BIG_ISSUE: u32 = 299
+pub const W_BIG_ISSUE: u32 = 302
 
 // `buildOptional`
-pub const W_BUILD_OPTIONAL: u32 = 300
+pub const W_BUILD_OPTIONAL: u32 = 303
 
 // `buildEither`
-pub const W_BUILD_EITHER: u32 = 301
+pub const W_BUILD_EITHER: u32 = 304
 
 // `buildArray`
-pub const W_BUILD_ARRAY: u32 = 302
+pub const W_BUILD_ARRAY: u32 = 305
 
 // `buildLimitedAvailability`
-pub const W_BUILD_LIMITED_AVAILABILITY: u32 = 303
+pub const W_BUILD_LIMITED_AVAILABILITY: u32 = 306
 
 // `buildFinalResult`
-pub const W_BUILD_FINAL_RESULT: u32 = 304
+pub const W_BUILD_FINAL_RESULT: u32 = 307
 
 // `buildPartialBlock`
-pub const W_BUILD_PARTIAL_BLOCK: u32 = 305
+pub const W_BUILD_PARTIAL_BLOCK: u32 = 308
 
 // `first`
-pub const W_FIRST: u32 = 306
+pub const W_FIRST: u32 = 309
 
 // `accumulated`
-pub const W_ACCUMULATED: u32 = 307
+pub const W_ACCUMULATED: u32 = 310
 
 // `second`
-pub const W_SECOND: u32 = 308
+pub const W_SECOND: u32 = 311
 
 // `component`
-pub const W_COMPONENT: u32 = 309
+pub const W_COMPONENT: u32 = 312
 
 // `description`
-pub const W_DESCRIPTION: u32 = 310
+pub const W_DESCRIPTION: u32 = 313
 
 // `debugDescription`
-pub const W_DEBUG_DESCRIPTION: u32 = 311
+pub const W_DEBUG_DESCRIPTION: u32 = 314
 
 // `localizedDescription`
-pub const W_LOCALIZED_DESCRIPTION: u32 = 312
+pub const W_LOCALIZED_DESCRIPTION: u32 = 315
 
 // `_observationRegistrar`
-pub const W_X_OBSERVATION_REGISTRAR: u32 = 313
+pub const W_X_OBSERVATION_REGISTRAR: u32 = 316
 
 // `_$observationRegistrar`
-pub const W_X_S_OBSERVATION_REGISTRAR: u32 = 314
+pub const W_X_S_OBSERVATION_REGISTRAR: u32 = 317
 
 // `access`
-pub const W_ACCESS: u32 = 315
+pub const W_ACCESS: u32 = 318
 
 // `withMutation`
-pub const W_WITH_MUTATION: u32 = 316
+pub const W_WITH_MUTATION: u32 = 319
 
 // `Observation`
-pub const W_BIG_OBSERVATION: u32 = 317
+pub const W_BIG_OBSERVATION: u32 = 320
 
 // `Foundation`
-pub const W_BIG_FOUNDATION: u32 = 318
+pub const W_BIG_FOUNDATION: u32 = 321
 
 // `transparent`
-pub const W_TRANSPARENT: u32 = 319
+pub const W_TRANSPARENT: u32 = 322
 
 // `inline`
-pub const W_INLINE: u32 = 320
+pub const W_INLINE: u32 = 323
 
 // `_transparent`
-pub const W_X_TRANSPARENT: u32 = 321
+pub const W_X_TRANSPARENT: u32 = 324
 
 // `_native`
-pub const W_X_NATIVE: u32 = 322
+pub const W_X_NATIVE: u32 = 325
 
 // `_layout`
-pub const W_X_LAYOUT: u32 = 323
+pub const W_X_LAYOUT: u32 = 326
 
 // `_inheritActorContext`
-pub const W_X_INHERIT_ACTOR_CONTEXT: u32 = 324
+pub const W_X_INHERIT_ACTOR_CONTEXT: u32 = 327
 
 // `_implicitSelfCapture`
-pub const W_X_IMPLICIT_SELF_CAPTURE: u32 = 325
+pub const W_X_IMPLICIT_SELF_CAPTURE: u32 = 328
 
 // `UIApplicationDelegateAdaptor`
-pub const W_BIG_UIAPPLICATION_DELEGATE_ADAPTOR: u32 = 326
+pub const W_BIG_UIAPPLICATION_DELEGATE_ADAPTOR: u32 = 329
 
 // `Main`
-pub const W_BIG_MAIN: u32 = 327
+pub const W_BIG_MAIN: u32 = 330
 
 // `body`
-pub const W_BODY: u32 = 328
+pub const W_BODY: u32 = 331
 
 // `print`
-pub const W_PRINT: u32 = 329
+pub const W_PRINT: u32 = 332
 
 // `stringValue`
-pub const W_STRING_VALUE: u32 = 330
+pub const W_STRING_VALUE: u32 = 333
 
 // `intValue`
-pub const W_INT_VALUE: u32 = 331
+pub const W_INT_VALUE: u32 = 334
 
 // `_tag`
-pub const W_X_TAG: u32 = 332
+pub const W_X_TAG: u32 = 335
 
 // `_c`
-pub const W_X_C: u32 = 333
-
-// `RangeExpression`
-pub const W_BIG_RANGE_EXPRESSION: u32 = 334
+pub const W_X_C: u32 = 336
 
 // `AssignmentPrecedence`
-pub const W_BIG_ASSIGNMENT_PRECEDENCE: u32 = 335
+pub const W_BIG_ASSIGNMENT_PRECEDENCE: u32 = 337
 
 // `TernaryPrecedence`
-pub const W_BIG_TERNARY_PRECEDENCE: u32 = 336
+pub const W_BIG_TERNARY_PRECEDENCE: u32 = 338
 
 // `CastingPrecedence`
-pub const W_BIG_CASTING_PRECEDENCE: u32 = 337
+pub const W_BIG_CASTING_PRECEDENCE: u32 = 339
 
 // `DefaultPrecedence`
-pub const W_BIG_DEFAULT_PRECEDENCE: u32 = 338
+pub const W_BIG_DEFAULT_PRECEDENCE: u32 = 340
 
 // `ComparisonPrecedence`
-pub const W_BIG_COMPARISON_PRECEDENCE: u32 = 339
+pub const W_BIG_COMPARISON_PRECEDENCE: u32 = 341
 
 // `Regex`
-pub const W_BIG_REGEX: u32 = 340
+pub const W_BIG_REGEX: u32 = 342
 
 // `ArraySlice`
-pub const W_BIG_ARRAY_SLICE: u32 = 341
+pub const W_BIG_ARRAY_SLICE: u32 = 343
 
 // `Result`
-pub const W_BIG_RESULT: u32 = 342
+pub const W_BIG_RESULT: u32 = 344
 
 // `Task`
-pub const W_BIG_TASK: u32 = 343
+pub const W_BIG_TASK: u32 = 345
 
 // `Hasher`
-pub const W_BIG_HASHER: u32 = 344
+pub const W_BIG_HASHER: u32 = 346
 
 // `UUID`
-pub const W_BIG_UUID: u32 = 345
+pub const W_BIG_UUID: u32 = 347
 
 // `Date`
-pub const W_BIG_DATE: u32 = 346
+pub const W_BIG_DATE: u32 = 348
 
 // `Data`
-pub const W_BIG_DATA: u32 = 347
+pub const W_BIG_DATA: u32 = 349
 
 // `URL`
-pub const W_BIG_URL: u32 = 348
+pub const W_BIG_URL: u32 = 350
 
 // `StringInterpolation`
-pub const W_BIG_STRING_INTERPOLATION: u32 = 349
+pub const W_BIG_STRING_INTERPOLATION: u32 = 351
 
 // `DefaultStringInterpolation`
-pub const W_BIG_DEFAULT_STRING_INTERPOLATION: u32 = 350
+pub const W_BIG_DEFAULT_STRING_INTERPOLATION: u32 = 352
 
 // `appendLiteral`
-pub const W_APPEND_LITERAL: u32 = 351
+pub const W_APPEND_LITERAL: u32 = 353
 
 // `appendInterpolation`
-pub const W_APPEND_INTERPOLATION: u32 = 352
+pub const W_APPEND_INTERPOLATION: u32 = 354
 
 // `from`
-pub const W_FROM: u32 = 353
+pub const W_FROM: u32 = 355
 
 // `to`
-pub const W_TO: u32 = 354
+pub const W_TO: u32 = 356
 
 // `container`
-pub const W_CONTAINER: u32 = 355
+pub const W_CONTAINER: u32 = 357
 
 // `forKey`
-pub const W_FOR_KEY: u32 = 356
+pub const W_FOR_KEY: u32 = 358
 
 // `keyedBy`
-pub const W_KEYED_BY: u32 = 357
+pub const W_KEYED_BY: u32 = 359
 
 // `value`
-pub const W_VALUE: u32 = 358
+pub const W_VALUE: u32 = 360
 
 // `key`
-pub const W_KEY: u32 = 359
+pub const W_KEY: u32 = 361
 
 // `values`
-pub const W_VALUES: u32 = 360
+pub const W_VALUES: u32 = 362
 
 // `keys`
-pub const W_KEYS: u32 = 361
+pub const W_KEYS: u32 = 363
 
 // `index`
-pub const W_INDEX: u32 = 362
+pub const W_INDEX: u32 = 364
 
 // `indices`
-pub const W_INDICES: u32 = 363
+pub const W_INDICES: u32 = 365
 
 // `storage`
-pub const W_STORAGE: u32 = 364
+pub const W_STORAGE: u32 = 366
 
 // `registrar`
-pub const W_REGISTRAR: u32 = 365
+pub const W_REGISTRAR: u32 = 367
 
 // `success`
-pub const W_SUCCESS: u32 = 366
+pub const W_SUCCESS: u32 = 368
 
 // `failure`
-pub const W_FAILURE: u32 = 367
+pub const W_FAILURE: u32 = 369
 
 // `buildIf`
-pub const W_BUILD_IF: u32 = 368
+pub const W_BUILD_IF: u32 = 370
 
 // `wrapping`
-pub const W_WRAPPING: u32 = 369
+pub const W_WRAPPING: u32 = 371
 
 // `initialValue`
-pub const W_INITIAL_VALUE: u32 = 370
+pub const W_INITIAL_VALUE: u32 = 372
 
 // `Range`
-pub const W_BIG_RANGE: u32 = 371
+pub const W_BIG_RANGE: u32 = 373
 
 // `ClosedRange`
-pub const W_BIG_CLOSED_RANGE: u32 = 372
+pub const W_BIG_CLOSED_RANGE: u32 = 374
 
 // `PartialRangeFrom`
-pub const W_BIG_PARTIAL_RANGE_FROM: u32 = 373
+pub const W_BIG_PARTIAL_RANGE_FROM: u32 = 375
 
 // `PartialRangeThrough`
-pub const W_BIG_PARTIAL_RANGE_THROUGH: u32 = 374
+pub const W_BIG_PARTIAL_RANGE_THROUGH: u32 = 376
 
 // `PartialRangeUpTo`
-pub const W_BIG_PARTIAL_RANGE_UP_TO: u32 = 375
+pub const W_BIG_PARTIAL_RANGE_UP_TO: u32 = 377
 
 // `IntegerLiteralType`
-pub const W_BIG_INTEGER_LITERAL_TYPE: u32 = 376
+pub const W_BIG_INTEGER_LITERAL_TYPE: u32 = 378
 
 // `FloatLiteralType`
-pub const W_BIG_FLOAT_LITERAL_TYPE: u32 = 377
+pub const W_BIG_FLOAT_LITERAL_TYPE: u32 = 379
 
 // `BooleanLiteralType`
-pub const W_BIG_BOOLEAN_LITERAL_TYPE: u32 = 378
+pub const W_BIG_BOOLEAN_LITERAL_TYPE: u32 = 380
 
 // `StringLiteralType`
-pub const W_BIG_STRING_LITERAL_TYPE: u32 = 379
+pub const W_BIG_STRING_LITERAL_TYPE: u32 = 381
 
 // `ExtendedGraphemeClusterLiteralType`
-pub const W_BIG_EXTENDED_GRAPHEME_CLUSTER_LITERAL_TYPE: u32 = 380
+pub const W_BIG_EXTENDED_GRAPHEME_CLUSTER_LITERAL_TYPE: u32 = 382
 
 // `UnicodeScalarLiteralType`
-pub const W_BIG_UNICODE_SCALAR_LITERAL_TYPE: u32 = 381
+pub const W_BIG_UNICODE_SCALAR_LITERAL_TYPE: u32 = 383
 
 // `StringInterpolationProtocol`
-pub const W_BIG_STRING_INTERPOLATION_PROTOCOL: u32 = 382
+pub const W_BIG_STRING_INTERPOLATION_PROTOCOL: u32 = 384
 
 // `_Buffer`
-pub const W_X_BUFFER: u32 = 383
+pub const W_X_BUFFER: u32 = 385
 
 // `_write`
-pub const W_X_WRITE: u32 = 384
+pub const W_X_WRITE: u32 = 386
 
 // `_put`
-pub const W_X_PUT: u32 = 385
+pub const W_X_PUT: u32 = 387
 
 // `_parts`
-pub const W_X_PARTS: u32 = 386
+pub const W_X_PARTS: u32 = 388
 
 // `_PathPart`
-pub const W_X_PATH_PART: u32 = 387
+pub const W_X_PATH_PART: u32 = 389
 
 // `_castArray`
-pub const W_X_CAST_ARRAY: u32 = 388
+pub const W_X_CAST_ARRAY: u32 = 390
 
 // `_castSet`
-pub const W_X_CAST_SET: u32 = 389
+pub const W_X_CAST_SET: u32 = 391
 
 // `_castDictionary`
-pub const W_X_CAST_DICTIONARY: u32 = 390
+pub const W_X_CAST_DICTIONARY: u32 = 392
 
 // `_mapArray`
-pub const W_X_MAP_ARRAY: u32 = 391
+pub const W_X_MAP_ARRAY: u32 = 393
 
 // `_wideTruncated`
-pub const W_X_WIDE_TRUNCATED: u32 = 392
+pub const W_X_WIDE_TRUNCATED: u32 = 394
 
 // `_wideConverted`
-pub const W_X_WIDE_CONVERTED: u32 = 393
+pub const W_X_WIDE_CONVERTED: u32 = 395
 
 // `_wideClamped`
-pub const W_X_WIDE_CLAMPED: u32 = 394
+pub const W_X_WIDE_CLAMPED: u32 = 396
 
 // `_wideReal`
-pub const W_X_WIDE_REAL: u32 = 395
+pub const W_X_WIDE_REAL: u32 = 397
 
 // `_toObject`
-pub const W_X_TO_OBJECT: u32 = 396
+pub const W_X_TO_OBJECT: u32 = 398
 
 // `_boxObject`
-pub const W_X_BOX_OBJECT: u32 = 397
+pub const W_X_BOX_OBJECT: u32 = 399
 
 // `_fromObject`
-pub const W_X_FROM_OBJECT: u32 = 398
+pub const W_X_FROM_OBJECT: u32 = 400
 
 // `_heldIn`
-pub const W_X_HELD_IN: u32 = 399
+pub const W_X_HELD_IN: u32 = 401
 
 // `__SwiftValue`
-pub const W_XX_SWIFT_VALUE: u32 = 400
+pub const W_XX_SWIFT_VALUE: u32 = 402
 
 // `_ObjectiveCBridgeable`
-pub const W_X_OBJECTIVE_CBRIDGEABLE: u32 = 401
+pub const W_X_OBJECTIVE_CBRIDGEABLE: u32 = 403
 
 // `_ObjectiveCType`
-pub const W_X_OBJECTIVE_CTYPE: u32 = 402
+pub const W_X_OBJECTIVE_CTYPE: u32 = 404
 
 // `NSError`
-pub const W_BIG_NSERROR: u32 = 403
+pub const W_BIG_NSERROR: u32 = 405
 
 // `_convertErrorToNSError`
-pub const W_X_CONVERT_ERROR_TO_NSERROR: u32 = 404
+pub const W_X_CONVERT_ERROR_TO_NSERROR: u32 = 406
 
 // `_convertNSErrorToError`
-pub const W_X_CONVERT_NSERROR_TO_ERROR: u32 = 405
+pub const W_X_CONVERT_NSERROR_TO_ERROR: u32 = 407
 
 // `_originOfNSError`
-pub const W_X_ORIGIN_OF_NSERROR: u32 = 406
+pub const W_X_ORIGIN_OF_NSERROR: u32 = 408
 
 // `_cText`
-pub const W_X_C_TEXT: u32 = 407
+pub const W_X_C_TEXT: u32 = 409
 
 // `UInt32`
-pub const W_BIG_UINT32: u32 = 408
+pub const W_BIG_UINT32: u32 = 410
 
 // `UInt16`
-pub const W_BIG_UINT16: u32 = 409
+pub const W_BIG_UINT16: u32 = 411
 
 // `Int64`
-pub const W_BIG_INT64: u32 = 410
+pub const W_BIG_INT64: u32 = 412
 
 // `UInt64`
-pub const W_BIG_UINT64: u32 = 411
+pub const W_BIG_UINT64: u32 = 413
 
 // `Int128`
-pub const W_BIG_INT128: u32 = 412
+pub const W_BIG_INT128: u32 = 414
 
 // `UInt128`
-pub const W_BIG_UINT128: u32 = 413
+pub const W_BIG_UINT128: u32 = 415
 
 // `_text`
-pub const W_X_TEXT: u32 = 414
+pub const W_X_TEXT: u32 = 416
 
 // `base`
-pub const W_BASE: u32 = 415
+pub const W_BASE: u32 = 417
 
 // `_unshare`
-pub const W_X_UNSHARE: u32 = 416
+pub const W_X_UNSHARE: u32 = 418
 
 // `_base`
-pub const W_X_BASE: u32 = 417
+pub const W_X_BASE: u32 = 419
 
 // `_readAny`
-pub const W_X_READ_ANY: u32 = 418
+pub const W_X_READ_ANY: u32 = 420
 
 // `_readPart`
-pub const W_X_READ_PART: u32 = 419
+pub const W_X_READ_PART: u32 = 421
 
 // `append`
-pub const W_APPEND: u32 = 420
+pub const W_APPEND: u32 = 422
 
 // `Selector`
-pub const W_BIG_SELECTOR: u32 = 421
+pub const W_BIG_SELECTOR: u32 = 423
 
 // `_dynamicSet`
-pub const W_X_DYNAMIC_SET: u32 = 422
+pub const W_X_DYNAMIC_SET: u32 = 424
 
 // `_observed`
-pub const W_X_OBSERVED: u32 = 423
+pub const W_X_OBSERVED: u32 = 425
 
 // `_changing`
-pub const W_X_CHANGING: u32 = 424
+pub const W_X_CHANGING: u32 = 426
 
 // `_changes`
-pub const W_X_CHANGES: u32 = 425
+pub const W_X_CHANGES: u32 = 427
 
 // `_moves`
-pub const W_X_MOVES: u32 = 426
+pub const W_X_MOVES: u32 = 428
 
 // `_enclosingInstance`
-pub const W_X_ENCLOSING_INSTANCE: u32 = 427
+pub const W_X_ENCLOSING_INSTANCE: u32 = 429
 
 // `_later`
-pub const W_X_LATER: u32 = 428
+pub const W_X_LATER: u32 = 430
 
 // `_mayTurn`
-pub const W_X_MAY_TURN: u32 = 429
+pub const W_X_MAY_TURN: u32 = 431
 
 // `_enterActor`
-pub const W_X_ENTER_ACTOR: u32 = 430
+pub const W_X_ENTER_ACTOR: u32 = 432
 
 // `_backTo`
-pub const W_X_BACK_TO: u32 = 431
+pub const W_X_BACK_TO: u32 = 433
 
 // `_onceBegin`
-pub const W_X_ONCE_BEGIN: u32 = 432
+pub const W_X_ONCE_BEGIN: u32 = 434
 
 // `_onceEnd`
-pub const W_X_ONCE_END: u32 = 433
+pub const W_X_ONCE_END: u32 = 435
 
 // `_foreign`
-pub const W_X_FOREIGN: u32 = 434
+pub const W_X_FOREIGN: u32 = 436
 
 // `_BridgedStoredNSError`
-pub const W_X_BRIDGED_STORED_NSERROR: u32 = 435
+pub const W_X_BRIDGED_STORED_NSERROR: u32 = 437
 
 // `_nsError`
-pub const W_X_NS_ERROR: u32 = 436
+pub const W_X_NS_ERROR: u32 = 438
 
 // `Float16`
-pub const W_BIG_FLOAT16: u32 = 437
+pub const W_BIG_FLOAT16: u32 = 439
 
 // `_alwaysThere`
-pub const W_X_ALWAYS_THERE: u32 = 438
+pub const W_X_ALWAYS_THERE: u32 = 440
+
+// `RangeExpression`
+pub const W_BIG_RANGE_EXPRESSION: u32 = 441
 
 // `nonsending`
-pub const W_NONSENDING: u32 = 439
+pub const W_NONSENDING: u32 = 442
 
 // `concurrent`
-pub const W_CONCURRENT: u32 = 440
+pub const W_CONCURRENT: u32 = 443
 
 // `_serveMain`
-pub const W_X_SERVE_MAIN: u32 = 441
+pub const W_X_SERVE_MAIN: u32 = 444
 
 // `_enterMain`
-pub const W_X_ENTER_MAIN: u32 = 442
+pub const W_X_ENTER_MAIN: u32 = 445
 
 // `_leaveMain`
-pub const W_X_LEAVE_MAIN: u32 = 443
+pub const W_X_LEAVE_MAIN: u32 = 446
 
 // `asyncAfter`
-pub const W_ASYNC_AFTER: u32 = 444
+pub const W_ASYNC_AFTER: u32 = 447
 
 // `DispatchQueue`
-pub const W_BIG_DISPATCH_QUEUE: u32 = 445
+pub const W_BIG_DISPATCH_QUEUE: u32 = 448
 
 // `_AsyncLet`
-pub const W_X_ASYNC_LET: u32 = 446
+pub const W_X_ASYNC_LET: u32 = 449
 
 // `end`
-pub const W_END: u32 = 447
+pub const W_END: u32 = 450
 
 // `XCTestCase`
-pub const W_BIG_XCTEST_CASE: u32 = 448
+pub const W_BIG_XCTEST_CASE: u32 = 451
 
 // `XCTest`
-pub const W_BIG_XCTEST: u32 = 449
+pub const W_BIG_XCTEST: u32 = 452
 
 // `Testing`
-pub const W_BIG_TESTING: u32 = 450
+pub const W_BIG_TESTING: u32 = 453
 
 // `UIApplicationMain`
-pub const W_BIG_UIAPPLICATION_MAIN: u32 = 451
+pub const W_BIG_UIAPPLICATION_MAIN: u32 = 454
 
 // `arguments`
-pub const W_ARGUMENTS: u32 = 452
+pub const W_ARGUMENTS: u32 = 455
 
 // `_sourceText`
-pub const W_X_SOURCE_TEXT: u32 = 453
+pub const W_X_SOURCE_TEXT: u32 = 456
 
 // `_macro_expect`
-pub const W_X_MACRO_EXPECT: u32 = 454
+pub const W_X_MACRO_EXPECT: u32 = 457
 
 // `_macro_require`
-pub const W_X_MACRO_REQUIRE: u32 = 455
+pub const W_X_MACRO_REQUIRE: u32 = 458
 
 // `_regexLiteral`
-pub const W_X_REGEX_LITERAL: u32 = 456
+pub const W_X_REGEX_LITERAL: u32 = 459
 
 // `Builtin`
-pub const W_BIG_BUILTIN: u32 = 457
+pub const W_BIG_BUILTIN: u32 = 460
 
 // `_vector`
-pub const W_X_VECTOR: u32 = 458
+pub const W_X_VECTOR: u32 = 461
 
 // `InlineArray`
-pub const W_BIG_INLINE_ARRAY: u32 = 459
+pub const W_BIG_INLINE_ARRAY: u32 = 462
 
 // `_Slots`
-pub const W_X_SLOTS: u32 = 460
+pub const W_X_SLOTS: u32 = 463
 
 // `Iterable`
-pub const W_BIG_ITERABLE: u32 = 461
+pub const W_BIG_ITERABLE: u32 = 464
 
 // `makeBorrowingIterator`
-pub const W_MAKE_BORROWING_ITERATOR: u32 = 462
+pub const W_MAKE_BORROWING_ITERATOR: u32 = 465
 
 // `BorrowingIteratorProtocol`
-pub const W_BIG_BORROWING_ITERATOR_PROTOCOL: u32 = 463
+pub const W_BIG_BORROWING_ITERATOR_PROTOCOL: u32 = 466
 
 // `nextSpan`
-pub const W_NEXT_SPAN: u32 = 464
+pub const W_NEXT_SPAN: u32 = 467
 
 // `_sourceNotes`
-pub const W_X_SOURCE_NOTES: u32 = 465
+pub const W_X_SOURCE_NOTES: u32 = 468
 
 // `_sourceLocation`
-pub const W_X_SOURCE_LOCATION: u32 = 466
+pub const W_X_SOURCE_LOCATION: u32 = 469
 
 // `SourceLocation`
-pub const W_BIG_SOURCE_LOCATION: u32 = 467
+pub const W_BIG_SOURCE_LOCATION: u32 = 470
 
 // `_expectedTold`
-pub const W_X_EXPECTED_TOLD: u32 = 468
+pub const W_X_EXPECTED_TOLD: u32 = 471
 
 // `_expectedPart`
-pub const W_X_EXPECTED_PART: u32 = 469
+pub const W_X_EXPECTED_PART: u32 = 472
 
 // `_expectedType`
-pub const W_X_EXPECTED_TYPE: u32 = 470
+pub const W_X_EXPECTED_TYPE: u32 = 473
 
 // `_expectedGap`
-pub const W_X_EXPECTED_GAP: u32 = 471
+pub const W_X_EXPECTED_GAP: u32 = 474
 
 // `objcMembers`
-pub const W_OBJC_MEMBERS: u32 = 472
+pub const W_OBJC_MEMBERS: u32 = 475
 
 // `IBOutlet`
-pub const W_BIG_IBOUTLET: u32 = 473
+pub const W_BIG_IBOUTLET: u32 = 476
 
 // `IBInspectable`
-pub const W_BIG_IBINSPECTABLE: u32 = 474
+pub const W_BIG_IBINSPECTABLE: u32 = 477
 
 // `NSManaged`
-pub const W_BIG_NSMANAGED: u32 = 475
+pub const W_BIG_NSMANAGED: u32 = 478
 
 // `Entry`
-pub const W_BIG_ENTRY: u32 = 476
+pub const W_BIG_ENTRY: u32 = 479
 
 // `projected`
-pub const W_PROJECTED: u32 = 477
+pub const W_PROJECTED: u32 = 480
 
 // `wrapped`
-pub const W_WRAPPED: u32 = 478
+pub const W_WRAPPED: u32 = 481
 
 // `assert`
-pub const W_ASSERT: u32 = 479
+pub const W_ASSERT: u32 = 482
 
 // `assertionFailure`
-pub const W_ASSERTION_FAILURE: u32 = 480
+pub const W_ASSERTION_FAILURE: u32 = 483
 
 // `precondition`
-pub const W_PRECONDITION: u32 = 481
+pub const W_PRECONDITION: u32 = 484
 
 // `Predicate`
-pub const W_BIG_PREDICATE: u32 = 482
+pub const W_BIG_PREDICATE: u32 = 485
 
 // `Expression`
-pub const W_BIG_EXPRESSION: u32 = 483
+pub const W_BIG_EXPRESSION: u32 = 486
 
 // `Model`
-pub const W_BIG_MODEL: u32 = 484
+pub const W_BIG_MODEL: u32 = 487
 
 // `PersistentModel`
-pub const W_BIG_PERSISTENT_MODEL: u32 = 485
+pub const W_BIG_PERSISTENT_MODEL: u32 = 488
 
 // `Transient`
-pub const W_BIG_TRANSIENT: u32 = 486
+pub const W_BIG_TRANSIENT: u32 = 489
 
 // `Attribute`
-pub const W_BIG_ATTRIBUTE: u32 = 487
+pub const W_BIG_ATTRIBUTE: u32 = 490
 
 // `Relationship`
-pub const W_BIG_RELATIONSHIP: u32 = 488
+pub const W_BIG_RELATIONSHIP: u32 = 491
 
 // `ModelActor`
-pub const W_BIG_MODEL_ACTOR: u32 = 489
+pub const W_BIG_MODEL_ACTOR: u32 = 492
 
 // `Unique`
-pub const W_BIG_UNIQUE: u32 = 490
+pub const W_BIG_UNIQUE: u32 = 493
 
 // `Index`
-pub const W_BIG_INDEX: u32 = 491
+pub const W_BIG_INDEX: u32 = 494
 
 // `_$object`
-pub const W_X_S_OBJECT: u32 = 492
+pub const W_X_S_OBJECT: u32 = 495
 
 // `SwiftUI`
-pub const W_BIG_SWIFT_UI: u32 = 493
+pub const W_BIG_SWIFT_UI: u32 = 496
 
 // `EnvironmentValues`
-pub const W_BIG_ENVIRONMENT_VALUES: u32 = 494
+pub const W_BIG_ENVIRONMENT_VALUES: u32 = 497
 
 // `ContainerValues`
-pub const W_BIG_CONTAINER_VALUES: u32 = 495
+pub const W_BIG_CONTAINER_VALUES: u32 = 498
 
 // `Transaction`
-pub const W_BIG_TRANSACTION: u32 = 496
+pub const W_BIG_TRANSACTION: u32 = 499
 
 // `FocusedValues`
-pub const W_BIG_FOCUSED_VALUES: u32 = 497
+pub const W_BIG_FOCUSED_VALUES: u32 = 500
 
 // `defaultValue`
-pub const W_DEFAULT_VALUE: u32 = 498
+pub const W_DEFAULT_VALUE: u32 = 501
 
 // `IBAction`
-pub const W_BIG_IBACTION: u32 = 499
+pub const W_BIG_IBACTION: u32 = 502
 
 // `IBSegueAction`
-pub const W_BIG_IBSEGUE_ACTION: u32 = 500
+pub const W_BIG_IBSEGUE_ACTION: u32 = 503
 
 // `IBDesignable`
-pub const W_BIG_IBDESIGNABLE: u32 = 501
+pub const W_BIG_IBDESIGNABLE: u32 = 504
 
 // `StrictConcurrency`
-pub const W_BIG_STRICT_CONCURRENCY: u32 = 502
+pub const W_BIG_STRICT_CONCURRENCY: u32 = 505
 
 // `DisableOutwardActorInference`
-pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 503
+pub const W_BIG_DISABLE_OUTWARD_ACTOR_INFERENCE: u32 = 506
 
 // `IsolatedDefaultValues`
-pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 504
+pub const W_BIG_ISOLATED_DEFAULT_VALUES: u32 = 507
 
 // `GlobalConcurrency`
-pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 505
+pub const W_BIG_GLOBAL_CONCURRENCY: u32 = 508
 
 // `InferSendableFromCaptures`
-pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 506
+pub const W_BIG_INFER_SENDABLE_FROM_CAPTURES: u32 = 509
 
 // `RegionBasedIsolation`
-pub const W_BIG_REGION_BASED_ISOLATION: u32 = 507
+pub const W_BIG_REGION_BASED_ISOLATION: u32 = 510
 
 // `DynamicActorIsolation`
-pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 508
+pub const W_BIG_DYNAMIC_ACTOR_ISOLATION: u32 = 511
 
 // `GlobalActorIsolatedTypesUsability`
-pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 509
+pub const W_BIG_GLOBAL_ACTOR_ISOLATED_TYPES_USABILITY: u32 = 512
 
 // `InferIsolatedConformances`
-pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 510
+pub const W_BIG_INFER_ISOLATED_CONFORMANCES: u32 = 513
 
 // `NonisolatedNonsendingByDefault`
-pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 511
+pub const W_BIG_NONISOLATED_NONSENDING_BY_DEFAULT: u32 = 514
 
 // `ImmutableWeakCaptures`
-pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 512
+pub const W_BIG_IMMUTABLE_WEAK_CAPTURES: u32 = 515
 
 // `ExistentialAny`
-pub const W_BIG_EXISTENTIAL_ANY: u32 = 513
+pub const W_BIG_EXISTENTIAL_ANY: u32 = 516
 
 // `MemberImportVisibility`
-pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 514
+pub const W_BIG_MEMBER_IMPORT_VISIBILITY: u32 = 517
 
 // `StrictMemorySafety`
-pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 515
+pub const W_BIG_STRICT_MEMORY_SAFETY: u32 = 518
 
 // `unchecked`
-pub const W_UNCHECKED: u32 = 516
+pub const W_UNCHECKED: u32 = 519
 
 // `GlobalActor`
-pub const W_BIG_GLOBAL_ACTOR: u32 = 517
+pub const W_BIG_GLOBAL_ACTOR: u32 = 520
 
 // `AnyIsolated`
-pub const W_BIG_ANY_ISOLATED: u32 = 518
+pub const W_BIG_ANY_ISOLATED: u32 = 521
 
 // `_unsafeInheritExecutor`
-pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 519
+pub const W_X_UNSAFE_INHERIT_EXECUTOR: u32 = 522
 
 // `_allowFeatureSuppression`
-pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 520
+pub const W_X_ALLOW_FEATURE_SUPPRESSION: u32 = 523
 
 // `sharedUnownedExecutor`
-pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 521
+pub const W_SHARED_UNOWNED_EXECUTOR: u32 = 524
 
 // `unownedExecutor`
-pub const W_UNOWNED_EXECUTOR: u32 = 522
+pub const W_UNOWNED_EXECUTOR: u32 = 525
 
 // `=`
-pub const W_OP_ASSIGN: u32 = 523
+pub const W_OP_ASSIGN: u32 = 526
 
 // `->`
-pub const W_OP_ARROW: u32 = 524
+pub const W_OP_ARROW: u32 = 527
 
 // `<`
-pub const W_OP_LESS: u32 = 525
+pub const W_OP_LESS: u32 = 528
 
 // `>`
-pub const W_OP_GREATER: u32 = 526
+pub const W_OP_GREATER: u32 = 529
 
 // `&`
-pub const W_OP_AMP: u32 = 527
+pub const W_OP_AMP: u32 = 530
 
 // `?`
-pub const W_OP_QUESTION: u32 = 528
+pub const W_OP_QUESTION: u32 = 531
 
 // `!`
-pub const W_OP_BANG: u32 = 529
+pub const W_OP_BANG: u32 = 532
 
 // `.`
-pub const W_OP_DOT: u32 = 530
+pub const W_OP_DOT: u32 = 533
 
 // `*`
-pub const W_OP_STAR: u32 = 531
+pub const W_OP_STAR: u32 = 534
 
 // `-`
-pub const W_OP_MINUS: u32 = 532
+pub const W_OP_MINUS: u32 = 535
 
 // `+`
-pub const W_OP_PLUS: u32 = 533
+pub const W_OP_PLUS: u32 = 536
 
 // `~`
-pub const W_OP_TILDE: u32 = 534
+pub const W_OP_TILDE: u32 = 537
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 535
+pub const W_OP_ELLIPSIS: u32 = 538
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 536
+pub const W_OP_HALF_OPEN: u32 = 539
 
 // `&&`
-pub const W_OP_AND: u32 = 537
+pub const W_OP_AND: u32 = 540
 
 // `||`
-pub const W_OP_OR: u32 = 538
+pub const W_OP_OR: u32 = 541
 
 // `??`
-pub const W_OP_COALESCE: u32 = 539
+pub const W_OP_COALESCE: u32 = 542
 
 // `==`
-pub const W_OP_EQUAL: u32 = 540
+pub const W_OP_EQUAL: u32 = 543
 
 // `~=`
-pub const W_OP_MATCH: u32 = 541
+pub const W_OP_MATCH: u32 = 544
 
 // `/`
-pub const W_OP_SLASH: u32 = 542
+pub const W_OP_SLASH: u32 = 545
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 543
+pub const W_OP_SHIFT_LEFT: u32 = 546
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 544
+pub const W_OP_SHIFT_RIGHT: u32 = 547
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 545
+pub const W_OP_MASK_LEFT: u32 = 548
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 546
+pub const W_OP_MASK_RIGHT: u32 = 549
 
-pub const WORD_COUNT: usize = 546
+pub const WORD_COUNT: usize = 549
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -1830,6 +1839,9 @@ const WORDS: [WORD_COUNT]String = [
     "rawValue",
     "allCases",
     "callAsFunction",
+    "dynamicallyCall",
+    "withArguments",
+    "withKeywordArguments",
     "shared",
     "borrow",
     "mutate",
@@ -1977,7 +1989,6 @@ const WORDS: [WORD_COUNT]String = [
     "intValue",
     "_tag",
     "_c",
-    "RangeExpression",
     "AssignmentPrecedence",
     "TernaryPrecedence",
     "CastingPrecedence",
@@ -2082,6 +2093,7 @@ const WORDS: [WORD_COUNT]String = [
     "_nsError",
     "Float16",
     "_alwaysThere",
+    "RangeExpression",
     "nonsending",
     "concurrent",
     "_serveMain",

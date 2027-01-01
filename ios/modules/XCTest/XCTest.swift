@@ -5,9 +5,9 @@ import Foundation
 
 // MARK: What is to go wrong
 
-private func expect(_ why: String?, _ o: XCTExpectedFailure.Options) -> Expected? {
+private func expect(_ why: String?, _ o: XCTExpectedFailure.Options, block: Bool = false) -> Expected? {
     guard o.isEnabled else { return nil }
-    let e = Expected(why, o.isStrict, o.issueMatcher)
+    let e = Expected(why, o.isStrict, block: block, o.issueMatcher)
     Going.expect(e)
     return e
 }
@@ -22,9 +22,9 @@ public func XCTExpectFailure(_ why: String? = nil, enabled: Bool? = nil, strict:
 public func XCTExpectFailure<R>(_ why: String? = nil, options o: XCTExpectedFailure.Options = .init(), failingBlock f: () throws -> R) rethrows -> R { try within(why, o, f) }
 public func XCTExpectFailure<R>(_ why: String? = nil, enabled: Bool? = nil, strict: Bool? = nil, failingBlock f: () throws -> R, issueMatcher: ((XCTIssue) -> Bool)? = nil) rethrows -> R { try within(why, options(enabled, strict, issueMatcher), f) }
 private func within<R>(_ why: String?, _ o: XCTExpectedFailure.Options, _ f: () throws -> R) rethrows -> R {
-    guard let e = expect(why, o) else { return try f() }
+    guard let e = expect(why, o, block: true) else { return try f() }
     defer { Going.over(e) }
-    return try f()
+    do { return try f() } catch { Going.threw(error); throw error }
 }
 public final class XCTAttachment: NSObject, @unchecked Sendable {
     @_foreign("XCTAttachmentLifetime") public enum Lifetime: Int, Sendable { case deleteOnSuccess = 1, keepAlways = 0 }
@@ -36,7 +36,7 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     public convenience init(string: String) { self.init(uniformTypeIdentifier: "public.plain-text", name: nil, payload: Data(string.utf8)) }
     public convenience init(data: Data) { self.init(uniformTypeIdentifier: "public.data", name: nil, payload: data) }
     public convenience init(data: Data, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: data) }
-    public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: "public.data") }
+    public convenience init(contentsOfFile u: URL) { self.init(contentsOfFile: u, uniformTypeIdentifier: u.pathExtension.isEmpty ? "public.data" : UTType(tag: u.pathExtension, tagClass: .filenameExtension, conformingTo: nil)?.identifier ?? "public.data") }
     public convenience init(contentsOfFile u: URL, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: u.lastPathComponent, payload: try? Data(contentsOf: u)) }
     public convenience init(contentsOfFileAtURL u: URL) { self.init(contentsOfFile: u) }
     public convenience init(contentsOfFileAtURL u: URL, uniformTypeIdentifier t: String) { self.init(contentsOfFile: u, uniformTypeIdentifier: t) }
@@ -44,8 +44,9 @@ public final class XCTAttachment: NSObject, @unchecked Sendable {
     /// As one file, a zip, in which nothing is made smaller
     public convenience init(compressedContentsOfDirectory u: URL) { self.init(uniformTypeIdentifier: "public.zip-archive", name: u.lastPathComponent + ".zip", payload: Zip.of(u)) }
     public convenience init(image: UIImage) { self.init(image: image, quality: .original) }
-    public convenience init(image: UIImage, quality: ImageQuality) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.jpeg", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
-    public convenience init(plistObject o: Any) { self.init(uniformTypeIdentifier: "com.apple.property-list", name: nil, payload: try? PropertyListSerialization.data(fromPropertyList: o, format: .binary, options: 0)) }
+    /// Apple's makes an HEIC of one that may lose something, and says so. Here it is a JPEG, which its file says.
+    public convenience init(image: UIImage, quality: ImageQuality) { self.init(uniformTypeIdentifier: quality == .original ? "public.png" : "public.heic", name: nil, payload: quality == .original ? image.pngData() : image.jpegData(compressionQuality: quality == .medium ? 0.7 : 0.3)) }
+    public convenience init(plistObject o: Any) { self.init(uniformTypeIdentifier: "com.apple.xml-property-list", name: nil, payload: try? PropertyListSerialization.data(fromPropertyList: o, format: .xml, options: 0)) }
     public convenience init(archivableObject o: any NSSecureCoding) { self.init(archivableObject: o, uniformTypeIdentifier: "public.data") }
     public convenience init(archivableObject o: any NSSecureCoding, uniformTypeIdentifier t: String) { self.init(uniformTypeIdentifier: t, name: nil, payload: try? NSKeyedArchiver.archivedData(withRootObject: o, requiringSecureCoding: true)) }
 }
@@ -77,12 +78,17 @@ private enum Zip {
         return out
     }
 }
-@MainActor public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
-@MainActor private final class Doing: NSObject, XCTActivity { let name: String; init(_ n: String) { name = n }; func add(_ a: XCTAttachment) { a.keep() } }
+public protocol XCTActivity: NSObjectProtocol { var name: String { get }; func add(_ a: XCTAttachment) }
+private final class XCActivityRecord: NSObject, XCTActivity {
+    let name: String, begun = Date()
+    init(_ n: String) { name = n }
+    func add(_ a: XCTAttachment) { a.keep() }
+    override var description: String { "<XCActivityRecord: \(_address(self))> \(begun): \(name)" }
+}
 public final class XCTContext: NSObject {
     /// How deep in others the activity is that goes on
     @MainActor static var depth = 0
-    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { try _step(n) { try block(Doing(n)) } }
+    @MainActor public class func runActivity<T>(named n: String, block: (any XCTActivity) throws -> T) rethrows -> T { let r = try _step(n) { try block(XCActivityRecord(n)) }; Going.now?.hear(); return r }
 }
 /// Something that a test does, in a line with the seconds since the test began, as in Xcode's log; what belongs to it is indented.
 @MainActor public func _step<T>(_ words: String, _ f: () throws -> T) rethrows -> T {
@@ -114,7 +120,7 @@ extension XCTAttachment {
     /// Written at once, into the folder of the test in the one that BLINKRUN_ATTACHMENTS names.
     func keep() {
         guard let to = ProcessInfo.processInfo.environment["BLINKRUN_ATTACHMENTS"], let me = Going.now, let payload else { return }
-        let end = ["public.png": "png", "public.jpeg": "jpg", "public.plain-text": "txt", "com.apple.property-list": "plist", "public.json": "json", "public.zip-archive": "zip"][uniformTypeIdentifier] ?? "data"
+        let end = uniformTypeIdentifier == "public.heic" && payload.starts(with: [0xFF, 0xD8]) ? "jpg" : UTType(uniformTypeIdentifier)?.preferredFilenameExtension ?? "data"
         let folder = URL(fileURLWithPath: to).appendingPathComponent(here { (Tests.several ? Tests.module + "." : "") + Tests.name(me.test) }.replacingOccurrences(of: "/", with: "."))
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var called = (name ?? "Attachment").replacingOccurrences(of: "/", with: "-")
@@ -132,48 +138,51 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
 
 // MARK: A test
 
-@MainActor @preconcurrency open class XCTest: NSObject {
-    open func setUp() async throws {}
+open class XCTest: NSObject {
+    open func setUp() async throws { Going.plain(_callerLine()) }
     /// Who overrides neither this one nor the one above waits for nothing.
     open func setUp(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.setUp() } }
     open func setUpWithError() throws {}
     open func setUp() {}
-    open func tearDown() async throws {}
+    open func tearDown() async throws { Going.plain(_callerLine()) }
     open func tearDown(completion: @escaping ((any Error)?) -> Void) { after(completion) { try await self.tearDown() } }
     open func tearDownWithError() throws {}
     open func tearDown() {}
     private func after(_ completion: @escaping ((any Error)?) -> Void, _ f: @escaping @MainActor () async throws -> Void) {
-        Task { @MainActor in do { try await f(); completion(nil) } catch { completion(error) } }
+        Task { @MainActor in do { try await Going.waits(f); completion(nil) } catch { completion(error) } }
     }
     open var name: String { "" }
     open var testCaseCount: Int { 0 }
     open var testRunClass: AnyClass? { XCTestRun.self }
-    public internal(set) var testRun: XCTestRun?
+    /// Made when it is first asked for
+    open var testRun: XCTestRun? {
+        if ownRun == nil { ownRun = ((testRunClass as? XCTestRun.Type) ?? XCTestRun.self).init(test: self) }
+        return ownRun
+    }
+    private var ownRun: XCTestRun?
     /// Does what the test is, and keeps how it went in `run`.
     open func perform(_ run: XCTestRun) {}
-    open func run() {
-        let r = ((testRunClass as? XCTestRun.Type) ?? XCTestRun.self).init(test: self)
-        testRun = r
-        perform(r)
-    }
+    open func run() { perform(testRun!) }
 }
-@MainActor @preconcurrency open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
+open class XCTestCase: XCTest, XCTActivity, XCTWaiterDelegate {
     public required override init() { super.init() }
     public init(invocation i: NSInvocation?) { invocation = i; super.init() }
     public init(selector s: Selector) { invocation = NSInvocation(s); super.init() }
     open var invocation: NSInvocation?
     /// The name of its method, without what Objective-C adds for one that throws or is waited for
     var method: String { invocation.map { Tests.plain($0.selector.name) } ?? "" }
-    open override var name: String { "-[\(type(of: self)) \(method)]" }
+    open override var name: String { "-[\(type(of: self)) \(invocation == nil ? "(null)" : method)]" }
+    open override var description: String { name }
+    open override var debugDescription: String { name }
     open override var testCaseCount: Int { 1 }
     open override var testRunClass: AnyClass? { XCTestCaseRun.self }
     open var continueAfterFailure = true
-    open var executionTimeAllowance: TimeInterval = 600
+    open var executionTimeAllowance: TimeInterval = 600 { didSet { if executionTimeAllowance <= 0 { Going.breaks("Invalid parameter not satisfying: executionTimeAllowance > 0") } } }
     open class func setUp() {}
     open class func tearDown() {}
     open class var testInvocations: [NSInvocation] { Tests.of(self)?.tests.map { NSInvocation(Selector($0.name)) } ?? [] }
     /// The tests of the class as they are run: who overrides it says which, and may give them more than a name.
-    open class var defaultTestSuite: XCTestSuite { XCTestSuite(forTestCaseClass: self) }
+    open class var defaultTestSuite: XCTestSuite { XCTestCaseSuite(forTestCaseClass: self) }
     /// Once upright, once turned, in light and in dark, as far as the app goes along
     open class var runsForEachTargetApplicationUIConfiguration: Bool { false }
     var configuration: _Configuration?
@@ -182,19 +191,20 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     open class var defaultPerformanceMetrics: [XCTPerformanceMetric] { [.wallClockTime] }
     /// How it goes, for as long as it does
     var going: Going?
-    open override func perform(_ run: XCTestRun) { testRun = run; Going.through(self, run) }
+    open override func perform(_ run: XCTestRun) { Going.through(self, run) }
     /// The whole of a test: what comes before it, itself, and what comes after.
     nonisolated open func invokeTest() { here { going?.all() } }
     /// Something is wrong with it. Who overrides this may change what is said, or keep it to itself.
     nonisolated open func record(_ issue: XCTIssue) { Going.take(issue, self) }
     open func recordFailure(withDescription d: String, inFile f: String, atLine l: Int, expected: Bool) {
-        record(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))))
+        Going.take(XCTIssue(type: expected ? .assertionFailure : .uncaughtException, compactDescription: d, sourceCodeContext: XCTSourceCodeContext(location: XCTSourceCodeLocation(filePath: f, lineNumber: l))), self)
     }
     /// Where something went wrong that doesn't say so itself
     var place: XCTSourceCodeLocation?
-    var after: [() async throws -> Void] = [], open: [XCTestExpectation] = []
-    open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(f) }
-    open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append { try f() } }
+    enum After { case now(() throws -> Void), later(() async throws -> Void) }
+    var after: [After] = [], open: [XCTestExpectation] = []
+    open func addTeardownBlock(_ f: @escaping () async throws -> Void) { after.append(.later(f)) }
+    open func addTeardownBlock(_ f: @escaping () throws -> Void) { after.append(.now(f)) }
     open func add(_ a: XCTAttachment) { a.keep() }
 
     // MARK: Waiting
@@ -218,50 +228,91 @@ public final class NSInvocation: NSObject, @unchecked Sendable { public var sele
     @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation]) { wait(for: all, timeout: .infinity, enforceOrder: false) }
     @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], timeout: TimeInterval) { wait(for: all, timeout: timeout, enforceOrder: false) }
     @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], enforceOrder: Bool) { wait(for: all, timeout: .infinity, enforceOrder: enforceOrder) }
-    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
+    @available(*, noasync, message: "Use await fulfillment(of:timeout:enforceOrder:) instead") open func wait(for all: [XCTestExpectation], timeout: TimeInterval, enforceOrder: Bool) { going?.hear(); _ = waiter().wait(for: all, timeout: timeout, enforceOrder: enforceOrder) }
     open func waitForExpectations(timeout: TimeInterval, handler: (((any Error)?) -> Void)? = nil) {
-        let w = waiter(), r = w.look(open.filter { !$0.isAwaited }, timeout, false)
-        switch r { case .met: handler?(nil); case .missing: handler?(XCTestError(.timeoutWhileWaiting)); default: handler?(XCTestError(.failureWhileWaiting)) }
-        _ = w.over(r)
+        going?.hear()
+        let w = waiter(), wanted = open.filter { !$0.isAwaited }
+        if wanted.isEmpty { Going.breaks("API violation - call made to wait without any expectations having been set.") }
+        let r = w.look(wanted, timeout, false)
+        // The handler is told first.
+        w.isLater = true
+        if w.over(r) == .completed { handler?(nil) } else { handler?(XCTestError(.timeoutWhileWaiting)) }
+        going?.hear()
     }
     public func fulfillment(of all: [XCTestExpectation], timeout: TimeInterval = .infinity, enforceOrder: Bool = false) async { _ = await waiter().fulfillment(of: all, timeout: timeout, enforceOrder: enforceOrder) }
-    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail("Asynchronous wait failed: " + said, f, l) }
+    private nonisolated func say(_ w: XCTWaiter, _ said: String) { let (f, l) = w.place ?? Going.caller(); Going.fail(said, f, l, later: w.isLater) }
     nonisolated open func waiter(_ w: XCTWaiter, didTimeoutWithUnfulfilledExpectations all: [XCTestExpectation]) {
-        say(w, "Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
+        say(w, "Asynchronous wait failed: Exceeded timeout of \(String(format: "%g", w.timeout)) seconds, with unfulfilled expectations: \(all.map { "\"\($0.expectationDescription)\"" }.joined(separator: ", ")).")
     }
-    nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Fulfilled expectations out of order: \"\(e.expectationDescription)\" before \"\(r.expectationDescription)\".") }
+    nonisolated open func waiter(_ w: XCTWaiter, fulfillmentDidViolateOrderingConstraintsFor e: XCTestExpectation, requiredExpectation r: XCTestExpectation) { say(w, "Failed due to expectation fulfilled in incorrect order: requires '\(r.expectationDescription)', actually fulfilled '\(e.expectationDescription)'.") }
     nonisolated open func waiter(_ w: XCTWaiter, didFulfillInvertedExpectation e: XCTestExpectation) { say(w, "Fulfilled inverted expectation \"\(e.expectationDescription)\".") }
-    nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Interrupted by timeout of containing waiter") }
+    nonisolated open func nestedWaiter(_ w: XCTWaiter, wasInterruptedByTimedOutWaiter outer: XCTWaiter) { say(w, "Asynchronous waiter \(w) failed: interrupted by timeout of containing waiter \(outer)") }
 
     // MARK: Measuring
 
-    private var measuring: Measuring?
-    open func startMeasuring() { measuring?.start() }
-    open func stopMeasuring() { measuring?.stop() }
+    /// What is being measured, by metrics or the older way, and whether something was: a test has one measurement.
+    private var measuring: Measuring?, older: Timing?, hasMeasured = false
+    private func mayMeasure() {
+        going?.hear()
+        if hasMeasured { Going.breaks("Can only record one set of metrics per test method.") }
+    }
+    open func startMeasuring() {
+        if let measuring { return measuring.start() }
+        guard let older else { return Going.breaks("Cannot start measuring. -startMeasuring is only supported from a block passed to -measure...Block:") }
+        older.start()
+    }
+    open func stopMeasuring() {
+        if let measuring { return measuring.stop() }
+        guard let older else { return Going.breaks("Cannot stop measuring. -stopMeasuring is only supported from a block passed to -measure...Block:") }
+        older.stop()
+    }
     open func measure(_ block: () -> Void) { measureMetrics([.wallClockTime], automaticallyStartMeasuring: true, for: block) }
     open func measureMetrics(_ metrics: [XCTPerformanceMetric], automaticallyStartMeasuring auto: Bool, for block: () -> Void) {
-        let m = Measuring([], auto ? [] : .manuallyStart), place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
-        measuring = m
-        defer { measuring = nil }
-        let all = (0..<10).map { _ in let t = m.turn(block); return Double(t.1.absoluteTime - t.0.absoluteTime) / 1e9 }
-        for n in metrics { Measuring.tell("Time", "seconds", n.rawValue, .prefersSmaller, all, place, Going.words(self)) }
+        if older != nil { Going.breaks("Cannot measure metrics while already measuring metrics.") }
+        mayMeasure()
+        if metrics.isEmpty { Going.breaks("Invalid parameter not satisfying: [metrics count] > 0") }
+        if let odd = metrics.first(where: { $0 != .wallClockTime }) { Going.breaks("Unknown metric: \(odd.rawValue)") }
+        let place = Going.caller(), all = (0..<10).map { _ in
+            let one = Timing()
+            older = one
+            if auto { startMeasuring() }
+            block()
+            if measuring != nil { stopMeasuring() } else { one.end() }
+            return one.seconds
+        }
+        older = nil
+        if measuring != nil { return }
+        hasMeasured = true
+        Measuring.tell("Time", "seconds", metrics[0].rawValue, .prefersSmaller, all, place, Going.words(self), slack: "0.100")
     }
     open func measure(options: XCTMeasureOptions, block: () -> Void) { measure(metrics: Self.defaultMetrics, options: options, block: block) }
     open func measure(metrics: [any XCTMetric], block: () -> Void) { measure(metrics: metrics, options: Self.defaultMeasureOptions, block: block) }
     /// The first time doesn't count.
     open func measure(metrics: [any XCTMetric], options: XCTMeasureOptions, block: () -> Void) {
-        let place = _callerLine().split(separator: ":").dropLast().joined(separator: ":")
-        defer { measuring = nil }
-        var turns: [[XCTPerformanceMeasurement]] = [], told: [(Measuring, [any XCTMetric], (XCTPerformanceMeasurementTimestamp, XCTPerformanceMeasurementTimestamp))] = []
-        for _ in 0...max(0, options.iterationCount) {
-            let all = metrics.map { $0.copy(with: nil) as! any XCTMetric }, m = Measuring(all, options.invocationOptions)
-            measuring = m
-            told.append((m, all, m.turn(block)))
+        if measuring != nil { Going.breaks("Cannot measure, already measuring.") }
+        mayMeasure()
+        if metrics.isEmpty { Going.breaks("Invalid parameter not satisfying: metrics.count != 0") }
+        if options.iterationCount < 0 { Going.breaks("Invalid parameter not satisfying: iterationCount > 0") }
+        let place = Going.caller(), turns = (0...options.iterationCount).map { _ in
+            let one = Measuring(metrics.map { $0.copy(with: nil) as! any XCTMetric }, options.invocationOptions)
+            measuring = one
+            one.turn(block)
+            return one
         }
-        for t in told { turns.append(t.1.flatMap { (try? $0.reportMeasurements(from: t.2.0, to: t.2.1)) ?? [] }) }
-        turns.removeFirst()
-        for (i, one) in (turns.first ?? []).enumerated() {
-            Measuring.tell(one.displayName, one.unitSymbol, one.identifier, one.polarity, turns.compactMap { i < $0.count ? $0[i].doubleValue : nil }, place, Going.words(self))
+        measuring = nil
+        if let i = turns.firstIndex(where: { $0.wrong != nil }), let wrong = turns[i].wrong {
+            if i > 0, wrong == .unbegun { Going.breaks("Non-zero exit code from iteration [\(i)] code=5", "Failed to run Block") }
+            Going.breaks(wrong.rawValue)
+        }
+        var all: [[XCTPerformanceMeasurement]] = []
+        for one in turns { do { all.append(try one.measured()) } catch { Going.breaks("\(error as NSError)") } }
+        hasMeasured = true
+        all.removeFirst()
+        var told: Set<String> = []
+        for one in all.first ?? [] where told.insert(one.identifier).inserted {
+            // What wasn't there each time is left out.
+            let values = all.compactMap { $0.last { $0.identifier == one.identifier } }
+            if values.count == all.count { Measuring.tell(one.displayName, one.unitSymbol, one.identifier, one.polarity, values.map(\.doubleValue), place, Going.words(self)) }
         }
     }
 }

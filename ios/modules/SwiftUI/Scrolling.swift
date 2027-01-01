@@ -346,8 +346,7 @@ final class ScrollWatch<T: Equatable>: Doing {
     /// What it said before the scroll view had its insets, and where that was then.
     private struct First { let screen: Early?, at: CGPoint; var silent: ScrollGeometry? }
     nonisolated init(_ of: @escaping (ScrollGeometry) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    /// What wasn't said is once what is around it is made again.
-    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first?.silent == nil ? old.first : nil) } }
+    override func began(after old: Doing?) { if let old = old as? ScrollWatch<T> { (was, first) = (old.was, old.first) } }
     override func settle(_ h: Host) {
         guard let node, let v = node.firstScroll?.scroll else { return }
         if was == nil {

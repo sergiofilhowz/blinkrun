@@ -792,10 +792,21 @@ fn (p: mut Parser)->key_path() u32 {
     var root: u32 = 0
     if !p.is(Tk.Dot) && !p.begins('.') {
         root = p->path_root()
+        for p.is(Tk.Question) && !p.tok.fresh {
+            // `\String?.?.count`: the type is an optional. What goes through one comes after a dot.
+            p->next()
+            root = p->node(Nk.TypeOptional, at + 1, root, 0, 0)
+        }
     }
     var parts = List<u32>.new()
     for {
         let here: u32 = p.tok.at
+        if p.begins('.') && p.tok.end > here + 1 && (parts.len() == 0 || !p.tok.fresh) {
+            // `\.!.name`: no operator `.!`
+            p->split(1)
+            p->next()
+            continue
+        }
         if p.is(Tk.Dot) && (parts.len() == 0 || !p.tok.fresh) {
             p->next()
             if p.is(Tk.LeftBracket) {

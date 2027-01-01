@@ -1299,6 +1299,9 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
     if w.types.kind(type) != Kd.Function || !w->fit(call, c.decl, type) {
         return type == T_ERROR
     }
+    if !w->is_form_meant(c, call) {
+        return false
+    }
     let info: CallInfo = w.s.calls[usize(call)]
     let g: u32 = w->generics_of(c.decl)
     let fits: List<u32> = w.s.fits.clone()
@@ -1578,6 +1581,13 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     // `x(…)` where `x` has a `callAsFunction`
     let first: u32 = w->begin_choices()
     w->look_up(f, W_CALL_AS_FUNCTION, HOW_PLAIN)
+    for w.s.choices.len() > usize(first) && w.s.choices[w.s.choices.len() - 1].how == HOW_DYNAMIC {
+        // `@dynamicMemberLookup` has every name, and isn't asked for this one.
+        w.s.choices->pop()
+    }
+    if w.s.choices.len() == usize(first) && w->is_called_dynamically(f) {
+        return w->call_dynamically(c, f)
+    }
     if w.s.choices.len() == usize(first) {
         let text: String = w->told_type(w->clear(f))
         return w->fail(c.node, "cannot call value of non-function type '${text}'")
@@ -1683,6 +1693,141 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
         },
     )
     return true
+}
+
+// Whether a type or a class above it says `@dynamicCallable`.
+fn (w: mut Program)->is_called_dynamically(type: u32) bool {
+    var at: u32 = type
+    for at != 0 && w.types.kind(at) == Kd.Nominal {
+        if w.has_attribute(w.decl(w.types.at(at).a).mods, W_DYNAMIC_CALLABLE) {
+            return true
+        }
+        at = w->superclass(at, w.env)
+    }
+    return false
+}
+
+// `x(1, a: 2)` of something `@dynamicCallable` becomes `x.dynamicallyCall(withArguments: [1, 2])`,
+// or `x.dynamicallyCall(withKeywordArguments: ["": 1, "a": 2])` where something has a label or
+// there is only that.
+fn (w: mut Program)->call_dynamically(c: Con, f: u32) bool {
+    let call: CallInfo = w.s.calls[usize(c.c)]
+    let args: List<ArgInfo> = List<ArgInfo>.from(
+        w.s.args[usize(call.first)..<usize(call.first + call.count)],
+    )
+    let first: u32 = w->begin_choices()
+    w->look_up(f, W_DYNAMICALLY_CALL, HOW_PLAIN)
+    var by_name = false
+    for arg in args {
+        by_name = by_name || arg.label != 0
+    }
+    if !by_name {
+        by_name = !w->has_labelled(usize(first), W_WITH_ARGUMENTS)
+    }
+    var label: u32 = W_WITH_ARGUMENTS
+    if by_name {
+        label = W_WITH_KEYWORD_ARGUMENTS
+    }
+    let n: Node = w.node(c.node)
+    var member: u32 = n.a
+    var literal: u32 = 0
+    if w.node(n.a).kind == Nk.Member && w.node(n.a).b == W_DYNAMICALLY_CALL {
+        // An earlier try has done it.
+        literal = w.node(w.p.tree.item(n.b, 0)).b
+    } else {
+        var parts = List<u32>.new()
+        for i in 0..<args.len() {
+            let given: u32 = w.p.tree.item(n.b, i)
+            let one: Node = w.node(given)
+            if by_name {
+                // The label is the text; `at` is where that stands.
+                var from: u32 = one.at
+                if one.a != 0 && w.p.src.bytes()[usize(from)] == '`' {
+                    from += 1
+                }
+                var to: u32 = from
+                if one.a != 0 {
+                    to += u32(w.name_of(one.a).len())
+                }
+                parts->push(
+                    w.p.tree->push(
+                        Node{ kind: Nk.TextLiteral, at: one.at, end: one.at, a: from, b: to, c: 0 },
+                    ),
+                )
+            }
+            parts->push(one.b)
+        }
+        var kind: Nk = Nk.ArrayLiteral
+        if by_name {
+            kind = Nk.DictionaryLiteral
+        }
+        let list: u32 = w.p.tree->list(parts)
+        let called: Node = w.node(n.a)
+        literal = w.p.tree->push(
+            Node{ kind: kind, at: called.end, end: n.end, a: list, b: 0, c: 0 },
+        )
+        member = w.p.tree->push(
+            Node{
+                kind: Nk.Member,
+                at: called.at,
+                end: called.end,
+                a: n.a,
+                b: W_DYNAMICALLY_CALL,
+                c: 0,
+            },
+        )
+        let only: u32 = w.p.tree->push(
+            Node{ kind: Nk.Argument, at: called.end, end: n.end, a: label, b: literal, c: 0 },
+        )
+        let all: u32 = w.p.tree->list([only])
+        w.p.tree.nodes[usize(c.node)] = Node{
+            kind: n.kind,
+            at: n.at,
+            end: n.end,
+            a: member,
+            b: all,
+            c: 0,
+        }
+    }
+    let element: u32 = w->new_var(literal)
+    var type: u32 = 0
+    if by_name {
+        let key: u32 = w->new_var(literal)
+        for i in 0..<args.len() {
+            let text: u32 = w.p.tree.item(w.node(literal).a, 2 * i)
+            let said: u32 = w->visit(text)
+            w->convert(said, key, text)
+            w->convert(args[i].type, element, args[i].node)
+        }
+        type = w->collection_of(literal, LIT_DICTIONARY, key, element)
+    } else {
+        for arg in args {
+            w->convert(arg.type, element, arg.node)
+        }
+        type = w->collection_of(literal, LIT_ARRAY, element, 0)
+    }
+    w->note(Nt.Type, literal, type, 0, 0, 0)
+    let made_call: u32 = w->made_call(c.node, [label], [type], [literal])
+    let made: u32 = w->new_var(member)
+    w->note(Nt.Type, member, made, 0, 0, 0)
+    if !w->pick_from(made, first, made_call + 1, member) {
+        return false
+    }
+    w->add_for(c.b, Program.plain(Ck.Apply, made, c.b, made_call, 0, c.node))
+    return true
+}
+
+// Whether one of the choices takes something by this label first.
+fn (w: mut Program)->has_labelled(first: usize, label: u32) bool {
+    for i in first..<w.s.choices.len() {
+        let decl: u32 = w.s.choices[i].decl
+        w->type_of(decl)
+        let d: Decl = w.decl(decl)
+        if d.count == 1 && w.params[usize(d.info)].label == label {
+            return true
+        }
+    }
+    return false
 }
 
 // `Grid(spacing: 8) { … }` where no `init` takes the closure and a `callAsFunction` does
@@ -3361,6 +3506,8 @@ fn (w: mut Program)->next_step() Step {
                 } else if w.decl(w.s.choices[usize(c.c)].decl).name == W_OP_COALESCE {
                     // Which of the two depends on where it goes: `all["x"] = [a ?? "", b]`.
                     rank += 10
+                } else if best.rank > rank && w->takes_open_sum(c) {
+                    rank = 202
                 }
                 if rank < best.rank {
                     best = Step{ kind: Sk.Pick, at: u32(i), rank: rank }
@@ -3801,6 +3948,53 @@ fn (w: mut Program)->agreed_pick(v: u32) u32 {
         }
     }
     return 0xFFFFFFFF
+}
+
+// Whether an `init` is given what an operator makes that isn't chosen yet, and takes what that is
+// by itself: in `String(3 + 4 * 2)` there are a dozen that may be meant as long as nobody knows
+// that it is an `Int`. (`CGRect(…, height: 61 / 3)` beside `CGFloat`s takes no `Int`, and says what
+// the numbers are.)
+fn (w: mut Program)->takes_open_sum(c: Con) bool {
+    if w.decl(w.s.choices[usize(c.c)].decl).kind != Dk.Init {
+        return false
+    }
+    let call: CallInfo = w.s.calls[usize(c.b - 1)]
+    for i in 0..<usize(call.count) {
+        let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(given) == Kd.Var && w->is_open_sum(given) && w->takes_whole(c, i) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->is_open_sum(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Operator && !c.done && w->head(c.b) == v {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether one of these functions takes an `Int` for an argument, or anything.
+fn (w: mut Program)->takes_whole(c: Con, arg: usize) bool {
+    for k in c.c..<c.d {
+        let one: Choice = w.s.choices[usize(k)]
+        if one.decl == 0 || !w->plausible(one, c.b - 1) || arg >= w.s.fits.len() {
+            continue
+        }
+        let type: u32 = w->type_of(one.decl)
+        if w.types.kind(type) != Kd.Function {
+            continue
+        }
+        let wanted: u32 = w.types.param(type, usize(w.s.fits[arg]))
+        if w.types.kind(wanted) == Kd.Param || w.is_core(wanted, W_BIG_INT) {
+            return true
+        }
+    }
+    return false
 }
 
 // What all functions give that may still be chosen here, if that is the same; or 0.
@@ -4822,9 +5016,11 @@ fn (w: mut Program)->try_types(v: u32) bool {
             }
         } else {
             ways->push(b.upper)
-            let inner: u32 = w.unwrapped(b.upper)
-            if inner != 0 && w.types.kind(inner) != Kd.Var {
+            // And then what is in it, in that, and so on
+            var inner: u32 = w.unwrapped(b.upper)
+            for inner != 0 && w.types.kind(inner) != Kd.Var {
                 ways->push(inner)
+                inner = w.unwrapped(inner)
             }
         }
     } else if b.literals != 0 {
@@ -5027,15 +5223,24 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ways->push(k)
         }
     }
+    w->drop_same(mut ways)
     let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
-        return w->take(c.a, one, c.node, c.b) && w->search()
+        if !w->take(c.a, one, c.node, c.b) {
+            return false
+        }
+        if c.b != 0 && !w->narrow_form(one, c.a, c.b - 1, c.node) {
+            return false
+        }
+        return w->search()
     }
+    w.whole_first(mut ways, c.b)
     var found = false
     var won = List<u32>.new()
     var near = List<u32>.new()
+    var whole = List<u32>.new()
     let before: u64 = w.s.score
     // An operator of types that are said, literals being what it asks for: those for types of some
     // kind aren't tried then. `n <= .max / 10` is of what `n` is, not of an `Int`.
@@ -5068,6 +5273,11 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ) {
                 beaten = true
             }
+            beaten = beaten || w->is_same_open(other, choice)
+        }
+        for x in whole {
+            let other: Choice = w.s.choices[usize(x)]
+            beaten = beaten || w->is_shorter(other, choice, c.b)
         }
         if beaten {
             continue
@@ -5081,6 +5291,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
+            if c.b != 0 {
+                whole->push(k)
+            }
             let best: ?Solution = w.s.best
             if best != null && best.score == before {
                 won->push(k)
@@ -5097,6 +5310,108 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         w->undo(m)
     }
     return found
+}
+
+// An operator is looked for in what stands on both sides of it and in where it goes. When it was,
+// those may not have been known to be of one type: `[$0] + [1]` for an `[Int]`.
+fn (w: mut Program)->drop_same(ways: mut List<u32>) {
+    var i: usize = 1
+    for i < ways.len() {
+        let one: Choice = w.s.choices[usize(ways[i])]
+        var said = false
+        for k in ways[..<i] {
+            let other: Choice = w.s.choices[usize(k)]
+            if one.decl != 0 && other.decl == one.decl && other.how == one.how {
+                said = said || w->clear(other.base) == w->clear(one.base)
+            }
+        }
+        if said {
+            ways->remove_at(i)
+        } else {
+            i += 1
+        }
+    }
+}
+
+// Whether `choice` is what `other` is, of a type of the same name that isn't all known: for the `+`
+// of `[a] + [b]` there is the one of what `a` is in and the one of what `b` is in.
+fn (w: mut Program)->is_same_open(other: Choice, choice: Choice) bool {
+    if choice.decl == 0 || other.decl != choice.decl || other.how != choice.how {
+        return false
+    }
+    let x: u32 = w->clear(other.base)
+    let y: u32 = w->clear(choice.base)
+    return (
+        w.types.kind(x) == Kd.Nominal
+        && w.types.kind(y) == Kd.Nominal
+        && w.types.at(x).a == w.types.at(y).a
+        && (w.types.has(x, HAS_VAR) || w.types.has(y, HAS_VAR))
+    )
+}
+
+// Those that are given all that they take come before those that something is left out of.
+fn (w: Program).whole_first(ways: mut List<u32>, call: u32) {
+    if call == 0 {
+        return
+    }
+    var at: usize = 0
+    for i in 0..<ways.len() {
+        let k: u32 = ways[i]
+        let one: Choice = w.s.choices[usize(k)]
+        if w.left_out(one, call) == 0 {
+            if at < i {
+                ways->remove_at(i)
+                ways->insert_at(at, k)
+            }
+            at += 1
+        }
+    }
+}
+
+// How many of the parameters of a function or an `init` a call gives nothing for
+fn (w: Program).left_out(c: Choice, call: u32) usize {
+    if c.decl == 0 {
+        return 0
+    }
+    let kind: Dk = w.decl(c.decl).kind
+    if kind != Dk.Function && kind != Dk.Init {
+        return 0
+    }
+    let takes: usize = usize(w.decl(c.decl).count)
+    let given: usize = usize(w.s.calls[usize(call - 1)].count)
+    if takes <= given {
+        return 0
+    }
+    return takes - given
+}
+
+// Whether `one` takes just what is given and `other` the same and something more, which is left
+// out: `Regex("a+")` is then what the `init` without `as:` makes, even if it goes to an `Any`,
+// which is what `as:` would be if it were asked.
+fn (w: mut Program)->is_shorter(one: Choice, other: Choice, call: u32) bool {
+    if one.decl == 0 || one.decl == other.decl || w.left_out(other, call) == 0 {
+        return false
+    }
+    if w.decl(one.decl).kind != w.decl(other.decl).kind || w.left_out(one, call) != 0 {
+        return false
+    }
+    if ((w.decl(one.decl).flags ^ w.decl(other.decl).flags) & D_ASYNC) != 0 {
+        // Where something waits, the one that does comes first, whatever is left out.
+        return false
+    }
+    let x: u32 = w->type_of(one.decl)
+    let y: u32 = w->type_of(other.decl)
+    let count: usize = usize(w.s.calls[usize(call - 1)].count)
+    if count == 0 || w.types.arity(x) != count || w.types.arity(y) < count {
+        return false
+    }
+    for i in 0..<count {
+        let type: u32 = w.types.param(x, i)
+        if type != w.types.param(y, i) || w.types.kind(type) != Kd.Nominal {
+            return false
+        }
+    }
+    return true
 }
 
 // An `init` of the standard library whose first label begins with `_`
@@ -5167,7 +5482,18 @@ fn (w: mut Program)->keep_solution() {
     }
     var notes: List<Note> = w.s.notes.clone()
     w->solve_notes(mut notes)
-    let made = Solution{ score: w.s.score, binds: own binds, notes: own notes, lost: w.s.lost }
+    var score: u64 = w.s.score
+    for n in notes {
+        if n.what == Nt.Pick && w.types.has(n.b, HAS_VAR) && w.has_sought_var(n.b) {
+            // Nothing says what some `T` of it is, as with the `any(_:)` for a mask of whatever. It
+            // stays what is said to be wrong if there is no other.
+            score |= 1 << u64(SC_OPEN)
+        }
+    }
+    let made = Solution{ score: score, binds: own binds, notes: own notes, lost: w.s.lost }
+    if w.s.best != null && w.s.best.score < made.score {
+        return
+    }
     if w.s.best != null && w.s.best.score == made.score && !w->is_better(made) {
         let node: u32 = w->tied_at(made)
         if node != 0 && w.s.best != null {
@@ -5176,6 +5502,21 @@ fn (w: mut Program)->keep_solution() {
         return
     }
     w.s.best = own made
+}
+
+// Whether a type has a variable in it that is looked for now. Those of a group that is solved by
+// itself (`search_apart`) say nothing of this one.
+fn (w: Program).has_sought_var(type: u32) bool {
+    for i, info in w.s.infos {
+        if (
+            !info.apart
+            && w.vars[usize(w.s.base) + i] == 0
+            && w.occurs_number(w.s.base + u32(i), type)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 // Where two ways that are as good differ by nothing but a label that nobody has written: with

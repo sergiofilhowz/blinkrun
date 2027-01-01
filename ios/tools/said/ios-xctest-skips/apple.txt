@@ -1,0 +1,77 @@
+Failed   Q_ios_xctest_skips_Tests/ASkips/testAccuracy() 0.020 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x106d01dc0>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testAndAFailure() 0.004 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384440>, errorCode: 106)"
+         XCTAssertEqual failed: ("1") is not equal to ("2")
+Failed   Q_ios_xctest_skips_Tests/ASkips/testAndThrown() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384480>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testAssert() 0.001 s
+         XCTAssertTrue failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a3844c0>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testBySkipIf() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384500>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testEqual() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384540>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testEqualRight() 0.003 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384580>, errorCode: 106)" - with words
+Expected Failure Q_ios_xctest_skips_Tests/ASkips/testExpected() 0.001 s
+Expected Failure Q_ios_xctest_skips_Tests/ASkips/testExpectedAround() 0.002 s
+Failed   Q_ios_xctest_skips_Tests/ASkips/testFailureBefore() 0.001 s
+         XCTAssertEqual failed: ("1") is not equal to ("2")
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384440>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testFalse() 0.001 s
+         XCTAssertFalse failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384680>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testGreater() 0.001 s
+         XCTAssertGreaterThan failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384480>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testHelper() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a3844c0>, errorCode: 106)" - in a helper
+Failed   Q_ios_xctest_skips_Tests/ASkips/testIdentical() 0.001 s
+         XCTAssertIdentical failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384500>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testInABlock() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384540>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testInAnActivity() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384580>, errorCode: 106)"
+Skipped  Q_ios_xctest_skips_Tests/ASkips/testLaterValue() 0.001 s
+Failed   Q_ios_xctest_skips_Tests/ASkips/testLater() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384700>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testLess() 0.001 s
+         XCTAssertLessThanOrEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384440>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testNil() 0.001 s
+         XCTAssertNil failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384480>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testNoReason() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a3844c0>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testNotEqual() 0.001 s
+         XCTAssertNotEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384680>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testNoThrow() 0.001 s
+         XCTAssertNoThrow failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384600>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testNotNil() 0.001 s
+         XCTAssertNotNil failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384500>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testOnAThread() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a3844c0>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testPlainError() 0.002 s
+         XCTAssertEqual failed: threw error "Plain()"
+Passed   Q_ios_xctest_skips_Tests/ASkips/testSkipWhole() 0.002 s
+Failed   Q_ios_xctest_skips_Tests/ASkips/testStops() 0.006 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384440>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testStopsLater() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10a384700>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testStopsThrowing() 0.016 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x107101c80>, errorCode: 106)"
+Passed   Q_ios_xctest_skips_Tests/ASkips/testThrows() 0.001 s
+Failed   Q_ios_xctest_skips_Tests/ASkips/testTrue() 0.003 s
+         XCTAssertTrue failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500480>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testTwice() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b5004c0>, errorCode: 106)"
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500600>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testUnwrap() 0.001 s
+         XCTUnwrap failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500500>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/ASkips/testUnwrapCaught() 0.001 s
+         XCTUnwrap failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500540>, errorCode: 106)" - words
+Failed   Q_ios_xctest_skips_Tests/BSetUp/testDown() 0.003 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500580>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/BSetUp/testLater() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500440>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/BSetUp/testPlain() 0.001 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b5004c0>, errorCode: 106)"
+Failed   Q_ios_xctest_skips_Tests/BSetUp/testWithError() 0.004 s
+         XCTAssertEqual failed: threw error "XCTSkip(skippedTestContext: <XCTSkippedTestContext: 0x10b500480>, errorCode: 106)"
+Passed   Asks/Q_ios_xctest_skips/test_answer() 5.333 s
