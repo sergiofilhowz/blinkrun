@@ -140,6 +140,8 @@ extension Marked {
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
         if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
+        // Who begins farther to the left comes first. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced, CGFloat(Float(words.minX)) <= (p.more?.frame ?? p.accessibilityFrame).minX { return others + pictures }
         return pictures + others
     }
     /// What the controls here are made of.
