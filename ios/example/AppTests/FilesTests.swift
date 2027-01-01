@@ -148,4 +148,22 @@ import XCTest
         XCTAssertNil(m.url)
         XCTAssertNil(h.presentedViewController)
     }
+    func testWhatIsSharedGoesIntoFiles() async throws {
+        let c = UIActivityViewController(activityItems: [shelf.appendingPathComponent("b.txt")], applicationActivities: nil)
+        var told: [String] = []
+        c.completionWithItemsHandler = { t, done, _, _ in told.append("\(t?.rawValue ?? "nil") \(done)") }
+        window.rootViewController!.present(c, animated: false)
+        await rest()
+        func table(_ v: UIView) -> UITableView? { v as? UITableView ?? v.subviews.lazy.compactMap(table).first }
+        let t = try XCTUnwrap(table(c.view)), row = try XCTUnwrap((0..<t.numberOfRows(inSection: 0)).first { t.dataSource?.tableView(t, cellForRowAt: IndexPath(row: $0, section: 0)).accessibilityLabel == "Save to Files" })
+        t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: row, section: 0))
+        await rest()
+        let p = try XCTUnwrap(c.presentedViewController as? UIDocumentPickerViewController)
+        list(p.children[0] as! UINavigationController).navigationItem.rightBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)
+        await rest()
+        await rest()
+        XCTAssertEqual(told, ["com.apple.DocumentManagerUICore.SaveToFiles true"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shelf.appendingPathComponent("b 2.txt").path))
+        XCTAssertNil(window.rootViewController!.presentedViewController)
+    }
 }
