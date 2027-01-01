@@ -1,9 +1,8 @@
 open class NSNotification: NSObject, NSCopying, @unchecked Sendable {
-    public struct Name: NamedText, Hashable, Sendable, CustomStringConvertible {
+    @_foreign("NSNotificationName") public struct Name: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue: String) { self.rawValue = rawValue }
-        public var description: String { rawValue }
         public static func < (a: Name, b: Name) -> Bool { a.rawValue < b.rawValue }
     }
     public let name: Name, object: Any?, userInfo: [AnyHashable: Any]?

@@ -1771,6 +1771,21 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     // An operator is chosen when all that it stands between is known: `a == b` with a text for `b`
     // may still be one of an optional.
     var open: u32 = 0
+    // `number != nil` is asked of an optional also where it isn't one.
+    var beside_nil = false
+    if c.c == W_OP_EQUAL || w.name_of(c.c) == "!=" {
+        for i in 0..<usize(call.count) {
+            let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
+            beside_nil = (
+                beside_nil
+                || (
+                    w.types.kind(type) == Kd.Var
+                    && w.info(type).kind == V_LITERAL
+                    && u32(w.info(type).lit) == LIT_NIL
+                )
+            )
+        }
+    }
     for i in 0..<usize(call.count) {
         var type: u32 = w->head(w.s.args[usize(call.first) + i].type)
         if w.types.kind(type) == Kd.Inout {
@@ -1825,6 +1840,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         }
         w->look_in(type, c.c, true, file)
         var inner: u32 = w.unwrapped(type)
+        if inner == 0 && beside_nil {
+            w->look_in(w->optional(type), c.c, true, file)
+        }
         if inner != 0 {
             inner = w->head(inner)
             if w.types.kind(inner) != Kd.Var {

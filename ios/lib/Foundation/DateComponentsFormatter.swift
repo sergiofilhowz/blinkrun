@@ -1,8 +1,8 @@
 // Lengths of time in words and figures: `1:05:00`, `1h 5m`, `1 hour, 5 minutes`.
 
 open class DateComponentsFormatter: Formatter, @unchecked Sendable {
-    public enum UnitsStyle: Int, Sendable { case positional, abbreviated, short, full, spellOut, brief }
-    public struct ZeroFormattingBehavior: OptionSet, Hashable, Sendable {
+    @_foreign("NSDateComponentsFormatterUnitsStyle") public enum UnitsStyle: Int, Sendable { case positional, abbreviated, short, full, spellOut, brief }
+    @_foreign("NSDateComponentsFormatterZeroFormattingBehavior") public struct ZeroFormattingBehavior: OptionSet, Hashable, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let `default` = Self(rawValue: 1), dropLeading = Self(rawValue: 2), dropMiddle = Self(rawValue: 4), dropTrailing = Self(rawValue: 8), dropAll = Self(rawValue: 14), pad = Self(rawValue: 1 << 16)
@@ -146,7 +146,7 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
 }
 
 extension NSCalendar {
-    public struct Unit: OptionSet, Hashable, Sendable {
+    @_foreign("NSCalendarUnit") public struct Unit: OptionSet, Hashable, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let era = Self(rawValue: 1 << 1), year = Self(rawValue: 1 << 2), month = Self(rawValue: 1 << 3), day = Self(rawValue: 1 << 4), hour = Self(rawValue: 1 << 5), minute = Self(rawValue: 1 << 6), second = Self(rawValue: 1 << 7)

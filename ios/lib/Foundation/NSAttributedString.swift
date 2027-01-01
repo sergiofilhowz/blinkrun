@@ -1,13 +1,13 @@
 // A text with its looks. All of it stands on four: `string`, `attributes(at:effectiveRange:)`, `replaceCharacters(in:with:)` and `setAttributes(_:range:)`. A class that keeps its text elsewhere overrides those.
 
 open class NSAttributedString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
-    public struct Key: NamedText, Hashable, Sendable {
+    @_foreign("NSAttributedStringKey") public struct Key: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue s: String) { rawValue = s }
         public static let inlinePresentationIntent = Self("NSInlinePresentationIntent"), presentationIntentAttributeName = Self("NSPresentationIntent"), alternateDescription = Self("NSAlternateDescription"), imageURL = Self("NSImageURL"), languageIdentifier = Self("NSLanguage"), replacementIndex = Self("NSReplacementIndex"), markdownSourcePosition = Self("NSMarkdownSourcePosition"), morphology = Self("NSMorphology")
     }
-    public struct EnumerationOptions: OptionSet, Sendable {
+    @_foreign("NSAttributedStringEnumerationOptions") public struct EnumerationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let reverse = Self(rawValue: 2), longestEffectiveRangeNotRequired = Self(rawValue: 1 << 20)

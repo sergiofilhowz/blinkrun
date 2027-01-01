@@ -26,11 +26,15 @@ extension UUID: ObjectBridged { public func _bridgeToObjectiveC() -> NSUUID { NS
 extension IndexSet: ObjectBridged { public func _bridgeToObjectiveC() -> NSIndexSet { NSIndexSet(indexSet: self) }; public static func from(_ o: NSIndexSet) -> IndexSet? { o.held } }
 extension CharacterSet: ObjectBridged { public func _bridgeToObjectiveC() -> NSCharacterSet { NSCharacterSet(set: self) }; public static func from(_ o: NSCharacterSet) -> CharacterSet? { o.held } }
 extension Decimal: ObjectBridged { public func _bridgeToObjectiveC() -> NSDecimalNumber { NSDecimalNumber(decimal: self) }; public static func from(_ o: NSDecimalNumber) -> Decimal? { o.decimalValue } }
+/// What a collection of objects has, which may be kept as the value that its object stands for: a text may be wanted as one of `NamedText`.
+private func taken<T>(_ x: Any, as type: T.Type) -> T? { (x as? T) ?? ((x as AnyObject) as? T) }
 extension Array: ObjectBridged {
     public func _bridgeToObjectiveC() -> NSArray { NSArray(array: self) }
     public static func from(_ o: NSArray) -> [Element]? {
         if let all = o.held as? [Element] { return all }
-        return nil
+        var out = Self(); out.reserveCapacity(o.held.count)
+        for x in o.held { guard let x = taken(x, as: Element.self) else { return nil }; out.append(x) }
+        return out
     }
 }
 extension Dictionary: ObjectBridged {
@@ -39,8 +43,9 @@ extension Dictionary: ObjectBridged {
         return NSDictionary(held: Swift.Dictionary<AnyHashable, Any>(uniqueKeysWithValues: map { (plainKey($0.key), $0.value) }))
     }
     public static func from(_ o: NSDictionary) -> [Key: Value]? {
+        if let p = o.plain, let same = p as? [Key: Value] { return same }
         var out = Self(minimumCapacity: o.held.count)
-        for (k, v) in o.held { guard let k = k.base as? Key, let v = v as? Value else { return nil }; out[k] = v }
+        for (k, v) in o.held { guard let k = taken(k.base, as: Key.self), let v = taken(v, as: Value.self) else { return nil }; out[k] = v }
         return out
     }
 }
@@ -48,7 +53,7 @@ extension Set: ObjectBridged {
     public func _bridgeToObjectiveC() -> NSSet { NSSet(array: Swift.Array(self)) }
     public static func from(_ o: NSSet) -> Set<Element>? {
         var out = Self(minimumCapacity: o.held.count)
-        for x in o.held { guard let x = x.base as? Element else { return nil }; out.insert(x) }
+        for x in o.held { guard let x = taken(x.base, as: Element.self) else { return nil }; out.insert(x) }
         return out
     }
 }

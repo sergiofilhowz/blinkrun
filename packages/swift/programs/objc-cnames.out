@@ -1,0 +1,7 @@
+__C.CGRect __C.NSAttributedStringKey NSObject __C._NSRange __C.NSComparisonResult __C.CGPoint __C.NSStringCompareOptions __C.NSFileAttributeKey __C.NSNotificationName NSFileManager Foundation.URL __C.NSSearchPathDirectory
+CGRect NSAttributedStringKey _NSRange NSComparisonResult NSFileAttributeKey NSNotificationName NSSearchPathDirectory NSStringCompareOptions
+NSAttributedStringKey(_rawValue: a) NSFileAttributeKey(_rawValue: NSFileSize) NSNotificationName(_rawValue: x) NSComparisonResult {1, 2} NSSearchPathDirectory
+__C.NSAttributedStringKey(_rawValue: a) __C.NSFileAttributeKey(_rawValue: NSFileSize) __C.NSNotificationName(_rawValue: x) __C.NSComparisonResult {1, 2} (0.0, 0.0, 0.0, 0.0) (0.0, 0.0) __C.NSSearchPathDirectory
+[(0.0, 0.0, 0.0, 0.0)] [(1.0, 2.0)] [{1, 2}] [__C.NSComparisonResult]
+[Optional(NSFileTypeDirectory)]
+exit 0

@@ -1970,7 +1970,12 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
 }
 
 // What a value is to who looks at it from outside: 0 nothing to say, 1 struct, 2 class, 3 enum, 4
-// tuple, 5 a type, 6 optional
+// tuple, 5 a type, 6 optional What a mirror takes an enum of C for, whose cases have no names, and
+// a name of C that is a text
+pub const SORT_C_ENUM: u32 = 8
+
+pub const SORT_C_TEXT: u32 = 9
+
 fn (m: Maker).sort_of(type: u32) u32 {
     match m.kind_of(type) {
         lang::Kd.Tuple => return 4
@@ -1982,8 +1987,23 @@ fn (m: Maker).sort_of(type: u32) u32 {
             if m.w.unwrapped(type) != 0 {
                 return 6
             }
-            if m.w.decl(m.decl_of(type)).kind == lang::Dk.Enum {
+            let decl: u32 = m.decl_of(type)
+            let d: lang::Decl = m.w.decl(decl)
+            let foreign: bool = m.w.has_attribute(d.mods, lang::W_X_FOREIGN)
+            if d.kind == lang::Dk.Enum {
+                if foreign {
+                    return SORT_C_ENUM
+                }
                 return 3
+            }
+            if foreign {
+                let fields: List<u32> = m.w.nominals[usize(d.info)].fields
+                if fields.len() == 1 {
+                    let only: u32 = m.w.decl(fields[0]).type
+                    if only != 0 && m.w.is_core(only, lang::W_BIG_STRING) {
+                        return SORT_C_TEXT
+                    }
+                }
             }
             return 1
         }

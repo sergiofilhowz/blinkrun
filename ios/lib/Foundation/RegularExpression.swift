@@ -1,17 +1,17 @@
 import Regex
 
 extension NSRegularExpression {
-    public struct Options: OptionSet, Sendable {
+    @_foreign("NSRegularExpressionOptions") public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let caseInsensitive = Self(rawValue: 1), allowCommentsAndWhitespace = Self(rawValue: 2), ignoreMetacharacters = Self(rawValue: 4), dotMatchesLineSeparators = Self(rawValue: 8), anchorsMatchLines = Self(rawValue: 16), useUnixLineSeparators = Self(rawValue: 32), useUnicodeWordBoundaries = Self(rawValue: 64)
     }
-    public struct MatchingOptions: OptionSet, Sendable {
+    @_foreign("NSMatchingOptions") public struct MatchingOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let reportProgress = Self(rawValue: 1), reportCompletion = Self(rawValue: 2), anchored = Self(rawValue: 4), withTransparentBounds = Self(rawValue: 8), withoutAnchoringBounds = Self(rawValue: 16)
     }
-    public struct MatchingFlags: OptionSet, Sendable {
+    @_foreign("NSMatchingFlags") public struct MatchingFlags: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let progress = Self(rawValue: 1), completed = Self(rawValue: 2), hitEnd = Self(rawValue: 4), requiredEnd = Self(rawValue: 8), internalError = Self(rawValue: 16)
@@ -159,7 +159,7 @@ open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked 
 }
 
 open class NSTextCheckingResult: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public struct CheckingType: OptionSet, Sendable {
+    @_foreign("NSTextCheckingType") public struct CheckingType: OptionSet, Sendable {
         public let rawValue: UInt64
         public init(rawValue: UInt64) { self.rawValue = rawValue }
         public static let date = Self(rawValue: 8), address = Self(rawValue: 16), link = Self(rawValue: 32), regularExpression = Self(rawValue: 1024), phoneNumber = Self(rawValue: 2048)

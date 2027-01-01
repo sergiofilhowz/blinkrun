@@ -1,4 +1,4 @@
-public struct FileAttributeKey: NamedText, Hashable, Sendable {
+@_foreign("NSFileAttributeKey") public struct FileAttributeKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -27,7 +27,7 @@ public struct FileAttributeKey: NamedText, Hashable, Sendable {
     public static let systemSize = Self(rawValue: "NSFileSystemSize")
     public static let type = Self(rawValue: "NSFileType")
 }
-public struct FileAttributeType: NamedText, Hashable, Sendable {
+@_foreign("NSFileAttributeType") public struct FileAttributeType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -39,7 +39,7 @@ public struct FileAttributeType: NamedText, Hashable, Sendable {
     public static let typeSymbolicLink = Self(rawValue: "NSFileTypeSymbolicLink")
     public static let typeUnknown = Self(rawValue: "NSFileTypeUnknown")
 }
-public struct FileProtectionType: NamedText, Hashable, Sendable {
+@_foreign("NSFileProtectionType") public struct FileProtectionType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let complete = Self(rawValue: "NSFileProtectionComplete")
@@ -74,17 +74,17 @@ extension FileManagerDelegate {
 }
 
 open class FileManager: NSObject, @unchecked Sendable {
-    public enum SearchPathDirectory: UInt, Sendable {
+    @_foreign("NSSearchPathDirectory") public enum SearchPathDirectory: UInt, Sendable {
         case applicationDirectory = 1, demoApplicationDirectory, developerApplicationDirectory, adminApplicationDirectory, libraryDirectory, developerDirectory, userDirectory, documentationDirectory, documentDirectory, coreServiceDirectory, autosavedInformationDirectory
         case desktopDirectory, cachesDirectory, applicationSupportDirectory, downloadsDirectory, inputMethodsDirectory, moviesDirectory, musicDirectory, picturesDirectory, printerDescriptionDirectory, sharedPublicDirectory, preferencePanesDirectory, applicationScriptsDirectory
         case itemReplacementDirectory = 99, allApplicationsDirectory, allLibrariesDirectory, trashDirectory
     }
-    public struct SearchPathDomainMask: OptionSet, Sendable {
+    @_foreign("NSSearchPathDomainMask") public struct SearchPathDomainMask: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let userDomainMask = Self(rawValue: 1), localDomainMask = Self(rawValue: 2), networkDomainMask = Self(rawValue: 4), systemDomainMask = Self(rawValue: 8), allDomainsMask = Self(rawValue: 65535)
     }
-    public struct DirectoryEnumerationOptions: OptionSet, Sendable {
+    @_foreign("NSDirectoryEnumerationOptions") public struct DirectoryEnumerationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let skipsSubdirectoryDescendants = Self(rawValue: 1), skipsPackageDescendants = Self(rawValue: 2), skipsHiddenFiles = Self(rawValue: 4), includesDirectoriesPostOrder = Self(rawValue: 8), producesRelativePathURLs = Self(rawValue: 16)

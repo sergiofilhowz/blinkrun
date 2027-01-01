@@ -1,4 +1,4 @@
-public struct ProgressKind: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
+@_foreign("NSProgressKind") public struct ProgressKind: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
 public struct ProgressUserInfoKey: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }

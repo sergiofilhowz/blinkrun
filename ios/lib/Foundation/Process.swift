@@ -4,8 +4,8 @@ public struct OperatingSystemVersion: Hashable, Codable, Sendable {
     public init(majorVersion: Int, minorVersion: Int, patchVersion: Int) { (self.majorVersion, self.minorVersion, self.patchVersion) = (majorVersion, minorVersion, patchVersion) }
 }
 open class ProcessInfo: NSObject, @unchecked Sendable {
-    public enum ThermalState: Int, Sendable { case nominal, fair, serious, critical }
-    public struct ActivityOptions: OptionSet, Sendable {
+    @_foreign("NSProcessInfoThermalState") public enum ThermalState: Int, Sendable { case nominal, fair, serious, critical }
+    @_foreign("NSActivityOptions") public struct ActivityOptions: OptionSet, Sendable {
         public let rawValue: UInt64
         public init(rawValue: UInt64) { self.rawValue = rawValue }
         public static let idleDisplaySleepDisabled = Self(rawValue: 1 << 40), idleSystemSleepDisabled = Self(rawValue: 1 << 20), suddenTerminationDisabled = Self(rawValue: 1 << 14), automaticTerminationDisabled = Self(rawValue: 1 << 15)

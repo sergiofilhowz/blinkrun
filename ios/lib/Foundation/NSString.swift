@@ -71,7 +71,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5)
         public static let reverse = Self(rawValue: 256), substringNotRequired = Self(rawValue: 512), localized = Self(rawValue: 1024)
     }
-    public struct EncodingConversionOptions: OptionSet, Sendable {
+    @_foreign("NSStringEncodingConversionOptions") public struct EncodingConversionOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let allowLossy = Self(rawValue: 1), externalRepresentation = Self(rawValue: 2)

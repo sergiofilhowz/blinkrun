@@ -35,8 +35,8 @@ open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
 }
 
 open class URLSession: NSObject, @unchecked Sendable {
-    public enum AuthChallengeDisposition: Int, Sendable { case useCredential, performDefaultHandling, cancelAuthenticationChallenge, rejectProtectionSpace }
-    public enum ResponseDisposition: Int, Sendable { case cancel, allow, becomeDownload, becomeStream }
+    @_foreign("NSURLSessionAuthChallengeDisposition") public enum AuthChallengeDisposition: Int, Sendable { case useCredential, performDefaultHandling, cancelAuthenticationChallenge, rejectProtectionSpace }
+    @_foreign("NSURLSessionResponseDisposition") public enum ResponseDisposition: Int, Sendable { case cancel, allow, becomeDownload, becomeStream }
     public enum DelayedRequestDisposition: Int, Sendable { case continueLoading, useNewRequest, cancel }
 
     private static let one = URLSession(configuration: .default)
@@ -216,7 +216,7 @@ final class Feed: @unchecked Sendable {
 // MARK: Tasks
 
 open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Sendable {
-    public enum State: Int, Sendable { case running, suspended, canceling, completed }
+    @_foreign("NSURLSessionTaskState") public enum State: Int, Sendable { case running, suspended, canceling, completed }
     public static let defaultPriority: Float = 0.5, lowPriority: Float = 0.25, highPriority: Float = 0.75
     public override init() {}
     open internal(set) var taskIdentifier = 0, originalRequest: URLRequest?, currentRequest: URLRequest?, response: URLResponse?, error: (any Error)?
