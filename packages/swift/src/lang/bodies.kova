@@ -694,7 +694,24 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         w->say_wrong(at, text, node)
         return T_ERROR
     }
-    let ready: bool = w->settle()
+    let begun: Mark = w.mark()
+    let work: List<u32> = w.s.work.clone()
+    var ready: bool = w->settle()
+    var first_text = ""
+    var first_node: u32 = 0
+    if !ready && w.s.numbers && !w.s.wrong_sure {
+        // `both(ints, anys)` of a `[T]` each fails before there is anything to choose.
+        first_text = w.s.wrong.clone()
+        first_node = w.s.wrong_node
+        w->undo(begun)
+        for one in work {
+            w.s.cons[usize(one)].queued = true
+        }
+        w.s.work = own work
+        w.s.wrong = ""
+        w.s.loose = true
+        ready = w->settle()
+    }
     let all: Mark = w.mark()
     var found: bool = ready && w->search()
     if ready && !found && w.s.chain == 1 && !w.s.wrong_sure {
@@ -705,8 +722,12 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         w.s.steps = 0
         found = w->search()
     }
+    if !found && first_text.len() > 0 {
+        w.s.wrong = own first_text
+        w.s.wrong_node = first_node
+    }
     var text: String = w.s.wrong.clone()
-    if ready && !found && w.s.numbers && !w.s.wrong_sure {
+    if ready && !found && w.s.numbers && !w.s.loose && !w.s.wrong_sure {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
@@ -2584,6 +2605,41 @@ fn (w: mut Program)->all_matchers() List<u32> {
 }
 
 fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
+    let told: usize = w.problems.len()
+    let logged: usize = w.log.len()
+    let given: u32 = w->solve_match(node, type, scope, true)
+    let first: usize = w->said_in(told, node)
+    if first == w.problems.len() || !w.is_nameless_pattern(node) {
+        return given
+    }
+    var said = List<Problem>.new()
+    for i in first..<w.problems.len() {
+        said->push(w.problems[i].clone())
+    }
+    w.problems->keep_first(first)
+    w.log->keep_first(logged)
+    let other: u32 = w->solve_match(node, type, scope, false)
+    if w->said_in(first, node) == w.problems.len() {
+        return other
+    }
+    w->forget(first, node)
+    w.problems->append(own said)
+    return given
+}
+
+// Whether an expression begins with a `.x`, or is a literal, so that what stands beside it says of
+// which type it is.
+fn (w: Program).is_nameless_pattern(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.TextLiteral, Nk.IntLiteral, Nk.FloatLiteral => return true
+        Nk.Member => return n.a == 0 || w.is_nameless_pattern(n.a)
+        Nk.Call, Nk.Paren => return w.is_nameless_pattern(n.a)
+        _ => return false
+    }
+}
+
+fn (w: mut Program)->solve_match(node: u32, type: u32, scope: u32, own_type: bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
@@ -2592,7 +2648,8 @@ fn (w: mut Program)->solve_pattern(node: u32, type: u32, scope: u32) u32 {
     let given: u32 = w->visit(node)
     let head: u32 = w->head(given)
     if (
-        w.types.kind(head) == Kd.Var
+        own_type
+        && w.types.kind(head) == Kd.Var
         && (w.info(head).kind == V_IMPLICIT || w.info(head).kind == V_LITERAL)
         && !(w.info(head).kind == V_LITERAL && u32(w.info(head).lit) == LIT_NIL)
     ) {

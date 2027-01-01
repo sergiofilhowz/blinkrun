@@ -566,6 +566,8 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     w.nominals->push(empty_nominal(id))
     if n.kind != Nk.Protocol {
         w->declare_generics(w.field(n.c, TY_GENERICS), id, file)
+    } else if w.has_attribute(n.b, W_DYNAMIC_MEMBER_LOOKUP) {
+        w.dynamic->push(id)
     }
     w->declare_nested(w.field(n.c, TY_MEMBERS), id, id, file)
     if (
@@ -1036,10 +1038,19 @@ fn (w: Program).has_wrapper(mods: u32) bool {
     return false
 }
 
+// Whether a name begins as that of a type does: `Lock` and `_Lock`
+fn is_capital(name: String) bool {
+    for b in name.bytes() {
+        if b != '_' {
+            return b >= 'A' && b <= 'Z'
+        }
+    }
+    return false
+}
+
 fn (w: Program).wraps(attribute: u32) bool {
     let name: u32 = w.node(attribute).a
-    let first: u8 = w.name_of(name)[0]
-    if first < 'A' || first > 'Z' {
+    if !is_capital(w.name_of(name)) {
         return false
     }
     match name {
