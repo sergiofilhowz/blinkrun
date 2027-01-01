@@ -27,13 +27,16 @@ def tree(path):
 def pictures(a, b, to):
     from PIL import Image, ImageChops
     x, y = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
+    lies = x.size != y.size and x.size == y.size[::-1]
+    if lies:  # a phone on its side: Apple's pictures of it stand upright, ours don't
+        y = min((y.transpose(t) for t in (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_270)), key=lambda t: sum(i * n for i, n in enumerate(ImageChops.difference(x, t).convert("L").histogram())))
     if x.size != y.size:
         return "%dx%d, Apple's %dx%d" % (x.size + y.size)
     d = ImageChops.difference(x, y).convert("L")
     off = d.point(lambda v: 255 if v > 8 else 0)
     many = off.histogram()[255]
     if not many:
-        return None
+        return "the same, but for Apple's being upright although the phone lies" if lies else None
     os.makedirs(os.path.dirname(to), exist_ok=True)
     w, h = x.size
     all = Image.new("RGB", (w * 3 + 40, h), (255, 0, 255))
@@ -65,7 +68,7 @@ def compare(folder, most=60):
                 lines = [l for l in difflib.unified_diff(x, y, "ours", "Apple's", lineterm="", n=1)][2:]
                 said = "\n".join(["%d lines" % sum(l[0] in "+-" for l in lines)] + ["    " + l[:300] for l in lines[:most]] + (["    …"] if len(lines) > most else [])) if lines else None
         print("%s: %s" % (f, said or "the same"))
-        wrong += said is not None
+        wrong += said is not None and not said.startswith("the same")
     for d, name in ((ours, "ours"), (theirs, "Apple's")):
         if os.path.exists(os.path.join(d, "failed.txt")):
             print("%s failed: %s" % (name, open(os.path.join(d, "failed.txt"), encoding="utf-8").read()[:1500]))
