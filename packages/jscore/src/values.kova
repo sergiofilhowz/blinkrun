@@ -471,7 +471,7 @@ fn (d: mut Desk)->names_of(vm: mut Vm, v: Value) List<Key> {
 // `toArray` and `toDictionary`: nothing of `undefined` and `null`, and an error of what else is no
 // object.
 fn (d: mut Desk)->put_form(vm: mut Vm, t: mut Tree, v: Value, form: Form) !Thrown {
-    if v.is_nullish() {
+    if v.is_nullish() && form != Form.Any {
         t.out->push(T_NOTHING)
         return
     }
