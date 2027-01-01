@@ -313,22 +313,22 @@ extension UIViewController: UIContentContainer {
     func ownWay(over under: UIViewController, _ source: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
         let d = transitioningDelegate, own = modalPresentationStyle == .custom
         let said = own ? d?.presentationController(forPresented: self, presenting: nil, source: source) : nil
-        let mover = animated ? d?.animationController(forPresented: self, presenting: under, source: source) : nil
+        let mover = animated ? d?.animationController(forPresented: self, presenting: under, source: source) ?? grower(goes: false, over: source) : nil
         guard own || mover != nil else { return nil }
         let hand = mover.flatMap { d?.interactionControllerForPresentation(using: $0) }
         // A sheet that somebody else moves is a sheet all the same.
         if !own, let way = stageWay { return Passing(in: Stage(self, way, in: window), from: under, to: self, style: modalPresentationStyle, mover: mover, hand: hand) }
         let how = said ?? UIPresentationController(presentedViewController: self, presenting: under)
         ownHow = how
-        return Passing(in: UITransitionView(how, in: window), from: under, to: self, style: modalPresentationStyle, mover: animated ? mover ?? Cover(modalTransitionStyle, goes: false) : nil, hand: hand)
+        return Passing(in: UITransitionView(how, in: window), from: under, to: self, style: modalPresentationStyle, mover: animated ? mover ?? Cover(change, goes: false) : nil, hand: hand)
     }
     /// The same for how it goes.
     func ownWay(back under: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
-        let d = transitioningDelegate, mover = animated ? d?.animationController(forDismissed: self) : nil
+        let d = transitioningDelegate, mover = animated ? d?.animationController(forDismissed: self) ?? grower(goes: true, over: wanted ?? under) : nil
         guard ownHow != nil || mover != nil else { return nil }
         let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) }
         let room: UIView = ownHow?.room ?? stage ?? { let how = UIPresentationController(presentedViewController: self, presenting: under), r = UITransitionView(how, in: window); (ownHow, how.room) = (how, r); return r }()
-        return Passing(in: room, from: self, to: under, style: modalPresentationStyle, mover: animated ? mover ?? Cover(modalTransitionStyle, goes: true) : nil, hand: hand)
+        return Passing(in: room, from: self, to: under, style: modalPresentationStyle, mover: animated ? mover ?? Cover(change, goes: true) : nil, hand: hand)
     }
     private func how(of p: Passing) -> UIPresentationController { ownHow ?? presentationController! }
     /// It comes in a room of its own, over `under`.

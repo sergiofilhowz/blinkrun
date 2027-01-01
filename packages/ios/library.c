@@ -132,6 +132,9 @@ IN_A_ROW modules_UniformTypeIdentifiers_UTType_swift[] = {
 IN_A_ROW modules_UIKit_Zooming_swift[] = {
 #embed "../../ios/modules/UIKit/Zooming.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_ZoomTurn_swift[] = {
+#embed "../../ios/modules/UIKit/ZoomTurn.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
 10};
@@ -3954,6 +3957,7 @@ static const struct {
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
+    {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift - 1},
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift - 1},
     {"modules/UserNotifications/UserNotifications.swift", modules_UserNotifications_UserNotifications_swift, sizeof modules_UserNotifications_UserNotifications_swift - 1},

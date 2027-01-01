@@ -205,6 +205,7 @@ import CoreGraphics
         (over, c.from, c.passage) = (c, self, .comes)
         // Who moves it is asked at once, its view is made at once, and it comes with the next layout.
         let moves = animated && UIView.areAnimationsEnabled && !window.isHidden, own = c.ownWay(over: self, source, moves, in: window)
+        c.wanted = source
         if let own { (c.passing, passing) = (own, own) } else { let p = Coordinator(window, lasts: 0, moves, from: self, to: c, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
         c.loadViewIfNeeded()
         Frame.first { self.enters(c, own, moves, completion) }
@@ -341,7 +342,7 @@ import CoreGraphics
     /// One that fills the screen comes from below, or as it says it does.
     private func cover(_ s: Swing, goes: Bool) {
         let l = view.layer
-        switch modalTransitionStyle {
+        switch change {
         case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
         case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
         default: unready("a screen that comes by turning over, or as a page that curls")
@@ -364,6 +365,10 @@ import CoreGraphics
     }
     /// A finger took its sheet away.
     func leftByHand() {}
+    /// How it comes, if the older word for that says too little
+    open var preferredTransition: Transition?
+    /// Who asked for it, which needn't be the one that it lies over
+    weak var wanted: UIViewController?
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
