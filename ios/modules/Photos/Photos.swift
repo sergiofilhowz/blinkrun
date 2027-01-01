@@ -43,14 +43,15 @@ final class Roll: @unchecked Sendable {
     static let folder = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Photos", isDirectory: true), file = URL(fileURLWithPath: NSHomeDirectory() + "/Library/.photos")
     private var own: Notes = (try? JSONDecoder().decode(Notes.self, from: Data(contentsOf: file))) ?? Notes()
     var notes: Notes { get { lock.withLock { own } } set { lock.withLock { own = newValue; try? JSONEncoder().encode(newValue).write(to: Self.file) } } }
-    /// How large each is, read once
+    /// How large each is, read once. Another may come to have the name of one that is gone.
     private var sizes: [String: (Int, Int)] = [:]
     func size(_ u: URL, _ isFilm: Bool) -> (Int, Int) {
-        if let s = lock.withLock({ sizes[u.lastPathComponent] }) { return s }
+        let v = try? URL(fileURLWithPath: u.path).resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]), key = "\(u.lastPathComponent) \(v?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0) \(v?.fileSize ?? 0)"
+        if let s = lock.withLock({ sizes[key] }) { return s }
         var s = (0, 0)
         if isFilm { if let t = AVURLAsset(url: u).tracks(withMediaType: .video).first { let b = CGRect(origin: .zero, size: t.naturalSize).applying(t.preferredTransform); s = (Int(b.width), Int(b.height)) } }
         else if let i = CGImageSourceCreateWithURL(u as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(i, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int { s = (p[kCGImagePropertyOrientation] as? Int ?? 1) > 4 ? (h, w) : (w, h) }
-        lock.withLock { sizes[u.lastPathComponent] = s }
+        lock.withLock { sizes[key] = s }
         return s
     }
     /// All, the oldest first

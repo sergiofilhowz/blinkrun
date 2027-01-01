@@ -1,0 +1,10 @@
+10 11 20 9 [18, 19]
+-=1 a=x -=2.5 in=true b=nil|
+list a,b|table :a,key:b|list |table x:7
+np.array(1.0 step2.0).sum() d(x1.0)
+nil Optional(3)
+Bad(n: 0)
+["a", "b", "z"] [2.0, 3.0, 1.5] [Optional(1), nil, nil]
+8 1
+12 Optional(13)
+exit 0

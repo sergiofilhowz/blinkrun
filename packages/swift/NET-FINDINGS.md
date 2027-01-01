@@ -195,5 +195,13 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
 84. ~~A URL in a text ended at a comma or a bracket, `URL.FormatStyle` kept the last `/`.~~ Done on ios-net (`programs/urls-read-and-shown`: 130 lines, one differs: `URL.FormatStyle().parseStrategy == .url` is false on Apple's).
 85. ~~`func f(_ c: Int?) -> Int?? { c.map { $0 } }` gave `.some(nil)` for `nil`; `c ?? 7 as Any` made an `Any?`.~~ Done on ios-net (`programs/optionals-in-optionals`).
 86. ~~`enum CircleCodingKeys` of a program, which names the values of a case, was passed over; errors called the key `_NamedKey`.~~ Done on ios-net (`programs/keys-of-cases`).
-87. ~~`allowsJSON5` ended the run.~~ Done on ios-net (`ios/lib/Foundation/JSON5Text.swift`), its errors' words unmeasured as yet.
+87. ~~`allowsJSON5` ended the run.~~ Done on ios-net (`ios/lib/Foundation/JSON5.swift`, ios-suites' version); of 102 lines beside Apple's 9 differ, all in what is wrong or in hexadecimal beyond an `Int64`.
 88. ~~A regex as a pattern of a `switch` was accepted.~~ Done on ios-net: Apple's has no `~=` for one.
+89. ~~A `@dynamicCallable` type couldn't be called, and calling a `@dynamicMemberLookup` one never ended (and took all memory).~~ Done on ios-net (`programs/dynamic-calls`, not measured yet).
+90. ~~`let b: A? = keep { A(2) }` with `func keep<S: AnyObject>(_ make: () -> S) -> S` was refused: `S` was taken for `A?`.~~ My own, from 85. Done on ios-net (`programs/optionals-asked-of-generics`, not measured yet): what no optional can be is what is in it.
+91. ~~`Regex("a+")` whose match goes to an `Any` was a `Regex<Any>`: with `init(_:)` and `init(_:as: = …)` the second was taken.~~ Done on ios-net: one that takes just what is given comes first (45 lines beside Apple's, 2 differ).
+92. ~~An `if … else if … else` in a result builder was a chain of `buildEither`s, and an `else if` without an `else` had its own `buildOptional`.~~ Done on ios-net: a tree, and one optional around it (`programs/ways-of-builders`, not measured yet).
+93. ~~`\.!.name` was the operator `.!`; `\String?.?.count` didn't read.~~ Done on ios-net.
+94. ~~`read(&own.bytes, …)` where a pointer is asked for wasn't made out when what `bytes` is was known only later.~~ Done on ios-net.
+95. ~~Streams to another computer were `unready`.~~ Done on ios-net (`programs/net-streams`, not measured yet).
+96. ~~`case u:` of a `String` with a `Substring` didn't go.~~ Done on ios-net.

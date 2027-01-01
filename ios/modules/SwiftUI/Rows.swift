@@ -58,11 +58,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var inner = env
         inner[told: "inList"] = [look.side]
         inner[told: "inForm"] = v is any Filled ? [true] : nil
+        let choice = (v as? any Choosing)?.choice
+        inner[told: "chooses"] = choice.map { !$0.many } == true ? [true] : nil
         super.take(v, inner)
         let hidden = (env.told("scrollContentBackground") as Visibility?) == .hidden
         ground = hidden || env.told["onGlass"] != nil ? nil : look.ground
         host?.watch(self)
-        choice = (v as? any Choosing)?.choice
+        self.choice = choice
         _ = (sides, carry)
         again()
     }
@@ -103,8 +105,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
         }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
-        /// Two sections that want different room between them get the smaller.
-        func between(_ n: Int) -> CGFloat { min(rooms[n].gap, rooms[n + 1].gap) }
+        /// Half of the room to the section before, or to the one after. One that says nothing takes what the other says.
+        func half(_ n: Int, to m: Int, tied: Bool) -> CGFloat { (rooms[n].spacing ?? rooms[m].spacing ?? .default).half(tied: tied) }
         let kind = look, gap: CGFloat? = env.told("listRowSpacing")
         var out: [Box] = [], before: RowBox?
         var rows: [RowBox] = []
@@ -112,9 +114,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         defer { (self.rows, self.many) = (rows, many) }
         for (n, part) in parts.enumerated() {
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
-            /// Half of the room to the section before and to the one after.
-            let above = room.top ?? (n == 0 ? tight ? 0 : 35 : between(n - 1) / 2), below = room.bottom ?? (n == parts.count - 1 ? 20 : between(n) / 2)
-            for h in part.header { out.append(HeadBox(RowRoom(EdgeInsets(top: kind == .plain ? 32 : n == 0 || room.top != nil ? 10 : max(0, above - 7.5), leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: kind == .plain ? 22 : 0, self)) }
+            let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
+            let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
+            func spaced(_ b: Box, _ top: CGFloat, _ bottom: CGFloat) -> Box { top + bottom > 0 ? Padded(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0), b, self) : b }
+            for h in part.header {
+                let head = HeadBox(RowRoom(EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
+                out.append(spaced(head, above, part.rows.isEmpty && part.footer.isEmpty ? below : 0))
+            }
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
                 // Those asleep are rows like the first of them.
@@ -127,7 +133,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? below : 0
                 out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), all, self) : all)
             }
-            for f in part.footer { out.append(HeadBox(RowRoom(EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self)) }
+            for f in part.footer { out.append(spaced(HeadBox(RowRoom(EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self), 0, below)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
@@ -198,10 +204,12 @@ final class RowBox: Around {
         if moves { own.trailing += 37 }
         super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
     }
+    /// It is as wide as the list, and what needs more room than that goes out at both sides.
+    override func measure(_ p: ProposedViewSize) -> CGSize { var s = super.measure(p); if let w = p.width, w.isFinite { s.width = min(s.width, w) }; return s }
     /// It stands on whole px, and so does what is in it.
     override func place(_ g: Ground) {
         let k = max(1, env.displayScale)
-        own.put(CGPoint(x: frame.minX, y: (frame.minY * k).rounded() / k), proposal, g, by: self)
+        own.put(CGPoint(x: frame.minX - max(0, own.size(proposal).width - frame.width) / 2, y: (frame.minY * k).rounded() / k), proposal, g, by: self)
         for one in under ?? [] { one.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
     }
     /// Where its line starts: under the first words.
@@ -284,8 +292,8 @@ final class RowBox: Around {
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { pen.one { p in p.list.fill(.rect(p.snap(CGRect(x: from, y: y, width: to - from, height: 1))), y == r.minY ? ink : under_) } }
         if lined, kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // The line goes with what is next to it too.
-        let open = next.map { n in n.isDown || self.list?.sides.side(of: n) != nil } ?? false
-        if lined, !isDown, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        let open = next.map { n in n.isDown || n.isChosen || self.list?.sides.side(of: n) != nil } ?? false
+        if lined, !isDown, !isChosen, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
             if !last || kind == .plain { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - (kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)), r.maxY - 1) }
             else if kind == .whole { line(foot ? text : r.minX, r.maxX, r.maxY - 1) }
         }

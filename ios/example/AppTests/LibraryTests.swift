@@ -2,12 +2,9 @@ import Photos
 import UIKit
 import XCTest
 
-/// The pictures of the phone as an app reads and changes them.
-@MainActor final class LibraryTests: XCTestCase {
-    private let folder = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Photos", isDirectory: true)
-    private func empty() { for f in [folder, URL(fileURLWithPath: NSHomeDirectory() + "/Library/.photos")] { try? FileManager.default.removeItem(at: f) } }
-    override func setUp() async throws { empty(); let s = await PHPhotoLibrary.requestAuthorization(for: .readWrite); XCTAssertEqual(s, .authorized) }
-    override func tearDown() async throws { empty(); try await PHPhotoLibrary.shared().performChanges { PHAssetCollectionChangeRequest.deleteAssetCollections(PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)) } }
+/// The pictures of the phone as an app reads and changes them. The class empties the folder before each.
+extension PhotoTests {
+    private func open() async { let s = await PHPhotoLibrary.requestAuthorization(for: .readWrite); XCTAssertEqual(s, .authorized) }
     private func picture(_ w: CGFloat, _ h: CGFloat) -> UIImage { let f = UIGraphicsImageRendererFormat(); (f.scale, f.opaque) = (1, true); return UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: f).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: w, height: h)) } }
     private func add(_ w: CGFloat, _ h: CGFloat) async throws -> PHAsset {
         let i = picture(w, h)
@@ -17,6 +14,7 @@ import XCTest
     }
 
     func testAPictureIsAddedFoundLikedAndTakenAway() async throws {
+        await open()
         let a = try await add(40, 20), b = try await add(30, 60)
         XCTAssertEqual([a.pixelWidth, a.pixelHeight, b.pixelWidth, b.pixelHeight], [40, 20, 30, 60])
         XCTAssertEqual(a.mediaType, .image)
@@ -33,6 +31,7 @@ import XCTest
         XCTAssertEqual(PHAsset.fetchAssets(with: nil).count, 1)
     }
     func testAPictureIsReadAsLargeAsItIsWanted() async throws {
+        await open()
         let a = try await add(400, 200), o = PHImageRequestOptions()
         o.isSynchronous = true
         o.resizeMode = .exact
@@ -56,6 +55,7 @@ import XCTest
         XCTAssertEqual(small, [true, false])
     }
     func testAnAlbumHasWhatIsPutInIt() async throws {
+        await open()
         let a = try await add(10, 10), b = try await add(20, 20)
         try await PHPhotoLibrary.shared().performChanges { PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Trip").addAssets([b, a] as NSArray) }
         let all = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil), trip = try XCTUnwrap(all.firstObject)
@@ -65,8 +65,9 @@ import XCTest
         XCTAssertEqual(PHAsset.fetchAssets(in: trip, options: nil).firstObject, a)
     }
 
-    private final class Ear: NSObject { var said: [String] = []; var done: XCTestExpectation?; @objc func image(_ i: UIImage, didFinishSavingWithError e: (any Error)?, contextInfo: UnsafeRawPointer) { said.append("\(i.size.width) \(e == nil)"); done?.fulfill() } }
+    fileprivate final class Ear: NSObject { var said: [String] = []; var done: XCTestExpectation?; @objc func image(_ i: UIImage, didFinishSavingWithError e: (any Error)?, contextInfo: UnsafeRawPointer) { said.append("\(i.size.width) \(e == nil)"); done?.fulfill() } }
     func testUIKitPutsAPictureIntoTheLibraryAndSaysSo() async throws {
+        await open()
         let ear = Ear()
         ear.done = expectation(description: "saved")
         UIImageWriteToSavedPhotosAlbum(picture(50, 50), ear, #selector(Ear.image(_:didFinishSavingWithError:contextInfo:)), nil)

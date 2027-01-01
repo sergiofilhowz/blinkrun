@@ -6,7 +6,7 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public init(stringLiteral name: String) { self.name = name }
     public var description: String { name }
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
-        guard let call = _message(target, name, 0) else { fatalError("-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
+        guard let call = _message(target, name, 0) else { _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
         return call(target, a, b)
     }
     public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil }
