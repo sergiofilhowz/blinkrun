@@ -4321,6 +4321,9 @@ fn (w: mut Program)->next_step() Step {
         } else if b.only != 0 && b.is_direct() && info.kind == V_PLAIN {
             rank = 9
         } else if b.upper != 0 {
+            if w.s.says && b.below == 0 && !b.taken {
+                continue
+            }
             rank = 20
             if info.kind == V_PLAIN {
                 rank = 25

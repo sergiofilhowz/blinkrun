@@ -3070,6 +3070,7 @@ fn (w: mut Program)->solve_saying(decl: u32, p: ParamInfo) u32 {
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = decl
     w.s.scope = w.outside.get(decl) ?? 0
+    w.s.says = true
     let type: u32 = w->visit(p.value)
     let g: u32 = w->generics_of(decl)
     let all: List<u32> = w.generics[usize(g)].all.clone()

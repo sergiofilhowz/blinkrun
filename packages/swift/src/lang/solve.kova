@@ -327,6 +327,9 @@ pub struct Solver {
     backward: bool,
     // What is solved goes to a type that is said
     goes: bool,
+    // It is a default value that is to say what type parameters are: that a `T: Base` is a `Base`
+    // is no answer.
+    says: bool,
     pub scope: u32,
     pub ctx: u32,
     // Where the statement of `ctx` that is being looked at begins; 0: none of them
@@ -392,6 +395,7 @@ pub fn Solver.new(base: u32) Solver {
         numbers: false,
         backward: false,
         goes: false,
+        says: false,
         scope: 0,
         ctx: 0,
         place: 0,
