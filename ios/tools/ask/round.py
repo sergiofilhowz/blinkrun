@@ -568,9 +568,10 @@ def turn(q):
 
 def take():
     """What is complete and waits. From here on it's ours: what comes under the same name is another question."""
-    got = []
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")  # names of questions that have to wait for something else
+    got, held = [], read(at).split() if os.path.exists(at) else []
     for name in sorted(os.listdir(INCOMING), key=lambda n: os.path.getmtime(os.path.join(INCOMING, n))):
-        if name.startswith("."):
+        if name.startswith(".") or any(fnmatch.fnmatch(name, h) for h in held):
             continue
         to = os.path.join(WORK, name)
         shutil.rmtree(to, ignore_errors=True)
