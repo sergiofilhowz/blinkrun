@@ -156,6 +156,7 @@ import XCTest
             try same(Color.secondary.secondary, .secondaryLabel, "which aren't counted twice")
             try same(Color.secondary.tertiary, .tertiaryLabel, "the third")
             try same(Color(uiColor: .label).secondary, .label.withAlphaComponent(0.5), "where a colour of UIKit's gets paler")
+            try same(.placeholder, .systemPurple, "a hint is of the second level")
             try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
         }
     }
