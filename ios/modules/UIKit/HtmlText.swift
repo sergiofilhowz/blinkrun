@@ -5,21 +5,26 @@ import Foundation
 /// The text of a page: every block is a paragraph, and blanks in a row are one.
 nonisolated struct HtmlText {
     let out = NSMutableAttributedString()
-    private let sheet: HtmlSheet, base: URL?
+    let sheet: HtmlSheet
+    private let base: URL?
     /// Whether the last letter is a blank that the next one may replace.
     private var isSoft = false
     private var lists: [NSTextList] = [], quotes = 0
     /// An element keeps the lists that it was in when its first words came, also for those that come after them.
     private var within: [ObjectIdentifier: [NSTextList]] = [:]
 
+    /// The cells that words stand in, those of all tables so far, and how wide the page is there: 800 points, as Apple's is.
+    private var cells: [TextCell] = [], places: [ObjectIdentifier: TextCell] = [:], room: CGFloat = 800
+
     static func text(of page: HtmlReader, base: URL?) -> (NSMutableAttributedString, ground: UIColor?) {
-        var t = HtmlText(sheet: HtmlSheet(page.sheet), base: base)
+        var t = HtmlText(sheet: HtmlSheet(page.sheet, isOld: page.isOld), base: base)
         var root = t.sheet.look(of: page.root, in: HtmlLook())
         root.ground = nil
         var body = t.sheet.look(of: page.body, in: root)
         let ground = body.ground
         // The page's own colour isn't that of its words.
         body.ground = nil
+        t.room -= body.margin[1] + body.margin[3] + body.padding[1] + body.padding[3]
         t.go(page.body, body, Block(of: page.body, body))
         return (t.out, ground.map { UIColor(cgColor: $0) })
     }
@@ -77,7 +82,10 @@ nonisolated struct HtmlText {
             let link = b.link
             b = Block(of: one, look)
             b.link = link
-            let from = out.length
+            let from = out.length, was = room
+            if look.display == "table" || look.display == "inline-table" { for (n, c) in self.cells(one, look, room) { places[ObjectIdentifier(n)] = c } }
+            let cell = look.display == "table-cell" ? places[ObjectIdentifier(one)] : nil
+            if let cell { cells.append(cell); room = cell.width } else if !look.display.hasPrefix("table") { room = look.width ?? max(0, room - [look.margin, look.padding, look.borders].reduce(0) { $0 + $1[1] + $1[3] }) }
             // The numbers and dots of a list are in its paragraphs' style, and not among the words.
             if isList {
                 let list = NSTextList(markerFormat: .init("{\(look.mark)}" + (one.name == "ol" ? "." : "")), options: 0)
@@ -88,6 +96,8 @@ nonisolated struct HtmlText {
             // What is empty is a paragraph too.
             if out.length == from || last != 10 { end("\n", look, b) }
             if isList { lists.removeLast() }
+            if cell != nil { cells.removeLast() }
+            room = was
             isSoft = false
         }
     }
@@ -169,7 +179,7 @@ nonisolated struct HtmlText {
         // How far apart its letters stand gets lost, as with Apple. What can't be seen is black.
         let color = l.color.alpha > 0 ? l.color : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
         var a: [NSAttributedString.Key: Any] = [.font: Self.font(l), .foregroundColor: UIColor(cgColor: color), .kern: number(0), .strokeColor: UIColor(cgColor: l.stroke.color ?? color), .strokeWidth: number(l.size > 0 ? l.stroke.width * 100 / l.size : 0), .paragraphStyle: paragraph(l, b)]
-        if let g = l.ground { a[.backgroundColor] = UIColor(cgColor: g) }
+        if l.display != "table-cell", let g = l.ground { a[.backgroundColor] = UIColor(cgColor: g) }
         if l.isUnder { a[.underlineStyle] = NSNumber(value: 1) }
         if l.isStruck { a[.strikethroughStyle] = NSNumber(value: 1) }
         switch l.lift { case .none: break; case .up: a[.superscript] = NSNumber(value: 1); case .down: a[.superscript] = NSNumber(value: -1); case .by(let n): a[.baselineOffset] = number(n) }
@@ -189,7 +199,7 @@ nonisolated struct HtmlText {
             (p.paragraphSpacing, p.headIndent, p.tailIndent) = (part(k.margin[2]), part(k.margin[3]), -part(k.margin[1]))
             if k.indent != 0, k.alignment != .center { p.firstLineHeadIndent = max(0, p.headIndent + k.indent) }
         }
-        p.textLists = within[ObjectIdentifier(b.of)] ?? lists
+        (p.textLists, p.cells) = (within[ObjectIdentifier(b.of)] ?? lists, cells)
         return p
     }
 

@@ -22,7 +22,10 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so. `named` is the room that a font by name wants under it. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?; public var baseline: CGFloat { top + height - below } }
+    /// The ground and the borders of a table or a cell, `deep` ones in others. `whole` is a table with its margins.
+    struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [CGColor], ground: CGColor?, deep: Int }
+    private(set) var boxes: [Box] = []
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
     /// How high a text says that its lines are, whatever its fonts do: so many points, or so many times the size of the letters and so much more.
@@ -474,6 +477,40 @@ import CoreGraphics
         for i in l.lines.indices { let one = l.lines[i]; l.lines[i].x = (width - one.width) * at; if let room, room.isFinite { l.lines[i].full = max(one.width, min(one.full, one.width + (room - one.width) * (1 - at))) } }
         return l
     }
+    /// Some of its lines, which are all that count, and begin at the top.
+    mutating func keep(_ r: Range<Int>) { let from = r.isEmpty ? 0 : lines[r.lowerBound].top; lines = lines[r].map { var l = $0; l.top -= from; return l } }
+    /// A text with tables, from parts that were laid out by themselves. `right` is where the last table ends.
+    init(_ units: [UInt16], _ parts: [Tabling.Part], _ all: Ways?, boxes b: [Box], pad: CGFloat, right: CGFloat, isCut: Bool) {
+        (ways, boxes, truncated, advances, pens) = (all, b.sorted { $0.deep < $1.deep }, isCut, [CGFloat](repeating: 0, count: units.count), [CGFloat](repeating: 0, count: units.count + 1))
+        for one in parts {
+            let l = one.lines, count = min(l.advances.count, units.count - one.at)
+            if l.lines.contains(where: { !$0.range.isEmpty }) {
+                advances.replaceSubrange(one.at..<one.at + count, with: l.advances[..<count])
+                pens.replaceSubrange(one.at..<one.at + count, with: l.pens[..<count])
+                if one.at + count == units.count { pens[units.count] = l.pens[count] }
+            }
+            breaksWords = breaksWords || l.breaksWords
+            for (i, line) in l.lines.enumerated() {
+                var line = line
+                line.range = line.range.lowerBound + one.at..<line.range.upperBound + one.at
+                line.gone = line.gone.map { $0.lowerBound + one.at..<$0.upperBound + one.at }
+                line.x += one.x
+                // The first of several parts under each other begins where that is, and not where the last one ends.
+                if let room = one.room { line.space = Space(from: one.x, to: one.x + room + 2 * pad) } else if i == 0 { line.edge = one.top }
+                line.top += one.top
+                lines.append(line)
+            }
+        }
+        let low = lines.reduce(0) { max($0, $1.top + $1.height) }, top = b.reduce(lines.first?.top ?? 0) { min($0, $1.whole?.minY ?? $0) }
+        (unlaid, size) = (units.count, CGSize(width: max(right, lines.reduce(0) { max($0, $1.x + $1.width) }), height: low - max(0, top)))
+        (wide, bare) = (size.width, size.width)
+        if all != nil {
+            joints = Set(units.indices.dropFirst().filter { [0x622, 0x623, 0x625, 0x627].contains(units[$0]) && units[$0 - 1] == 0x644 && advances[$0] == 0 })
+            ends = Set(units.indices.filter { [10, 13, 0x2028, 0x2029].contains(units[$0]) })
+        }
+    }
+    /// What begins at the line `n` has no room.
+    mutating func end(at n: Int) { unlaid = lines[n].range.lowerBound; lines.removeSubrange(n...) }
     fileprivate func lean(to end: Int) -> Self {
         var l = self
         (l.pens, l.advances) = ([], [])
@@ -600,9 +637,33 @@ extension NSAttributedString {
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         more(&way)
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
+        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) { return tabled(width, atMost, usual, hidden, way, Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft }), more) }
         var all = TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
         if way.isNewer, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all
+    }
+    /// Tables are laid out cell by cell, each one as a text of its own.
+    @MainActor private func tabled(_ width: CGFloat, _ atMost: Int, _ usual: CTFont, _ hidden: [Bool]?, _ way: TextLines.Way, _ ways: Ways?, _ more: @escaping (inout TextLines.Way) -> Void) -> TextLines {
+        if way.pages.count > 1 { unready("a table in a text that goes on in another container") }
+        if way.around != nil { unready("a table in a text that goes around a shape") }
+        let bare = NSMutableAttributedString(attributedString: self), page = way.pages.first
+        bare.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: length)) { v, r, _ in
+            guard let p = v as? NSParagraphStyle, !p.cells.isEmpty else { return }
+            let own = p.mutableCopy() as! NSMutableParagraphStyle
+            own.cells = []
+            bare.addAttribute(.paragraphStyle, value: own, range: r)
+        }
+        var all = Tabling(self, way, atMost: atMost) { r, width, most in
+            bare.attributedSubstring(from: r).lines(width: width, atMost: most, font: usual, hidden: hidden.map { Array($0[r.location..<NSMaxRange(r)]) }) { one in
+                more(&one)
+                one.pages = []
+                if let asks = one.mayEnd { one.mayEnd = { asks($0 + r.location, $1) } }
+                if let asks = one.gaps { one.gaps = { asks($0.lowerBound + r.location..<$0.upperBound + r.location, $1) } }
+            }
+        }
+        var out = all.all(width, way, ways)
+        if let page, let n = out.lines.firstIndex(where: { $0.top + $0.height > page.height + 0.001 }) { out.end(at: n) }
+        return out
     }
     /// The items of a list are counted for as long as no paragraph comes that isn't in it.
     private static func marks(_ units: [UInt16], _ styles: [(end: Int, style: NSParagraphStyle?)]) -> [Int: String] {

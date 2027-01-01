@@ -352,6 +352,8 @@ extension UITextViewDelegate {
         laying.writes = true
         textContainer.reshaped = { [weak self] in
             guard let self else { return }
+            // Only the older layout knows tables.
+            if laying.startsParagraphsApart, textStorage.editedRange.location != NSNotFound, textStorage.hasTable(in: textStorage.editedRange) { _ = layoutManager }
             setNeedsLayout()
             setNeedsDisplay()
             // One that doesn't scroll is as high as its words, if nothing else says how high it is.
@@ -485,7 +487,7 @@ extension UITextViewDelegate {
         if !isScrollEnabled { s.height = max(0, bounds.height - textContainerInset.top - textContainerInset.bottom) }
         if textContainer.size != s { textContainer.size = s }
     }
-    private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top) }
+    private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top - laying.head) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit()
         if isFirstResponder, picked.length > 0 {
