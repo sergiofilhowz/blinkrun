@@ -701,7 +701,10 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
         '@' => p->one(Tk.At, i)
         '\\' => p->one(Tk.Backslash, i)
         '.' => {
-            if p.byte(i + 1) == '.' {
+            let after: u8 = p.byte(i + 1)
+            // `a .< b` is one; `\.?` and `x. /* … */` aren't.
+            let more: bool = class_of(after) == C_OPERATOR && after != '?' && after != '/'
+            if after == '.' || more {
                 p->read_operator(i)
             } else {
                 p->one(Tk.Dot, i)

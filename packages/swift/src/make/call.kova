@@ -475,6 +475,10 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
     let node: u32 = m.node
     let frame: usize = m->push_frame(r.decl, m.w->generics_of(r.decl), r.pack, r.self_type)
     m.frames[frame].inst = m.frames[at].inst
+    if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(r.decl) == 0 {
+        // What it names of the body around it is seen from here as well.
+        m.frames[frame].outer = at
+    }
     var v: Val = Val.nothing(type)
     if (p.flags & lang::ARG_AUTOCLOSURE) != 0 {
         v = m.closure_value(p.value, type, true)

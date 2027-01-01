@@ -1,0 +1,108 @@
+WS http
+  measured 1
+  metrics http/1.1 0 false
+  open nil
+   string("héllo")
+   200000 true
+   pong true
+  closed 1000 bye
+  over nil
+WS wss
+  asked localhost https NSURLAuthenticationMethodServerTrust
+  measured 1
+  metrics http/1.1 772 true
+  open nil
+   string("héllo")
+   200000 true
+   pong true
+  closed 1000 bye
+  over nil
+WS wss
+  asked localhost https NSURLAuthenticationMethodServerTrust
+  measured 1
+  metrics http/1.1 771 true
+  open nil
+   string("héllo")
+   200000 true
+   pong true
+  closed 1000 bye
+  over nil
+WS wss
+  asked localhost https NSURLAuthenticationMethodServerTrust
+   error NSURLErrorDomain -1202 The certificate for this server is invalid. You might be connecting to a server that is pretending to be “localhost” which could put your confidential information at risk. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSLocalizedRecoverySuggestion"]
+   error NSURLErrorDomain -1202 The certificate for this server is invalid. You might be connecting to a server that is pretending to be “localhost” which could put your confidential information at risk. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSLocalizedRecoverySuggestion"]
+  measured 1
+  metrics http/1.1 772 false
+  over NSURLErrorDomain -1202 The certificate for this server is invalid. You might be connecting to a server that is pretending to be “localhost” which could put your confidential information at risk. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSLocalizedRecoverySuggestion", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] []
+WS http
+   error NSURLErrorDomain -1004 Could not connect to the server. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription"]
+   error NSURLErrorDomain -1004 Could not connect to the server. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription"]
+  measured 1
+  metrics nil 0 false
+  over NSURLErrorDomain -1004 Could not connect to the server. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] []
+WS wss
+   error NSURLErrorDomain -1200 A TLS error caused the secure connection to fail. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription"]
+   error NSURLErrorDomain -1200 A TLS error caused the secure connection to fail. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription"]
+  measured 1
+  metrics nil 0 false
+  over NSURLErrorDomain -1200 A TLS error caused the secure connection to fail. ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] []
+stream
+  asked localhost https NSURLAuthenticationMethodServerTrust
+   "hello\r\n" false true
+   "cba" false true
+   "tiuq" false true
+   nil true true
+   nil true true
+   nil true true
+  write closed
+  read closed
+  over nil
+stream
+   "hello\r\n" false true
+   "cba" false true
+   "tiuq" false true
+   nil true true
+   nil true true
+   nil true true
+   error NSPOSIXErrorDomain 32 The operation couldn’t be completed. Broken pipe []
+  write closed
+  read closed
+  over nil
+stream
+  asked localhost https NSURLAuthenticationMethodServerTrust
+  over NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] []
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9813 The operation couldn’t be completed. (OSStatus error -9813.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+stream
+  over NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] []
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   nil false false
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+   error NSOSStatusErrorDomain -9824 The operation couldn’t be completed. (OSStatus error -9824.) ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"]
+exit 0

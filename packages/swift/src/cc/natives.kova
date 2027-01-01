@@ -1,0 +1,134 @@
+import swiftc::code
+import swiftc::raw
+
+// What the C library is built on: the kernel's calls, memory, and functions on numbers.
+
+pub struct Native {
+    pub name: String,
+    pub at: u64,
+}
+
+c fn native_system(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u64) u64 {
+    return raw::system(n, a, b, c, d, e, f)
+}
+
+c fn native_write(file: u64, from: u64, count: u64) u64 {
+    return raw::system(1, file, from, count, 0, 0, 0)
+}
+
+c fn native_copy(to: u64, from: u64, count: u64) u64 {
+    raw::move_bytes(to, from, count)
+    return to
+}
+
+c fn native_fill(to: u64, byte: u64, count: u64) u64 {
+    raw::fill(to, u8.wrap(byte), count)
+    return to
+}
+
+c fn native_compare(a: u64, b: u64, count: u64) u64 {
+    return u64.wrap(i64(raw::compare(a, b, count)))
+}
+
+c fn native_length(at: u64) u64 {
+    var i: u64 = at
+    for raw::get8(i) != 0 {
+        i += 1
+    }
+    return i - at
+}
+
+// A decimal number as it is written, `count` bytes: the bits of the nearest `double`, or of the
+// nearest `float` if `single`
+c fn native_parse(at: u64, count: u64, single: u64) u64 {
+    var bytes = List<u8>.new()
+    raw::take(at, count, mut bytes)
+    let x: f64 = real_of(bytes, single != 0)
+    if single != 0 {
+        return u64(single_bits(x))
+    }
+    return f64.to_bits(x)
+}
+
+c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
+    return raw::math_of(what, a, b, d)
+}
+
+pub fn natives() List<Native> {
+    var out = List<Native>.new()
+    out->push(Native{ name: "__native_system", at: raw::at8(native_system) })
+    out->push(Native{ name: "__native_write", at: raw::at3(native_write) })
+    out->push(Native{ name: "memcpy", at: raw::at3(native_copy) })
+    out->push(Native{ name: "memmove", at: raw::at3(native_copy) })
+    out->push(Native{ name: "memset", at: raw::at3(native_fill) })
+    out->push(Native{ name: "memcmp", at: raw::at3(native_compare) })
+    out->push(Native{ name: "strlen", at: raw::at1(native_length) })
+    out->push(Native{ name: "__native_parse", at: raw::at3(native_parse) })
+    out->push(Native{ name: "__native_math", at: raw::at4(native_math) })
+    return out
+}
+
+const KEPT: [6]u8 = [code::RBX, code::RBP, code::R_12, code::R_13, code::R_14, code::R_15]
+
+// Writes those at `at` that no language has, and gives their names. What a `jmp_buf` keeps is the
+// registers that a call keeps, the stack pointer after the call, and where it goes back to.
+pub fn native_code(at: mut u64) List<Native> {
+    var out = List<Native>.new()
+    var a: code::Asm = code::Asm.new(at)
+    for i, r in KEPT {
+        a->store(code::AS_64, code::Mem{ base: code::RDI, disp: i64(i) * 8 }, r)
+    }
+    a->lea(code::RDX, code::Mem{ base: code::RSP, disp: 8 })
+    a->store(code::AS_64, code::Mem{ base: code::RDI, disp: 48 }, code::RDX)
+    a->load(code::AS_64, code::RDX, code::Mem{ base: code::RSP, disp: 0 })
+    a->store(code::AS_64, code::Mem{ base: code::RDI, disp: 56 }, code::RDX)
+    a->number(code::RAX, 0)
+    a->back()
+    let set: u64 = a.base
+    raw::put(set, a.bytes)
+    let next: u64 = (a.here() + 15) & ~u64(15)
+    a = code::Asm.new(next)
+    // What `setjmp` gives then: the number, or 1 for 0
+    a->move(code::RAX, code::RSI)
+    a->compare_number(code::RAX, 0)
+    let some: usize = a->jump_when(code::NOT_EQUAL)
+    a->number(code::RAX, 1)
+    let here: usize = a.bytes.len()
+    a->aim(some, here)
+    for i, r in KEPT {
+        a->load(code::AS_64, r, code::Mem{ base: code::RDI, disp: i64(i) * 8 })
+    }
+    a->load(code::AS_64, code::RSP, code::Mem{ base: code::RDI, disp: 48 })
+    a->load(code::AS_64, code::RDX, code::Mem{ base: code::RDI, disp: 56 })
+    a->jump_register(code::RDX)
+    raw::put(next, a.bytes)
+    out->push(Native{ name: "setjmp", at: set })
+    out->push(Native{ name: "_setjmp", at: set })
+    out->push(Native{ name: "longjmp", at: next })
+    out->push(Native{ name: "_longjmp", at: next })
+    let divide: u64 = (a.here() + 15) & ~u64(15)
+    raw::put(divide, DIVIDE)
+    out->push(Native{ name: "__native_divide", at: divide })
+    at.* = divide + u64(DIVIDE.len())
+    return out
+}
+
+// mov rax, rsi; mov r8, rdx; mov rdx, rdi; div r8; mov [rcx], rdx; ret
+const DIVIDE: [16]u8 = [
+    0x48,
+    0x89,
+    0xF0,
+    0x49,
+    0x89,
+    0xD0,
+    0x48,
+    0x89,
+    0xFA,
+    0x49,
+    0xF7,
+    0xF0,
+    0x48,
+    0x89,
+    0x11,
+    0xC3,
+]

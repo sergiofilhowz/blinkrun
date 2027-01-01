@@ -1,0 +1,139 @@
+import net::brotli
+import net::inflate
+import net::zstd
+import swiftc::raw
+
+// What the net packs is unpacked here, piece by piece. Whoever does it has a number of it, and
+// takes what came out before giving more. Nothing is kept of one that was let go but its place.
+
+enum Packing {
+    None,
+    Inflate {
+        decoder: inflate::Inflater,
+    },
+    Brotli {
+        decoder: brotli::BrotliDecoder,
+    },
+    Zstd {
+        decoder: zstd::ZstdDecoder,
+    },
+}
+
+pub struct Unpacker {
+    packing: Packing,
+    // How many bytes there have to be before anything is made of them: a whole head for gzip, and
+    // "deflate" is the name of two forms, of which the first bytes say which it is.
+    least: usize,
+    two: bool,
+    seen: List<u8>,
+    out: List<u8>,
+}
+
+fn Unpacker.new(name: String) Unpacker {
+    var packing: Packing = Packing.None
+    var least: usize = 0
+    if name == "gzip" || name == "x-gzip" {
+        least = 10
+    } else if name == "deflate" {
+        least = 2
+    }
+    match name {
+        "gzip", "x-gzip" => {
+            packing = Packing.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Gzip) }
+        }
+        "raw", "deflate" => {
+            packing = Packing.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Raw) }
+        }
+        "br" => packing = Packing.Brotli{ decoder: brotli::BrotliDecoder.new() }
+        _ => packing = Packing.Zstd{ decoder: zstd::ZstdDecoder.new() }
+    }
+    return Unpacker{
+        packing: own packing,
+        least: least,
+        two: name == "deflate",
+        seen: List<u8>.new(),
+        out: List<u8>.new(),
+    }
+}
+
+fn (u: mut Unpacker)->push(piece: []u8) bool {
+    var bytes: List<u8> = piece.clone()
+    if u.least > 0 {
+        u.seen->append(own bytes)
+        if u.seen.len() < u.least {
+            return true
+        }
+        bytes = u.seen.clone()
+        u.seen = List<u8>.new()
+        u.least = 0
+        if u.two && (bytes[0] & 15) == 8 && (u32(bytes[0]) * 256 + u32(bytes[1])) % 31 == 0 {
+            u.packing = Packing.Inflate{ decoder: inflate::Inflater.new(inflate::Wrapper.Deflate) }
+        }
+    }
+    match u.packing {
+        Packing.Inflate => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.Brotli => return u.packing.decoder->push(bytes, mut u.out).error == null
+        Packing.Zstd => return u.packing.decoder->push(bytes, mut u.out).error == null
+        _ => return false
+    }
+}
+
+fn (u: Unpacker).is_free() bool {
+    match u.packing {
+        Packing.None => return true
+        _ => return false
+    }
+}
+
+fn (u: Unpacker).is_over() bool {
+    match u.packing {
+        Packing.Inflate => return u.packing.decoder.is_done()
+        Packing.Brotli => return u.packing.decoder.is_done()
+        _ => return false
+    }
+}
+
+// `what`: 0 makes one and gives its number, 1 takes `count` bytes and says how many there are to be
+// taken, or -1, 2 puts them at `at`, 3 says whether it has come to its end, 4 lets it go.
+fn (r: mut Runner)->unpack(what: u64, one: u64, at: u64, count: u64) u64 {
+    let i: usize = usize(one)
+    match what {
+        0 => {
+            var free: usize = r.unpackers.len()
+            for j, old in r.unpackers {
+                if old.is_free() {
+                    free = j
+                }
+            }
+            if free == r.unpackers.len() {
+                r.unpackers->push(Unpacker.new(text_of(at, count)))
+            } else {
+                r.unpackers[free] = Unpacker.new(text_of(at, count))
+            }
+            return u64(free)
+        }
+        1 => {
+            var piece = List<u8>.new()
+            raw::take(at, count, mut piece)
+            if !r.unpackers[i]->push(piece) {
+                return 0xFFFF_FFFF_FFFF_FFFF
+            }
+            return u64(r.unpackers[i].out.len())
+        }
+        2 => {
+            raw::put(at, r.unpackers[i].out)
+            r.unpackers[i].out = List<u8>.new()
+        }
+        3 => {
+            if r.unpackers[i].is_over() {
+                return 1
+            }
+        }
+        _ => {
+            r.unpackers[i].packing = Packing.None
+            r.unpackers[i].out = List<u8>.new()
+            r.unpackers[i].seen = List<u8>.new()
+        }
+    }
+    return 0
+}

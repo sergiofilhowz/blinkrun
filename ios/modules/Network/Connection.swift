@@ -1,221 +1,578 @@
-@_spi(Modules) import Foundation
+import Foundation
+import Native
 
-// Connections and listeners, over the computer's own sockets: TCP, and WebSocket on it. TLS and UDP say that they aren't ready.
+// Connections and listeners: TCP and UDP, TLS for who calls, and WebSocket on them. Each has a stack of its own, on which all that it does
+// is written one after the other; while it has nothing to do nothing runs.
 
-private func number(_ e: Int32) -> NWError { .posix(POSIXErrorCode(rawValue: e) ?? .EIO) }
+private func posix(_ e: Int) -> NWError { .posix(POSIXErrorCode(rawValue: Int32(e)) ?? .EIO) }
 
-public final class NWConnection: @unchecked Sendable {
+/// What goes to the other end and comes from it, however it gets there
+private final class Wire {
+    let file: Int32, datagrams: Bool
+    var secure: _Secure?
+    /// One of many that a socket for datagrams serves, and what came from it
+    let hub: Hub?, other: _Address?
+    var inbox: [[UInt8]] = []
+    init(_ f: Int32, datagrams d: Bool = false) { (file, datagrams, hub, other) = (f, d, nil, _peerAddress(f)) }
+    init(_ h: Hub, _ a: _Address) { (file, datagrams, hub, other) = (h.file, true, h, a) }
+    deinit { close() }
+    private var closed = false
+    func close() { if !closed { closed = true; secure?.close(); if let hub { hub.peers[other!] = nil } else { _ = _native_close(file) } } }
+    /// The other end hears that it was thrown out.
+    func cut() { if hub == nil, !datagrams { var l: (Int32, Int32) = (1, 0); _ = withUnsafePointer(to: &l) { _setOption(file, 1, 13, UnsafeRawPointer($0), 8) } }; close() }
+    func take(_ at: UnsafeMutableRawPointer, _ n: Int) -> Int { secure != nil ? secure!.read(at, n) : _receive(file, at, n) }
+    func give(_ at: UnsafeRawPointer, _ n: Int) -> Int { secure != nil ? secure!.write(at, n) : hub != nil ? _send(file, at, n, to: other!) : _send(file, at, n) }
+    var owes: Bool { secure?.owes ?? false }
+    /// Nothing more goes.
+    func finish() { secure?.close(); _ = _shutdown(file, 1) }
+}
+/// A socket for datagrams that many write to
+private final class Hub {
+    let file: Int32
+    var peers: [_Address: NWConnection] = [:]
+    init(_ f: Int32) { file = f }
+    deinit { _ = _native_close(file) }
+}
+private func endpoint(_ a: _Address) -> NWEndpoint {
+    let port = NWEndpoint.Port(integerLiteral: a.port), h = Data(a.host)
+    if !a.isV6 { return .hostPort(host: .ipv4(IPv4Address(h)!), port: port) }
+    let six = IPv6Address(h)!
+    return .hostPort(host: six.asIPv4.map { .ipv4($0) } ?? .ipv6(six), port: port)
+}
+
+public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled }
-    public final class ContentContext: @unchecked Sendable {
-        public let identifier: String, isFinal: Bool, protocolMetadata: [NWProtocolMetadata]
-        public init(identifier: String, expiration: UInt64 = 0, priority: Double = 0.5, isFinal: Bool = false, antecedent: ContentContext? = nil, metadata: [NWProtocolMetadata]? = nil) { (self.identifier, self.isFinal, protocolMetadata) = (identifier, isFinal, metadata ?? []) }
-        public static let defaultMessage = ContentContext(identifier: "Default message"), finalMessage = ContentContext(identifier: "Final message", isFinal: true), defaultStream = ContentContext(identifier: "Default stream")
-        public func protocolMetadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d === NWProtocolWebSocket.definition ? protocolMetadata.first { $0 is NWProtocolWebSocket.Metadata } : nil }
+    public class ContentContext: @unchecked Sendable {
+        public let identifier: String, expirationMilliseconds: UInt64, relativePriority: Double, antecedent: ContentContext?, isFinal: Bool, protocolMetadata: [NWProtocolMetadata]
+        public init(identifier: String, expiration: UInt64 = 0, priority: Double = 0.5, isFinal: Bool = false, antecedent: ContentContext? = nil, metadata: [NWProtocolMetadata]? = nil) { (self.identifier, expirationMilliseconds, relativePriority, self.isFinal, self.antecedent, protocolMetadata) = (identifier, expiration, priority, isFinal, antecedent, metadata ?? []) }
+        public static let defaultMessage = ContentContext(identifier: "Default Message", priority: 0), finalMessage = ContentContext(identifier: "Final Message", priority: 0, isFinal: true), defaultStream = ContentContext(identifier: "Default Stream", priority: 0, isFinal: true)
+        public func protocolMetadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { protocolMetadata.first { m in d == NWProtocolWebSocket.definition ? m is NWProtocolWebSocket.Metadata : d == NWProtocolTLS.definition ? m is NWProtocolTLS.Metadata : d == NWProtocolTCP.definition ? m is NWProtocolTCP.Metadata : d == NWProtocolUDP.definition && m is NWProtocolUDP.Metadata } }
     }
     public enum SendCompletion { case contentProcessed(@Sendable (NWError?) -> Void), idempotent }
     public typealias Received = @Sendable (Data?, ContentContext?, Bool, NWError?) -> Void
 
     public let endpoint: NWEndpoint, parameters: NWParameters
     public var stateUpdateHandler: (@Sendable (State) -> Void)?, pathUpdateHandler: (@Sendable (NWPath) -> Void)?, viabilityUpdateHandler: (@Sendable (Bool) -> Void)?, betterPathUpdateHandler: (@Sendable (Bool) -> Void)?
-    private let work = DispatchQueue(label: "blinkrun.network"), lock = NSLock()
-    private var now = State.setup, wire: Wire?, to: DispatchQueue?, taken: Int32?
-    public var state: State { lock.withLock { now } }
-    public private(set) var queue: DispatchQueue?
-    public var currentPath: NWPath? { NWPathMonitor.network }
-    public init(to e: NWEndpoint, using p: NWParameters) { (endpoint, parameters) = (e, p) }
-    public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
-    init(_ fd: Int32, _ from: NWEndpoint, _ p: NWParameters) { (endpoint, parameters, taken) = (from, p, fd) }
-    deinit { if let t = taken { close(t) }; if let w = wire { work.async { w.end() } } }
+    public private(set) var state = State.setup, queue: DispatchQueue?
+    private static var made = 0
+    private let number: Int
+    private var given: Wire?, wire: Wire?, stack = 0, cancels = false, thrown = false, left = false, restarts = false
+    private let listened: Bool
+    /// Those that wait for the network to come back
+    private static var waiting: [ObjectIdentifier: NWConnection] = [:]
+    static func networkIsBack() { for c in waiting.values { c.restart() } }
 
-    private func become(_ s: State) { lock.withLock { now = s }; if let q = to { q.async { [weak self] in self?.stateUpdateHandler?(s) } } }
-    private var over: Bool { switch state { case .cancelled, .failed: true; default: false } }
-    /// One that has started lives until it ends, whether or not anybody else keeps it.
-    private var alive: NWConnection?
-    public func start(queue q: DispatchQueue) {
-        queue = q
-        work.async { [self] in
-            to = q
-            guard case .setup = state else { return }
-            alive = self
-            if parameters.tls { unready("a connection with TLS") as Void }
-            if parameters.udp { unready("a connection by UDP") as Void }
-            become(.preparing)
-            if let fd = taken { taken = nil; return begin(Wire(fd, work), false) }
-            let (host, port): (String, UInt16)
-            switch endpoint {
-            case .hostPort(let h, let p): (host, port) = ("\(h)", p.rawValue)
-            case .url(let u): if u.scheme == "wss" || u.scheme == "https" { unready("a connection with TLS") as Void }; (host, port) = (u.host ?? "", UInt16(u.port ?? 80))
-            default: unready("a connection to \(endpoint)")
+    public init(to e: NWEndpoint, using p: NWParameters) { (endpoint, parameters, listened) = (e, p, false); NWConnection.made += 1; number = NWConnection.made }
+    public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
+    fileprivate init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
+
+    private var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? { if case .hostPort(let h, _) = endpoint { return switch h { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }; return false }() }
+    public var currentPath: NWPath? {
+        guard queue != nil else { return nil }
+        var p = isNear ? .loopback : NWPathMonitor.network
+        p.remoteEndpoint = endpoint
+        if let w = wire, w.hub == nil { p.localEndpoint = _ownAddress(w.file).map { Network.endpoint($0) } }
+        return p
+    }
+    public var debugDescription: String {
+        let s = switch state { case .setup: ""; case .waiting: "waiting "; case .preparing: "preparing "; case .ready: "connected "; case .failed: "failed "; case .cancelled: "cancelled " }
+        return "[C\(number) \(s)\(endpoint) \(parameters)\(state == .ready ? ", path \("\(currentPath!)".replacingOccurrences(of: "satisfied),", with: "satisfied), viable,"))" : "")]"
+    }
+    /// The largest that goes as one: what a frame of the net holds
+    public var maximumDatagramSize: Int { isNear ? 16356 : 1472 }
+    public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d == NWProtocolTLS.definition ? tls : d == NWProtocolWebSocket.definition ? socket : d == NWProtocolTCP.definition && !parameters.udp ? wire.map { NWProtocolTCP.Metadata($0.file) } : nil }
+    private var tls: NWProtocolTLS.Metadata?, socket: NWProtocolWebSocket.Metadata?
+
+    private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
+    private func wake() { if stack != 0 { _wake(stack) } }
+    public func start(queue q: DispatchQueue) { guard queue == nil else { return }; queue = q; prepare(); stack = _spawn { [self] in run(); stack = 0 } }
+    private func prepare() {
+        let p = currentPath!
+        if !listened { queue!.async { self.pathUpdateHandler?(p) } }
+        become(.preparing)
+    }
+    public func cancel() { guard queue != nil else { return }; cancels = true; wake() }
+    public func forceCancel() { thrown = true; cancel() }
+    public func restart() { if case .waiting = state { restarts = true; wake() } }
+    public func cancelCurrentEndpoint() { restart() }
+
+    // MARK: From beginning to end
+
+    private func run() {
+        while !cancels {
+            do { try open() } catch {
+                if cancels { break }
+                if listened { return fail(error as! NWError) }
+                wire?.close()
+                wire = nil
+                become(.waiting(error as! NWError))
+                NWConnection.waiting[ObjectIdentifier(self)] = self
+                while !cancels, !restarts { _park() }
+                NWConnection.waiting[ObjectIdentifier(self)] = nil
+                restarts = false
+                if !cancels { prepare() }
+                continue
             }
-            dial(host, port, on: work) { [weak self] found in
-                guard let self, !over else { if case .success(let w) = found { w.end() }; return }
-                switch found {
-                case .success(let w): wire = w; begin(w, true)
-                // When none answers it waits, as a phone's does, until it is cancelled.
-                case .failure(.name(let e)): become(.waiting(.dns(e == 0 ? -2 : e)))
-                case .failure(.socket(let e)): become(.waiting(number(e)))
+            if cancels { break }
+            become(.ready)
+            queue!.async { self.viabilityUpdateHandler?(true) }
+            return talk()
+        }
+        end()
+    }
+    private func check() throws { if cancels { throw posix(89) } }
+    private var until: UInt64 = .max
+    private func wait(_ events: UInt16) throws {
+        try check()
+        if _waitFiles([(wire!.file, events)], until: until)[0] == 0, _now(0) >= until { throw posix(60) }
+        try check()
+    }
+    private func open() throws {
+        let seconds = parameters.tcp?.connectionTimeout ?? 0
+        until = seconds > 0 && !listened ? _now(0) + UInt64(seconds) * 1_000_000_000 : .max
+        defer { until = .max }
+        var name = "", port: UInt16 = 0, path = "/"
+        if let g = given { (wire, given) = (g, nil) } else {
+            switch endpoint {
+            case .hostPort(let h, let p): (name, port) = ("\(h)", p.rawValue)
+            case .url(let u):
+                (name, port) = (u.host() ?? "", UInt16(u.port ?? (["wss", "https"].contains(u.scheme?.lowercased()) ? 443 : 80)))
+                path = (u.path(percentEncoded: true).isEmpty ? "/" : u.path(percentEncoded: true)) + (u.query(percentEncoded: true).map { "?" + $0 } ?? "")
+            case .unix(let p): path = p
+            case .service: unready("a connection to a service that is known by its name")
+            }
+            if parameters.requiredLocalEndpoint != nil { unready("NWParameters.requiredLocalEndpoint for who calls") }
+            var all = [_Address(raw: [1, 0] + Array(path.utf8) + [0])]
+            if case .unix = endpoint {} else {
+                if NWPathMonitor.network.status != .satisfied, !isNear { throw posix(50) }
+                switch _addresses(of: name, v4: ip != .v6, v6: ip != .v4, until: until, stopped: { self.cancels }) {
+                case .failure(let e): try check(); throw _now(0) >= until ? posix(60) : NWError.dns(e == .tryAgain ? -65568 : -65554)
+                case .success(let found): all = found.map { var a = $0; a.port = port; return a }
+                }
+            }
+            if parameters.udp {
+                let f = _socket(all[0].family, 2)
+                if f < 0 { throw posix(Int(-f)) }
+                let r = _beginConnect(f, all[0])
+                wire = Wire(f, datagrams: true)
+                if r < 0 { throw posix(Int(-r)) }
+            } else {
+                switch _dial(all, until: until, stopped: { self.cancels }) {
+                case .success(let f): wire = Wire(f)
+                case .failure(.late): throw posix(60)
+                case .failure(.system(let e)): throw posix(Int(e))
+                case .failure: throw posix(89)
                 }
             }
         }
+        if let o = parameters.tcp, o.enableKeepalive { for (l, n, v) in [(1, 9, 1), (6, 4, o.keepaliveIdle), (6, 5, o.keepaliveInterval), (6, 6, o.keepaliveCount)] where v > 0 { _ = _setOption(wire!.file, l, n, Int32(v)) } }
+        if let o = parameters.tls {
+            if parameters.udp { unready("TLS for datagrams") }
+            try secure(o.securityProtocolOptions, name)
+        }
+        guard let o = parameters.webSocket else { return }
+        frames = Frames(client: !listened)
+        if o.skipHandshake { return }
+        if listened { try welcome(o) } else {
+            // Apple's only greets who is known by a URL.
+            guard case .url(let u) = endpoint else { throw posix(53) }
+            try greet(o, name + (u.port.map { ":\($0)" } ?? ""), path)
+        }
     }
-    private func begin(_ w: Wire, _ dialled: Bool) {
-        if !dialled { var one: Int32 = 1; setsockopt(w.fd, IPPROTO_TCP, Int32(TCP_NODELAY), &one, 4) }
-        w.heard = { [weak self] d in guard let self else { return }; heard(d) }
-        came = WebSocketFrames(client: dialled)
-        shaking = parameters.webSocket != nil
-        if !dialled { wire = w; w.start() }
-        if shaking { if dialled { hello(w) } } else { become(.ready); feed() }
-    }
-    public func cancel() { work.async { [self] in guard !over else { return }; end(.cancelled, .posix(.ECANCELED)) } }
-    public func forceCancel() { cancel() }
-    public func restart() {}
-    private func end(_ s: State, _ e: NWError) {
-        if s == .cancelled, socket != nil, !shaking, !saidBye { wire?.finish() }
-        wire?.end(); wire = nil
-        become(s)
-        let all = asked, unsent = early
-        (asked, early) = ([], [])
-        for a in all { answer(a, nil, nil, false, e) }
-        for one in unsent { one.1(e) }
-        if let t = taken { close(t); taken = nil }
-        alive = nil
+    private var ip: NWProtocolIP.Options.Version { (parameters.defaultProtocolStack.internetProtocol as! NWProtocolIP.Options).version }
+
+    private func secure(_ o: sec_protocol_options_t, _ host: String) throws {
+        let w = wire!, name = o.name ?? host, s = _Secure(w.file, name, o.protocols, old: o.least.rawValue < 0x304, new: o.most == .TLSv13)
+        w.secure = s
+        while true {
+            let (p, n) = s.shake()
+            switch p {
+            case .shaking:
+                if n != -35 { throw NWError.tls(OSStatus(s.problem)) }
+                try wait(s.owes ? 5 : 1)
+            case .judging:
+                let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }
+                let m = sec_protocol_metadata_t(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite), chain, s.protocol, IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)? == nil ? name : nil)
+                tls = NWProtocolTLS.Metadata(m)
+                var t: SecTrust?
+                guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
+                var problem: OSStatus = 0
+                if let (judge, on) = o.judge {
+                    var said: Bool?
+                    let me = stack
+                    on.async { judge(m, OS_sec_trust(t!)) { if said == nil { said = $0; _wake(me) } } }
+                    while said == nil { try check(); _park() }
+                    try check()
+                    if !said! { problem = -9808 }
+                } else if o.asks, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
+                s.trust(problem == 0, asked: o.judge != nil)
+                if problem != 0 { _ = s.flush(); throw NWError.tls(problem) }
+            case .open:
+                while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } }
+                return
+            case .over, .failed: throw NWError.tls(OSStatus(s.problem))
+            }
+        }
     }
 
-    // MARK: What comes
+    // MARK: What is sent
+
+    private struct Out { var bytes: [UInt8], at = 0, framed = false; let context: ContentContext, whole: Bool, done: SendCompletion }
+    private var outs: [Out] = [], open: ContentContext?, shut = false, parts: [UInt8] = []
+    /// Something was sent after the last of it, which whoever reads the end is told too.
+    private var broken: NWError?
+    private func tell(_ c: SendCompletion, _ e: NWError?) { if case .contentProcessed(let f) = c { (queue ?? .global()).async { f(e) } } }
+    public func send(content: Data?, contentContext: ContentContext = .defaultMessage, isComplete: Bool = true, completion: SendCompletion) {
+        switch state {
+        case .cancelled: tell(completion, posix(89))
+        case .failed: tell(completion, posix(57))
+        default:
+            outs.append(Out(bytes: content.map { [UInt8]($0) } ?? [], context: contentContext, whole: isComplete, done: completion))
+            if state == .ready { wake() }
+        }
+    }
+    public func batch(_ body: () -> Void) { body() }
+    /// Sends what goes, each message whole before the next: one that isn't complete holds up those of other contexts.
+    private func push() -> NWError? {
+        let w = wire!
+        if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return posix(-n) } }
+        while !w.owes, let i = open == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === open }) {
+            let o = outs[i]
+            if shut { outs.remove(at: i); broken = posix(32); tell(o.done, broken); continue }
+            if frames != nil || w.datagrams, !o.framed {
+                // A message goes as one, when all of it is there.
+                parts += o.bytes
+                outs[i].framed = true
+                outs[i].bytes = []
+                if o.whole {
+                    if frames != nil {
+                        guard let m = o.context.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first else { outs.remove(at: i); tell(o.done, posix(5)); return posix(5) }
+                        if m.opcode == .ping { pings.append(m) }
+                        if m.opcode == .close { said = true; if m.closeCode != .protocolCode(.noStatusReceived) { let n = m.closeCode.number; parts = [UInt8(n >> 8), UInt8(n & 255)] + parts } }
+                        outs[i].bytes = frames!.frame(m.opcode.rawValue, parts)
+                    } else { outs[i].bytes = parts }
+                    parts = []
+                }
+                if w.datagrams, o.whole {
+                    let b = outs.remove(at: i).bytes, n = refused != 0 ? -refused : b.withUnsafeBytes { w.give($0.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, b.count) }
+                    refused = 0
+                    (open, parts) = (nil, [])
+                    tell(o.done, n < 0 ? posix(-n) : nil)
+                    continue
+                }
+            }
+            while outs[i].at < outs[i].bytes.count {
+                let n = outs[i].bytes.withUnsafeBytes { w.give($0.baseAddress! + outs[i].at, $0.count - outs[i].at) }
+                if n == -35 { return nil }
+                if n < 0 { tell(outs.remove(at: i).done, posix(-n)); return posix(-n) }
+                outs[i].at += n
+            }
+            outs.remove(at: i)
+            tell(o.done, nil)
+            open = o.whole ? nil : o.context
+            if o.whole, o.context.isFinal, frames == nil, !w.datagrams { shut = true; w.finish() }
+        }
+        return nil
+    }
+
+    // MARK: What is received
 
     private struct Asked { let least: Int, most: Int, whole: Bool, done: Received }
-    private var got: Data { get { came.got } set { came.got = newValue } }
-    private var asked: [Asked] = [], ended = false, shaking = false, saidBye = false
-    private var came = WebSocketFrames(client: false), messages: [(NWProtocolWebSocket.Opcode, Data)] = []
-    private var socket: NWProtocolWebSocket.Options? { parameters.webSocket }
-    private func answer(_ a: Asked, _ d: Data?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { to?.async { a.done(d, c, whole, e) } }
-    public func receive(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping Received) { ask(Asked(least: least, most: most, whole: false, done: completion)) }
-    public func receiveMessage(completion: @escaping Received) { ask(Asked(least: 1, most: .max, whole: true, done: completion)) }
-    private func ask(_ a: Asked) { work.async { [self] in if over { return answer(a, nil, nil, false, .posix(.ECANCELED)) }; asked.append(a); feed() } }
-    private func heard(_ d: Data?) {
-        if let d { came.got += d } else { ended = true; alive = nil }
-        if shaking { shake() }
-        if socket != nil, !shaking { frames() }
-        feed()
+    private struct Message { var bytes: [UInt8]; let context: ContentContext }
+    private var asked: [Asked] = [], got: [UInt8] = [], messages: [Message] = [], held = 0, ended = false, told = false, refused = 0
+    private var frames: Frames?, said = false, closing: NWError?, pings: [NWProtocolWebSocket.Metadata] = []
+    private func answer(_ a: Asked, _ b: [UInt8]?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { let d = b.map { Data($0) }; queue!.async { a.done(d, c, whole, e) } }
+    public func receive(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping Received) { ask(Asked(least: max(1, min(least, most)), most: most, whole: false, done: completion)) }
+    public func receiveMessage(completion: @escaping Received) { ask(Asked(least: .max, most: .max, whole: true, done: completion)) }
+    private func ask(_ a: Asked) {
+        switch state {
+        case .cancelled: if queue != nil { answer(a, nil, nil, false, posix(89)) }
+        case .failed(let e):
+            if !messages.isEmpty { hand(a, messages.count == 1 ? closing ?? e : nil) } else if !told { told = true; answer(a, nil, .finalMessage, true, e) } else { answer(a, nil, broken != nil ? .finalMessage : nil, false, posix(57)); broken = nil }
+        default: asked.append(a); if state == .ready { wake() }
+        }
     }
-    private func feed() {
+    private var byMessage: Bool { frames != nil || wire!.datagrams }
+    /// A message, or as much of it as is wanted
+    private func hand(_ a: Asked, _ e: NWError? = nil) {
+        let m = messages[0], n = min(a.most, m.bytes.count), whole = n == m.bytes.count
+        held -= n
+        if whole { messages.removeFirst() } else { messages[0].bytes.removeFirst(n) }
+        answer(a, n == 0 && frames != nil ? nil : whole ? m.bytes : Array(m.bytes[..<n]), m.context, whole, e)
+    }
+    private lazy var context = tls != nil ? ContentContext(identifier: "tls", priority: 0, isFinal: true, metadata: [tls!]) : ContentContext(identifier: "socket", priority: 0, isFinal: true, metadata: [NWProtocolTCP.Metadata(wire!.file)])
+    private static let datagram = ContentContext(identifier: "socket", priority: 0, metadata: [NWProtocolUDP.Metadata()])
+    private static let size = 1 << 16
+    /// Takes what has come: how much, 0 at the end, or why not
+    private func fill() -> Int {
+        let w = wire!
+        var n = 0
+        let b = [UInt8](unsafeUninitializedCapacity: NWConnection.size) { room, count in n = w.take(room.baseAddress!, NWConnection.size); count = max(0, n) }
+        if n > 0 { if frames != nil { if frames!.got.isEmpty { frames!.got = b } else { frames!.got += b } } else if got.isEmpty { got = b } else { got += b } }
+        if n == 0 { ended = true }
+        return n
+    }
+    /// Hands out what is wanted and there; the reason why it can't go on, if it can't.
+    private func pull() -> NWError? {
+        if wire!.datagrams { datagrams(); return nil }
+        if frames != nil { return words() }
         while let a = asked.first {
-            if socket != nil {
-                guard !messages.isEmpty else { if ended { asked.removeFirst(); answer(a, nil, .finalMessage, true, .posix(.ENOTCONN)); continue }; return }
-                let (o, d) = messages.removeFirst()
+            if ended || got.count >= a.least {
+                let n = min(a.most, got.count), last = ended && n == got.count
                 asked.removeFirst()
-                answer(a, d, ContentContext(identifier: "WebSocket", metadata: [NWProtocolWebSocket.Metadata(opcode: o)]), true, nil)
-            } else if ended && (a.whole || got.count < max(1, a.least)) {
-                asked.removeFirst(); answer(a, got.isEmpty ? nil : got, .finalMessage, true, nil); got = Data()
-            } else if !a.whole, got.count >= max(1, a.least) {
-                asked.removeFirst(); let d = Data(got.prefix(a.most)); got = Data(got.dropFirst(a.most)); answer(a, d, .defaultStream, false, nil)
-            } else { return }
-        }
-    }
-
-    // MARK: What goes
-
-    public func send(content: Data?, contentContext: ContentContext = .defaultMessage, isComplete: Bool = true, completion: SendCompletion) {
-        work.async { [self] in
-            let done: (NWError?) -> Void = { [weak self] e in if case .contentProcessed(let f) = completion { (self?.to ?? .global()).async { f(e) } } }
-            guard !over, let w = wire else { return done(.posix(.ECANCELED)) }
-            guard socket != nil else { w.send(content ?? Data()) { e in if contentContext.isFinal { w.finish() }; done(e.map(number)) }; return }
-            let m = contentContext.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
-            var d = content ?? Data()
-            if m?.opcode == .close { saidBye = true; let c: UInt16 = switch m!.closeCode { case .protocolCode(let k): k.rawValue; case .applicationCode(let k), .privateCode(let k): k }; d = Data([UInt8(c >> 8), UInt8(c & 255)]) + d }
-            let f = frame(m?.opcode ?? .binary, d)
-            // What is sent before the greeting is over goes after it.
-            if shaking { early.append((f, done)) } else { w.send(f) { done($0.map(number)) } }
-        }
-    }
-    private var early: [(Data, (NWError?) -> Void)] = []
-    private func frame(_ o: NWProtocolWebSocket.Opcode, _ d: Data) -> Data { came.frame(o.rawValue, d) }
-    private func frames() {
-        do {
-            while let (code, d) = try came.next() {
-                let o = NWProtocolWebSocket.Opcode(rawValue: code)!
-                switch o {
-                case .ping where socket?.autoReplyPing == true: wire?.send(frame(.pong, d)) { _ in }
-                case .close: messages.append((o, Data(d.dropFirst(2)))); if !saidBye { saidBye = true; wire?.send(frame(.close, Data(d.prefix(2)))) { _ in } }
-                default: messages.append((o, d))
-                }
+                if last, n == 0, told { answer(a, nil, nil, false, posix(96)); continue }
+                answer(a, n == 0 ? nil : Array(got[..<n]), context, last, last ? broken : nil)
+                if n == got.count { got = [] } else { got.removeFirst(n) }
+                if last { told = true; if let broken { return broken } }
+                continue
             }
-        } catch { end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) }
-    }
-
-    // MARK: The WebSocket's greeting
-
-    private var key = ""
-    private func hello(_ w: Wire) {
-        key = WebSocketFrames.key()
-        var (host, path) = ("\(endpoint)", "/")
-        if case .url(let u) = endpoint { host = (u.host ?? "") + (u.port.map { ":\($0)" } ?? ""); path = (u.path.isEmpty ? "/" : u.path) + (u.query.map { "?\($0)" } ?? "") }
-        w.send(WebSocketFrames.hello(host, path, key)) { _ in }
-    }
-    private func shake() {
-        guard let (line, said) = came.greeting() else { if ended { end(.failed(.posix(.ECONNABORTED)), .posix(.ECONNABORTED)) }; return }
-        if came.client { guard line.contains(" 101"), said["sec-websocket-accept"] == WebSocketFrames.word(key) else { return end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) } }
-        else {
-            guard let k = said["sec-websocket-key"] else { wire?.send(Data("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)) { [weak self] _ in self?.end(.failed(.posix(.EPROTO)), .posix(.EPROTO)) }; return }
-            wire?.send(Data("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(WebSocketFrames.word(k))\r\n\r\n".utf8)) { _ in }
+            var n = fill(), last = false
+            if n == -35 { return nil }
+            // All that is there, up to what is wanted. The end may have come with it: who is told of the last of it is told that it is the last.
+            while n > 0, got.count < a.most {
+                if n < NWConnection.size { if last || _look([(wire!.file, 0x2000)])[0] & 0x2000 == 0 { break }; last = true }
+                n = fill()
+            }
+            if n < 0, n != -35 { return posix(-n) }
         }
-        shaking = false
-        for (f, done) in early { wire?.send(f) { done($0.map(number)) } }
-        early = []
-        become(.ready)
+        return nil
+    }
+    private func datagrams() {
+        let w = wire!
+        while let a = asked.first {
+            if !messages.isEmpty { asked.removeFirst(); hand(a); continue }
+            if w.hub != nil { if w.inbox.isEmpty { return }; messages.append(Message(bytes: w.inbox.removeFirst(), context: NWConnection.datagram)); continue }
+            var n = 0
+            let b = [UInt8](unsafeUninitializedCapacity: NWConnection.size) { room, count in n = w.take(room.baseAddress!, NWConnection.size); count = max(0, n) }
+            if n == -35 { return }
+            // Nobody was there for the last one: who sends the next hears of it.
+            if n < 0 { refused = -n; return }
+            messages.append(Message(bytes: b, context: NWConnection.datagram))
+        }
+    }
+    /// WebSocket's messages come whether somebody waits for them or not, as long as there aren't too many.
+    private func words() -> NWError? {
+        let o = parameters.webSocket!
+        while true {
+            if let closing, said { return closing }
+            while let a = asked.first, !messages.isEmpty { asked.removeFirst(); hand(a) }
+            if let closing, messages.isEmpty { return closing }
+            if ended { while let a = asked.first { asked.removeFirst(); if told { answer(a, nil, nil, false, posix(96)) } else { told = true; answer(a, nil, .finalMessage, true, nil) } } }
+            if closing != nil || ended || held > 1 << 20 { return nil }
+            do {
+                if let (code, b) = try frames!.next(o.maximumMessageSize) {
+                    let m = NWProtocolWebSocket.Metadata(opcode: .init(rawValue: code)!)
+                    var b = b
+                    switch m.opcode {
+                    case .close:
+                        if b.count > 1 { m.closeCode = .init(UInt16(b[0]) << 8 | UInt16(b[1])); b.removeFirst(2) }
+                        closing = m.closeCode == .protocolCode(.messageTooBig) ? posix(40) : posix(57)
+                        if !said { _ = now(frames!.frame(8, m.closeCode == .protocolCode(.noStatusReceived) ? [] : [UInt8(m.closeCode.number >> 8), UInt8(m.closeCode.number & 255)] + b)) }
+                    case .ping: if o.autoReplyPing { _ = now(frames!.frame(10, b)) }
+                    case .pong: if !pings.isEmpty { pings.removeFirst().answered() }
+                    default: break
+                    }
+                    held += b.count
+                    messages.append(Message(bytes: b, context: ContentContext(identifier: "WebSocket", priority: 0, metadata: [m])))
+                    continue
+                }
+            } catch {
+                let long = error as! Frames.Wrong == .tooLong, code = long ? 1009 : 1002
+                _ = now(frames!.frame(8, [UInt8(code >> 8), UInt8(code & 255)]))
+                return posix(long ? 40 : 100)
+            }
+            let n = fill()
+            if n == -35 { return nil }
+            if n < 0 { return posix(-n) }
+        }
+    }
+    /// Sends something between messages: what there is no room for doesn't go.
+    private func now(_ b: [UInt8]) -> Bool { b.withUnsafeBytes { wire!.give($0.baseAddress!, b.count) } == b.count }
+
+    private func talk() {
+        let w = wire!
+        var deaf = false
+        while !cancels {
+            if let e = push() ?? pull() { return fail(e) }
+            if cancels { break }
+            let waits = !outs.isEmpty && (open == nil || outs.contains { $0.context === open }), reads = !ended && (frames != nil ? closing == nil && held <= 1 << 20 : !asked.isEmpty)
+            if w.hub != nil { if waits { _ = _waitFiles([(w.file, 4)]) } else { _park() }; continue }
+            let events: UInt16 = (reads ? 1 : 0) | (waits || w.owes ? 4 : 0)
+            if events == 0, deaf { _park(); continue }
+            let came = _waitFiles([(w.file, events)])[0]
+            // Who reads finds out by reading what was wrong.
+            if came & 8 != 0, w.datagrams || !reads {
+                let e = Int(_problem(w.file))
+                if w.datagrams { refused = e } else if e != 0 { return fail(posix(e)) }
+            }
+            if came & 24 != 0, events == 0 { deaf = true }
+        }
+        end()
+    }
+
+    // MARK: How it ends
+
+    /// One that failed stays as it is until it is cancelled: the other end sees nothing before.
+    private func fail(_ e: NWError) {
+        // What came before it still goes to who waits, and then they know already.
+        let early = !messages.isEmpty && !asked.isEmpty
+        if early { become(.failed(e)); while !asked.isEmpty, !messages.isEmpty { hand(asked.removeFirst(), messages.count == 1 ? e : nil) } }
+        for a in asked { answer(a, nil, told ? nil : .finalMessage, !told, e); told = true }
+        for o in outs { tell(o.done, e) }
+        (asked, outs, got) = ([], [], [])
+        if !early { become(.failed(e)) }
+        while !cancels { _park() }
+        end()
+    }
+    private func end() {
+        let was = state == .ready || left
+        if was, !told, !asked.isEmpty { told = true; answer(asked.removeFirst(), nil, .finalMessage, true, nil) }
+        let gone = posix(was || state == .preparing ? 57 : 89)
+        if !was { for a in asked { answer(a, nil, nil, false, posix(89)) } }
+        for o in outs { tell(o.done, gone) }
+        if was { for a in asked { answer(a, nil, nil, false, posix(89)) } }
+        // As the system does for what it holds: who goes without having read all of it ends it at once.
+        for w in [wire, given] { if thrown || !messages.isEmpty || !got.isEmpty { w?.cut() } else { w?.close() } }
+        (asked, outs, got, pings, messages) = ([], [], [], [], [])
+        (wire, given) = (nil, nil)
+        become(.cancelled)
+    }
+    fileprivate func came(_ b: [UInt8]) { if let w = wire ?? given, w.inbox.count < 1024 { w.inbox.append(b); wake() } }
+
+    // MARK: WebSocket's greeting
+
+    private func sendAll(_ text: String) throws { var b = Array(text.utf8); while !b.isEmpty { let n = b.withUnsafeBytes { wire!.give($0.baseAddress!, b.count) }; if n > 0 { b.removeFirst(n) } else if n == -35 { try wait(4) } else { throw posix(-n) } }; while wire!.owes { let n = wire!.secure!.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } } }
+    private func head() throws -> (String, [(name: String, value: String)]) {
+        while true {
+            if let h = frames!.greeting() { return h }
+            let n = fill()
+            if n == 0 {
+                ended = false
+                if !listened { throw posix(53) }
+                // Who called went without a word, which nobody hears of before it is cancelled.
+                left = true
+                while true { try check(); _park() }
+            }
+            if n == -35 { try wait(1) } else if n < 0 { throw posix(-n) }
+        }
+    }
+    private func greet(_ o: NWProtocolWebSocket.Options, _ host: String, _ path: String) throws {
+        let key = Data(_chance(16)).base64EncodedString()
+        try sendAll("GET \(path) HTTP/1.1\r\nHost: \(host)\r\nSec-WebSocket-Version: 13\r\nUpgrade: WebSocket\r\nSec-WebSocket-Key: \(key)\r\nConnection: Upgrade\r\n" + (o.protocols.isEmpty ? "" : "Sec-WebSocket-Protocol: \(o.protocols.joined(separator: ", "))\r\n") + o.headers.map { "\($0.name): \($0.value)\r\n" }.joined() + "\r\n")
+        let (line, said) = try head()
+        func one(_ n: String) -> String? { said.first { $0.name.lowercased() == n }?.value }
+        guard line.split(separator: " ").dropFirst().first == "101", one("sec-websocket-accept") == Frames.word(key) else { throw posix(53) }
+        socket = NWProtocolWebSocket.Metadata(opcode: .text)
+        (socket!.selectedSubprotocol, socket!.additionalServerHeaders) = (one("sec-websocket-protocol"), Frames.others(said))
+    }
+    private func welcome(_ o: NWProtocolWebSocket.Options) throws {
+        let (_, asked) = try head()
+        func one(_ n: String) -> String? { asked.first { $0.name.lowercased() == n }?.value }
+        guard let key = one("sec-websocket-key") else { try sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); throw posix(53) }
+        var answer = NWProtocolWebSocket.Response(status: .accept, subprotocol: nil)
+        if let (q, judge) = o.judge {
+            var said: NWProtocolWebSocket.Response?
+            let me = stack, offers = (one("sec-websocket-protocol") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            q.async { said = judge(offers, Frames.others(asked)); _wake(me) }
+            while said == nil { try check(); _park() }
+            answer = said!
+        }
+        socket = NWProtocolWebSocket.Metadata(opcode: .text)
+        socket!.selectedSubprotocol = answer.subprotocol
+        if answer.status == .reject { return try sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") }
+        try sendAll("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(Frames.word(key))\r\n" + (answer.subprotocol.map { "Sec-WebSocket-Protocol: \($0)\r\n" } ?? "") + (answer.additionalHeaders ?? []).map { "\($0.name): \($0.value)\r\n" }.joined() + "\r\n")
     }
 }
-public final class NWListener: @unchecked Sendable {
+
+public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
-    public struct Service: Sendable { public let name: String?, type: String; public init(name: String? = nil, type: String) { (self.name, self.type) = (name, type) } }
+    public struct Service: Equatable, Sendable { public let name: String?, type: String, domain: String?, txtRecord: Data?; public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) } }
+    public enum ServiceRegistrationChange: Equatable, Sendable { case add(NWEndpoint), remove(NWEndpoint) }
+    public static let InfiniteConnectionLimit = Int.max
     public let parameters: NWParameters
-    public var service: Service?, stateUpdateHandler: (@Sendable (State) -> Void)?, newConnectionHandler: (@Sendable (NWConnection) -> Void)?, newConnectionLimit = -1
-    private let fd: Int32, bound: UInt16, lock = NSLock()
-    private var source: DispatchSourceRead?, now = State.setup, done = false
-    public var state: State { lock.withLock { now } }
-    public var port: NWEndpoint.Port? { state == .ready ? NWEndpoint.Port(rawValue: bound) : nil }
+    public var service: Service?, serviceRegistrationUpdateHandler: (@Sendable (ServiceRegistrationChange) -> Void)?, stateUpdateHandler: (@Sendable (State) -> Void)?, newConnectionHandler: (@Sendable (NWConnection) -> Void)?
+    /// How many more are taken: the others wait.
+    public var newConnectionLimit = NWListener.InfiniteConnectionLimit { didSet { if stack != 0 { _wake(stack) } } }
+    public private(set) var state = State.setup, port: NWEndpoint.Port?, queue: DispatchQueue?
+    private static var made = 0
+    private let number: Int
+    private var stack = 0, cancels = false
     public init(using p: NWParameters, on port: NWEndpoint.Port = .any) throws {
-        if p.tls { unready("a listener with TLS") as Void }
-        if p.udp { unready("a listener for UDP") as Void }
-        parameters = p
-        var v6 = AF_INET6, s = socket(v6, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0), on: Int32 = 1, off: Int32 = 0
-        if s < 0 { v6 = AF_INET; s = socket(v6, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0) }
-        fd = s
-        setsockopt(s, SOL_SOCKET, Int32(SO_REUSEADDR), &on, 4)
-        var a = sockaddr_storage(), n = socklen_t(v6 == AF_INET6 ? MemoryLayout<sockaddr_in6>.size : MemoryLayout<sockaddr_in>.size)
-        withUnsafeMutableBytes(of: &a) { b in
-            let local = if case .hostPort(let h, _)? = p.requiredLocalEndpoint { "\(h)" } else { "" }
-            if v6 == AF_INET6 { setsockopt(s, IPPROTO_IPV6, Int32(IPV6_V6ONLY), &off, 4); let i = b.baseAddress!.assumingMemoryBound(to: sockaddr_in6.self); i.pointee.sin6_family = sa_family_t(AF_INET6); i.pointee.sin6_port = port.rawValue.bigEndian; if !local.isEmpty { inet_pton(AF_INET6, local.contains(":") ? local : "::ffff:" + local, &i.pointee.sin6_addr) } }
-            else { let i = b.baseAddress!.assumingMemoryBound(to: sockaddr_in.self); i.pointee.sin_family = sa_family_t(AF_INET); i.pointee.sin_port = port.rawValue.bigEndian; if !local.isEmpty { inet_pton(AF_INET, local, &i.pointee.sin_addr) } }
-        }
-        let r = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in bind(s, p, n) == 0 && listen(s, 128) == 0 && getsockname(s, p, &n) == 0 } }
-        guard r else { let e = errno; close(s); throw NWError.posix(POSIXErrorCode(rawValue: e) ?? .EIO) }
-        bound = withUnsafeBytes(of: &a) { UInt16($0[2]) << 8 | UInt16($0[3]) }
-        _ = fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK)
+        NWListener.made += 1
+        (parameters, self.port, number) = (p, port, NWListener.made)
+        if case .hostPort(_, let p)? = p.requiredLocalEndpoint { self.port = p }
     }
-    deinit { if source == nil, !done { close(fd) } else { source?.cancel() } }
-    private func become(_ s: State, _ q: DispatchQueue) { lock.withLock { now = s }; q.async { self.stateUpdateHandler?(s) } }
-    private var queue: DispatchQueue?
+    public convenience init(service s: Service, using p: NWParameters) throws { try self.init(using: p); service = s }
+    public var debugDescription: String { "[L\(number) \(state == .ready ? "ready" : "invalid"), local endpoint: <NULL>, parameters: \(parameters.udp ? "udp" : "tcp"), local: ::.0, server, definite, attribution: \(parameters.attribution), port: \(port!), path \("\(NWPathMonitor.network)".replacingOccurrences(of: "satisfied),", with: "satisfied), viable,")), service: <NULL>]" }
+    private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
+    public func cancel() {
+        guard queue != nil, !cancels else { return }
+        cancels = true
+        if stack != 0 { _wake(stack) } else { become(.cancelled) }
+    }
     public func start(queue q: DispatchQueue) {
-        guard source == nil, !done else { return }
+        guard queue == nil else { return }
         queue = q
-        let s = DispatchSource.makeReadSource(fileDescriptor: fd, queue: q), fd = fd
-        s.setEventHandler { [weak self] in
-            while let self, !done {
-                var a = sockaddr_storage(), n = socklen_t(MemoryLayout<sockaddr_storage>.size)
-                let c = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(fd, $0, &n) } }
-                guard c >= 0 else { return }
-                _ = fcntl(c, F_SETFD, FD_CLOEXEC)
-                let b = withUnsafeBytes(of: &a) { Data($0) }, port = NWEndpoint.Port(integerLiteral: UInt16(b[2]) << 8 | UInt16(b[3]))
-                let host: NWEndpoint.Host = a.ss_family == sa_family_t(AF_INET) ? .ipv4(IPv4Address(Data(b[4..<8]))!) : { let six = IPv6Address(Data(b[8..<24]))!; return six.asIPv4.map { .ipv4($0) } ?? .ipv6(six) }()
-                let made = NWConnection(c, .hostPort(host: host, port: port), parameters)
-                if let f = newConnectionHandler { f(made) }
+        if parameters.tls != nil { unready("NWListener with TLS") }
+        if service != nil { unready("NWListener.service: a name that others find in the local net") }
+        guard newConnectionHandler != nil else { return become(.failed(posix(22))) }
+        let (f, e) = bound()
+        if e != 0 { return become(.failed(posix(e))) }
+        port = NWEndpoint.Port(integerLiteral: _ownAddress(f)!.port)
+        become(.ready)
+        stack = _spawn { [self] in
+            if parameters.udp { hear(Hub(f)) } else { serve(f) }
+            stack = 0
+            become(.cancelled)
+        }
+    }
+    /// A socket for both families where the system has both
+    private func bound() -> (Int32, Int) {
+        let kind = parameters.udp ? 2 : 1, number = port!.rawValue
+        var a = _Address(v6: [UInt8](repeating: 0, count: 16), port: number)
+        if case .hostPort(let h, _)? = parameters.requiredLocalEndpoint { switch h { case .ipv4(let i): a = _Address(v4: Array(i.rawValue), port: number); case .ipv6(let i): a = _Address(v6: Array(i.rawValue), port: number); case .name: break } }
+        var f = _socket(a.family, kind)
+        if f < 0, a.isV6 { a = _Address(v4: [0, 0, 0, 0], port: number); f = _socket(2, kind) }
+        if f < 0 { return (f, Int(-f)) }
+        if a.isV6 { _ = _setOption(f, 41, 26, 0) }
+        if kind == 1 || parameters.allowLocalEndpointReuse { _ = _setOption(f, 1, 2, 1) }
+        var r = _bind(f, a)
+        if r == 0, kind == 1 { r = _listen(f, 128) }
+        if r < 0 { _ = _native_close(f) }
+        return (f, Int(-r))
+    }
+    private func refuses(_ a: _Address) -> Bool { (parameters.acceptLocalOnly || parameters.requiredInterfaceType == .loopback) && !a.isLoopback && !a.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) }
+    private func take(_ c: NWConnection) { if newConnectionLimit != .max { newConnectionLimit -= 1 }; queue!.async { if let h = self.newConnectionHandler { h(c) } else { c.cancel() } } }
+    private func serve(_ f: Int32) {
+        while !cancels {
+            if newConnectionLimit <= 0 { _park(); continue }
+            if _waitFiles([(f, 1)])[0] == 0 { continue }
+            while !cancels, newConnectionLimit > 0 {
+                let (one, from) = _accept(f)
+                if one < 0 { break }
+                if refuses(from) { _ = _native_close(one); continue }
+                _ = _setOption(one, 6, 1, 1)
+                take(NWConnection(Wire(one), parameters))
             }
         }
-        s.setCancelHandler { close(fd) }
-        source = s
-        s.resume()
-        become(.ready, q)
+        _ = _native_close(f)
     }
-    public func cancel() { guard !done else { return }; done = true; if let s = source { s.cancel(); source = nil } else { close(fd) }; become(.cancelled, queue ?? .global()) }
+    /// Who writes for the first time is a new connection; those that there are go on when nobody new is taken.
+    private func hear(_ h: Hub) {
+        var room = [UInt8](repeating: 0, count: 1 << 16)
+        while !cancels || !h.peers.isEmpty {
+            if cancels, state != .cancelled { become(.cancelled) }
+            if _waitFiles([(h.file, 1)], until: cancels ? _now(0) + 1_000_000_000 : .max)[0] == 0 { continue }
+            while true {
+                let (n, from) = room.withUnsafeMutableBytes { _receiveFrom(h.file, $0.baseAddress!, 1 << 16) }
+                if n < 0 { break }
+                if let c = h.peers[from] { c.came(Array(room[..<n])); continue }
+                if cancels || newConnectionLimit <= 0 || refuses(from) { continue }
+                let c = NWConnection(Wire(h, from), parameters)
+                h.peers[from] = c
+                c.came(Array(room[..<n]))
+                take(c)
+            }
+        }
+    }
 }

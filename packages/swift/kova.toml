@@ -1,8 +1,9 @@
 name    = "swiftc"
 version = "0.1.0"
-public  = ["lang", "code", "make", "raw", "run", "sources"]
+public  = ["lang", "cc", "code", "make", "raw", "run", "alone", "sources", "crypt"]
 
 [deps]
+net  = { path = "../net" }
 text = { path = "../text" }
 
 [release]

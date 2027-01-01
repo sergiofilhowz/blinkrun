@@ -1,0 +1,179 @@
+import std::crypto
+import swiftc::crypt
+import swiftc::raw
+
+// What CryptoKit, Security and the net ask of keys. Nothing is kept: a key is its bytes, and the
+// program has them.
+
+const WELL: u64 = 1
+
+fn taken(at: u64, count: u64) List<u8> {
+    var out = List<u8>.new()
+    raw::take(at, count, mut out)
+    return out
+}
+
+fn gave(out: u64, bytes: ?List<u8>) u64 {
+    if bytes == null {
+        return 0
+    }
+    raw::put(out, bytes)
+    return WELL
+}
+
+// `curve`: 0 P-256, 1 P-384, 2 P-521, whose numbers take 32, 48 and 66 bytes. `what`, each 1 if it
+// went well: 0 the public key of the secret at `a`, 1 what `a` and the public key at `b` agree on,
+// 2 the signature by `a` of the hash at `b`, of `count` bytes, with the number at `more`, 3 whether
+// the signature at `more` of that hash is by the public key `a`, 4 the public key whose x is at `a`
+// and whose y is odd if `count` is 1, 5 whether `a` is a public key. What there is to give goes to
+// `out`.
+#c(never_blocks)
+c fn curve_step(
+    what: u64,
+    curve: u64,
+    a: u64,
+    b: u64,
+    count: u64,
+    more: u64,
+    out: u64,
+    _: u64,
+) u64 {
+    let c = crypt::Curve.new(curve)
+    let n: u64
+    match curve {
+        0 => n = 32
+        1 => n = 48
+        _ => n = 66
+    }
+    match what {
+        0 => return gave(out, c.public_of(taken(a, n)))
+        1 => return gave(out, c.agree(taken(a, n), taken(b, 2 * n)))
+        2 => return gave(out, c.sign(taken(a, n), taken(b, count), taken(more, n)))
+        3 => return u64(c.verify(taken(a, 2 * n), taken(b, count), taken(more, 2 * n)))
+        4 => return gave(out, c.expand(taken(a, n), count == 1))
+        _ => return u64(c.has(taken(a, 2 * n)))
+    }
+}
+
+// Curve25519: 0 the public key for signing of the seed at `a`, 1 the signature by it of the `count`
+// bytes at `b`, 2 whether the one at `more` is by the public key `a`, 3 the public key for agreeing
+// of the secret at `a`, 4 what it and the public key at `b` agree on, 0 if that says nothing of `a`
+#c(never_blocks)
+c fn twisted_step(what: u64, a: u64, b: u64, count: u64, more: u64, out: u64) u64 {
+    let key: List<u8> = taken(a, 32)
+    let chance: u64 = 32 * u64(more != 0)
+    match what {
+        0 => return gave(out, crypt::edwards_public(key))
+        1 => return gave(out, crypt::edwards_sign(key, taken(b, count), taken(more, chance)))
+        2 => return u64(crypt::edwards_verify(key, taken(b, count), taken(more, 64)))
+        3 => {
+            raw::put(out, crypto::Secret.from(key).x25519_public())
+            return WELL
+        }
+        _ => {
+            var point = [32]u8.filled(0)
+            point[..] = taken(b, 32)
+            let both: crypto::Secret!crypto::CryptoError = crypto::Secret.from(key).x25519(point)
+            if both.error != null {
+                return 0
+            }
+            raw::put(out, both.bytes())
+            return WELL
+        }
+    }
+}
+
+// RSA: `parts` are numbers, each after its length in four bytes, the highest first, and the answer
+// goes to `out`, as long as the first of them. 0 is x^e mod n for n, e and x; 1 the other way, for
+// n, e, p, q, dp, dq, 1 / q and x.
+#c(never_blocks)
+c fn rsa_step(what: u64, parts: u64, count: u64, out: u64) u64 {
+    let bytes: List<u8> = taken(parts, count)
+    var ends = List<usize>.new()
+    var i: usize = 0
+    for i < bytes.len() {
+        i += 4 + usize(u32.from_big_endian(bytes[i..<(i + 4)]))
+        ends->push(i)
+    }
+    if what == 0 {
+        return gave(
+            out,
+            crypt::rsa_public(
+                bytes[4..<ends[0]],
+                bytes[(ends[0] + 4)..<ends[1]],
+                bytes[(ends[1] + 4)..<ends[2]],
+            ),
+        )
+    }
+    return gave(
+        out,
+        crypt::rsa_secret(
+            bytes[4..<ends[0]],
+            bytes[(ends[0] + 4)..<ends[1]],
+            bytes[(ends[1] + 4)..<ends[2]],
+            bytes[(ends[2] + 4)..<ends[3]],
+            bytes[(ends[3] + 4)..<ends[4]],
+            bytes[(ends[4] + 4)..<ends[5]],
+            bytes[(ends[5] + 4)..<ends[6]],
+            bytes[(ends[6] + 4)..<ends[7]],
+        ),
+    )
+}
+
+// Ciphers that prove what they carry. `parts` as above: key, nonce, what is proven and isn't
+// hidden, and the text; 0 AES in GCM seals, the tag after the text, 1 opens it, 2 and 3
+// ChaCha20-Poly1305, 4 AES on whole blocks of the text, 5 back. 0 is that it isn't what was sealed.
+#c(never_blocks)
+c fn cipher_step(what: u64, parts: u64, count: u64, out: u64) u64 {
+    let bytes: List<u8> = taken(parts, count)
+    var ends = List<usize>.new()
+    var i: usize = 0
+    for i < bytes.len() {
+        i += 4 + usize(u32.from_big_endian(bytes[i..<(i + 4)]))
+        ends->push(i)
+    }
+    let key: []u8 = bytes[4..<ends[0]]
+    let nonce: []u8 = bytes[(ends[0] + 4)..<ends[1]]
+    let also: []u8 = bytes[(ends[1] + 4)..<ends[2]]
+    let text: []u8 = bytes[(ends[2] + 4)..<ends[3]]
+    if what >= 4 {
+        raw::put(out, crypt::Aes.new(key).blocks(text, what == 5))
+        return WELL
+    }
+    let opens: bool = (what & 1) == 1
+    if nonce.len() == 12 && (what >= 2 || key.len() != 24) {
+        let algorithm: crypto::AeadAlgorithm
+        if what >= 2 {
+            algorithm = crypto::AeadAlgorithm.ChaCha20Poly1305
+        } else if key.len() == 16 {
+            algorithm = crypto::AeadAlgorithm.Aes128Gcm
+        } else {
+            algorithm = crypto::AeadAlgorithm.Aes256Gcm
+        }
+        let aead = crypto::AeadKey.new(algorithm, key)
+        var number = [12]u8.filled(0)
+        number[..] = nonce
+        if !opens {
+            raw::put(out, aead.seal(number, also, text))
+            return WELL
+        }
+        let plain: List<u8>!crypto::CryptoError = aead.open(number, also, text)
+        if plain.error != null {
+            return 0
+        }
+        raw::put(out, plain)
+        return WELL
+    }
+    let aes = crypt::Aes.new(key)
+    if !opens {
+        raw::put(out, aes.gcm(nonce, also, text, false))
+        return WELL
+    }
+    let size: usize = text.len() - 16
+    let found: List<u8> = aes.gcm(nonce, also, text[..<size], true)
+    if !crypto::constant_time_equal(found[size..], text[size..]) {
+        return 0
+    }
+    raw::put(out, found[..<size])
+    return WELL
+}

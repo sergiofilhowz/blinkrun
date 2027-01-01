@@ -232,3 +232,6 @@ extension RangeReplaceableCollection where Self: BidirectionalCollection, SubSeq
     public mutating func replace<R: RegexComponent, C: Collection>(_ r: R, maxReplacements: Int = .max, with f: (Regex<R.RegexOutput>.Match) throws -> C) rethrows where C.Element == Element { self = try replacing(r, maxReplacements: maxReplacements, with: f) }
     public mutating func trimPrefix<R: RegexComponent>(_ r: R) { if let m = prefixMatch(of: r) { self = Self(self[...][m.range.upperBound...]) } }
 }
+
+/// What the compiler makes of `/…/`, which says by its groups what `Output` is.
+public func _regexLiteral<Output>(_ pattern: String) -> Regex<Output> { try! Regex(pattern) }

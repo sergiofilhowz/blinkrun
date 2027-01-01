@@ -1,0 +1,867 @@
+import std
+import std::math
+import swiftc::code
+
+// The types of C. Equal types have the same number, so they are compared as numbers. What may be
+// said of any type besides (`const` and the like) are bits of that number.
+
+pub enum Kd implements std::Equality {
+    None,
+    Void,
+    Bool,
+    Char,
+    SignedChar,
+    UnsignedChar,
+    Short,
+    UnsignedShort,
+    Int,
+    UnsignedInt,
+    Long,
+    UnsignedLong,
+    LongLong,
+    UnsignedLongLong,
+    Int128,
+    UnsignedInt128,
+    Float,
+    Double,
+    LongDouble,
+    // What `va_start` fills: the address of the next argument
+    VaList,
+    Enum,
+    Pointer,
+    Array,
+    // An array whose length is known only while running: `n` is the local that holds its size
+    Vla,
+    Function,
+    Record,
+    // A `typedef`, where who reads the declarations wants to see it
+    Named,
+}
+
+pub const T_NONE: u32 = 0
+
+pub const T_VOID: u32 = 1
+
+pub const T_BOOL: u32 = 2
+
+pub const T_CHAR: u32 = 3
+
+pub const T_SCHAR: u32 = 4
+
+pub const T_UCHAR: u32 = 5
+
+pub const T_SHORT: u32 = 6
+
+pub const T_USHORT: u32 = 7
+
+pub const T_INT: u32 = 8
+
+pub const T_UINT: u32 = 9
+
+pub const T_LONG: u32 = 10
+
+pub const T_ULONG: u32 = 11
+
+pub const T_LONG_LONG: u32 = 12
+
+pub const T_ULONG_LONG: u32 = 13
+
+pub const T_INT128: u32 = 14
+
+pub const T_UINT128: u32 = 15
+
+pub const T_FLOAT: u32 = 16
+
+pub const T_DOUBLE: u32 = 17
+
+pub const T_LONG_DOUBLE: u32 = 18
+
+pub const T_VA_LIST: u32 = 19
+
+const PLAIN_KINDS: [19]Kd = [
+    Kd.Void,
+    Kd.Bool,
+    Kd.Char,
+    Kd.SignedChar,
+    Kd.UnsignedChar,
+    Kd.Short,
+    Kd.UnsignedShort,
+    Kd.Int,
+    Kd.UnsignedInt,
+    Kd.Long,
+    Kd.UnsignedLong,
+    Kd.LongLong,
+    Kd.UnsignedLongLong,
+    Kd.Int128,
+    Kd.UnsignedInt128,
+    Kd.Float,
+    Kd.Double,
+    Kd.LongDouble,
+    Kd.VaList,
+]
+
+pub const Q_CONST: u32 = 0x80000000
+
+pub const Q_VOLATILE: u32 = 0x40000000
+
+pub const Q_ATOMIC: u32 = 0x20000000
+
+pub const Q_NONNULL: u32 = 0x10000000
+
+pub const Q_NULLABLE: u32 = 0x08000000
+
+pub const Q_ALL: u32 = 0xF8000000
+
+pub struct Ty {
+    pub kind: Kd,
+    // Of a function: it takes more than it names. Of an array: nobody has said its length.
+    pub open: bool,
+    // A function without anything said of its parameters: `f()`
+    pub bare: bool,
+    // What it points to, has as items or gives; the number of the record or the enum
+    pub a: u32,
+    // The length of an array
+    pub n: u64,
+    // A function's parameters: a list in `parts`
+    pub parts: u32,
+    // The same without any `typedef`
+    pub plain: u32,
+}
+
+pub struct Field {
+    pub name: u32,
+    pub type: u32,
+    pub at: u32,
+    // A bit field: its first bit from `at` on, and how many it has
+    pub bit: u8,
+    pub bits: u8,
+    pub is_bits: bool,
+    // Its bits begin in any byte and may go on over the end of its type.
+    pub tight: bool,
+}
+
+// One word of a value that is held in registers
+pub struct Leaf {
+    pub at: u32,
+    pub w: u8,
+}
+
+pub struct Record {
+    pub name: u32,
+    pub union: bool,
+    pub complete: bool,
+    pub tight: bool,
+    // The last field is an array without a length.
+    pub flexible: bool,
+    pub first: u32,
+    pub count: u32,
+    pub size: u64,
+    pub align: u32,
+    // Where it is defined
+    pub at: u32,
+    // The words that it is handed over in, once they were asked for; `MANY` if they are too many
+    pub leaf_count: u8,
+    pub leaves: [4]Leaf,
+}
+
+const UNASKED: u8 = 254
+
+pub const MANY: u8 = 255
+
+pub struct Enum {
+    pub name: u32,
+    // The type that its values are kept as
+    pub type: u32,
+    pub complete: bool,
+    pub at: u32,
+    // Its constants: declarations from .. to
+    pub from: u32,
+    pub to: u32,
+}
+
+pub struct Types {
+    pub all: List<Ty>,
+    pub parts: List<u32>,
+    pub records: List<Record>,
+    pub fields: List<Field>,
+    pub enums: List<Enum>,
+    table: List<u32>,
+}
+
+fn Types.new() Types {
+    var t = Types{
+        all: List<Ty>.new(),
+        parts: List<u32>.new(),
+        records: List<Record>.new(),
+        fields: List<Field>.new(),
+        enums: List<Enum>.new(),
+        table: List<u32>.filled(1024, 0),
+    }
+    t.parts->push(0)
+    t.all->push(Ty{ kind: Kd.None, open: false, bare: false, a: 0, n: 0, parts: 0, plain: 0 })
+    for kind in PLAIN_KINDS {
+        t->make(Ty{ kind: kind, open: false, bare: false, a: 0, n: 0, parts: 0, plain: 0 }, [])
+    }
+    return t
+}
+
+fn mix(h: u64, x: u64) u64 {
+    let y: u64 = (h ^ x) *% 0x9E3779B97F4A7C15
+    return y ^ (y >> 32)
+}
+
+fn (t: Ty).hashed(parts: []u32) u64 {
+    var h: u64 = mix(u64(t.kind.index()), u64(t.a))
+    h = mix(h, t.n + (u64(t.open) << 62) + (u64(t.bare) << 63))
+    for p in parts {
+        h = mix(h, u64(p))
+    }
+    return h
+}
+
+fn (k: Kd).index() u32 {
+    match k {
+        Kd.None => return 0
+        Kd.Void => return T_VOID
+        Kd.Bool => return T_BOOL
+        Kd.Char => return T_CHAR
+        Kd.SignedChar => return T_SCHAR
+        Kd.UnsignedChar => return T_UCHAR
+        Kd.Short => return T_SHORT
+        Kd.UnsignedShort => return T_USHORT
+        Kd.Int => return T_INT
+        Kd.UnsignedInt => return T_UINT
+        Kd.Long => return T_LONG
+        Kd.UnsignedLong => return T_ULONG
+        Kd.LongLong => return T_LONG_LONG
+        Kd.UnsignedLongLong => return T_ULONG_LONG
+        Kd.Int128 => return T_INT128
+        Kd.UnsignedInt128 => return T_UINT128
+        Kd.Float => return T_FLOAT
+        Kd.Double => return T_DOUBLE
+        Kd.LongDouble => return T_LONG_DOUBLE
+        Kd.VaList => return T_VA_LIST
+        Kd.Enum => return 20
+        Kd.Pointer => return 21
+        Kd.Array => return 22
+        Kd.Vla => return 23
+        Kd.Function => return 24
+        Kd.Record => return 25
+        Kd.Named => return 26
+    }
+}
+
+fn (t: mut Types)->make(new: Ty, parts: []u32) u32 {
+    let mask: usize = t.table.len() - 1
+    var slot: usize = usize(new.hashed(parts)) & mask
+    for t.table[slot] != 0 {
+        let id: u32 = t.table[slot]
+        let one: Ty = t.all[usize(id)]
+        if (
+            one.kind == new.kind
+            && one.a == new.a
+            && one.n == new.n
+            && one.open == new.open
+            && one.bare == new.bare
+            && t.parts_of(id) == parts
+        ) {
+            return id
+        }
+        slot = (slot + 1) & mask
+    }
+    let id: u32 = u32(t.all.len())
+    var ty: Ty = new
+    if parts.len() > 0 {
+        ty.parts = u32(t.parts.len())
+        t.parts->push(u32(parts.len()))
+        t.parts->append(parts)
+    }
+    if ty.plain == 0 {
+        ty.plain = id
+    }
+    t.all->push(ty)
+    t.table[slot] = id
+    if t.all.len() * 2 > t.table.len() {
+        t->grow()
+    }
+    return id
+}
+
+fn (t: mut Types)->grow() {
+    let size: usize = t.table.len() * 2
+    t.table = List<u32>.filled(size, 0)
+    for i in 1..<t.all.len() {
+        let one: Ty = t.all[i]
+        var slot: usize = usize(one.hashed(t.parts_of(u32(i)))) & (size - 1)
+        for t.table[slot] != 0 {
+            slot = (slot + 1) & (size - 1)
+        }
+        t.table[slot] = u32(i)
+    }
+}
+
+pub fn (t: Types).parts_of(type: u32) []u32 in t {
+    let list: u32 = t.at(type).parts
+    let from: usize = usize(list) + 1
+    return t.parts[from..<(from + usize(t.parts[usize(list)]))]
+}
+
+// What a type is, whatever its `typedef`s are called
+pub fn (t: Types).at(type: u32) Ty {
+    let one: Ty = t.all[usize(type & ~Q_ALL)]
+    if one.kind == Kd.Named {
+        return t.all[usize(one.plain & ~Q_ALL)]
+    }
+    return one
+}
+
+pub fn (t: Types).kind(type: u32) Kd {
+    return t.at(type).kind
+}
+
+// The type without names, with what is said besides
+pub fn (t: Types).plain(type: u32) u32 {
+    return t.all[usize(type & ~Q_ALL)].plain | (type & Q_ALL)
+}
+
+// The same without that, too
+pub fn (t: Types).bare(type: u32) u32 {
+    return t.all[usize(type & ~Q_ALL)].plain & ~Q_ALL
+}
+
+pub fn (t: mut Types)->pointer(to: u32) u32 {
+    var plain: u32 = 0
+    if t.plain(to) != to {
+        plain = t->pointer(t.plain(to))
+    }
+    return t->make(
+        Ty{ kind: Kd.Pointer, open: false, bare: false, a: to, n: 0, parts: 0, plain: plain },
+        [],
+    )
+}
+
+pub fn (t: mut Types)->array(of: u32, count: u64, open: bool) u32 {
+    var plain: u32 = 0
+    if t.plain(of) != of {
+        plain = t->array(t.plain(of), count, open)
+    }
+    return t->make(
+        Ty{ kind: Kd.Array, open: open, bare: false, a: of, n: count, parts: 0, plain: plain },
+        [],
+    )
+}
+
+fn (t: mut Types)->vla(of: u32, size: u32) u32 {
+    return t->make(
+        Ty{ kind: Kd.Vla, open: false, bare: false, a: of, n: u64(size), parts: 0, plain: 0 },
+        [],
+    )
+}
+
+pub fn (t: mut Types)->function(gives: u32, params: []u32, open: bool, bare: bool) u32 {
+    var plain: u32 = 0
+    var named: bool = t.plain(gives) != gives
+    var list = List<u32>.new()
+    for p in params {
+        named = named || t.plain(p) != p
+        list->push(t.plain(p))
+    }
+    if named {
+        plain = t->function(t.plain(gives), list, open, bare)
+    }
+    return t->make(
+        Ty{ kind: Kd.Function, open: open, bare: bare, a: gives, n: 0, parts: 0, plain: plain },
+        params,
+    )
+}
+
+fn (t: mut Types)->named(decl: u32, of: u32) u32 {
+    return t->make(
+        Ty{ kind: Kd.Named, open: false, bare: false, a: decl, n: 0, parts: 0, plain: t.plain(of) },
+        [],
+    )
+}
+
+fn (t: mut Types)->record(name: u32, union: bool, at: u32) u32 {
+    let id: u32 = u32(t.records.len())
+    t.records->push(
+        Record{
+            name: name,
+            union: union,
+            complete: false,
+            tight: false,
+            flexible: false,
+            first: 0,
+            count: 0,
+            size: 0,
+            align: 1,
+            at: at,
+            leaf_count: UNASKED,
+            leaves: [_]Leaf([
+                Leaf{ at: 0, w: 0 },
+                Leaf{ at: 0, w: 0 },
+                Leaf{ at: 0, w: 0 },
+                Leaf{ at: 0, w: 0 },
+            ]),
+        },
+    )
+    return t->make(
+        Ty{ kind: Kd.Record, open: false, bare: false, a: id, n: 0, parts: 0, plain: 0 },
+        [],
+    )
+}
+
+fn (t: mut Types)->enumeration(name: u32, at: u32) u32 {
+    let id: u32 = u32(t.enums.len())
+    t.enums->push(Enum{ name: name, type: T_UINT, complete: false, at: at, from: 0, to: 0 })
+    return t->make(
+        Ty{ kind: Kd.Enum, open: false, bare: false, a: id, n: 0, parts: 0, plain: 0 },
+        [],
+    )
+}
+
+// ---- what a type is ----
+
+// The kind of what its values are: that of whole numbers for an enum
+pub fn (t: Types).base(type: u32) Kd {
+    let one: Ty = t.at(type)
+    if one.kind == Kd.Enum {
+        return t.kind(t.enums[usize(one.a)].type)
+    }
+    return one.kind
+}
+
+pub fn (k: Kd).is_whole() bool {
+    let i: u32 = k.index()
+    return (i >= T_BOOL && i <= T_UINT128) || k == Kd.Enum
+}
+
+pub fn (k: Kd).is_real() bool {
+    return k == Kd.Double || k == Kd.Float || k == Kd.LongDouble
+}
+
+pub fn (k: Kd).is_wide() bool {
+    return k == Kd.Int128 || k == Kd.UnsignedInt128
+}
+
+pub fn (k: Kd).is_signed() bool {
+    match k {
+        Kd.Char,
+        Kd.SignedChar,
+        Kd.Short,
+        Kd.Int,
+        Kd.Long,
+        Kd.LongLong,
+        Kd.Int128,
+        Kd.Float,
+        Kd.Double,
+        Kd.LongDouble => return true
+        _ => return false
+    }
+}
+
+pub fn (t: Types).is_number(type: u32) bool {
+    let k: Kd = t.kind(type)
+    return k.is_whole() || k.is_real()
+}
+
+pub fn (t: Types).is_scalar(type: u32) bool {
+    let k: Kd = t.kind(type)
+    return k.is_whole() || k.is_real() || k == Kd.Pointer || k == Kd.VaList
+}
+
+// How a scalar is loaded and stored: a width of the instructions
+pub fn (t: Types).width(type: u32) u8 {
+    match t.base(type) {
+        Kd.Bool, Kd.UnsignedChar => return code::AS_U8
+        Kd.Char, Kd.SignedChar => return code::AS_S8
+        Kd.Short => return code::AS_S16
+        Kd.UnsignedShort => return code::AS_U16
+        Kd.Int => return code::AS_S32
+        Kd.UnsignedInt => return code::AS_U32
+        Kd.Long, Kd.LongLong => return code::AS_S64
+        Kd.Float => return code::AS_F32
+        Kd.Double, Kd.LongDouble => return code::AS_F64
+        _ => return code::AS_64
+    }
+}
+
+// ---- how it lies in memory ----
+
+pub fn (t: Types).size(type: u32) u64 {
+    let one: Ty = t.at(type)
+    match one.kind {
+        Kd.None => return 0
+        Kd.Void, Kd.Function => return 1
+        Kd.Bool, Kd.Char, Kd.SignedChar, Kd.UnsignedChar => return 1
+        Kd.Short, Kd.UnsignedShort => return 2
+        Kd.Int, Kd.UnsignedInt, Kd.Float => return 4
+        Kd.Int128, Kd.UnsignedInt128 => return 16
+        Kd.Enum => return t.size(t.enums[usize(one.a)].type)
+        Kd.Array => return one.n *% t.size(one.a)
+        Kd.Record => return t.records[usize(one.a)].size
+        _ => return 8
+    }
+}
+
+pub fn (t: Types).align(type: u32) u32 {
+    let one: Ty = t.at(type)
+    match one.kind {
+        Kd.Array, Kd.Vla => return t.align(one.a)
+        Kd.Record => return t.records[usize(one.a)].align
+        Kd.None, Kd.Void, Kd.Function => return 1
+        _ => return u32(t.size(type))
+    }
+}
+
+// Whether its size is known
+pub fn (t: Types).is_complete(type: u32) bool {
+    let one: Ty = t.at(type)
+    match one.kind {
+        Kd.None, Kd.Void, Kd.Function => return false
+        Kd.Array => return !one.open && t.is_complete(one.a)
+        Kd.Record => return t.records[usize(one.a)].complete
+        _ => return true
+    }
+}
+
+fn align_up(x: u64, by: u64) u64 {
+    return (x + by - 1) & ~(by - 1)
+}
+
+// A field as it was written, before it has its place
+struct Part {
+    name: u32,
+    type: u32,
+    align: u32,
+    bits: u8,
+    is_bits: bool,
+    tight: bool,
+}
+
+// Gives each field its place, as the System V ABI for x86-64 has it. `most`: no field is aligned by
+// more, 0 if nobody said so; `least`: the whole is by no less.
+fn (t: mut Types)->lay(id: u32, parts: []Part, tight: bool, most: u32, least: u32) {
+    let r: usize = usize(id)
+    let union: bool = t.records[r].union
+    t.records[r].first = u32(t.fields.len())
+    t.records[r].count = u32(parts.len())
+    t.records[r].tight = tight
+    var align: u32 = math::max(least, 1)
+    var size: u64 = 0
+    // Where the next field begins, in bits
+    var at: u64 = 0
+    for i, p in parts {
+        let bytes: u64 = t.size(p.type)
+        var one: u32 = t.align(p.type)
+        if tight || p.tight {
+            one = 1
+        }
+        if most != 0 {
+            one = math::min(one, most)
+        }
+        if bytes > 0x7FFF_FFFF {
+            // Larger than anything here can be: it isn't complete.
+            return
+        }
+        one = math::max(one, p.align)
+        if union {
+            at = 0
+        }
+        if p.is_bits {
+            let unit: u64 = bytes * 8
+            if p.bits == 0 {
+                at = align_up(at, unit)
+                if !union {
+                    size = math::max(size, (at + 7) / 8)
+                }
+                t.fields->push(
+                    Field{
+                        name: 0,
+                        type: p.type,
+                        at: u32(at / 8),
+                        bit: 0,
+                        bits: 0,
+                        is_bits: true,
+                        tight: false,
+                    },
+                )
+                continue
+            }
+            let close: bool = tight || p.tight
+            if !close && at / unit != (at + u64(p.bits) - 1) / unit {
+                at = align_up(at, unit)
+            }
+            // In the unit of its type, or in tight ones from the byte it begins in
+            var from: u64 = at / unit * bytes
+            if close {
+                from = at / 8
+            }
+            t.fields->push(
+                Field{
+                    name: p.name,
+                    type: p.type,
+                    at: u32(from),
+                    bit: u8(at - from * 8),
+                    bits: p.bits,
+                    is_bits: true,
+                    tight: close,
+                },
+            )
+            at += u64(p.bits)
+            if p.name != 0 {
+                align = math::max(align, one)
+            }
+            size = math::max(size, (at + 7) / 8)
+            continue
+        }
+        at = align_up(at, u64(one) * 8)
+        align = math::max(align, one)
+        t.fields->push(
+            Field{
+                name: p.name,
+                type: p.type,
+                at: u32(at / 8),
+                bit: 0,
+                bits: 0,
+                is_bits: false,
+                tight: false,
+            },
+        )
+        at += bytes * 8
+        size = math::max(size, at / 8)
+        let of: Ty = t.at(p.type)
+        if i + 1 == parts.len() && of.kind == Kd.Array && (of.open || of.n == 0) {
+            t.records[r].flexible = true
+        }
+    }
+    t.records[r].align = align
+    t.records[r].size = align_up(size, u64(align))
+    t.records[r].complete = true
+    t.records[r].leaf_count = UNASKED
+}
+
+// ---- values in registers ----
+
+// The words that a value is handed over in, as `swiftc::make` has it: each number or address by
+// itself, up to four, else the whole by its address. What may be one of several things (a union)
+// goes as words of its alignment, and bit fields as the bytes they lie in.
+pub struct Leaves {
+    pub count: u8,
+    pub leaf: [4]Leaf,
+}
+
+const NO_LEAVES: Leaves = Leaves{
+    count: 0,
+    leaf: [Leaf{ at: 0, w: 0 }, Leaf{ at: 0, w: 0 }, Leaf{ at: 0, w: 0 }, Leaf{ at: 0, w: 0 }],
+}
+
+fn (l: mut Leaves)->add(at: u32, w: u8) {
+    if l.count >= 4 {
+        l.count = MANY
+        return
+    }
+    l.leaf[usize(l.count)] = Leaf{ at: at, w: w }
+    l.count += 1
+}
+
+pub fn (t: mut Types)->leaves(type: u32) Leaves {
+    var l: Leaves = NO_LEAVES
+    let one: Ty = t.at(type)
+    match one.kind {
+        Kd.Record => {
+            let r: usize = usize(one.a)
+            if t.records[r].leaf_count == UNASKED {
+                t->add_leaves(mut l, type, 0)
+                if !t.records[r].complete {
+                    return l
+                }
+                t.records[r].leaf_count = l.count
+                t.records[r].leaves = l.leaf
+            }
+            return Leaves{ count: t.records[r].leaf_count, leaf: t.records[r].leaves }
+        }
+        Kd.None, Kd.Void, Kd.Function => return l
+        _ => t->add_leaves(mut l, type, 0)
+    }
+    return l
+}
+
+fn (t: mut Types)->add_leaves(l: mut Leaves, type: u32, at: u32) {
+    if l.count == MANY {
+        return
+    }
+    let one: Ty = t.at(type)
+    match one.kind {
+        Kd.Array => {
+            let step: u32 = u32(t.size(one.a))
+            if one.n > 4 && step > 0 {
+                l.count = MANY
+                return
+            }
+            for i in 0..<u32(one.n) {
+                t->add_leaves(mut l, one.a, at + i * step)
+            }
+        }
+        Kd.Record => {
+            let r: Record = t.records[usize(one.a)]
+            t->add_record(mut l, r, at)
+        }
+        Kd.Int128, Kd.UnsignedInt128 => {
+            l->add(at, code::AS_64)
+            l->add(at + 8, code::AS_64)
+        }
+        Kd.None, Kd.Void, Kd.Function, Kd.Vla => {}
+        _ => l->add(at, t.width(type))
+    }
+}
+
+fn unsigned_of(size: u32) u8 {
+    match size {
+        1 => return code::AS_U8
+        2 => return code::AS_U16
+        4 => return code::AS_U32
+        _ => return code::AS_64
+    }
+}
+
+fn (t: mut Types)->add_record(l: mut Leaves, r: Record, at: u32) {
+    if r.union {
+        let step: u32 = math::min(r.align, 8)
+        if r.size > 32 {
+            l.count = MANY
+            return
+        }
+        for i in 0..<(u32(r.size) / step) {
+            l->add(at + i * step, unsigned_of(step))
+        }
+        return
+    }
+    var i: u32 = 0
+    for i < r.count {
+        let f: Field = t.fields[usize(r.first + i)]
+        if !f.is_bits {
+            t->add_leaves(mut l, f.type, at + f.at)
+            i += 1
+            continue
+        }
+        let run: [3]u32 = t.bits_from(r, i)
+        i = run[2]
+        var p: u32 = run[0]
+        for p < run[1] {
+            let size: u32 = piece_at(p, run[1])
+            l->add(at + p, unsigned_of(size))
+            p += size
+        }
+    }
+}
+
+// Bit fields that follow each other from a field on: the bytes that they lie in, from .. to, and
+// the field after them
+fn (t: Types).bits_from(r: Record, first: u32) [3]u32 {
+    let f: Field = t.fields[usize(r.first + first)]
+    var i: u32 = first + 1
+    let from: u32 = f.at + u32(f.bit) / 8
+    if f.bits == 0 {
+        return [from, from, i]
+    }
+    var to: u32 = from + (u32(f.bit % 8) + u32(f.bits) + 7) / 8
+    for i < r.count {
+        let next: Field = t.fields[usize(r.first + i)]
+        if !next.is_bits || next.bits == 0 {
+            break
+        }
+        let begins: u32 = next.at + u32(next.bit) / 8
+        if begins > to {
+            break
+        }
+        to = begins + (u32(next.bit % 8) + u32(next.bits) + 7) / 8
+        i += 1
+    }
+    return [from, to, i]
+}
+
+// They are handed over in words as large as fit: how large the one at `p` is
+fn piece_at(p: u32, to: u32) u32 {
+    var size: u32 = 8
+    for p % size != 0 || p + size > to {
+        size /= 2
+    }
+    return size
+}
+
+// ---- how it is shown ----
+
+fn (k: Kd).show() String {
+    match k {
+        Kd.None => return "?"
+        Kd.Void => return "void"
+        Kd.Bool => return "_Bool"
+        Kd.Char => return "char"
+        Kd.SignedChar => return "signed char"
+        Kd.UnsignedChar => return "unsigned char"
+        Kd.Short => return "short"
+        Kd.UnsignedShort => return "unsigned short"
+        Kd.Int => return "int"
+        Kd.UnsignedInt => return "unsigned int"
+        Kd.Long => return "long"
+        Kd.UnsignedLong => return "unsigned long"
+        Kd.LongLong => return "long long"
+        Kd.UnsignedLongLong => return "unsigned long long"
+        Kd.Int128 => return "__int128"
+        Kd.UnsignedInt128 => return "unsigned __int128"
+        Kd.Float => return "float"
+        Kd.Double => return "double"
+        Kd.LongDouble => return "long double"
+        Kd.VaList => return "va_list"
+        _ => return "?"
+    }
+}
+
+pub fn (w: World).show_type(type: u32) String {
+    let one: Ty = w.t.all[usize(type & ~Q_ALL)]
+    var lead = ""
+    if (type & Q_CONST) != 0 {
+        lead->append("const ")
+    }
+    match one.kind {
+        Kd.Pointer => {
+            let to: Ty = w.t.all[usize(one.a & ~Q_ALL)]
+            if to.kind == Kd.Function {
+                return "${w.show_type(to.a)} (*)(${w.show_params(one.a)})"
+            }
+            var tail = ""
+            if (type & Q_CONST) != 0 {
+                tail = "const"
+            }
+            return "${w.show_type(one.a)} *${tail}"
+        }
+        Kd.Array => return "${w.show_type(one.a)} [${one.n}]"
+        Kd.Vla => return "${w.show_type(one.a)} [*]"
+        Kd.Function => return "${w.show_type(one.a)} (${w.show_params(type)})"
+        Kd.Record => {
+            var what = "struct"
+            if w.t.records[usize(one.a)].union {
+                what = "union"
+            }
+            return "${lead}${what} ${w.r.names.name(w.t.records[usize(one.a)].name)}"
+        }
+        Kd.Enum => return "${lead}enum ${w.r.names.name(w.t.enums[usize(one.a)].name)}"
+        Kd.Named => return "${lead}${w.r.names.name(w.decls[usize(one.a)].name)}"
+        _ => return "${lead}${one.kind.show()}"
+    }
+}
+
+fn (w: World).show_params(type: u32) String {
+    var out = ""
+    for i, p in w.t.parts_of(type) {
+        if i > 0 {
+            out->append(", ")
+        }
+        out->append(w.show_type(p))
+    }
+    if w.t.at(type).open {
+        out->append(", ...")
+    }
+    return out
+}

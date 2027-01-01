@@ -319,6 +319,23 @@ fn (w: Program).has_designated(decl: u32) bool {
     return false
 }
 
+// Whether both wait or neither does: `setUp() async` is another one than `setUp()`.
+pub fn (w: Program).waits_alike(one: u32, other: u32) bool {
+    return ((w.decl(one).flags ^ w.decl(other).flags) & D_ASYNC) == 0
+}
+
+// Whether some of these choices wait and others don't
+fn (w: Program).waits_differ(ways: []u32) bool {
+    var some = false
+    var all = true
+    for k in ways {
+        let waits: bool = (w.decl(w.s.choices[usize(k)].decl).flags & D_ASYNC) != 0
+        some = some || waits
+        all = all && waits
+    }
+    return some && !all
+}
+
 // Of the choices from `split` on, those that a choice before it overrides go.
 fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
     var i: usize = split
@@ -331,7 +348,11 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
                 (w.decl(own_one).flags & D_OVERRIDE) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
             ) {
-                if w.same_labels(own_one, above) && w->same_params(own_one, above) {
+                if (
+                    w.same_labels(own_one, above)
+                    && w.waits_alike(own_one, above)
+                    && w->same_params(own_one, above)
+                ) {
                     hidden = true
                 }
             }
@@ -531,6 +552,7 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: var_type,
             b: call,
             c: first,
@@ -791,6 +813,7 @@ fn (w: mut Program)->maybe_forced(type: u32, is_function: bool, node: u32) u32 {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: 0,
             c: first,
@@ -839,6 +862,7 @@ fn (w: mut Program)->take_dynamic(c: Choice, type: u32, pack: u32, into: u32, no
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: root,
                 b: value,
                 c: name,
@@ -1063,6 +1087,15 @@ fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
             if (flags & ARG_INOUT) != 0 {
                 return false
             }
+            // `&x` is itself of no type: it goes to a pointer, and not to any `T`.
+            var into: u32 = wanted
+            for w.unwrapped(into) != 0 {
+                into = w->head(w.unwrapped(into))
+            }
+            match w.types.kind(into) {
+                Kd.Param, Kd.Any, Kd.Function, Kd.Tuple, Kd.Meta => return false
+                _ => {}
+            }
         }
         // `Self` is known where the member was found.
         if (
@@ -1119,6 +1152,13 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
         }
         if v.kind == V_CLOSURE {
             if y.kind == Kd.Function {
+                if w.types.arity(b) == 1 && w->shape_of(v.node).count == 0 {
+                    // `{ … }` for a `(Value) -> T`: the `Value` may be nothing at all.
+                    let only: Kd = w.types.kind(w.types.param(b, 0))
+                    if only == Kd.Param || only == Kd.Member {
+                        return true
+                    }
+                }
                 return w->closure_fits_type(v.node, b)
             }
             return y.kind == Kd.Param || y.kind == Kd.Any
@@ -1209,7 +1249,17 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
         }
         Kd.Function => return x.kind == Kd.Function && x.count == y.count
         Kd.Tuple => return x.kind == Kd.Tuple && x.count == y.count
-        Kd.Meta => return x.kind == Kd.Meta
+        Kd.Meta => {
+            if x.kind != Kd.Meta {
+                return false
+            }
+            let p: u32 = w->head(x.a)
+            let q: u32 = w->head(y.a)
+            if w.types.kind(p) != Kd.Nominal || w.types.kind(q) != Kd.Nominal {
+                return true
+            }
+            return w.types.at(p).a == w.types.at(q).a || w->may_go(p, q, g)
+        }
         _ => return true
     }
 }
@@ -1276,6 +1326,7 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1312,8 +1363,16 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
     let first: u32 = w->begin_choices()
     w->look_up(meta, W_INIT, HOW_STATIC)
     if w.s.choices.len() == usize(first) {
+        if call.count == 0 && type == T_VOID {
+            // `Void()`
+            w->note(Nt.Pick, c.node, 0, 0, type, HOW_SELF)
+            return w->relate(type, w->head(c.b), Ck.Equal, c.node)
+        }
         let text: String = w->show_type(w->clear(type))
         return w->fail(c.node, "`${text}` has no `init`")
+    }
+    if w->calls_what_it_makes(type, usize(first), call) {
+        return w->make_and_call(c, call, first)
     }
     let made: u32 = w->new_var(c.node)
     if !w->pick_from(made, first, c.c + 1, c.node) {
@@ -1326,6 +1385,7 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: made,
             b: c.b,
             c: c.c,
@@ -1333,6 +1393,77 @@ fn (w: mut Program)->construct(c: Con, meta: u32, type: u32) bool {
             node: c.node,
         },
     )
+    return true
+}
+
+// `Grid(spacing: 8) { … }` where no `init` takes the closure and a `callAsFunction` does
+fn (w: mut Program)->calls_what_it_makes(type: u32, first: usize, call: CallInfo) bool {
+    if call.count == 0 || w.types.kind(type) != Kd.Nominal {
+        return false
+    }
+    if !w.s.args[usize(call.first + call.count) - 1].trailing {
+        return false
+    }
+    let at: u32 = u32(w.s.calls.len())
+    w.s.calls->push(call)
+    let count: usize = w.s.choices.len()
+    var takes = false
+    for i in first..<count {
+        let one: Choice = w.s.choices[i]
+        if w->takes_labels(one, at) {
+            takes = true
+            break
+        }
+    }
+    w.s.calls->pop()
+    if takes {
+        return false
+    }
+    w->look_up(type, W_CALL_AS_FUNCTION, HOW_PLAIN)
+    let found: bool = w.s.choices.len() > count
+    for w.s.choices.len() > count {
+        w.s.choices->pop()
+    }
+    return found
+}
+
+// The call becomes two in the tree: one that makes it, and one of what is made.
+fn (w: mut Program)->make_and_call(c: Con, call: CallInfo, first: u32) bool {
+    var plain: u32 = call.count
+    for plain > 0 && w.s.args[usize(call.first + plain) - 1].trailing {
+        plain -= 1
+    }
+    let n: Node = w.node(c.node)
+    var inner: u32 = n.a
+    if w.p.tree.count(n.b) == usize(call.count) {
+        // Else an earlier try has done it.
+        let args: List<u32> = w.p.tree.items(n.b).clone()
+        let before: u32 = w.p.tree->list(args[0..<usize(plain)])
+        let after: u32 = w.p.tree->list(args[usize(plain)..])
+        let trailing: u32 = n.c & 255
+        inner = w.p.tree->push(
+            Node{ kind: n.kind, at: n.at, end: n.end, a: n.a, b: before, c: n.c - trailing },
+        )
+        w.p.tree.nodes[usize(c.node)] = Node{
+            kind: n.kind,
+            at: n.at,
+            end: n.end,
+            a: inner,
+            b: after,
+            c: n.c,
+        }
+    }
+    let making: u32 = u32(w.s.calls.len())
+    w.s.calls->push(CallInfo{ first: call.first, count: plain, node: inner })
+    w.s.calls->push(CallInfo{ first: call.first + plain, count: call.count - plain, node: c.node })
+    let maker: u32 = w->new_var(inner)
+    let made: u32 = w->new_var(inner)
+    w->note(Nt.Type, inner, made, 0, 0, 0)
+    if !w->pick_from(maker, first, making + 1, inner) {
+        return false
+    }
+    w->add_for(made, Program.plain(Ck.Apply, maker, made, making, 0, inner))
+    w->add_for(c.b, Program.plain(Ck.Apply, made, c.b, making + 1, 0, c.node))
     return true
 }
 
@@ -1433,6 +1564,7 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                     done: false,
                     queued: false,
                     now: false,
+                    waits: false,
                     a: a,
                     b: b,
                     c: 0,
@@ -1537,9 +1669,27 @@ fn (w: mut Program)->wants_opened(decl: u32, param: u32, given: u32) bool {
 // ---- operators ----
 
 // An operator is looked for in the types of what it stands between: that is where `swiftc` finds
-// it, among all others.
+// it, among all others. `1 << n`, of which the `n` says nothing
+fn (w: mut Program)->shifts_literal(c: Con) bool {
+    match c.c {
+        W_OP_SHIFT_LEFT, W_OP_SHIFT_RIGHT, W_OP_MASK_LEFT, W_OP_MASK_RIGHT => {
+            let call: CallInfo = w.s.calls[usize(c.d)]
+            let type: u32 = w->head(w.s.args[usize(call.first)].type)
+            return w.types.kind(type) == Kd.Var && w->result_goal(c.b, 0) == 0
+        }
+        _ => return false
+    }
+}
+
 fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     let call: CallInfo = w.s.calls[usize(c.d)]
+    if !now && w->shifts_literal(c) {
+        // `(1 << n) - 1` where a `UInt` is wanted: that comes to it through the other operator.
+        w.s.cons[usize(con)].done = false
+        w->wait_on(con, w.s.args[usize(call.first)].type)
+        w->wait_on(con, c.b)
+        return true
+    }
     let first: u32 = w->begin_choices()
     let file: u32 = w.decl(w.s.ctx).file
     var known: usize = 0
@@ -1621,10 +1771,20 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         if result == 0 && implicit {
             result = w->goal_beyond(c.b, 0)
         }
+        if result == 0 && implicit {
+            // Where it goes may come to be known: `f(at: .now() + x)` with more than one `f`.
+            w.s.choices->keep_first(usize(first))
+            w.s.cons[usize(con)].done = false
+            for i in 0..<usize(call.count) {
+                w->wait_on(con, w.s.args[usize(call.first) + i].type)
+            }
+            w->wait_on(con, c.b)
+            return true
+        }
         if (
             result != 0
             && w.types.kind(result) != Kd.Var
-            && w.s.choices.len() > usize(first)
+            && (implicit || w.s.choices.len() > usize(first))
             && !w.has_base(usize(first), result)
         ) {
             w->look_in(result, c.c, true, file)
@@ -1746,11 +1906,15 @@ pub fn (w: mut Program)->whole_goal(type: u32, depth: usize) u32 {
             if c.done || w->head(c.a) != at {
                 continue
             }
-            if c.kind == Ck.Convert || c.kind == Ck.Argument || c.kind == Ck.Give {
-                let next: u32 = w->head(c.b)
-                if next != at {
-                    goal = w->whole_goal(next, depth + 1)
+            match c.kind {
+                // `Element`: a list of these goes to a list of those.
+                Ck.Convert, Ck.Argument, Ck.Give, Ck.Element => {
+                    let next: u32 = w->head(c.b)
+                    if next != at {
+                        goal = w->whole_goal(next, depth + 1)
+                    }
                 }
+                _ => {}
             }
         }
     }
@@ -1861,6 +2025,8 @@ enum Sk implements std::Equality {
     Give,
     Named,
     Element,
+    Agreed,
+    Infer,
 }
 
 struct Step {
@@ -1886,6 +2052,8 @@ struct Bounds {
     below: u32,
     // One of those is a variable
     open_below: bool,
+    // What comes is of types that have nothing above them both
+    torn: bool,
 }
 
 // Whether it can only be the one thing that goes into it.
@@ -1903,6 +2071,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         only: 0,
         below: 0,
         open_below: false,
+        torn: false,
     }
     let info: VarInfo = w.info(v)
     if info.source != 0 && !w.s.cons[usize(info.source - 1)].done {
@@ -1961,7 +2130,12 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                         } else if out.lower == 0 {
                             out.lower = low
                         } else {
-                            out.lower = w->join(out.lower, low)
+                            let whole: u32 = w->join(out.lower, low)
+                            if whole == out.lower && !w->may_go(low, whole, NO_GENERICS) {
+                                // `[A.self, B.self]`: only where it goes says what both are.
+                                out.torn = true
+                            }
+                            out.lower = whole
                         }
                     }
                 } else if a == v {
@@ -2015,6 +2189,15 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         }
         let inner: u32 = w->join(x, y)
         return w->optional(inner)
+    }
+    if w.types.kind(a) == Kd.Meta && w.types.kind(b) == Kd.Meta {
+        // `[B.self, C.self]`, both being an `A`
+        let one: u32 = w->head(w.types.at(a).a)
+        let other: u32 = w->head(w.types.at(b).a)
+        if w.types.kind(one) == Kd.Nominal && w.types.kind(other) == Kd.Nominal {
+            let whole: u32 = w->join(one, other)
+            return w.types->make(Kd.Meta, whole, [])
+        }
     }
     if w->may_go(a, b, NO_GENERICS) {
         return b
@@ -2082,7 +2265,11 @@ fn (w: mut Program)->next_step() Step {
                 if alive == 1 {
                     rank = 0
                 } else if c.b == 0 {
-                    // Nothing narrows it down but what it is used for.
+                    // Nothing narrows it down but what it is used for. However many there are, that
+                    // is seen to before a variable is made what something asks for.
+                    if alive > MANY {
+                        rank = 40 + MANY
+                    }
                     rank += 20
                 } else if w.decl(w.s.choices[usize(c.c)].decl).name == W_OP_COALESCE {
                     // Which of the two depends on where it goes: `all["x"] = [a ?? "", b]`.
@@ -2106,16 +2293,19 @@ fn (w: mut Program)->next_step() Step {
                 }
             }
             Ck.Body => {
-                if c.d == 1 && best.rank > 5 {
+                if c.d == 1 && best.rank > 32 {
                     // Several statements, and nothing says what they are to give.
-                    best = Step{ kind: Sk.Body, at: u32(i), rank: 5 }
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 32 }
+                }
+                if c.d == 4 && best.rank > 285 {
+                    best = Step{ kind: Sk.Body, at: u32(i), rank: 285 }
                 }
                 let single: bool = w.node(c.node).kind != Nk.Closure || w->is_single(c.node)
                 var rank: u32 = 280
                 if w.node(c.node).kind != Nk.Closure {
                     rank = 130
                 }
-                if single && best.rank > rank {
+                if single && c.d < 2 && best.rank > rank {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: rank }
                 }
             }
@@ -2163,8 +2353,19 @@ fn (w: mut Program)->next_step() Step {
                 let base: u32 = w->head(c.a)
                 if w.types.kind(base) == Kd.Var && best.rank > 30 {
                     let b: Bounds = w->bounds_of(base)
+                    if b.lower == 0 && b.upper != 0 && w.types.kind(b.upper) == Kd.Nominal {
+                        // `.list(all.map { … })` where one is wanted: what it takes says what the
+                        // closure is to give.
+                        best = Step{ kind: Sk.Bind, at: base, rank: 26 }
+                    }
                     if b.lower == 0 && b.upper == 0 {
-                        if b.conforms {
+                        if b.conforms && !w->protocols_have(base, c.c) {
+                            // `Write(field: .name)` where a field is any `F: Field`: what the whole
+                            // goes to says it.
+                            if best.rank > 330 {
+                                best = Step{ kind: Sk.Implicit, at: u32(i), rank: 330 }
+                            }
+                        } else if b.conforms {
                             best = Step{ kind: Sk.Implicit, at: u32(i), rank: 30 }
                         } else {
                             // `.percent.rounded(…)`: what is asked for is asked of the last one.
@@ -2174,6 +2375,9 @@ fn (w: mut Program)->next_step() Step {
                                 var rank: u32 = 320
                                 if there.lower == 0 && there.upper == 0 && there.below < 2 {
                                     rank = 30
+                                    if !w->protocols_have(base, c.c) {
+                                        rank = 330
+                                    }
                                 }
                                 if best.rank > rank {
                                     best = Step{ kind: Sk.Implicit, at: u32(i), rank: rank }
@@ -2224,7 +2428,10 @@ fn (w: mut Program)->next_step() Step {
             if b.open_below && b.upper == 0 {
                 rank += 5
             }
-            if b.is_direct() && info.kind == V_PLAIN {
+            if b.torn && rank < 110 {
+                rank = 110
+            }
+            if !b.torn && b.is_direct() && info.kind == V_PLAIN {
                 // `f([1, 2])` or `f(all.map { … })` where `f` takes any sequence: it is a list, and
                 // that says what its elements are to be.
                 rank = 9
@@ -2283,15 +2490,120 @@ fn (w: mut Program)->next_step() Step {
             // `"a,b".split(…)`: nothing else says what it is.
             rank = 28
         }
-        if rank < best.rank {
+        if rank < best.rank && (rank != 10 || !w->fed_by_choice(v)) {
             best = Step{ kind: Sk.Bind, at: v, rank: rank }
         }
     }
+    if best.kind == Sk.Bind && best.rank == 10 {
+        let at: u32 = w->agreed_pick(best.at)
+        if at != 0xFFFFFFFF {
+            return Step{ kind: Sk.Agreed, at: at, rank: 7 }
+        }
+    }
     if best.rank == 1000 {
+        for i in 0..<w.s.cons.len() {
+            let c: Con = w.s.cons[i]
+            if c.kind == Ck.Body && !c.done && c.d != 3 {
+                return Step{ kind: Sk.Infer, at: u32(i), rank: 900 }
+            }
+        }
         w->say_stuck()
         return Step{ kind: Sk.Fail, at: 0, rank: 0 }
     }
     return best
+}
+
+// `x.map { y }.flatMapError { … }` with more than one `flatMapError`, all of which give a `Future`
+// of what `map` gives: that much is known before one of them is chosen, and where that goes may say
+// what it is of. The choice that waits, of those whose base has `v` in it.
+fn (w: mut Program)->agreed_pick(v: u32) u32 {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Pick || c.b == 0 || c.now || c.d - c.c > 8 {
+            continue
+        }
+        let base: u32 = w->clear(w.s.choices[usize(c.c)].base)
+        if w.types.kind(base) != Kd.Nominal || !w.occurs(v, base) {
+            continue
+        }
+        if w->agreed_result(c) != 0 {
+            return u32(i)
+        }
+    }
+    return 0xFFFFFFFF
+}
+
+// What all functions give that may still be chosen here, if that is the same; or 0.
+fn (w: mut Program)->agreed_result(c: Con) u32 {
+    var found: u32 = 0
+    for k in c.c..<c.d {
+        let one: Choice = w.s.choices[usize(k)]
+        if one.decl == 0 || one.how != HOW_PLAIN || w.decl(one.decl).kind != Dk.Function {
+            return 0
+        }
+        if !w->plausible(one, c.b - 1) {
+            continue
+        }
+        let holder: u32 = w.holder(one.decl)
+        let type: u32 = w->type_of(one.decl)
+        if holder == 0 || w.types.kind(type) != Kd.Function {
+            return 0
+        }
+        let subject: u32 = w.subject(holder)
+        if w.decl(subject).kind == Dk.Protocol {
+            return 0
+        }
+        let result: u32 = w.types.result(type)
+        let as_it: u32 = w->as_type(w->clear(one.base), subject, w.env)
+        if as_it == 0 || result == T_VOID || w.types.has(result, HAS_OPAQUE) {
+            return 0
+        }
+        var args: List<u32> = w.types.list_of(as_it).clone()
+        let g: u32 = w->generics_of(one.decl)
+        for i in args.len()..<w.generics[usize(g)].all.len() {
+            let param: u32 = w.generics[usize(g)].all[i]
+            if w.mentions_param(result, param) {
+                return 0
+            }
+            args->push(w.types->make(Kd.Param, param, []))
+        }
+        let pack: u32 = w.types->make(Kd.Pack, 0, args)
+        let gives: u32 = w->clear(w->substitute_self(result, g, pack, w.env, one.base))
+        if found != 0 && found != gives {
+            return 0
+        }
+        found = gives
+    }
+    return found
+}
+
+// Whether one of several things of a name goes to what has `v` in it: `x.it ?? y`, `it` being both
+// a variable and a method. Which one it is says more of `v`.
+fn (w: mut Program)->fed_by_choice(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done || c.kind != Ck.Pick || c.b != 0 {
+            continue
+        }
+        let chosen: u32 = w->head(c.a)
+        if w.types.kind(chosen) != Kd.Var {
+            continue
+        }
+        var one: u32 = w.info(chosen).wait
+        for one != 0 {
+            let wait: Wait = w.s.waits[usize(one)]
+            one = wait.next
+            let to: Con = w.s.cons[usize(wait.con)]
+            if to.done || (to.kind != Ck.Convert && to.kind != Ck.Argument) {
+                continue
+            }
+            let goal: u32 = w->clear(to.b)
+            if w->head(to.a) == chosen && w.types.kind(goal) != Kd.Var && w.mentions(goal, v) {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->has_known_param(function: u32) bool {
@@ -2307,6 +2619,9 @@ fn (w: mut Program)->has_known_param(function: u32) bool {
 // Of the operators that wait, the one of which the most is known goes first: in `a + 1 << 16` the
 // `+` says what the 1 is.
 fn (w: mut Program)->operator_rank(c: Con) u32 {
+    if w->shifts_literal(c) {
+        return 200
+    }
     let call: CallInfo = w.s.calls[usize(c.d)]
     for i in 0..<usize(call.count) {
         let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
@@ -2432,6 +2747,9 @@ fn (w: mut Program)->say_stuck() {
 
 const MOST_STEPS: usize = 400_000
 
+// Of more choices than these, how many they are says no more.
+const MANY: u32 = 45
+
 // What a second try begins with: it has fewer steps.
 pub const LOOSE_FROM: usize = 350_000
 
@@ -2493,6 +2811,33 @@ fn (w: mut Program)->search() bool {
             var again: Con = c
             again.now = true
             w->add(again)
+            return w->search()
+        }
+        Sk.Agreed => {
+            var c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            let f: u32 = w->head(c.a)
+            let type: u32 = w->agreed_result(c)
+            c.now = true
+            w->add(c)
+            for i in 0..<w.s.cons.len() {
+                let one: Con = w.s.cons[i]
+                if one.kind == Ck.Apply && !one.done && w->head(one.a) == f {
+                    if !w->relate(type, w->head(one.b), Ck.Equal, c.node) {
+                        return false
+                    }
+                    break
+                }
+            }
+            return w->search()
+        }
+        Sk.Infer => {
+            // Nothing around it says what it is given: what it does with that may.
+            var c: Con = w.s.cons[usize(step.at)]
+            w->close(step.at)
+            w->infer_inside(c)
+            c.d = 3
+            w->add(c)
             return w->search()
         }
         Sk.Body => {
@@ -2601,6 +2946,17 @@ fn (w: mut Program)->look_by_protocols(base: u32, name: u32) {
     }
 }
 
+// Whether a protocol that `base` is to conform to has a `.name` for everyone.
+fn (w: mut Program)->protocols_have(base: u32, name: u32) bool {
+    let first: u32 = w->begin_choices()
+    w->look_by_protocols(base, name)
+    let found: bool = w.s.choices.len() > usize(first)
+    for w.s.choices.len() > usize(first) {
+        w.s.choices->pop()
+    }
+    return found
+}
+
 fn (w: Program).says_self(g: u32) bool {
     var at: u32 = g
     for at > NO_GENERICS {
@@ -2707,12 +3063,41 @@ fn (w: mut Program)->try_types(v: u32) bool {
         if other != 0 && !ways.contains(other) {
             ways->push(other)
         }
+        if u32(info.lit) == LIT_INT && b.upper == 0 {
+            // `500.squareRoot()`
+            let real: u32 = w->core_of(W_BIG_DOUBLE, [])
+            if !ways.contains(real) {
+                ways->push(real)
+            }
+        }
+    }
+    if w.s.loose && info.kind == V_PLAIN && b.upper == 0 && ways.len() > 0 {
+        // `same(["a"], [all["b"]])`: a list of optionals
+        let plain: u32 = ways[0]
+        if b.lower == 0 && w.unwrapped(plain) == 0 {
+            ways->push(w->optional(plain))
+        } else if w.is_core(plain, W_BIG_ARRAY) {
+            let element: u32 = w->head(w.types.part(plain, 0))
+            if w.types.kind(element) != Kd.Var && w.unwrapped(element) == 0 {
+                let maybe: u32 = w->optional(element)
+                ways->push(w->array(maybe))
+            }
+        }
     }
     let numbers: u32 = u32(1) << LIT_INT
     let number: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_INT
     if w.s.loose && b.upper == 0 && b.lower == 0 && (number || b.literals == numbers) {
         for name in LOOSE_TYPES {
             ways->push(w->core_of(name, []))
+        }
+    }
+    let texts: u32 = u32(1) << LIT_TEXT
+    let text: bool = info.kind == V_LITERAL && u32(info.lit) == LIT_TEXT
+    if w.s.loose && b.upper == 0 && b.lower == 0 && (text || b.literals == texts) {
+        // `["a", "b"].contains { isLetter($0) }`
+        let one: u32 = w->core_of(W_BIG_CHARACTER, [])
+        if info.kind != V_LITERAL || w->takes_literal(one, LIT_TEXT, info.node) {
+            ways->push(one)
         }
     }
     if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 {
@@ -2746,6 +3131,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
             ways->push(k)
         }
     }
+    let mixed: bool = w.waits_differ(ways)
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
@@ -2779,6 +3165,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         let m: Mark = w.mark()
         w->close(con)
+        if mixed && ((w.decl(choice.decl).flags & D_ASYNC) != 0) != c.waits {
+            w->cost(SC_WAITS)
+        }
         if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
             let best: ?Solution = w.s.best
@@ -2914,7 +3303,12 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let q: u32 = w->type_of(y.decl)
     let holder_x: u32 = w.holder(x.decl)
     let holder_y: u32 = w.holder(y.decl)
+    let given_x: bool = w.extends_protocol(holder_x)
+    let given_y: bool = w.extends_protocol(holder_y)
     if w.types.kind(p) != Kd.Function || w.types.kind(q) != Kd.Function || a.kind == Dk.Var {
+        if given_x != given_y && holder_x != 0 && holder_y != 0 {
+            return given_y
+        }
         if holder_x != 0 && holder_y != 0 && w.subject(holder_x) == w.subject(holder_y) {
             let asked: bool = (a.flags & D_REQUIREMENT) != 0
             if asked != ((b.flags & D_REQUIREMENT) != 0) && w.requirement_count(holder_y) == 0 {
@@ -2923,7 +3317,12 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         }
         return w->is_nearer(holder_x, holder_y, x.decl, y.decl)
     }
-    if w.extends_protocol(holder_x) && w.extends_protocol(holder_y) {
+    if given_x != given_y && w->has_own_types(x.decl) == w->has_own_types(y.decl) {
+        // What an extension of a protocol has for everyone goes after what a type has, and after
+        // what a protocol asks for, be it one that this one refines.
+        return given_y
+    }
+    if given_x && given_y {
         let first: bool = w->self_goes(x.decl, y.decl)
         if first != w->self_goes(y.decl, x.decl) {
             return first
@@ -2952,12 +3351,43 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
         // The one that leaves less to its default values
         return count < w.types.arity(q)
     }
+    if w->types_go(x.decl, y.decl, As.Whole) {
+        return true
+    }
+    // `extension A where F == Never` and `extension A where F == any Error`: nobody has both, so
+    // what they take says which one is meant.
+    return (
+        holder_x != 0
+        && holder_y != 0
+        && w.subject(holder_x) == w.subject(holder_y)
+        && w.requirement_count(holder_x) > 0
+        && w.requirement_count(holder_y) > 0
+        && !w->types_go(x.decl, y.decl, As.Selves)
+        && !w->types_go(y.decl, x.decl, As.Selves)
+        && w->types_go(x.decl, y.decl, As.Taken)
+    )
+}
+
+// What of two declarations is compared: all there is, the types that they are of, or what they take
+enum As implements std::Equality {
+    Whole,
+    Selves,
+    Taken,
+}
+
+// Whether the types of `x` go where those of `y` do, its own type parameters being whatever they
+// are.
+fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
+    let p: u32 = w->type_of(x)
+    let q: u32 = w->type_of(y)
+    let holder_x: u32 = w.holder(x)
+    let holder_y: u32 = w.holder(y)
     let saved: Solver = mem::replace(mut w.s, Solver.new(u32(w.vars.len())))
     w.s.ctx = saved.ctx
     let env: u32 = w.env
-    w.env = w->generics_of(x.decl)
+    w.env = w->generics_of(x)
     // `y` with variables for its parameters, `Self` too
-    let g: u32 = w->generics_of(y.decl)
+    let g: u32 = w->generics_of(y)
     var args = List<u32>.new()
     for _ in 0..<w.generics[usize(g)].all.len() {
         args->push(w->new_var(0))
@@ -2965,35 +3395,29 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
     let open_type: u32 = w->clear(w->substitute(q, g, pack, w.env))
     var at: u32 = g
-    for at > NO_GENERICS {
+    for at > NO_GENERICS && how != As.Taken {
         w->ask_requirements(at, pack, 0)
         at = w.generics[usize(at)].parent
     }
     var fits = true
-    if holder_x != 0 && holder_y != 0 {
-        let from: u32 = w->self_type(x.decl)
-        let to: u32 = w->clear(w->substitute(w->self_type(y.decl), g, pack, w.env))
+    if holder_x != 0 && holder_y != 0 && how != As.Taken {
+        let from: u32 = w->self_type(x)
+        let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)
     }
-    for i in 0..<count {
-        if fits {
+    for i in 0..<w.types.arity(p) {
+        if fits && how != As.Selves {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             fits = w->relate_heads(from, to, Ck.Convert, 0)
         }
     }
-    let score: u64 = w.s.score
     fits = fits && w->search_plain()
     w.vars->keep_first(usize(w.s.base))
     w.member_vars->clear()
     w.new_members->clear()
     w.s = own saved
     w.env = env
-    if fits && score == 0 {
-        // Both ways the same: what is asked for beats what everyone has, and the nearer the
-        // farther.
-        return true
-    }
     return fits
 }
 

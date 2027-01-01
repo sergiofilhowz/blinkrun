@@ -36,6 +36,15 @@ func print<Target: TextOutputStream>(_ items: Any..., separator: String = " ", t
     out.append(terminator)
     output.write(out)
 }
+func debugPrint<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
+    var first = true
+    for one in items {
+        if !first { output.write(separator) }
+        first = false
+        output.write(String(reflecting: one))
+    }
+    output.write(terminator)
+}
 func debugPrint(_ items: Any..., separator: String = " ", terminator: String = "\n") {
     var out = ""
     var begun = false

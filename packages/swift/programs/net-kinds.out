@@ -1,0 +1,50 @@
+empty text/plain nil 0.txt
+text text/plain nil 0.txt
+html text/html nil 0.html
+html2 text/html nil 0.html
+html3 text/html nil 0.html
+html4 text/html nil 0.html
+html5 text/plain nil 0.txt
+html6 text/plain nil 0.txt
+xml text/xml nil 0.xml
+json text/plain nil 0.txt
+pdf application/pdf nil 0.pdf
+ps application/postscript nil 0.ps
+png image/png nil 0.png
+jpg image/jpeg nil 0.jpeg
+gif image/gif nil 0.gif
+webp application/octet-stream nil 0
+bmp image/bmp nil 0.bmp
+ico image/vnd.microsoft.icon nil 0.ico
+wav audio/wav nil 0.wav
+mp3 audio/mpeg nil 0.mp3
+mp4 video/mp4 nil 0.mp4
+heic application/octet-stream nil 0
+ogg application/octet-stream nil 0
+webm application/octet-stream nil 0
+gz application/x-gzip nil 0.gz
+zip application/zip nil 0.zip
+rar application/octet-stream nil 0
+binary application/octet-stream nil 0
+latin text/plain nil 0.txt
+utf8 text/plain nil 0.txt
+bom text/plain nil 0.txt
+bom16 text/plain nil 0.txt
+svg text/plain nil 0.txt
+tiff application/octet-stream nil 0
+woff application/octet-stream nil 0
+ttf application/octet-stream nil 0
+wasm application/octet-stream nil 0
+aiff audio/aiff nil 0.aiff
+esc text/plain nil 0.txt
+tab text/plain nil 0.txt
+text/plain | text/plain nil 1.txt | image/png nil 1.png | text/plain nil 1.txt
+text/plain; charset=ISO-8859-1 | text/plain iso-8859-1 2.txt | image/png iso-8859-1 2.png | text/plain iso-8859-1 2.txt
+application/octet-stream | application/octet-stream nil 3 | application/octet-stream nil 3 | application/octet-stream nil 3
+unknown/unknown | text/html nil 4.html | image/png nil 4.png | text/plain nil 4.txt
+*/* | text/html nil 5.html | image/png nil 5.png | text/plain nil 5.txt
+TEXT/HTML; Charset="UTF-8" | text/html "utf-8" 6.html | text/html "utf-8" 6.html | text/html "utf-8" 6.html
+image/png | image/png nil 7.png | image/png nil 7.png | image/png nil 7.png
+nonsense | text/html nil 8.html | image/png nil 8.png | text/plain nil 8.txt
+nosniff nil nil Unknown nil nil Unknown text/plain nil n.txt
+exit 0

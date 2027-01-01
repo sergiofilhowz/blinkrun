@@ -1,0 +1,298 @@
+addrinfo 48 48 8
+   ai_flags 0
+   ai_family 4
+   ai_socktype 8
+   ai_protocol 12
+   ai_addrlen 16
+   ai_canonname 24
+   ai_addr 32
+   ai_next 40
+cmsghdr 12 12 4
+   cmsg_len 0
+   cmsg_level 4
+   cmsg_type 8
+dirent 1048 1048 8
+   d_ino 0
+   d_seekoff 8
+   d_reclen 16
+   d_namlen 18
+   d_type 20
+   d_name 21
+flock 24 24 8
+   l_start 0
+   l_len 8
+   l_pid 16
+   l_type 20
+   l_whence 22
+ifaddrs 56 56 8
+   ifa_next 0
+   ifa_name 8
+   ifa_flags 16
+   ifa_addr 24
+   ifa_netmask 32
+   ifa_dstaddr 40
+   ifa_data 48
+if_data 96 96 4
+   ifi_type 0
+   ifi_typelen 1
+   ifi_physical 2
+   ifi_addrlen 3
+   ifi_hdrlen 4
+   ifi_recvquota 5
+   ifi_xmitquota 6
+   ifi_unused1 7
+   ifi_mtu 8
+   ifi_metric 12
+   ifi_baudrate 16
+   ifi_ipackets 20
+   ifi_ierrors 24
+   ifi_opackets 28
+   ifi_oerrors 32
+   ifi_collisions 36
+   ifi_ibytes 40
+   ifi_obytes 44
+   ifi_imcasts 48
+   ifi_omcasts 52
+   ifi_iqdrops 56
+   ifi_noproto 60
+   ifi_recvtiming 64
+   ifi_xmittiming 68
+   ifi_lastchange 72
+   ifi_unused2 80
+   ifi_hwassist 84
+   ifi_reserved1 88
+   ifi_reserved2 92
+in6_addr 16 16 4
+in6_pktinfo 20 20 4
+   ipi6_addr 0
+   ipi6_ifindex 16
+in_addr 4 4 4
+   s_addr 0
+in_pktinfo 12 12 4
+   ipi_ifindex 0
+   ipi_spec_dst 4
+   ipi_addr 8
+iovec 16 16 8
+   iov_base 0
+   iov_len 8
+ip_mreq 8 8 4
+   imr_multiaddr 0
+   imr_interface 4
+ipv6_mreq 20 20 4
+   ipv6mr_multiaddr 0
+   ipv6mr_interface 16
+kevent 32
+   ident 0
+   filter 8
+   flags 10
+   fflags 12
+   data 16
+   udata 24
+linger 8 8 4
+   l_onoff 0
+   l_linger 4
+mach_task_basic_info 48
+   virtual_size 0
+   resident_size 8
+   resident_size_max 16
+   user_time 24
+   system_time 32
+   policy 40
+   suspend_count 44
+mach_timebase_info_data_t 8 8 4
+   numer 0
+   denom 4
+msghdr 48 48 8
+   msg_name 0
+   msg_namelen 8
+   msg_iov 16
+   msg_iovlen 24
+   msg_control 32
+   msg_controllen 40
+   msg_flags 44
+os_unfair_lock 4 4 4
+passwd 72 72 8
+   pw_name 0
+   pw_passwd 8
+   pw_uid 16
+   pw_gid 20
+   pw_change 24
+   pw_class 32
+   pw_gecos 40
+   pw_dir 48
+   pw_shell 56
+   pw_expire 64
+pollfd 8 8 4
+   fd 0
+   events 4
+   revents 6
+rusage 144 144 8
+   ru_utime 0
+   ru_stime 16
+   ru_maxrss 32
+   ru_ixrss 40
+   ru_idrss 48
+   ru_isrss 56
+   ru_minflt 64
+   ru_majflt 72
+   ru_nswap 80
+   ru_inblock 88
+   ru_oublock 96
+   ru_msgsnd 104
+   ru_msgrcv 112
+   ru_nsignals 120
+   ru_nvcsw 128
+   ru_nivcsw 136
+sf_hdtr 32 32 8
+   headers 0
+   hdr_cnt 8
+   trailers 16
+   trl_cnt 24
+sockaddr 16 16 1
+   sa_len 0
+   sa_family 1
+   sa_data 2
+sockaddr_dl 20 20 2
+   sdl_len 0
+   sdl_family 1
+   sdl_index 2
+   sdl_type 4
+   sdl_nlen 5
+   sdl_alen 6
+   sdl_slen 7
+   sdl_data 8
+sockaddr_in 16 16 4
+   sin_len 0
+   sin_family 1
+   sin_port 2
+   sin_addr 4
+   sin_zero 8
+sockaddr_in6 28 28 4
+   sin6_len 0
+   sin6_family 1
+   sin6_port 2
+   sin6_flowinfo 4
+   sin6_addr 8
+   sin6_scope_id 24
+sockaddr_storage 128 128 8
+   ss_len 0
+   ss_family 1
+sockaddr_un 106 106 1
+   sun_len 0
+   sun_family 1
+   sun_path 2
+sockaddr_vm 12
+   svm_len 0
+   svm_family 1
+   svm_reserved1 2
+   svm_port 4
+   svm_cid 8
+stat 144 144 8
+   st_dev 0
+   st_mode 4
+   st_nlink 6
+   st_ino 8
+   st_uid 16
+   st_gid 20
+   st_rdev 24
+   st_atimespec 32
+   st_mtimespec 48
+   st_ctimespec 64
+   st_birthtimespec 80
+   st_size 96
+   st_blocks 104
+   st_blksize 112
+   st_flags 116
+   st_gen 120
+   st_lspare 124
+   st_qspare 128
+task_vm_info_data_t 372
+   virtual_size 0
+   region_count 8
+   page_size 12
+   resident_size 16
+   resident_size_peak 24
+   device 32
+   device_peak 40
+   internal 48
+   internal_peak 56
+   external 64
+   external_peak 72
+   reusable 80
+   reusable_peak 88
+   purgeable_volatile_pmap 96
+   purgeable_volatile_resident 104
+   purgeable_volatile_virtual 112
+   compressed 120
+   compressed_peak 128
+   compressed_lifetime 136
+   phys_footprint 144
+   min_address 152
+   max_address 160
+   ledger_phys_footprint_peak 168
+   ledger_purgeable_nonvolatile 176
+   ledger_purgeable_novolatile_compressed 184
+   ledger_purgeable_volatile 192
+   ledger_purgeable_volatile_compressed 200
+   ledger_tag_network_nonvolatile 208
+   ledger_tag_network_nonvolatile_compressed 216
+   ledger_tag_network_volatile 224
+   ledger_tag_network_volatile_compressed 232
+   ledger_tag_media_footprint 240
+   ledger_tag_media_footprint_compressed 248
+   ledger_tag_media_nofootprint 256
+   ledger_tag_media_nofootprint_compressed 264
+   ledger_tag_graphics_footprint 272
+   ledger_tag_graphics_footprint_compressed 280
+   ledger_tag_graphics_nofootprint 288
+   ledger_tag_graphics_nofootprint_compressed 296
+   ledger_tag_neural_footprint 304
+   ledger_tag_neural_footprint_compressed 312
+   ledger_tag_neural_nofootprint 320
+   ledger_tag_neural_nofootprint_compressed 328
+   limit_bytes_remaining 336
+   decompressions 344
+tcp_connection_info 112 112 8
+   tcpi_state 0
+   tcpi_snd_wscale 1
+   tcpi_rcv_wscale 2
+   tcpi_options 4
+   tcpi_flags 8
+   tcpi_rto 12
+   tcpi_maxseg 16
+   tcpi_snd_ssthresh 20
+   tcpi_snd_cwnd 24
+   tcpi_snd_wnd 28
+   tcpi_snd_sbbytes 32
+   tcpi_rcv_wnd 36
+   tcpi_rttcur 40
+   tcpi_srtt 44
+   tcpi_rttvar 48
+   tcpi_txpackets 56
+   tcpi_txbytes 64
+   tcpi_txretransmitbytes 72
+   tcpi_rxpackets 80
+   tcpi_rxbytes 88
+   tcpi_rxoutoforderbytes 96
+   tcpi_txretransmitpackets 104
+timespec 16 16 8
+   tv_sec 0
+   tv_nsec 8
+timeval 16 16 8
+   tv_sec 0
+   tv_usec 8
+timeval32 8 8 4
+   tv_sec 0
+   tv_usec 4
+utsname 1280 1280 1
+   sysname 0
+   nodename 256
+   release 512
+   version 768
+   machine 1024
+winsize 8 8 2
+   ws_row 0
+   ws_col 2
+   ws_xpixel 4
+   ws_ypixel 6
+exit 0

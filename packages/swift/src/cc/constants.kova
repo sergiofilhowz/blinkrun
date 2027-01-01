@@ -1,0 +1,183 @@
+// Macros that stand for a value, which Swift sees as constants. Which ones those are is Clang's
+// choice, and not all that C could compute: a literal, maybe with a sign or a cast in front of it,
+// two of them with an operator between, or the name of another such macro.
+
+// The value of a constant
+struct Worth {
+    // What C says it is
+    type: u32,
+    // A whole number, or the bits of an f64
+    v: i64,
+    // A text: the token that has it
+    text: ?Token,
+}
+
+// How many macros may stand for each other
+const DEEP: u32 = 32
+
+fn (w: mut World)->worth_of(m: u32, depth: u32) ?Worth {
+    w.r->prepare(m)
+    let one: Macro = w.r.macros[usize(m)]
+    if one.kind != Mk.Define || one.call || depth > DEEP {
+        return null
+    }
+    var from: usize = usize(one.from)
+    var to: usize = usize(one.to)
+    if to - from > 8 {
+        return null
+    }
+    if (
+        to - from > 2
+        && w.r.bodies[from].kind == Tk.LeftParen
+        && w.r.bodies[to - 1].kind == Tk.RightParen
+    ) {
+        from += 1
+        to -= 1
+    }
+    var cast: u32 = 0
+    if (
+        to - from > 3
+        && w.r.bodies[from].kind == Tk.LeftParen
+        && w.r.bodies[from + 1].kind == Tk.Name
+        && w.r.bodies[from + 2].kind == Tk.RightParen
+    ) {
+        let d: u32 = (
+            w.r.said[usize(w.r.said_now(w.r.names.decls[usize(w.r.bodies[from + 1].name)]))].is
+        )
+        if w.decls[usize(d)].kind != Dk.Typedef || !w.t.kind(w.decls[usize(d)].type).is_whole() {
+            return null
+        }
+        cast = w.t->named(d, w.decls[usize(d)].type)
+        from += 3
+    }
+    var out: ?Worth = null
+    match to - from {
+        1 => {
+            let t: Token = w.r.bodies[from]
+            out = w->worth_of_token(t, depth, true)
+        }
+        2 => {
+            let sign: Tk = w.r.bodies[from].kind
+            let t: Token = w.r.bodies[from + 1]
+            if t.kind != Tk.Number {
+                return null
+            }
+            out = w->worth_of_token(t, depth, false)
+            if out != null {
+                out = w.signed(sign, out)
+            }
+        }
+        3 => {
+            let before: Token = w.r.bodies[from]
+            let after: Token = w.r.bodies[from + 2]
+            let a: ?Worth = w->worth_of_token(before, depth, false)
+            let b: ?Worth = w->worth_of_token(after, depth, false)
+            if a != null && b != null {
+                out = w.worth_of_both(w.r.bodies[from + 1].kind, a, b)
+            }
+        }
+        _ => {}
+    }
+    if out == null || cast == 0 {
+        return out
+    }
+    if out.text != null || !w.t.kind(out.type).is_whole() {
+        return null
+    }
+    return Worth{ type: cast, v: w.t.cut(out.v, cast), text: null }
+}
+
+fn (w: mut World)->worth_of_token(t: Token, depth: u32, text: bool) ?Worth {
+    match t.kind {
+        Tk.Name => {
+            let other: u32 = w.r.macro_now(t.name)
+            if other == 0 {
+                return null
+            }
+            let out: ?Worth = w->worth_of(other, depth + 1)
+            if out != null && out.text != null && !text {
+                return null
+            }
+            return out
+        }
+        Tk.Number => {
+            let n: ?Number = parse_number(w.r.text_of(t))
+            if n == null {
+                return null
+            }
+            let made: u32 = w->literal(n)
+            let node: Node = w.at(made)
+            return Worth{ type: node.type, v: node.v, text: null }
+        }
+        Tk.Str => {
+            if !text || w.r.byte(usize(t.at)) != '"' {
+                return null
+            }
+            return Worth{ type: T_CHAR, v: 0, text: t }
+        }
+        _ => return null
+    }
+}
+
+fn (w: World).signed(sign: Tk, one: Worth) ?Worth {
+    let real: bool = w.t.kind(one.type).is_real()
+    var v: i64 = one.v
+    match sign {
+        Tk.Plus => {}
+        Tk.Minus => {
+            if real {
+                v = i64.wrap(f64.to_bits(-f64.from_bits(u64.wrap(v))))
+            } else {
+                v = w.t.cut(0 -% v, one.type)
+            }
+        }
+        Tk.Tilde => {
+            if real {
+                return null
+            }
+            v = w.t.cut(i64.wrap(~u64.wrap(v)), one.type)
+        }
+        _ => return null
+    }
+    return Worth{ type: one.type, v: v, text: null }
+}
+
+fn (w: World).worth_of_both(between: Tk, a: Worth, b: Worth) ?Worth {
+    if !w.t.kind(a.type).is_whole() || !w.t.kind(b.type).is_whole() {
+        return null
+    }
+    var op: Nk = Nk.Nothing
+    match between {
+        Tk.Plus => op = Nk.Add
+        Tk.Minus => op = Nk.Subtract
+        Tk.Star => op = Nk.Multiply
+        Tk.Slash => op = Nk.Divide
+        Tk.LessLess => op = Nk.ShiftLeft
+        Tk.GreaterGreater => op = Nk.ShiftRight
+        Tk.Amp => op = Nk.And
+        Tk.Bar => op = Nk.Or
+        Tk.Caret => op = Nk.Xor
+        Tk.Equal => op = Nk.Equal
+        Tk.Less => op = Nk.Less
+        Tk.LessEqual => op = Nk.LessEqual
+        Tk.Greater => op = Nk.Greater
+        Tk.GreaterEqual => op = Nk.GreaterEqual
+        Tk.AmpAmp => return Worth{ type: T_BOOL, v: i64(a.v != 0 && b.v != 0), text: null }
+        Tk.BarBar => return Worth{ type: T_BOOL, v: i64(a.v != 0 || b.v != 0), text: null }
+        _ => return null
+    }
+    let type: u32 = w.common(w.t.promote(a.type), w.t.promote(b.type))
+    let signed: bool = w.t.base(type).is_signed()
+    if op.compares() {
+        return Worth{
+            type: T_BOOL,
+            v: i64(op.holds(u64.wrap(a.v), u64.wrap(b.v), signed)),
+            text: null,
+        }
+    }
+    let out: ?i64 = op.fold(signed, w.t.size(type) == 8, a.v, b.v)
+    if out == null {
+        return null
+    }
+    return Worth{ type: type, v: w.t.cut(out, type), text: null }
+}

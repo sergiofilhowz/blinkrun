@@ -1,0 +1,1358 @@
+import std::math
+
+// Expressions, read into nodes with their types. What can be computed now is computed now.
+
+fn (w: mut World)->expression() u32 {
+    var n: u32 = w->assignment()
+    for w->takes(Tk.Comma) {
+        let right: u32 = w->value(w->assignment())
+        n = w->node(Nk.Comma, w.type_of(right), n, right)
+    }
+    return n
+}
+
+// A number that is known now
+fn (w: mut World)->constant_number() i64 {
+    let at: u32 = w.r.place
+    let n: u32 = w->value(w->conditional())
+    if w.at(n).op != Nk.Num {
+        w->fail_at(at, "this isn't a constant")
+        return 0
+    }
+    return w.at(n).v
+}
+
+fn (kind: Tk).assigns() Nk {
+    match kind {
+        Tk.PlusAssign => return Nk.Add
+        Tk.MinusAssign => return Nk.Subtract
+        Tk.StarAssign => return Nk.Multiply
+        Tk.SlashAssign => return Nk.Divide
+        Tk.PercentAssign => return Nk.Remainder
+        Tk.AmpAssign => return Nk.And
+        Tk.BarAssign => return Nk.Or
+        Tk.CaretAssign => return Nk.Xor
+        Tk.LessLessAssign => return Nk.ShiftLeft
+        Tk.GreaterGreaterAssign => return Nk.ShiftRight
+        _ => return Nk.Nothing
+    }
+}
+
+fn (w: mut World)->assignment() u32 {
+    let left: u32 = w->conditional()
+    let at: u32 = w.r.place
+    if w->takes(Tk.Assign) {
+        let right: u32 = w->assignment()
+        let was: u32 = w.r.place
+        w.r.place = at
+        let n: u32 = w->assign(left, right)
+        w.r.place = was
+        return n
+    }
+    let op: Nk = w.r.tok.kind.assigns()
+    if op == Nk.Nothing {
+        return left
+    }
+    w.r->next()
+    let right: u32 = w->assignment()
+    return w->assign_with(op, left, right)
+}
+
+fn (w: mut World)->assign(left: u32, right: u32) u32 {
+    let type: u32 = w.type_of(left)
+    if !w.is_place(left) || w.t.kind(type) == Kd.Array {
+        w->fail("this can't be assigned to")
+        return left
+    }
+    let n: u32 = w->convert(w->value(right), type)
+    return w->node(Nk.Assign, w.t.bare(type), left, n)
+}
+
+fn (w: mut World)->assign_with(op: Nk, left: u32, right: u32) u32 {
+    let type: u32 = w.type_of(left)
+    if !w.is_place(left) {
+        w->fail("this can't be assigned to")
+        return left
+    }
+    let bare: u32 = w.t.bare(type)
+    let given: u32 = w->value(right)
+    if w.t.kind(type) == Kd.Pointer {
+        var steps: u32 = w->convert(given, T_LONG)
+        if op == Nk.Subtract {
+            steps = w->negate(steps)
+        }
+        let size: i64 = i64.wrap(w.t.size(w.t.at(type).a))
+        return w->node_with(Nk.AssignWith, bare, left, steps, Nk.Step.with(), size)
+    }
+    if !w.t.is_number(type) || !w.t.is_number(w.type_of(given)) {
+        w->fail("numbers are missing here")
+        return left
+    }
+    if op == Nk.ShiftLeft || op == Nk.ShiftRight {
+        let by: u32 = w->convert(given, T_INT)
+        let into: u32 = w.promoted(left)
+        return w->node_with(Nk.AssignWith, bare, left, by, op.with(), i64(into))
+    }
+    let into: u32 = w.common(w.promoted(left), w.promoted(given))
+    let by: u32 = w->convert(given, into)
+    return w->node_with(Nk.AssignWith, bare, left, by, op.with(), i64(into))
+}
+
+fn (w: mut World)->conditional() u32 {
+    return w->binary_from(0)
+}
+
+fn (kind: Tk).operates() Nk {
+    match kind {
+        Tk.Plus => return Nk.Add
+        Tk.Minus => return Nk.Subtract
+        Tk.Star => return Nk.Multiply
+        Tk.Slash => return Nk.Divide
+        Tk.Percent => return Nk.Remainder
+        Tk.Amp => return Nk.And
+        Tk.Bar => return Nk.Or
+        Tk.Caret => return Nk.Xor
+        Tk.LessLess => return Nk.ShiftLeft
+        Tk.GreaterGreater => return Nk.ShiftRight
+        Tk.Equal => return Nk.Equal
+        Tk.BangEqual => return Nk.NotEqual
+        Tk.Less => return Nk.Less
+        Tk.LessEqual => return Nk.LessEqual
+        Tk.Greater => return Nk.Greater
+        Tk.GreaterEqual => return Nk.GreaterEqual
+        Tk.AmpAmp => return Nk.BothTrue
+        _ => return Nk.EitherTrue
+    }
+}
+
+fn (w: mut World)->binary_from(least: u8) u32 {
+    var left: u32 = w->cast()
+    for {
+        let kind: Tk = w.r.tok.kind
+        let binds: u8 = kind.strength()
+        if binds == 0 || binds <= least {
+            return left
+        }
+        w.r->next()
+        if kind == Tk.Question {
+            left = w->choose(left)
+            continue
+        }
+        let right: u32 = w->binary_from(binds)
+        left = w->binary(kind.operates(), left, right)
+    }
+}
+
+// ---- types of values ----
+
+// Whether something has a place in memory, or could have
+fn (w: World).is_place(n: u32) bool {
+    match w.at(n).op {
+        Nk.Local, Nk.Global, Nk.Deref, Nk.Text, Nk.Compound => return true
+        Nk.Member => return w.is_place(w.at(n).a)
+        _ => return false
+    }
+}
+
+// A node as a value: arrays and functions are their addresses.
+fn (w: mut World)->value(n: u32) u32 {
+    let one: Node = w.at(n)
+    let of: Ty = w.t.at(one.type)
+    match of.kind {
+        Kd.Array, Kd.Vla => return w->address_as(n, w.t->pointer(of.a))
+        Kd.Function => return w->address_as(n, w.t->pointer(one.type))
+        _ => return n
+    }
+}
+
+// The address of something, as a pointer of type `type`
+fn (w: mut World)->address_as(n: u32, type: u32) u32 {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Deref => return w->as_type(one.a, type)
+        Nk.Function => return w->node(Nk.Function, type, one.a, 0)
+        Nk.Member => {
+            if one.b != 0 {
+                w->fail("a bit field has no address")
+                return n
+            }
+            let base: Node = w.at(one.a)
+            if base.op == Nk.Deref && w.at(base.a).op == Nk.Num {
+                return w->number(w.at(base.a).v +% one.v, type)
+            }
+        }
+        _ => {}
+    }
+    w->keep_in_memory(n)
+    return w->node(Nk.AddressOf, type, n, 0)
+}
+
+// The same value, seen as another type of the same size
+fn (w: mut World)->as_type(n: u32, type: u32) u32 {
+    let one: Node = w.at(n)
+    if one.op == Nk.Num {
+        return w->number(one.v, type)
+    }
+    if w.t.bare(one.type) == w.t.bare(type) {
+        return n
+    }
+    return w->node(Nk.Cast, type, n, 0)
+}
+
+// Somebody asks for the address of a variable, or of a part of it.
+fn (w: mut World)->keep_in_memory(n: u32) {
+    var at: u32 = n
+    for w.at(at).op == Nk.Member {
+        at = w.at(at).a
+    }
+    if w.at(at).op == Nk.Local || w.at(at).op == Nk.Compound {
+        w.decls[usize(w.at(at).a)].flags |= D_ADDRESSED
+    }
+}
+
+// The type that a small number has in an operation
+fn (w: World).promoted(n: u32) u32 {
+    let one: Node = w.at(n)
+    let type: u32 = w.t.bare(one.type)
+    if one.op == Nk.Member && one.b != 0 {
+        let f: Field = w.t.fields[usize(one.b) - 1]
+        if f.bits < 32 || (f.bits == 32 && w.t.base(type).is_signed()) {
+            return T_INT
+        }
+        if f.bits == 32 {
+            return T_UINT
+        }
+        return w.t.promote(type)
+    }
+    return w.t.promote(type)
+}
+
+fn (t: Types).promote(type: u32) u32 {
+    let kind: Kd = t.base(type)
+    match kind {
+        Kd.Bool, Kd.Char, Kd.SignedChar, Kd.UnsignedChar, Kd.Short, Kd.UnsignedShort => return T_INT
+        _ => {
+            if kind.is_whole() {
+                return kind.index()
+            }
+            return t.bare(type)
+        }
+    }
+}
+
+// The type in which two numbers of promoted types are taken together
+fn (w: World).common(a: u32, b: u32) u32 {
+    if a == b {
+        return a
+    }
+    if a >= T_FLOAT || b >= T_FLOAT {
+        // The larger one counts; whole numbers are before them all.
+        return math::max(a, b)
+    }
+    if (a & 1) == (b & 1) {
+        return math::max(a, b)
+    }
+    var signed: u32 = a
+    var unsigned: u32 = b
+    if (a & 1) == 1 {
+        signed = b
+        unsigned = a
+    }
+    if unsigned > signed {
+        return unsigned
+    }
+    if w.t.size(signed) > w.t.size(unsigned) {
+        return signed
+    }
+    return signed + 1
+}
+
+fn (w: mut World)->convert(n: u32, to: u32) u32 {
+    let one: Node = w.at(n)
+    let from: u32 = w.t.bare(one.type)
+    let type: u32 = w.t.bare(to)
+    if from == type {
+        if one.op == Nk.Member && one.b != 0 {
+            // From here on it is a whole one, which counts when it meets others.
+            return w->node(Nk.Cast, type, n, 0)
+        }
+        return n
+    }
+    let was: Kd = w.t.base(from)
+    let kind: Kd = w.t.base(type)
+    if kind == Kd.Void {
+        return w->node(Nk.Cast, T_VOID, n, 0)
+    }
+    if was == Kd.Record || kind == Kd.Record || was == Kd.Void {
+        w->fail_at(one.at, "`${w.show_type(one.type)}` isn't `${w.show_type(to)}`")
+        return n
+    }
+    if one.op == Nk.Num && !was.is_wide() {
+        if kind.is_real() {
+            var value: f64 = 0.0
+            if type == T_FLOAT {
+                // Rounded once
+                if was.is_signed() {
+                    value = f64(f32(one.v))
+                } else {
+                    value = f64(f32(u64.wrap(one.v)))
+                }
+            } else if was.is_signed() {
+                value = f64(one.v)
+            } else {
+                value = f64(u64.wrap(one.v))
+            }
+            return w->real(value, type)
+        }
+        if !kind.is_wide() {
+            return w->number(one.v, type)
+        }
+    }
+    if one.op == Nk.Real {
+        let value: f64 = f64.from_bits(u64.wrap(one.v))
+        if kind.is_real() {
+            return w->real(value, type)
+        }
+        if !kind.is_wide() {
+            return w->number(whole_of(value, kind), type)
+        }
+    }
+    return w->node(Nk.Cast, type, n, 0)
+}
+
+// A real number cut off to a whole one
+fn whole_of(value: f64, kind: Kd) i64 {
+    if kind == Kd.Bool {
+        return i64(value != 0.0)
+    }
+    if !kind.is_signed() && value >= 9223372036854775808.0 {
+        if value >= 18446744073709551616.0 {
+            return 0
+        }
+        return i64.wrap(u64(value))
+    }
+    if value > -9223372036854775808.0 && value < 9223372036854775808.0 {
+        return i64(value)
+    }
+    return i64.MIN
+}
+
+// ---- operations ----
+
+fn (w: mut World)->negate(n: u32) u32 {
+    let type: u32 = w.promoted(n)
+    let of: u32 = w->convert(n, type)
+    let one: Node = w.at(of)
+    if one.op == Nk.Num {
+        return w->number(0 -% one.v, type)
+    }
+    if one.op == Nk.Real {
+        return w->real(-f64.from_bits(u64.wrap(one.v)), type)
+    }
+    return w->node(Nk.Negate, type, of, 0)
+}
+
+fn (w: mut World)->binary(op: Nk, left: u32, right: u32) u32 {
+    let a: u32 = w->value(left)
+    let b: u32 = w->value(right)
+    match op {
+        Nk.BothTrue, Nk.EitherTrue => {
+            let x: Node = w.at(a)
+            if x.op == Nk.Num {
+                // The other one doesn't count, or alone counts.
+                if (x.v != 0) == (op == Nk.EitherTrue) {
+                    return w->number(i64(op == Nk.EitherTrue), T_INT)
+                }
+                return w->truth(b)
+            }
+            return w->node(op, T_INT, a, b)
+        }
+        _ => {}
+    }
+    let p: Ty = w.t.at(w.type_of(a))
+    let q: Ty = w.t.at(w.type_of(b))
+    let compares: bool = op.compares()
+    if p.kind == Kd.Pointer || q.kind == Kd.Pointer {
+        if compares {
+            return w->compare(op, w->convert(a, T_ULONG), w->convert(b, T_ULONG))
+        }
+        if op == Nk.Add && p.kind == Kd.Pointer && q.kind != Kd.Pointer {
+            return w->step(a, w->convert(b, T_LONG))
+        }
+        if op == Nk.Add && q.kind == Kd.Pointer && p.kind != Kd.Pointer {
+            return w->step(b, w->convert(a, T_LONG))
+        }
+        if op == Nk.Subtract && p.kind == Kd.Pointer {
+            if q.kind != Kd.Pointer {
+                return w->step(a, w->negate(w->convert(b, T_LONG)))
+            }
+            let size: i64 = i64.wrap(w.t.size(p.a))
+            if w.at(a).op == Nk.Num && w.at(b).op == Nk.Num && size != 0 {
+                return w->number((w.at(a).v -% w.at(b).v) / size, T_LONG)
+            }
+            return w->node_with(Nk.Distance, T_LONG, a, b, 0, size)
+        }
+        w->fail("addresses can't be computed with in this way")
+        return a
+    }
+    if p.kind == Kd.VaList && compares {
+        return w->compare(op, w->as_type(a, T_ULONG), w->as_type(b, T_ULONG))
+    }
+    if !w.t.is_number(w.type_of(a)) || !w.t.is_number(w.type_of(b)) {
+        w->fail(
+            "`${w.show_type(w.type_of(a))}` and `${w.show_type(w.type_of(b))}` can't be computed with",
+        )
+        return a
+    }
+    if op == Nk.ShiftLeft || op == Nk.ShiftRight {
+        let type: u32 = w.promoted(a)
+        return w->compute(op, type, w->convert(a, type), w->convert(b, T_INT))
+    }
+    let type: u32 = w.common(w.promoted(a), w.promoted(b))
+    let x: u32 = w->convert(a, type)
+    let y: u32 = w->convert(b, type)
+    if compares {
+        return w->compare(op, x, y)
+    }
+    return w->compute(op, type, x, y)
+}
+
+fn (op: Nk).compares() bool {
+    match op {
+        Nk.Equal, Nk.NotEqual, Nk.Less, Nk.LessEqual, Nk.Greater, Nk.GreaterEqual => return true
+        _ => return false
+    }
+}
+
+// Two numbers of one type, or a shift by an `int`
+fn (w: mut World)->compute(op: Nk, type: u32, a: u32, b: u32) u32 {
+    let x: Node = w.at(a)
+    let y: Node = w.at(b)
+    let kind: Kd = w.t.base(type)
+    if x.op == Nk.Num && y.op == Nk.Num && !kind.is_wide() {
+        let folded: ?i64 = op.fold(kind.is_signed(), w.t.size(type) == 8, x.v, y.v)
+        if folded != null {
+            return w->number(folded, type)
+        }
+    }
+    if x.op == Nk.Real && y.op == Nk.Real {
+        let p: f64 = f64.from_bits(u64.wrap(x.v))
+        let q: f64 = f64.from_bits(u64.wrap(y.v))
+        match op {
+            Nk.Add => return w->real(p + q, type)
+            Nk.Subtract => return w->real(p - q, type)
+            Nk.Multiply => return w->real(p * q, type)
+            Nk.Divide => return w->real(p / q, type)
+            _ => {}
+        }
+    }
+    if kind.is_real() {
+        match op {
+            Nk.Add, Nk.Subtract, Nk.Multiply, Nk.Divide => {}
+            _ => w->fail("whole numbers are missing here")
+        }
+    }
+    return w->node(op, type, a, b)
+}
+
+fn (op: Nk).fold(signed: bool, long: bool, x: i64, y: i64) ?i64 {
+    let ux: u64 = u64.wrap(x)
+    let uy: u64 = u64.wrap(y)
+    var most: u64 = 31
+    if long {
+        most = 63
+    }
+    match op {
+        Nk.Add => return x +% y
+        Nk.Subtract => return x -% y
+        Nk.Multiply => return x *% y
+        Nk.And => return x & y
+        Nk.Or => return x | y
+        Nk.Xor => return x ^ y
+        Nk.Divide, Nk.Remainder => {
+            if y == 0 || (signed && y == -1 && x < -0x7FFFFFFF) {
+                return null
+            }
+            if signed {
+                if op == Nk.Divide {
+                    return x / y
+                }
+                return x % y
+            }
+            if op == Nk.Divide {
+                return i64.wrap(ux / uy)
+            }
+            return i64.wrap(ux % uy)
+        }
+        Nk.ShiftLeft => return i64.wrap(ux << (uy & most))
+        Nk.ShiftRight => {
+            if signed {
+                return x >> i64.wrap(uy & most)
+            }
+            return i64.wrap(ux >> (uy & most))
+        }
+        _ => return null
+    }
+}
+
+fn (w: mut World)->compare(op: Nk, a: u32, b: u32) u32 {
+    let x: Node = w.at(a)
+    let y: Node = w.at(b)
+    let kind: Kd = w.t.base(x.type)
+    if x.op == Nk.Num && y.op == Nk.Num && !kind.is_wide() {
+        var less: bool = x.v < y.v
+        if !kind.is_signed() {
+            less = u64.wrap(x.v) < u64.wrap(y.v)
+        }
+        let same: bool = x.v == y.v
+        var yes = false
+        match op {
+            Nk.Equal => yes = same
+            Nk.NotEqual => yes = !same
+            Nk.Less => yes = less
+            Nk.LessEqual => yes = less || same
+            Nk.Greater => yes = !less && !same
+            _ => yes = !less
+        }
+        return w->number(i64(yes), T_INT)
+    }
+    if x.op == Nk.Real && y.op == Nk.Real {
+        let p: f64 = f64.from_bits(u64.wrap(x.v))
+        let q: f64 = f64.from_bits(u64.wrap(y.v))
+        var yes = false
+        match op {
+            Nk.Equal => yes = p == q
+            Nk.NotEqual => yes = p != q
+            Nk.Less => yes = p < q
+            Nk.LessEqual => yes = p <= q
+            Nk.Greater => yes = p > q
+            _ => yes = p >= q
+        }
+        return w->number(i64(yes), T_INT)
+    }
+    return w->node(op, T_INT, a, b)
+}
+
+// Whether something isn't 0, as an `int`
+fn (w: mut World)->truth(n: u32) u32 {
+    let of: u32 = w->value(n)
+    let one: Node = w.at(of)
+    match one.op {
+        Nk.Num => return w->number(i64(one.v != 0), T_INT)
+        Nk.Real => return w->number(i64(f64.from_bits(u64.wrap(one.v)) != 0.0), T_INT)
+        Nk.BothTrue, Nk.EitherTrue, Nk.Not => return of
+        _ => {}
+    }
+    if one.op.compares() {
+        return of
+    }
+    return w->node(Nk.Not, T_INT, w->node(Nk.Not, T_INT, of, 0), 0)
+}
+
+// An address `by` things further on
+fn (w: mut World)->step(address: u32, by: u32) u32 {
+    let type: u32 = w.t.bare(w.type_of(address))
+    let of: u32 = w.t.at(type).a
+    if w.t.kind(of) == Kd.Vla {
+        let n: u32 = w->node_with(Nk.Step, type, address, by, 0, 1)
+        w.nodes[usize(n)].c = u32(w.t.at(of).n)
+        return n
+    }
+    if !w.t.is_complete(of) && w.t.kind(of) != Kd.Void && w.t.kind(of) != Kd.Function {
+        w->fail("nobody has said how large `${w.show_type(of)}` is")
+        return address
+    }
+    let size: i64 = i64.wrap(w.t.size(of))
+    let x: Node = w.at(address)
+    let y: Node = w.at(by)
+    if y.op == Nk.Num {
+        if x.op == Nk.Num {
+            return w->number(x.v +% y.v *% size, type)
+        }
+        if y.v == 0 {
+            return address
+        }
+    }
+    return w->node_with(Nk.Step, type, address, by, 0, size)
+}
+
+fn (w: mut World)->deref(n: u32) u32 {
+    let of: u32 = w->value(n)
+    let type: Ty = w.t.at(w.type_of(of))
+    if type.kind != Kd.Pointer {
+        w->fail("`${w.show_type(w.type_of(of))}` isn't an address")
+        return n
+    }
+    let one: Node = w.at(of)
+    if one.op == Nk.AddressOf && w.t.bare(w.type_of(one.a)) == w.t.bare(type.a) {
+        return one.a
+    }
+    if one.op == Nk.Function {
+        return of
+    }
+    return w->node(Nk.Deref, type.a, of, 0)
+}
+
+// `a ? b : c`, after the `?`
+fn (w: mut World)->choose(cond: u32) u32 {
+    let when: u32 = w->value(cond)
+    if w->takes(Tk.Colon) {
+        let other: u32 = w->value(w->binary_from(0))
+        let type: u32 = w.chosen_type(when, other)
+        return w->node(Nk.Unless, type, w->convert(when, type), w->convert(other, type))
+    }
+    var yes: u32 = w->value(w->expression())
+    w->needs(Tk.Colon, "`:`")
+    var no: u32 = w->value(w->binary_from(0))
+    let type: u32 = w.chosen_type(yes, no)
+    yes = w->convert(yes, type)
+    no = w->convert(no, type)
+    let one: Node = w.at(when)
+    if one.op == Nk.Num {
+        if one.v != 0 {
+            return yes
+        }
+        return no
+    }
+    return w->node_with(Nk.Choose, type, when, yes, no, 0)
+}
+
+fn (w: World).is_null(n: u32) bool {
+    let one: Node = w.at(n)
+    if one.op != Nk.Num || one.v != 0 {
+        return false
+    }
+    let type: Ty = w.t.at(one.type)
+    return type.kind.is_whole() || (type.kind == Kd.Pointer && w.t.kind(type.a) == Kd.Void)
+}
+
+fn (w: World).chosen_type(a: u32, b: u32) u32 {
+    let x: u32 = w.t.bare(w.type_of(a))
+    let y: u32 = w.t.bare(w.type_of(b))
+    if x == y && !w.t.is_number(x) {
+        return x
+    }
+    if w.t.is_number(x) && w.t.is_number(y) {
+        return w.common(w.promoted(a), w.promoted(b))
+    }
+    if x == T_VOID || y == T_VOID {
+        return T_VOID
+    }
+    let p: Kd = w.t.kind(x)
+    let q: Kd = w.t.kind(y)
+    if p == Kd.Pointer && w.is_null(b) {
+        return x
+    }
+    if q == Kd.Pointer && w.is_null(a) {
+        return y
+    }
+    if p == Kd.Pointer && q == Kd.Pointer {
+        if w.t.kind(w.t.at(y).a) == Kd.Void {
+            return y
+        }
+        return x
+    }
+    if p == Kd.Pointer {
+        return x
+    }
+    return y
+}
+
+// ---- before and after a value ----
+
+fn (w: mut World)->cast() u32 {
+    if !w.is(Tk.LeftParen) {
+        return w->unary()
+    }
+    if !w->begins_type_next() {
+        return w->unary()
+    }
+    w.r->next()
+    let type: u32 = w->type_name()
+    w->needs(Tk.RightParen, "`)`")
+    if w.is(Tk.LeftBrace) {
+        return w->after_value(w->compound(type))
+    }
+    let n: u32 = w->value(w->cast())
+    if w.t.kind(type) == Kd.Record && w.t.bare(type) != w.t.bare(w.type_of(n)) {
+        w->fail("not ready: a cast to a union")
+        return n
+    }
+    let of: u32 = w->convert(n, type)
+    if of == n && w.is_place(n) {
+        // It has no place any more.
+        return w->node(Nk.Cast, w.t.bare(type), n, 0)
+    }
+    if w.at(of).op == Nk.Num || w.at(of).op == Nk.Real || of != n {
+        w.nodes[usize(of)].type = type & ~Q_ALL
+    }
+    return of
+}
+
+fn (w: mut World)->compound(type: u32) u32 {
+    var d: Decl = Decl.blank(Dk.Local, 0, type, w.r.place)
+    if w.depth == 0 {
+        // Outside of functions it stays for good.
+        let first: First = w->first_value(type)
+        return w->node(Nk.Compound, first.type, 0, first.node)
+    }
+    let first: First = w->first_value(type)
+    d.type = first.type
+    let id: u32 = u32(w.decls.len())
+    w.decls->push(d)
+    w.locals->push(id)
+    return w->node(Nk.Compound, first.type, id, first.node)
+}
+
+fn (w: mut World)->unary() u32 {
+    match w.r.tok.kind {
+        Tk.Amp => {
+            w.r->next()
+            let n: u32 = w->cast()
+            if w.at(n).op == Nk.Function {
+                return w->value(n)
+            }
+            if !w.is_place(n) && !w.failed() {
+                w->fail("this has no address")
+                return n
+            }
+            return w->address_as(n, w.t->pointer(w.type_of(n)))
+        }
+        Tk.AmpAmp => {
+            w.r->next()
+            let label: u32 = w->label_named(w.r.tok.name)
+            w.labels[usize(label)].addressed = true
+            w->needs(Tk.Name, "the name of a label")
+            return w->node(Nk.LabelOf, w.t->pointer(T_VOID), label, 0)
+        }
+        Tk.Star => {
+            w.r->next()
+            return w->deref(w->cast())
+        }
+        Tk.Plus => {
+            w.r->next()
+            let n: u32 = w->value(w->cast())
+            return w->convert(n, w.promoted(n))
+        }
+        Tk.Minus => {
+            w.r->next()
+            return w->negate(w->value(w->cast()))
+        }
+        Tk.Tilde => {
+            w.r->next()
+            let n: u32 = w->value(w->cast())
+            let type: u32 = w.promoted(n)
+            let of: u32 = w->convert(n, type)
+            if w.at(of).op == Nk.Num {
+                return w->number(~w.at(of).v, type)
+            }
+            return w->node(Nk.Invert, type, of, 0)
+        }
+        Tk.Bang => {
+            w.r->next()
+            let n: u32 = w->value(w->cast())
+            let one: Node = w.at(n)
+            if one.op == Nk.Num {
+                return w->number(i64(one.v == 0), T_INT)
+            }
+            return w->node(Nk.Not, T_INT, n, 0)
+        }
+        Tk.PlusPlus, Tk.MinusMinus => {
+            let op: Tk = w.r.tok.kind
+            w.r->next()
+            return w->change(w->unary(), op == Tk.PlusPlus, Nk.AssignWith)
+        }
+        Tk.Name => {
+            match w.keyword() {
+                K_SIZEOF => {
+                    w.r->next()
+                    return w->size_node(w->type_asked())
+                }
+                K_X_ALIGNOF => {
+                    w.r->next()
+                    let type: u32 = w->type_asked()
+                    return w->number(i64(w.t.align(type)), T_ULONG)
+                }
+                K_U_EXTENSION => {
+                    w.r->next()
+                    return w->cast()
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    return w->after_value(w->primary())
+}
+
+// The type that `sizeof` asks about: one that is named, or that of a value
+fn (w: mut World)->type_asked() u32 {
+    if w.is(Tk.LeftParen) {
+        if w->begins_type_next() {
+            w.r->next()
+            let type: u32 = w->type_name()
+            w->needs(Tk.RightParen, "`)`")
+            if !w.is(Tk.LeftBrace) {
+                return type
+            }
+            let n: u32 = w->after_value(w->compound(type))
+            return w.type_of(n)
+        }
+    }
+    let silent: bool = w.silent
+    w.silent = true
+    let n: u32 = w->unary()
+    w.silent = silent
+    return w.type_of(n)
+}
+
+fn (w: mut World)->change(n: u32, more: bool, op: Nk) u32 {
+    var by: i64 = -1
+    if more {
+        by = 1
+    }
+    let type: u32 = w.type_of(n)
+    let bare: u32 = w.t.bare(type)
+    if !w.is_place(n) {
+        w->fail("this can't be changed")
+        return n
+    }
+    if w.t.kind(type) == Kd.Pointer {
+        let size: i64 = i64.wrap(w.t.size(w.t.at(type).a))
+        let one: u32 = w->number(by, T_LONG)
+        return w->node_with(op, bare, n, one, Nk.Step.with(), size)
+    }
+    if !w.t.is_number(type) {
+        w->fail("this can't be changed")
+        return n
+    }
+    let into: u32 = w.promoted(n)
+    var one: u32 = 0
+    if w.t.base(into).is_wide() {
+        one = w->convert(w->number(by, T_INT), into)
+    } else {
+        one = w->convert(w->number(by, T_LONG), into)
+    }
+    return w->node_with(op, bare, n, one, Nk.Add.with(), i64(into))
+}
+
+fn (w: mut World)->after_value(first: u32) u32 {
+    var n: u32 = first
+    for !w.failed() {
+        match w.r.tok.kind {
+            Tk.LeftBracket => {
+                w.r->next()
+                let i: u32 = w->expression()
+                w->needs(Tk.RightBracket, "`]`")
+                n = w->deref(w->binary(Nk.Add, n, i))
+            }
+            Tk.LeftParen => {
+                w.r->next()
+                n = w->call(n)
+            }
+            Tk.Dot => {
+                w.r->next()
+                n = w->member(n)
+            }
+            Tk.Arrow => {
+                w.r->next()
+                n = w->member(w->deref(n))
+            }
+            Tk.PlusPlus, Tk.MinusMinus => {
+                let op: Tk = w.r.tok.kind
+                w.r->next()
+                n = w->change(n, op == Tk.PlusPlus, Nk.WithBefore)
+            }
+            _ => return n
+        }
+    }
+    return n
+}
+
+// Where a field is in a struct, by way of those without a name
+struct Found {
+    field: u32,
+    at: u32,
+}
+
+fn (w: World).find_field(type: u32, name: u32) ?Found {
+    let of: Ty = w.t.at(type)
+    if of.kind != Kd.Record {
+        return null
+    }
+    let r: Record = w.t.records[usize(of.a)]
+    for i in r.first..<(r.first + r.count) {
+        let f: Field = w.t.fields[usize(i)]
+        if f.name == name {
+            return Found{ field: i, at: f.at }
+        }
+        if f.name == 0 && !f.is_bits {
+            let inner: ?Found = w.find_field(f.type, name)
+            if inner != null {
+                return Found{ field: inner.field, at: f.at + inner.at }
+            }
+        }
+    }
+    return null
+}
+
+fn (w: mut World)->member(base: u32) u32 {
+    if !w.is(Tk.Name) {
+        w->fail("the name of a field is missing before ${w.shown_token()}")
+        return base
+    }
+    let name: u32 = w.r.tok.name
+    let type: u32 = w.type_of(base)
+    let found: ?Found = w.find_field(type, name)
+    if found == null {
+        w->fail("`${w.show_type(type)}` has no field `${w.r.names.name(name)}`")
+        return base
+    }
+    w.r->next()
+    return w->field_of(base, found)
+}
+
+fn (w: mut World)->field_of(base: u32, found: Found) u32 {
+    let f: Field = w.t.fields[usize(found.field)]
+    var bits: u32 = 0
+    if f.is_bits {
+        bits = found.field + 1
+    }
+    let of: Node = w.at(base)
+    let quals: u32 = of.type & (Q_CONST | Q_VOLATILE)
+    if of.op == Nk.Member && of.b == 0 {
+        return w->node_with(
+            Nk.Member,
+            w.t.plain(f.type) | quals,
+            of.a,
+            bits,
+            0,
+            of.v + i64(found.at),
+        )
+    }
+    return w->node_with(Nk.Member, w.t.plain(f.type) | quals, base, bits, 0, i64(found.at))
+}
+
+// ---- values by themselves ----
+
+fn (w: mut World)->primary() u32 {
+    match w.r.tok.kind {
+        Tk.Number => {
+            let n: ?Number = parse_number(w.r.text_of(w.r.tok))
+            if n == null {
+                w->fail("${w.shown_token()} isn't a number")
+                return 0
+            }
+            w.r->next()
+            return w->literal(n)
+        }
+        Tk.Char => {
+            let text: []u8 = w.r.text_of(w.r.tok)
+            let value: i64 = char_value(text)
+            var type: u32 = T_INT
+            if text[0] == 'u' {
+                type = T_USHORT
+            } else if text[0] == 'U' {
+                type = T_UINT
+            }
+            w.r->next()
+            return w->number(value, type)
+        }
+        Tk.Str => return w->text()
+        Tk.LeftParen => {
+            w.r->next()
+            if w.is(Tk.LeftBrace) {
+                return w->statements_value()
+            }
+            let n: u32 = w->expression()
+            w->needs(Tk.RightParen, "`)`")
+            return n
+        }
+        Tk.Name => {
+            if w.keyword() != 0 {
+                return w->word_value()
+            }
+            return w->named_value()
+        }
+        _ => {
+            w->fail("a value is missing before ${w.shown_token()}")
+            return 0
+        }
+    }
+}
+
+fn (w: mut World)->literal(n: Number) u32 {
+    if n.real {
+        var type: u32 = T_DOUBLE
+        if n.long == 1 {
+            type = T_FLOAT
+        } else if n.long == 2 {
+            type = T_LONG_DOUBLE
+        }
+        return w->node_with(Nk.Real, type, 0, 0, 0, i64.wrap(n.bits))
+    }
+    var type: u32 = T_INT
+    if n.long == 1 {
+        type = T_LONG
+    } else if n.long == 2 {
+        type = T_LONG_LONG
+    }
+    if n.unsigned {
+        type += 1
+    }
+    if type == T_INT && n.bits > 0x7FFFFFFF {
+        if n.based && n.bits <= 0xFFFFFFFF {
+            type = T_UINT
+        } else {
+            type = T_LONG
+        }
+    } else if type == T_UINT && n.bits > 0xFFFFFFFF {
+        type = T_ULONG
+    }
+    if (type == T_LONG || type == T_LONG_LONG) && n.bits > u64(i64.MAX) {
+        type += 1
+        if !n.based {
+            type = T_ULONG_LONG
+        }
+    }
+    return w->number(i64.wrap(n.bits), type)
+}
+
+// Texts that follow each other are one.
+fn (w: mut World)->text() u32 {
+    let from: u32 = u32(w.bytes.len())
+    var size: u32 = 1
+    var type: u32 = T_CHAR
+    size = letter_size(w.r.text_of(w.r.tok))
+    let lead: u8 = w.r.byte(usize(w.r.tok.at))
+    if w.r->peek() == Tk.Str {
+        // The one that says how large they are may come later.
+        var tokens = List<Token>.new()
+        for w.is(Tk.Str) {
+            size = math::max(size, letter_size(w.r.text_of(w.r.tok)))
+            tokens->push(w.r.tok)
+            w.r->next()
+        }
+        for t in tokens {
+            text_bytes(w.r.text_of(t), size, mut w.bytes)
+        }
+    } else {
+        text_bytes(w.r.text_of(w.r.tok), size, mut w.bytes)
+        w.r->next()
+    }
+    if lead == 'U' {
+        type = T_UINT
+    }
+    if size == 2 {
+        type = T_USHORT
+    } else if size == 4 && type == T_CHAR {
+        type = T_INT
+    }
+    return w->text_from(from, size, type)
+}
+
+// The text whose bytes stand at the end of `bytes`
+fn (w: mut World)->text_from(from: u32, size: u32, type: u32) u32 {
+    for _ in 0..<size {
+        w.bytes->push(0)
+    }
+    let to: u32 = u32(w.bytes.len())
+    var h: u32 = 0x811c9dc5 ^ size
+    for b in w.bytes[usize(from)..<usize(to)] {
+        h = (h ^ u32(b)) *% 0x01000193
+    }
+    var id: u32 = 0
+    let known: ?u32 = w.text_known.get(h)
+    if known != null {
+        let t: [4]u32 = w.texts[usize(known)]
+        if t[2] == size && w.bytes[usize(t[0])..<usize(t[1])] == w.bytes[usize(from)..<usize(to)] {
+            id = known + 1
+            w.bytes->keep_first(usize(from))
+        }
+    }
+    if id == 0 {
+        w.texts->push([from, to, size, 0])
+        id = u32(w.texts.len())
+        w.text_known->put(h, id - 1)
+    }
+    let of: u32 = w.t->array(type, u64((to - from) / size), false)
+    return w->node(Nk.Text, of, id - 1, 0)
+}
+
+fn (w: mut World)->named_value() u32 {
+    let name: u32 = w.r.tok.name
+    let d: u32 = w->find(name)
+    if name == K_ALLOCA && (d == 0 || w.decls[usize(d)].kind == Dk.Function) {
+        w.r->next()
+        return w->builtin(Bk.Alloca)
+    }
+    if d == 0 {
+        if name == K_U_FUNC || name == K_U_FUNCTION || name == K_U_PRETTY_FUNCTION {
+            w.r->next()
+            let from: u32 = u32(w.bytes.len())
+            let said: String = w.r.names.name(w.decls[usize(w.function)].name)
+            w.bytes->append(said.bytes())
+            return w->text_from(from, 1, T_CHAR)
+        }
+        let bk: Bk = builtin_named(w.r.names.name(name))
+        if bk != Bk.None {
+            w.r->next()
+            return w->builtin(bk)
+        }
+        let plain: ?u32 = w->library_name(name)
+        if plain != null {
+            w.r->next()
+            return plain
+        }
+        if w.r->peek() == Tk.LeftParen {
+            // As C was once: whatever it takes, it gives an `int`.
+            var id: u32 = w.symbols.get(name) ?? 0
+            if id == 0 {
+                id = u32(w.decls.len())
+                let type: u32 = w.t->function(T_INT, [], false, true)
+                w.decls->push(Decl.blank(Dk.Function, name, type, w.r.place))
+            }
+            w.r->next()
+            return w->node(Nk.Function, w.t.plain(w.decls[usize(id)].type), id, 0)
+        }
+        w->fail("there is no `${w.r.names.name(name)}`")
+        return 0
+    }
+    w.r->next()
+    let one: Decl = w.decls[usize(d)]
+    match one.kind {
+        Dk.Constant => return w->number(one.value, one.type)
+        Dk.Local => return w->node(Nk.Local, one.type, d, 0)
+        Dk.Var => {
+            if w.t.at(one.type).open {
+                w->complete(d)
+            }
+            return w->node(Nk.Global, w.t.plain(w.decls[usize(d)].type), d, 0)
+        }
+        Dk.Function => {
+            if w.is(Tk.LeftParen) && (one.flags & (D_DEFINED | D_STATIC)) == 0 {
+                let bk: Bk = library_builtin(w.r.names.name(name))
+                if bk != Bk.None {
+                    return w->builtin(bk)
+                }
+            }
+            return w->node(Nk.Function, one.type, d, 0)
+        }
+        _ => {
+            w->fail("`${w.r.names.name(name)}` is a type")
+            return 0
+        }
+    }
+}
+
+// `__builtin_memcpy` and the like are the functions of the library, once somebody declared them.
+fn (w: mut World)->library_name(name: u32) ?u32 {
+    let said: String = w.r.names.name(name)
+    if !said.starts_with("__builtin_") {
+        return null
+    }
+    let plain: u32 = w.r.names->intern(said[10..].clone())
+    var d: u32 = w->find_outside(plain)
+    if d == 0 {
+        d = w.symbols.get(plain) ?? 0
+    }
+    if w.decls[usize(d)].kind != Dk.Function {
+        return null
+    }
+    return w->node(Nk.Function, w.t.plain(w.decls[usize(d)].type), d, 0)
+}
+
+fn (w: mut World)->word_value() u32 {
+    match w.keyword() {
+        K_X_GENERIC => return w->generic()
+        K_U_BUILTIN_VA_ARG => {
+            w.r->next()
+            w->needs(Tk.LeftParen, "`(`")
+            let list: u32 = w->assignment()
+            w->needs(Tk.Comma, "`,`")
+            let type: u32 = w->type_name()
+            w->needs(Tk.RightParen, "`)`")
+            return w->node(Nk.NextArgument, w.t.bare(type), list, 0)
+        }
+        K_U_BUILTIN_OFFSETOF => {
+            w.r->next()
+            w->needs(Tk.LeftParen, "`(`")
+            let type: u32 = w->type_name()
+            w->needs(Tk.Comma, "`,`")
+            var n: u32 = w->deref(w->number(0, w.t->pointer(type)))
+            n = w->member(n)
+            for w.is(Tk.Dot) || w.is(Tk.LeftBracket) {
+                if w->takes(Tk.Dot) {
+                    n = w->member(n)
+                } else {
+                    w.r->next()
+                    let i: u32 = w->expression()
+                    w->needs(Tk.RightBracket, "`]`")
+                    n = w->deref(w->binary(Nk.Add, n, i))
+                }
+            }
+            w->needs(Tk.RightParen, "`)`")
+            return w->convert(w->address_as(n, w.t->pointer(T_CHAR)), T_ULONG)
+        }
+        K_U_BUILTIN_TYPES_COMPATIBLE_P => {
+            w.r->next()
+            w->needs(Tk.LeftParen, "`(`")
+            let a: u32 = w->type_name()
+            w->needs(Tk.Comma, "`,`")
+            let b: u32 = w->type_name()
+            w->needs(Tk.RightParen, "`)`")
+            return w->number(i64(w.goes_as(a, b)), T_INT)
+        }
+        K_U_BUILTIN_CHOOSE_EXPR => {
+            w.r->next()
+            w->needs(Tk.LeftParen, "`(`")
+            let which: i64 = w->constant_number()
+            w->needs(Tk.Comma, "`,`")
+            let a: u32 = w->assignment()
+            w->needs(Tk.Comma, "`,`")
+            let b: u32 = w->assignment()
+            w->needs(Tk.RightParen, "`)`")
+            if which != 0 {
+                return a
+            }
+            return b
+        }
+        _ => {
+            w->fail("a value is missing before ${w.shown_token()}")
+            return 0
+        }
+    }
+}
+
+// Whether two types are the same, or one says only less than the other
+fn (w: World).goes_as(a: u32, b: u32) bool {
+    let x: u32 = w.t.bare(a)
+    let y: u32 = w.t.bare(b)
+    if x == y {
+        return true
+    }
+    let one: Ty = w.t.at(x)
+    let two: Ty = w.t.at(y)
+    if one.kind != Kd.Array || two.kind != Kd.Array {
+        return false
+    }
+    return (one.open || two.open || one.n == two.n) && w.goes_as(one.a, two.a)
+}
+
+fn (w: mut World)->generic() u32 {
+    w.r->next()
+    w->needs(Tk.LeftParen, "`(`")
+    let asked: u32 = w->value(w->assignment())
+    let of: u32 = w.t.bare(w.type_of(asked))
+    var out: u32 = 0
+    var other: u32 = 0
+    for w->takes(Tk.Comma) {
+        if w->takes_word(K_DEFAULT) {
+            w->needs(Tk.Colon, "`:`")
+            other = w->assignment()
+            continue
+        }
+        let type: u32 = w->type_name()
+        w->needs(Tk.Colon, "`:`")
+        let n: u32 = w->assignment()
+        if out == 0 && w.t.plain(type) == of {
+            out = n
+        }
+    }
+    w->needs(Tk.RightParen, "`)`")
+    if out == 0 {
+        out = other
+    }
+    if out == 0 {
+        w->fail("`_Generic` has nothing for `${w.show_type(of)}`")
+    }
+    return out
+}
+
+// ---- calls ----
+
+fn (w: mut World)->arguments(out: mut List<u32>) {
+    if w->takes(Tk.RightParen) {
+        return
+    }
+    for {
+        out->push(w->value(w->assignment()))
+        if !w->takes(Tk.Comma) {
+            break
+        }
+    }
+    w->needs(Tk.RightParen, "`)`")
+}
+
+// After its `(` `memcpy` of no more than this, when the size is known, is done without a call.
+const FEW_BYTES: i64 = 64
+
+fn (w: World).copies_few(function: u32, size: u32) bool {
+    let s: Node = w.at(size)
+    let d: Decl = w.decls[usize(function)]
+    if s.op != Nk.Num || s.v < 1 || s.v > FEW_BYTES || (d.flags & D_DEFINED) != 0 {
+        return false
+    }
+    let name: String = w.r.names.name(d.name)
+    return name == "memcpy" || (name == "memmove" && (s.v == 4 || s.v == 8))
+}
+
+fn (w: mut World)->call(callee: u32) u32 {
+    let place: u32 = w.r.place
+    let f: u32 = w->value(callee)
+    var type: u32 = w.type_of(f)
+    if w.t.kind(type) == Kd.Pointer {
+        type = w.t.at(type).a
+    }
+    let of: Ty = w.t.at(type)
+    if of.kind != Kd.Function {
+        w->fail("`${w.show_type(w.type_of(f))}` isn't a function")
+        return f
+    }
+    var given = List<u32>.new()
+    w->arguments(mut given)
+    if w.failed() {
+        return f
+    }
+    let count: usize = w.t.parts_of(type).len()
+    if given.len() < count || (given.len() > count && !of.open && !of.bare) {
+        w->fail_at(place, "a function of ${count} arguments gets ${given.len()}")
+        return f
+    }
+    var fixed = List<u32>.new()
+    var more = List<u32>.new()
+    for i, g in given {
+        if i < count {
+            fixed->push(w->convert(g, w.t.parts_of(type)[i]))
+            continue
+        }
+        var into: u32 = w.t.bare(w.type_of(g))
+        if into == T_FLOAT {
+            into = T_DOUBLE
+        } else if w.t.kind(into).is_whole() {
+            into = w.promoted(g)
+        }
+        let n: u32 = w->convert(g, into)
+        if of.open {
+            more->push(n)
+        } else {
+            fixed->push(n)
+        }
+    }
+    var stays: i64 = 0
+    let one: Node = w.at(f)
+    if one.op == Nk.Function && (w.decls[usize(one.a)].flags & D_NORETURN) != 0 {
+        stays = 1
+    }
+    if one.op == Nk.Function && fixed.len() == 3 && w.copies_few(one.a, fixed[2]) {
+        let bytes: i64 = w.at(fixed[2]).v
+        let n: u32 = w->node_with(Nk.CopyBytes, w.t.bare(of.a), fixed[0], fixed[1], 0, bytes)
+        w.nodes[usize(n)].at = place
+        return n
+    }
+    let a: u32 = w->list(fixed)
+    let b: u32 = w->list(more)
+    let n: u32 = w->node_with(Nk.Call, w.t.bare(of.a), f, a, b, stays)
+    w.nodes[usize(n)].at = place
+    return n
+}

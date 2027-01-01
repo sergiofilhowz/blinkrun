@@ -1,0 +1,134 @@
+import net::tls
+import std
+import std::mem
+import swiftc::raw
+
+// TLS for the program's own connections: the sockets are Swift's, and so is the waiting, and here
+// is what is said over them. Each has a number, and none is kept of one that was let go.
+
+const NOTHING: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+fn phase_code(phase: tls::Phase) u64 {
+    match phase {
+        tls::Phase.Shaking => return 0
+        tls::Phase.Judging => return 1
+        tls::Phase.Open => return 2
+        tls::Phase.Over => return 3
+        tls::Phase.Failed => return 4
+    }
+}
+
+// `what`, for the one numbered `one`: 0 begins, for the name and the protocols in the `count` bytes
+// at `at`, each ended by a zero, after
+//   a byte that has 1 for TLS 1.2 and 2 for 1.3; it gives the number
+// 1 takes `count` bytes that came, and gives the phase
+// 2 puts up to `count` bytes that are to go at `at`, and says how many
+// 3 those have gone
+// 4 puts up to `count` bytes that the server sent at `at`, and says how many
+// 5 seals `count` bytes
+// 6 says whether the certificates are good, and gives the phase
+// 7 a fact: 0 the phase, 1 the version, 2 the suite, 3 the alert, 4 whether it was the server's, 5
+//   how many certificates there are, 6 whether one was asked for
+// 8 says that nothing more comes from here
+// 9 lets it go
+// 10 puts the name of the protocol at `at`, and says how long it is; 11.. the certificates
+fn (r: mut Runner)->secure(what: u64, one: u64, at: u64, count: u64, io: std::Io) u64 {
+    let i: usize = usize(one)
+    if what == 0 {
+        var bytes = List<u8>.new()
+        raw::take(at, count, mut bytes)
+        var names = List<String>.new()
+        for name in String.from(bytes[1..].clone()).split("\0") {
+            names->push(name.clone())
+        }
+        let engine: tls::Engine = tls::Engine.client(
+            names[0],
+            names[1..],
+            (bytes[0] & 1) != 0,
+            (bytes[0] & 2) != 0,
+            io,
+        )
+        for j in 0..<r.secures.len() {
+            if r.secures[j] == null {
+                r.secures[j] = own engine
+                return u64(j)
+            }
+        }
+        r.secures->push(own engine)
+        return u64(r.secures.len() - 1)
+    }
+    if what == 9 {
+        r.secures[i] = null
+        return 0
+    }
+    // It is taken out of the list while it works, and put back.
+    var engine: ?tls::Engine = mem::replace(mut r.secures[i], null)
+    if engine == null {
+        return NOTHING
+    }
+    let answer: u64 = talk(mut engine, what, at, count, io)
+    r.secures[i] = own engine
+    return answer
+}
+
+fn talk(e: mut tls::Engine, what: u64, at: u64, count: u64, io: std::Io) u64 {
+    match what {
+        1 => {
+            var bytes = List<u8>.new()
+            raw::take(at, count, mut bytes)
+            e->feed(bytes, io)
+            return phase_code(e.phase)
+        }
+        2 => {
+            let ready: []u8 = e.sendable()
+            return put_some(ready, at, count)
+        }
+        3 => e->sent(usize(count))
+        4 => {
+            let n: u64 = put_some(e.readable(), at, count)
+            e->pass(usize(n), io)
+            return n
+        }
+        5 => {
+            var bytes = List<u8>.new()
+            raw::take(at, count, mut bytes)
+            e->write(bytes)
+        }
+        6 => {
+            e->trust(at != 0, count != 0, io)
+            return phase_code(e.phase)
+        }
+        7 => {
+            match at {
+                0 => return phase_code(e.phase)
+                1 => return u64(e.version)
+                2 => return u64(e.suite_code())
+                3 => return u64(e.alert)
+                4 => return u64(e.heard)
+                5 => return u64(e.chain.len())
+                _ => return u64(e.requested)
+            }
+        }
+        8 => e->close()
+        10 => return put_all(e.protocol, at, count)
+        _ => return put_all(e.chain[usize(what - 11)].raw(), at, count)
+    }
+    return 0
+}
+
+fn put_some(bytes: []u8, at: u64, count: u64) u64 {
+    var n: u64 = u64(bytes.len())
+    if n > count {
+        n = count
+    }
+    raw::put(at, bytes[..<usize(n)])
+    return n
+}
+
+// All of it, if there is room, and how long it is in any case.
+fn put_all(bytes: []u8, at: u64, count: u64) u64 {
+    if u64(bytes.len()) <= count {
+        raw::put(at, bytes)
+    }
+    return u64(bytes.len())
+}

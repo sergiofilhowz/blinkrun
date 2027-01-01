@@ -1,653 +1,1136 @@
-// Written by tools/embed.py: the modules in Swift that an app finds.
+// Written by tools/embed.py: the modules in Swift and the library of C that an app finds.
 #include "c.h"
 #include <string.h>
 
 static const uint8_t f0[] = {
-#embed "../../ios/lib/Combine/Combine.swift"
+#embed "../../ios/lib/Builtin/Builtin.swift"
 };
 static const uint8_t f1[] = {
-#embed "../../ios/lib/Darwin/Apple.swift"
+#embed "../../ios/lib/C/include/Availability.h"
 };
 static const uint8_t f2[] = {
-#embed "../../ios/lib/Darwin/Darwin.swift"
+#embed "../../ios/lib/C/include/AvailabilityMacros.h"
 };
 static const uint8_t f3[] = {
-#embed "../../ios/lib/Darwin/Errors.swift"
+#embed "../../ios/lib/C/include/TargetConditionals.h"
 };
 static const uint8_t f4[] = {
-#embed "../../ios/lib/Darwin/Files.swift"
+#embed "../../ios/lib/C/include/_types.h"
 };
 static const uint8_t f5[] = {
-#embed "../../ios/lib/Darwin/Memory.swift"
+#embed "../../ios/lib/C/include/alloca.h"
 };
 static const uint8_t f6[] = {
-#embed "../../ios/lib/Darwin/Texts.swift"
+#embed "../../ios/lib/C/include/assert.h"
 };
 static const uint8_t f7[] = {
-#embed "../../ios/lib/Darwin/Threads.swift"
+#embed "../../ios/lib/C/include/byteswap.h"
 };
 static const uint8_t f8[] = {
-#embed "../../ios/lib/Darwin/Time.swift"
+#embed "../../ios/lib/C/include/ctype.h"
 };
 static const uint8_t f9[] = {
-#embed "../../ios/lib/Dispatch/Queue.swift"
+#embed "../../ios/lib/C/include/dirent.h"
 };
 static const uint8_t f10[] = {
-#embed "../../ios/lib/Dispatch/Time.swift"
+#embed "../../ios/lib/C/include/dlfcn.h"
 };
 static const uint8_t f11[] = {
-#embed "../../ios/lib/Foundation/AttributedString.swift"
+#embed "../../ios/lib/C/include/endian.h"
 };
 static const uint8_t f12[] = {
-#embed "../../ios/lib/Foundation/Bridge.swift"
+#embed "../../ios/lib/C/include/errno.h"
 };
 static const uint8_t f13[] = {
-#embed "../../ios/lib/Foundation/Bundle.swift"
+#embed "../../ios/lib/C/include/fcntl.h"
 };
 static const uint8_t f14[] = {
-#embed "../../ios/lib/Foundation/Calendar.swift"
+#embed "../../ios/lib/C/include/features.h"
 };
 static const uint8_t f15[] = {
-#embed "../../ios/lib/Foundation/CalendarSearch.swift"
+#embed "../../ios/lib/C/include/fenv.h"
 };
 static const uint8_t f16[] = {
-#embed "../../ios/lib/Foundation/CharacterSet.swift"
+#embed "../../ios/lib/C/include/float.h"
 };
 static const uint8_t f17[] = {
-#embed "../../ios/lib/Foundation/Coder.swift"
+#embed "../../ios/lib/C/include/fts.h"
 };
 static const uint8_t f18[] = {
-#embed "../../ios/lib/Foundation/Collections.swift"
+#embed "../../ios/lib/C/include/getopt.h"
 };
 static const uint8_t f19[] = {
-#embed "../../ios/lib/Foundation/CoreFoundation.swift"
+#embed "../../ios/lib/C/include/ifaddrs.h"
 };
 static const uint8_t f20[] = {
-#embed "../../ios/lib/Foundation/Data.swift"
+#embed "../../ios/lib/C/include/inttypes.h"
 };
 static const uint8_t f21[] = {
-#embed "../../ios/lib/Foundation/Date.swift"
+#embed "../../ios/lib/C/include/iso646.h"
 };
 static const uint8_t f22[] = {
-#embed "../../ios/lib/Foundation/DateComponentsFormatter.swift"
+#embed "../../ios/lib/C/include/limits.h"
 };
 static const uint8_t f23[] = {
-#embed "../../ios/lib/Foundation/DateFormatter.swift"
+#embed "../../ios/lib/C/include/locale.h"
 };
 static const uint8_t f24[] = {
-#embed "../../ios/lib/Foundation/DatePattern.swift"
+#embed "../../ios/lib/C/include/malloc.h"
 };
 static const uint8_t f25[] = {
-#embed "../../ios/lib/Foundation/DateStyle.swift"
+#embed "../../ios/lib/C/include/math.h"
 };
 static const uint8_t f26[] = {
-#embed "../../ios/lib/Foundation/Decimal.swift"
+#embed "../../ios/lib/C/include/netdb.h"
 };
 static const uint8_t f27[] = {
-#embed "../../ios/lib/Foundation/ErrorCodes.swift"
+#embed "../../ios/lib/C/include/poll.h"
 };
 static const uint8_t f28[] = {
-#embed "../../ios/lib/Foundation/Errors.swift"
+#embed "../../ios/lib/C/include/pthread.h"
 };
 static const uint8_t f29[] = {
-#embed "../../ios/lib/Foundation/Export.swift"
+#embed "../../ios/lib/C/include/sched.h"
 };
 static const uint8_t f30[] = {
-#embed "../../ios/lib/Foundation/FileManager.swift"
+#embed "../../ios/lib/C/include/setjmp.h"
 };
 static const uint8_t f31[] = {
-#embed "../../ios/lib/Foundation/Files.swift"
+#embed "../../ios/lib/C/include/signal.h"
 };
 static const uint8_t f32[] = {
-#embed "../../ios/lib/Foundation/FormatStyle.swift"
+#embed "../../ios/lib/C/include/stdalign.h"
 };
 static const uint8_t f33[] = {
-#embed "../../ios/lib/Foundation/Geometry.swift"
+#embed "../../ios/lib/C/include/stdarg.h"
 };
 static const uint8_t f34[] = {
-#embed "../../ios/lib/Foundation/JSONCoders.swift"
+#embed "../../ios/lib/C/include/stdatomic.h"
 };
 static const uint8_t f35[] = {
-#embed "../../ios/lib/Foundation/JSONText.swift"
+#embed "../../ios/lib/C/include/stdbool.h"
 };
 static const uint8_t f36[] = {
-#embed "../../ios/lib/Foundation/Locale.swift"
+#embed "../../ios/lib/C/include/stddef.h"
 };
 static const uint8_t f37[] = {
-#embed "../../ios/lib/Foundation/LocaleNames.swift"
+#embed "../../ios/lib/C/include/stdint.h"
 };
 static const uint8_t f38[] = {
-#embed "../../ios/lib/Foundation/LocaleTables.swift"
+#embed "../../ios/lib/C/include/stdio.h"
 };
 static const uint8_t f39[] = {
-#embed "../../ios/lib/Foundation/Markdown.swift"
+#embed "../../ios/lib/C/include/stdlib.h"
 };
 static const uint8_t f40[] = {
-#embed "../../ios/lib/Foundation/Math.swift"
+#embed "../../ios/lib/C/include/stdnoreturn.h"
 };
 static const uint8_t f41[] = {
-#embed "../../ios/lib/Foundation/Measurement.swift"
+#embed "../../ios/lib/C/include/string.h"
 };
 static const uint8_t f42[] = {
-#embed "../../ios/lib/Foundation/NSAttributedString.swift"
+#embed "../../ios/lib/C/include/strings.h"
 };
 static const uint8_t f43[] = {
-#embed "../../ios/lib/Foundation/NSString.swift"
+#embed "../../ios/lib/C/include/time.h"
 };
 static const uint8_t f44[] = {
-#embed "../../ios/lib/Foundation/Notifications.swift"
+#embed "../../ios/lib/C/include/unistd.h"
 };
 static const uint8_t f45[] = {
-#embed "../../ios/lib/Foundation/NumberFormatter.swift"
+#embed "../../ios/lib/C/include/wchar.h"
 };
 static const uint8_t f46[] = {
-#embed "../../ios/lib/Foundation/NumberText.swift"
+#embed "../../ios/lib/C/include/wctype.h"
 };
 static const uint8_t f47[] = {
-#embed "../../ios/lib/Foundation/Objects.swift"
+#embed "../../ios/lib/C/include/xlocale.h"
 };
 static const uint8_t f48[] = {
-#embed "../../ios/lib/Foundation/Operation.swift"
+#embed "../../ios/lib/C/include/arpa/inet.h"
 };
 static const uint8_t f49[] = {
-#embed "../../ios/lib/Foundation/Paths.swift"
+#embed "../../ios/lib/C/include/linux/fs.h"
 };
 static const uint8_t f50[] = {
-#embed "../../ios/lib/Foundation/Process.swift"
+#embed "../../ios/lib/C/include/linux/magic.h"
 };
 static const uint8_t f51[] = {
-#embed "../../ios/lib/Foundation/Progress.swift"
+#embed "../../ios/lib/C/include/linux/mptcp.h"
 };
 static const uint8_t f52[] = {
-#embed "../../ios/lib/Foundation/PropertyList.swift"
+#embed "../../ios/lib/C/include/linux/time_types.h"
 };
 static const uint8_t f53[] = {
-#embed "../../ios/lib/Foundation/PropertyListCoders.swift"
+#embed "../../ios/lib/C/include/linux/types.h"
 };
 static const uint8_t f54[] = {
-#embed "../../ios/lib/Foundation/Ranges.swift"
+#embed "../../ios/lib/C/include/linux/udp.h"
 };
 static const uint8_t f55[] = {
-#embed "../../ios/lib/Foundation/RegularExpression.swift"
+#embed "../../ios/lib/C/include/linux/vm_sockets.h"
 };
 static const uint8_t f56[] = {
-#embed "../../ios/lib/Foundation/Requests.swift"
+#embed "../../ios/lib/C/include/malloc/malloc.h"
 };
 static const uint8_t f57[] = {
-#embed "../../ios/lib/Foundation/RunLoop.swift"
+#embed "../../ios/lib/C/include/net/if.h"
 };
 static const uint8_t f58[] = {
-#embed "../../ios/lib/Foundation/Runtime.swift"
+#embed "../../ios/lib/C/include/netinet/in.h"
 };
 static const uint8_t f59[] = {
-#embed "../../ios/lib/Foundation/Scanner.swift"
+#embed "../../ios/lib/C/include/netinet/ip.h"
 };
 static const uint8_t f60[] = {
-#embed "../../ios/lib/Foundation/Sharing.swift"
+#embed "../../ios/lib/C/include/netinet/tcp.h"
 };
 static const uint8_t f61[] = {
-#embed "../../ios/lib/Foundation/StringEncoding.swift"
+#embed "../../ios/lib/C/include/netinet/udp.h"
 };
 static const uint8_t f62[] = {
-#embed "../../ios/lib/Foundation/StringFormat.swift"
+#embed "../../ios/lib/C/include/sys/_threads.h"
 };
 static const uint8_t f63[] = {
-#embed "../../ios/lib/Foundation/StringMore.swift"
+#embed "../../ios/lib/C/include/sys/cdefs.h"
 };
 static const uint8_t f64[] = {
-#embed "../../ios/lib/Foundation/StringSearch.swift"
+#embed "../../ios/lib/C/include/sys/epoll.h"
 };
 static const uint8_t f65[] = {
-#embed "../../ios/lib/Foundation/Thread.swift"
+#embed "../../ios/lib/C/include/sys/errno.h"
 };
 static const uint8_t f66[] = {
-#embed "../../ios/lib/Foundation/TimeZone.swift"
+#embed "../../ios/lib/C/include/sys/eventfd.h"
 };
 static const uint8_t f67[] = {
-#embed "../../ios/lib/Foundation/URL.swift"
+#embed "../../ios/lib/C/include/sys/fcntl.h"
 };
 static const uint8_t f68[] = {
-#embed "../../ios/lib/Foundation/URLParts.swift"
+#embed "../../ios/lib/C/include/sys/file.h"
 };
 static const uint8_t f69[] = {
-#embed "../../ios/lib/Foundation/URLResource.swift"
+#embed "../../ios/lib/C/include/sys/ioctl.h"
 };
 static const uint8_t f70[] = {
-#embed "../../ios/lib/Foundation/UUID.swift"
+#embed "../../ios/lib/C/include/sys/mman.h"
 };
 static const uint8_t f71[] = {
-#embed "../../ios/lib/Foundation/UserDefaults.swift"
+#embed "../../ios/lib/C/include/sys/param.h"
 };
 static const uint8_t f72[] = {
-#embed "../../ios/lib/Native/Named.swift"
+#embed "../../ios/lib/C/include/sys/poll.h"
 };
 static const uint8_t f73[] = {
-#embed "../../ios/lib/Native/Shapes.swift"
+#embed "../../ios/lib/C/include/sys/prctl.h"
 };
 static const uint8_t f74[] = {
-#embed "../../ios/lib/Native/System.swift"
+#embed "../../ios/lib/C/include/sys/random.h"
 };
 static const uint8_t f75[] = {
-#embed "../../ios/lib/Native/Unready.swift"
+#embed "../../ios/lib/C/include/sys/resource.h"
 };
 static const uint8_t f76[] = {
-#embed "../../ios/lib/Native/Waiting.swift"
+#embed "../../ios/lib/C/include/sys/select.h"
 };
 static const uint8_t f77[] = {
-#embed "../../ios/lib/OSLog/OSLog.swift"
+#embed "../../ios/lib/C/include/sys/signal.h"
 };
 static const uint8_t f78[] = {
-#embed "../../ios/lib/Observation/Observation.swift"
+#embed "../../ios/lib/C/include/sys/signalfd.h"
 };
 static const uint8_t f79[] = {
-#embed "../../ios/lib/Regex/Engine.swift"
+#embed "../../ios/lib/C/include/sys/socket.h"
 };
 static const uint8_t f80[] = {
-#embed "../../ios/lib/Regex/Parser.swift"
+#embed "../../ios/lib/C/include/sys/stat.h"
 };
 static const uint8_t f81[] = {
-#embed "../../ios/lib/Regex/Regex.swift"
+#embed "../../ios/lib/C/include/sys/statfs.h"
 };
 static const uint8_t f82[] = {
-#embed "../../ios/lib/Swift/Array.swift"
+#embed "../../ios/lib/C/include/sys/statvfs.h"
 };
 static const uint8_t f83[] = {
-#embed "../../ios/lib/Swift/Codable.swift"
+#embed "../../ios/lib/C/include/sys/syscall.h"
 };
 static const uint8_t f84[] = {
-#embed "../../ios/lib/Swift/Collection.swift"
+#embed "../../ios/lib/C/include/sys/sysinfo.h"
 };
 static const uint8_t f85[] = {
-#embed "../../ios/lib/Swift/Concurrency.swift"
+#embed "../../ios/lib/C/include/sys/time.h"
 };
 static const uint8_t f86[] = {
-#embed "../../ios/lib/Swift/Core.swift"
+#embed "../../ios/lib/C/include/sys/timerfd.h"
 };
 static const uint8_t f87[] = {
-#embed "../../ios/lib/Swift/Dictionary.swift"
+#embed "../../ios/lib/C/include/sys/types.h"
 };
 static const uint8_t f88[] = {
-#embed "../../ios/lib/Swift/Floats.swift"
+#embed "../../ios/lib/C/include/sys/uio.h"
 };
 static const uint8_t f89[] = {
-#embed "../../ios/lib/Swift/Integers.swift"
+#embed "../../ios/lib/C/include/sys/un.h"
 };
 static const uint8_t f90[] = {
-#embed "../../ios/lib/Swift/KeyPath.swift"
+#embed "../../ios/lib/C/include/sys/utsname.h"
 };
 static const uint8_t f91[] = {
-#embed "../../ios/lib/Swift/Numbers.swift"
+#embed "../../ios/lib/C/include/sys/vfs.h"
 };
 static const uint8_t f92[] = {
-#embed "../../ios/lib/Swift/Optional.swift"
+#embed "../../ios/lib/C/include/sys/wait.h"
 };
 static const uint8_t f93[] = {
-#embed "../../ios/lib/Swift/Output.swift"
+#embed "../../ios/lib/C/include/sys/xattr.h"
 };
 static const uint8_t f94[] = {
-#embed "../../ios/lib/Swift/Pointers.swift"
+#embed "../../ios/lib/C/src/ctype.c"
 };
 static const uint8_t f95[] = {
-#embed "../../ios/lib/Swift/Range.swift"
+#embed "../../ios/lib/C/src/file.h"
 };
 static const uint8_t f96[] = {
-#embed "../../ios/lib/Swift/Sequence.swift"
+#embed "../../ios/lib/C/src/format.c"
 };
 static const uint8_t f97[] = {
-#embed "../../ios/lib/Swift/String.swift"
+#embed "../../ios/lib/C/src/fts.c"
 };
 static const uint8_t f98[] = {
-#embed "../../ios/lib/Swift/Wide.swift"
+#embed "../../ios/lib/C/src/math.c"
 };
 static const uint8_t f99[] = {
-#embed "../../ios/lib/os/os.swift"
+#embed "../../ios/lib/C/src/memory.c"
 };
 static const uint8_t f100[] = {
-#embed "../../ios/modules/AVFAudio/AVFAudio.swift"
+#embed "../../ios/lib/C/src/native.h"
 };
 static const uint8_t f101[] = {
-#embed "../../ios/modules/AVFoundation/AVFoundation.swift"
+#embed "../../ios/lib/C/src/number.c"
 };
 static const uint8_t f102[] = {
-#embed "../../ios/modules/Accessibility/Accessibility.swift"
+#embed "../../ios/lib/C/src/signal.c"
 };
 static const uint8_t f103[] = {
-#embed "../../ios/modules/AudioToolbox/AudioToolbox.swift"
+#embed "../../ios/lib/C/src/socket.c"
 };
 static const uint8_t f104[] = {
-#embed "../../ios/modules/CoreGraphics/Color.swift"
+#embed "../../ios/lib/C/src/start.c"
 };
 static const uint8_t f105[] = {
-#embed "../../ios/modules/CoreGraphics/Context.swift"
+#embed "../../ios/lib/C/src/stdio.c"
 };
 static const uint8_t f106[] = {
-#embed "../../ios/modules/CoreGraphics/Corners.swift"
+#embed "../../ios/lib/C/src/string.c"
 };
 static const uint8_t f107[] = {
-#embed "../../ios/modules/CoreGraphics/DisplayList.swift"
+#embed "../../ios/lib/C/src/system.c"
 };
 static const uint8_t f108[] = {
-#embed "../../ios/modules/CoreGraphics/Image.swift"
+#embed "../../ios/lib/C/src/thread.c"
 };
 static const uint8_t f109[] = {
-#embed "../../ios/modules/CoreGraphics/Painter.swift"
+#embed "../../ios/lib/C/src/time.c"
 };
 static const uint8_t f110[] = {
-#embed "../../ios/modules/CoreGraphics/Path.swift"
+#embed "../../ios/lib/C/src/wchar.c"
 };
 static const uint8_t f111[] = {
-#embed "../../ios/modules/CoreGraphics/Regions.swift"
+#embed "../../ios/lib/C/src/wide.c"
 };
 static const uint8_t f112[] = {
-#embed "../../ios/modules/CoreMedia/CoreMedia.swift"
+#embed "../../ios/lib/CNIODarwin/CNIODarwin.swift"
 };
 static const uint8_t f113[] = {
-#embed "../../ios/modules/CoreText/CoreText.swift"
+#embed "../../ios/lib/CNIOPosix/CNIOPosix.swift"
 };
 static const uint8_t f114[] = {
-#embed "../../ios/modules/CoreText/Cut.swift"
+#embed "../../ios/lib/Combine/Combine.swift"
 };
 static const uint8_t f115[] = {
-#embed "../../ios/modules/CoreText/Drawing.swift"
+#embed "../../ios/lib/Crypto/Crypto.swift"
 };
 static const uint8_t f116[] = {
-#embed "../../ios/modules/CoreText/Font.swift"
+#embed "../../ios/lib/CryptoKit/Ciphers.swift"
 };
 static const uint8_t f117[] = {
-#embed "../../ios/modules/CoreText/Letters.swift"
+#embed "../../ios/lib/CryptoKit/Curves.swift"
 };
 static const uint8_t f118[] = {
-#embed "../../ios/modules/CoreVideo/CoreVideo.swift"
+#embed "../../ios/lib/CryptoKit/Enclave.swift"
 };
 static const uint8_t f119[] = {
-#embed "../../ios/modules/CryptoKit/CryptoKit.swift"
+#embed "../../ios/lib/CryptoKit/HPKE.swift"
 };
 static const uint8_t f120[] = {
-#embed "../../ios/modules/GameController/GameController.swift"
+#embed "../../ios/lib/CryptoKit/Hashes.swift"
 };
 static const uint8_t f121[] = {
-#embed "../../ios/modules/ImageIO/ImageIO.swift"
+#embed "../../ios/lib/Darwin/Apple.swift"
 };
 static const uint8_t f122[] = {
-#embed "../../ios/modules/JavaScriptCore/JavaScriptCore.swift"
+#embed "../../ios/lib/Darwin/Constants.swift"
 };
 static const uint8_t f123[] = {
-#embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
+#embed "../../ios/lib/Darwin/Darwin.swift"
 };
 static const uint8_t f124[] = {
-#embed "../../ios/modules/Network/Connection.swift"
+#embed "../../ios/lib/Darwin/Errors.swift"
 };
 static const uint8_t f125[] = {
-#embed "../../ios/modules/Network/Network.swift"
+#embed "../../ios/lib/Darwin/Events.swift"
 };
 static const uint8_t f126[] = {
-#embed "../../ios/modules/PDFKit/PDFKit.swift"
+#embed "../../ios/lib/Darwin/Files.swift"
 };
 static const uint8_t f127[] = {
-#embed "../../ios/modules/PhotosUI/PhotosUI.swift"
+#embed "../../ios/lib/Darwin/Folders.swift"
 };
 static const uint8_t f128[] = {
-#embed "../../ios/modules/QuartzCore/Animations.swift"
+#embed "../../ios/lib/Darwin/Memory.swift"
 };
 static const uint8_t f129[] = {
-#embed "../../ios/modules/QuartzCore/Drawing.swift"
+#embed "../../ios/lib/Darwin/Messages.swift"
 };
 static const uint8_t f130[] = {
-#embed "../../ios/modules/QuartzCore/Layers.swift"
+#embed "../../ios/lib/Darwin/Numbers.swift"
 };
 static const uint8_t f131[] = {
-#embed "../../ios/modules/QuartzCore/Movement.swift"
+#embed "../../ios/lib/Darwin/Options.swift"
 };
 static const uint8_t f132[] = {
-#embed "../../ios/modules/QuickLook/QuickLook.swift"
+#embed "../../ios/lib/Darwin/Sockets.swift"
 };
 static const uint8_t f133[] = {
-#embed "../../ios/modules/SafariServices/SafariServices.swift"
+#embed "../../ios/lib/Darwin/Texts.swift"
 };
 static const uint8_t f134[] = {
-#embed "../../ios/modules/Security/Security.swift"
+#embed "../../ios/lib/Darwin/Threads.swift"
 };
 static const uint8_t f135[] = {
-#embed "../../ios/modules/SwiftUI/Accessibility.swift"
+#embed "../../ios/lib/Darwin/Time.swift"
 };
 static const uint8_t f136[] = {
-#embed "../../ios/modules/SwiftUI/Animation.swift"
+#embed "../../ios/lib/Darwin/Types.swift"
 };
 static const uint8_t f137[] = {
-#embed "../../ios/modules/SwiftUI/Bars.swift"
+#embed "../../ios/lib/Dispatch/Data.swift"
 };
 static const uint8_t f138[] = {
-#embed "../../ios/modules/SwiftUI/Boxes.swift"
+#embed "../../ios/lib/Dispatch/Queue.swift"
 };
 static const uint8_t f139[] = {
-#embed "../../ios/modules/SwiftUI/Bridge.swift"
+#embed "../../ios/lib/Dispatch/Time.swift"
 };
 static const uint8_t f140[] = {
-#embed "../../ios/modules/SwiftUI/Carrying.swift"
+#embed "../../ios/lib/Foundation/AccessControl.swift"
 };
 static const uint8_t f141[] = {
-#embed "../../ios/modules/SwiftUI/Controls.swift"
+#embed "../../ios/lib/Foundation/AsyncText.swift"
 };
 static const uint8_t f142[] = {
-#embed "../../ios/modules/SwiftUI/Doing.swift"
+#embed "../../ios/lib/Foundation/AttributedString.swift"
 };
 static const uint8_t f143[] = {
-#embed "../../ios/modules/SwiftUI/Drawing.swift"
+#embed "../../ios/lib/Foundation/Bridge.swift"
 };
 static const uint8_t f144[] = {
-#embed "../../ios/modules/SwiftUI/Gestures.swift"
+#embed "../../ios/lib/Foundation/Bundle.swift"
 };
 static const uint8_t f145[] = {
-#embed "../../ios/modules/SwiftUI/Glass.swift"
+#embed "../../ios/lib/Foundation/Calendar.swift"
 };
 static const uint8_t f146[] = {
-#embed "../../ios/modules/SwiftUI/Graphics.swift"
+#embed "../../ios/lib/Foundation/CalendarSearch.swift"
 };
 static const uint8_t f147[] = {
-#embed "../../ios/modules/SwiftUI/Host.swift"
+#embed "../../ios/lib/Foundation/CharacterSet.swift"
 };
 static const uint8_t f148[] = {
-#embed "../../ios/modules/SwiftUI/Hosted.swift"
+#embed "../../ios/lib/Foundation/Coder.swift"
 };
 static const uint8_t f149[] = {
-#embed "../../ios/modules/SwiftUI/Keys.swift"
+#embed "../../ios/lib/Foundation/Collections.swift"
 };
 static const uint8_t f150[] = {
-#embed "../../ios/modules/SwiftUI/Layout.swift"
+#embed "../../ios/lib/Foundation/Connections.swift"
 };
 static const uint8_t f151[] = {
-#embed "../../ios/modules/SwiftUI/Lazy.swift"
+#embed "../../ios/lib/Foundation/CoreFoundation.swift"
 };
 static const uint8_t f152[] = {
-#embed "../../ios/modules/SwiftUI/Looks.swift"
+#embed "../../ios/lib/Foundation/Credentials.swift"
 };
 static const uint8_t f153[] = {
-#embed "../../ios/modules/SwiftUI/Menus.swift"
+#embed "../../ios/lib/Foundation/Data.swift"
 };
 static const uint8_t f154[] = {
-#embed "../../ios/modules/SwiftUI/Modifiers.swift"
+#embed "../../ios/lib/Foundation/Date.swift"
 };
 static const uint8_t f155[] = {
-#embed "../../ios/modules/SwiftUI/Moving.swift"
+#embed "../../ios/lib/Foundation/DateComponentsFormatter.swift"
 };
 static const uint8_t f156[] = {
-#embed "../../ios/modules/SwiftUI/Nodes.swift"
+#embed "../../ios/lib/Foundation/DateFormatter.swift"
 };
 static const uint8_t f157[] = {
-#embed "../../ios/modules/SwiftUI/Opening.swift"
+#embed "../../ios/lib/Foundation/DatePattern.swift"
 };
 static const uint8_t f158[] = {
-#embed "../../ios/modules/SwiftUI/Phases.swift"
+#embed "../../ios/lib/Foundation/DateStyle.swift"
 };
 static const uint8_t f159[] = {
-#embed "../../ios/modules/SwiftUI/Presenting.swift"
+#embed "../../ios/lib/Foundation/Decimal.swift"
 };
 static const uint8_t f160[] = {
-#embed "../../ios/modules/SwiftUI/Pressing.swift"
+#embed "../../ios/lib/Foundation/DispatchData.swift"
 };
 static const uint8_t f161[] = {
-#embed "../../ios/modules/SwiftUI/Rows.swift"
+#embed "../../ios/lib/Foundation/ErrorCodes.swift"
 };
 static const uint8_t f162[] = {
-#embed "../../ios/modules/SwiftUI/Scrolling.swift"
+#embed "../../ios/lib/Foundation/Errors.swift"
 };
 static const uint8_t f163[] = {
-#embed "../../ios/modules/SwiftUI/Searching.swift"
+#embed "../../ios/lib/Foundation/Export.swift"
 };
 static const uint8_t f164[] = {
-#embed "../../ios/modules/SwiftUI/Shapes.swift"
+#embed "../../ios/lib/Foundation/FileManager.swift"
 };
 static const uint8_t f165[] = {
-#embed "../../ios/modules/SwiftUI/Sides.swift"
+#embed "../../ios/lib/Foundation/Files.swift"
 };
 static const uint8_t f166[] = {
-#embed "../../ios/modules/SwiftUI/Spacing.swift"
+#embed "../../ios/lib/Foundation/FormatStyle.swift"
 };
 static const uint8_t f167[] = {
-#embed "../../ios/modules/SwiftUI/Speaking.swift"
+#embed "../../ios/lib/Foundation/Geometry.swift"
 };
 static const uint8_t f168[] = {
-#embed "../../ios/modules/SwiftUI/Springs.swift"
+#embed "../../ios/lib/Foundation/HTTP2.swift"
 };
 static const uint8_t f169[] = {
-#embed "../../ios/modules/SwiftUI/State.swift"
+#embed "../../ios/lib/Foundation/JSONCoders.swift"
 };
 static const uint8_t f170[] = {
-#embed "../../ios/modules/SwiftUI/Tabs.swift"
+#embed "../../ios/lib/Foundation/JSONText.swift"
 };
 static const uint8_t f171[] = {
-#embed "../../ios/modules/SwiftUI/Text.swift"
+#embed "../../ios/lib/Foundation/Kinds.swift"
 };
 static const uint8_t f172[] = {
-#embed "../../ios/modules/SwiftUI/Touching.swift"
+#embed "../../ios/lib/Foundation/Loading.swift"
 };
 static const uint8_t f173[] = {
-#embed "../../ios/modules/SwiftUI/Tree.swift"
+#embed "../../ios/lib/Foundation/Locale.swift"
 };
 static const uint8_t f174[] = {
-#embed "../../ios/modules/SwiftUI/Values.swift"
+#embed "../../ios/lib/Foundation/LocaleNames.swift"
 };
 static const uint8_t f175[] = {
-#embed "../../ios/modules/SwiftUI/Views.swift"
+#embed "../../ios/lib/Foundation/LocaleTables.swift"
 };
 static const uint8_t f176[] = {
-#embed "../../ios/modules/SwiftUI/Wheels.swift"
+#embed "../../ios/lib/Foundation/Markdown.swift"
 };
 static const uint8_t f177[] = {
-#embed "../../ios/modules/SwiftUI/Words.swift"
+#embed "../../ios/lib/Foundation/Measurement.swift"
 };
 static const uint8_t f178[] = {
-#embed "../../ios/modules/Testing/Testing.swift"
+#embed "../../ios/lib/Foundation/NSAttributedString.swift"
 };
 static const uint8_t f179[] = {
-#embed "../../ios/modules/UIKit/Accessibility.swift"
+#embed "../../ios/lib/Foundation/NSString.swift"
 };
 static const uint8_t f180[] = {
-#embed "../../ios/modules/UIKit/Animating.swift"
+#embed "../../ios/lib/Foundation/Notifications.swift"
 };
 static const uint8_t f181[] = {
-#embed "../../ios/modules/UIKit/Application.swift"
+#embed "../../ios/lib/Foundation/NumberFormatter.swift"
 };
 static const uint8_t f182[] = {
-#embed "../../ios/modules/UIKit/Bars.swift"
+#embed "../../ios/lib/Foundation/NumberText.swift"
 };
 static const uint8_t f183[] = {
-#embed "../../ios/modules/UIKit/Calendar.swift"
+#embed "../../ios/lib/Foundation/Objects.swift"
 };
 static const uint8_t f184[] = {
-#embed "../../ios/modules/UIKit/Choosing.swift"
+#embed "../../ios/lib/Foundation/Operation.swift"
 };
 static const uint8_t f185[] = {
-#embed "../../ios/modules/UIKit/Coasting.swift"
+#embed "../../ios/lib/Foundation/Paths.swift"
 };
 static const uint8_t f186[] = {
-#embed "../../ios/modules/UIKit/Constraints.swift"
+#embed "../../ios/lib/Foundation/Process.swift"
 };
 static const uint8_t f187[] = {
-#embed "../../ios/modules/UIKit/Controllers.swift"
+#embed "../../ios/lib/Foundation/Progress.swift"
 };
 static const uint8_t f188[] = {
-#embed "../../ios/modules/UIKit/Controls.swift"
+#embed "../../ios/lib/Foundation/PropertyList.swift"
 };
 static const uint8_t f189[] = {
-#embed "../../ios/modules/UIKit/Drawing.swift"
+#embed "../../ios/lib/Foundation/PropertyListCoders.swift"
 };
 static const uint8_t f190[] = {
-#embed "../../ios/modules/UIKit/Events.swift"
+#embed "../../ios/lib/Foundation/Ranges.swift"
 };
 static const uint8_t f191[] = {
-#embed "../../ios/modules/UIKit/Fingers.swift"
+#embed "../../ios/lib/Foundation/RegularExpression.swift"
 };
 static const uint8_t f192[] = {
-#embed "../../ios/modules/UIKit/Gestures.swift"
+#embed "../../ios/lib/Foundation/Requests.swift"
 };
 static const uint8_t f193[] = {
-#embed "../../ios/modules/UIKit/Interactions.swift"
+#embed "../../ios/lib/Foundation/RunLoop.swift"
 };
 static const uint8_t f194[] = {
-#embed "../../ios/modules/UIKit/Keyboard.swift"
+#embed "../../ios/lib/Foundation/Runtime.swift"
 };
 static const uint8_t f195[] = {
-#embed "../../ios/modules/UIKit/Lines.swift"
+#embed "../../ios/lib/Foundation/Scanner.swift"
 };
 static const uint8_t f196[] = {
-#embed "../../ios/modules/UIKit/Looks.swift"
+#embed "../../ios/lib/Foundation/SecKeys.swift"
 };
 static const uint8_t f197[] = {
-#embed "../../ios/modules/UIKit/Menus.swift"
+#embed "../../ios/lib/Foundation/SecTexts.swift"
 };
 static const uint8_t f198[] = {
-#embed "../../ios/modules/UIKit/Scroll.swift"
+#embed "../../ios/lib/Foundation/Sharing.swift"
 };
 static const uint8_t f199[] = {
-#embed "../../ios/modules/UIKit/Sheets.swift"
+#embed "../../ios/lib/Foundation/Sockets.swift"
 };
 static const uint8_t f200[] = {
-#embed "../../ios/modules/UIKit/Status.swift"
+#embed "../../ios/lib/Foundation/Streams.swift"
 };
 static const uint8_t f201[] = {
-#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
+#embed "../../ios/lib/Foundation/StringEncoding.swift"
 };
 static const uint8_t f202[] = {
-#embed "../../ios/modules/UIKit/SymbolSizes.swift"
+#embed "../../ios/lib/Foundation/StringFormat.swift"
 };
 static const uint8_t f203[] = {
-#embed "../../ios/modules/UIKit/Symbols.swift"
+#embed "../../ios/lib/Foundation/StringMore.swift"
 };
 static const uint8_t f204[] = {
-#embed "../../ios/modules/UIKit/Text.swift"
+#embed "../../ios/lib/Foundation/StringSearch.swift"
 };
 static const uint8_t f205[] = {
-#embed "../../ios/modules/UIKit/TextInput.swift"
+#embed "../../ios/lib/Foundation/Thread.swift"
 };
 static const uint8_t f206[] = {
-#embed "../../ios/modules/UIKit/Values.swift"
+#embed "../../ios/lib/Foundation/TimeZone.swift"
 };
 static const uint8_t f207[] = {
-#embed "../../ios/modules/UIKit/View.swift"
+#embed "../../ios/lib/Foundation/Trust.swift"
 };
 static const uint8_t f208[] = {
-#embed "../../ios/modules/UIKit/Wheels.swift"
+#embed "../../ios/lib/Foundation/URL.swift"
 };
 static const uint8_t f209[] = {
-#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
+#embed "../../ios/lib/Foundation/URLCache.swift"
 };
 static const uint8_t f210[] = {
-#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
+#embed "../../ios/lib/Foundation/URLParts.swift"
 };
 static const uint8_t f211[] = {
-#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+#embed "../../ios/lib/Foundation/URLProtocol.swift"
 };
 static const uint8_t f212[] = {
-#embed "../../ios/modules/WebKit/WebKit.swift"
+#embed "../../ios/lib/Foundation/URLResource.swift"
 };
 static const uint8_t f213[] = {
-#embed "../../ios/modules/WebRTC/WebRTC.swift"
+#embed "../../ios/lib/Foundation/URLSession.swift"
 };
 static const uint8_t f214[] = {
-#embed "../../ios/modules/XCTest/Assertions.swift"
+#embed "../../ios/lib/Foundation/UUID.swift"
 };
 static const uint8_t f215[] = {
+#embed "../../ios/lib/Foundation/UserDefaults.swift"
+};
+static const uint8_t f216[] = {
+#embed "../../ios/lib/Native/Crypt.swift"
+};
+static const uint8_t f217[] = {
+#embed "../../ios/lib/Native/DER.swift"
+};
+static const uint8_t f218[] = {
+#embed "../../ios/lib/Native/Interfaces.swift"
+};
+static const uint8_t f219[] = {
+#embed "../../ios/lib/Native/Keys.swift"
+};
+static const uint8_t f220[] = {
+#embed "../../ios/lib/Native/Named.swift"
+};
+static const uint8_t f221[] = {
+#embed "../../ios/lib/Native/Names.swift"
+};
+static const uint8_t f222[] = {
+#embed "../../ios/lib/Native/Secure.swift"
+};
+static const uint8_t f223[] = {
+#embed "../../ios/lib/Native/Shapes.swift"
+};
+static const uint8_t f224[] = {
+#embed "../../ios/lib/Native/Sockets.swift"
+};
+static const uint8_t f225[] = {
+#embed "../../ios/lib/Native/System.swift"
+};
+static const uint8_t f226[] = {
+#embed "../../ios/lib/Native/Unpacker.swift"
+};
+static const uint8_t f227[] = {
+#embed "../../ios/lib/Native/Unready.swift"
+};
+static const uint8_t f228[] = {
+#embed "../../ios/lib/Native/Waiting.swift"
+};
+static const uint8_t f229[] = {
+#embed "../../ios/lib/OSLog/OSLog.swift"
+};
+static const uint8_t f230[] = {
+#embed "../../ios/lib/Observation/Observation.swift"
+};
+static const uint8_t f231[] = {
+#embed "../../ios/lib/PackageDescription/PackageDescription.swift"
+};
+static const uint8_t f232[] = {
+#embed "../../ios/lib/PackageDescription/Targets.swift"
+};
+static const uint8_t f233[] = {
+#embed "../../ios/lib/Regex/Engine.swift"
+};
+static const uint8_t f234[] = {
+#embed "../../ios/lib/Regex/Parser.swift"
+};
+static const uint8_t f235[] = {
+#embed "../../ios/lib/Regex/Regex.swift"
+};
+static const uint8_t f236[] = {
+#embed "../../ios/lib/Swift/Array.swift"
+};
+static const uint8_t f237[] = {
+#embed "../../ios/lib/Swift/Codable.swift"
+};
+static const uint8_t f238[] = {
+#embed "../../ios/lib/Swift/Collection.swift"
+};
+static const uint8_t f239[] = {
+#embed "../../ios/lib/Swift/Concurrency.swift"
+};
+static const uint8_t f240[] = {
+#embed "../../ios/lib/Swift/Core.swift"
+};
+static const uint8_t f241[] = {
+#embed "../../ios/lib/Swift/Dictionary.swift"
+};
+static const uint8_t f242[] = {
+#embed "../../ios/lib/Swift/Floats.swift"
+};
+static const uint8_t f243[] = {
+#embed "../../ios/lib/Swift/Integers.swift"
+};
+static const uint8_t f244[] = {
+#embed "../../ios/lib/Swift/KeyPath.swift"
+};
+static const uint8_t f245[] = {
+#embed "../../ios/lib/Swift/Memory.swift"
+};
+static const uint8_t f246[] = {
+#embed "../../ios/lib/Swift/Numbers.swift"
+};
+static const uint8_t f247[] = {
+#embed "../../ios/lib/Swift/Optional.swift"
+};
+static const uint8_t f248[] = {
+#embed "../../ios/lib/Swift/Output.swift"
+};
+static const uint8_t f249[] = {
+#embed "../../ios/lib/Swift/Pointers.swift"
+};
+static const uint8_t f250[] = {
+#embed "../../ios/lib/Swift/Range.swift"
+};
+static const uint8_t f251[] = {
+#embed "../../ios/lib/Swift/Sequence.swift"
+};
+static const uint8_t f252[] = {
+#embed "../../ios/lib/Swift/Span.swift"
+};
+static const uint8_t f253[] = {
+#embed "../../ios/lib/Swift/String.swift"
+};
+static const uint8_t f254[] = {
+#embed "../../ios/lib/Swift/Vectors.swift"
+};
+static const uint8_t f255[] = {
+#embed "../../ios/lib/Swift/Wide.swift"
+};
+static const uint8_t f256[] = {
+#embed "../../ios/lib/os/os.swift"
+};
+static const uint8_t f257[] = {
+#embed "../../ios/lib/zlib/Zlib.swift"
+};
+static const uint8_t f258[] = {
+#embed "../../ios/modules/AVFAudio/AVFAudio.swift"
+};
+static const uint8_t f259[] = {
+#embed "../../ios/modules/AVFoundation/AVFoundation.swift"
+};
+static const uint8_t f260[] = {
+#embed "../../ios/modules/Accessibility/Accessibility.swift"
+};
+static const uint8_t f261[] = {
+#embed "../../ios/modules/AudioToolbox/AudioToolbox.swift"
+};
+static const uint8_t f262[] = {
+#embed "../../ios/modules/CoreGraphics/Color.swift"
+};
+static const uint8_t f263[] = {
+#embed "../../ios/modules/CoreGraphics/Context.swift"
+};
+static const uint8_t f264[] = {
+#embed "../../ios/modules/CoreGraphics/Corners.swift"
+};
+static const uint8_t f265[] = {
+#embed "../../ios/modules/CoreGraphics/DisplayList.swift"
+};
+static const uint8_t f266[] = {
+#embed "../../ios/modules/CoreGraphics/Image.swift"
+};
+static const uint8_t f267[] = {
+#embed "../../ios/modules/CoreGraphics/Painter.swift"
+};
+static const uint8_t f268[] = {
+#embed "../../ios/modules/CoreGraphics/Path.swift"
+};
+static const uint8_t f269[] = {
+#embed "../../ios/modules/CoreGraphics/Regions.swift"
+};
+static const uint8_t f270[] = {
+#embed "../../ios/modules/CoreMedia/CoreMedia.swift"
+};
+static const uint8_t f271[] = {
+#embed "../../ios/modules/CoreText/CoreText.swift"
+};
+static const uint8_t f272[] = {
+#embed "../../ios/modules/CoreText/Cut.swift"
+};
+static const uint8_t f273[] = {
+#embed "../../ios/modules/CoreText/Drawing.swift"
+};
+static const uint8_t f274[] = {
+#embed "../../ios/modules/CoreText/Font.swift"
+};
+static const uint8_t f275[] = {
+#embed "../../ios/modules/CoreText/Letters.swift"
+};
+static const uint8_t f276[] = {
+#embed "../../ios/modules/CoreVideo/CoreVideo.swift"
+};
+static const uint8_t f277[] = {
+#embed "../../ios/modules/GameController/GameController.swift"
+};
+static const uint8_t f278[] = {
+#embed "../../ios/modules/ImageIO/ImageIO.swift"
+};
+static const uint8_t f279[] = {
+#embed "../../ios/modules/JavaScriptCore/JavaScriptCore.swift"
+};
+static const uint8_t f280[] = {
+#embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift"
+};
+static const uint8_t f281[] = {
+#embed "../../ios/modules/Network/Connection.swift"
+};
+static const uint8_t f282[] = {
+#embed "../../ios/modules/Network/Network.swift"
+};
+static const uint8_t f283[] = {
+#embed "../../ios/modules/Network/TLS.swift"
+};
+static const uint8_t f284[] = {
+#embed "../../ios/modules/Network/WebSocket.swift"
+};
+static const uint8_t f285[] = {
+#embed "../../ios/modules/PDFKit/PDFKit.swift"
+};
+static const uint8_t f286[] = {
+#embed "../../ios/modules/PhotosUI/PhotosUI.swift"
+};
+static const uint8_t f287[] = {
+#embed "../../ios/modules/QuartzCore/Animations.swift"
+};
+static const uint8_t f288[] = {
+#embed "../../ios/modules/QuartzCore/Drawing.swift"
+};
+static const uint8_t f289[] = {
+#embed "../../ios/modules/QuartzCore/Layers.swift"
+};
+static const uint8_t f290[] = {
+#embed "../../ios/modules/QuartzCore/Movement.swift"
+};
+static const uint8_t f291[] = {
+#embed "../../ios/modules/QuickLook/QuickLook.swift"
+};
+static const uint8_t f292[] = {
+#embed "../../ios/modules/SafariServices/SafariServices.swift"
+};
+static const uint8_t f293[] = {
+#embed "../../ios/modules/Security/Keychain.swift"
+};
+static const uint8_t f294[] = {
+#embed "../../ios/modules/Security/Names.swift"
+};
+static const uint8_t f295[] = {
+#embed "../../ios/modules/Security/Security.swift"
+};
+static const uint8_t f296[] = {
+#embed "../../ios/modules/SwiftUI/Accessibility.swift"
+};
+static const uint8_t f297[] = {
+#embed "../../ios/modules/SwiftUI/Animation.swift"
+};
+static const uint8_t f298[] = {
+#embed "../../ios/modules/SwiftUI/Bars.swift"
+};
+static const uint8_t f299[] = {
+#embed "../../ios/modules/SwiftUI/Boxes.swift"
+};
+static const uint8_t f300[] = {
+#embed "../../ios/modules/SwiftUI/Bridge.swift"
+};
+static const uint8_t f301[] = {
+#embed "../../ios/modules/SwiftUI/Carrying.swift"
+};
+static const uint8_t f302[] = {
+#embed "../../ios/modules/SwiftUI/Controls.swift"
+};
+static const uint8_t f303[] = {
+#embed "../../ios/modules/SwiftUI/Doing.swift"
+};
+static const uint8_t f304[] = {
+#embed "../../ios/modules/SwiftUI/Drawing.swift"
+};
+static const uint8_t f305[] = {
+#embed "../../ios/modules/SwiftUI/Gestures.swift"
+};
+static const uint8_t f306[] = {
+#embed "../../ios/modules/SwiftUI/Glass.swift"
+};
+static const uint8_t f307[] = {
+#embed "../../ios/modules/SwiftUI/Graphics.swift"
+};
+static const uint8_t f308[] = {
+#embed "../../ios/modules/SwiftUI/Host.swift"
+};
+static const uint8_t f309[] = {
+#embed "../../ios/modules/SwiftUI/Hosted.swift"
+};
+static const uint8_t f310[] = {
+#embed "../../ios/modules/SwiftUI/Keys.swift"
+};
+static const uint8_t f311[] = {
+#embed "../../ios/modules/SwiftUI/Layout.swift"
+};
+static const uint8_t f312[] = {
+#embed "../../ios/modules/SwiftUI/Lazy.swift"
+};
+static const uint8_t f313[] = {
+#embed "../../ios/modules/SwiftUI/Looks.swift"
+};
+static const uint8_t f314[] = {
+#embed "../../ios/modules/SwiftUI/Menus.swift"
+};
+static const uint8_t f315[] = {
+#embed "../../ios/modules/SwiftUI/Modifiers.swift"
+};
+static const uint8_t f316[] = {
+#embed "../../ios/modules/SwiftUI/Moving.swift"
+};
+static const uint8_t f317[] = {
+#embed "../../ios/modules/SwiftUI/Nodes.swift"
+};
+static const uint8_t f318[] = {
+#embed "../../ios/modules/SwiftUI/Opening.swift"
+};
+static const uint8_t f319[] = {
+#embed "../../ios/modules/SwiftUI/Phases.swift"
+};
+static const uint8_t f320[] = {
+#embed "../../ios/modules/SwiftUI/Presenting.swift"
+};
+static const uint8_t f321[] = {
+#embed "../../ios/modules/SwiftUI/Pressing.swift"
+};
+static const uint8_t f322[] = {
+#embed "../../ios/modules/SwiftUI/Rows.swift"
+};
+static const uint8_t f323[] = {
+#embed "../../ios/modules/SwiftUI/Scrolling.swift"
+};
+static const uint8_t f324[] = {
+#embed "../../ios/modules/SwiftUI/Searching.swift"
+};
+static const uint8_t f325[] = {
+#embed "../../ios/modules/SwiftUI/Shapes.swift"
+};
+static const uint8_t f326[] = {
+#embed "../../ios/modules/SwiftUI/Sides.swift"
+};
+static const uint8_t f327[] = {
+#embed "../../ios/modules/SwiftUI/Spacing.swift"
+};
+static const uint8_t f328[] = {
+#embed "../../ios/modules/SwiftUI/Speaking.swift"
+};
+static const uint8_t f329[] = {
+#embed "../../ios/modules/SwiftUI/Springs.swift"
+};
+static const uint8_t f330[] = {
+#embed "../../ios/modules/SwiftUI/State.swift"
+};
+static const uint8_t f331[] = {
+#embed "../../ios/modules/SwiftUI/Tabs.swift"
+};
+static const uint8_t f332[] = {
+#embed "../../ios/modules/SwiftUI/Text.swift"
+};
+static const uint8_t f333[] = {
+#embed "../../ios/modules/SwiftUI/Touching.swift"
+};
+static const uint8_t f334[] = {
+#embed "../../ios/modules/SwiftUI/Tree.swift"
+};
+static const uint8_t f335[] = {
+#embed "../../ios/modules/SwiftUI/Values.swift"
+};
+static const uint8_t f336[] = {
+#embed "../../ios/modules/SwiftUI/Views.swift"
+};
+static const uint8_t f337[] = {
+#embed "../../ios/modules/SwiftUI/Wheels.swift"
+};
+static const uint8_t f338[] = {
+#embed "../../ios/modules/SwiftUI/Words.swift"
+};
+static const uint8_t f339[] = {
+#embed "../../ios/modules/Testing/Testing.swift"
+};
+static const uint8_t f340[] = {
+#embed "../../ios/modules/UIKit/Accessibility.swift"
+};
+static const uint8_t f341[] = {
+#embed "../../ios/modules/UIKit/Animating.swift"
+};
+static const uint8_t f342[] = {
+#embed "../../ios/modules/UIKit/Application.swift"
+};
+static const uint8_t f343[] = {
+#embed "../../ios/modules/UIKit/Bars.swift"
+};
+static const uint8_t f344[] = {
+#embed "../../ios/modules/UIKit/Calendar.swift"
+};
+static const uint8_t f345[] = {
+#embed "../../ios/modules/UIKit/Choosing.swift"
+};
+static const uint8_t f346[] = {
+#embed "../../ios/modules/UIKit/Coasting.swift"
+};
+static const uint8_t f347[] = {
+#embed "../../ios/modules/UIKit/Constraints.swift"
+};
+static const uint8_t f348[] = {
+#embed "../../ios/modules/UIKit/Controllers.swift"
+};
+static const uint8_t f349[] = {
+#embed "../../ios/modules/UIKit/Controls.swift"
+};
+static const uint8_t f350[] = {
+#embed "../../ios/modules/UIKit/Drawing.swift"
+};
+static const uint8_t f351[] = {
+#embed "../../ios/modules/UIKit/Events.swift"
+};
+static const uint8_t f352[] = {
+#embed "../../ios/modules/UIKit/Fingers.swift"
+};
+static const uint8_t f353[] = {
+#embed "../../ios/modules/UIKit/Gestures.swift"
+};
+static const uint8_t f354[] = {
+#embed "../../ios/modules/UIKit/Interactions.swift"
+};
+static const uint8_t f355[] = {
+#embed "../../ios/modules/UIKit/Keyboard.swift"
+};
+static const uint8_t f356[] = {
+#embed "../../ios/modules/UIKit/Lines.swift"
+};
+static const uint8_t f357[] = {
+#embed "../../ios/modules/UIKit/Looks.swift"
+};
+static const uint8_t f358[] = {
+#embed "../../ios/modules/UIKit/Menus.swift"
+};
+static const uint8_t f359[] = {
+#embed "../../ios/modules/UIKit/Scroll.swift"
+};
+static const uint8_t f360[] = {
+#embed "../../ios/modules/UIKit/Sheets.swift"
+};
+static const uint8_t f361[] = {
+#embed "../../ios/modules/UIKit/Status.swift"
+};
+static const uint8_t f362[] = {
+#embed "../../ios/modules/UIKit/SymbolDrawings.swift"
+};
+static const uint8_t f363[] = {
+#embed "../../ios/modules/UIKit/SymbolSizes.swift"
+};
+static const uint8_t f364[] = {
+#embed "../../ios/modules/UIKit/Symbols.swift"
+};
+static const uint8_t f365[] = {
+#embed "../../ios/modules/UIKit/Text.swift"
+};
+static const uint8_t f366[] = {
+#embed "../../ios/modules/UIKit/TextInput.swift"
+};
+static const uint8_t f367[] = {
+#embed "../../ios/modules/UIKit/Values.swift"
+};
+static const uint8_t f368[] = {
+#embed "../../ios/modules/UIKit/View.swift"
+};
+static const uint8_t f369[] = {
+#embed "../../ios/modules/UIKit/Wheels.swift"
+};
+static const uint8_t f370[] = {
+#embed "../../ios/modules/UniformTypeIdentifiers/UTType.swift"
+};
+static const uint8_t f371[] = {
+#embed "../../ios/modules/UserNotifications/UserNotifications.swift"
+};
+static const uint8_t f372[] = {
+#embed "../../ios/modules/VideoToolbox/VideoToolbox.swift"
+};
+static const uint8_t f373[] = {
+#embed "../../ios/modules/WebKit/WebKit.swift"
+};
+static const uint8_t f374[] = {
+#embed "../../ios/modules/WebRTC/WebRTC.swift"
+};
+static const uint8_t f375[] = {
+#embed "../../ios/modules/XCTest/Assertions.swift"
+};
+static const uint8_t f376[] = {
 #embed "../../ios/modules/XCTest/XCTest.swift"
 };
 
@@ -656,222 +1139,383 @@ static const struct {
   const uint8_t *text;
   size_t length;
 } files[] = {
-    {"lib/Combine/Combine.swift", f0, sizeof f0},
-    {"lib/Darwin/Apple.swift", f1, sizeof f1},
-    {"lib/Darwin/Darwin.swift", f2, sizeof f2},
-    {"lib/Darwin/Errors.swift", f3, sizeof f3},
-    {"lib/Darwin/Files.swift", f4, sizeof f4},
-    {"lib/Darwin/Memory.swift", f5, sizeof f5},
-    {"lib/Darwin/Texts.swift", f6, sizeof f6},
-    {"lib/Darwin/Threads.swift", f7, sizeof f7},
-    {"lib/Darwin/Time.swift", f8, sizeof f8},
-    {"lib/Dispatch/Queue.swift", f9, sizeof f9},
-    {"lib/Dispatch/Time.swift", f10, sizeof f10},
-    {"lib/Foundation/AttributedString.swift", f11, sizeof f11},
-    {"lib/Foundation/Bridge.swift", f12, sizeof f12},
-    {"lib/Foundation/Bundle.swift", f13, sizeof f13},
-    {"lib/Foundation/Calendar.swift", f14, sizeof f14},
-    {"lib/Foundation/CalendarSearch.swift", f15, sizeof f15},
-    {"lib/Foundation/CharacterSet.swift", f16, sizeof f16},
-    {"lib/Foundation/Coder.swift", f17, sizeof f17},
-    {"lib/Foundation/Collections.swift", f18, sizeof f18},
-    {"lib/Foundation/CoreFoundation.swift", f19, sizeof f19},
-    {"lib/Foundation/Data.swift", f20, sizeof f20},
-    {"lib/Foundation/Date.swift", f21, sizeof f21},
-    {"lib/Foundation/DateComponentsFormatter.swift", f22, sizeof f22},
-    {"lib/Foundation/DateFormatter.swift", f23, sizeof f23},
-    {"lib/Foundation/DatePattern.swift", f24, sizeof f24},
-    {"lib/Foundation/DateStyle.swift", f25, sizeof f25},
-    {"lib/Foundation/Decimal.swift", f26, sizeof f26},
-    {"lib/Foundation/ErrorCodes.swift", f27, sizeof f27},
-    {"lib/Foundation/Errors.swift", f28, sizeof f28},
-    {"lib/Foundation/Export.swift", f29, sizeof f29},
-    {"lib/Foundation/FileManager.swift", f30, sizeof f30},
-    {"lib/Foundation/Files.swift", f31, sizeof f31},
-    {"lib/Foundation/FormatStyle.swift", f32, sizeof f32},
-    {"lib/Foundation/Geometry.swift", f33, sizeof f33},
-    {"lib/Foundation/JSONCoders.swift", f34, sizeof f34},
-    {"lib/Foundation/JSONText.swift", f35, sizeof f35},
-    {"lib/Foundation/Locale.swift", f36, sizeof f36},
-    {"lib/Foundation/LocaleNames.swift", f37, sizeof f37},
-    {"lib/Foundation/LocaleTables.swift", f38, sizeof f38},
-    {"lib/Foundation/Markdown.swift", f39, sizeof f39},
-    {"lib/Foundation/Math.swift", f40, sizeof f40},
-    {"lib/Foundation/Measurement.swift", f41, sizeof f41},
-    {"lib/Foundation/NSAttributedString.swift", f42, sizeof f42},
-    {"lib/Foundation/NSString.swift", f43, sizeof f43},
-    {"lib/Foundation/Notifications.swift", f44, sizeof f44},
-    {"lib/Foundation/NumberFormatter.swift", f45, sizeof f45},
-    {"lib/Foundation/NumberText.swift", f46, sizeof f46},
-    {"lib/Foundation/Objects.swift", f47, sizeof f47},
-    {"lib/Foundation/Operation.swift", f48, sizeof f48},
-    {"lib/Foundation/Paths.swift", f49, sizeof f49},
-    {"lib/Foundation/Process.swift", f50, sizeof f50},
-    {"lib/Foundation/Progress.swift", f51, sizeof f51},
-    {"lib/Foundation/PropertyList.swift", f52, sizeof f52},
-    {"lib/Foundation/PropertyListCoders.swift", f53, sizeof f53},
-    {"lib/Foundation/Ranges.swift", f54, sizeof f54},
-    {"lib/Foundation/RegularExpression.swift", f55, sizeof f55},
-    {"lib/Foundation/Requests.swift", f56, sizeof f56},
-    {"lib/Foundation/RunLoop.swift", f57, sizeof f57},
-    {"lib/Foundation/Runtime.swift", f58, sizeof f58},
-    {"lib/Foundation/Scanner.swift", f59, sizeof f59},
-    {"lib/Foundation/Sharing.swift", f60, sizeof f60},
-    {"lib/Foundation/StringEncoding.swift", f61, sizeof f61},
-    {"lib/Foundation/StringFormat.swift", f62, sizeof f62},
-    {"lib/Foundation/StringMore.swift", f63, sizeof f63},
-    {"lib/Foundation/StringSearch.swift", f64, sizeof f64},
-    {"lib/Foundation/Thread.swift", f65, sizeof f65},
-    {"lib/Foundation/TimeZone.swift", f66, sizeof f66},
-    {"lib/Foundation/URL.swift", f67, sizeof f67},
-    {"lib/Foundation/URLParts.swift", f68, sizeof f68},
-    {"lib/Foundation/URLResource.swift", f69, sizeof f69},
-    {"lib/Foundation/UUID.swift", f70, sizeof f70},
-    {"lib/Foundation/UserDefaults.swift", f71, sizeof f71},
-    {"lib/Native/Named.swift", f72, sizeof f72},
-    {"lib/Native/Shapes.swift", f73, sizeof f73},
-    {"lib/Native/System.swift", f74, sizeof f74},
-    {"lib/Native/Unready.swift", f75, sizeof f75},
-    {"lib/Native/Waiting.swift", f76, sizeof f76},
-    {"lib/OSLog/OSLog.swift", f77, sizeof f77},
-    {"lib/Observation/Observation.swift", f78, sizeof f78},
-    {"lib/Regex/Engine.swift", f79, sizeof f79},
-    {"lib/Regex/Parser.swift", f80, sizeof f80},
-    {"lib/Regex/Regex.swift", f81, sizeof f81},
-    {"lib/Swift/Array.swift", f82, sizeof f82},
-    {"lib/Swift/Codable.swift", f83, sizeof f83},
-    {"lib/Swift/Collection.swift", f84, sizeof f84},
-    {"lib/Swift/Concurrency.swift", f85, sizeof f85},
-    {"lib/Swift/Core.swift", f86, sizeof f86},
-    {"lib/Swift/Dictionary.swift", f87, sizeof f87},
-    {"lib/Swift/Floats.swift", f88, sizeof f88},
-    {"lib/Swift/Integers.swift", f89, sizeof f89},
-    {"lib/Swift/KeyPath.swift", f90, sizeof f90},
-    {"lib/Swift/Numbers.swift", f91, sizeof f91},
-    {"lib/Swift/Optional.swift", f92, sizeof f92},
-    {"lib/Swift/Output.swift", f93, sizeof f93},
-    {"lib/Swift/Pointers.swift", f94, sizeof f94},
-    {"lib/Swift/Range.swift", f95, sizeof f95},
-    {"lib/Swift/Sequence.swift", f96, sizeof f96},
-    {"lib/Swift/String.swift", f97, sizeof f97},
-    {"lib/Swift/Wide.swift", f98, sizeof f98},
-    {"lib/os/os.swift", f99, sizeof f99},
-    {"modules/AVFAudio/AVFAudio.swift", f100, sizeof f100},
-    {"modules/AVFoundation/AVFoundation.swift", f101, sizeof f101},
-    {"modules/Accessibility/Accessibility.swift", f102, sizeof f102},
-    {"modules/AudioToolbox/AudioToolbox.swift", f103, sizeof f103},
-    {"modules/CoreGraphics/Color.swift", f104, sizeof f104},
-    {"modules/CoreGraphics/Context.swift", f105, sizeof f105},
-    {"modules/CoreGraphics/Corners.swift", f106, sizeof f106},
-    {"modules/CoreGraphics/DisplayList.swift", f107, sizeof f107},
-    {"modules/CoreGraphics/Image.swift", f108, sizeof f108},
-    {"modules/CoreGraphics/Painter.swift", f109, sizeof f109},
-    {"modules/CoreGraphics/Path.swift", f110, sizeof f110},
-    {"modules/CoreGraphics/Regions.swift", f111, sizeof f111},
-    {"modules/CoreMedia/CoreMedia.swift", f112, sizeof f112},
-    {"modules/CoreText/CoreText.swift", f113, sizeof f113},
-    {"modules/CoreText/Cut.swift", f114, sizeof f114},
-    {"modules/CoreText/Drawing.swift", f115, sizeof f115},
-    {"modules/CoreText/Font.swift", f116, sizeof f116},
-    {"modules/CoreText/Letters.swift", f117, sizeof f117},
-    {"modules/CoreVideo/CoreVideo.swift", f118, sizeof f118},
-    {"modules/CryptoKit/CryptoKit.swift", f119, sizeof f119},
-    {"modules/GameController/GameController.swift", f120, sizeof f120},
-    {"modules/ImageIO/ImageIO.swift", f121, sizeof f121},
-    {"modules/JavaScriptCore/JavaScriptCore.swift", f122, sizeof f122},
-    {"modules/NaturalLanguage/NaturalLanguage.swift", f123, sizeof f123},
-    {"modules/Network/Connection.swift", f124, sizeof f124},
-    {"modules/Network/Network.swift", f125, sizeof f125},
-    {"modules/PDFKit/PDFKit.swift", f126, sizeof f126},
-    {"modules/PhotosUI/PhotosUI.swift", f127, sizeof f127},
-    {"modules/QuartzCore/Animations.swift", f128, sizeof f128},
-    {"modules/QuartzCore/Drawing.swift", f129, sizeof f129},
-    {"modules/QuartzCore/Layers.swift", f130, sizeof f130},
-    {"modules/QuartzCore/Movement.swift", f131, sizeof f131},
-    {"modules/QuickLook/QuickLook.swift", f132, sizeof f132},
-    {"modules/SafariServices/SafariServices.swift", f133, sizeof f133},
-    {"modules/Security/Security.swift", f134, sizeof f134},
-    {"modules/SwiftUI/Accessibility.swift", f135, sizeof f135},
-    {"modules/SwiftUI/Animation.swift", f136, sizeof f136},
-    {"modules/SwiftUI/Bars.swift", f137, sizeof f137},
-    {"modules/SwiftUI/Boxes.swift", f138, sizeof f138},
-    {"modules/SwiftUI/Bridge.swift", f139, sizeof f139},
-    {"modules/SwiftUI/Carrying.swift", f140, sizeof f140},
-    {"modules/SwiftUI/Controls.swift", f141, sizeof f141},
-    {"modules/SwiftUI/Doing.swift", f142, sizeof f142},
-    {"modules/SwiftUI/Drawing.swift", f143, sizeof f143},
-    {"modules/SwiftUI/Gestures.swift", f144, sizeof f144},
-    {"modules/SwiftUI/Glass.swift", f145, sizeof f145},
-    {"modules/SwiftUI/Graphics.swift", f146, sizeof f146},
-    {"modules/SwiftUI/Host.swift", f147, sizeof f147},
-    {"modules/SwiftUI/Hosted.swift", f148, sizeof f148},
-    {"modules/SwiftUI/Keys.swift", f149, sizeof f149},
-    {"modules/SwiftUI/Layout.swift", f150, sizeof f150},
-    {"modules/SwiftUI/Lazy.swift", f151, sizeof f151},
-    {"modules/SwiftUI/Looks.swift", f152, sizeof f152},
-    {"modules/SwiftUI/Menus.swift", f153, sizeof f153},
-    {"modules/SwiftUI/Modifiers.swift", f154, sizeof f154},
-    {"modules/SwiftUI/Moving.swift", f155, sizeof f155},
-    {"modules/SwiftUI/Nodes.swift", f156, sizeof f156},
-    {"modules/SwiftUI/Opening.swift", f157, sizeof f157},
-    {"modules/SwiftUI/Phases.swift", f158, sizeof f158},
-    {"modules/SwiftUI/Presenting.swift", f159, sizeof f159},
-    {"modules/SwiftUI/Pressing.swift", f160, sizeof f160},
-    {"modules/SwiftUI/Rows.swift", f161, sizeof f161},
-    {"modules/SwiftUI/Scrolling.swift", f162, sizeof f162},
-    {"modules/SwiftUI/Searching.swift", f163, sizeof f163},
-    {"modules/SwiftUI/Shapes.swift", f164, sizeof f164},
-    {"modules/SwiftUI/Sides.swift", f165, sizeof f165},
-    {"modules/SwiftUI/Spacing.swift", f166, sizeof f166},
-    {"modules/SwiftUI/Speaking.swift", f167, sizeof f167},
-    {"modules/SwiftUI/Springs.swift", f168, sizeof f168},
-    {"modules/SwiftUI/State.swift", f169, sizeof f169},
-    {"modules/SwiftUI/Tabs.swift", f170, sizeof f170},
-    {"modules/SwiftUI/Text.swift", f171, sizeof f171},
-    {"modules/SwiftUI/Touching.swift", f172, sizeof f172},
-    {"modules/SwiftUI/Tree.swift", f173, sizeof f173},
-    {"modules/SwiftUI/Values.swift", f174, sizeof f174},
-    {"modules/SwiftUI/Views.swift", f175, sizeof f175},
-    {"modules/SwiftUI/Wheels.swift", f176, sizeof f176},
-    {"modules/SwiftUI/Words.swift", f177, sizeof f177},
-    {"modules/Testing/Testing.swift", f178, sizeof f178},
-    {"modules/UIKit/Accessibility.swift", f179, sizeof f179},
-    {"modules/UIKit/Animating.swift", f180, sizeof f180},
-    {"modules/UIKit/Application.swift", f181, sizeof f181},
-    {"modules/UIKit/Bars.swift", f182, sizeof f182},
-    {"modules/UIKit/Calendar.swift", f183, sizeof f183},
-    {"modules/UIKit/Choosing.swift", f184, sizeof f184},
-    {"modules/UIKit/Coasting.swift", f185, sizeof f185},
-    {"modules/UIKit/Constraints.swift", f186, sizeof f186},
-    {"modules/UIKit/Controllers.swift", f187, sizeof f187},
-    {"modules/UIKit/Controls.swift", f188, sizeof f188},
-    {"modules/UIKit/Drawing.swift", f189, sizeof f189},
-    {"modules/UIKit/Events.swift", f190, sizeof f190},
-    {"modules/UIKit/Fingers.swift", f191, sizeof f191},
-    {"modules/UIKit/Gestures.swift", f192, sizeof f192},
-    {"modules/UIKit/Interactions.swift", f193, sizeof f193},
-    {"modules/UIKit/Keyboard.swift", f194, sizeof f194},
-    {"modules/UIKit/Lines.swift", f195, sizeof f195},
-    {"modules/UIKit/Looks.swift", f196, sizeof f196},
-    {"modules/UIKit/Menus.swift", f197, sizeof f197},
-    {"modules/UIKit/Scroll.swift", f198, sizeof f198},
-    {"modules/UIKit/Sheets.swift", f199, sizeof f199},
-    {"modules/UIKit/Status.swift", f200, sizeof f200},
-    {"modules/UIKit/SymbolDrawings.swift", f201, sizeof f201},
-    {"modules/UIKit/SymbolSizes.swift", f202, sizeof f202},
-    {"modules/UIKit/Symbols.swift", f203, sizeof f203},
-    {"modules/UIKit/Text.swift", f204, sizeof f204},
-    {"modules/UIKit/TextInput.swift", f205, sizeof f205},
-    {"modules/UIKit/Values.swift", f206, sizeof f206},
-    {"modules/UIKit/View.swift", f207, sizeof f207},
-    {"modules/UIKit/Wheels.swift", f208, sizeof f208},
-    {"modules/UniformTypeIdentifiers/UTType.swift", f209, sizeof f209},
-    {"modules/UserNotifications/UserNotifications.swift", f210, sizeof f210},
-    {"modules/VideoToolbox/VideoToolbox.swift", f211, sizeof f211},
-    {"modules/WebKit/WebKit.swift", f212, sizeof f212},
-    {"modules/WebRTC/WebRTC.swift", f213, sizeof f213},
-    {"modules/XCTest/Assertions.swift", f214, sizeof f214},
-    {"modules/XCTest/XCTest.swift", f215, sizeof f215},
+    {"lib/Builtin/Builtin.swift", f0, sizeof f0},
+    {"lib/C/include/Availability.h", f1, sizeof f1},
+    {"lib/C/include/AvailabilityMacros.h", f2, sizeof f2},
+    {"lib/C/include/TargetConditionals.h", f3, sizeof f3},
+    {"lib/C/include/_types.h", f4, sizeof f4},
+    {"lib/C/include/alloca.h", f5, sizeof f5},
+    {"lib/C/include/assert.h", f6, sizeof f6},
+    {"lib/C/include/byteswap.h", f7, sizeof f7},
+    {"lib/C/include/ctype.h", f8, sizeof f8},
+    {"lib/C/include/dirent.h", f9, sizeof f9},
+    {"lib/C/include/dlfcn.h", f10, sizeof f10},
+    {"lib/C/include/endian.h", f11, sizeof f11},
+    {"lib/C/include/errno.h", f12, sizeof f12},
+    {"lib/C/include/fcntl.h", f13, sizeof f13},
+    {"lib/C/include/features.h", f14, sizeof f14},
+    {"lib/C/include/fenv.h", f15, sizeof f15},
+    {"lib/C/include/float.h", f16, sizeof f16},
+    {"lib/C/include/fts.h", f17, sizeof f17},
+    {"lib/C/include/getopt.h", f18, sizeof f18},
+    {"lib/C/include/ifaddrs.h", f19, sizeof f19},
+    {"lib/C/include/inttypes.h", f20, sizeof f20},
+    {"lib/C/include/iso646.h", f21, sizeof f21},
+    {"lib/C/include/limits.h", f22, sizeof f22},
+    {"lib/C/include/locale.h", f23, sizeof f23},
+    {"lib/C/include/malloc.h", f24, sizeof f24},
+    {"lib/C/include/math.h", f25, sizeof f25},
+    {"lib/C/include/netdb.h", f26, sizeof f26},
+    {"lib/C/include/poll.h", f27, sizeof f27},
+    {"lib/C/include/pthread.h", f28, sizeof f28},
+    {"lib/C/include/sched.h", f29, sizeof f29},
+    {"lib/C/include/setjmp.h", f30, sizeof f30},
+    {"lib/C/include/signal.h", f31, sizeof f31},
+    {"lib/C/include/stdalign.h", f32, sizeof f32},
+    {"lib/C/include/stdarg.h", f33, sizeof f33},
+    {"lib/C/include/stdatomic.h", f34, sizeof f34},
+    {"lib/C/include/stdbool.h", f35, sizeof f35},
+    {"lib/C/include/stddef.h", f36, sizeof f36},
+    {"lib/C/include/stdint.h", f37, sizeof f37},
+    {"lib/C/include/stdio.h", f38, sizeof f38},
+    {"lib/C/include/stdlib.h", f39, sizeof f39},
+    {"lib/C/include/stdnoreturn.h", f40, sizeof f40},
+    {"lib/C/include/string.h", f41, sizeof f41},
+    {"lib/C/include/strings.h", f42, sizeof f42},
+    {"lib/C/include/time.h", f43, sizeof f43},
+    {"lib/C/include/unistd.h", f44, sizeof f44},
+    {"lib/C/include/wchar.h", f45, sizeof f45},
+    {"lib/C/include/wctype.h", f46, sizeof f46},
+    {"lib/C/include/xlocale.h", f47, sizeof f47},
+    {"lib/C/include/arpa/inet.h", f48, sizeof f48},
+    {"lib/C/include/linux/fs.h", f49, sizeof f49},
+    {"lib/C/include/linux/magic.h", f50, sizeof f50},
+    {"lib/C/include/linux/mptcp.h", f51, sizeof f51},
+    {"lib/C/include/linux/time_types.h", f52, sizeof f52},
+    {"lib/C/include/linux/types.h", f53, sizeof f53},
+    {"lib/C/include/linux/udp.h", f54, sizeof f54},
+    {"lib/C/include/linux/vm_sockets.h", f55, sizeof f55},
+    {"lib/C/include/malloc/malloc.h", f56, sizeof f56},
+    {"lib/C/include/net/if.h", f57, sizeof f57},
+    {"lib/C/include/netinet/in.h", f58, sizeof f58},
+    {"lib/C/include/netinet/ip.h", f59, sizeof f59},
+    {"lib/C/include/netinet/tcp.h", f60, sizeof f60},
+    {"lib/C/include/netinet/udp.h", f61, sizeof f61},
+    {"lib/C/include/sys/_threads.h", f62, sizeof f62},
+    {"lib/C/include/sys/cdefs.h", f63, sizeof f63},
+    {"lib/C/include/sys/epoll.h", f64, sizeof f64},
+    {"lib/C/include/sys/errno.h", f65, sizeof f65},
+    {"lib/C/include/sys/eventfd.h", f66, sizeof f66},
+    {"lib/C/include/sys/fcntl.h", f67, sizeof f67},
+    {"lib/C/include/sys/file.h", f68, sizeof f68},
+    {"lib/C/include/sys/ioctl.h", f69, sizeof f69},
+    {"lib/C/include/sys/mman.h", f70, sizeof f70},
+    {"lib/C/include/sys/param.h", f71, sizeof f71},
+    {"lib/C/include/sys/poll.h", f72, sizeof f72},
+    {"lib/C/include/sys/prctl.h", f73, sizeof f73},
+    {"lib/C/include/sys/random.h", f74, sizeof f74},
+    {"lib/C/include/sys/resource.h", f75, sizeof f75},
+    {"lib/C/include/sys/select.h", f76, sizeof f76},
+    {"lib/C/include/sys/signal.h", f77, sizeof f77},
+    {"lib/C/include/sys/signalfd.h", f78, sizeof f78},
+    {"lib/C/include/sys/socket.h", f79, sizeof f79},
+    {"lib/C/include/sys/stat.h", f80, sizeof f80},
+    {"lib/C/include/sys/statfs.h", f81, sizeof f81},
+    {"lib/C/include/sys/statvfs.h", f82, sizeof f82},
+    {"lib/C/include/sys/syscall.h", f83, sizeof f83},
+    {"lib/C/include/sys/sysinfo.h", f84, sizeof f84},
+    {"lib/C/include/sys/time.h", f85, sizeof f85},
+    {"lib/C/include/sys/timerfd.h", f86, sizeof f86},
+    {"lib/C/include/sys/types.h", f87, sizeof f87},
+    {"lib/C/include/sys/uio.h", f88, sizeof f88},
+    {"lib/C/include/sys/un.h", f89, sizeof f89},
+    {"lib/C/include/sys/utsname.h", f90, sizeof f90},
+    {"lib/C/include/sys/vfs.h", f91, sizeof f91},
+    {"lib/C/include/sys/wait.h", f92, sizeof f92},
+    {"lib/C/include/sys/xattr.h", f93, sizeof f93},
+    {"lib/C/src/ctype.c", f94, sizeof f94},
+    {"lib/C/src/file.h", f95, sizeof f95},
+    {"lib/C/src/format.c", f96, sizeof f96},
+    {"lib/C/src/fts.c", f97, sizeof f97},
+    {"lib/C/src/math.c", f98, sizeof f98},
+    {"lib/C/src/memory.c", f99, sizeof f99},
+    {"lib/C/src/native.h", f100, sizeof f100},
+    {"lib/C/src/number.c", f101, sizeof f101},
+    {"lib/C/src/signal.c", f102, sizeof f102},
+    {"lib/C/src/socket.c", f103, sizeof f103},
+    {"lib/C/src/start.c", f104, sizeof f104},
+    {"lib/C/src/stdio.c", f105, sizeof f105},
+    {"lib/C/src/string.c", f106, sizeof f106},
+    {"lib/C/src/system.c", f107, sizeof f107},
+    {"lib/C/src/thread.c", f108, sizeof f108},
+    {"lib/C/src/time.c", f109, sizeof f109},
+    {"lib/C/src/wchar.c", f110, sizeof f110},
+    {"lib/C/src/wide.c", f111, sizeof f111},
+    {"lib/CNIODarwin/CNIODarwin.swift", f112, sizeof f112},
+    {"lib/CNIOPosix/CNIOPosix.swift", f113, sizeof f113},
+    {"lib/Combine/Combine.swift", f114, sizeof f114},
+    {"lib/Crypto/Crypto.swift", f115, sizeof f115},
+    {"lib/CryptoKit/Ciphers.swift", f116, sizeof f116},
+    {"lib/CryptoKit/Curves.swift", f117, sizeof f117},
+    {"lib/CryptoKit/Enclave.swift", f118, sizeof f118},
+    {"lib/CryptoKit/HPKE.swift", f119, sizeof f119},
+    {"lib/CryptoKit/Hashes.swift", f120, sizeof f120},
+    {"lib/Darwin/Apple.swift", f121, sizeof f121},
+    {"lib/Darwin/Constants.swift", f122, sizeof f122},
+    {"lib/Darwin/Darwin.swift", f123, sizeof f123},
+    {"lib/Darwin/Errors.swift", f124, sizeof f124},
+    {"lib/Darwin/Events.swift", f125, sizeof f125},
+    {"lib/Darwin/Files.swift", f126, sizeof f126},
+    {"lib/Darwin/Folders.swift", f127, sizeof f127},
+    {"lib/Darwin/Memory.swift", f128, sizeof f128},
+    {"lib/Darwin/Messages.swift", f129, sizeof f129},
+    {"lib/Darwin/Numbers.swift", f130, sizeof f130},
+    {"lib/Darwin/Options.swift", f131, sizeof f131},
+    {"lib/Darwin/Sockets.swift", f132, sizeof f132},
+    {"lib/Darwin/Texts.swift", f133, sizeof f133},
+    {"lib/Darwin/Threads.swift", f134, sizeof f134},
+    {"lib/Darwin/Time.swift", f135, sizeof f135},
+    {"lib/Darwin/Types.swift", f136, sizeof f136},
+    {"lib/Dispatch/Data.swift", f137, sizeof f137},
+    {"lib/Dispatch/Queue.swift", f138, sizeof f138},
+    {"lib/Dispatch/Time.swift", f139, sizeof f139},
+    {"lib/Foundation/AccessControl.swift", f140, sizeof f140},
+    {"lib/Foundation/AsyncText.swift", f141, sizeof f141},
+    {"lib/Foundation/AttributedString.swift", f142, sizeof f142},
+    {"lib/Foundation/Bridge.swift", f143, sizeof f143},
+    {"lib/Foundation/Bundle.swift", f144, sizeof f144},
+    {"lib/Foundation/Calendar.swift", f145, sizeof f145},
+    {"lib/Foundation/CalendarSearch.swift", f146, sizeof f146},
+    {"lib/Foundation/CharacterSet.swift", f147, sizeof f147},
+    {"lib/Foundation/Coder.swift", f148, sizeof f148},
+    {"lib/Foundation/Collections.swift", f149, sizeof f149},
+    {"lib/Foundation/Connections.swift", f150, sizeof f150},
+    {"lib/Foundation/CoreFoundation.swift", f151, sizeof f151},
+    {"lib/Foundation/Credentials.swift", f152, sizeof f152},
+    {"lib/Foundation/Data.swift", f153, sizeof f153},
+    {"lib/Foundation/Date.swift", f154, sizeof f154},
+    {"lib/Foundation/DateComponentsFormatter.swift", f155, sizeof f155},
+    {"lib/Foundation/DateFormatter.swift", f156, sizeof f156},
+    {"lib/Foundation/DatePattern.swift", f157, sizeof f157},
+    {"lib/Foundation/DateStyle.swift", f158, sizeof f158},
+    {"lib/Foundation/Decimal.swift", f159, sizeof f159},
+    {"lib/Foundation/DispatchData.swift", f160, sizeof f160},
+    {"lib/Foundation/ErrorCodes.swift", f161, sizeof f161},
+    {"lib/Foundation/Errors.swift", f162, sizeof f162},
+    {"lib/Foundation/Export.swift", f163, sizeof f163},
+    {"lib/Foundation/FileManager.swift", f164, sizeof f164},
+    {"lib/Foundation/Files.swift", f165, sizeof f165},
+    {"lib/Foundation/FormatStyle.swift", f166, sizeof f166},
+    {"lib/Foundation/Geometry.swift", f167, sizeof f167},
+    {"lib/Foundation/HTTP2.swift", f168, sizeof f168},
+    {"lib/Foundation/JSONCoders.swift", f169, sizeof f169},
+    {"lib/Foundation/JSONText.swift", f170, sizeof f170},
+    {"lib/Foundation/Kinds.swift", f171, sizeof f171},
+    {"lib/Foundation/Loading.swift", f172, sizeof f172},
+    {"lib/Foundation/Locale.swift", f173, sizeof f173},
+    {"lib/Foundation/LocaleNames.swift", f174, sizeof f174},
+    {"lib/Foundation/LocaleTables.swift", f175, sizeof f175},
+    {"lib/Foundation/Markdown.swift", f176, sizeof f176},
+    {"lib/Foundation/Measurement.swift", f177, sizeof f177},
+    {"lib/Foundation/NSAttributedString.swift", f178, sizeof f178},
+    {"lib/Foundation/NSString.swift", f179, sizeof f179},
+    {"lib/Foundation/Notifications.swift", f180, sizeof f180},
+    {"lib/Foundation/NumberFormatter.swift", f181, sizeof f181},
+    {"lib/Foundation/NumberText.swift", f182, sizeof f182},
+    {"lib/Foundation/Objects.swift", f183, sizeof f183},
+    {"lib/Foundation/Operation.swift", f184, sizeof f184},
+    {"lib/Foundation/Paths.swift", f185, sizeof f185},
+    {"lib/Foundation/Process.swift", f186, sizeof f186},
+    {"lib/Foundation/Progress.swift", f187, sizeof f187},
+    {"lib/Foundation/PropertyList.swift", f188, sizeof f188},
+    {"lib/Foundation/PropertyListCoders.swift", f189, sizeof f189},
+    {"lib/Foundation/Ranges.swift", f190, sizeof f190},
+    {"lib/Foundation/RegularExpression.swift", f191, sizeof f191},
+    {"lib/Foundation/Requests.swift", f192, sizeof f192},
+    {"lib/Foundation/RunLoop.swift", f193, sizeof f193},
+    {"lib/Foundation/Runtime.swift", f194, sizeof f194},
+    {"lib/Foundation/Scanner.swift", f195, sizeof f195},
+    {"lib/Foundation/SecKeys.swift", f196, sizeof f196},
+    {"lib/Foundation/SecTexts.swift", f197, sizeof f197},
+    {"lib/Foundation/Sharing.swift", f198, sizeof f198},
+    {"lib/Foundation/Sockets.swift", f199, sizeof f199},
+    {"lib/Foundation/Streams.swift", f200, sizeof f200},
+    {"lib/Foundation/StringEncoding.swift", f201, sizeof f201},
+    {"lib/Foundation/StringFormat.swift", f202, sizeof f202},
+    {"lib/Foundation/StringMore.swift", f203, sizeof f203},
+    {"lib/Foundation/StringSearch.swift", f204, sizeof f204},
+    {"lib/Foundation/Thread.swift", f205, sizeof f205},
+    {"lib/Foundation/TimeZone.swift", f206, sizeof f206},
+    {"lib/Foundation/Trust.swift", f207, sizeof f207},
+    {"lib/Foundation/URL.swift", f208, sizeof f208},
+    {"lib/Foundation/URLCache.swift", f209, sizeof f209},
+    {"lib/Foundation/URLParts.swift", f210, sizeof f210},
+    {"lib/Foundation/URLProtocol.swift", f211, sizeof f211},
+    {"lib/Foundation/URLResource.swift", f212, sizeof f212},
+    {"lib/Foundation/URLSession.swift", f213, sizeof f213},
+    {"lib/Foundation/UUID.swift", f214, sizeof f214},
+    {"lib/Foundation/UserDefaults.swift", f215, sizeof f215},
+    {"lib/Native/Crypt.swift", f216, sizeof f216},
+    {"lib/Native/DER.swift", f217, sizeof f217},
+    {"lib/Native/Interfaces.swift", f218, sizeof f218},
+    {"lib/Native/Keys.swift", f219, sizeof f219},
+    {"lib/Native/Named.swift", f220, sizeof f220},
+    {"lib/Native/Names.swift", f221, sizeof f221},
+    {"lib/Native/Secure.swift", f222, sizeof f222},
+    {"lib/Native/Shapes.swift", f223, sizeof f223},
+    {"lib/Native/Sockets.swift", f224, sizeof f224},
+    {"lib/Native/System.swift", f225, sizeof f225},
+    {"lib/Native/Unpacker.swift", f226, sizeof f226},
+    {"lib/Native/Unready.swift", f227, sizeof f227},
+    {"lib/Native/Waiting.swift", f228, sizeof f228},
+    {"lib/OSLog/OSLog.swift", f229, sizeof f229},
+    {"lib/Observation/Observation.swift", f230, sizeof f230},
+    {"lib/PackageDescription/PackageDescription.swift", f231, sizeof f231},
+    {"lib/PackageDescription/Targets.swift", f232, sizeof f232},
+    {"lib/Regex/Engine.swift", f233, sizeof f233},
+    {"lib/Regex/Parser.swift", f234, sizeof f234},
+    {"lib/Regex/Regex.swift", f235, sizeof f235},
+    {"lib/Swift/Array.swift", f236, sizeof f236},
+    {"lib/Swift/Codable.swift", f237, sizeof f237},
+    {"lib/Swift/Collection.swift", f238, sizeof f238},
+    {"lib/Swift/Concurrency.swift", f239, sizeof f239},
+    {"lib/Swift/Core.swift", f240, sizeof f240},
+    {"lib/Swift/Dictionary.swift", f241, sizeof f241},
+    {"lib/Swift/Floats.swift", f242, sizeof f242},
+    {"lib/Swift/Integers.swift", f243, sizeof f243},
+    {"lib/Swift/KeyPath.swift", f244, sizeof f244},
+    {"lib/Swift/Memory.swift", f245, sizeof f245},
+    {"lib/Swift/Numbers.swift", f246, sizeof f246},
+    {"lib/Swift/Optional.swift", f247, sizeof f247},
+    {"lib/Swift/Output.swift", f248, sizeof f248},
+    {"lib/Swift/Pointers.swift", f249, sizeof f249},
+    {"lib/Swift/Range.swift", f250, sizeof f250},
+    {"lib/Swift/Sequence.swift", f251, sizeof f251},
+    {"lib/Swift/Span.swift", f252, sizeof f252},
+    {"lib/Swift/String.swift", f253, sizeof f253},
+    {"lib/Swift/Vectors.swift", f254, sizeof f254},
+    {"lib/Swift/Wide.swift", f255, sizeof f255},
+    {"lib/os/os.swift", f256, sizeof f256},
+    {"lib/zlib/Zlib.swift", f257, sizeof f257},
+    {"modules/AVFAudio/AVFAudio.swift", f258, sizeof f258},
+    {"modules/AVFoundation/AVFoundation.swift", f259, sizeof f259},
+    {"modules/Accessibility/Accessibility.swift", f260, sizeof f260},
+    {"modules/AudioToolbox/AudioToolbox.swift", f261, sizeof f261},
+    {"modules/CoreGraphics/Color.swift", f262, sizeof f262},
+    {"modules/CoreGraphics/Context.swift", f263, sizeof f263},
+    {"modules/CoreGraphics/Corners.swift", f264, sizeof f264},
+    {"modules/CoreGraphics/DisplayList.swift", f265, sizeof f265},
+    {"modules/CoreGraphics/Image.swift", f266, sizeof f266},
+    {"modules/CoreGraphics/Painter.swift", f267, sizeof f267},
+    {"modules/CoreGraphics/Path.swift", f268, sizeof f268},
+    {"modules/CoreGraphics/Regions.swift", f269, sizeof f269},
+    {"modules/CoreMedia/CoreMedia.swift", f270, sizeof f270},
+    {"modules/CoreText/CoreText.swift", f271, sizeof f271},
+    {"modules/CoreText/Cut.swift", f272, sizeof f272},
+    {"modules/CoreText/Drawing.swift", f273, sizeof f273},
+    {"modules/CoreText/Font.swift", f274, sizeof f274},
+    {"modules/CoreText/Letters.swift", f275, sizeof f275},
+    {"modules/CoreVideo/CoreVideo.swift", f276, sizeof f276},
+    {"modules/GameController/GameController.swift", f277, sizeof f277},
+    {"modules/ImageIO/ImageIO.swift", f278, sizeof f278},
+    {"modules/JavaScriptCore/JavaScriptCore.swift", f279, sizeof f279},
+    {"modules/NaturalLanguage/NaturalLanguage.swift", f280, sizeof f280},
+    {"modules/Network/Connection.swift", f281, sizeof f281},
+    {"modules/Network/Network.swift", f282, sizeof f282},
+    {"modules/Network/TLS.swift", f283, sizeof f283},
+    {"modules/Network/WebSocket.swift", f284, sizeof f284},
+    {"modules/PDFKit/PDFKit.swift", f285, sizeof f285},
+    {"modules/PhotosUI/PhotosUI.swift", f286, sizeof f286},
+    {"modules/QuartzCore/Animations.swift", f287, sizeof f287},
+    {"modules/QuartzCore/Drawing.swift", f288, sizeof f288},
+    {"modules/QuartzCore/Layers.swift", f289, sizeof f289},
+    {"modules/QuartzCore/Movement.swift", f290, sizeof f290},
+    {"modules/QuickLook/QuickLook.swift", f291, sizeof f291},
+    {"modules/SafariServices/SafariServices.swift", f292, sizeof f292},
+    {"modules/Security/Keychain.swift", f293, sizeof f293},
+    {"modules/Security/Names.swift", f294, sizeof f294},
+    {"modules/Security/Security.swift", f295, sizeof f295},
+    {"modules/SwiftUI/Accessibility.swift", f296, sizeof f296},
+    {"modules/SwiftUI/Animation.swift", f297, sizeof f297},
+    {"modules/SwiftUI/Bars.swift", f298, sizeof f298},
+    {"modules/SwiftUI/Boxes.swift", f299, sizeof f299},
+    {"modules/SwiftUI/Bridge.swift", f300, sizeof f300},
+    {"modules/SwiftUI/Carrying.swift", f301, sizeof f301},
+    {"modules/SwiftUI/Controls.swift", f302, sizeof f302},
+    {"modules/SwiftUI/Doing.swift", f303, sizeof f303},
+    {"modules/SwiftUI/Drawing.swift", f304, sizeof f304},
+    {"modules/SwiftUI/Gestures.swift", f305, sizeof f305},
+    {"modules/SwiftUI/Glass.swift", f306, sizeof f306},
+    {"modules/SwiftUI/Graphics.swift", f307, sizeof f307},
+    {"modules/SwiftUI/Host.swift", f308, sizeof f308},
+    {"modules/SwiftUI/Hosted.swift", f309, sizeof f309},
+    {"modules/SwiftUI/Keys.swift", f310, sizeof f310},
+    {"modules/SwiftUI/Layout.swift", f311, sizeof f311},
+    {"modules/SwiftUI/Lazy.swift", f312, sizeof f312},
+    {"modules/SwiftUI/Looks.swift", f313, sizeof f313},
+    {"modules/SwiftUI/Menus.swift", f314, sizeof f314},
+    {"modules/SwiftUI/Modifiers.swift", f315, sizeof f315},
+    {"modules/SwiftUI/Moving.swift", f316, sizeof f316},
+    {"modules/SwiftUI/Nodes.swift", f317, sizeof f317},
+    {"modules/SwiftUI/Opening.swift", f318, sizeof f318},
+    {"modules/SwiftUI/Phases.swift", f319, sizeof f319},
+    {"modules/SwiftUI/Presenting.swift", f320, sizeof f320},
+    {"modules/SwiftUI/Pressing.swift", f321, sizeof f321},
+    {"modules/SwiftUI/Rows.swift", f322, sizeof f322},
+    {"modules/SwiftUI/Scrolling.swift", f323, sizeof f323},
+    {"modules/SwiftUI/Searching.swift", f324, sizeof f324},
+    {"modules/SwiftUI/Shapes.swift", f325, sizeof f325},
+    {"modules/SwiftUI/Sides.swift", f326, sizeof f326},
+    {"modules/SwiftUI/Spacing.swift", f327, sizeof f327},
+    {"modules/SwiftUI/Speaking.swift", f328, sizeof f328},
+    {"modules/SwiftUI/Springs.swift", f329, sizeof f329},
+    {"modules/SwiftUI/State.swift", f330, sizeof f330},
+    {"modules/SwiftUI/Tabs.swift", f331, sizeof f331},
+    {"modules/SwiftUI/Text.swift", f332, sizeof f332},
+    {"modules/SwiftUI/Touching.swift", f333, sizeof f333},
+    {"modules/SwiftUI/Tree.swift", f334, sizeof f334},
+    {"modules/SwiftUI/Values.swift", f335, sizeof f335},
+    {"modules/SwiftUI/Views.swift", f336, sizeof f336},
+    {"modules/SwiftUI/Wheels.swift", f337, sizeof f337},
+    {"modules/SwiftUI/Words.swift", f338, sizeof f338},
+    {"modules/Testing/Testing.swift", f339, sizeof f339},
+    {"modules/UIKit/Accessibility.swift", f340, sizeof f340},
+    {"modules/UIKit/Animating.swift", f341, sizeof f341},
+    {"modules/UIKit/Application.swift", f342, sizeof f342},
+    {"modules/UIKit/Bars.swift", f343, sizeof f343},
+    {"modules/UIKit/Calendar.swift", f344, sizeof f344},
+    {"modules/UIKit/Choosing.swift", f345, sizeof f345},
+    {"modules/UIKit/Coasting.swift", f346, sizeof f346},
+    {"modules/UIKit/Constraints.swift", f347, sizeof f347},
+    {"modules/UIKit/Controllers.swift", f348, sizeof f348},
+    {"modules/UIKit/Controls.swift", f349, sizeof f349},
+    {"modules/UIKit/Drawing.swift", f350, sizeof f350},
+    {"modules/UIKit/Events.swift", f351, sizeof f351},
+    {"modules/UIKit/Fingers.swift", f352, sizeof f352},
+    {"modules/UIKit/Gestures.swift", f353, sizeof f353},
+    {"modules/UIKit/Interactions.swift", f354, sizeof f354},
+    {"modules/UIKit/Keyboard.swift", f355, sizeof f355},
+    {"modules/UIKit/Lines.swift", f356, sizeof f356},
+    {"modules/UIKit/Looks.swift", f357, sizeof f357},
+    {"modules/UIKit/Menus.swift", f358, sizeof f358},
+    {"modules/UIKit/Scroll.swift", f359, sizeof f359},
+    {"modules/UIKit/Sheets.swift", f360, sizeof f360},
+    {"modules/UIKit/Status.swift", f361, sizeof f361},
+    {"modules/UIKit/SymbolDrawings.swift", f362, sizeof f362},
+    {"modules/UIKit/SymbolSizes.swift", f363, sizeof f363},
+    {"modules/UIKit/Symbols.swift", f364, sizeof f364},
+    {"modules/UIKit/Text.swift", f365, sizeof f365},
+    {"modules/UIKit/TextInput.swift", f366, sizeof f366},
+    {"modules/UIKit/Values.swift", f367, sizeof f367},
+    {"modules/UIKit/View.swift", f368, sizeof f368},
+    {"modules/UIKit/Wheels.swift", f369, sizeof f369},
+    {"modules/UniformTypeIdentifiers/UTType.swift", f370, sizeof f370},
+    {"modules/UserNotifications/UserNotifications.swift", f371, sizeof f371},
+    {"modules/VideoToolbox/VideoToolbox.swift", f372, sizeof f372},
+    {"modules/WebKit/WebKit.swift", f373, sizeof f373},
+    {"modules/WebRTC/WebRTC.swift", f374, sizeof f374},
+    {"modules/XCTest/Assertions.swift", f375, sizeof f375},
+    {"modules/XCTest/XCTest.swift", f376, sizeof f376},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }

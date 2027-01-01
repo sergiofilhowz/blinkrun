@@ -1,0 +1,212 @@
+// Ed25519 (RFC 8032): -x^2 + y^2 = 1 + d x^2 y^2 modulo 2^255 - 19. Points are X / Z, Y / Z and
+// T = X Y / Z, added by formulas that hold for all of them (Hisil, Wong, Carter, Dawson 2008, 3.1).
+import std::crypto
+
+struct Edwards {
+    p: Modulus,
+    order: Modulus,
+    // 2 d
+    twice: Num,
+    d: Num,
+}
+
+struct Spot {
+    x: Num,
+    y: Num,
+    z: Num,
+    t: Num,
+}
+
+fn Edwards.new() Edwards {
+    let p = Modulus.new("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed")
+    let d: Num = p.enter(
+        Num.of(hex("52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3")),
+    )
+    let twice: Num = p.add(d, d)
+    return Edwards{
+        p: p,
+        order: Modulus.new("1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3ed"),
+        twice: twice,
+        d: d,
+    }
+}
+
+fn (e: Edwards).none() Spot {
+    return Spot{ x: Num.zero(), y: e.p.one, z: e.p.one, t: Num.zero() }
+}
+
+// 4 / 5, and the even x
+fn (e: Edwards).base() Spot {
+    let y: List<u8> = hex("5866666666666666666666666666666666666666666666666666666666666666")
+    return e.read(y) ?? e.none()
+}
+
+fn (e: Edwards).add(a: Spot, o: Spot) Spot {
+    let q: Modulus = e.p
+    let low: Num = q.multiply(q.subtract(a.y, a.x), q.subtract(o.y, o.x))
+    let high: Num = q.multiply(q.add(a.y, a.x), q.add(o.y, o.x))
+    let c: Num = q.multiply(q.multiply(a.t, e.twice), o.t)
+    let both: Num = q.multiply(a.z, o.z)
+    let d: Num = q.add(both, both)
+    let w: Num = q.subtract(high, low)
+    let f: Num = q.subtract(d, c)
+    let g: Num = q.add(d, c)
+    let h: Num = q.add(high, low)
+    return Spot{
+        x: q.multiply(w, f),
+        y: q.multiply(g, h),
+        z: q.multiply(f, g),
+        t: q.multiply(w, h),
+    }
+}
+
+fn (e: Edwards).times(times: Num, spot: Spot) Spot {
+    var table = List<Spot>.new()
+    table->push(e.none())
+    for i in 1..<16 {
+        table->push(e.add(table[i - 1], spot))
+    }
+    var out: Spot = e.none()
+    var at: usize = 64
+    for at > 0 {
+        at -= 1
+        for _ in 0..<4 {
+            out = e.add(out, out)
+        }
+        let digit: u64 = times.four(4 * at)
+        var one: Spot = e.none()
+        for i in 0..<16 {
+            let take: u64 = is_zero(u64(i) ^ digit)
+            one.x->choose(take, table[i].x)
+            one.y->choose(take, table[i].y)
+            one.z->choose(take, table[i].z)
+            one.t->choose(take, table[i].t)
+        }
+        out = e.add(out, one)
+    }
+    return out
+}
+
+// y, its lowest byte first, and the lowest bit of x above it (5.1.2)
+fn (e: Edwards).plain(spot: Spot) List<u8> {
+    let inverse: Num = e.p.invert(spot.z)
+    let x: Num = e.p.leave(e.p.multiply(spot.x, inverse))
+    var out: List<u8> = e.p.leave(e.p.multiply(spot.y, inverse)).bytes(32)
+    out->reverse()
+    out[31] |= u8(x.w[0] & 1) << 7
+    return out
+}
+
+// The point of these bytes (5.1.3), or null
+fn (e: Edwards).read(bytes: []u8) ?Spot {
+    if bytes.len() != 32 {
+        return null
+    }
+    let q: Modulus = e.p
+    var high: List<u8> = bytes.clone()
+    high->reverse()
+    let odd: bool = high[0] >= 128
+    high[0] &= 127
+    let plain = Num.of(high)
+    if q.holds(plain) == 0 {
+        return null
+    }
+    // x^2 = u / v
+    let y: Num = q.enter(plain)
+    let square: Num = q.multiply(y, y)
+    let u: Num = q.subtract(square, q.one)
+    let v: Num = q.add(q.multiply(e.d, square), q.one)
+    // (u v^3) (u v^7)^((p - 5) / 8)
+    let v3: Num = q.multiply(q.multiply(v, v), v)
+    let v7: Num = q.multiply(q.multiply(v3, v3), v)
+    let exponent = Num.of(hex("0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd"))
+    var x: Num = q.multiply(q.multiply(u, v3), q.power(q.multiply(u, v7), exponent))
+    let found: Num = q.multiply(v, q.multiply(x, x))
+    if same_words(found.w, u.w) == 0 {
+        if same_words(found.w, q.subtract(Num.zero(), u).w) == 0 {
+            return null
+        }
+        // 2^((p - 1) / 4)
+        let root = Num.of(hex("2b8324804fc1df0b2b4d00993dfbd7a72f431806ad2fe478c4ee1b274a0ea0b0"))
+        x = q.multiply(x, q.enter(root))
+    }
+    let outside: Num = q.leave(x)
+    if outside.is_zero() == 1 && odd {
+        return null
+    }
+    if outside.is_odd() != odd {
+        x = q.subtract(Num.zero(), x)
+    }
+    return Spot{ x: x, y: y, z: q.one, t: q.multiply(x, y) }
+}
+
+fn low_first(bytes: []u8) List<u8> {
+    var out: List<u8> = bytes.clone()
+    out->reverse()
+    return out
+}
+
+// The scalar of a seed's hash (5.1.5)
+fn clamped(hash: []u8) List<u8> {
+    var out: List<u8> = hash[..<32].clone()
+    out[0] &= 248
+    out[31] &= 127
+    out[31] |= 64
+    out->reverse()
+    return out
+}
+
+pub fn edwards_public(seed: []u8) List<u8> {
+    let e = Edwards.new()
+    let hash: List<u8> = crypto::HashAlgorithm.Sha512.digest(seed)
+    return e.plain(e.times(Num.of(clamped(hash)), e.base()))
+}
+
+// `chance` goes into the number that is used once (any would do that nobody knows): with none of it
+// the signature is RFC 8032's own, which is always the same.
+pub fn edwards_sign(seed: []u8, text: []u8, chance: []u8) List<u8> {
+    let e = Edwards.new()
+    let hash: List<u8> = crypto::HashAlgorithm.Sha512.digest(seed)
+    let secret: List<u8> = clamped(hash)
+    let public: List<u8> = e.plain(e.times(Num.of(secret), e.base()))
+    var first: List<u8> = hash[32..].clone()
+    first->append(chance)
+    first->append(text)
+    let r: Num = e.order.reduce(low_first(crypto::HashAlgorithm.Sha512.digest(first)))
+    var out: List<u8> = e.plain(e.times(r, e.base()))
+    let k: Num = e.challenge(out, public, text)
+    let q: Modulus = e.order
+    let both: Num = q.multiply(q.enter(k), q.enter(q.reduce(secret)))
+    let s: Num = q.add(r, q.leave(both))
+    out->append(low_first(s.bytes(32)))
+    return out
+}
+
+fn (e: Edwards).challenge(r: []u8, public: []u8, text: []u8) Num {
+    var all: List<u8> = r.clone()
+    all->append(public)
+    all->append(text)
+    return e.order.reduce(low_first(crypto::HashAlgorithm.Sha512.digest(all)))
+}
+
+pub fn edwards_verify(public: []u8, text: []u8, signature: []u8) bool {
+    let e = Edwards.new()
+    let point: ?Spot = e.read(public)
+    if point == null || signature.len() != 64 {
+        return false
+    }
+    let s = Num.of(low_first(signature[32..]))
+    if e.order.holds(s) == 0 {
+        return false
+    }
+    // s B - k A is R.
+    let k: Num = e.challenge(signature[..<32], public, text)
+    let back = Spot{
+        x: e.p.subtract(Num.zero(), point.x),
+        y: point.y,
+        z: point.z,
+        t: e.p.subtract(Num.zero(), point.t),
+    }
+    let r: Spot = e.add(e.times(s, e.base()), e.times(k, back))
+    return crypto::constant_time_equal(e.plain(r), signature[..<32])
+}

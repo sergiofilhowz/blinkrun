@@ -1,0 +1,232 @@
+import std::math
+import swiftc::raw
+
+// First values of variables that stay: computed here, and written where the variable is.
+
+// Those of the function that was just made, which may have the addresses of its labels
+fn (w: mut World)->set_statics() {
+    for i in 0..<w.given.len() {
+        let one: [2]u32 = w.given[i]
+        let d: Decl = w.decls[usize(one[0])]
+        if d.value == 0 {
+            // Nobody names it.
+            continue
+        }
+        w->set_at(u64.wrap(d.value), d.type, one[1])
+    }
+}
+
+// Those outside of functions that got an address meanwhile, and what they name in turn
+fn (w: mut World)->set_globals() {
+    for w.r.failure == null {
+        let id: ?u32 = w.m.waiting->pop()
+        if id == null {
+            return
+        }
+        w->reset_tree()
+        let first: First = w->read_value(id)
+        if w.r.failure == null {
+            let d: Decl = w.decls[usize(id)]
+            w->set_at(u64.wrap(d.value), d.type, first.node)
+        }
+    }
+}
+
+fn (w: mut World)->set_at(at: u64, type: u32, n: u32) {
+    let one: Node = w.at(n)
+    if one.op == Nk.Init {
+        for i in one.a..<one.b {
+            let x: Init = w.inits[usize(i)]
+            if x.field != 0 {
+                let f: Field = w.t.fields[usize(x.field) - 1]
+                w->set_bits(at + x.at, f, x.node)
+            } else {
+                w->set_at(at + x.at, x.type, x.node)
+            }
+        }
+        return
+    }
+    let of: Ty = w.t.at(type)
+    if of.kind == Kd.Array && one.op == Nk.Text {
+        let t: [4]u32 = w.texts[usize(one.a)]
+        let size: usize = usize(math::min(w.t.size(type), u64(t[1] - t[0])))
+        raw::put(at, w.bytes[usize(t[0])..<(usize(t[0]) + size)])
+        return
+    }
+    if of.kind == Kd.Record || of.kind == Kd.Array {
+        if one.op == Nk.Compound {
+            w->set_at(at, type, one.b)
+            return
+        }
+        w->not_constant(one)
+        return
+    }
+    let v: u64 = w->known(n)
+    if w.r.failure != null {
+        return
+    }
+    if w.t.base(type).is_wide() {
+        raw::set64(at, v)
+        if w.t.base(w.wide_source(n)).is_signed() && i64.wrap(v) < 0 {
+            raw::set64(at + 8, u64.MAX)
+        }
+        return
+    }
+    match w.t.size(type) {
+        1 => raw::set8(at, u8.wrap(v))
+        2 => raw::set16(at, u16.wrap(v))
+        4 => raw::set32(at, u32.wrap(v))
+        _ => raw::set64(at, v)
+    }
+}
+
+// The type that a number had before it was made one of 128 bits
+fn (w: World).wide_source(n: u32) u32 {
+    let one: Node = w.at(n)
+    if one.op == Nk.Cast && w.t.base(one.type).is_wide() {
+        return w.wide_source(one.a)
+    }
+    return one.type
+}
+
+// Byte by byte: a tight field may have bits in nine of them.
+fn (w: mut World)->set_bits(at: u64, f: Field, n: u32) {
+    let v: u64 = w->known(n)
+    let bit: u32 = u32(f.bit)
+    let end: u32 = bit + u32(f.bits)
+    for i in (bit / 8)..<((end + 7) / 8) {
+        let first: u32 = i * 8
+        let low: u32 = math::max(bit, first) - first
+        let high: u32 = math::min(end, first + 8) - first
+        let mask: u64 = ((u64(1) << u64(high)) - 1) & ~((u64(1) << u64(low)) - 1)
+        var part: u64 = v << u64(low)
+        if first > bit {
+            part = v >> u64(first - bit)
+        }
+        let to: u64 = at + u64(i)
+        raw::set8(to, u8.wrap((u64(raw::get8(to)) & ~mask) | (part & mask)))
+    }
+}
+
+fn (w: mut World)->not_constant(one: Node) {
+    w.r->fail(one.at, "this isn't known before the program runs")
+}
+
+// A value that is known now, as the bits of its type: numbers, and addresses of what stays
+fn (w: mut World)->known(n: u32) u64 {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Num => return u64.wrap(one.v)
+        Nk.Real => {
+            if w.t.base(one.type) == Kd.Float {
+                return u64(single_bits(f64.from_bits(u64.wrap(one.v))))
+            }
+            return u64.wrap(one.v)
+        }
+        Nk.Function => return w->door_of(one.a)
+        Nk.AddressOf => return w->known_place(one.a)
+        Nk.LabelOf => {
+            let label: u32 = w.labels[usize(one.a)].label
+            return w.m.e.label_address(label)
+        }
+        Nk.Step => {
+            if one.c == 0 {
+                let base: u64 = w->known(one.a)
+                return base +% w->known(one.b) *% u64.wrap(one.v)
+            }
+        }
+        Nk.Cast => {
+            let from: u32 = w.type_of(one.a)
+            let was: Kd = w.t.base(from)
+            let kind: Kd = w.t.base(one.type)
+            if !was.is_real() && !kind.is_real() && was != Kd.Record {
+                let v: u64 = w->known(one.a)
+                return u64.wrap(w.t.cut(i64.wrap(v), one.type))
+            }
+        }
+        Nk.Distance => {
+            let a: u64 = w->known(one.a)
+            let b: u64 = w->known(one.b)
+            return u64.wrap(i64.wrap(a -% b) / math::max(one.v, 1))
+        }
+        Nk.Choose => {
+            if w->known(one.a) != 0 {
+                return w->known(one.b)
+            }
+            return w->known(one.c)
+        }
+        Nk.Not => return u64(w->known(one.a) == 0)
+        Nk.BothTrue => return u64(w->known(one.a) != 0 && w->known(one.b) != 0)
+        Nk.EitherTrue => return u64(w->known(one.a) != 0 || w->known(one.b) != 0)
+        Nk.Comma => return w->known(one.b)
+        Nk.Global => {
+            // The value of another one, which GNU C takes if that is constant
+            if (one.type & Q_CONST) != 0 && w.t.is_scalar(one.type) {
+                let id: u32 = w.meant(one.a)
+                if (w.decls[usize(id)].flags & D_VALUE) != 0 && w.decls[usize(id)].later.at != 0 {
+                    return w->known(w->read_value(id).node)
+                }
+            }
+        }
+        _ => {
+            let kind: Kd = w.t.base(one.type)
+            if kind.is_whole() && !kind.is_wide() {
+                let a: u64 = w->known(one.a)
+                if one.op == Nk.Negate {
+                    return u64.wrap(w.t.cut(0 -% i64.wrap(a), one.type))
+                }
+                if one.op == Nk.Invert {
+                    return u64.wrap(w.t.cut(i64.wrap(~a), one.type))
+                }
+                let b: u64 = w->known(one.b)
+                let long: bool = w.t.size(one.type) == 8
+                if one.op.compares() {
+                    return u64(one.op.holds(a, b, w.t.base(w.type_of(one.a)).is_signed()))
+                }
+                let out: ?i64 = one.op.fold(kind.is_signed(), long, i64.wrap(a), i64.wrap(b))
+                if out != null {
+                    return u64.wrap(w.t.cut(out, one.type))
+                }
+            }
+        }
+    }
+    w->not_constant(one)
+    return 0
+}
+
+fn (op: Nk).holds(a: u64, b: u64, signed: bool) bool {
+    var less: bool = a < b
+    if signed {
+        less = i64.wrap(a) < i64.wrap(b)
+    }
+    match op {
+        Nk.Equal => return a == b
+        Nk.NotEqual => return a != b
+        Nk.Less => return less
+        Nk.LessEqual => return less || a == b
+        Nk.Greater => return !less && a != b
+        _ => return !less
+    }
+}
+
+fn (w: mut World)->known_place(n: u32) u64 {
+    let one: Node = w.at(n)
+    match one.op {
+        Nk.Global => return w->address_of_global(one.a)
+        Nk.Text => return w->address_of_text(one.a)
+        Nk.Function => return w->door_of(one.a)
+        Nk.Member => return w->known_place(one.a) +% u64.wrap(one.v)
+        Nk.Deref => return w->known(one.a)
+        Nk.Compound => {
+            if one.a == 0 {
+                let size: u64 = w.t.size(one.type) + w.beyond(one.b, w.t.size(one.type))
+                let at: u64 = w->room_for(size, math::max(u64(w.t.align(one.type)), 8))
+                w->set_at(at, one.type, one.b)
+                return at
+            }
+        }
+        _ => {}
+    }
+    w->not_constant(one)
+    return 0
+}

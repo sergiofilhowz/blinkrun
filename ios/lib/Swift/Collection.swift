@@ -219,6 +219,9 @@ extension Collection where Element: Equatable {
 protocol BidirectionalCollection<Element>: Collection where SubSequence: BidirectionalCollection, Indices: BidirectionalCollection {
     func index(before i: Index) -> Index
     func formIndex(before i: inout Index)
+    func index(_ i: Index, offsetBy distance: Int) -> Index
+    func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
+    func distance(from start: Index, to end: Index) -> Int
 }
 extension BidirectionalCollection {
     func formIndex(before i: inout Index) { i = index(before: i) }
@@ -328,7 +331,11 @@ struct ReversedCollection<Base: BidirectionalCollection>: BidirectionalCollectio
 extension ReversedCollection.Index: Hashable where Base.Index: Hashable {}
 extension ReversedCollection: RandomAccessCollection where Base: RandomAccessCollection {}
 
-protocol RandomAccessCollection<Element>: BidirectionalCollection where SubSequence: RandomAccessCollection, Indices: RandomAccessCollection {}
+protocol RandomAccessCollection<Element>: BidirectionalCollection where SubSequence: RandomAccessCollection, Indices: RandomAccessCollection {
+    func index(_ i: Index, offsetBy distance: Int) -> Index
+    func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index?
+    func distance(from start: Index, to end: Index) -> Int
+}
 extension RandomAccessCollection where Index: Strideable, Index.Stride == Int, Indices == Range<Index> {
     @inline(__always) var indices: Range<Index> { return startIndex..<endIndex }
     @inline(__always) func index(after i: Index) -> Index { return i.advanced(by: 1) }
@@ -351,6 +358,14 @@ protocol MutableCollection<Element>: Collection where SubSequence: MutableCollec
     mutating func withContiguousMutableStorageIfAvailable<R>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws -> R) rethrows -> R?
 }
 extension MutableCollection {
+    subscript<R: RangeExpression>(r: R) -> SubSequence where R.Bound == Index {
+        get { return self[r.relative(to: self)] }
+        set { self[r.relative(to: self)] = newValue }
+    }
+    subscript(x: UnboundedRange) -> SubSequence {
+        get { return self[startIndex..<endIndex] }
+        set { self[startIndex..<endIndex] = newValue }
+    }
     subscript(bounds: Range<Index>) -> Slice<Self> {
         get { return Slice(base: self, bounds: bounds) }
         set {
@@ -611,11 +626,30 @@ struct Slice<Base: Collection>: Collection {
     func distance(from a: Base.Index, to b: Base.Index) -> Int { return _base.distance(from: a, to: b) }
     subscript(position: Base.Index) -> Base.Element { return _base[position] }
     subscript(bounds: Range<Base.Index>) -> Slice<Base> { return Slice(base: _base, bounds: bounds) }
+    func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Base.Element>) throws -> R) rethrows -> R? {
+        return try _base.withContiguousStorageIfAvailable { all in
+            let at = _base.distance(from: _base.startIndex, to: startIndex)
+            return try body(UnsafeBufferPointer(start: all.baseAddress.map { $0 + at }, count: _base.distance(from: startIndex, to: endIndex)))
+        }
+    }
 }
 extension Slice: BidirectionalCollection where Base: BidirectionalCollection {
     func index(before i: Base.Index) -> Base.Index { return _base.index(before: i) }
 }
 extension Slice: RandomAccessCollection where Base: RandomAccessCollection {}
+extension Slice: MutableCollection where Base: MutableCollection {
+    subscript(position: Base.Index) -> Base.Element {
+        get { return _base[position] }
+        set { _base[position] = newValue }
+    }
+    subscript(bounds: Range<Base.Index>) -> Slice<Base> {
+        get { return Slice(base: _base, bounds: bounds) }
+        set {
+            var at = bounds.lowerBound
+            for one in newValue { _base[at] = one; at = _base.index(after: at) }
+        }
+    }
+}
 
 struct RangeSet<Bound: Comparable>: Equatable {
     var _ranges: [Range<Bound>]

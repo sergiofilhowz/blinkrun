@@ -1,0 +1,28 @@
+80 8080 Optional(443) nil 0
+localhost localhost
+ name localhost nil
+127.0.0.1 127.0.0.1
+ v4 127.0.0.1 4 true false nil
+::1 ::1
+ v6 ::1 true false nil nil
+fe80::1%lo0 fe80::1%lo0
+ v6 fe80::1%lo0 false true nil Optional(lo0)
+1.2.3.4 1.2.3.4
+ v4 1.2.3.4 4 false false nil
+1.2.0.3 1.2.0.3
+ v4 1.2.0.3 4 false false nil
+example.com. example.com.
+ name example.com. nil
+localhost:80 ::1.80 a._b._tcp.local. /tmp/x https://example.com/a
+{length = 4, bytes = 0x01020304} Optional(1.2.0.3) 1::2 nil 0.0.0.0 :: true true ::ffff:1.2.3.4
+true false
+POSIXErrorCode(rawValue: 61): Connection refused | POSIXErrorCode(rawValue: 61): Connection refused | The operation couldn’t be completed. (Network.NWError error 61 - Connection refused) | Network.NWError 61 ["NSDescription": "Connection refused"]
+POSIXErrorCode(rawValue: 89): Operation canceled | POSIXErrorCode(rawValue: 89): Operation canceled | The operation couldn’t be completed. (Network.NWError error 89 - Operation canceled) | Network.NWError 89 ["NSDescription": "Operation canceled"]
+-65554: NoSuchRecord | -65554: NoSuchRecord | The operation couldn’t be completed. (Network.NWError error -65554 - NoSuchRecord) | Network.NWError -65554 ["NSDescription": "NoSuchRecord"]
+-65537: Unknown | -65537: Unknown | The operation couldn’t be completed. (Network.NWError error -65537 - Unknown) | Network.NWError -65537 ["NSDescription": "Unknown"]
+-9808: bad certificate format | -9808: bad certificate format | The operation couldn’t be completed. (Network.NWError error -9808 - bad certificate format) | Network.NWError -9808 ["NSDescription": "bad certificate format"]
+-9836: bad protocol version | -9836: bad protocol version | The operation couldn’t be completed. (Network.NWError error -9836 - bad protocol version) | Network.NWError -9836 ["NSDescription": "bad protocol version"]
+-9813: cert chain not verified by root | -9813: cert chain not verified by root | The operation couldn’t be completed. (Network.NWError error -9813 - cert chain not verified by root) | Network.NWError -9813 ["NSDescription": "cert chain not verified by root"]
+tcp, attribution: developer | tcp, tls, attribution: developer | udp, attribution: developer
+wifi satisfied tcp tls udp WebSocket ip
+exit 0

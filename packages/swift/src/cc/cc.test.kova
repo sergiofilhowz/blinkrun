@@ -1,0 +1,198 @@
+import std::testing
+
+// Files of C that are only here
+
+fn world(files: [][2]String) World {
+    var w: World = World.new()
+    for one in files {
+        w.r->give_file(one[0], one[1].bytes())
+    }
+    return w
+}
+
+fn (w: mut World)->open_file(path: String) {
+    let config: u32 = w->add_config(["include"], [])
+    testing::expect(w->read_unit(path, config))
+}
+
+fn (w: World).wrong() String {
+    var out = ""
+    for p in w.problems {
+        out->append("${w.r.place_of(p.at)}: ${p.text}\n")
+    }
+    return out
+}
+
+fn preprocessed(text: String) String {
+    var w: World = world([["a.c", text]])
+    let config: u32 = w->add_config([], [])
+    return w->preprocessed("a.c", config).trim().clone()
+}
+
+test "macros that stand for macros" {
+    let text: String = """
+        #define f(a) a*g
+        #define g(a) f(a)
+        #define OBJ (4 + OBJ)
+        #define CAT(a, b) a ## b
+        #define XCAT(a, b) CAT(a, b)
+        #define x 3
+        #define LOG(how, ...) p(how, ##__VA_ARGS__)
+        f(2)(9) OBJ CAT(x, 1) XCAT(x, 1) LOG("a") LOG("a", 1)
+
+        """
+    testing::expect(preprocessed(text) == "2*9*g (4 + OBJ) x1 31 p(\"a\") p(\"a\", 1)")
+}
+
+test "groups that are passed over" {
+    let text: String = """
+        #if defined(A) || (1 ? 0 : 1)
+        #error this isn't read
+        #elif -1 < 0u
+        no
+        #elif 'a' == 97 && !defined A
+        yes
+        #else
+        #if 1
+        #endif
+        no
+        #endif
+
+        """
+    testing::expect(preprocessed(text) == "yes")
+}
+
+test "a header is read once for two files that find the same" {
+    var w: World = world([
+        ["include/h.h", "#pragma once\ntypedef struct { int a; } S;\nint f(S);\n"],
+        ["a.c", "#include <h.h>\nint a(S s) { return f(s); }\n"],
+        ["b.c", "#include <h.h>\n#include \"h.h\"\nint f(S s) { return s.a; }\n"],
+    ])
+    let config: u32 = w->add_config(["include"], [])
+    testing::expect(w->read_unit("a.c", config))
+    let records: usize = w.t.records.len()
+    testing::expect(w->read_unit("b.c", config))
+    testing::expect(w.wrong() == "")
+    testing::expect(records == 1 && w.t.records.len() == 1)
+}
+
+test "what is wrong, and where" {
+    var w: World = world([["a.c", "int a;\nstruct { int x } s;\n"]])
+    w->open_file("a.c")
+    testing::expect(w.wrong() == "a.c:2:16: `;` is missing before `}`\n")
+}
+
+test "how structs lie in memory" {
+    let text: String = """
+        struct a { char c; double d; short s; };
+        struct b { char c; int i; } __attribute__((packed));
+        struct c { int x : 3; int y : 30; char z; };
+        union d { char c[5]; int i; };
+        struct e { char c; int more[]; };
+        struct f { char c; int i __attribute__((aligned(16))); };
+
+        """
+    var w: World = world([["a.c", text]])
+    w->open_file("a.c")
+    testing::expect(w.wrong() == "")
+    var shown = ""
+    for r in w.t.records {
+        shown->append("${r.size}/${r.align}")
+        for i in 0..<r.count {
+            shown->append(" ${w.t.fields[usize(r.first + i)].at}")
+        }
+        shown->append(", ")
+    }
+    testing::expect(shown == "24/8 0 8 16, 5/1 0 1, 12/4 0 4 8, 8/4 0 0, 4/4 0 4, 32/16 0 16, ")
+}
+
+fn in_swift(header: String) String {
+    var w: World = world([
+        ["include/M.h", header],
+        [
+            "include/module.modulemap",
+            "module M [system] { // it has one\n header \"M.h\"\n export * }",
+        ],
+    ])
+    let config: u32 = w->add_config([], [])
+    w->add_modules("M", "include", config)
+    let out: String = w->swift_of(0)
+    testing::expect(w.wrong() == "")
+    return out[..<(out.index_of("private func") ?? out.len())].clone()
+}
+
+test "functions, variables and macros as Swift sees them" {
+    let header: String = """
+        typedef unsigned long size_t;
+        typedef struct node node;
+        typedef void (*callback)(void *, const char *, int);
+        #define MOST 0x10
+        #define NAME "m\\n"
+        #define SHIFTED (1u << 4)
+        #define PAIR(a) a
+        #define THREE 1 + 2 + 3
+        node *first(const node *, callback, size_t count, char **_Nonnull names);
+        int more(const char *, ...);
+        void stop(void) __attribute__((noreturn));
+        extern const int limit;
+
+        """
+    let wanted: String = """
+        public typealias size_t = Int
+        public typealias callback = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, Int32) -> Void
+        public var MOST: Int32 { return 16 }
+        public var NAME: String { return "m\\u{a}" }
+        public var SHIFTED: UInt32 { return 16 }
+        @_c("first") public func first(_: OpaquePointer!, _: callback!, _: Int, _: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> OpaquePointer!
+        @_c("stop") public func stop() -> Never
+        @_c("limit") public let limit: Int32
+        // Not here: more
+
+        """
+    testing::expect(in_swift(header) == wanted)
+}
+
+test "structs, unions and enums as Swift sees them" {
+    let header: String = """
+        typedef enum { LOW = -1, HIGH } Level;
+        struct tone { unsigned char a : 3, b : 5; Level in; double pair[2]; };
+        typedef union { int i; float f; } either;
+
+        """
+    let wanted: String = """
+        public var LOW: Level { return Level(rawValue: -1) }
+        public var HIGH: Level { return Level(rawValue: 0) }
+        public struct Level: Hashable, RawRepresentable {
+            public var rawValue: Int32
+            public init(_ rawValue: Int32) { self.rawValue = rawValue }
+            public init(rawValue: Int32) { self.rawValue = rawValue }
+        }
+        public struct tone {
+            var _b0: UInt8
+            public var `in`: Level
+            public var pair: (Double, Double)
+            public init() { self = _cZero() }
+            public init(a: UInt8, b: UInt8, `in` _in: Level, pair: (Double, Double)) { self = _cZero(); self.a = a; self.b = b; self.`in` = _in; self.pair = pair }
+            public var a: UInt8 { get { return UInt8(truncatingIfNeeded: _b0 & 7) } set { _b0 = _b0 & 248 | UInt8(truncatingIfNeeded: newValue) & 7 } }
+            public var b: UInt8 { get { return UInt8(truncatingIfNeeded: _b0 >> 3) } set { _b0 = _b0 & 7 | (UInt8(truncatingIfNeeded: newValue) & 31) << 3 } }
+        }
+        public struct either {
+            var _b0: UInt32
+            public init() { self = _cZero() }
+            public var i: Int32 { get { return _cGet(self, 0) } set { _cSet(&self, 0, newValue) } }
+            public init(i: Int32) { self = _cZero(); self.i = i }
+            public var f: Float { get { return _cGet(self, 0) } set { _cSet(&self, 0, newValue) } }
+            public init(f: Float) { self = _cZero(); self.f = f }
+        }
+
+        """
+    testing::expect(in_swift(header) == wanted)
+}
+
+test "a struct that Swift would lay out in another way says how" {
+    let out: String = in_swift(
+        "struct s { long a; char b; }; struct __attribute__((packed)) p { char a; int b; };\n",
+    )
+    testing::expect(out.contains("@_layout(16, 8) public struct s {"))
+    testing::expect(out.contains("@_layout(5, 1, 0, 1) public struct p {"))
+}

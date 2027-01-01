@@ -1,0 +1,201 @@
+// What the groups of a regular expression say of the type of a literal: `/(\d+)(?<unit>k)?/` is a
+// `Regex<(Substring, Substring, unit: Substring?)>`.
+
+struct Group {
+    name: String,
+    // It may have nothing in it where the whole matches.
+    maybe: bool,
+}
+
+// A group that isn't closed yet
+struct Opening {
+    // The first capture in it, itself included
+    first: usize,
+    // Whether one of several ways is taken in it
+    choice: bool,
+}
+
+// What is between the slashes of a literal
+pub fn regex_body(whole: String) String in whole {
+    var hashes: usize = 0
+    for hashes < whole.len() && whole[hashes] == '#' {
+        hashes += 1
+    }
+    if whole.len() < 2 * hashes + 2 {
+        return ""
+    }
+    return whole[(hashes + 1)..<(whole.len() - hashes - 1)]
+}
+
+fn groups_of(text: String) List<Group> {
+    var all = List<Group>.new()
+    var open = List<Opening>.new()
+    open->push(Opening{ first: 0, choice: false })
+    // How deep inside of `[…]`
+    var set: usize = 0
+    var i: usize = 0
+    for i < text.len() {
+        let b: u8 = text[i]
+        if b == '\\' {
+            if text[i..].starts_with("\\Q") {
+                let end: ?usize = text[i..].index_of("\\E")
+                i = if_found(end, i, text.len())
+            }
+            i += 2
+            continue
+        }
+        if set > 0 || b == '[' {
+            if b == '[' {
+                set += 1
+                // `[]a]` and `[^]a]`: a bracket that is first is one of the set.
+                var k: usize = i + 1
+                if k < text.len() && text[k] == '^' {
+                    k += 1
+                }
+                if k < text.len() && text[k] == ']' && set == 1 {
+                    i = k
+                }
+            } else if b == ']' {
+                set -= 1
+            }
+            i += 1
+            continue
+        }
+        if b == '|' {
+            open[open.len() - 1].choice = true
+        } else if b == '(' {
+            if text[i..].starts_with("(?#") {
+                i += text[i..].index_of(")") ?? 0
+                i += 1
+                continue
+            }
+            open->push(Opening{ first: all.len(), choice: false })
+            let name: ?String = name_of_group(text[(i + 1)..])
+            if name != null {
+                all->push(Group{ name: name.clone(), maybe: false })
+            }
+        } else if b == ')' && open.len() > 1 {
+            let last: Opening = open[open.len() - 1]
+            open->pop()
+            let more: String = text[(i + 1)..]
+            let none: bool = (
+                more.starts_with("?")
+                || more.starts_with("*")
+                || more.starts_with("{0")
+                || more.starts_with("{,")
+            )
+            if none || last.choice {
+                // What is in one of several ways may not be there; the group around them is.
+                var from: usize = last.first
+                if !none && from < all.len() && opens_capture(text, i) {
+                    from += 1
+                }
+                for k in from..<all.len() {
+                    all[k].maybe = true
+                }
+            }
+        }
+        i += 1
+    }
+    if open[0].choice {
+        for k in 0..<all.len() {
+            all[k].maybe = true
+        }
+    }
+    return all
+}
+
+fn if_found(end: ?usize, from: usize, other: usize) usize {
+    if end == null {
+        return other
+    }
+    return from + end
+}
+
+// The name of a group that is kept, "" for one without; or null for one that isn't.
+fn name_of_group(after: String) ?String in after {
+    if !after.starts_with("?") {
+        if after.starts_with("*") {
+            return null
+        }
+        return ""
+    }
+    var from: usize = 0
+    var close = ">"
+    if after.starts_with("?P<") {
+        from = 3
+    } else if after.starts_with("?<") && !after.starts_with("?<=") && !after.starts_with("?<!") {
+        from = 2
+    } else if after.starts_with("?'") {
+        from = 2
+        close = "'"
+    } else {
+        return null
+    }
+    let end: ?usize = after[from..].index_of(close)
+    if end == null {
+        return null
+    }
+    return after[from..<(from + end)]
+}
+
+// Whether the parenthesis that is closed at `end` opened a group that is kept.
+fn opens_capture(text: String, end: usize) bool {
+    var depth: usize = 0
+    var at: usize = end
+    for at > 0 {
+        at -= 1
+        if at > 0 && text[at - 1] == '\\' {
+            continue
+        }
+        if text[at] == ')' {
+            depth += 1
+        } else if text[at] == '(' {
+            if depth == 0 {
+                return name_of_group(text[(at + 1)..]) != null
+            }
+            depth -= 1
+        }
+    }
+    return false
+}
+
+// `Regex<output>`
+fn (w: mut Program)->regex_of(output: u32) u32 {
+    for i in 0..<w.modules.len() {
+        if w.modules[i].name == W_BIG_REGEX {
+            let decl: u32 = w.global_named(u32(i), W_BIG_REGEX)
+            if decl != 0 {
+                return w.types->make(Kd.Nominal, decl, [output])
+            }
+        }
+    }
+    return T_ERROR
+}
+
+// The type of a literal
+fn (w: mut Program)->type_of_regex(node: u32) u32 {
+    let n: Node = w.node(node)
+    let body: String = regex_body(w.p.src[usize(n.at)..<usize(n.end)])
+    let all: List<Group> = groups_of(body)
+    let text: u32 = w->core_of(W_BIG_SUBSTRING, [])
+    if all.len() == 0 {
+        return w->regex_of(text)
+    }
+    var list = List<u32>.new()
+    list->push(0)
+    list->push(text)
+    for one in all {
+        var label: u32 = 0
+        if one.name.len() > 0 {
+            label = w.p.atoms->intern(one.name.bytes())
+        }
+        list->push(label)
+        if one.maybe {
+            list->push(w->optional(text))
+        } else {
+            list->push(text)
+        }
+    }
+    return w->regex_of(w.types->make(Kd.Tuple, 0, list))
+}

@@ -1,0 +1,55 @@
+/cut/b/0
+  response application/octet-stream 1000
+  end Optional(-1005) true
+  end Optional(-1005) true
+/cut/b/6
+  response application/octet-stream 1000
+  data 6
+  end Optional(-1005) true
+  wrote 6 6 1000
+  end Optional(-1005) true
+/cut/t/0
+  end Optional(-1005) false
+  end Optional(-1005) false
+/cut/t/6
+  end Optional(-1005) false
+  end Optional(-1005) false
+/cut/t/600
+  response text/plain 1000
+  data 600
+  end Optional(-1005) true
+  wrote 600 600 1000
+  end Optional(-1005) true
+/cut/h/0
+  response text/html 1000
+  end Optional(-1005) true
+  end Optional(-1005) true
+/cut/h/6
+  response text/html 1000
+  data 6
+  end Optional(-1005) true
+  wrote 6 6 1000
+  end Optional(-1005) true
+/hang/b/0
+  end Optional(-1001) false
+  end Optional(-1001) false
+/hang/t/6
+  end Optional(-1001) false
+  end Optional(-1001) false
+closures
+/cut nil Optional(200) Optional(-1005)
+  download false Optional(200) Optional(-1005)
+/cutbinary nil Optional(200) Optional(-1005)
+  download false Optional(200) Optional(-1005)
+/cutnone nil Optional(200) Optional(-1005)
+  download false Optional(200) Optional(-1005)
+/hang nil Optional(200) Optional(-1001)
+  download false Optional(200) Optional(-1001)
+true
+/hang nil Optional(200) Optional(-999)
+  download false Optional(200) Optional(-1001)
+3 nil Optional("\"a\"") 5 5 false true Optional(3) nil
+[AnyHashable("X-Number"): 5] ["\"a\"", "1", "5"]
+X-Number 5
+AnyHashable("X-Number") 5
+exit 0

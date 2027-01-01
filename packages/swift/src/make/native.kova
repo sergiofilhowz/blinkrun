@@ -62,6 +62,9 @@ fn (m: mut Maker)->width_of(type: u32) u8 {
 }
 
 pub fn (m: mut Maker)->native(name: String, r: Request, args: []Val, self: Val, result: u32) Val {
+    if name.starts_with("c.") {
+        return m->call_c(name[2..], r, args, result)
+    }
     let x: List<Val> = m->operands(r, args, self)
     if name == "rt.call_now" {
         // One thread: what is `async` runs where it is called, and waits there.
@@ -523,7 +526,33 @@ fn (m: mut Maker)->both(all: bool, a: u32, second: Val, type: u32) Val {
 
 // ---- the runtime ----
 
-// What it gives in more than one word goes where its first argument says.
+// What it gives in more than one word goes where its first argument says. Calls a function of a
+// module in C: it takes and gives words as ours do.
+fn (m: mut Maker)->call_c(name: String, r: Request, args: []Val, result: u32) Val {
+    if m.c.ended() {
+        return Val.nothing(result)
+    }
+    let module: u32 = m.w.modules[usize(m.w.module_of(r.decl))].c
+    var at: ?u64 = null
+    if module != 0 {
+        at = m.w.c->address_in(module - 1, name)
+    }
+    if at == null {
+        m->unready("the C function `${name}`")
+        return Val.nothing(result)
+    }
+    var list = List<u32>.new()
+    for a in args {
+        if a.place {
+            m->pass(mut list, a)
+        } else {
+            m->pass(mut list, m->solid(a))
+        }
+    }
+    let t = Target{ kind: Tk.Address, at: m.c->number(i64.wrap(at)), cell: 0, word: 0 }
+    return m->emit_call(t, own list, result, 0)
+}
+
 fn (m: mut Maker)->ask_runtime(name: String, x: []Val, result: u32) Val {
     let l: Layout = m->layout(result)
     var list = List<u32>.new()
@@ -651,6 +680,13 @@ pub fn (m: mut Maker)->tail_of(type: u32) i64 {
     return i64((l.size + 15) & ~u32(15))
 }
 
+// The same of the class that `info` is of
+fn (m: mut Maker)->dynamic_tail(info: u32) u32 {
+    let size: u32 = m.c->load(code::AS_U32, info, 24)
+    let more: u32 = m.c->add_number(size, 15)
+    return m.c->operate(code::Op.And, code::AS_64, more, m.c->number(-16), 0)
+}
+
 fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val, result: u32) Val {
     var t: u32 = lang::T_VOID
     if usize(m.w.types.at(r.pack).count) > 0 {
@@ -724,8 +760,29 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             // The type may be left out: it is known.
             let bytes: u32 = x[x.len() - 1].v[0]
             let whole: u32 = m.c->add_number(bytes, m->tail_of(t))
-            let info: u32 = m.c->number(i64(m->info(t)))
+            var info: u32 = 0
+            if x.len() > 1 && x[0].v.len() > 0 && m.w.types.kind(x[0].type) == lang::Kd.Meta {
+                info = x[0].v[0]
+            } else {
+                info = m.c->number(i64(m->info(t)))
+            }
             return m->call_runtime("object", [info, whole], 1).as_type(result)
+        }
+        "object_of" => {
+            let whole: u32 = m.c->operate(
+                code::Op.Add,
+                code::AS_64,
+                m->dynamic_tail(a),
+                x[1].v[0],
+                0,
+            )
+            return m->call_runtime("object", [a, whole], 1).as_type(result)
+        }
+        "room_of" => {
+            let all: Val = m->call_runtime("room", [a], 1)
+            let info: u32 = m.c->load(code::AS_64, a, 0)
+            let tail: u32 = m->dynamic_tail(info)
+            return Val.words(result, [m.c->operate(code::Op.Sub, code::AS_64, all.v[0], tail, 0)])
         }
         "tail" => return Val.words(result, [m.c->add_number(a, m->tail_of(t))])
         "room" => {

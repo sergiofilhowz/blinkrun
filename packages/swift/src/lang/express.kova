@@ -21,6 +21,7 @@ fn Program.plain(kind: Ck, a: u32, b: u32, c: u32, d: u32, node: u32) Con {
         done: false,
         queued: false,
         now: false,
+        waits: false,
         a: a,
         b: b,
         c: c,
@@ -96,7 +97,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
         }
         Nk.BoolLiteral => return w->literal(node, LIT_BOOL)
         Nk.NilLiteral => return w->literal(node, LIT_NIL)
-        Nk.RegexLiteral => return w->core_of(W_BIG_REGEX, [w->core_of(W_BIG_SUBSTRING, [])])
+        Nk.RegexLiteral => return w->type_of_regex(node)
         Nk.Name => return w->name(node, node, call)
         Nk.Member => return w->member_of(node, node, call)
         Nk.Specialized, Nk.Labelled => {
@@ -536,6 +537,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 }
                 self = 0
             }
+            if w.s.choices.len() == first + 1 {
+                // What a class above calls its parameter isn't known by that name here.
+                let only: Decl = w.decl(w.s.choices[first].decl)
+                if only.kind == Dk.Generic && w.subject(only.parent) != w.subject(ctx) {
+                    w.s.choices->keep_first(first)
+                }
+            }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
                 return self
             }
@@ -544,6 +552,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 let type: u32 = w->nested_type(w.subject(ctx), name, file)
                 if type != 0 && w.decl(type).kind == Dk.Associated {
                     asked = type
+                }
+            }
+            if d.kind == Dk.Extension {
+                let type: u32 = w->type_by_extension(ctx, w.subject(ctx), name, file)
+                if type != 0 && w.decl(type).kind == Dk.Generic {
+                    w.s.choices->push(Choice{ decl: type, base: 0, how: HOW_PLAIN })
+                    return 0
                 }
             }
             inner = false
@@ -562,6 +577,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
+        if w.only_by_name(m, file) {
+            continue
+        }
         var one: u32 = w.globals.get(pair(m, name)) ?? 0
         for one != 0 {
             if w.visible(one, file) {
@@ -579,11 +597,13 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                 return 0
             }
             if w.decl(last.decl).kind.names_type() {
-                w.s.choices->keep_first(first)
-                w.s.choices->push(last)
+                w->apart_from_type(first, call)
                 return 0
             }
         }
+    }
+    if w.s.choices.len() > first + 1 {
+        w->apart_from_type(first, call)
     }
     if w.s.choices.len() == first {
         let m: u32 = w.module_seen(name, file)
@@ -592,6 +612,28 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         }
     }
     return 0
+}
+
+// A type and functions of one name, which headers of C have: `stat`, `kevent`. The name by itself,
+// and a call that one of the functions takes, mean the functions; `stat()` and `stat.self` the
+// type.
+fn (w: mut Program)->apart_from_type(first: usize, call: u32) {
+    var type: usize = w.s.choices.len()
+    for i in first..<w.s.choices.len() {
+        if w.decl(w.s.choices[i].decl).kind.names_type() {
+            type = i
+        }
+    }
+    if type == w.s.choices.len() {
+        return
+    }
+    let it: Choice = w.s.choices[type]
+    w.s.choices->remove_at(type)
+    if w.s.choices.len() > first && !w.s.as_base && (call == 0 || w->any_takes(first, call)) {
+        return
+    }
+    w.s.choices->keep_first(first)
+    w.s.choices->push(it)
 }
 
 fn (w: mut Program)->any_takes(first: usize, call: u32) bool {
@@ -629,7 +671,10 @@ fn (w: mut Program)->base_of(node: u32) u32 {
         }
         _ => {}
     }
-    return w->link_of(node, 0)
+    w.s.as_base = w.node(node).kind == Nk.Name
+    let type: u32 = w->link_of(node, 0)
+    w.s.as_base = false
+    return type
 }
 
 // An expression that names a type, as that type; or 0.
@@ -1576,7 +1621,7 @@ fn (w: mut Program)->closure_fits_type(node: u32, type: u32) bool {
         let only: u32 = w->head(w.types.param(type, 0))
         if shape.count == 0 {
             // `{ … }` that says nothing of what it is given: that is nothing.
-            return only == T_VOID
+            return only == T_VOID || w.types.kind(only) == Kd.Var
         }
         let kind: Kd = w.types.kind(only)
         if kind == Kd.Tuple && usize(w.types.at(only).count) / 2 != usize(shape.count) {
@@ -1608,6 +1653,12 @@ fn (w: mut Program)->shape_closure(v: u32, b: u32) bool {
     if !w->closure_fits_type(at, into) {
         let text: String = w->show_type(w->clear(into))
         return w->fail(at, "this closure isn't a `${text}`")
+    }
+    if w.types.arity(into) == 1 && w->shape_of(at).count == 0 {
+        let only: u32 = w->head(w.types.param(into, 0))
+        if only != T_VOID && !w->relate(only, T_VOID, Ck.Equal, at) {
+            return false
+        }
     }
     w->close(info.source - 1)
     return w->open_closure(at, v, into, info.extra)
@@ -1643,19 +1694,7 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     let splat: bool = w.types.arity(into) == 1 && shape.count > 1
     if splat {
         w->note(Nt.Splat, node, 0, 0, 0, 0)
-        // Each name is a part of the one tuple.
-        let whole: u32 = w->head(list[2])
-        if w.types.kind(whole) == Kd.Var {
-            var parts = List<u32>.new()
-            for _ in 0..<usize(shape.count) {
-                parts->push(w->new_var(node))
-            }
-            let made: u32 = w.types->tuple(parts)
-            if !w->unify(whole, made) {
-                return false
-            }
-            list[2] = made
-        }
+        // Each name is a part of the one tuple: `open_tuple`.
     } else {
         for i in 0..<w.p.tree.count(params) {
             let p: Node = w.node(w.p.tree.item(params, i))
@@ -1692,6 +1731,28 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     let con: Con = Program.plain(Ck.Body, type, list[0], scope, 0, node)
     w->add(con)
     return true
+}
+
+// `{ a, b in … }` for what takes one thing of which nothing is known: a tuple, then.
+fn (w: mut Program)->open_tuple(node: u32, type: u32) bool {
+    let shape: Shape = w->shape_of(node)
+    if w.types.arity(type) != 1 || shape.count < 2 {
+        return true
+    }
+    let whole: u32 = w->head(w.types.param(type, 0))
+    if w.types.kind(whole) != Kd.Var {
+        let count: usize = usize(w.types.at(whole).count) / 2
+        if w.types.kind(whole) == Kd.Tuple && count == usize(shape.count) {
+            return true
+        }
+        let text: String = w->show_type(w->clear(type))
+        return w->fail(node, "this closure isn't a `${text}`")
+    }
+    var parts = List<u32>.new()
+    for _ in 0..<usize(shape.count) {
+        parts->push(w->new_var(node))
+    }
+    return w->unify(whole, w.types->tuple(parts))
 }
 
 // The builder that a closure is to be read with
@@ -1845,6 +1906,8 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             var only: u32 = w.p.tree.item(w.node(block).a, 0)
             let scope: u32 = w.s.scope
             w.s.scope = w->closure_scope(c.node, type, c.c)
+            // For as long as this condition is looked at, and for those that come of it
+            w.may_wait = shape.awaits
             if w.node(only).kind == Nk.Return {
                 only = w.node(only).a
             }
@@ -1869,6 +1932,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             var again: Con = c
             again.done = false
             again.queued = false
+            // It is asked for again only once more is known.
+            again.now = false
+            if again.d != 3 {
+                again.d = 2
+            }
             w.s.cons->push(again)
             w->wait_on(u32(w.s.cons.len()) - 1, of)
             return true
@@ -1878,14 +1946,26 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
     var result: u32 = w->clear(c.b)
     if w.types.has(result, HAS_VAR) {
         // What it is to give, if where that goes says it: `let x: Int? = f { …; return nil }`
-        let head: u32 = w->head(result)
+        var head: u32 = w->head(result)
         result = 0
+        // `compactMap { t in …; return .library(t) }`: an optional of what the list is to have
+        var maybe = false
+        if w.unwrapped(head) != 0 {
+            let inner: u32 = w->head(w.unwrapped(head))
+            if w.types.kind(inner) == Kd.Var {
+                head = inner
+                maybe = true
+            }
+        }
         if w.types.kind(head) == Kd.Var {
             let goal: u32 = w->clear(w->whole_goal(head, 0))
             let kind: Kd = w.types.kind(goal)
             let says: bool = kind != Kd.Any || w.node(c.node).kind != Nk.Closure
             if goal != 0 && !w.types.has(goal, HAS_VAR) && says && kind != Kd.Var {
                 result = goal
+                if maybe {
+                    result = w->optional(goal)
+                }
                 let con: Con = Program.plain(Ck.Give, goal, head, 0, 0, c.node)
                 w->add(con)
             } else if !c.now {
@@ -1897,13 +1977,30 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
                 w.s.cons->push(later)
                 return true
             }
+        } else if !c.now {
+            // `Future<T>`: where that goes, or what is beside it, may say what `T` is.
+            var later: Con = c
+            later.done = false
+            later.queued = false
+            later.d = 4
+            w.s.cons->push(later)
+            return true
         }
     }
     var builder: u32 = w->clear(w.builder_for(c.node))
     if w.types.has(builder, HAS_VAR) {
         builder = 0
     }
-    let done: u32 = w->check_inside(c.node, c.c, type, result, builder)
+    var partly: u32 = 0
+    if result == 0 && w.node(c.node).kind == Nk.Closure {
+        // `(of: Int, T)`: that much is said of what it gives.
+        partly = w->clear(c.b)
+        let inner: u32 = w.unwrapped(partly)
+        if w.types.kind(partly) == Kd.Var || (inner != 0 && w.types.kind(inner) == Kd.Var) {
+            partly = 0
+        }
+    }
+    let done: u32 = w->check_inside(c.node, c.c, type, result, partly, builder)
     let made: Checked = w.checked[usize(done)].clone()
     w->note(Nt.Body, c.node, done, 0, 0, 0)
     if made.wrong.len() > 0 {

@@ -1,34 +1,51 @@
 // Core Graphics' numbers and shapes, which Foundation brings along.
 
 
-public func sqrt(_ x: CGFloat) -> CGFloat { x.squareRoot() }
-public func floor(_ x: CGFloat) -> CGFloat { x.rounded(.down) }
-public func ceil(_ x: CGFloat) -> CGFloat { x.rounded(.up) }
-public func trunc(_ x: CGFloat) -> CGFloat { x.rounded(.towardZero) }
-public func round(_ x: CGFloat) -> CGFloat { x.rounded(.toNearestOrAwayFromZero) }
-public func rint(_ x: CGFloat) -> CGFloat { x.rounded(.toNearestOrEven) }
-public func fabs(_ x: CGFloat) -> CGFloat { x.magnitude }
-public func fmin(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat.minimum(x, y) }
-public func fmax(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat.maximum(x, y) }
-public func fmod(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x.truncatingRemainder(dividingBy: y) }
-public func modf(_ x: CGFloat) -> (CGFloat, CGFloat) { let whole = trunc(x); return (whole, x - whole) }
-public func hypot(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
-    let a = max(abs(x), abs(y)), b = min(abs(x), abs(y))
-    return a == 0 || a.isInfinite ? a : a * (1 + (b / a) * (b / a)).squareRoot()
-}
-public func pow(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(_native_pow(x.native, y.native)) }
-public func exp(_ x: CGFloat) -> CGFloat { CGFloat(_native_exp(x.native)) }
-public func exp2(_ x: CGFloat) -> CGFloat { CGFloat(_native_pow(2, x.native)) }
-public func log(_ x: CGFloat) -> CGFloat { CGFloat(_native_log(x.native)) }
-public func log2(_ x: CGFloat) -> CGFloat { let e = x.exponent; return x.significand == 1 ? CGFloat(e) : CGFloat(_native_log(x.native) * 1.4426950408889634) }
-public func log10(_ x: CGFloat) -> CGFloat { CGFloat(_native_log(x.native) * 0.43429448190325176) }
-public func sin(_ x: CGFloat) -> CGFloat { CGFloat(_native_sin(x.native)) }
-public func cos(_ x: CGFloat) -> CGFloat { CGFloat(_native_cos(x.native)) }
-public func tan(_ x: CGFloat) -> CGFloat { CGFloat(_native_sin(x.native) / _native_cos(x.native)) }
-public func atan2(_ y: CGFloat, _ x: CGFloat) -> CGFloat { CGFloat(_native_atan2(y.native, x.native)) }
-public func atan(_ x: CGFloat) -> CGFloat { CGFloat(_native_atan2(x.native, 1)) }
-public func asin(_ x: CGFloat) -> CGFloat { CGFloat(_native_atan2(x.native, (1 - x.native * x.native).squareRoot())) }
-public func acos(_ x: CGFloat) -> CGFloat { CGFloat(_native_atan2((1 - x.native * x.native).squareRoot(), x.native)) }
+public func sqrt(_ x: CGFloat) -> CGFloat { CGFloat(sqrt(x.native)) }
+public func fabs(_ x: CGFloat) -> CGFloat { CGFloat(fabs(x.native)) }
+public func floor(_ x: CGFloat) -> CGFloat { CGFloat(floor(x.native)) }
+public func ceil(_ x: CGFloat) -> CGFloat { CGFloat(ceil(x.native)) }
+public func trunc(_ x: CGFloat) -> CGFloat { CGFloat(trunc(x.native)) }
+public func round(_ x: CGFloat) -> CGFloat { CGFloat(round(x.native)) }
+public func rint(_ x: CGFloat) -> CGFloat { CGFloat(rint(x.native)) }
+public func nearbyint(_ x: CGFloat) -> CGFloat { CGFloat(nearbyint(x.native)) }
+public func exp(_ x: CGFloat) -> CGFloat { CGFloat(exp(x.native)) }
+public func log(_ x: CGFloat) -> CGFloat { CGFloat(log(x.native)) }
+public func sin(_ x: CGFloat) -> CGFloat { CGFloat(sin(x.native)) }
+public func cos(_ x: CGFloat) -> CGFloat { CGFloat(cos(x.native)) }
+public func tan(_ x: CGFloat) -> CGFloat { CGFloat(tan(x.native)) }
+public func asin(_ x: CGFloat) -> CGFloat { CGFloat(asin(x.native)) }
+public func acos(_ x: CGFloat) -> CGFloat { CGFloat(acos(x.native)) }
+public func atan(_ x: CGFloat) -> CGFloat { CGFloat(atan(x.native)) }
+public func sinh(_ x: CGFloat) -> CGFloat { CGFloat(sinh(x.native)) }
+public func cosh(_ x: CGFloat) -> CGFloat { CGFloat(cosh(x.native)) }
+public func tanh(_ x: CGFloat) -> CGFloat { CGFloat(tanh(x.native)) }
+public func asinh(_ x: CGFloat) -> CGFloat { CGFloat(asinh(x.native)) }
+public func acosh(_ x: CGFloat) -> CGFloat { CGFloat(acosh(x.native)) }
+public func atanh(_ x: CGFloat) -> CGFloat { CGFloat(atanh(x.native)) }
+public func exp2(_ x: CGFloat) -> CGFloat { CGFloat(exp2(x.native)) }
+public func expm1(_ x: CGFloat) -> CGFloat { CGFloat(expm1(x.native)) }
+public func log2(_ x: CGFloat) -> CGFloat { CGFloat(log2(x.native)) }
+public func log10(_ x: CGFloat) -> CGFloat { CGFloat(log10(x.native)) }
+public func log1p(_ x: CGFloat) -> CGFloat { CGFloat(log1p(x.native)) }
+public func cbrt(_ x: CGFloat) -> CGFloat { CGFloat(cbrt(x.native)) }
+public func fmod(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(fmod(x.native, y.native)) }
+public func remainder(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(remainder(x.native, y.native)) }
+public func fmin(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(fmin(x.native, y.native)) }
+public func fmax(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(fmax(x.native, y.native)) }
+public func copysign(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(copysign(x.native, y.native)) }
+public func fdim(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(fdim(x.native, y.native)) }
+public func nextafter(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(nextafter(x.native, y.native)) }
+public func pow(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(pow(x.native, y.native)) }
+public func hypot(_ x: CGFloat, _ y: CGFloat) -> CGFloat { CGFloat(hypot(x.native, y.native)) }
+public func atan2(_ y: CGFloat, _ x: CGFloat) -> CGFloat { CGFloat(atan2(y.native, x.native)) }
+public func fma(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CGFloat { CGFloat(fma(x.native, y.native, z.native)) }
+public func modf(_ x: CGFloat) -> (CGFloat, CGFloat) { let (whole, rest) = modf(x.native); return (CGFloat(whole), CGFloat(rest)) }
+public func frexp(_ x: CGFloat) -> (CGFloat, Int) { let (part, n) = frexp(x.native); return (CGFloat(part), n) }
+public func ldexp(_ x: CGFloat, _ n: Int) -> CGFloat { CGFloat(ldexp(x.native, n)) }
+public func scalbn(_ x: CGFloat, _ n: Int) -> CGFloat { CGFloat(scalbn(x.native, n)) }
+public func ilogb(_ x: CGFloat) -> Int { ilogb(x.native) }
+public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
 
 // MARK: Shapes
 

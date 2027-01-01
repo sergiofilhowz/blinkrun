@@ -13,9 +13,6 @@ public typealias size_t = Int
 public typealias dev_t = Int32
 public typealias ino_t = UInt64
 
-public let O_RDONLY: Int32 = 0, O_WRONLY: Int32 = 1, O_RDWR: Int32 = 2, O_ACCMODE: Int32 = 3, O_CREAT: Int32 = 0o100, O_EXCL: Int32 = 0o200, O_NOCTTY: Int32 = 0o400, O_TRUNC: Int32 = 0o1000, O_APPEND: Int32 = 0o2000
-public let O_NONBLOCK: Int32 = 0o4000, O_SYNC: Int32 = 0o4010000, O_DIRECTORY: Int32 = 0o200000, O_NOFOLLOW: Int32 = 0o400000, O_CLOEXEC: Int32 = 0o2000000, O_EVTONLY: Int32 = 0
-public let F_DUPFD: Int32 = 0, F_GETFD: Int32 = 1, F_SETFD: Int32 = 2, F_GETFL: Int32 = 3, F_SETFL: Int32 = 4, F_DUPFD_CLOEXEC: Int32 = 1030, FD_CLOEXEC: Int32 = 1, F_FULLFSYNC: Int32 = 0xF051, F_SETNOSIGPIPE: Int32 = 0xF049, F_GETPATH: Int32 = 0xF050
 public let SEEK_SET: Int32 = 0, SEEK_CUR: Int32 = 1, SEEK_END: Int32 = 2
 public let R_OK: Int32 = 4, W_OK: Int32 = 2, X_OK: Int32 = 1, F_OK: Int32 = 0
 public let LOCK_SH: Int32 = 1, LOCK_EX: Int32 = 2, LOCK_NB: Int32 = 4, LOCK_UN: Int32 = 8
@@ -24,27 +21,11 @@ public let S_IRWXU: mode_t = 0o700, S_IRUSR: mode_t = 0o400, S_IWUSR: mode_t = 0
 public let STDIN_FILENO: Int32 = 0, STDOUT_FILENO: Int32 = 1, STDERR_FILENO: Int32 = 2, PATH_MAX: Int32 = 1024, NAME_MAX: Int32 = 255, MAXPATHLEN: Int32 = 1024
 public let RENAME_EXCL: Int32 = 4, RENAME_SWAP: Int32 = 2
 
-public func open(_ path: UnsafePointer<CChar>, _ flags: Int32) -> Int32 { return done(_native_open(String(cString: path), flags, 0)) }
-public func open(_ path: UnsafePointer<CChar>, _ flags: Int32, _ mode: mode_t) -> Int32 { return done(_native_open(String(cString: path), flags, Int32(mode))) }
-@discardableResult public func close(_ file: Int32) -> Int32 { return done(_native_close(file)) }
-/// The stack that reads waits, and nobody else does, unless the file is one that nobody is to wait for.
-public func read(_ file: Int32, _ to: UnsafeMutableRawPointer!, _ count: Int) -> Int { _ready(file, 1); return done(_native_read(file, to, count)) }
-@discardableResult public func write(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int) -> Int { _ready(file, 4); return done(_native_write(file, from, count)) }
 public func pread(_ file: Int32, _ to: UnsafeMutableRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(17, Int(file), Int(bitPattern: to), count, Int(at))) }
 public func pwrite(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ at: off_t) -> Int { return done(_native_call(18, Int(file), Int(bitPattern: from), count, Int(at))) }
-func _ready(_ file: Int32, _ events: UInt16) { if _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) } }
 @discardableResult public func lseek(_ file: Int32, _ to: off_t, _ from: Int32) -> off_t { return off_t(done(_native_seek(file, Int(to), from))) }
 @discardableResult public func ftruncate(_ file: Int32, _ size: off_t) -> Int32 { return done(_native_truncate(file, Int(size))) }
 @discardableResult public func fsync(_ file: Int32) -> Int32 { return done(_native_sync(file)) }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32) -> Int32 { return what == F_FULLFSYNC ? fsync(file) : Int32(done(_native_call(72, Int(file), Int(what)))) }
-@discardableResult public func fcntl(_ file: Int32, _ what: Int32, _ value: Int32) -> Int32 {
-    if what == F_FULLFSYNC { return fsync(file) }
-    // No process here gets a SIGPIPE.
-    return what == F_SETNOSIGPIPE ? 0 : Int32(done(_native_call(72, Int(file), Int(what), Int(value))))
-}
-public func dup(_ file: Int32) -> Int32 { return Int32(done(_native_call(32, Int(file)))) }
-@discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 { return Int32(done(_native_call(33, Int(from), Int(to)))) }
-public func pipe(_ ends: UnsafeMutablePointer<Int32>!) -> Int32 { return Int32(done(_native_call(22, Int(bitPattern: ends)))) }
 public func isatty(_ file: Int32) -> Int32 { return _native_stat(file).first.map { mode_t($0) & S_IFMT == S_IFCHR } == true ? 1 : 0 }
 @discardableResult public func flock(_ file: Int32, _ how: Int32) -> Int32 {
     var next = _now(0)
@@ -86,10 +67,15 @@ public func realpath(_ path: UnsafePointer<CChar>, _ to: UnsafeMutablePointer<CC
 }
 @discardableResult public func umask(_ mode: mode_t) -> mode_t { return mode_t(_native_call(95, Int(mode))) }
 
+private func fill(_ out: UnsafeMutablePointer<stat>!, _ s: [Int]) -> Int32 { if s.isEmpty { errno = _native_error(); return -1 }; out.pointee = stat(s); return 0 }
+public func stat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
+public func lstat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
+public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(file)) }
 public struct stat: Sendable {
     public var st_dev: dev_t = 0, st_mode: mode_t = 0, st_nlink: UInt16 = 0, st_ino: ino_t = 0, st_uid: uid_t = 0, st_gid: gid_t = 0, st_rdev: dev_t = 0
     public var st_atimespec = timespec(), st_mtimespec = timespec(), st_ctimespec = timespec(), st_birthtimespec = timespec()
     public var st_size: off_t = 0, st_blocks: Int64 = 0, st_blksize: Int32 = 0, st_flags: UInt32 = 0
+    public var st_gen: UInt32 = 0, st_lspare: Int32 = 0, st_qspare: (Int64, Int64) = (0, 0)
     public init() {}
     init(_ s: [Int]) {
         (st_mode, st_size, st_ino, st_dev, st_nlink, st_uid, st_gid, st_blocks, st_blksize) = (mode_t(s[0]), off_t(s[1]), ino_t(s[2]), dev_t(truncatingIfNeeded: s[3]), UInt16(truncatingIfNeeded: s[4]), uid_t(s[5]), gid_t(s[6]), Int64(s[7]), 4096)
@@ -97,10 +83,6 @@ public struct stat: Sendable {
         (st_atimespec, st_mtimespec, st_ctimespec, st_birthtimespec) = (time(8), time(10), time(12), time(14))
     }
 }
-private func fill(_ out: UnsafeMutablePointer<stat>!, _ s: [Int]) -> Int32 { if s.isEmpty { errno = _native_error(); return -1 }; out.pointee = stat(s); return 0 }
-public func stat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), true)) }
-public func lstat(_ path: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(String(cString: path), false)) }
-public func fstat(_ file: Int32, _ out: UnsafeMutablePointer<stat>!) -> Int32 { return fill(out, _native_stat(file)) }
 
 // MARK: The process
 
@@ -161,7 +143,11 @@ public let _SC_PAGESIZE: Int32 = 29, _SC_PAGE_SIZE: Int32 = 29, _SC_NPROCESSORS_
 public func sysconf(_ what: Int32) -> Int { switch what { case _SC_PAGESIZE: return 16384; case _SC_NPROCESSORS_ONLN, _SC_NPROCESSORS_CONF: return 6; case _SC_OPEN_MAX: return 256; default: return done(-Int(EINVAL)) } }
 public func getpagesize() -> Int32 { return 16384 }
 
-public struct rusage: Sendable { public var ru_utime = timeval(), ru_stime = timeval(), ru_maxrss = 0, ru_minflt = 0, ru_majflt = 0, ru_nvcsw = 0, ru_nivcsw = 0; public init() {} }
+public struct rusage: Sendable {
+    public var ru_utime = timeval(), ru_stime = timeval(), ru_maxrss = 0, ru_ixrss = 0, ru_idrss = 0, ru_isrss = 0, ru_minflt = 0, ru_majflt = 0
+    public var ru_nswap = 0, ru_inblock = 0, ru_oublock = 0, ru_msgsnd = 0, ru_msgrcv = 0, ru_nsignals = 0, ru_nvcsw = 0, ru_nivcsw = 0
+    public init() {}
+}
 public let RUSAGE_SELF: Int32 = 0, RUSAGE_CHILDREN: Int32 = -1
 @discardableResult public func getrusage(_ who: Int32, _ out: UnsafeMutablePointer<rusage>!) -> Int32 {
     var words = [Int](repeating: 0, count: 18)
@@ -169,7 +155,7 @@ public let RUSAGE_SELF: Int32 = 0, RUSAGE_CHILDREN: Int32 = -1
     var u = rusage()
     (u.ru_utime, u.ru_stime) = (timeval(tv_sec: words[0], tv_usec: Int32(words[1])), timeval(tv_sec: words[2], tv_usec: Int32(words[3])))
     // In bytes, where the kernel has it in thousands
-    (u.ru_maxrss, u.ru_minflt, u.ru_majflt, u.ru_nvcsw, u.ru_nivcsw) = (words[4] * 1024, words[8], words[9], words[16], words[17])
+    (u.ru_maxrss, u.ru_minflt, u.ru_majflt, u.ru_inblock, u.ru_oublock, u.ru_nvcsw, u.ru_nivcsw) = (words[4] * 1024, words[8], words[9], words[11], words[12], words[16], words[17])
     out.pointee = u
     return Int32(done(r))
 }

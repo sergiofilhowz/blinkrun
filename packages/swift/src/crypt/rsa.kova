@@ -1,0 +1,417 @@
+// RSA's own arithmetic (RFC 8017, 5): numbers to powers modulo what two large primes make. What is
+// put around a message is Swift's matter.
+import std
+import std::math
+import std::random
+
+// What large numbers are counted modulo, in Montgomery's form
+struct Wide {
+    m: List<u64>,
+    inverse: u64,
+    one: List<u64>,
+    square: List<u64>,
+}
+
+fn Wide.new(m: own List<u64>) Wide {
+    let n: usize = m.len()
+    let inverse: u64 = negative_inverse(m[0])
+    var w = Wide{ m: own m, inverse: inverse, one: List<u64>.new(), square: List<u64>.new() }
+    var x = List<u64>.filled(n, 0)
+    x[0] = 1
+    for i in 0..<(128 * n) {
+        w.double(mut x)
+        if i + 1 == 64 * n {
+            w.one = x.clone()
+        }
+    }
+    w.square = own x
+    return w
+}
+
+fn (w: Wide).double(x: mut List<u64>) {
+    let n: usize = w.m.len()
+    var t = List<u64>.filled(n + 1, 0)
+    for i in 0..<n {
+        t[i] |= x[i] << 1
+        t[i + 1] = x[i] >> 63
+    }
+    settle(mut x, t, w.m)
+}
+
+fn (w: Wide).multiply(a: []u64, b: []u64) List<u64> {
+    let n: usize = w.m.len()
+    var t = List<u64>.filled(n + 2, 0)
+    var out = List<u64>.filled(n, 0)
+    multiply(mut t, a, b, w.m, w.inverse)
+    settle(mut out, t, w.m)
+    return out
+}
+
+fn (w: Wide).leave(a: []u64) List<u64> {
+    var one = List<u64>.filled(w.m.len(), 0)
+    one[0] = 1
+    return w.multiply(a, one)
+}
+
+// A number of any length, modulo m
+fn (w: Wide).reduce(x: []u64) List<u64> {
+    let n: usize = w.m.len()
+    var out = List<u64>.filled(n, 0)
+    var i: usize = 64 * x.len()
+    for i > 0 {
+        i -= 1
+        w.double(mut out)
+        // It is even now, or m was taken from it: then one more may be as much as m.
+        var t = List<u64>.filled(n + 1, 0)
+        var carry: u64 = (x[i / 64] >> u64(i % 64)) & 1
+        for j in 0..<n {
+            t[j] = out[j] +% carry
+            carry = u64(t[j] < carry)
+        }
+        t[n] = carry
+        settle(mut out, t, w.m)
+    }
+    return out
+}
+
+// `x`, below m, to a power that nobody may know: each four bits of it cost the same.
+fn (w: Wide).power(x: []u64, e: []u64) List<u64> {
+    let n: usize = w.m.len()
+    var table = List<u64>.new()
+    table->append(w.one)
+    let inside: List<u64> = w.multiply(x, w.square)
+    for i in 1..<16 {
+        let next: List<u64> = w.multiply(table[((i - 1) * n)..<(i * n)], inside)
+        table->append(own next)
+    }
+    var out: List<u64> = w.one.clone()
+    var t = List<u64>.filled(n + 2, 0)
+    var chosen = List<u64>.filled(n, 0)
+    var at: usize = 16 * e.len()
+    for at > 0 {
+        at -= 1
+        for _ in 0..<4 {
+            multiply(mut t, out, out, w.m, w.inverse)
+            settle(mut out, t, w.m)
+        }
+        let digit: u64 = (e[at / 16] >> u64(4 * (at % 16))) & 15
+        for j in 0..<n {
+            chosen[j] = 0
+        }
+        for i in 0..<16 {
+            let mask: u64 = 0 -% is_zero(u64(i) ^ digit)
+            for j in 0..<n {
+                chosen[j] |= table[i * n + j] & mask
+            }
+        }
+        multiply(mut t, out, chosen, w.m, w.inverse)
+        settle(mut out, t, w.m)
+    }
+    return w.leave(out)
+}
+
+fn below(a: []u64, b: []u64) bool {
+    var i: usize = a.len()
+    for i > 0 {
+        i -= 1
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+    }
+    return false
+}
+
+fn trimmed(bytes: []u8) []u8 in bytes {
+    var start: usize = 0
+    for start < bytes.len() && bytes[start] == 0 {
+        start += 1
+    }
+    return bytes[start..]
+}
+
+fn words_all(bytes: []u8) List<u64> {
+    let all: []u8 = trimmed(bytes)
+    return words_of(all, (all.len() + 7) / 8)
+}
+
+// x^e modulo n, with numbers that everybody knows, as long as n; null if x isn't below it
+pub fn rsa_public(modulus: []u8, exponent: []u8, x: []u8) ?List<u8> {
+    let n: List<u64> = words_all(modulus)
+    let e: List<u64> = words_all(exponent)
+    if n.len() == 0 || (n[0] & 1) == 0 || e.len() == 0 {
+        return null
+    }
+    let given: List<u64> = words_of(x, n.len())
+    if trimmed(x).len() > 8 * n.len() || !below(given, n) {
+        return null
+    }
+    let length: usize = trimmed(modulus).len()
+    let w = Wide.new(own n)
+    let inside: List<u64> = w.multiply(given, w.square)
+    var out: List<u64> = w.one.clone()
+    var i: usize = 64 * e.len()
+    for i > 0 {
+        i -= 1
+        out = w.multiply(out, out)
+        if ((e[i / 64] >> u64(i % 64)) & 1) == 1 {
+            out = w.multiply(out, inside)
+        }
+    }
+    return bytes_of_words(w.leave(out), length)
+}
+
+// The same with the secret power, by the two primes (RFC 8017, 5.1.2); what comes out is tried the
+// other way, so that a mistake never shows a prime.
+pub fn rsa_secret(
+    modulus: []u8,
+    exponent: []u8,
+    p: []u8,
+    q: []u8,
+    dp: []u8,
+    dq: []u8,
+    inverse: []u8,
+    x: []u8,
+) ?List<u8> {
+    let first: List<u64> = words_all(p)
+    let n: usize = first.len()
+    let second: List<u64> = words_all(q)
+    let length: usize = trimmed(modulus).len()
+    if n == 0 || second.len() != n || (first[0] & 1) == 0 || (second[0] & 1) == 0 {
+        return null
+    }
+    let given: List<u64> = words_of(x, (length + 7) / 8)
+    let wp = Wide.new(own first)
+    let wq = Wide.new(own second)
+    let m1: List<u64> = wp.power(wp.reduce(given), words_of(dp, n))
+    let m2: List<u64> = wq.power(wq.reduce(given), words_of(dq, n))
+    // h = (m1 - m2) / q modulo p
+    let other: List<u64> = wp.reduce(m2)
+    var t = List<u64>.filled(n + 1, 0)
+    var borrow: u64 = 0
+    for i in 0..<n {
+        let d: u64 = m1[i] -% other[i]
+        t[i] = d -% borrow
+        borrow = u64(m1[i] < other[i]) | u64(d < borrow)
+    }
+    let mask: u64 = 0 -% borrow
+    var carry: u64 = 0
+    for i in 0..<n {
+        let add: u64 = wp.m[i] & mask
+        let s: u64 = t[i] +% add
+        let more: u64 = s +% carry
+        carry = u64(s < add) | u64(more < s)
+        t[i] = more
+    }
+    let over: List<u64> = wp.multiply(t[..<n], words_of(inverse, n))
+    let h: List<u64> = wp.multiply(over, wp.square)
+    // m2 + h q
+    var out: List<u64> = product(h, wq.m)
+    carry = 0
+    for i in 0..<out.len() {
+        var add: u64 = 0
+        if i < n {
+            add = m2[i]
+        }
+        let s: u64 = out[i] +% add
+        let more: u64 = s +% carry
+        carry = u64(s < add) | u64(more < s)
+        out[i] = more
+    }
+    let bytes: List<u8> = bytes_of_words(out, length)
+    let back: ?List<u8> = rsa_public(modulus, exponent, bytes)
+    if back == null || same_words(words_of(back, given.len()), given) == 0 {
+        return null
+    }
+    return bytes
+}
+
+fn product(a: []u64, b: []u64) List<u64> {
+    var out = List<u64>.filled(a.len() + b.len(), 0)
+    for i, x in a {
+        var carry: u64 = 0
+        for j, y in b {
+            let p: math::Product = math::widening_mul(x, y)
+            let low: u64 = p.low +% out[i + j]
+            let more: u64 = low +% carry
+            carry = p.high +% u64(low < p.low) +% u64(more < low)
+            out[i + j] = more
+        }
+        out[i + b.len()] = carry
+    }
+    return out
+}
+
+// What is left of a number over one of 32 bits
+fn rest_of(x: []u64, by: u64) u64 {
+    var out: u64 = 0
+    var i: usize = x.len()
+    for i > 0 {
+        i -= 1
+        out = ((out << 32) | (x[i] >> 32)) % by
+        out = ((out << 32) | (x[i] & 0xffff_ffff)) % by
+    }
+    return out
+}
+
+// x / by, which is of 32 bits
+fn part_of(x: []u64, by: u64) List<u64> {
+    var out = List<u64>.filled(x.len(), 0)
+    var rest: u64 = 0
+    var i: usize = x.len()
+    for i > 0 {
+        i -= 1
+        let high: u64 = (rest << 32) | (x[i] >> 32)
+        rest = high % by
+        let low: u64 = (rest << 32) | (x[i] & 0xffff_ffff)
+        rest = low % by
+        out[i] = ((high / by) << 32) | (low / by)
+    }
+    return out
+}
+
+const OPEN_POWER: u64 = 65537
+
+fn small_primes() List<u64> {
+    var out = List<u64>.new()
+    for x in 3..<2000 {
+        var prime: bool = x % 2 == 1
+        for p in out {
+            if u64(x) % p == 0 {
+                prime = false
+            }
+        }
+        if prime {
+            out->push(u64(x))
+        }
+    }
+    return out
+}
+
+// A prime of so many bits, whose two highest are set: that and another make one twice as long.
+fn new_prime(bits: usize, small: []u64, io: std::Io) List<u64> {
+    for {
+        var bytes = List<u8>.filled(bits / 8, 0)
+        random::fill(mut bytes, io)
+        bytes[0] |= 0xc0
+        bytes[bytes.len() - 1] |= 1
+        let x: List<u64> = words_of(bytes, (bits + 63) / 64)
+        // Those after it are tried for as long as the last word has room.
+        if x[0] > u64.MAX - 20000 {
+            continue
+        }
+        var rests = List<u64>.new()
+        for p in small {
+            rests->push(rest_of(x, p))
+        }
+        for step in 0..<10000 {
+            let more: u64 = 2 * u64(step)
+            var hopeless = false
+            for i, p in small {
+                if (rests[i] + more) % p == 0 {
+                    hopeless = true
+                    break
+                }
+            }
+            if hopeless {
+                continue
+            }
+            var one: List<u64> = x.clone()
+            one[0] += more
+            if rest_of(one, OPEN_POWER) != 1 && is_prime(one, io) {
+                return one
+            }
+        }
+    }
+}
+
+// Miller and Rabin's test, with 8 bases of chance (FIPS 186-5, B.3.1, asks for 5 at these lengths)
+fn is_prime(x: []u64, io: std::Io) bool {
+    let n: usize = x.len()
+    let w = Wide.new(x.clone())
+    var less: List<u64> = x.clone()
+    less[0] -= 1
+    // x - 1 is d 2^r.
+    var r: usize = 0
+    for ((less[r / 64] >> u64(r % 64)) & 1) == 0 {
+        r += 1
+    }
+    var d = List<u64>.filled(n, 0)
+    for i in 0..<(64 * n - r) {
+        d[i / 64] |= ((less[(i + r) / 64] >> u64((i + r) % 64)) & 1) << u64(i % 64)
+    }
+    let minus: List<u64> = w.multiply(less, w.square)
+    for _ in 0..<8 {
+        var bytes = List<u8>.filled(8 * n, 0)
+        random::fill(mut bytes, io)
+        let base: List<u64> = w.reduce(words_of(bytes, n))
+        var y: List<u64> = w.multiply(w.power(base, d), w.square)
+        if same_words(y, w.one) == 1 || same_words(y, minus) == 1 {
+            continue
+        }
+        var found = false
+        for _ in 1..<r {
+            y = w.multiply(y, y)
+            if same_words(y, minus) == 1 {
+                found = true
+                break
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    return true
+}
+
+// A key of `bits`, with 65537 for everybody: p, q, d, d mod p - 1, d mod q - 1, and 1 / q mod p,
+// each half as long as the key but d, which is as long.
+pub fn rsa_new(bits: usize, io: std::Io) List<u8> {
+    let small: List<u64> = small_primes()
+    var p: List<u64> = new_prime(bits / 2, small, io)
+    var q: List<u64> = new_prime(bits / 2, small, io)
+    if below(p, q) {
+        let between: List<u64> = own p
+        p = own q
+        q = own between
+    }
+    var p1: List<u64> = p.clone()
+    p1[0] -= 1
+    var q1: List<u64> = q.clone()
+    q1[0] -= 1
+    // d = (1 + k (p - 1)(q - 1)) / 65537, for the one k with which there is nothing left
+    let d: List<u64> = secret_power(product(p1, q1))
+    let half: usize = bits / 16
+    let wp = Wide.new(p.clone())
+    var less: List<u64> = p.clone()
+    less[0] -= 2
+    let inverse: List<u64> = wp.power(wp.reduce(q), less)
+    var out: List<u8> = bytes_of_words(p, half)
+    out->append(bytes_of_words(q, half))
+    out->append(bytes_of_words(d, 2 * half))
+    out->append(bytes_of_words(secret_power(own p1), half))
+    out->append(bytes_of_words(secret_power(own q1), half))
+    out->append(bytes_of_words(inverse, half))
+    return out
+}
+
+// 1 / 65537 modulo `all`
+fn secret_power(all: own List<u64>) List<u64> {
+    let rest: u64 = rest_of(all, OPEN_POWER)
+    // -1 / rest modulo 65537, which is a prime
+    var k: u64 = 1
+    for _ in 0..<(OPEN_POWER - 2) {
+        k = k * rest % OPEN_POWER
+    }
+    k = OPEN_POWER - k
+    var sum: List<u64> = product(all, [k])
+    var i: usize = 0
+    var carry: u64 = 1
+    for carry != 0 {
+        sum[i] = sum[i] +% carry
+        carry = u64(sum[i] == 0)
+        i += 1
+    }
+    var out: List<u64> = part_of(sum, OPEN_POWER)
+    out->keep_first(all.len())
+    return out
+}

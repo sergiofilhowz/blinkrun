@@ -1,0 +1,151 @@
+a queue true
+nothing yet 0 
+triggered 1 
+   user 0 flags 25 fflags 0 data 0 udata 0
+and cleared 0 
+with flags of its own 1 
+   user 0 flags 25 fflags 1234 data 99 udata 0
+once 0 
+stays 1 
+   user 1 flags 1 fflags ff data 0 udata 0
+until it is taken away 1 
+   user 1 flags 1 fflags ff data 0 udata 0
+and with and 1 
+   user 1 flags 1 fflags 3c data 0 udata 0
+   change user errno 2
+gone 0 
+one time 1 
+   user 2 flags 11 fflags 0 data 0 udata 0
+   change user errno 2
+told and off 1 
+   user 3 flags 81 fflags 0 data 0 udata 0
+off 0 
+on again 1 
+   user 3 flags 81 fflags 0 data 0 udata 0
+off from the start 0 
+on 1 
+   user 4 flags 9 fflags 0 data 0 udata 0
+   change user errno 2
+   told user 5 flags 4000 fflags 1000000 data 2 udata 0
+   change read errno 9
+   told read 999 flags 4001 fflags 0 data 9 udata 0
+   told user 6 flags 4041 fflags 0 data 0 udata 0
+   told user 6 flags 4042 fflags 0 data 0 udata 0
+   change 55 errno 22
+no queue -1 9
+empty 0 
+five 1 
+   read r flags 1 fflags 0 data 5 udata 11
+still 1 
+   read r flags 1 fflags 0 data 5 udata 11
+three 1 
+   read r flags 1 fflags 0 data 3 udata 11
+off 0 
+on 1 
+   read r flags 1 fflags 0 data 3 udata 0
+another word with it 1 
+   read r flags 1 fflags 0 data 3 udata 12
+both 2 
+   read r flags 1 fflags 0 udata 12
+   write w flags 1 fflags 0 udata 13
+no more will come 1 
+   read r flags 8001 fflags 0 data 3 udata 12
+and nothing is left 1 
+   read r flags 8001 fflags 0 data 0 udata 12
+closed 0 
+nobody spoke 0 
+spoke 1 
+   read a flags 1 fflags 0 data 3 udata 1
+read and write 2 
+   read a flags 1 fflags 0 udata 1
+   write a flags 1 fflags 0 udata 3
+half closed 2 
+   except a flags 8001 fflags 0 data 3 udata 2
+   read a flags 8001 fflags 0 data 3 udata 1
+half closed and empty 2 
+   except a flags 8001 fflags 0 data 0 udata 2
+   read a flags 8001 fflags 0 data 0 udata 1
+can still write 3 
+   except a flags 8001 fflags 0 udata 2
+   read a flags 8001 fflags 0 udata 1
+   write a flags 1 fflags 0 udata 3
+closed by the other 3 
+   except a flags 8001 fflags 0 udata 2
+   read a flags 8001 fflags 0 udata 1
+   write a flags 8001 fflags 0 udata 3
+closed 0 
+news 1 
+   read a flags 21 fflags 0 data 1 udata 0
+not twice 0 
+more news 1 
+   read a flags 21 fflags 0 data 2 udata 0
+not twice 0 
+one time 1 
+   read b flags 11 fflags 0 data 1 udata 0
+no more 0 
+   change read errno 2
+told and off 1 
+   read b flags 81 fflags 0 data 1 udata 0
+off 0 
+on again 1 
+   read b flags 81 fflags 0 data 1 udata 0
+nobody came 0 
+two came 1 
+   read server flags 1 fflags 0 data 2 udata 0
+one is left 1 
+   read server flags 1 fflags 0 data 1 udata 0
+none is left 0 
+the first speaks 1 
+   read first flags 1 fflags 0 data 3 udata 0
+and ends 2 
+   except first flags 8001 fflags 0 data 3 udata 0
+   read first flags 8001 fflags 0 data 3 udata 0
+and was read 2 
+   except first flags 8001 fflags 0 data 0 udata 0
+   read first flags 8001 fflags 0 data 0 udata 0
+cut off 2 
+   except second flags 8001 fflags 36 data 0 udata 1
+   read second flags 8001 fflags 36 data 0 udata 1
+for who writes too 3 
+   except second flags 8001 fflags 36 udata 1
+   read second flags 8001 fflags 36 udata 1
+   write second flags 8001 fflags 36 udata 5
+the error 54
+told once 0
+without it 3 
+   except second flags 8001 fflags 0 udata 1
+   read second flags 8001 fflags 0 udata 1
+   write second flags 8001 fflags 0 udata 5
+before it calls 0 
+calls -1 true
+refused 3 
+   except c flags 8001 fflags 3d udata 0
+   read c flags 8001 fflags 3d udata 0
+   write c flags 8001 fflags 3d udata 0
+the error 61
+once 1 
+   timer 1 flags 31 fflags 0 data 1 udata 5
+   in time yes
+no more 0 
+   change timer errno 2
+again 1 
+   timer 1 flags 21 fflags 0 data 1 udata 0
+   in time yes
+and again 1 
+   timer 1 flags 21 fflags 0 data 1 udata 0
+   in time yes
+three were missed 1 
+   timer 1 flags 21 fflags 0 data 3 udata 0
+another time 1 
+   timer 1 flags 21 fflags 0 data 1 udata 6
+   in time yes
+gone 0 
+at an hour 1 
+   timer 1 flags 31 fflags 0 data 1 udata 0
+   in time yes
+once 0 
+woken 1 user 0 flags 25 fflags 1234 data 0 udata 0
+added while it waits 1 read a flags 1 fflags 0 data 4 udata 0
+each in turn ["0", "1", "2", "3", "0", "1", "2", "3"]
+closed -1 9
+exit 0

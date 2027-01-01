@@ -1,0 +1,183 @@
+/ok
+   1 x
+   200 ["Content-Length=1"] 1 text/plain nil ok.txt
+/never
+   nil
+   nil
+   NSURLErrorDomain -1001 The request timed out. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey -2102
+     _kCFStreamErrorDomainKey 4
+     under: kCFErrorDomainCFNetwork -1001 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1001.)
+        _kCFStreamErrorCodeKey -2102
+        _kCFStreamErrorDomainKey 4
+      true true true NSURLError true
+/hang
+   nil
+   nil
+   NSURLErrorDomain -1005 The network connection was lost. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey -4
+     _kCFStreamErrorDomainKey 4
+     under: kCFErrorDomainCFNetwork -1005 ["NSErrorPeerAddressKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1005.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        _kCFStreamErrorCodeKey -4
+        _kCFStreamErrorDomainKey 4
+      true true true NSURLError true
+/half
+   nil
+   nil
+   NSURLErrorDomain -1005 The network connection was lost. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1005 ["NSErrorPeerAddressKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1005.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+      true true true NSURLError true
+/halfchunk
+   5 hello
+   200 ["Transfer-Encoding=Identity"] -1 text/plain nil halfchunk.txt
+/garbage
+   16 what is this
+
+
+   200 ["Date=", "Max-Age=0"] -1 text/plain nil garbage.txt
+/badchunk
+   nil
+   nil
+   NSURLErrorDomain -1017 cannot parse response | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey -1
+     _kCFStreamErrorDomainKey 4
+     under: kCFErrorDomainCFNetwork -1017 ["NSErrorPeerAddressKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1017.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        _kCFStreamErrorCodeKey -1
+        _kCFStreamErrorDomainKey 4
+      true true true NSURLError true
+/badgzip
+   nil
+   nil
+   NSURLErrorDomain -1015 cannot decode raw data | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1015 ["NSErrorPeerAddressKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1015.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+      true true true NSURLError true
+/close
+   13 until the end
+   200 [] -1 text/plain nil close.txt
+/http10
+   3 ten
+   200 ["Content-Type=text/html; charset=UTF-8"] -1 text/html utf-8 http10.html
+/reason
+   0 
+   299 ["Content-Length=0", "Etag=\"q\"", "X-One=a, b", "x-two=c"] 0 text/plain nil reason.txt
+/204
+   0 
+   204 [] -1 text/plain nil 204.txt
+/304
+   0 
+   304 [] -1 text/plain nil 304.txt
+/100
+   5 after
+   200 ["Content-Length=5"] 5 text/plain nil 100.txt
+/500
+   2 {}
+   500 ["Content-Length=2", "Content-Type=application/json"] 2 application/json nil 500.json
+/loop
+   nil
+   nil
+   NSURLErrorDomain -1007 too many HTTP redirects | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1007 [] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1007.)
+      true true true NSURLError true
+/noloc
+   8 no place
+   302 ["Content-Length=8"] 8 text/plain nil noloc.txt
+/trailer
+   nil
+   nil
+   NSURLErrorDomain -1017 cannot parse response | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey -1
+     _kCFStreamErrorDomainKey 4
+     under: kCFErrorDomainCFNetwork -1017 ["NSErrorPeerAddressKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1017.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        _kCFStreamErrorCodeKey -1
+        _kCFStreamErrorDomainKey 4
+      true true true NSURLError true
+/lf
+   2 lf
+   200 ["Content-Length=2"] 2 text/plain nil lf.txt
+/length2
+   2 ll
+   200 ["Content-Length=2, 2"] 2 text/plain nil length2.txt
+/hang
+   nil
+   nil
+   NSURLErrorDomain -1005 The network connection was lost. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey -4
+     _kCFStreamErrorDomainKey 4
+     under: kCFErrorDomainCFNetwork -1005 ["NSErrorPeerAddressKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1005.)
+        NSErrorPeerAddressKey 16 [16, 2] [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        _kCFStreamErrorCodeKey -4
+        _kCFStreamErrorDomainKey 4
+      true true true NSURLError true
+/refused
+   nil
+   nil
+   NSURLErrorDomain -1004 Could not connect to the server. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey 61
+     _kCFStreamErrorDomainKey 1
+     under: kCFErrorDomainCFNetwork -1004 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1004.)
+        _kCFStreamErrorCodeKey 61
+        _kCFStreamErrorDomainKey 1
+      true true true NSURLError true
+/
+   nil
+   nil
+   NSURLErrorDomain -1003 A server with the specified hostname could not be found. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey 8
+     _kCFStreamErrorDomainKey 12
+     under: kCFErrorDomainCFNetwork -1003 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1003.)
+        _kCFStreamErrorCodeKey 8
+        _kCFStreamErrorDomainKey 12
+      true true true NSURLError true
+/x
+   nil
+   nil
+   NSURLErrorDomain -1002 unsupported URL | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1002 [] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1002.)
+      true true true NSURLError true
+relative
+   nil
+   nil
+   NSURLErrorDomain -1002 unsupported URL | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1002 [] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1002.)
+      true true true NSURLError true
+/nohost
+   nil
+   nil
+   NSURLErrorDomain -1004 Could not connect to the server. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey 61
+     _kCFStreamErrorDomainKey 1
+     under: kCFErrorDomainCFNetwork -1004 ["_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1004.)
+        _kCFStreamErrorCodeKey 61
+        _kCFStreamErrorDomainKey 1
+      true true true NSURLError true
+blank
+   0 
+   0 text/html nil Unknown.html about:blank
+text/plain;charset=utf-8;base64,aGVsbG8=
+   5 hello
+   5 text/plain utf-8 Unknown.txt data:text/plain;charset=utf-8;base64,aGVsbG8=
+,a b
+   3 a b
+   3 text/plain nil Unknown.txt data:,a%20b
+file blinkrun-net-a.json
+   7 {"a":1}
+   7 application/json nil blinkrun-net-a.json file
+file blinkrun-net-a.json.nothing
+   nil
+   nil
+   NSURLErrorDomain -1100 The requested URL was not found on this server. | NSErrorFailingURLKey NSErrorFailingURLStringKey NSLocalizedDescription NSUnderlyingError _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey
+     under: kCFErrorDomainCFNetwork -1100 [] The operation couldn’t be completed. (kCFErrorDomainCFNetwork error -1100.)
+      true true true NSURLError true
+a folder
+   nil
+   nil
+   NSPOSIXErrorDomain 21 The operation couldn’t be completed. Is a directory | _NSURLErrorFailingURLSessionTaskErrorKey _NSURLErrorRelatedURLSessionTaskErrorKey _kCFStreamErrorCodeKey _kCFStreamErrorDomainKey
+     _kCFStreamErrorCodeKey 21
+     _kCFStreamErrorDomainKey 1
+      false false true NSURLError false
+exit 0

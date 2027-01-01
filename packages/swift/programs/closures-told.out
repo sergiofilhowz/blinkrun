@@ -1,0 +1,13 @@
+Bad(why: "y") Bad(why: "none")
+Bad(why: "x") 4
+4
+any ["size", "tone"]
+Array<Top.Type>
+4
+say 2
+say 1
+7
+2 true
+k true
+2 2
+exit 0

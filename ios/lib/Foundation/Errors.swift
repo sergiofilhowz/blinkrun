@@ -93,7 +93,8 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         if let reason = reason ?? (domain == NSPOSIXErrorDomain ? ownReason : nil) { return "The operation couldn’t be completed. \(reason)" }
         if domain == NSPOSIXErrorDomain { return "The operation couldn’t be completed. (POSIX error \(code) - Unknown error: \(code))" }
         let from = domain == NSCocoaErrorDomain ? "Cocoa" : domain == NSOSStatusErrorDomain ? "OSStatus" : domain == NSMachErrorDomain ? "Mach" : domain
-        return "The operation couldn’t be completed. (\(from) error \(code).)"
+        // What the makers of the error said of it, who didn't say it for everybody
+        return "The operation couldn’t be completed. (\(from) error \(code)\((info["NSDescription"] as? String).map { " - " + $0 } ?? "."))"
     }
     open var localizedFailureReason: String? { value(NSLocalizedFailureReasonErrorKey) as? String ?? spoken?.failureReason ?? ownReason }
     open var localizedRecoverySuggestion: String? { value(NSLocalizedRecoverySuggestionErrorKey) as? String ?? spoken?.recoverySuggestion ?? ownSuggestion }
@@ -112,7 +113,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
 
     open override var description: String {
         if let origin { return String(reflecting: origin) }
-        let said = info[NSLocalizedDescriptionKey] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
+        let said = info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
         var all = "Error Domain=\(domain) Code=\(code) \"\(said ?? "(null)")\""
         if !info.isEmpty { all += " UserInfo={" + NSError.inOrder(info).map { "\($0)=\(NSError.said($1))" }.joined(separator: ", ") + "}" }
         return all
@@ -333,7 +334,12 @@ public struct POSIXError: _BridgedStoredNSError, @unchecked Sendable {
     public init(_nsError e: NSError) { _nsError = e }
     public static var errorDomain: String { NSPOSIXErrorDomain }
 }
-extension POSIXErrorCode: _ErrorCodeProtocol { public typealias _ErrorType = POSIXError }
+/// One of C's: it prints without the name of its case.
+extension POSIXErrorCode: _ErrorCodeProtocol, CustomStringConvertible, CustomDebugStringConvertible {
+    public typealias _ErrorType = POSIXError
+    public var description: String { "POSIXErrorCode" }
+    public var debugDescription: String { "Darwin.POSIXErrorCode" }
+}
 
 /// Who is an `NSError` already: `as? NSError` is what asks for the function above.
 protocol _OwnError { var _own: NSError { get } }

@@ -1,0 +1,336 @@
+// AES (FIPS 197) with no tables, whose places in the cache would tell of the key: four blocks at
+// once, as eight planes, one for each bit of a byte. In a plane, block `k` has the 16 bits from 16
+// k on, one for each byte. `std::crypto` has AES in GCM, which is faster, and no more: this is for
+// what that doesn't do, a key of 192 bits, a nonce of another length, and single blocks.
+
+pub struct Aes {
+    // For each round, its key's planes, the same for the four blocks
+    rounds: List<[8]u64>,
+}
+
+fn planes_of(bytes: []u8) [8]u64 {
+    var out = [8]u64.filled(0)
+    for i, b in bytes {
+        for k in 0..<8 {
+            out[k] |= u64((b >> u8(k)) & 1) << u64(i)
+        }
+    }
+    return out
+}
+
+fn bytes_of_planes(planes: [8]u64, count: usize, out: mut List<u8>) {
+    for i in 0..<count {
+        var b: u8 = 0
+        for k in 0..<8 {
+            b |= u8((planes[k] >> u64(i)) & 1) << u8(k)
+        }
+        out->push(b)
+    }
+}
+
+// Modulo x^8 + x^4 + x^3 + x + 1
+fn folded(c: [15]u64) [8]u64 {
+    var all: [15]u64 = c
+    var k: usize = 14
+    for k >= 8 {
+        all[k - 4] ^= all[k]
+        all[k - 5] ^= all[k]
+        all[k - 7] ^= all[k]
+        all[k - 8] ^= all[k]
+        k -= 1
+    }
+    var out = [8]u64.filled(0)
+    for i in 0..<8 {
+        out[i] = all[i]
+    }
+    return out
+}
+
+fn field_multiply(a: [8]u64, b: [8]u64) [8]u64 {
+    var c = [15]u64.filled(0)
+    for i in 0..<8 {
+        for j in 0..<8 {
+            c[i + j] ^= a[i] & b[j]
+        }
+    }
+    return folded(c)
+}
+
+fn field_square(a: [8]u64) [8]u64 {
+    var c = [15]u64.filled(0)
+    for i in 0..<8 {
+        c[2 * i] = a[i]
+    }
+    return folded(c)
+}
+
+// 1 / a, and 0 for 0: a^254
+fn field_invert(a: [8]u64) [8]u64 {
+    let a2: [8]u64 = field_square(a)
+    let a3: [8]u64 = field_multiply(a2, a)
+    let a12: [8]u64 = field_square(field_square(a3))
+    let a15: [8]u64 = field_multiply(a12, a3)
+    let a240: [8]u64 = field_square(field_square(field_square(field_square(a15))))
+    return field_multiply(field_multiply(a240, a12), a2)
+}
+
+fn substitute(a: [8]u64) [8]u64 {
+    let x: [8]u64 = field_invert(a)
+    var out = [8]u64.filled(0)
+    for i in 0..<8 {
+        out[i] = x[i] ^ x[(i + 4) % 8] ^ x[(i + 5) % 8] ^ x[(i + 6) % 8] ^ x[(i + 7) % 8]
+        if ((0x63 >> u32(i)) & 1) == 1 {
+            out[i] = ~out[i]
+        }
+    }
+    return out
+}
+
+fn substitute_back(a: [8]u64) [8]u64 {
+    var x = [8]u64.filled(0)
+    for i in 0..<8 {
+        x[i] = a[(i + 2) % 8] ^ a[(i + 5) % 8] ^ a[(i + 7) % 8]
+        if ((0x05 >> u32(i)) & 1) == 1 {
+            x[i] = ~x[i]
+        }
+    }
+    return field_invert(x)
+}
+
+// Row `r` goes `r` columns to the left, or to the right.
+fn shift_rows(a: [8]u64, back: bool) [8]u64 {
+    var out = [8]u64.filled(0)
+    for k in 0..<8 {
+        out[k] = a[k] & 0x1111_1111_1111_1111
+        for r in 1..<4 {
+            let row: u64 = a[k] & (0x1111_1111_1111_1111 << u64(r))
+            var by: u64 = 4 * u64(r)
+            if back {
+                by = 16 - by
+            }
+            // What stays within its block as it goes down, and what comes in again at the top
+            let low: u64 = (0xffff >> by) *% 0x0001_0001_0001_0001
+            out[k] |= ((row >> by) & low) | ((row << (16 - by)) & ~low)
+        }
+    }
+    return out
+}
+
+fn next_row(x: u64, by: u64) u64 {
+    let high: u64 = ((0xf << (4 - by)) & 0xf) *% 0x1111_1111_1111_1111
+    return ((x >> by) & ~high) | ((x << (4 - by)) & high)
+}
+
+fn doubled(a: [8]u64) [8]u64 {
+    var out = [8]u64.filled(0)
+    for k in 1..<8 {
+        out[k] = a[k - 1]
+    }
+    out[0] = a[7]
+    out[1] ^= a[7]
+    out[3] ^= a[7]
+    out[4] ^= a[7]
+    return out
+}
+
+fn mix_columns(a: [8]u64) [8]u64 {
+    var sum = [8]u64.filled(0)
+    for k in 0..<8 {
+        sum[k] = a[k] ^ next_row(a[k], 1)
+    }
+    var out: [8]u64 = doubled(sum)
+    for k in 0..<8 {
+        out[k] ^= next_row(a[k], 1) ^ next_row(sum[k], 2)
+    }
+    return out
+}
+
+fn mix_columns_back(a: [8]u64) [8]u64 {
+    var sum = [8]u64.filled(0)
+    for k in 0..<8 {
+        sum[k] = a[k] ^ next_row(a[k], 2)
+    }
+    var ready: [8]u64 = doubled(doubled(sum))
+    for k in 0..<8 {
+        ready[k] ^= a[k]
+    }
+    return mix_columns(ready)
+}
+
+fn with_key(a: [8]u64, key: [8]u64) [8]u64 {
+    var out = [8]u64.filled(0)
+    for k in 0..<8 {
+        out[k] = a[k] ^ key[k]
+    }
+    return out
+}
+
+// A key of 16, 24 or 32 bytes
+pub fn Aes.new(key: []u8) Aes {
+    let n: usize = key.len() / 4
+    let count: usize = 4 * (n + 7)
+    var words: List<u8> = key.clone()
+    var constant: u8 = 1
+    for i in n..<count {
+        var word: List<u8> = words[(4 * i - 4)..<(4 * i)].clone()
+        if i % n == 0 || (n > 6 && i % n == 4) {
+            var done = List<u8>.new()
+            bytes_of_planes(substitute(planes_of(word)), 4, mut done)
+            word = own done
+        }
+        if i % n == 0 {
+            let first: u8 = word[0]
+            word[0] = word[1] ^ constant
+            word[1] = word[2]
+            word[2] = word[3]
+            word[3] = first
+            constant = (constant << 1) ^ ((constant >> 7) * 0x1b)
+        }
+        for k in 0..<4 {
+            words->push(words[4 * (i - n) + k] ^ word[k])
+        }
+    }
+    var rounds = List<[8]u64>.new()
+    for r in 0..<(n + 7) {
+        var planes: [8]u64 = planes_of(words[(16 * r)..<(16 * r + 16)])
+        for k in 0..<8 {
+            planes[k] = planes[k] *% 0x0001_0001_0001_0001
+        }
+        rounds->push(planes)
+    }
+    return Aes{ rounds: own rounds }
+}
+
+// Each block of `bytes` by itself, which are whole ones
+pub fn (a: Aes).blocks(bytes: []u8, back: bool) List<u8> {
+    var out = List<u8>.new()
+    let last: usize = a.rounds.len() - 1
+    for piece in bytes.chunks(64) {
+        var x: [8]u64 = planes_of(piece)
+        if back {
+            x = with_key(x, a.rounds[last])
+            var r: usize = last
+            for r > 0 {
+                r -= 1
+                x = with_key(substitute_back(shift_rows(x, true)), a.rounds[r])
+                if r > 0 {
+                    x = mix_columns_back(x)
+                }
+            }
+        } else {
+            x = with_key(x, a.rounds[0])
+            for r in 1..<(last + 1) {
+                x = shift_rows(substitute(x), false)
+                if r < last {
+                    x = mix_columns(x)
+                }
+                x = with_key(x, a.rounds[r])
+            }
+        }
+        bytes_of_planes(x, piece.len(), mut out)
+    }
+    return out
+}
+
+// Two halves of 128 bits, the first bit highest
+struct Half {
+    high: u64,
+    low: u64,
+}
+
+fn Half.of(bytes: []u8) Half {
+    var block = List<u8>.filled(16, 0)
+    for i, b in bytes {
+        block[i] = b
+    }
+    return Half{ high: u64.from_big_endian(block[..<8]), low: u64.from_big_endian(block[8..<16]) }
+}
+
+// In the field of GCM (SP 800-38D, 6.3)
+fn (x: Half) * (h: Half) Half {
+    var out = Half{ high: 0, low: 0 }
+    var v: Half = Half{ high: h.high, low: h.low }
+    for i in 0..<128 {
+        let word: u64
+        if i < 64 {
+            word = x.high
+        } else {
+            word = x.low
+        }
+        let mask: u64 = 0 -% ((word >> u64(63 - i % 64)) & 1)
+        out.high ^= v.high & mask
+        out.low ^= v.low & mask
+        let off: u64 = 0 -% (v.low & 1)
+        v.low = (v.low >> 1) | (v.high << 63)
+        v.high = (v.high >> 1) ^ (off & 0xe100_0000_0000_0000)
+    }
+    return out
+}
+
+fn (sum: mut Half)->take(h: Half, bytes: []u8) {
+    for piece in bytes.chunks(16) {
+        let x = Half.of(piece)
+        let both = Half{ high: sum.high ^ x.high, low: sum.low ^ x.low }
+        let next: Half = both * h
+        sum.high = next.high
+        sum.low = next.low
+    }
+}
+
+fn (sum: mut Half)->take_lengths(h: Half, first: usize, second: usize) {
+    var block = List<u8>.new()
+    block->append(u64.to_big_endian(8 * u64(first)))
+    block->append(u64.to_big_endian(8 * u64(second)))
+    sum->take(h, block)
+}
+
+fn (x: Half).bytes() List<u8> {
+    var out = List<u8>.new()
+    out->append(u64.to_big_endian(x.high))
+    out->append(u64.to_big_endian(x.low))
+    return out
+}
+
+// GCM (SP 800-38D, 7) for any length of nonce: what comes out, and after it the tag of what is
+// packed.
+pub fn (a: Aes).gcm(nonce: []u8, also: []u8, text: []u8, opens: bool) List<u8> {
+    let h = Half.of(a.blocks(List<u8>.filled(16, 0), false))
+    let start: List<u8>
+    if nonce.len() == 12 {
+        var first: List<u8> = nonce.clone()
+        first->append([u8(0), 0, 0, 1])
+        start = own first
+    } else {
+        var sum = Half{ high: 0, low: 0 }
+        sum->take(h, nonce)
+        sum->take_lengths(h, 0, nonce.len())
+        start = sum.bytes()
+    }
+    var counter: u32 = u32.from_big_endian(start[12..<16])
+    var out = List<u8>.new()
+    for piece in text.chunks(64) {
+        var counters = List<u8>.new()
+        for _ in 0..<((piece.len() + 15) / 16) {
+            counter = counter +% 1
+            counters->append(start[..<12])
+            counters->append(u32.to_big_endian(counter))
+        }
+        let stream: List<u8> = a.blocks(counters, false)
+        for i, b in piece {
+            out->push(b ^ stream[i])
+        }
+    }
+    var sum = Half{ high: 0, low: 0 }
+    sum->take(h, also)
+    if opens {
+        sum->take(h, text)
+    } else {
+        sum->take(h, out)
+    }
+    sum->take_lengths(h, also.len(), text.len())
+    let over: List<u8> = a.blocks(start, false)
+    for i, b in sum.bytes() {
+        out->push(b ^ over[i])
+    }
+    return out
+}

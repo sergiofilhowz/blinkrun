@@ -38,32 +38,72 @@ public func mach_absolute_time() -> UInt64 { return _now(0) }
 public func mach_continuous_time() -> UInt64 { return _now(0) }
 public func clock_gettime_nsec_np(_ clock: clockid_t) -> UInt64 { var t = timespec(); clock_gettime(clock, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
 
-/// The parts of the real structure that say how much memory the process has.
+/// What the kernel counts of a process's memory. What Linux doesn't tell is 0, which is what a simulator has in most of it.
 public struct task_vm_info_data_t: Sendable {
-    public var virtual_size: mach_vm_size_t = 0, region_count: integer_t = 0, page_size: integer_t = 0, resident_size: mach_vm_size_t = 0, resident_size_peak: mach_vm_size_t = 0, phys_footprint: mach_vm_size_t = 0
+    public var virtual_size: mach_vm_size_t = 0, region_count: integer_t = 0, page_size: integer_t = 0, resident_size: mach_vm_size_t = 0, resident_size_peak: mach_vm_size_t = 0
+    public var device: mach_vm_size_t = 0, device_peak: mach_vm_size_t = 0, `internal`: mach_vm_size_t = 0, internal_peak: mach_vm_size_t = 0, external: mach_vm_size_t = 0
+    public var external_peak: mach_vm_size_t = 0, reusable: mach_vm_size_t = 0, reusable_peak: mach_vm_size_t = 0, purgeable_volatile_pmap: mach_vm_size_t = 0, purgeable_volatile_resident: mach_vm_size_t = 0
+    public var purgeable_volatile_virtual: mach_vm_size_t = 0, compressed: mach_vm_size_t = 0, compressed_peak: mach_vm_size_t = 0, compressed_lifetime: mach_vm_size_t = 0, phys_footprint: mach_vm_size_t = 0
+    public var min_address: mach_vm_size_t = 0, max_address: mach_vm_size_t = 0
+    public var ledger_phys_footprint_peak: Int64 = 0, ledger_purgeable_nonvolatile: Int64 = 0, ledger_purgeable_novolatile_compressed: Int64 = 0, ledger_purgeable_volatile: Int64 = 0
+    public var ledger_purgeable_volatile_compressed: Int64 = 0, ledger_tag_network_nonvolatile: Int64 = 0, ledger_tag_network_nonvolatile_compressed: Int64 = 0, ledger_tag_network_volatile: Int64 = 0
+    public var ledger_tag_network_volatile_compressed: Int64 = 0, ledger_tag_media_footprint: Int64 = 0, ledger_tag_media_footprint_compressed: Int64 = 0, ledger_tag_media_nofootprint: Int64 = 0
+    public var ledger_tag_media_nofootprint_compressed: Int64 = 0, ledger_tag_graphics_footprint: Int64 = 0, ledger_tag_graphics_footprint_compressed: Int64 = 0, ledger_tag_graphics_nofootprint: Int64 = 0
+    public var ledger_tag_graphics_nofootprint_compressed: Int64 = 0, ledger_tag_neural_footprint: Int64 = 0, ledger_tag_neural_footprint_compressed: Int64 = 0, ledger_tag_neural_nofootprint: Int64 = 0
+    public var ledger_tag_neural_nofootprint_compressed: Int64 = 0
+    public var limit_bytes_remaining: UInt64 = 0, decompressions: integer_t = 0
+    // C has these three right after a number of four bytes, where Swift would leave a gap.
+    private var swapins: Half = (0, 0), total: Half = (0, 0), peak: Half = (0, 0)
+    private typealias Half = (UInt32, UInt32)
+    private static func whole(_ h: Half) -> Int64 { return Int64(bitPattern: UInt64(h.0) | UInt64(h.1) << 32) }
+    private static func halves(_ n: Int64) -> Half { return (UInt32(truncatingIfNeeded: n), UInt32(truncatingIfNeeded: n >> 32)) }
+    public var ledger_swapins: Int64 { get { return Self.whole(swapins) } set { swapins = Self.halves(newValue) } }
+    public var ledger_tag_neural_nofootprint_total: Int64 { get { return Self.whole(total) } set { total = Self.halves(newValue) } }
+    public var ledger_tag_neural_nofootprint_peak: Int64 { get { return Self.whole(peak) } set { peak = Self.halves(newValue) } }
     public init() {}
 }
 public typealias task_vm_info = task_vm_info_data_t
+public struct time_value: Sendable {
+    public var seconds: integer_t, microseconds: integer_t
+    public init() { (seconds, microseconds) = (0, 0) }
+    public init(seconds: integer_t, microseconds: integer_t) { (self.seconds, self.microseconds) = (seconds, microseconds) }
+}
+public typealias time_value_t = time_value
 public struct mach_task_basic_info: Sendable {
     public var virtual_size: mach_vm_size_t = 0, resident_size: mach_vm_size_t = 0, resident_size_max: mach_vm_size_t = 0
+    /// Of the threads that are over
+    public var user_time = time_value_t(), system_time = time_value_t()
+    public var policy: Int32 = 0, suspend_count: integer_t = 0
     public init() {}
 }
 public typealias mach_task_basic_info_data_t = mach_task_basic_info
+/// How many words of `task_vm_info` there were in each of its versions: who asks has room for one of them.
+private let versions = [93, 89, 87, 86, 84, 42, 38, 36]
 public func task_info(_ task: task_t, _ flavor: task_flavor_t, _ out: task_info_t!, _ count: UnsafeMutablePointer<mach_msg_type_number_t>!) -> kern_return_t {
-    let parts = _native_memory()
-    let at = UnsafeMutableRawPointer(out!)
+    let parts = _native_memory(), all = UInt64(parts[0]), here = UInt64(parts[1]), ofFiles = UInt64(parts[2]), own = here - min(here, ofFiles)
+    var used = rusage()
+    getrusage(RUSAGE_SELF, &used)
+    let most = max(here, UInt64(used.ru_maxrss))
+    func give<T>(_ info: T, _ words: Int) -> kern_return_t {
+        withUnsafeBytes(of: info) { UnsafeMutableRawPointer(out!).copyMemory(from: $0.baseAddress!, byteCount: words * 4) }
+        count.pointee = mach_msg_type_number_t(words)
+        return KERN_SUCCESS
+    }
     switch Int32(flavor) {
     case TASK_VM_INFO:
+        guard let words = versions.first(where: { $0 <= Int(count.pointee) }) else { return KERN_INVALID_ARGUMENT }
         var info = task_vm_info_data_t()
-        (info.virtual_size, info.page_size, info.resident_size, info.resident_size_peak, info.phys_footprint) = (UInt64(parts[0]), 4096, UInt64(parts[1]), UInt64(parts[1]), UInt64(parts[1] - parts[2]))
-        at.storeBytes(of: info, as: task_vm_info_data_t.self)
+        (info.virtual_size, info.page_size, info.resident_size, info.resident_size_peak) = (all, 4096, here, most)
+        (info.internal, info.internal_peak, info.external, info.external_peak) = (own, max(own, most - min(most, ofFiles)), ofFiles, ofFiles)
+        (info.phys_footprint, info.ledger_phys_footprint_peak) = (own, Int64(info.internal_peak))
+        return give(info, words)
     case MACH_TASK_BASIC_INFO:
+        guard count.pointee >= 12 else { return KERN_INVALID_ARGUMENT }
         var info = mach_task_basic_info()
-        (info.virtual_size, info.resident_size, info.resident_size_max) = (UInt64(parts[0]), UInt64(parts[1]), UInt64(parts[1]))
-        at.storeBytes(of: info, as: mach_task_basic_info.self)
+        (info.virtual_size, info.resident_size, info.resident_size_max, info.policy) = (all, here, most, 1)
+        return give(info, 12)
     default: unready("task_info(\(flavor))")
     }
-    return KERN_SUCCESS
 }
 public func task_threads(_ task: task_t, _ list: UnsafeMutablePointer<thread_act_array_t?>!, _ count: UnsafeMutablePointer<mach_msg_type_number_t>!) -> kern_return_t { unready("task_threads") }
 @discardableResult public func mach_port_deallocate(_ task: mach_port_t, _ port: mach_port_t) -> kern_return_t { return KERN_SUCCESS }
@@ -134,7 +174,19 @@ public func dlopen(_ path: String?, _ mode: Int32) -> UnsafeMutableRawPointer! {
     guard let path else { return wholeProgram }
     return path.hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
+// Who would have a say in where tasks run puts a function in one of these. All of them run here in one thread, in the order in
+// which they can go on, which is what such a function is for: it is kept, and never called.
+private var hooks: [String: UnsafeMutableRawPointer] = [:]
+private func hook(_ name: String) -> UnsafeMutableRawPointer {
+    if let it = hooks[name] { return it }
+    let made = UnsafeMutableRawPointer.allocate(byteCount: 16, alignment: 8)
+    memset(made, 0, 16)
+    hooks[name] = made
+    if name == "swift_task_enqueueGlobal_hook" { _setPoolHook(made) }
+    return made
+}
 public func dlsym(_ from: UnsafeMutableRawPointer!, _ name: String) -> UnsafeMutableRawPointer! {
+    if from == wholeProgram, name.hasPrefix("swift_task_enqueue"), name.hasSuffix("_hook") { return hook(name) }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil

@@ -202,14 +202,10 @@ fn words_of(text: String) List<String> {
 }
 
 fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
-    var m = Module{
-        name: t.module_name(),
-        files: List<String>.new(),
-        resources: List<Resource>.new(),
-        words: words_of(t.settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS")),
-        main: t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor",
-        language: language_of(t.settings.get("SWIFT_VERSION")),
-    }
+    var m: Module = Module.of(t.module_name())
+    m.words = words_of(t.settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS"))
+    m.main = t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor"
+    m.language = language_of(t.settings.get("SWIFT_VERSION"))
     if t.settings.is_on("SWIFT_APPROACHABLE_CONCURRENCY") {
         for one in APPROACHABLE {
             m.words->push(one.clone())
@@ -588,7 +584,9 @@ pub fn read_xcode(
         plan.modules->push(try x.module(t, io))
         x.take_products(id, mut plan)
     }
-    try x.take_packages(mut plan, io)
+    x.take_packages(mut plan, io)
+    let resolved_file = "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    try plan->add_packages(try read_pins("${file}/${resolved_file}", io), io)
     return plan
 }
 
@@ -602,7 +600,7 @@ fn (x: Xcode).take_products(target: String, plan: mut Plan) {
 }
 
 // The packages that the project names, at the versions of its Package.resolved.
-fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) !ProjectError {
+fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
     for id in x.root.texts_at("packageReferences") {
         let o: plist::Value = x.object(id)
         var one = Package{ folder: "", address: "", revision: "", version: "" }

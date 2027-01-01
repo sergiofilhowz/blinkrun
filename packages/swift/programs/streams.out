@@ -1,0 +1,61 @@
+data 0 false -1 0
+  open 2 true nil
+  read 5 abcde 2 true -1
+  read 3 fgh 5 false -1
+  read 0  5 false -1
+  closed 6 -1 false
+file 0 false -1 0
+  open 2 true nil
+  read 5 01234 2 true 5
+  read 5 56789 2 true 10
+  read 0  5 false 10
+  closed 6 -1 false
+url 0 false -1 0
+  open 2 true nil
+  read 5 01234 2 true 5
+  read 5 56789 2 true 10
+  read 0  5 false 10
+  closed 6 -1 false
+none 0 false -1 0
+  open 7 false NSPOSIXErrorDomain 2
+  read -1 7 false -1
+  closed 7 -1 false
+empty 0 false -1 0
+  open 2 false nil
+  read 0  5 false -1
+  closed 6 -1 false
+true 3 456
+out
+0 false
+2 true 3 1 2 4 bytes
+6 4 -1
+3 2
+xyz
+3 2
+xyzxyz
+1
+A
+7 2 -1
+2 true -1 false 7 -1 7
+a pair
+false true 5 true 5 hello
+8 false 8 01234567 false
+0 5
+events
+true
+   1 2
+   2 2
+    5 abcde
+   2 2
+    3 fgh
+   16 5
+true
+   8 7
+false
+   1 2
+   4 2
+    1
+   4 2
+    1
+   4 2
+exit 0

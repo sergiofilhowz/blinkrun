@@ -1,0 +1,180 @@
+SHA256 digest: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+SHA256 digest: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+SHA384 digest: 38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b
+SHA512 digest: cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+MD5 digest: d41d8cd98f00b204e9800998ecf8427e
+SHA1 digest: da39a3ee5e6b4b0d3255bfef95601890afd80709
+true true false 32 32 64 32 SHA256Digest
+1 0
+SymmetricKey(sb: CryptoKit.SecureBytes(backing: CryptoKit.SecureBytes.Backing)) 128 true 256 192 200
+HMAC with SHA256: 01b730411421c52a8cec47be2607ae59a694d8086fc83531219a2e332b90c1ea
+HMAC with SHA256: 01b730411421c52a8cec47be2607ae59a694d8086fc83531219a2e332b90c1ea
+32 HashedAuthenticationCode<SHA256> true false
+HMAC with MD5: 72c2351a6c425e961ad147df5d7f6c1d
+WY8bXskwQPObeQ==
+HMAC with SHA256: 0b96a33c1039c7c2e5263ce8a3552f6d9b4886e52359fef2166fc35c4cf00f02
+nonce threw incorrectParameterSize CryptoKitError
+nonce0 threw incorrectParameterSize CryptoKitError
+12 12
+cnonce threw incorrectParameterSize CryptoKitError
+SealedBox(combinedRepresentation: 33 bytes, nonceByteCount: 12)
+AQEBAQEBAQEBAQEByWeghOUWy4l8cUoXWNzsTF/V2qzd 5 16 Data Nonce
+nil y1UrZ8E= o58onneCFo1NxOMPOTLa7w==
+open16 -> hello
+open wrong threw authenticationFailure CryptoKitError
+bad key threw incorrectKeySize CryptoKitError
+bad key open threw incorrectKeySize CryptoKitError
+combined short threw incorrectParameterSize CryptoKitError
+combined 28 -> 0
+tag short threw incorrectParameterSize CryptoKitError
+chacha key threw incorrectKeySize CryptoKitError
+chacha combined short threw incorrectParameterSize CryptoKitError
+chacha open threw authenticationFailure CryptoKitError
+chacha key open threw incorrectKeySize CryptoKitError
+chacha box -> SealedBox(combined: 29 bytes)
+wrap -> VxPhvSLqBTyL4o+Y8Vz4xqxbecs8y+Fg
+wrap odd threw wrapFailure CryptoKitError
+wrap small threw wrapFailure CryptoKitError
+wrap key threw underlyingCoreCryptoError(error: -7) CryptoKitError
+unwrap threw unwrapFailure CryptoKitError
+unwrap odd threw unwrapFailure CryptoKitError
+unwrap small threw unwrapFailure CryptoKitError
+25519 short threw incorrectKeySize CryptoKitError
+25519 pub short threw incorrectKeySize CryptoKitError
+x25519 short threw incorrectKeySize CryptoKitError
+x25519 pub short threw incorrectKeySize CryptoKitError
+x25519 zero threw underlyingCoreCryptoError(error: -7) CryptoKitError
+SharedSecret: 40e47a3f525bdcac491d418978d7db5af623ac7afe7623c6d78a5d4fce9d0f63 32 true true
+8uKcjOCgjk8rNNYjNB+LBeixcZ/dPyiIOPPlJr79Xa/pPkmc5B0bdQ==
+7aCKA7YYqJAad7Q4eg+LIkxBP5AlzwRyXJ76h0REbtKqEEtH1JqAoA==
+32 97 nil Alkat3HrvP1tnLkJTRBlKK3Rpp1EwsH2J/CJ7Fi5xhrf
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwOhRANCAARZGrdx67z9bZy5CU0QZSit0aadRMLB9ifwiexYucYa359Oar8NBFwMaTo8aK18l8pyvmTe9KJv7NJj3ZipJ4Dw
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgAwMDAwMDAwMDAwMD
+AwMDAwMDAwMDAwMDAwMDAwMDAwOhRANCAARZGrdx67z9bZy5CU0QZSit0aadRMLB
+9ifwiexYucYa359Oar8NBFwMaTo8aK18l8pyvmTe9KJv7NJj3ZipJ4Dw
+-----END PRIVATE KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWRq3ceu8/W2cuQlNEGUordGmnUTCwfYn8InsWLnGGt+fTmq/DQRcDGk6PGitfJfKcr5k3vSib+zSY92YqSeA8A==
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEWRq3ceu8/W2cuQlNEGUordGmnUTC
+wfYn8InsWLnGGt+fTmq/DQRcDGk6PGitfJfKcr5k3vSib+zSY92YqSeA8A==
+-----END PUBLIC KEY-----
+p256 short threw underlyingCoreCryptoError(error: -1) CryptoKitError
+p256 zero threw underlyingCoreCryptoError(error: -22) CryptoKitError
+p256 big threw underlyingCoreCryptoError(error: -22) CryptoKitError
+p256 pub short threw incorrectParameterSize CryptoKitError
+p256 x963 off threw invalidParameter CryptoKitError
+p256 x963 short threw incorrectParameterSize CryptoKitError
+p256 compact short threw incorrectParameterSize CryptoKitError
+p256 compressed threw invalidParameter CryptoKitError
+p256 der threw truncatedASN1Field CryptoKitASN1Error
+p256 der priv threw invalidASN1Object CryptoKitASN1Error
+p256 der empty threw truncatedASN1Field CryptoKitASN1Error
+p256 other der threw incorrectParameterSize CryptoKitError
+p256 pem threw invalidPEMDocument CryptoKitASN1Error
+p256 pem kind threw invalidPEMDocument CryptoKitASN1Error
+p256 pem wrong threw invalidPEMDocument CryptoKitASN1Error
+sig short threw incorrectParameterSize CryptoKitError
+sig der bad threw truncatedASN1Field CryptoKitASN1Error
+ECDSASignature(rawRepresentation: 64 bytes) MEQCIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAiABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ== false
+MAYCAQACAQA= false
+true true
+true
+incorrectKeySize The operation couldn’t be completed. (CryptoKit.CryptoKitError error 3.) CryptoKit.CryptoKitError 3 1 2
+0 4 5 6
+ed same twice false
+ec same twice false
+07046d306b0201010420
+sec1 der threw unexpectedFieldType CryptoKitASN1Error
+from 24 threw invalidASN1Object CryptoKitASN1Error
+from 25 threw invalidASN1Object CryptoKitASN1Error
+from 26 threw invalidASN1Object CryptoKitASN1Error
+from 27 threw unexpectedFieldType CryptoKitASN1Error
+from 28 threw truncatedASN1Field CryptoKitASN1Error
+from 29 -> 03030303
+from 30 threw truncatedASN1Field CryptoKitASN1Error
+from 31 threw invalidASN1Object CryptoKitASN1Error
+der more threw invalidASN1Object CryptoKitASN1Error
+der cut threw truncatedASN1Field CryptoKitASN1Error
+der 384 in 256 threw invalidASN1Object CryptoKitASN1Error
+pub der more threw invalidASN1Object CryptoKitASN1Error
+pub der cut threw truncatedASN1Field CryptoKitASN1Error
+priv as pub threw unexpectedFieldType CryptoKitASN1Error
+pub as priv threw unexpectedFieldType CryptoKitASN1Error
+pem wide threw invalidPEMDocument CryptoKitASN1Error
+pem one line threw invalidPEMDocument CryptoKitASN1Error
+pem crlf -> 32
+pem end -> 32
+pem end2 -> 32
+pem before threw invalidPEMDocument CryptoKitASN1Error
+pem empty line -> 32
+pem space threw invalidPEMDocument CryptoKitASN1Error
+pem EC threw unexpectedFieldType CryptoKitASN1Error
+pem two threw invalidPEMDocument CryptoKitASN1Error
+pem mixed threw invalidPEMDocument CryptoKitASN1Error
+pem cert threw invalidPEMDocument CryptoKitASN1Error
+pem bad letters threw invalidPEMDocument CryptoKitASN1Error
+sig big threw incorrectParameterSize CryptoKitError
+sig neg threw invalidASN1IntegerEncoding CryptoKitASN1Error
+sig long threw invalidASN1IntegerEncoding CryptoKitASN1Error
+sig three threw invalidASN1Object CryptoKitASN1Error
+sig one threw invalidASN1Object CryptoKitASN1Error
+sig after threw invalidASN1Object CryptoKitASN1Error
+sig long length threw unsupportedFieldLength CryptoKitASN1Error
+sig small -> 00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002
+sig kind threw unexpectedFieldType CryptoKitASN1Error
+x963 priv -> 0303030303030303030303030303030303030303030303030303030303030303
+x963 priv off threw underlyingCoreCryptoError(error: -7) CryptoKitError
+x963 priv short threw underlyingCoreCryptoError(error: -170) CryptoKitError
+x963 priv kind threw underlyingCoreCryptoError(error: -7) CryptoKitError
+agree off threw underlyingCoreCryptoError(error: -1) CryptoKitError
+x963 off -> 65
+compressed off -> 030303030303030303030303030303030303030303030303030303030303030303
+compact off -> nil
+verify off false
+compressed kind threw invalidParameter CryptoKitError
+compressed short threw incorrectParameterSize CryptoKitError
+compressed no point threw incorrectParameterSize CryptoKitError
+compact no point threw incorrectParameterSize CryptoKitError
+compact 1 -> (Optional("6ff03b94"), "026ff03b")
+compact 2 -> (Optional("550f4710"), "02550f47")
+compact 3 -> (nil, "02591ab7")
+compact 4 -> (nil, "0273103e")
+compact 5 -> (Optional("07810ea9"), "0307810e")
+compact 6 -> (Optional("b0514c4c"), "02b0514c")
+compact 7 -> (nil, "031e1853")
+compact 8 -> (Optional("3adab15d"), "033adab1")
+384 raw 050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505
+384 x963 04f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b5965c0f6dcf1ffe68ff947604c0e82921bb3b4e4b99b580a4500c78844d43837bf3d2bd993bbd1510114c220e810d693050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505
+384 der 3081b6020100301006072a8648ce3d020106052b8104002204819e30819b0201010430050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505a16403620004f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b5965c0f6dcf1ffe68ff947604c0e82921bb3b4e4b99b580a4500c78844d43837bf3d2bd993bbd1510114c220e810d693
+384 pub f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b5965c0f6dcf1ffe68ff947604c0e82921bb3b4e4b99b580a4500c78844d43837bf3d2bd993bbd1510114c220e810d693
+384 pubder 3076301006072a8648ce3d020106052b8104002203620004f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b5965c0f6dcf1ffe68ff947604c0e82921bb3b4e4b99b580a4500c78844d43837bf3d2bd993bbd1510114c220e810d693
+384 compressed 03f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b
+384 compact f141908679f1e0c1e995e18ca55a353aef6489db7939b15895b4af0744a34060d266a2f9621a734956e7a126f4626b3b
+521 raw 004d05050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505
+521 x963 0401897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e1200dddfbbe4022a72466c7cdff2c693d6400be4f82bf74ec94fb2fae8dee0b7777c7adddc51184ceb46be4df9d1f30e664803b66f9105044399d318b0cea28fc3ae2f004d05050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505
+521 der 3081ee020100301006072a8648ce3d020106052b810400230481d63081d30201010442004d05050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505a18189038186000401897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e1200dddfbbe4022a72466c7cdff2c693d6400be4f82bf74ec94fb2fae8dee0b7777c7adddc51184ceb46be4df9d1f30e664803b66f9105044399d318b0cea28fc3ae2f
+521 pub 01897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e1200dddfbbe4022a72466c7cdff2c693d6400be4f82bf74ec94fb2fae8dee0b7777c7adddc51184ceb46be4df9d1f30e664803b66f9105044399d318b0cea28fc3ae2f
+521 pubder 30819b301006072a8648ce3d020106052b81040023038186000401897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e1200dddfbbe4022a72466c7cdff2c693d6400be4f82bf74ec94fb2fae8dee0b7777c7adddc51184ceb46be4df9d1f30e664803b66f9105044399d318b0cea28fc3ae2f
+521 compressed 0301897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e12
+521 compact 01897939bc47181f069721e3530c5bd13a9246f82fe840d4d94e7b09222035eaedd9fe59bfbc518d03bc5b3eb8bd734508b056f5d6fbec65b48708bad46545c19e12
+521 raw big threw underlyingCoreCryptoError(error: -22) CryptoKitError
+SharedSecret: 0120a9b0a68b85b5952a98b989a27ec783b56a807be34dd88daa53aaf1a579a03b7c0e321bc8025bed15f0d1160875d6f930996deebe2b0e197b1c1e44699f3dd58f
+SharedSecret: 377ce19ddf852d6835cc6c2f9528fe3e6337c2821a5eee1193e1be257a2d53bab9bd24fdba39a5398b01cb4c117d65d3
+true false 132 true true true
+true false true
+zero secret -> 32
+big secret -> 32
+long threw underlyingCoreCryptoError(error: -170) CryptoKitError
+empty threw underlyingCoreCryptoError(error: -7) CryptoKitError
+raw 33 threw underlyingCoreCryptoError(error: -1) CryptoKitError
+raw 0 threw underlyingCoreCryptoError(error: -1) CryptoKitError
+der other pub -> true
+der short secret threw underlyingCoreCryptoError(error: -1) CryptoKitError
+der version 2 threw invalidASN1Object CryptoKitASN1Error
+der sec1 only -> 32
+compressed prefix 1 threw invalidParameter CryptoKitError
+compact big threw incorrectParameterSize CryptoKitError
+open wrong size key threw incorrectKeySize CryptoKitError
+ECDSASignature PublicKey 64
+exit 0

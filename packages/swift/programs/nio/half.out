@@ -1,0 +1,8 @@
+after: Output closed
+open true
+open false
+["sum 100", "outputClosed", "inactive"]
+after: Output closed
+["sum 100", "outputClosed", "inactive"]
+over
+exit 0

@@ -1,0 +1,24 @@
+-- sends
+sends preparing
+sends ready
+server 1 a false nil
+-- receives
+receives preparing
+receives ready
+-- cancelled
+cancelled preparing
+cancelled ready
+server 3 b false nil
+cancelled cancelled
+gone cancelled
+server 3 nil true nil
+gone never started
+waiting preparing
+waiting waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+listener ready
+monitor satisfied
+monitor cancelled satisfied
+gone monitor cancelled
+-- failed and dropped
+end
+exit 0

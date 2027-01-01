@@ -75,6 +75,8 @@ pub struct Con {
     pub queued: bool,
     // Nothing more is to be waited for
     pub now: bool,
+    // It stands where something `async` may be waited for: `Program.may_wait`.
+    pub waits: bool,
     pub a: u32,
     pub b: u32,
     pub c: u32,
@@ -265,6 +267,8 @@ pub struct Solver {
     // a `?`
     implicit: u32,
     chained: bool,
+    // A name is looked for that something is taken of: `stat.self`
+    as_base: bool,
     // Variables for the `some` types of the body itself, and which of them each is
     hidden: List<[2]u32>,
 }
@@ -295,6 +299,7 @@ pub fn Solver.new(base: u32) Solver {
         ctx: 0,
         implicit: 0,
         chained: false,
+        as_base: false,
         hidden: List<[2]u32>.new(),
     }
     s.waits->push(Wait{ con: 0, next: 0 })
@@ -302,6 +307,9 @@ pub fn Solver.new(base: u32) Solver {
 }
 
 // ---- how much a way asks for: the first of these counts most ----
+
+// One that waits where nothing may, or one that doesn't where another of its name does
+const SC_WAITS: u32 = 54
 
 const SC_DISFAVORED: u32 = 50
 
@@ -330,7 +338,8 @@ const SC_VALUE: u32 = 4
 
 const SC_CURRIED: u32 = 0
 
-const SCORES: [12]u32 = [
+const SCORES: [13]u32 = [
+    SC_WAITS,
     SC_DISFAVORED,
     SC_VIA_OPTIONAL,
     SC_FORCED,
@@ -388,7 +397,7 @@ fn (w: mut Program)->set_kind(var_type: u32, kind: u8, lit: u32) {
     let i: usize = usize(w.types.at(var_type).a - w.s.base)
     w.s.infos[i].kind = kind
     w.s.infos[i].lit = u8(lit)
-    w.s.numbers = w.s.numbers || (kind == V_LITERAL && lit == LIT_INT)
+    w.s.numbers = w.s.numbers || (kind == V_LITERAL && (lit == LIT_INT || lit == LIT_TEXT))
 }
 
 // A type as far as it is known: a variable only if nothing is known of it.
@@ -424,6 +433,7 @@ pub fn (w: mut Program)->clear(type: u32) u32 {
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: member,
                 b: made,
                 c: 0,
@@ -458,6 +468,7 @@ fn (w: mut Program)->wake(con: u32) {
 pub fn (w: mut Program)->add(con: Con) {
     var c: Con = con
     c.queued = true
+    c.waits = w.may_wait
     w.s.cons->push(c)
     w.s.work->push(u32(w.s.cons.len()) - 1)
 }
@@ -484,6 +495,7 @@ pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: a,
             b: b,
             c: 0,
@@ -500,6 +512,7 @@ pub fn (w: mut Program)->equal(a: u32, b: u32, node: u32) {
             done: false,
             queued: false,
             now: false,
+            waits: false,
             a: a,
             b: b,
             c: 0,
@@ -647,7 +660,10 @@ fn (w: mut Program)->settle() bool {
         w.s.cons[usize(c)].done = true
         w.s.trail->push(Undo{ what: Uk.Done, at: c, old: 0 })
         w.s.steps += 1
-        if !w->run(c) {
+        let around: bool = w.may_wait
+        let good: bool = w->run(c)
+        w.may_wait = around
+        if !good {
             return false
         }
     }
@@ -661,12 +677,32 @@ fn (w: mut Program)->later(con: u32) bool {
     w->wait_on(con, c.a)
     if c.kind == Ck.Convert || c.kind == Ck.Argument || c.kind == Ck.Equal {
         w->wait_on(con, c.b)
+        if c.kind != Ck.Equal {
+            w->wake_operator(w->head(c.a))
+        }
     }
     return true
 }
 
+// The operator that gives `type`, which may have waited for where that goes: `{ own ?? .current }`.
+fn (w: mut Program)->wake_operator(type: u32) {
+    if w.types.kind(type) != Kd.Var {
+        return
+    }
+    var at: u32 = w.info(type).wait
+    for at != 0 {
+        let wait: Wait = w.s.waits[usize(at)]
+        at = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        if c.kind == Ck.Operator && !c.done && w->head(c.b) == type {
+            w->wake(wait.con)
+        }
+    }
+}
+
 fn (w: mut Program)->run(con: u32) bool {
     let c: Con = w.s.cons[usize(con)]
+    w.may_wait = c.waits
     match c.kind {
         Ck.Convert, Ck.Argument, Ck.Equal => {
             let a: u32 = w->head(c.a)
@@ -740,7 +776,14 @@ fn (w: mut Program)->run(con: u32) bool {
         }
         Ck.Give => {
             let a: u32 = w->head(c.a)
-            let b: u32 = w->head(c.b)
+            var b: u32 = w->head(c.b)
+            if w.types.kind(b) == Kd.Var && w->bounds_of(b).upper == T_VOID {
+                // `return with(x) { f($0) }` where nothing is given back: nor does the closure.
+                if !w->unify(b, T_VOID) {
+                    return false
+                }
+                b = T_VOID
+            }
             if w.is_core(a, W_BIG_NEVER) || (b == T_VOID && a == T_VOID) {
                 return true
             }
@@ -794,6 +837,10 @@ fn (w: mut Program)->run(con: u32) bool {
         Ck.Closure, Ck.Named => return w->later(con)
         Ck.Body => {
             let type: u32 = w->clear(c.a)
+            if c.d >= 2 && !w.has_open_params(type) && !w->sees_open(c.c) {
+                // It waited for a name of a closure around it.
+                w.s.cons[usize(con)].d = 0
+            }
             if w.node(c.node).kind != Nk.Closure {
                 // `if` as a value: what it goes to says more than what is in it.
                 if w.types.has(w.types.result(type), HAS_VAR) && !c.now {
@@ -811,10 +858,27 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 return true
             }
+            if !w->open_tuple(c.node, type) {
+                return false
+            }
             return w->run_body(c, type)
         }
         Ck.KeyPath => return w->run_key_path(con, c)
     }
+}
+
+// Whether a name that can be seen has a type that isn't known.
+fn (w: mut Program)->sees_open(scope: u32) bool {
+    var at: u32 = scope
+    for at != 0 {
+        let s: Scope = w.scopes[usize(at)]
+        let of: u32 = w->clear(w.decl(s.decl).type)
+        if w.types.has(of, HAS_VAR) {
+            return true
+        }
+        at = s.before
+    }
+    return false
 }
 
 fn (w: Program).has_open_params(type: u32) bool {
@@ -884,6 +948,7 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
                 done: false,
                 queued: false,
                 now: false,
+                waits: false,
                 a: a,
                 b: b,
                 c: 0,
@@ -1258,6 +1323,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         done: false,
                         queued: false,
                         now: false,
+                        waits: false,
                         a: a,
                         b: r.b,
                         c: 0,

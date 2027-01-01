@@ -63,6 +63,7 @@ public struct qos_class_t: RawRepresentable, Hashable, Sendable { public var raw
 public let QOS_CLASS_USER_INTERACTIVE = qos_class_t(0x21), QOS_CLASS_USER_INITIATED = qos_class_t(0x19), QOS_CLASS_DEFAULT = qos_class_t(0x15), QOS_CLASS_UTILITY = qos_class_t(0x11), QOS_CLASS_BACKGROUND = qos_class_t(9), QOS_CLASS_UNSPECIFIED = qos_class_t(0)
 @discardableResult public func pthread_attr_set_qos_class_np(_ a: UnsafeMutablePointer<pthread_attr_t>, _ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
 @discardableResult public func pthread_set_qos_class_self_np(_ c: qos_class_t, _ less: Int32) -> Int32 { return 0 }
+public func qos_class_main() -> qos_class_t { return QOS_CLASS_USER_INTERACTIVE }
 public func qos_class_self() -> qos_class_t { return _onMain() ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT }
 
 // MARK: What each thread keeps
@@ -149,15 +150,34 @@ private func rest(_ l: UnsafeMutablePointer<pthread_rwlock_t>) { if l.pointee.li
     return 0
 }
 
-public struct os_unfair_lock: @unchecked Sendable { var own = pthread_mutex_t(); public init() {} }
+/// Who has it, and nothing else: there is no more room in it, so who waits is kept beside, by where the lock is.
+public struct os_unfair_lock: Sendable {
+    public var _os_unfair_lock_opaque: UInt32
+    public init() { _os_unfair_lock_opaque = 0 }
+    public init(_os_unfair_lock_opaque: UInt32) { self._os_unfair_lock_opaque = _os_unfair_lock_opaque }
+}
 public typealias os_unfair_lock_s = os_unfair_lock
 public typealias os_unfair_lock_t = UnsafeMutablePointer<os_unfair_lock>
-private func inner(_ l: os_unfair_lock_t) -> UnsafeMutablePointer<pthread_mutex_t> { return UnsafeMutableRawPointer(l).assumingMemoryBound(to: pthread_mutex_t.self) }
+private var waiting: [os_unfair_lock_t: _Line] = [:]
+private func short() -> UInt32 { return UInt32(truncatingIfNeeded: _stackSerial()) }
 public func os_unfair_lock_lock(_ l: os_unfair_lock_t) {
-    precondition(l.pointee.own.owner != _stackSerial(), "BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock")
-    pthread_mutex_lock(inner(l))
+    precondition(l.pointee._os_unfair_lock_opaque != short(), "BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock")
+    while !os_unfair_lock_trylock(l) {
+        let line = waiting[l] ?? _Line()
+        waiting[l] = line
+        line.wait()
+    }
 }
-public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool { return pthread_mutex_trylock(inner(l)) == 0 }
-public func os_unfair_lock_unlock(_ l: os_unfair_lock_t) { pthread_mutex_unlock(inner(l)) }
-public func os_unfair_lock_assert_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee.own.owner == _stackSerial()) }
-public func os_unfair_lock_assert_not_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee.own.owner != _stackSerial()) }
+public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool {
+    if l.pointee._os_unfair_lock_opaque != 0 { return false }
+    l.pointee._os_unfair_lock_opaque = short()
+    return true
+}
+public func os_unfair_lock_unlock(_ l: os_unfair_lock_t) {
+    l.pointee._os_unfair_lock_opaque = 0
+    guard !waiting.isEmpty, let line = waiting[l] else { return }
+    line.callOne()
+    if line.isEmpty { waiting[l] = nil }
+}
+public func os_unfair_lock_assert_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee._os_unfair_lock_opaque == short()) }
+public func os_unfair_lock_assert_not_owner(_ l: UnsafePointer<os_unfair_lock>) { precondition(l.pointee._os_unfair_lock_opaque != short()) }

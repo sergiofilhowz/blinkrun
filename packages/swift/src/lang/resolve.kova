@@ -61,8 +61,36 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if u32(d.access) == ACCESS_PRIVATE || u32(d.access) == ACCESS_FILE {
         return false
     }
-    let from: usize = usize(w.files[usize(file)].module) * w.modules.len()
-    return w.reach[from + usize(w.files[usize(d.file)].module)]
+    let here: u32 = w.files[usize(file)].module
+    let there: u32 = w.files[usize(d.file)].module
+    if here != there && !w.reach[usize(here) * w.modules.len() + usize(there)] {
+        return false
+    }
+    return here == there || w.is_public(decl) || w.files[usize(file)].opened.contains(there)
+}
+
+// Whether other modules see a declaration. All of the standard library says nothing of it.
+fn (w: Program).is_public(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    let module: u32 = w.files[usize(d.file)].module
+    if module == w.core || w.modules[usize(module)].c != 0 {
+        return true
+    }
+    if d.access != 0 {
+        return u32(d.access) >= ACCESS_PACKAGE
+    }
+    if d.parent == 0 {
+        return d.kind == Dk.Module
+    }
+    let around: Decl = w.decl(d.parent)
+    if around.kind == Dk.Extension {
+        // `public extension`
+        return u32(around.access) >= ACCESS_PACKAGE
+    }
+    if around.kind == Dk.Protocol || d.kind == Dk.Case {
+        return w.is_public(d.parent)
+    }
+    return d.kind == Dk.Generic || d.kind == Dk.Associated || d.kind == Dk.Module
 }
 
 // The first of a chain of declarations that is a type and can be seen. One that holds only at times
@@ -115,6 +143,11 @@ fn (w: Program).type_in_module(module: u32, name: u32, file: u32) u32 {
     return 0
 }
 
+// Whether what a module has is only meant where the module is named: `Builtin.Int8`.
+pub fn (w: Program).only_by_name(module: u32, file: u32) bool {
+    return w.modules[usize(module)].name == W_BIG_BUILTIN && module != w.files[usize(file)].module
+}
+
 // The declaration of the type `name` as seen from inside of `ctx`, or 0.
 pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     var at: u32 = ctx
@@ -146,7 +179,14 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
                     asked = found
                 }
                 found = 0
+                if d.kind == Dk.Extension {
+                    found = w->type_by_extension(at, subject, name, file)
+                }
             }
+        }
+        if found == ctx && found != 0 && w.decl(found).kind == Dk.Alias {
+            // `typealias Element = Element`: the other one of that name
+            found = w.visible_type(w.decl(found).next, file)
         }
         if found != 0 {
             return found
@@ -158,6 +198,9 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
     }
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
+        if w.only_by_name(m, file) {
+            continue
+        }
         let found: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
         if found != 0 {
             return found
@@ -197,14 +240,19 @@ fn (w: mut Program)->type_by_extension(at: u32, subject: u32, name: u32, file: u
     }
     var around: u32 = w.decl(subject).parent
     for around != 0 {
-        var one: u32 = w.nested.get(pair(around, name)) ?? 0
+        var place: u32 = around
+        if w.decl(around).kind == Dk.Extension {
+            // It is in an extension itself: `extension A { struct B {} }`.
+            place = w.subject(around)
+        }
+        var one: u32 = w.nested.get(pair(place, name)) ?? 0
         for one != 0 {
             if w.decl(one).kind == Dk.Generic {
                 return one
             }
             one = w.decl(one).next
         }
-        around = w.decl(around).parent
+        around = w.decl(place).parent
     }
     return 0
 }
@@ -233,7 +281,8 @@ pub fn (w: mut Program)->nested_type(decl: u32, name: u32, file: u32) u32 {
     let above: u32 = w.nominals[info].superclass
     if above != 0 {
         let more: u32 = w->nested_type(w.types.at(above).a, name, file)
-        if more != 0 {
+        // What `class A<T>` calls its own parameter is nothing to `class B: A<Int>`.
+        if more != 0 && w.decl(more).kind != Dk.Generic {
             return more
         }
     }
@@ -348,11 +397,20 @@ fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                 flags |= FUN_STAYS
             }
             for i in 0..<w.p.tree.count(mods.b) {
-                match w.node(w.p.tree.item(mods.b, i)).a {
+                let one: Node = w.node(w.p.tree.item(mods.b, i))
+                match one.a {
                     W_ESCAPING => flags |= FUN_ESCAPING
                     W_BIG_SENDABLE => flags |= FUN_SENDABLE
                     W_BIG_MAIN_ACTOR => flags |= FUN_MAIN
-                    W_CONVENTION => flags |= FUN_C
+                    W_CONVENTION => {
+                        // `block` and `thin` are closures like any other.
+                        if one.b != 0 {
+                            let which: u32 = w.node(w.node(w.p.tree.item(one.b, 0)).b).a
+                            if w.p.atoms.name(which) == "c" {
+                                flags |= FUN_C
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -671,8 +729,16 @@ fn (w: mut Program)->outer_args(
 fn (w: Program).is_inside(ctx: u32, decl: u32) bool {
     var at: u32 = ctx
     for at != 0 {
-        if w.subject(at) == decl {
-            return true
+        // `extension A.B` is inside of `A` too.
+        var holder: u32 = w.subject(at)
+        for holder != 0 {
+            if holder == decl {
+                return true
+            }
+            if w.decl(at).kind != Dk.Extension {
+                break
+            }
+            holder = w.subject(w.decl(holder).parent)
         }
         at = w.decl(at).parent
     }

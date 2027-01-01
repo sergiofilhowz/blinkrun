@@ -241,7 +241,13 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->chain_link(n.a)
         }
         lang::Nk.Force => {
+            m.must = m.w.node(n.a).kind == lang::Nk.Call
             let v: Val = m->link(n.a)
+            m.must = false
+            if v.type == lang::T_VOID {
+                // `self.init(…)!`
+                return v
+            }
             return m->unwrap(v, code::TRAP_NIL)
         }
         lang::Nk.Argument => return m->expr(n.b)
@@ -368,8 +374,18 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return Val.nothing(type)
         }
         lang::Nk.RegexLiteral => {
-            m->unready("a regex literal")
-            return Val.nothing(m.ids.never)
+            let whole: String = m.w.p.src[usize(n.at)..<usize(n.end)].clone()
+            let text: Val = m->text_value(lang::regex_body(whole))
+            let decl: u32 = m.w.global_named(
+                m.w.module_of(m.decl_of(type)),
+                lang::W_X_REGEX_LITERAL,
+            )
+            let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [m.w.types.part(type, 0)])
+            return m->call(
+                Request.of(decl, pack, 0, m.mark()),
+                vals([text]),
+                Val.nothing(lang::T_VOID),
+            )
         }
         _ => {
             m->say("this isn't a value")
@@ -1422,6 +1438,10 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
     }
     // `T(…)`, or `x(…)` with a `callAsFunction`
     if x.found && x.main.how == lang::HOW_SELF {
+        if m.w.p.tree.count(n.b) == 0 {
+            // `Void()`
+            return Val.nothing(lang::T_VOID)
+        }
         return m->expr(m.w.node(m.w.p.tree.item(n.b, 0)).b)
     }
     if x.found {

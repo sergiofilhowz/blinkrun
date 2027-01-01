@@ -1,0 +1,38 @@
+import std::math
+
+// Functions on numbers, which are given and come back as the bits of a `double`.
+pub fn math_of(what: u64, a: u64, b: u64, d: u64) u64 {
+    let x: f64 = f64.from_bits(a)
+    let y: f64 = f64.from_bits(b)
+    var out: f64 = 0.0
+    match what {
+        0 => out = math::pow(x, y)
+        1 => out = math::exp(x)
+        2 => out = math::log(x)
+        3 => out = math::sin(x)
+        4 => out = math::cos(x)
+        5 => out = atan2(x, y)
+        6 => out = math::tan(x)
+        7 => out = math::asin(x)
+        8 => out = math::acos(x)
+        9 => out = math::atan(x)
+        10 => out = sinh(x)
+        11 => out = cosh(x)
+        12 => out = tanh(x)
+        13 => out = math::asinh(x)
+        14 => out = math::acosh(x)
+        15 => out = math::atanh(x)
+        16 => out = math::exp2(x)
+        17 => out = expm1(x)
+        18 => out = math::log2(x)
+        19 => out = math::log10(x)
+        20 => out = log1p(x)
+        21 => out = math::cbrt(x)
+        22 => out = math::hypot(x, y)
+        23 => out = fmod(x, y)
+        24 => out = remainder(x, y)
+        25 => out = fma(x, y, f64.from_bits(d))
+        _ => {}
+    }
+    return f64.to_bits(out)
+}

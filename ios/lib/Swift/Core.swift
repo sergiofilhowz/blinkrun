@@ -15,6 +15,7 @@ precedencegroup MultiplicationPrecedence { associativity: left higherThan: Addit
 precedencegroup BitwiseShiftPrecedence { higherThan: MultiplicationPrecedence }
 
 postfix operator ...
+prefix operator .!
 prefix operator ...
 prefix operator ..<
 prefix operator !
@@ -48,6 +49,15 @@ infix operator != : ComparisonPrecedence
 infix operator === : ComparisonPrecedence
 infix operator !== : ComparisonPrecedence
 infix operator ~= : ComparisonPrecedence
+infix operator .< : ComparisonPrecedence
+infix operator .<= : ComparisonPrecedence
+infix operator .> : ComparisonPrecedence
+infix operator .>= : ComparisonPrecedence
+infix operator .== : ComparisonPrecedence
+infix operator .!= : ComparisonPrecedence
+infix operator .& : LogicalConjunctionPrecedence
+infix operator .^ : LogicalDisjunctionPrecedence
+infix operator .| : LogicalDisjunctionPrecedence
 infix operator && : LogicalConjunctionPrecedence
 infix operator || : LogicalDisjunctionPrecedence
 infix operator *= : AssignmentPrecedence
@@ -65,6 +75,9 @@ infix operator &>>= : AssignmentPrecedence
 infix operator &= : AssignmentPrecedence
 infix operator ^= : AssignmentPrecedence
 infix operator |= : AssignmentPrecedence
+infix operator .&= : AssignmentPrecedence
+infix operator .^= : AssignmentPrecedence
+infix operator .|= : AssignmentPrecedence
 
 typealias Void = ()
 typealias AnyClass = AnyObject.Type
@@ -121,6 +134,9 @@ typealias ConcurrentValue = Sendable
 @_native("free") func _free(_ at: Int)
 // An object with room after its fields; the fields are for the caller to set
 @_native("object") func _object<C: AnyObject>(_ type: C.Type, _ bytes: Int) -> C
+// The same of a class that is only known while the program runs
+@_native("object_of") func _objectOf(_ type: AnyClass, _ bytes: Int) -> AnyObject
+@_native("room_of") func _roomOf(_ object: AnyObject) -> Int
 @_native("tail") func _tail<C: AnyObject>(_ object: C) -> Int
 @_native("room") func _room<C: AnyObject>(_ object: C) -> Int
 // The one empty buffer that all empty arrays share
@@ -466,7 +482,7 @@ enum MemoryLayout<T> {
     static func size(ofValue value: T) -> Int { return _size(T.self) }
     static func stride(ofValue value: T) -> Int { return _stride(T.self) }
     static func alignment(ofValue value: T) -> Int { return _align(T.self) }
-    static func offset(of key: PartialKeyPath<T>) -> Int? { return nil }
+    static func offset(of key: PartialKeyPath<T>) -> Int? { return key._place }
 }
 
 func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: () throws(E) -> R) throws(E) -> R {
@@ -480,7 +496,20 @@ func withExtendedLifetime<T, R, E: Error>(_ x: T, _ body: (T) throws(E) -> R) th
 @inline(never) func _keep<T>(_ x: T) {}
 
 func withoutActuallyEscaping<C, R>(_ closure: C, do body: (C) throws -> R) rethrows -> R { return try body(closure) }
-func autoreleasepool<R>(invoking body: () throws -> R) rethrows -> R { return try body() }
+
+// Objects that somebody was given without having to keep them: they are let go of when a loop goes round, or at the end
+// of a pool.
+public enum _Lent {
+    nonisolated(unsafe) static var all: [AnyObject] = []
+    public static var count: Int { return all.count }
+    public static func add(_ one: AnyObject) { all.append(one) }
+    public static func keepFirst(_ n: Int) { if all.count > n { let gone = Array(all[n...]); all.removeLast(all.count - n); _keep(gone) } }
+}
+public func autoreleasepool<R>(invoking body: () throws -> R) rethrows -> R {
+    let n = _Lent.count
+    defer { _Lent.keepFirst(n) }
+    return try body()
+}
 
 func isKnownUniquelyReferenced<T: AnyObject>(_ object: inout T) -> Bool { return _isUnique(&object) }
 func isKnownUniquelyReferenced<T: AnyObject>(_ object: inout T?) -> Bool {
@@ -537,3 +566,16 @@ enum CommandLine {
     }()
     static var argc: Int32 { return Int32(arguments.count) }
 }
+
+// ---- hints, which say nothing here ----
+
+@inline(__always) func _slowPath(_ x: Bool) -> Bool { return x }
+@inline(__always) func _fastPath(_ x: Bool) -> Bool { return x }
+@inline(__always) func _assumeNonNegative(_ x: Int) -> Int { return x }
+@inline(__always) func _onFastPath() {}
+func _isDebugAssertConfiguration() -> Bool { return true }
+func _isReleaseAssertConfiguration() -> Bool { return false }
+func _isFastAssertConfiguration() -> Bool { return false }
+func _fixLifetime<T>(_ x: T) {}
+func _blackHole<T>(_ x: T) {}
+func extendLifetime<T: ~Copyable & ~Escapable>(_ x: borrowing T) {}

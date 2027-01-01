@@ -162,6 +162,8 @@ pub struct Maker {
     serial: u32,
     pub problems: List<String>,
     chains: List<ChainEnd>,
+    // `self.init(…)!`: one that gives nothing ends the program.
+    must: bool,
     writes: List<u32>,
     all_writes: List<Write>,
     // An operator's chain is there already.
@@ -300,6 +302,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         serial: 0,
         problems: List<String>.new(),
         chains: List<ChainEnd>.new(),
+        must: false,
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
         chaining: false,
@@ -559,6 +562,11 @@ pub fn (m: Maker).decl_of(type: u32) u32 {
     return 0
 }
 
+// `AnyObject`, which is the object and nothing else: its class is asked of it.
+pub fn (m: Maker).is_any_object(type: u32) bool {
+    return m.kind_of(type) == lang::Kd.Any && m.w.is_object_type(type)
+}
+
 pub fn (m: Maker).is_class(type: u32) bool {
     let d: u32 = m.decl_of(type)
     return d != 0 && m.w.decl(d).kind.is_class()
@@ -568,8 +576,25 @@ pub fn (m: Maker).is_class(type: u32) bool {
 pub fn (m: Maker).native_of(mods: u32) String {
     let a: u32 = m.w.attribute_of(mods, lang::W_X_NATIVE)
     if a == 0 {
+        let name: String = m.c_name_of(mods)
+        if name.len() == 0 {
+            return name
+        }
+        return "c.${name}"
+    }
+    return m.attribute_text(a)
+}
+
+// What something is called in C that isn't made here, or none
+fn (m: Maker).c_name_of(mods: u32) String {
+    let a: u32 = m.w.attribute_of(mods, lang::W_X_C)
+    if a == 0 {
         return ""
     }
+    return m.attribute_text(a)
+}
+
+fn (m: Maker).attribute_text(a: u32) String {
     let list: u32 = m.w.node(a).b
     let text: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(list, 0)).b)
     return m.w.p.src[usize(text.a)..<usize(text.b)].clone()
