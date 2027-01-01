@@ -451,10 +451,10 @@ extension Plate {
 
 /// Words in a bar, that no view has.
 final class TitleBox: Box, Drawn {
-    let words: String, font: UIFont, scheme: ColorScheme?, said: [NSAttributedString.Key: Any]
+    let words: String, font: UIFont, scheme: ColorScheme?, looks: [NSAttributedString.Key: Any]
     /// `said`: what the app said of all such words
-    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any], _ n: Node) { (words, font, scheme, self.said) = (w, said[.font] as? UIFont ?? f, s, said); super.init(n) }
-    private var string: NSAttributedString { NSAttributedString(string: words, attributes: said.merging([.font: font]) { a, _ in a }) }
+    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any], _ n: Node) { (words, font, scheme, looks) = (w, said[.font] as? UIFont ?? f, s, said); super.init(n) }
+    private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size; return CGSize(width: (s.width * 3 - 0.001).rounded(.up) / 3, height: s.height) }
     func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY)), font: font, color: Looks.ink(.label, env.lit(scheme).traits), into: pen.list) }
 }
