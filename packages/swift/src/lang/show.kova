@@ -228,7 +228,7 @@ pub fn outline(src: String) String {
     }
     let bad: ?Failure = p.failure.clone()
     if bad != null {
-        return "${bad.at}: wanted ${bad.wanted}"
+        return "${bad.at}: ${bad.said()}"
     }
     let list: u32 = p.tree.at(root).a
     var out = ""

@@ -387,8 +387,6 @@
 
 func _wideText<T: BinaryInteger>(_ x: T, _ radix: Int, _ uppercase: Bool) -> String {
     let negative = x < (0 as T)
-    var left = UInt128(truncatingIfNeeded: x)
-    if negative { left = 0 &- left }
     // As many digits at a time as a word holds
     var part = UInt64(radix), count = 1
     while true {
@@ -397,13 +395,31 @@ func _wideText<T: BinaryInteger>(_ x: T, _ radix: Int, _ uppercase: Bool) -> Str
         part = more
         count += 1
     }
-    var parts: [UInt64] = []
-    while left._high != 0 || left._low >= part {
-        let (q, r) = left.quotientAndRemainder(dividingBy: UInt128(_low: part, _high: 0))
-        parts.append(r._low)
-        left = q
+    var parts: [UInt64] = [], last: UInt64
+    if x.bitWidth > 128 {
+        var left = Array(x.words)
+        if negative {
+            var more = true
+            for i in left.indices { (left[i], more) = (~left[i]).addingReportingOverflow(more ? 1 : 0) }
+        }
+        while let high = left.last, left.count > 1 || high >= UInt(part) {
+            var rest: UInt = 0
+            for i in left.indices.reversed() { (left[i], rest) = UInt(part).dividingFullWidth((rest, left[i])) }
+            parts.append(UInt64(rest))
+            while left.last == 0 { left.removeLast() }
+        }
+        last = UInt64(left.last ?? 0)
+    } else {
+        var left = UInt128(truncatingIfNeeded: x)
+        if negative { left = 0 &- left }
+        while left._high != 0 || left._low >= part {
+            let (q, r) = left.quotientAndRemainder(dividingBy: UInt128(_low: part, _high: 0))
+            parts.append(r._low)
+            left = q
+        }
+        last = left._low
     }
-    var out = _textOf(left._low, negative, radix, uppercase)
+    var out = _textOf(last, negative, radix, uppercase)
     for one in parts.reversed() {
         let text = _textOf(one, false, radix, uppercase)
         for _ in 0..<(count - text.utf8.count) { out += "0" }

@@ -237,7 +237,7 @@ extension View {
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
-    public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", threshold, f) }
+    public nonisolated func onScrollVisibilityChange(threshold: Double = 0.5, _ f: @escaping (Bool) -> Void) -> some View { kept("onScrollVisibilityChange", InSight(threshold, f)) }
     public nonisolated func refreshable(action: @escaping @Sendable () async -> Void) -> some View { kept("refreshable", action) }
 
     // MARK: Life
@@ -268,7 +268,7 @@ extension View {
     @_disfavoredOverload public nonisolated func alert<S: StringProtocol, A: View, M: View>(_ s: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("alert", Alerts(String(s), isPresented, actions(), message())) }
     public nonisolated func alert<A: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { kept("alert", Alerts(Text(k).words, isPresented, actions(), nil)) }
     public nonisolated func alert<A: View, M: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented, actions(), message())) }
-    public nonisolated func alert<A: View, M: View, T>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, presenting: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented, Group { presenting.map(actions) }, presenting.map(message))) }
+    public nonisolated func alert<A: View, M: View, T>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, presenting: T?, @ViewBuilder actions: (T) -> A, @ViewBuilder message: (T) -> M) -> some View { kept("alert", Alerts(Text(k).words, isPresented.only(presenting != nil), Group { presenting.map(actions) }, presenting.map(message))) }
     public nonisolated func confirmationDialog<A: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A) -> some View { kept("confirmationDialog", Alerts(titleVisibility == .visible ? Text(k).words : "", sheet: true, isPresented, actions(), nil)) }
     public nonisolated func confirmationDialog<A: View, M: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("confirmationDialog", Alerts(titleVisibility == .visible ? Text(k).words : "", sheet: true, isPresented, actions(), message())) }
     public nonisolated func presentationDetents(_ d: Set<PresentationDetent>) -> some View { kept("presentationDetents", d) }

@@ -134,6 +134,24 @@ struct KeyedEncodingContainer<K: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func encode(_ value: Int128, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode(_ value: UInt128, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode<T: Encodable>(_ value: T, forKey key: K) throws { try _box.encodeAny(value, key) }
+    mutating func encodeIfPresent(_ value: Bool?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: String?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Double?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Float?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int8?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int16?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int32?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int64?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt8?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt16?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt32?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt64?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int128?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt128?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: K) throws { try _box.encodeAnyIfPresent(value, key) }
+    mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T, forKey key: K) throws { try _box.encodeConditional(object, key) }
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type, forKey key: K) -> KeyedEncodingContainer<NestedKey> { return _box.nested(keyType, key) }
     mutating func nestedUnkeyedContainer(forKey key: K) -> any UnkeyedEncodingContainer { return _box.nestedUnkeyed(key) }
     mutating func superEncoder() -> any Encoder { return _box.superEncoder() }
@@ -162,6 +180,24 @@ class _KeyedEncodingBase<K: CodingKey> {
     func encode(_ value: Int128, _ key: K) throws { fatalError() }
     func encode(_ value: UInt128, _ key: K) throws { fatalError() }
     func encodeAny<T: Encodable>(_ value: T, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Bool?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: String?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Double?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Float?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int8?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int16?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int32?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int64?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt8?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt16?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt32?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt64?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int128?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt128?, _ key: K) throws { fatalError() }
+    func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: K) throws { fatalError() }
+    func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: K) throws { fatalError() }
     func nested<N: CodingKey>(_ type: N.Type, _ key: K) -> KeyedEncodingContainer<N> { fatalError() }
     func nestedUnkeyed(_ key: K) -> any UnkeyedEncodingContainer { fatalError() }
     func superEncoder() -> any Encoder { fatalError() }
@@ -189,6 +225,24 @@ final class _KeyedEncodingBox<C: KeyedEncodingContainerProtocol>: _KeyedEncoding
     override func encode(_ value: Int128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encode(_ value: UInt128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encodeAny<T: Encodable>(_ value: T, _ key: C.Key) throws { try c.encode(value, forKey: key) }
+    override func encodeIfPresent(_ value: Bool?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: String?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Double?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Float?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int8?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int16?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int32?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int64?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt8?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt16?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt32?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt64?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int128?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt128?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: C.Key) throws { try c.encodeConditional(object, forKey: key) }
     override func nested<N: CodingKey>(_ type: N.Type, _ key: C.Key) -> KeyedEncodingContainer<N> { return c.nestedContainer(keyedBy: type, forKey: key) }
     override func nestedUnkeyed(_ key: C.Key) -> any UnkeyedEncodingContainer { return c.nestedUnkeyedContainer(forKey: key) }
     override func superEncoder() -> any Encoder { return c.superEncoder() }
@@ -785,6 +839,12 @@ extension DecodingError: CustomDebugStringConvertible {
     }
 }
 
+// The types of what is kept, from who would read it: nobody does.
+func _decodeType<W, T>(_ read: (W) -> T) -> T.Type { return T.self }
+func _decodeIfPresentType<W, T>(_ read: (W) -> T?) -> T.Type { return T.self }
+func _encode<T>(_ value: T, _ write: (T) throws -> Void) throws { try write(value) }
+func _encode<T>(_ value: T?, _ write: (T) throws -> Void) throws { if let value = value { try write(value) } }
+
 // A key by its name alone, for what the compiler writes for enums with values
 struct _NamedKey: CodingKey {
     let stringValue: String
@@ -801,14 +861,8 @@ func _onlyKey<K: CodingKey, T>(_ c: KeyedDecodingContainer<K>, _ decoder: any De
     return all[0]
 }
 
-extension RawRepresentable where Self: Encodable, RawValue: Encodable {
-    func encode(to encoder: any Encoder) throws {
-        var c = encoder.singleValueContainer()
-        try c.encode(rawValue)
-    }
-}
 extension RawRepresentable where Self: Decodable, RawValue: Decodable {
-    init(from decoder: any Decoder) throws {
+    init(_raw decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(RawValue.self)
         guard let made = Self(rawValue: raw) else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Cannot initialize \(_typeName(Self.self, false)) from invalid \(_typeName(RawValue.self, false)) value \(raw)"))
@@ -816,6 +870,38 @@ extension RawRepresentable where Self: Decodable, RawValue: Decodable {
         self = made
     }
 }
+extension RawRepresentable where Self: Encodable, RawValue == Bool { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Bool { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == String { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == String { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Double { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Double { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Float { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Float { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int8 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int8 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int16 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int16 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int32 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int32 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int64 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int64 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt8 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt8 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt16 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt16 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt32 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt32 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt64 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt64 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == Int128 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == Int128 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
+extension RawRepresentable where Self: Encodable, RawValue == UInt128 { func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) } }
+extension RawRepresentable where Self: Decodable, RawValue == UInt128 { init(from decoder: any Decoder) throws { try self.init(_raw: decoder) } }
 extension String: Codable {
     init(from decoder: any Decoder) throws { self = try decoder.singleValueContainer().decode(String.self) }
     func encode(to encoder: any Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(self) }

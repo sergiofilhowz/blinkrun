@@ -1,0 +1,4 @@
+["c", "b"] 1 Range<Int> b
+DefaultIndices<Own> 3 4 Slice<Own>
+DefaultIndices<Few> Slice<Few>
+exit 0

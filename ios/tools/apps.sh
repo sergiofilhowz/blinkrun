@@ -31,6 +31,29 @@ unwrap | twostraws/Unwrap | dc43a07b6324281990cf7672db8a53226f212ded | Unwrap.xc
 project39 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | Classic/project39/Project39.xcodeproj |
 onboard | ollitapa/OnBoard | 7ee36dd21763964ccd629f2685d3c8e4c7caa186 | OnBoard.xcodeproj |
 strength-training | danielkuhlwein/strength-training | bc1cee57ab077d94c2d5229d4a1276126906c5a7 | strength-training.xcodeproj | strength-training
+hws-01 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project1/WeSplit.xcodeproj |
+hws-02 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project2/GuessTheFlag.xcodeproj |
+hws-03 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project3/ViewsAndModifiers/ViewsAndModifiers.xcodeproj |
+hws-04 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project4/BetterRest.xcodeproj |
+hws-05 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project5/WordScramble.xcodeproj |
+hws-06 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project6/Animations.xcodeproj |
+hws-07 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project7/iExpense.xcodeproj |
+hws-08 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project8/Moonshot.xcodeproj |
+hws-09 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project9/Navigation.xcodeproj |
+hws-10 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project10/CupcakeCorner.xcodeproj |
+hws-11 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project11/Bookworm.xcodeproj |
+hws-12 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project12/SwiftDataProject.xcodeproj |
+hws-13 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project13/Instafilter.xcodeproj |
+hws-14 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project14/Bucketlist.xcodeproj |
+hws-15 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project15/AccessibilitySandbox.xcodeproj |
+hws-16 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project16/HotProspects.xcodeproj |
+hws-17 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project17/Flashzilla.xcodeproj |
+hws-18 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project18/LayoutAndGeometry.xcodeproj |
+hws-19 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project19/SnowSeeker.xcodeproj |
+hws-20 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7b4 | SwiftUI/project20/Drawing.xcodeproj |
+simple-news | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleNews/SimpleNews.xcodeproj |
+simple-scores | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleScores/SimpleScores.xcodeproj |
+simple-todo | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleToDo/SimpleToDo.xcodeproj |
 '
 
 trim() { sed 's/^ *//; s/ *$//' <<<"$1"; }

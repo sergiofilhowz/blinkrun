@@ -17,7 +17,7 @@ enum _Got { case one(_Kept), many([_Kept]), whos([_Who]) }
 extension _Kept {
     static func key(_ k: _Key) -> _Kept { .pair(UInt64(bitPattern: Int64(k.table)), UInt64(bitPattern: k.pk)) }
     /// Whatever a condition is asked to compare with
-    init(loose v: Any?) {
+    public init(loose v: Any?) {
         switch v {
         case nil, is NSNull: self = .none
         case let s as String: self = .text(s)
@@ -29,7 +29,9 @@ extension _Kept {
         case let d as Data: self = .blob(_Blob(d))
         case let o as NSManagedObject: self = .key(o._id._key)
         case let i as NSManagedObjectID: self = .key(i._key)
-        default: self = .any(_Thing(v!))
+        case let k as any _Keyed: self = k._keptKey.map { .key($0._key) } ?? .none
+        case let r as ComparisonResult: self = .whole(Int64(r.rawValue))
+        default: self = _keyOf?(v!).map { .key($0._key) } ?? .any(_Thing(v!))
         }
     }
     var loose: Any? {
@@ -78,6 +80,10 @@ extension _Kept {
         return same(a, b)
     }
 }
+/// The object that a model of SwiftData has
+nonisolated(unsafe) public var _keyOf: ((Any) -> NSManagedObjectID?)?
+/// What stands for an object without being one
+public protocol _Keyed { var _keptKey: NSManagedObjectID? { get } }
 func CFNumberIsFloat(_ n: NSNumber) -> Bool { let c = n.objCType.pointee; return c == 100 || c == 102 }
 
 /// What a path of names leads to
@@ -290,6 +296,9 @@ final class _Question {
     func test(_ p: NSPredicate, _ e: NSEntityDescription, _ bound: Bound = [:]) -> Test {
         let p = p._itself
         if let v = p._value { return { _ in v ? 1 : 0 } }
+        if let s = p._says {
+            do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { fatalError("Unsupported predicate \(p)") }
+        }
         if let c = p as? NSCompoundPredicate {
             let parts = c.subpredicates.map { test($0 as! NSPredicate, e, bound) }
             switch c.compoundPredicateType {

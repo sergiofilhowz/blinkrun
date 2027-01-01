@@ -1,0 +1,25 @@
+0 John Appleseed
+1 Johnny
+2 John Appleseed
+3 Dr. John Fitzgerald Appleseed Jr.
+4 JA
+John Appleseed | Dr. John Fitzgerald Appleseed Jr. | JA
+John
+山田太郎
+山田
+山田太郎
+山田
+John Appleseed -> ["-", "John", "-", "Appleseed", "-"]
+Dr. Jane Mary Smith -> ["Dr.", "Jane", "Mary", "Smith", "-"]
+Smith, John -> ["-", "John", "-", "Smith", "-"]
+Madonna -> ["-", "Madonna", "-", "-", "-"]
+Ludwig van Beethoven -> ["-", "Ludwig", "van", "Beethoven", "-"]
+Martin Luther King Jr. -> ["-", "Martin", "Luther", "King", "Jr."]
+Juan Carlos García López -> ["-", "Juan", "Carlos García", "López", "-"]
+ -> ["-", "-", "-", "-", "-"]
+Solo
+Solo
+Solo
+S
+true true
+exit 0

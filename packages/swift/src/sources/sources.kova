@@ -94,6 +94,7 @@ pub fn (s: mut Sources)->add_folder(folder: String, io: std::Io) !std::IoError {
         }
         if one.name == C_LIBRARY {
             s.c->use_library("${folder}/${C_LIBRARY}")
+            s->add_header_modules()
             continue
         }
         var files = List<File>.new()
@@ -141,6 +142,12 @@ pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, wa
 // The library of C that isn't in a folder: who has a file of it, `include/stdio.h`
 pub fn (s: mut Sources)->give_c_library(file: own fn(String) ?String) {
     s.c->give_library(file)
+    s->add_header_modules()
+}
+
+// What iOS has as a module though it's all in C
+fn (s: mut Sources)->add_header_modules() {
+    s.c->add_header_module("SQLite3", "sqlite3.h")
 }
 
 // Adds a target in C: where its public headers are, how it is compiled (`-I…`, `-D…`), its files,
@@ -316,6 +323,24 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
         s->want(one, mut order)
     }
     order->push(i)
+    for k in 0..<s.modules.len() {
+        let two: ?std::Cut = s.modules[k].of_two()
+        if two != null && !s.modules[k].wanted {
+            let a: ?usize = s.index_of(two.before)
+            let b: ?usize = s.index_of(two.after)
+            if a != null && b != null && order.contains(a) && order.contains(b) {
+                s->want(s.modules[k].name.clone(), mut order)
+            }
+        }
+    }
+}
+
+// `_CoreData_SwiftUI` has what is there for who imports both. The second hands it on.
+fn (m: Module).of_two() ?std::Cut in m {
+    if !m.ways.library || !m.name.starts_with("_") || m.name.starts_with("__") {
+        return null
+    }
+    return m.name[1..].cut("_")
 }
 
 // The statements that run the tests of some modules, inside of an app when there is one. Those of
@@ -416,6 +441,11 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         )
         w.modules[usize(module)].oldest = lang::read_version(s.modules[i].ways.oldest).version
         w.modules[usize(module)].stays = s.modules[i].ways.words.contains(STAYS)
+        let two: ?std::Cut = s.modules[i].of_two()
+        if two != null {
+            let second: u32 = w->module_named(two.after)
+            w.modules[usize(second)].exports->push(module)
+        }
         for one in s.modules[i].files {
             w->note_attributes(one.text)
         }

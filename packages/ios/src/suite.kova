@@ -159,6 +159,10 @@ fn (b: App).jobs_of(chosen: []usize, past: Map<String, f64>) List<Job> {
         if i >= b.inside {
             long = past.get(cases[i].name) ?? 5
             ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
+        } else if job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group {
+            // What a suite that is `.serialized` changes isn't for others to find: those of Apple's
+            // run beside it, and have begun before it is through.
+            ends = ends || cases[i].apart || cases[job.tests[0]].apart
         }
         if job.tests.len() > 0 && (ends || b.module_of(job.tests[0]) != b.module_of(i)) {
             out->push(own job)
@@ -562,6 +566,7 @@ fn (round: mut Round)->case_named(at: usize, name: String) usize {
             new: false,
             path: "",
             line: 0,
+            apart: false,
         },
     )
     return round.cases.len() - 1

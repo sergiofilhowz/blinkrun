@@ -319,20 +319,69 @@ pub fn (e: mut Easel)->outlines(
             shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
             m = fit(letter.advance, grow, look.slant, f32.from_bits(asked[i * 2 + 1]), 0.0, 0.0)
         }
-        let start: usize = out.len()
-        out->push(0)
-        var at: usize = 0
-        for verb in shape.verbs {
-            let step: [2]u32 = step_of(verb)
-            out->push(step[0])
-            for _ in 0..<step[1] {
-                let p: raster::Point = shape.points[at]
-                at += 1
-                out->push(f32.to_bits(m.a * p.x + m.c * p.y + m.e))
-                out->push(f32.to_bits(-m.d * p.y))
-            }
+        say_shape(shape, m, mut out)
+    }
+    return out
+}
+
+// How many words follow, and the steps of a shape with y going up
+fn say_shape(shape: raster::Path, m: raster::Matrix, out: mut List<u32>) {
+    let start: usize = out.len()
+    out->push(0)
+    var at: usize = 0
+    for verb in shape.verbs {
+        let step: [2]u32 = step_of(verb)
+        out->push(step[0])
+        for _ in 0..<step[1] {
+            let p: raster::Point = shape.points[at]
+            at += 1
+            out->push(f32.to_bits(m.a * p.x + m.c * p.y + m.e))
+            out->push(f32.to_bits(-m.d * p.y))
         }
-        out[start] = u32(out.len() - start - 1)
+    }
+    out[start] = u32(out.len() - start - 1)
+}
+
+// The shapes of clusters as `letters` draws them: for each how wide it is to be, or 0 for as wide
+// as it is, and its text, after which a byte that no text has. The answer is that of `outlines`,
+// and a word of ones for what is a picture. Null when there is no such font.
+pub fn (e: mut Easel)->cluster_shapes(
+    font: u32,
+    size: f32,
+    advances: []f32,
+    text: []u8,
+    io: std::Io,
+) ?List<u32>!ListError {
+    let known: ?ListFont = e.fonts.known.get(font)
+    if known == null {
+        return null
+    }
+    let look: ListFont = known
+    let kind: FontKind = look.kind
+    var grow: f32 = size / KEPT_SIZE
+    match kind {
+        FontKind.File => {}
+        FontKind.Stand => grow *= kind.shrink
+    }
+    var set: gfx::FontSet = e.fonts->set_for(look, size, false)
+    var out = List<u32>.new()
+    var at: usize = 0
+    for advance in advances {
+        let from: usize = at
+        for at < text.len() && text[at] != 0xFF {
+            at += 1
+        }
+        let word: String = utf8::replace_invalid(text[from..<at])
+        at = math::min(at + 1, text.len())
+        let here: gfx::FontSet = try e.fonts->set_of(word, mut set, font, size, io)
+        let letter: Letter = e.fonts->letter(here, word)
+        if letter.pictures {
+            out->push(0xFFFF_FFFF)
+            continue
+        }
+        var shape = raster::Path.new()
+        shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
+        say_shape(shape, fit(letter.advance, grow, look.slant, advance, 0.0, 0.0), mut out)
     }
     return out
 }

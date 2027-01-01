@@ -152,5 +152,8 @@ extension NSCalendar {
         public static let era = Self(rawValue: 1 << 1), year = Self(rawValue: 1 << 2), month = Self(rawValue: 1 << 3), day = Self(rawValue: 1 << 4), hour = Self(rawValue: 1 << 5), minute = Self(rawValue: 1 << 6), second = Self(rawValue: 1 << 7)
         public static let weekday = Self(rawValue: 1 << 9), weekdayOrdinal = Self(rawValue: 1 << 10), quarter = Self(rawValue: 1 << 11), weekOfMonth = Self(rawValue: 1 << 12), weekOfYear = Self(rawValue: 1 << 13), yearForWeekOfYear = Self(rawValue: 1 << 14)
         public static let nanosecond = Self(rawValue: 1 << 15), dayOfYear = Self(rawValue: 1 << 16), calendar = Self(rawValue: 1 << 20), timeZone = Self(rawValue: 1 << 21)
+        private static let all: [(Unit, Calendar.Component)] = [(.era, .era), (.year, .year), (.month, .month), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second), (.weekday, .weekday), (.weekdayOrdinal, .weekdayOrdinal), (.quarter, .quarter), (.weekOfMonth, .weekOfMonth), (.weekOfYear, .weekOfYear), (.yearForWeekOfYear, .yearForWeekOfYear), (.nanosecond, .nanosecond), (.dayOfYear, .dayOfYear), (.calendar, .calendar), (.timeZone, .timeZone)]
+        var components: Set<Calendar.Component> { Set(Unit.all.filter { contains($0.0) }.map { $0.1 }) }
+        var component: Calendar.Component { components.count == 1 ? components.first! : { unready("NSCalendar.Unit \(rawValue) where one is wanted") }() }
     }
 }
