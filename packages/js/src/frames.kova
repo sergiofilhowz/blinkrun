@@ -10,6 +10,9 @@ fn (vm: mut Vm)->enter(host: mut Host, at: u32, count: u32, flags: u64, result: 
     let info: u32 = low(vm.w(c + 2))
     let kind: u32 = low(vm.w(info + 2))
     let constructing: bool = (flags & FR_CONSTRUCT) != 0
+    if vm.realms.len() > 0 && (flags & FR_ENTRY) == 0 && vm.realm_of(c) != vm.realm {
+        return try vm->call_across(mut host, at, count, constructing, result)
+    }
     if (kind & FN_CLASS) != 0 && !constructing {
         let name: String = vm.plain_function_name(c)
         if (kind & FN_LIBRARY) != 0 {

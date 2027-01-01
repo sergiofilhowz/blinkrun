@@ -366,7 +366,7 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
 }
 
 // The variable of a class above that this one, which has nothing but observers, stands for; or 0.
-fn (m: mut Maker)->overridden(decl: u32) u32 {
+pub fn (m: mut Maker)->overridden(decl: u32) u32 {
     let d: lang::Decl = m.w.decl(decl)
     if (d.flags & lang::D_OVERRIDE) == 0 {
         return 0

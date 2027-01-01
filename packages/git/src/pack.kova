@@ -1,0 +1,527 @@
+import net::inflate
+import std
+import std::crypto
+import std::fs
+
+// Reads a pack as it comes, and holds no more of it than one object. What is in a file goes to the
+// disk at once, into one named by its number, and is moved to its place once the folders are known.
+
+// Kinds of objects, as a pack numbers them
+const COMMIT: u8 = 1
+const TREE: u8 = 2
+const BLOB: u8 = 3
+const TAG: u8 = 4
+// What it is made from lies so far back in the pack, or has this name.
+const OFFSET_DELTA: u8 = 6
+const NAMED_DELTA: u8 = 7
+
+// A file larger than this is written in parts.
+const PART: usize = 1 << 20
+
+// Neither a folder nor what is made from another object may be larger: those are held in memory.
+const LARGEST: u64 = 1 << 30
+
+struct Object {
+    kind: u8,
+    id: String,
+    size: u64,
+    // What a commit, a folder or a tag says; a file's is on the disk.
+    content: List<u8>,
+    // Where the file has gone
+    path: String,
+    runs: bool,
+}
+
+// What is made from an object that isn't there yet
+struct Delta {
+    offset: u64,
+    base_offset: u64,
+    base_id: String,
+    steps: List<u8>,
+}
+
+enum Stage implements std::Equality {
+    Head,
+    Object,
+    Content,
+    // The checksum of zlib, which says nothing that the name doesn't
+    Adler,
+    Sum,
+    Done,
+}
+
+struct Pack {
+    // Where files go
+    folder: String,
+    input: List<u8>,
+    at: usize,
+    // How much of the pack came before the input
+    passed: u64,
+    sum: crypto::Sha1,
+    stage: Stage,
+    // Objects still to come
+    left: u32,
+    objects: List<Object>,
+    by_id: Map<String, usize>,
+    by_offset: Map<u64, usize>,
+    waiting: List<Delta>,
+    // The object that is being read
+    kind: u8,
+    offset: u64,
+    size: u64,
+    base_offset: u64,
+    base_id: String,
+    z: inflate::Inflater,
+    produced: u64,
+    content: List<u8>,
+    hash: crypto::Sha1,
+    file: ?fs::FileWriter,
+}
+
+fn Pack.new(folder: String) Pack {
+    return Pack{
+        folder: folder.clone(),
+        input: List<u8>.new(),
+        at: 0,
+        passed: 0,
+        sum: crypto::Sha1.new(),
+        stage: Stage.Head,
+        left: 0,
+        objects: List<Object>.new(),
+        by_id: Map<String, usize>.new(),
+        by_offset: Map<u64, usize>.new(),
+        waiting: List<Delta>.new(),
+        kind: 0,
+        offset: 0,
+        size: 0,
+        base_offset: 0,
+        base_id: "",
+        z: inflate::Inflater.new(inflate::Wrapper.Deflate),
+        produced: 0,
+        content: List<u8>.new(),
+        hash: crypto::Sha1.new(),
+        file: null,
+    }
+}
+
+fn on_disk(e: std::IoError, path: String) GitError {
+    return GitError.Disk{ words: "${path}: ${e}" }
+}
+
+fn (p: Pack).file_of(number: usize) String {
+    return "${p.folder}/${number}"
+}
+
+// Takes the next part of the pack.
+fn (p: mut Pack)->push(piece: []u8, io: std::Io) !GitError {
+    if p.at > 0 {
+        p.sum->update(p.input[..<p.at])
+        p.passed += u64(p.at)
+        p.input->drop_first(p.at)
+        p.at = 0
+    }
+    p.input->append(piece)
+    for {
+        if !try p->step(io) {
+            return
+        }
+    }
+}
+
+// Does one step; false when it needs more, or is done.
+fn (p: mut Pack)->step(io: std::Io) bool!GitError {
+    let there: usize = p.input.len() - p.at
+    match p.stage {
+        Stage.Head => {
+            if there < 12 {
+                return false
+            }
+            let head: []u8 = p.input[p.at..<(p.at + 12)]
+            let version: u32 = u32.from_big_endian(head[4..<8])
+            if String.over(head[..<4]) != "PACK" || (version != 2 && version != 3) {
+                return corrupt("no pack")
+            }
+            p.left = u32.from_big_endian(head[8..<12])
+            p.at += 12
+            p->go_on()
+        }
+        Stage.Object => return try p->begin_object()
+        Stage.Content => return try p->inflate_more(io)
+        Stage.Adler => {
+            if there < 4 {
+                return false
+            }
+            p.at += 4
+            try p->end_object(io)
+            p.left -= 1
+            p->go_on()
+        }
+        Stage.Sum => {
+            if there < 20 {
+                return false
+            }
+            p.sum->update(p.input[..<p.at])
+            p.passed += u64(p.at)
+            p.input->drop_first(p.at)
+            p.at = 0
+            if p.sum.digest() != p.input[..<20] {
+                return corrupt("the pack's checksum")
+            }
+            p.stage = Stage.Done
+            try p->end_waiting(io)
+        }
+        Stage.Done => return false
+    }
+    return true
+}
+
+fn (p: mut Pack)->go_on() {
+    if p.left == 0 {
+        p.stage = Stage.Sum
+    } else {
+        p.stage = Stage.Object
+    }
+}
+
+// Reads an object's head: its kind, its size, and for what is made from another, from which.
+fn (p: mut Pack)->begin_object() bool!GitError {
+    var at: usize = p.at
+    let end: usize = p.input.len()
+    if at >= end {
+        return false
+    }
+    var b: u8 = p.input[at]
+    at += 1
+    let kind: u8 = (b >> 4) & 7
+    var size: u64 = u64(b & 15)
+    var shift: u64 = 4
+    for b >= 128 {
+        if at >= end {
+            return false
+        }
+        if shift > 53 {
+            return corrupt("the size of an object")
+        }
+        b = p.input[at]
+        at += 1
+        size |= u64(b & 127) << shift
+        shift += 7
+    }
+    let offset: u64 = p.passed + u64(p.at)
+    var base: u64 = 0
+    var id = ""
+    if kind == OFFSET_DELTA {
+        if at >= end {
+            return false
+        }
+        b = p.input[at]
+        at += 1
+        base = u64(b & 127)
+        for b >= 128 {
+            if at >= end {
+                return false
+            }
+            if base > (1 << 53) {
+                return corrupt("where an object is")
+            }
+            b = p.input[at]
+            at += 1
+            base = ((base + 1) << 7) | u64(b & 127)
+        }
+        if base == 0 || base > offset {
+            return corrupt("where an object is")
+        }
+        base = offset - base
+    } else if kind == NAMED_DELTA {
+        if end - at < 20 {
+            return false
+        }
+        id = hex_of(p.input[at..<(at + 20)])
+        at += 20
+    } else if kind < COMMIT || kind > TAG {
+        return corrupt("an object of no known kind")
+    }
+    if kind != BLOB && size > LARGEST {
+        return corrupt("an object too large")
+    }
+    p.at = at
+    p.kind = kind
+    p.size = size
+    p.offset = offset
+    p.base_offset = base
+    p.base_id = own id
+    p.produced = 0
+    p.content = List<u8>.new()
+    p.z = inflate::Inflater.new(inflate::Wrapper.Deflate)
+    if kind <= TAG {
+        p.hash = begin_hash(kind, size)
+    }
+    p.stage = Stage.Content
+    return true
+}
+
+fn begin_hash(kind: u8, size: u64) crypto::Sha1 {
+    var h: crypto::Sha1 = crypto::Sha1.new()
+    let name: String
+    match kind {
+        COMMIT => name = "commit"
+        TREE => name = "tree"
+        BLOB => name = "blob"
+        _ => name = "tag"
+    }
+    h->update("${name} ${size}\x00".bytes())
+    return h
+}
+
+// Small objects are the most: a little at a time is taken first, since what was given too much has
+// to be given back.
+const LITTLE: usize = 2048
+const MUCH: usize = 65536
+
+fn (p: mut Pack)->inflate_more(io: std::Io) bool!GitError {
+    let there: usize = p.input.len() - p.at
+    if there == 0 {
+        return false
+    }
+    var n: usize = LITTLE
+    if p.produced > 0 {
+        n = MUCH
+    }
+    if n > there {
+        n = there
+    }
+    let before: usize = p.content.len()
+    let done: !inflate::InflateError = p.z->push(p.input[p.at..<(p.at + n)], mut p.content)
+    if done.error != null {
+        return corrupt("the compression of an object")
+    }
+    p.at += n
+    p.produced += u64(p.content.len() - before)
+    if p.produced > p.size {
+        return corrupt("an object is larger than it says")
+    }
+    if p.z.is_done() {
+        let rest: usize = p.z.rest().len()
+        if rest > p.at || p.produced != p.size {
+            return corrupt("an object isn't as large as it says")
+        }
+        p.at -= rest
+        p.stage = Stage.Adler
+    }
+    if p.kind <= TAG {
+        p.hash->update(p.content[before..])
+        if p.kind == BLOB && p.content.len() >= PART {
+            try p->write_part(io)
+        }
+    }
+    return true
+}
+
+fn (p: mut Pack)->write_part(io: std::Io) !GitError {
+    let path: String = p.file_of(p.objects.len())
+    if p.file == null {
+        p.file = try new_file(path, io)
+    }
+    let done: !std::IoError = p.file->write(p.content, io)
+    if done.error != null {
+        return on_disk(done.error, path)
+    }
+    p.content->clear()
+}
+
+// Nobody has a reason to change what came: whoever does finds out at once.
+const READ_ONLY: u32 = 292
+const READ_AND_RUN: u32 = 365
+
+fn new_file(path: String, io: std::Io) fs::FileWriter!GitError {
+    let file: fs::FileWriter!std::IoError = fs::FileWriter.open_mode(
+        path,
+        fs::IfExists.Fail,
+        READ_ONLY,
+        io,
+    )
+    if file.error != null {
+        return on_disk(file.error, path)
+    }
+    return file
+}
+
+fn hex_of(bytes: []u8) String {
+    var out = ""
+    for b in bytes {
+        out->push("0123456789abcdef".bytes()[usize(b >> 4)])
+        out->push("0123456789abcdef".bytes()[usize(b & 15)])
+    }
+    return out
+}
+
+fn (p: mut Pack)->end_object(io: std::Io) !GitError {
+    if p.kind > TAG {
+        let one = Delta{
+            offset: p.offset,
+            base_offset: p.base_offset,
+            base_id: p.base_id.clone(),
+            steps: p.content.clone(),
+        }
+        if !try p->make(one, io) {
+            p.waiting->push(own one)
+        }
+        return
+    }
+    let id: String = hex_of(p.hash.digest())
+    if p.kind == BLOB {
+        try p->write_part(io)
+        p.file = null
+        p->add(BLOB, own id, p.offset, p.size, List<u8>.new())
+    } else {
+        p->add(p.kind, own id, p.offset, p.size, p.content.clone())
+    }
+}
+
+fn (p: mut Pack)->add(kind: u8, id: own String, offset: u64, size: u64, content: own List<u8>) {
+    p.by_id->put(id.clone(), p.objects.len())
+    p.by_offset->put(offset, p.objects.len())
+    p.objects->push(
+        Object{ kind: kind, id: own id, size: size, content: own content, path: "", runs: false },
+    )
+}
+
+// Makes an object from another; false when that isn't there yet.
+fn (p: mut Pack)->make(one: Delta, io: std::Io) bool!GitError {
+    var base: ?usize = null
+    if one.base_id != "" {
+        base = p.by_id.get(one.base_id)
+    } else {
+        base = p.by_offset.get(one.base_offset)
+    }
+    if base == null {
+        return false
+    }
+    let kind: u8 = p.objects[base].kind
+    let made: ?List<u8>
+    if kind == BLOB {
+        let path: String = p.file_of(base)
+        made = apply(one.steps, try read_file(path, io))
+    } else {
+        made = apply(one.steps, p.objects[base].content)
+    }
+    if made == null {
+        return corrupt("how an object is made from another")
+    }
+    let size: u64 = u64(made.len())
+    var h: crypto::Sha1 = begin_hash(kind, size)
+    h->update(made)
+    let id: String = hex_of(h.digest())
+    if kind == BLOB {
+        let path: String = p.file_of(p.objects.len())
+        var file: fs::FileWriter = try new_file(path, io)
+        let done: !std::IoError = file->write(made, io)
+        if done.error != null {
+            return on_disk(done.error, path)
+        }
+        p->add(kind, own id, one.offset, size, List<u8>.new())
+    } else {
+        p->add(kind, own id, one.offset, size, made.clone())
+    }
+    return true
+}
+
+fn read_file(path: String, io: std::Io) List<u8>!GitError {
+    var input: fs::FileReader!std::IoError = fs::FileReader.open(path, io)
+    if input.error != null {
+        return on_disk(input.error, path)
+    }
+    let text: String!std::IoError = input->read_all(usize(LARGEST), io)
+    if text.error != null {
+        return on_disk(text.error, path)
+    }
+    return List<u8>.from(text.bytes().clone())
+}
+
+// What came before what it is made from
+fn (p: mut Pack)->end_waiting(io: std::Io) !GitError {
+    for p.waiting.len() > 0 {
+        let all: List<Delta> = p.waiting.clone()
+        p.waiting->clear()
+        for one in all {
+            if !try p->make(one, io) {
+                p.waiting->push(one.clone())
+            }
+        }
+        if p.waiting.len() == all.len() {
+            return corrupt("what an object is made from isn't there")
+        }
+    }
+}
+
+// The steps of a delta: two sizes, then copies of parts of the other object and bytes of its own.
+fn apply(steps: []u8, from: []u8) ?List<u8> {
+    var at: usize = 0
+    let before: ?u64 = size_in(steps, mut at)
+    let after: ?u64 = size_in(steps, mut at)
+    if before == null || after == null || before != u64(from.len()) || after > LARGEST {
+        return null
+    }
+    let size: usize = usize(after)
+    var out = List<u8>.new()
+    out->reserve(size)
+    for at < steps.len() {
+        let step: u8 = steps[at]
+        at += 1
+        if step == 0 {
+            return null
+        }
+        if step < 128 {
+            let n: usize = usize(step)
+            if n > steps.len() - at || n > size - out.len() {
+                return null
+            }
+            out->append(steps[at..<(at + n)])
+            at += n
+            continue
+        }
+        // Which bytes of where and how much are there; the others are 0.
+        var offset: usize = 0
+        var n: usize = 0
+        for i in 0..<7 {
+            if (step & (u8(1) << u8(i))) == 0 {
+                continue
+            }
+            if at >= steps.len() {
+                return null
+            }
+            if i < 4 {
+                offset |= usize(steps[at]) << (8 * i)
+            } else {
+                n |= usize(steps[at]) << (8 * (i - 4))
+            }
+            at += 1
+        }
+        if n == 0 {
+            n = 65536
+        }
+        if offset > from.len() || n > from.len() - offset || n > size - out.len() {
+            return null
+        }
+        out->append(from[offset..<(offset + n)])
+    }
+    if out.len() != size {
+        return null
+    }
+    return out
+}
+
+fn size_in(steps: []u8, at: mut usize) ?u64 {
+    var out: u64 = 0
+    var shift: u64 = 0
+    for at < steps.len() && shift < 56 {
+        let b: u8 = steps[at]
+        at.* += 1
+        out |= u64(b & 127) << shift
+        if b < 128 {
+            return out
+        }
+        shift += 7
+    }
+    return null
+}

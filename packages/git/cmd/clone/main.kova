@@ -1,0 +1,52 @@
+import git
+import net
+import std
+import std::stdout
+import std::time
+
+// `clone ADDRESS REVISION FOLDER` gets one state of a repository, to try it by hand and to compare
+// it with git's. A name such as `refs/tags/1.2.0` does for a revision; without a folder it only
+// says which revision that is.
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        try stdout::print("clone ADDRESS REVISION FOLDER\n", io)
+        return 2
+    }
+    let begun: std::Instant = time::monotonic(io)
+    let pool: net::Pool = net::Pool.new()
+    var remote: git::Remote!git::GitError = git::Remote.open(args[1], pool, io)
+    if remote.error != null {
+        try stdout::print("${args[1]}: ${remote.error.text()}\n", io)
+        return 1
+    }
+    var revision: String = args[2].clone()
+    if !git::is_id(revision) {
+        let all: List<git::Ref>!git::GitError = remote->refs([revision], pool, io)
+        if all.error != null {
+            try stdout::print("${args[1]}: ${all.error.text()}\n", io)
+            return 1
+        }
+        for one in all {
+            if one.name == args[2] {
+                revision = one.revision.clone()
+            }
+            if args.len() == 3 {
+                try stdout::print("${one.revision} ${one.name}\n", io)
+            }
+        }
+    }
+    if args.len() == 3 {
+        return 0
+    }
+    let got: git::Cost!git::GitError = remote->check_out(revision, args[3], pool, io)
+    if got.error != null {
+        try stdout::print("${args[1]}: ${got.error.text()}\n", io)
+        return 1
+    }
+    try stdout::print(
+        "${revision}: ${got.bytes} bytes, ${got.objects} objects, ${got.files} files of ${got.size} bytes, ${time::monotonic(io) - begun}\n",
+        io,
+    )
+    return 0
+}

@@ -24,6 +24,7 @@ int pthread_cancel(pthread_t);
 int pthread_kill(pthread_t, int);
 int pthread_sigmask(int, const sigset_t *, sigset_t *);
 int pthread_once(pthread_once_t *, void (*)(void));
+int pthread_atfork(void (*)(void), void (*)(void), void (*)(void));
 int pthread_key_create(pthread_key_t *, void (*)(void *));
 int pthread_key_delete(pthread_key_t);
 void *pthread_getspecific(pthread_key_t);
@@ -61,6 +62,7 @@ int pthread_attr_getstacksize(const pthread_attr_t *, size_t *);
 int pthread_attr_getstack(const pthread_attr_t *, void **, size_t *);
 int pthread_getattr_np(pthread_t, pthread_attr_t *);
 #ifdef __APPLE__
+int pthread_cond_timedwait_relative_np(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 int pthread_setname_np(const char *);
 #else
 int pthread_setname_np(pthread_t, const char *);

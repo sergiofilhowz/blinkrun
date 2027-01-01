@@ -436,7 +436,8 @@ fn (m: mut Maker)->field_from(f: FieldAt, v: Val, r: Request) Val {
         }
         if m.w.types.result(v.type) == kept {
             // `@ViewBuilder let content: V`
-            return m->to_kept(m->call_value(v, List<Val>.new(), r.mark), f.type)
+            let mark: u32 = m.mark()
+            return m->to_kept(m->call_value(v, List<Val>.new(), mark), f.type)
         }
     }
     if (d.flags & lang::D_WRAPPED) != 0 && v.type != f.type {
@@ -1092,6 +1093,20 @@ fn (m: mut Maker)->matches(
     if x.kind == lang::Kd.Function && y.kind == lang::Kd.Function {
         if x.count != y.count {
             return false
+        }
+        let error: u32 = m.w.types.part(a, 1)
+        if depth > 0 && error != 0 && m.w.types.kind(error) == lang::Kd.Param {
+            // `throws(E)` for some `E`: what the other one throws says which
+            var thrown: u32 = m.w.types.part(b, 1)
+            if thrown == 0 {
+                thrown = m.ids.never
+                if (y.a & lang::FUN_THROWS) != 0 {
+                    thrown = m.ids.any_error
+                }
+            }
+            if !m->matches(error, thrown, g, mut args, self, depth + 1) {
+                return false
+            }
         }
         var more: u32 = (x.a & ~y.a) & (lang::FUN_ASYNC | lang::FUN_THROWS)
         if more == lang::FUN_THROWS && m.w.types.part(a, 1) != 0 {

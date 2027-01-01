@@ -17,7 +17,7 @@ fn (vm: mut Vm)->make_intrinsics() {
     vm->put(function + 1, 0)
     vm->put(function + 2, 0)
     vm->put(function + 3, BITS_UNDEFINED)
-    vm->put(function + 4, u64(A_EMPTY))
+    vm->put(function + 4, pair(A_EMPTY, vm.realm))
     vm->set_intrinsic(Intrinsic.FunctionPrototype, Value.object_at(function))
     vm->add_native(Vm.return_nothing)
     vm->add_slot(function, A_LENGTH, Value.int(0).bits, CONFIGURABLE)

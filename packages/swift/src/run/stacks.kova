@@ -1,4 +1,5 @@
 import std
+import std::math
 import swiftc::raw
 
 // The one thread of the program goes from stack to stack: a task, a thread and a block on a queue
@@ -13,6 +14,8 @@ struct Stack {
     // Where its memory is, and how much
     at: u64,
     bytes: u64,
+    // How much it is said to have
+    room: u64,
     pointer: u64,
     job: u64,
     // It waits to be woken
@@ -37,11 +40,20 @@ struct Watch {
     stack: u32,
 }
 
-fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
+// Our frames aren't those of Apple's compiler: a stack has twice what it is said to have.
+fn bytes_for(room: u64) u64 {
+    return math::max(TASK_STACK_BYTES, (2 * room + GUARD + 65535) & ~u64(65535))
+}
+
+fn (r: mut Runner)->new_stack(bytes: u64, said: u64, at: u64, held: u64) u32 {
     var id: u32 = 0
-    if bytes == TASK_STACK_BYTES && r.free.len() > 0 {
-        id = r.free->pop() ?? 0
-    } else {
+    for k in 0..<r.free.len() {
+        if r.stacks[usize(r.free[k]) - 1].bytes == bytes {
+            id = r.free->remove_at(k)
+            break
+        }
+    }
+    if id == 0 {
         let room: u64 = raw::pages(bytes, false)
         if room == 0 {
             panic("there is no memory for another task")
@@ -51,6 +63,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
             Stack{
                 at: room,
                 bytes: bytes,
+                room: 0,
                 pointer: 0,
                 job: 0,
                 parked: false,
@@ -64,6 +77,7 @@ fn (r: mut Runner)->new_stack(bytes: u64, at: u64, held: u64) u32 {
     let i: usize = usize(id) - 1
     let top: u64 = r.stacks[i].at + r.stacks[i].bytes
     r.stacks[i].pointer = r.ways.new_stack(top, r.begin, at, held)
+    r.stacks[i].room = said
     r.stacks[i].job = 0
     r.stacks[i].parked = false
     r.stacks[i].woken = false
@@ -83,13 +97,18 @@ fn (r: Runner).go_to(id: u32) {
     set_kept(WATCHED + 8, s.at + s.bytes)
 }
 
-// A stack for a closure, which this one keeps until it has ended.
-fn (r: mut Runner)->begin_stack(at: u64, held: u64) u64 {
+// A stack for a closure, which this one keeps until it has ended; what it is to have, or 0.
+fn (r: mut Runner)->begin_stack(at: u64, held: u64, room: u64) u64 {
     if held != 0 {
         raw::set32(held + COUNT, raw::get32(held + COUNT) + 1)
     }
-    let id: u32 = r->new_stack(TASK_STACK_BYTES, at, held)
+    var said: u64 = room
+    if said == 0 {
+        said = C_ROOM
+    }
+    let id: u32 = r->new_stack(bytes_for(said), said, at, held)
     r.ready->push(id)
+    r->mind_turns()
     return u64(id)
 }
 
@@ -103,6 +122,62 @@ fn (r: mut Runner)->wake(id: u32) {
         r.ready->push(id)
     } else {
         r.stacks[i].woken = true
+    }
+}
+
+// Leaves the stack that asks until it is woken, unless it has been already.
+fn (r: mut Runner)->park(io: std::Io) !std::IoError {
+    let me: usize = usize(kept(CURRENT)) - 1
+    if r.stacks[me].woken {
+        r.stacks[me].woken = false
+        return
+    }
+    r.stacks[me].parked = true
+    try r->go_on(io)
+}
+
+// How much the stack with a number of its own is said to have, or 0
+fn (r: Runner).room_of(serial: u64) u64 {
+    for one in r.stacks {
+        if one.serial == serial && !one.ended {
+            return one.room
+        }
+    }
+    return 0
+}
+
+const PROCESS: u64 = 39
+
+// A program with code of its own in C, and with more than one stack, has them take turns.
+fn (r: mut Runner)->mind_turns() {
+    if r.stacks.len() < 2 || !r.own_c {
+        return
+    }
+    // A process that was made out of another one has no clock yet.
+    let here: u64 = raw::system(PROCESS, 0, 0, 0, 0, 0, 0)
+    if r.turns_in == here {
+        return
+    }
+    r.turns_in = here
+    raw::take_turns(r.code_from, r.end, r.m.runtime.get("c.turn") ?? 0)
+}
+
+// A stack has worked for a while, and is at this instruction: if that is in the program's own C,
+// where nothing of the library is half done, it lets those go on that can.
+fn (r: mut Runner)->take_turn(at: u64, io: std::Io) !std::IoError {
+    let k: ?usize = r.made_at(at)
+    if k == null {
+        return
+    }
+    let id: u32 = r.made[k].id
+    if (id & IN_C) == 0 || r.m.w.c.is_of_library(id & ~IN_C) {
+        return
+    }
+    r->ring()
+    r->look_soon()
+    if r.first < r.ready.len() {
+        r.ready->push(u32(kept(CURRENT)))
+        try r->go_on(io)
     }
 }
 

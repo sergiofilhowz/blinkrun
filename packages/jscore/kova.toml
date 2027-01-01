@@ -1,0 +1,9 @@
+name    = "jscore"
+version = "0.1.0"
+
+[deps]
+jsvm  = { path = "../js" }
+jslib = { path = "../jslib" }
+
+[release]
+checks = true

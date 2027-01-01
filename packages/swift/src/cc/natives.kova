@@ -54,6 +54,11 @@ c fn native_math(what: u64, a: u64, b: u64, d: u64) u64 {
     return raw::math_of(what, a, b, d)
 }
 
+// Where there is nothing but the one stack
+c fn native_current(_: u64) u64 {
+    return 1
+}
+
 pub fn natives() List<Native> {
     var out = List<Native>.new()
     out->push(Native{ name: "__native_system", at: raw::at8(native_system) })
@@ -65,6 +70,7 @@ pub fn natives() List<Native> {
     out->push(Native{ name: "strlen", at: raw::at1(native_length) })
     out->push(Native{ name: "__native_parse", at: raw::at3(native_parse) })
     out->push(Native{ name: "__native_math", at: raw::at4(native_math) })
+    out->push(Native{ name: "__native_current", at: raw::at1(native_current) })
     return out
 }
 

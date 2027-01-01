@@ -1,0 +1,623 @@
+import git
+import net
+import std
+import std::crypto
+import std::env
+import std::fs
+import std::hex
+import std::json
+import std::stderr
+import std::time
+
+// Which state of each package is taken, and where it lies. What a Package.resolved chose stays, as
+// long as it is what everybody wants; the rest is the newest version that suits all, by the tags of
+// its repository. What isn't there is fetched into the user's cache, once: with everything there,
+// nobody is asked anything.
+
+// The state of a package that somebody chose
+struct Pin {
+    address: String,
+    revision: String,
+    version: String,
+    branch: String,
+}
+
+// What a package wants of another
+struct Limit {
+    // Who wants it, by identity and version; empty for the project and what lies in it
+    by: String,
+    version: String,
+    need: Need,
+}
+
+struct Choice {
+    // The folder that BLINKRUN_IOS_PACKAGES names: then nothing is fetched
+    store: String,
+    cache: String,
+    // By the project's Package.resolved, and by us the last time; where that is kept
+    pins: Map<String, Pin>,
+    kept: Map<String, Pin>,
+    keeps: String,
+    // By identity, and what a round before found out
+    limits: Map<String, List<Limit>>,
+    foreseen: Map<String, List<Limit>>,
+    // Versions that want what can't be
+    never: Map<String, List<String>>,
+    addresses: Map<String, String>,
+    taken: Map<String, Pin>,
+    refs: Map<String, List<git::Ref>>,
+    // Whether something was taken that no longer suits: then all begins again, knowing better
+    again: bool,
+    // Whether there is something to keep
+    chose: bool,
+    // What went wrong first
+    trouble: String,
+    pool: net::Pool,
+}
+
+// Where packages that were fetched lie.
+fn cache_folder(io: std::Io) String {
+    let home: String = env::get("HOME", io) ?? "/root"
+    var base: String = env::get("XDG_CACHE_HOME", io) ?? ""
+    if !base.starts_with("/") {
+        base = "${home}/.cache"
+    }
+    return "${base}/blinkrun/ios/packages"
+}
+
+// For a project: its file, and its Package.resolved.
+fn Choice.new(project: String, pins: String, io: std::Io) Choice!ProjectError {
+    let cache: String = cache_folder(io)
+    let name: String = hex::encode(crypto::sha1(project.bytes()))
+    let keeps: String = "${cache}/resolved/${name}.json"
+    return Choice{
+        store: env::get("BLINKRUN_IOS_PACKAGES", io) ?? "",
+        cache: own cache,
+        pins: try read_pins(pins, io),
+        kept: try read_pins(keeps, io),
+        keeps: own keeps,
+        limits: Map<String, List<Limit>>.new(),
+        foreseen: Map<String, List<Limit>>.new(),
+        never: Map<String, List<String>>.new(),
+        addresses: Map<String, String>.new(),
+        taken: Map<String, Pin>.new(),
+        refs: Map<String, List<git::Ref>>.new(),
+        again: false,
+        chose: false,
+        trouble: "",
+        pool: net::Pool.new(),
+    }
+}
+
+// What a Package.resolved chose, by identity: all three forms of the file there have been.
+fn read_pins(file: String, io: std::Io) Map<String, Pin>!ProjectError {
+    var out = Map<String, Pin>.new()
+    if !is_file(file, io) {
+        return out
+    }
+    let v: json::Value!std::serde::DocumentError = json::deserialize<json::Value>(
+        try read_text(file, io),
+    )
+    if v.error != null {
+        return wrong("${file}: ${v.error}")
+    }
+    var pins: List<json::Value> = items_at(v, "pins")
+    let old: ?json::Value = v.get("object")
+    if old != null {
+        pins = items_at(old, "pins")
+    }
+    for one in pins {
+        var address: String = text_at(one, "location")
+        if address == "" {
+            address = text_at(one, "repositoryURL")
+        }
+        let state: ?json::Value = one.get("state")
+        if state == null || address == "" {
+            continue
+        }
+        out->put(
+            identity_of(address),
+            Pin{
+                address: address.clone(),
+                revision: text_at(state, "revision"),
+                version: text_at(state, "version"),
+                branch: text_at(state, "branch"),
+            },
+        )
+    }
+    return out
+}
+
+// Forgets what a round took, but not what it found out.
+fn (c: mut Choice)->begin() {
+    c.limits->clear()
+    c.taken->clear()
+    c.again = false
+}
+
+fn (need: Need).suits(pin: Pin) bool {
+    match need {
+        Need.Branch => return pin.branch == need.name
+        Need.Revision => return pin.revision.starts_with(need.name)
+        Need.Any => return true
+        _ => {
+            let v: ?Version = Version.parse(pin.version)
+            return v != null && need.allows(v)
+        }
+    }
+}
+
+fn (need: Need).is_by_name() bool {
+    match need {
+        Need.Branch, Need.Revision => return true
+        _ => return false
+    }
+}
+
+// Whether a state is what all of them want. A branch or a revision goes before any version.
+fn (pin: Pin).suits_all(limits: []Limit) bool {
+    var named = false
+    for one in limits {
+        named = named || one.need.is_by_name()
+    }
+    for one in limits {
+        if one.need.is_by_name() == named && !one.need.suits(pin) {
+            return false
+        }
+    }
+    return true
+}
+
+// Notes what somebody wants of a package, which may be taken already.
+fn (c: mut Choice)->want(identity: String, address: String, limit: own Limit) {
+    if !c.addresses.contains(identity) {
+        c.addresses->put(identity.clone(), address.clone())
+    }
+    var all: List<Limit> = c.limits.get(identity).clone() ?? List<Limit>.new()
+    for one in all {
+        if one.by == limit.by && one.by != "" {
+            return
+        }
+    }
+    all->push(limit.clone())
+    let taken: ?Pin = c.taken.get(identity)
+    if taken != null && !taken.suits_all(all) {
+        var known: List<Limit> = c.foreseen.get(identity).clone() ?? List<Limit>.new()
+        known->push(own limit)
+        c.foreseen->put(identity.clone(), own known)
+        c.again = true
+    }
+    c.limits->put(identity.clone(), own all)
+}
+
+// What is wanted of a package, with what those want that may come later in this round.
+fn (c: Choice).wanted(identity: String) List<Limit> {
+    var out: List<Limit> = c.limits.get(identity).clone() ?? List<Limit>.new()
+    let known: List<Limit> = c.foreseen.get(identity).clone() ?? List<Limit>.new()
+    for one in known {
+        let by: ?Pin = c.taken.get(one.by)
+        let never: List<String> = c.never.get(one.by).clone() ?? List<String>.new()
+        var is_new: bool = !never.contains(one.version) && (by == null || by.version == one.version)
+        for other in out {
+            is_new = is_new && other.by != one.by
+        }
+        if is_new {
+            out->push(one.clone())
+        }
+    }
+    return out
+}
+
+// The state that somebody chose before, if it still does.
+fn (c: Choice).pinned(identity: String) ?Pin {
+    let limits: List<Limit> = c.wanted(identity)
+    let never: List<String> = c.never.get(identity).clone() ?? List<String>.new()
+    for all in [c.pins, c.kept] {
+        let pin: ?Pin = all.get(identity)
+        if pin != null && git::is_id(pin.revision) {
+            if pin.suits_all(limits) && !never.contains(pin.version) {
+                return pin.clone()
+            }
+        }
+    }
+    for one in limits {
+        match one.need {
+            Need.Revision => {
+                if git::is_id(one.need.name) {
+                    return Pin{
+                        address: "",
+                        revision: one.need.name.clone(),
+                        version: "",
+                        branch: "",
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return null
+}
+
+// Which names of a repository have to be known to choose a state.
+fn (c: Choice).prefix(identity: String) String {
+    for one in c.wanted(identity) {
+        match one.need {
+            Need.Branch => return "refs/heads/${one.need.name}"
+            Need.Revision => return "refs/"
+            _ => {}
+        }
+    }
+    return TAGS
+}
+
+// Chooses by the names that the repository has; null when it has to begin again.
+fn (c: mut Choice)->choose(identity: String) ?Pin!ProjectError {
+    let limits: List<Limit> = c.wanted(identity)
+    let address: String = c.addresses.get(identity).clone() ?? ""
+    let prefix: String = c.prefix(identity)
+    let refs: List<git::Ref> = c.refs.get("${identity} ${prefix}").clone() ?? List<git::Ref>.new()
+    var found: ?Pin = null
+    if prefix == TAGS {
+        var needs = List<Need>.new()
+        for one in limits {
+            needs->push(one.need.clone())
+        }
+        let never: List<String> = c.never.get(identity).clone() ?? List<String>.new()
+        found = newest(refs, needs, never)
+    } else {
+        found = by_name(refs, limits)
+    }
+    if found != null {
+        c.chose = true
+        return Pin{
+            address: own address,
+            revision: found.revision.clone(),
+            version: found.version.clone(),
+            branch: found.branch.clone(),
+        }
+    }
+    var words: String = "${address} has no state that suits"
+    for i, one in limits {
+        if i > 0 {
+            words->append(" and")
+        }
+        if one.by == "" {
+            words->append(" the project, which wants ${one.need.text()}")
+        } else {
+            words->append(" ${one.by} ${one.version}, which wants ${one.need.text()}")
+        }
+    }
+    if c.trouble == "" {
+        c.trouble = own words
+    }
+    // An older version of who wants it may want something else.
+    for i in 0..<limits.len() {
+        let one: Limit = limits[limits.len() - 1 - i]
+        if one.version != "" && c.has_another(one.by, one.version) {
+            var never: List<String> = c.never.get(one.by).clone() ?? List<String>.new()
+            never->push(one.version.clone())
+            c.never->put(one.by.clone(), own never)
+            c.again = true
+            return null
+        }
+    }
+    return wrong(c.trouble)
+}
+
+fn by_name(refs: []git::Ref, limits: []Limit) ?Pin {
+    for one in limits {
+        match one.need {
+            Need.Branch => {
+                for ref in refs {
+                    if ref.name == "refs/heads/${one.need.name}" {
+                        return Pin{
+                            address: "",
+                            revision: ref.revision.clone(),
+                            version: "",
+                            branch: one.need.name.clone(),
+                        }
+                    }
+                }
+            }
+            Need.Revision => {
+                for ref in refs {
+                    let name: String = one.need.name
+                    if (
+                        ref.name == "${TAGS}${name}"
+                        || ref.name == "refs/heads/${name}"
+                        || ref.revision.starts_with(name)
+                    ) {
+                        return Pin{
+                            address: "",
+                            revision: ref.revision.clone(),
+                            version: "",
+                            branch: "",
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    return null
+}
+
+// Whether a package has a version besides this one that suits. One that was never asked may.
+fn (c: Choice).has_another(identity: String, version: String) bool {
+    let refs: ?List<git::Ref> = c.refs.get("${identity} ${TAGS}")
+    if refs == null {
+        return true
+    }
+    var needs = List<Need>.new()
+    for one in c.wanted(identity) {
+        needs->push(one.need.clone())
+    }
+    var never: List<String> = c.never.get(identity).clone() ?? List<String>.new()
+    never->push(version.clone())
+    return newest(refs, needs, never) != null
+}
+
+// Where a package is, once `take` has run
+fn (c: Choice).folder_of(identity: String) String {
+    let pin: ?Pin = c.taken.get(identity)
+    if pin == null {
+        return ""
+    }
+    return "${c.cache}/${identity}-${pin.revision}"
+}
+
+// Where it is in the folder that the user filled: by revision, or by name alone.
+fn (c: mut Choice)->take_stored(identity: String, io: std::Io) String!ProjectError {
+    let pin: ?Pin = c.pinned(identity)
+    if pin != null {
+        c.taken->put(identity.clone(), pin.clone())
+        let at: String = "${c.store}/${identity}-${pin.revision:.12}"
+        if is_folder(at, io) {
+            return at
+        }
+    }
+    let plain: String = "${c.store}/${identity}"
+    if is_folder(plain, io) {
+        return plain
+    }
+    let address: String = c.addresses.get(identity).clone() ?? ""
+    return wrong(
+        "the package ${address} isn't in the folder that BLINKRUN_IOS_PACKAGES names: ${plain}",
+    )
+}
+
+// One thing that the network is for
+struct Errand {
+    identity: String,
+    address: String,
+    // The names that are asked for, or the revision that is fetched and what it is called
+    prefix: String,
+    revision: String,
+    version: String,
+}
+
+const AT_ONCE: usize = 6
+
+// Chooses a state of each of these packages, and sees to it that it is there. False when what was
+// found out changes an earlier choice.
+fn (c: mut Choice)->take(identities: []String, io: std::Io) bool!ProjectError {
+    var errands = List<Errand>.new()
+    for one in identities {
+        let prefix: String = c.prefix(one)
+        if c.pinned(one) == null && !c.refs.contains("${one} ${prefix}") {
+            let address: String = c.addresses.get(one).clone() ?? ""
+            errands->push(
+                Errand{
+                    identity: one.clone(),
+                    address: own address,
+                    prefix: own prefix,
+                    revision: "",
+                    version: "",
+                },
+            )
+        }
+    }
+    var lists = List<List<git::Ref>>.new()
+    taskgroup (io, limit: AT_ONCE) {
+        for one in errands {
+            lists->push(try spawn one.ask(c.pool, io))
+        }
+    }
+    for i, one in errands {
+        c.refs->put("${one.identity} ${one.prefix}", lists[i].clone())
+    }
+    errands->clear()
+    for one in identities {
+        var pin: ?Pin = c.pinned(one)
+        if pin == null {
+            pin = try c->choose(one)
+            if pin == null {
+                return false
+            }
+        }
+        // The address of a pin is where it was, which goes before where a manifest looks.
+        var address: String = pin.address.clone()
+        if address == "" {
+            address = c.addresses.get(one).clone() ?? ""
+        }
+        let version: String
+        if pin.version != "" {
+            version = pin.version.clone()
+        } else if pin.branch != "" {
+            version = pin.branch.clone()
+        } else {
+            version = "${pin.revision:.12}"
+        }
+        c.taken->put(
+            one.clone(),
+            Pin{
+                address: address.clone(),
+                revision: pin.revision.clone(),
+                version: pin.version.clone(),
+                branch: pin.branch.clone(),
+            },
+        )
+        if !is_folder(c.folder_of(one), io) {
+            errands->push(
+                Errand{
+                    identity: one.clone(),
+                    address: own address,
+                    prefix: "",
+                    revision: pin.revision.clone(),
+                    version: own version,
+                },
+            )
+        }
+    }
+    if errands.len() == 0 {
+        return true
+    }
+    let made: !std::IoError = fs::mkdir(c.cache, io)
+    if made.error != null {
+        return wrong("${c.cache}: ${made.error}")
+    }
+    sweep_cache(c.cache, io)
+    // One that fails doesn't stop the others: they are there the next time.
+    var ends = List<?ProjectError>.new()
+    taskgroup (io, limit: AT_ONCE) {
+        for one in errands {
+            ends->push(spawn one.end_of_fetch(c.cache, c.pool, io))
+        }
+    }
+    for one in ends {
+        if one != null {
+            return one.clone()
+        }
+    }
+    return true
+}
+
+fn (e: Errand).failed(why: git::GitError) ProjectError {
+    var words: String = "the package ${e.identity} isn't on this machine"
+    if e.version != "" {
+        words = "${e.identity} ${e.version} isn't on this machine"
+    }
+    let at: String = git::address_of(e.address)
+    words->append(", and ${at} can't be read: ${why.text()}")
+    if why == git::GitError.Private || why == git::GitError.Password {
+        words->append("""
+
+            Only public repositories are fetched, by HTTPS. Put a private one into a folder, as ${e.identity}, with all the others, and name that folder in BLINKRUN_IOS_PACKAGES.
+            """)
+    }
+    return wrong(words)
+}
+
+fn (e: Errand).ask(pool: net::Pool, io: std::Io) List<git::Ref>!ProjectError {
+    var at: git::Remote!git::GitError = git::Remote.open(e.address, pool, io)
+    if at.error != null {
+        return e.failed(at.error)
+    }
+    let refs: List<git::Ref>!git::GitError = at->refs([e.prefix], pool, io)
+    if refs.error != null {
+        return e.failed(refs.error)
+    }
+    return refs
+}
+
+fn (e: Errand).end_of_fetch(cache: String, pool: net::Pool, io: std::Io) ?ProjectError {
+    let done: !ProjectError = e.fetch(cache, pool, io)
+    if done.error != null {
+        return done.error
+    }
+    return null
+}
+
+fn (e: Errand).fetch(cache: String, pool: net::Pool, io: std::Io) !ProjectError {
+    let begun: std::Instant = time::monotonic(io)
+    var at: git::Remote!git::GitError = git::Remote.open(e.address, pool, io)
+    if at.error != null {
+        return e.failed(at.error)
+    }
+    let folder: String = "${cache}/${e.identity}-${e.revision}"
+    let cost: git::Cost!git::GitError = at->check_out(e.revision, folder, pool, io)
+    if cost.error != null {
+        return e.failed(cost.error)
+    }
+    let ms: i64 = (time::monotonic(io) - begun) / 1ms
+    stderr::print("fetched ${e.identity} ${e.version}: ${cost.bytes / 1024} KB in ${ms} ms\n", io)
+}
+
+const DAY: std::Duration = 86400s
+
+// What a run that was stopped left half done: `name-revision.token`.
+fn sweep_cache(cache: String, io: std::Io) {
+    for one in entries(cache, io) {
+        let parts: ?std::Cut = one.name.cut_last("-")
+        if parts == null || parts.after.len() < 42 || parts.after.bytes()[40] != '.' {
+            continue
+        }
+        let at: String = "${cache}/${one.name}"
+        let found: ?fs::Stat!std::IoError = fs::lstat(at, io)
+        if found.error == null && found != null && time::now(io) - found.mtime > DAY {
+            // Whoever can't be taken away stays.
+            if fs::remove_tree(at, io).error != null {}
+        }
+    }
+}
+
+// Writes down what was chosen here, so that the next run takes the same and asks nobody. It is as a
+// Package.resolved, and never goes into the project.
+fn (c: Choice).keep(io: std::Io) !ProjectError {
+    if !c.chose {
+        return
+    }
+    var names = List<String>.new()
+    for e in c.taken.entries() {
+        names->push(e.key.clone())
+    }
+    names->sort_by(fn(a: String, b: String) bool {
+        return a < b
+    })
+    var out = "{\n  \"pins\" : [\n"
+    for i, name in names {
+        let pin: ?Pin = c.taken.get(name)
+        if pin == null {
+            continue
+        }
+        if i > 0 {
+            out->append(",\n")
+        }
+        out->append(
+            "    { \"identity\" : ${json_text(name)}, \"location\" : ${json_text(pin.address)}",
+        )
+        out->append(", \"state\" : { \"revision\" : ${json_text(pin.revision)}")
+        if pin.version != "" {
+            out->append(", \"version\" : ${json_text(pin.version)}")
+        }
+        if pin.branch != "" {
+            out->append(", \"branch\" : ${json_text(pin.branch)}")
+        }
+        out->append(" } }")
+    }
+    out->append("\n  ],\n  \"version\" : 3\n}\n")
+    let made: !std::IoError = fs::mkdir("${c.cache}/resolved", io)
+    if made.error != null {
+        return wrong("${c.cache}/resolved: ${made.error}")
+    }
+    var draft: fs::Draft!std::IoError = fs::Draft.open(c.keeps, io)
+    if draft.error != null {
+        return wrong("${c.keeps}: ${draft.error}")
+    }
+    let written: !std::IoError = draft->write(out.bytes(), io)
+    if written.error != null {
+        return wrong("${c.keeps}: ${written.error}")
+    }
+    let done: !std::IoError = (own draft).finish(io)
+    if done.error != null {
+        return wrong("${c.keeps}: ${done.error}")
+    }
+}
+
+fn json_text(text: String) String {
+    let out: String!std::serde::SerializeError = json::serialize(text)
+    if out.error != null {
+        return "\"\""
+    }
+    return out
+}

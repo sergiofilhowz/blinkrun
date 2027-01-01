@@ -1,0 +1,28 @@
+base true
+button false true
+tab false true
+base false
+button true false
+tab true false
+n 2
+last will true
+base true
+button false true
+tab false true
+last false true
+last will false
+base false
+button true false
+tab true false
+last true false
+n 3
+6
+last will true
+base true
+button false true
+tab false true
+last false true
+n 6
+12 true
+2 Bad()
+exit 0

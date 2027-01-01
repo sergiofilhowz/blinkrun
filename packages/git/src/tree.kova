@@ -1,0 +1,369 @@
+import net
+import net::url
+import std
+import std::fs
+import std::random
+
+// Puts the files of a state into a folder.
+
+// Another repository that belongs into a folder of this one
+struct Link {
+    path: String,
+    revision: String,
+}
+
+// How deep repositories may lie in each other
+const DEEPEST: usize = 10
+
+// Gets one state of the repository into a new folder, with what it has of other repositories, as
+// `git clone --recurse-submodules` does. The folder is there whole at the end, or not at all. Files
+// can only be read.
+pub fn (r: mut Remote)->check_out(
+    revision: String,
+    folder: String,
+    pool: net::Pool,
+    io: std::Io,
+) Cost!GitError {
+    let work: String = "${folder}.${random::token(io)}"
+    let made: !std::IoError = fs::mkdir(work, io)
+    if made.error != null {
+        return on_disk(made.error, work)
+    }
+    let got: Cost!GitError = r->fill("${work}/tree", "${work}/objects", revision, 0, pool, io)
+    if got.error != null {
+        sweep(work, io)
+        return got.error
+    }
+    let moved: !std::IoError = fs::rename("${work}/tree", folder, io)
+    sweep(work, io)
+    if moved.error != null && !is_there(folder, io) {
+        return on_disk(moved.error, folder)
+    }
+    return got
+}
+
+// Another program may have brought the same: then that one stays.
+fn is_there(folder: String, io: std::Io) bool {
+    let found: ?fs::Stat!std::IoError = fs::lstat(folder, io)
+    return found.error == null && found != null
+}
+
+fn sweep(folder: String, io: std::Io) {
+    // What can't be taken away is in nobody's way.
+    if fs::remove_tree(folder, io).error != null {}
+}
+
+fn (r: mut Remote)->fill(
+    folder: String,
+    objects: String,
+    revision: String,
+    depth: usize,
+    pool: net::Pool,
+    io: std::Io,
+) Cost!GitError {
+    if !is_id(revision) {
+        return GitError.NoRevision
+    }
+    var made: !std::IoError = fs::mkdir(objects, io)
+    if made.error != null {
+        return on_disk(made.error, objects)
+    }
+    var p: Pack = try r->fetch(revision, objects, pool, io)
+    var cost = Cost{ bytes: r.bytes, objects: p.objects.len(), files: 0, size: 0 }
+    r.bytes = 0
+    var links = List<Link>.new()
+    if depth == 0 {
+        made = fs::mkdir(folder, io)
+        if made.error != null {
+            return on_disk(made.error, folder)
+        }
+    }
+    try p->lay(try p.tree_of(revision), folder, "", mut links, mut cost, io)
+    sweep(objects, io)
+    if links.len() == 0 {
+        return cost
+    }
+    if depth == DEEPEST {
+        return corrupt("repositories within repositories without an end")
+    }
+    let named: String = String.from(try read_file("${folder}/.gitmodules", io))
+    for one in links {
+        let address: ?String = module_address(named, one.path, r.at)
+        if address == null {
+            return corrupt(".gitmodules doesn't say where ${one.path} is from")
+        }
+        if address == "" {
+            continue
+        }
+        var other: Remote = try Remote.open(address, pool, io)
+        let more: Cost = try other->fill(
+            "${folder}/${one.path}",
+            objects,
+            one.revision,
+            depth + 1,
+            pool,
+            io,
+        )
+        cost.bytes += more.bytes
+        cost.objects += more.objects
+        cost.files += more.files
+        cost.size += more.size
+    }
+    return cost
+}
+
+// Asks for a commit alone, without those before it, and reads the pack.
+fn (r: mut Remote)->fetch(
+    revision: String,
+    objects: String,
+    pool: net::Pool,
+    io: std::Io,
+) Pack!GitError {
+    var body = List<u8>.new()
+    say(mut body, "command=fetch\n")
+    body->append("0001".bytes())
+    say(mut body, "no-progress\n")
+    say(mut body, "ofs-delta\n")
+    say(mut body, "deepen 1\n")
+    say(mut body, "want ${revision}\n")
+    say(mut body, "done\n")
+    body->append("0000".bytes())
+    var answer: Answer = try r.order(own body, pool, io)
+    var p: Pack = Pack.new(objects)
+    let read: !GitError = answer->read_pack(mut p, pool, io)
+    r.bytes += answer.bytes
+    pool.close(own answer.exchange, io)
+    if read.error != null {
+        return read.error
+    }
+    if p.stage != Stage.Done {
+        return corrupt("the pack stops before its end")
+    }
+    return p
+}
+
+fn (a: mut Answer)->read_pack(p: mut Pack, pool: net::Pool, io: std::Io) !GitError {
+    var in_pack = false
+    for {
+        let line: ?Line = try a->next(pool, io)
+        if line == null {
+            return
+        }
+        if line.kind != Mark.Data {
+            continue
+        }
+        if !in_pack {
+            in_pack = String.over(a.input[line.from..<line.to]).trim_end() == "packfile"
+            continue
+        }
+        if line.from == line.to {
+            continue
+        }
+        // Three channels in one: the pack, news of how far it is, and a last word.
+        match a.input[line.from] {
+            1 => try p->push(a.input[(line.from + 1)..<line.to], io)
+            2 => {}
+            _ => {
+                return GitError.Refused{
+                    words: String.over(a.input[(line.from + 1)..<line.to]).trim().clone(),
+                }
+            }
+        }
+    }
+}
+
+// The folder that a commit has, or a tag's commit.
+fn (p: Pack).tree_of(revision: String) String!GitError {
+    var id: String = revision.clone()
+    for _ in 0..<DEEPEST {
+        let at: ?usize = p.by_id.get(id)
+        if at == null {
+            return corrupt("${id} isn't in the pack")
+        }
+        let text: String = String.over(p.objects[at].content)
+        let line: ?std::Cut = text.cut("\n")
+        if line == null {
+            return corrupt(id)
+        }
+        if p.objects[at].kind == COMMIT && line.before.starts_with("tree ") {
+            return line.before.trim_prefix("tree ").clone()
+        }
+        if p.objects[at].kind != TAG || !line.before.starts_with("object ") {
+            return GitError.NoRevision
+        }
+        id = line.before.trim_prefix("object ").clone()
+    }
+    return GitError.NoRevision
+}
+
+// Names that would leave the folder, or that git keeps for itself
+fn is_name(name: String) bool {
+    if name == "" || name == "." || name == ".." || name.contains("/") {
+        return false
+    }
+    return name.len() != 4 || !name.starts_with(".") || !is_git(name.bytes())
+}
+
+fn is_git(b: []u8) bool {
+    return (b[1] | 32) == 'g' && (b[2] | 32) == 'i' && (b[3] | 32) == 't'
+}
+
+// Lays down what a folder has. `folder` is there already, and new: a name that comes twice stops
+// it, so nothing is ever written through a symbolic link.
+fn (p: mut Pack)->lay(
+    tree: String,
+    folder: String,
+    path: String,
+    links: mut List<Link>,
+    cost: mut Cost,
+    io: std::Io,
+) !GitError {
+    let of: ?usize = p.by_id.get(tree)
+    if of == null || p.objects[of].kind != TREE {
+        return corrupt("the folder ${path} isn't in the pack")
+    }
+    let text: List<u8> = p.objects[of].content.clone()
+    var at: usize = 0
+    for at < text.len() {
+        // `100644 name`, a zero, and 20 bytes of its name as an object
+        var space: usize = at
+        for space < text.len() && text[space] != ' ' {
+            space += 1
+        }
+        var zero: usize = space
+        for zero < text.len() && text[zero] != 0 {
+            zero += 1
+        }
+        if zero + 21 > text.len() {
+            return corrupt("the folder ${path}")
+        }
+        let mode: String = String.over(text[at..<space])
+        let name: String = String.over(text[(space + 1)..<zero])
+        let id: String = hex_of(text[(zero + 1)..<(zero + 21)])
+        at = zero + 21
+        if !is_name(name) {
+            return corrupt("a file can't be called ${path}${name}")
+        }
+        let to: String = "${folder}/${name}"
+        match mode {
+            "40000", "040000" => {
+                let made: !std::IoError = fs::mkdir(to, io)
+                if made.error != null {
+                    return on_disk(made.error, to)
+                }
+                try p->lay(id, to, "${path}${name}/", mut links, mut cost, io)
+            }
+            "160000" => {
+                let made: !std::IoError = fs::mkdir(to, io)
+                if made.error != null {
+                    return on_disk(made.error, to)
+                }
+                links->push(Link{ path: "${path}${name}", revision: own id })
+            }
+            _ => {
+                let number: ?usize = p.by_id.get(id)
+                if number == null || p.objects[number].kind != BLOB {
+                    return corrupt("the file ${path}${name} isn't in the pack")
+                }
+                cost.files += 1
+                cost.size += p.objects[number].size
+                try p->place(number, mode, to, io)
+            }
+        }
+    }
+}
+
+fn (p: mut Pack)->place(number: usize, mode: String, to: String, io: std::Io) !GitError {
+    var from: String = p.objects[number].path.clone()
+    if from == "" {
+        from = p.file_of(number)
+    }
+    if mode == "120000" {
+        let made: !std::IoError = fs::symlink(String.from(try read_file(from, io)), to, io)
+        if made.error != null {
+            return on_disk(made.error, to)
+        }
+        return
+    }
+    if is_there(to, io) {
+        return corrupt("two files are called ${to}")
+    }
+    if p.objects[number].path == "" {
+        let moved: !std::IoError = fs::rename(from, to, io)
+        if moved.error != null {
+            return on_disk(moved.error, to)
+        }
+        p.objects[number].path = to.clone()
+    } else {
+        let text: List<u8> = try read_file(from, io)
+        var file: fs::FileWriter = try new_file(to, io)
+        let written: !std::IoError = file->write(text, io)
+        if written.error != null {
+            return on_disk(written.error, to)
+        }
+    }
+    if mode == "100755" {
+        let done: !std::IoError = fs::chmod(to, READ_AND_RUN, io)
+        if done.error != null {
+            return on_disk(done.error, to)
+        }
+    }
+}
+
+// Where the repository in this folder is from, by a .gitmodules; empty when it isn't wanted, and
+// null when nothing is said of it. An address may be relative to that of the one it is in.
+fn module_address(text: String, path: String, parent: url::Url) ?String {
+    var here = ""
+    var address: ?String = null
+    var wanted = true
+    for line in "${text}\n[]".lines() {
+        let plain: String = line.trim()
+        if plain.starts_with("[") {
+            if here == path && address != null {
+                if !wanted {
+                    return ""
+                }
+                return joined(address, parent)
+            }
+            here = ""
+            address = null
+            wanted = true
+            continue
+        }
+        let both: ?std::Cut = plain.cut("=")
+        if both == null {
+            continue
+        }
+        let value: String = both.after.trim().trim_prefix("\"").trim_suffix("\"")
+        match both.before.trim() {
+            "path" => here = value.trim_suffix("/").clone()
+            "url" => address = value.clone()
+            "update" => wanted = value != "none"
+            _ => {}
+        }
+    }
+    return null
+}
+
+fn joined(address: String, parent: url::Url) String {
+    if !address.starts_with("./") && !address.starts_with("../") {
+        return address.clone()
+    }
+    var base: String = parent.href().clone()
+    var rest: String = address.clone()
+    for {
+        if rest.starts_with("./") {
+            rest = rest.trim_prefix("./").clone()
+        } else if rest.starts_with("../") {
+            rest = rest.trim_prefix("../").clone()
+            let up: ?std::Cut = base.cut_last("/")
+            if up == null {
+                break
+            }
+            base = up.before.clone()
+        } else {
+            break
+        }
+    }
+    return "${base}/${rest}"
+}

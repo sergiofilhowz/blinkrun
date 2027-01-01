@@ -13,3 +13,14 @@ pub fn template() jsvm::Vm {
     intl::install(mut vm)
     return vm
 }
+
+// One more realm in the heap of `vm`, with built-ins of its own; gives its number, and it runs from
+// now on.
+pub fn add_realm(vm: mut jsvm::Vm) u32 {
+    let n: u32 = vm->begin_realm()
+    builtins::install(mut vm)
+    temporal::install(mut vm)
+    intl::install(mut vm)
+    vm->end_realm()
+    return n
+}

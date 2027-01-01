@@ -406,7 +406,7 @@ open class JSONSerialization: NSObject {
         if t.kind(i) == JSONText.whole, let v = UInt64(said) { return NSNumber(value: v) }
         // More digits than a Double keeps stay, as a decimal.
         if said.utf8.count > 18, let d = Decimal(string: said, locale: nil), !d.isNaN, d.digits.0.count > 17 { return NSDecimalNumber(decimal: d) }
-        guard let d = Double(said), d.isFinite else { throw t.bytes.withUnsafeBufferPointer { JSONFault(text: "Number wound up as NaN", at: t.range(i).lowerBound, old: true).error($0) } }
+        guard let d = Double(said), d.isFinite || d < 0 else { throw t.bytes.withUnsafeBufferPointer { JSONFault(text: "Number wound up as NaN", at: t.range(i).lowerBound, old: true).error($0) } }
         return NSNumber(value: d)
     }
 

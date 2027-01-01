@@ -29,10 +29,8 @@ fn (vm: mut Vm)->make_trace_natives() {
     let setter: u32 = vm->new_native(set, A_EMPTY, 1, UNDEFINED, 0)
     let a: u32 = vm->new_accessor(Value.object_at(getter), Value.object_at(setter))
     vm.stack_access = a
-    vm.kept->push(Value.cell_at(a))
     let name: u32 = vm->pinned_atom("#trace")
     vm.trace_name = vm->new_symbol(name, SYMBOL_PRIVATE)
-    vm.kept->push(Value.symbol_at(vm.trace_name))
 }
 
 // `Error.stackTraceLimit`; null: errors get no `stack`.
@@ -187,6 +185,10 @@ struct Element {
 // object: value 1 is the index, value 0 another one whose value 2 is the function that settles the
 // promise.
 pub fn (vm: mut Vm)->trace_element(id: u32, name: String) {
+    if vm.installing != 0 {
+        // The first realm has said it.
+        return
+    }
     let text: Value = vm->string(name)
     vm.kept->push(text)
     vm.elements->push(Element{ native: id, name: text })

@@ -1,7 +1,11 @@
 // One thread, and many stacks. An `async` function is a function like any other, on a stack that can be left and come
 // back to: `_park` leaves it, `_wake` puts it in the queue to go on. So nothing here has to be told apart by the compiler.
 
-@_native("rt.co_spawn") func _spawn(_ body: @escaping () -> Void) -> Int
+// Another stack, which is to have so many bytes or what threads have
+@_native("rt.co_spawn") func _spawnStack(_ body: @escaping () -> Void, _ room: Int) -> Int
+func _spawn(_ body: @escaping () -> Void, room: Int = 0) -> Int { return _spawnStack(body, room) }
+// How much the stack with a serial number is said to have, or 0
+@_native("rt.co_room") public func _stackRoom(_ serial: Int) -> Int
 @_native("rt.co_current") func _currentStack() -> Int
 @_native("rt.co_park") func _park()
 @_native("rt.co_wake") func _wake(_ stack: Int)
