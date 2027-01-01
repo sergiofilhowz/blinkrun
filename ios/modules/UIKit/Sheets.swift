@@ -188,7 +188,10 @@ final class Stage: UIView {
             MainActor.assumeIsolated {
                 guard let self, self.moving === t else { return t.invalidate() }
                 let age = Frame.time - began
-                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else { self.reach = to + CGFloat((a + (v + w * a) * age) * exp(-w * age)) }
+                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else {
+                    let away: Double = a + (v + w * a) * age
+                    self.reach = to + CGFloat(away * exp(-w * age))
+                }
                 self.place()
             }
         }

@@ -247,7 +247,11 @@ final class BarButton: UIControl {
     private var title: String? { topItem?.title ?? stack?.line.last?.title }
     /// How high a large title is, with the line under it
     private var tall: CGFloat { Self.tall + (topItem?.more.map { $0.largeSubtitle ?? $0.subtitle ?? $0.richLargeUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 19.333 : 0) }
-    var isLarge: Bool { !inPlace && prefersLargeTitles && traitCollection.verticalSizeClass != .compact && (topItem?.largeTitleDisplayMode ?? .automatic) != .never && (topItem?.largeTitleDisplayMode == .always || (items?.count ?? 0) < 2 || stack == nil) }
+    var isLarge: Bool {
+        guard !inPlace, prefersLargeTitles, traitCollection.verticalSizeClass != .compact else { return false }
+        let way = topItem?.largeTitleDisplayMode ?? .automatic
+        return way != .never && (way == .always || stack == nil || (items?.count ?? 0) < 2)
+    }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
         return inPlace ? field : Self.high + (isLarge ? tall : 0) + field
@@ -673,7 +677,12 @@ extension UINavigationControllerDelegate {
         init(_ c: UINavigationController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.navigationBar); addSubview(c.toolbar); _ = finger }
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
-        override var part: AskedPart? { AskedPart(.other, (own.isNavigationBarHidden || own.navigationBar.isAway || own.outer != nil ? [] : [own.navigationBar]) + [room] + (own.outer != nil && own.toolbar.isHidden ? [] : [own.toolbar.isHidden ? AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar") : own.toolbar])) }
+        override var part: AskedPart? {
+            var all: [NSObject] = [room]
+            if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, "Toolbar", name: "Toolbar")) }
+            return AskedPart(.other, all)
+        }
         /// How it looked until now; and while one screen makes room for the other.
         var kept: PageTurn?
         private var turn: PageTurn?, turns = 0

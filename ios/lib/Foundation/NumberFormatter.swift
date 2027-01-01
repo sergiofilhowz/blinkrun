@@ -238,7 +238,9 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         (r.minusBefore, r.minusAfter) = (said.texts["np"] ?? p.minusPrefix ?? "-" + p.prefix, said.texts["ns"] ?? p.minusSuffix ?? p.suffix)
         if numberStyle == .currencyPlural {
             (r.after, r.minusAfter) = (" ¤", " ¤")
-            r.money = [currencyCode] + locale.held.currency(currencyCode).plural.split(separator: ";").map { String($0.drop { $0 != "~" }.dropFirst()) } + (isLenient ? [currencySymbol] : [])
+            r.money = [currencyCode]
+            for one in locale.held.currency(currencyCode).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
+            if isLenient { r.money.append(currencySymbol) }
         }
         if numberStyle == .ordinal {
             // `2nd`, with nothing else: what comes after the digits is what is written after them.

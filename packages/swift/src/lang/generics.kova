@@ -1383,7 +1383,7 @@ fn (w: Program).find_packs(node: u32, g: u32, out: mut List<usize>) {
             if named && w.decl(one).name == w.node(n.a).a {
                 out->push(i)
             } else if !named && usize(n.b) < w.facts.len() {
-                if w.mentions_param(w.facts[usize(n.b)].type, one) {
+                if w.mentions_param(w.facts.at(n.b).type, one) {
                     out->push(i)
                 }
             }
