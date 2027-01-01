@@ -641,7 +641,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    private var shown: UIImage? { if let now, animationImages != nil { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
