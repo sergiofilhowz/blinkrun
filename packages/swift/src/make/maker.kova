@@ -138,6 +138,8 @@ pub struct Maker {
     question_at: Map<Question, u32>,
     // ---- the function that is being made ----
     frames: List<Frame>,
+    // In how many `defer`s: an `init` sets its variables there as anybody else does
+    deferring: u32,
     // In an `await`; the functions that go to the main thread and leave it, and where it is kept
     // which stack runs and which one has that thread
     awaiting: bool,
@@ -329,6 +331,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         questions: List<Question>.new(),
         question_at: Map<Question, u32>.new(),
         frames: List<Frame>.new(),
+        deferring: 0,
         awaiting: false,
         expecting: 0,
         wrong: Map<u32, String>.new(),

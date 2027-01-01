@@ -1950,6 +1950,12 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
                 let whole: u32 = w->head(wanted)
                 into = w.unwrapped(whole)
             }
+            if by_type && w.is_any_type(held, arg.node) && w.opens_type(decl, place, arg.node) {
+                // Nobody opens an `Any.Type` in Swift 5.
+                let text: String = w->show_type(w->clear(arg.type))
+                let to: String = w->show_type(info.type)
+                return w->fail(arg.node, "`any ${text}` doesn't go to `${to}`")
+            }
             if (
                 w.types.kind(held) == Kd.Any
                 && (
@@ -2162,6 +2168,13 @@ fn (w: Program).opens_type(decl: u32, param: u32, node: u32) bool {
         return false
     }
     return w.types.kind(param) == Kd.Param && w.decl(w.types.at(param).a).parent == decl
+}
+
+// Whether a type is an `Any.Type` of a program in Swift 5: a type of which nothing is known.
+fn (w: Program).is_any_type(held: u32, node: u32) bool {
+    let m: Module = w.modules[usize(w.module_of(w.s.ctx))]
+    let t: Ty = w.types.at(held)
+    return t.kind == Kd.Any && t.count == 0 && !m.six && !m.library && node != 0
 }
 
 // Whether a function is made for what is in an `any` although it would take the `any` itself. In
@@ -3081,6 +3094,10 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     }
     let p: u32 = w.unwrapped(a)
     let q: u32 = w.unwrapped(b)
+    if (a == T_ANY && q != T_ANY) || (b == T_ANY && p != T_ANY) {
+        // An `Int?` beside an `Any` makes no `Any?`.
+        return T_ANY
+    }
     if p != 0 || q != 0 {
         var x: u32 = a
         var y: u32 = b

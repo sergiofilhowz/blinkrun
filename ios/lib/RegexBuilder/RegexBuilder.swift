@@ -6,6 +6,8 @@
     public static func buildExpression<R: RegexComponent>(_ regex: R) -> R { regex }
     public static func buildLimitedAvailability(_ component: some RegexComponent) -> Regex<Substring> { Regex(_tree: component.regex._tree) }
     public static func buildPartialBlock<W0, W1, each C0, each C1, R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<(Substring, repeat each C0, repeat each C1)> where R0.RegexOutput == (W0, repeat each C0), R1.RegexOutput == (W1, repeat each C1) { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
+    // What a literal says by names, `(Substring, x: Substring)`, isn't of that form, and is lost beside another part.
+    @_disfavoredOverload public static func buildPartialBlock<R0: RegexComponent, R1: RegexComponent>(accumulated: R0, next: R1) -> Regex<Substring> { Regex(_tree: .sequence([accumulated.regex._tree, next.regex._tree])) }
 }
 @resultBuilder public enum AlternationBuilder {
     public static func buildExpression<R: RegexComponent>(_ regex: R) -> R { regex }
