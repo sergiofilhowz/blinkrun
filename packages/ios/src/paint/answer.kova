@@ -1,22 +1,30 @@
 import gfx
 import gfx::codec
+import std
+import std::math
 
-// Answers what an app asks of the screen and of pictures. A request is a kind and bytes:
-//   1 a list: width, height, then the px as R G B A, multiplied by alpha
-//   2 a list: a PNG
-//   3 the file of a picture: width, height, px
-//   4 width, height, px: a PNG
-//   5 quality from 0 to 100, width, height, px: a JPEG
+// Answers what an app asks of the screen and of pictures. Each picture is kept once: here, under
+// the number that the app gave it, for as long as the app has use for it. A request is a kind and
+// bytes:
+//   1 the number that the picture gets, a list: paints it
+//   3 the number that it gets, the file of a picture: width, height
+//   4 the number of a picture: a PNG
+//   5 quality from 0 to 100, the number of a picture: a JPEG
 //   6 the file of a picture: width and height as it lies there, how it is to be turned (1 to 8, as
 //     Exif counts), how many pictures follow each other
-//   7 the file of a picture: how many there are, for each how many ms it stands, width, height, px
+//   7 a number, the file of a picture: all that are in it get that number and those after it; how
+//     many there are, for each how many ms it stands, width, height
 //   8 the number of a font from a list before, a size, the numbers of glyphs: for each how many
 //     words follow, then its steps (0 move, 1 line, 2 quadratic, 3 cubic, 4 close), each with its
 //     points, y up
+//   9 the number of a picture: its px as R G B A, multiplied by alpha
+//   10 the number that it gets, width, height, px: keeps it
+//   11 the numbers of pictures: they are of no more use
+// screen.kova has more, for an app that is in the same memory.
 
 // Numbers have four bytes, little-endian.
 
-fn word_at(bytes: []u8, at: usize) u32 {
+pub fn word_at(bytes: []u8, at: usize) u32 {
     if at + 4 > bytes.len() {
         return 0
     }
@@ -28,55 +36,53 @@ fn word_at(bytes: []u8, at: usize) u32 {
     )
 }
 
+// What follows the first bytes, or nothing
+fn rest_of(bytes: []u8, from: usize) []u8 in bytes {
+    return bytes[math::min(from, bytes.len())..]
+}
+
 fn push_word(out: mut List<u8>, word: u32) {
     out->append(u32.to_little_endian(word))
 }
 
-fn sized(picture: gfx::Surface) List<u8> {
-    var out = List<u8>.new()
-    out->reserve(picture.pixels.len() * 4 + 8)
-    push_word(mut out, picture.width)
-    push_word(mut out, picture.height)
-    out->append(picture.bytes())
-    return out
-}
-
 // The answer, or what is wrong in `problem`.
-pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String) List<u8> {
+pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: std::Io) List<u8> {
     match kind {
-        1, 2 => {
-            let picture: gfx::Surface!ListError = e->paint(bytes)
+        1 => {
+            let picture: gfx::Surface!ListError = e->paint(rest_of(bytes, 4), io)
             if picture.error != null {
                 problem.* = "${picture.error}"
-            } else if kind == 1 {
-                return sized(picture)
             } else {
-                return picture.encode_png()
+                e->keep(word_at(bytes, 0), own picture)
             }
         }
         3 => {
-            let picture: ?gfx::Surface = gfx::decode(bytes)
+            let picture: ?gfx::Surface = gfx::decode(rest_of(bytes, 4))
             if picture == null {
                 problem.* = "not a picture"
             } else {
-                return sized(picture)
+                var out = List<u8>.new()
+                push_word(mut out, picture.width)
+                push_word(mut out, picture.height)
+                e->keep(word_at(bytes, 0), own picture)
+                return out
             }
         }
-        4, 5 => {
-            var from: usize = 0
+        4, 5, 9 => {
+            var at: usize = 0
             if kind == 5 {
-                from = 4
+                at = 4
             }
-            let width: u32 = word_at(bytes, from)
-            let height: u32 = word_at(bytes, from + 4)
-            if bytes.len() != from + 8 + usize(width) * usize(height) * 4 {
-                problem.* = "the px don't fit the size"
-            } else {
-                let picture: gfx::Surface = surface_of(width, height, bytes[(from + 8)..])
-                if kind == 4 {
-                    return picture.encode_png()
-                }
+            let id: u32 = word_at(bytes, at)
+            let picture: ?gfx::Surface = e.kept(id)
+            if picture == null {
+                problem.* = "no such picture: ${id}"
+            } else if kind == 4 {
+                return picture.encode_png()
+            } else if kind == 5 {
                 return picture.encode_jpeg(word_at(bytes, 0))
+            } else {
+                return picture.bytes()
             }
         }
         6 => {
@@ -93,7 +99,7 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String) List<
             }
         }
         7 => {
-            let frames: ?List<gfx::Frame> = gfx::decode_frames(bytes)
+            let frames: ?List<gfx::Frame> = gfx::decode_frames(rest_of(bytes, 4))
             if frames == null {
                 problem.* = "not a picture"
             } else {
@@ -101,7 +107,14 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String) List<
                 push_word(mut out, u32(frames.len()))
                 for f in frames {
                     push_word(mut out, f.delay)
-                    out->append(sized(f.surface))
+                    push_word(mut out, f.surface.width)
+                    push_word(mut out, f.surface.height)
+                }
+                var rest: List<gfx::Frame> = own frames
+                for rest.len() > 0 {
+                    let id: u32 = word_at(bytes, 0) + u32(rest.len()) - 1
+                    let last: gfx::Frame = rest->remove_at(rest.len() - 1)
+                    e->keep(id, own last.surface)
                 }
                 return out
             }
@@ -123,6 +136,20 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String) List<
                 at += 4
             }
             return out
+        }
+        10 => {
+            let width: u32 = word_at(bytes, 4)
+            let height: u32 = word_at(bytes, 8)
+            if bytes.len() != 12 + usize(width) * usize(height) * 4 {
+                problem.* = "the px don't fit the size"
+            } else {
+                e->keep(word_at(bytes, 0), surface_of(width, height, bytes[12..]))
+            }
+        }
+        11 => {
+            for i in 0..<(bytes.len() / 4) {
+                e->forget(word_at(bytes, i * 4))
+            }
         }
         _ => problem.* = "no such request: ${kind}"
     }

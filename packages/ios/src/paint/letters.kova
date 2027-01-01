@@ -1,5 +1,6 @@
 import gfx
 import gfx::raster
+import std
 import std::math
 import std::utf8
 
@@ -15,7 +16,7 @@ struct Cluster {
 const NARROWEST: f32 = 0.7
 const WIDEST: f32 = 1.35
 
-fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader) !ListError {
+fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
     let size: f32 = math::clamp(r->number(), 0.0, 10_000.0)
     let flags: u32 = r->word()
@@ -44,8 +45,8 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader) !ListError {
     if font == null {
         return ListError.Missing{ what: "font", id: id }
     }
-    let look: ListFont = font
-    let set: gfx::FontSet = e.fonts->set_for(look, size)
+    var look: ListFont = font
+    var set: gfx::FontSet = e.fonts->set_for(look, size)
     var grow: f32 = size / KEPT_SIZE
     let kind: FontKind = look.kind
     match kind {
@@ -59,6 +60,11 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader) !ListError {
         let bytes: []u8 = text[at..<(at + c.bytes)]
         at += c.bytes
         let word: String = utf8::replace_invalid(bytes)
+        if e.fonts.folders.len() > 0 && e.fonts->letter(set, word).missing {
+            try e.fonts->open_folders(io)
+            look = e.fonts.known.get(id) ?? look
+            set = e.fonts->set_for(look, size)
+        }
         let letter: Letter = e.fonts->letter(set, word)
         if letter.pictures {
             e.fonts->lay_picture(mut h, set, word, size, c, paint)

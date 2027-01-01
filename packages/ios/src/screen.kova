@@ -1,8 +1,19 @@
+import gfx
 import ios::paint
 import std
+import std::math
+import swiftc::raw
 import swiftc::run
 
 // What an app finds outside of itself on an iPhone: a screen that paints, and what reads pictures.
+// An app that runs in here shares its memory with the painter, so that px are copied once at most.
+// Besides what answer.kova has:
+//   12 the number of a picture, an address: its px go there
+//   13 the number that it gets, width, height, px: keeps a copy of them
+//   14 px, a list: paints it over them where they are
+// The px of 13 and 14 are the app's own, as: the bytes of a row, where red, green, blue and alpha
+// are in a px (a byte each), what alpha is to the colours (0 they are multiplied by it, 1 it says
+// nothing, 2 they aren't multiplied), an address. An address has eight bytes.
 struct Screen implements run::Host {
     // Made when something is first painted
     easel: ?paint::Easel,
@@ -20,5 +31,141 @@ fn (s: mut Screen)->ask(kind: u32, bytes: []u8, problem: mut String, io: std::Io
         }
         s.easel = own easel
     }
-    return s.easel->answer(kind, bytes, mut problem)
+    match kind {
+        12 => give(s.easel, bytes, mut problem)
+        13 => {
+            let width: u32 = paint::word_at(bytes, 4)
+            let height: u32 = paint::word_at(bytes, 8)
+            s.easel->keep(paint::word_at(bytes, 0), Px.told(bytes, 12).read(width, 0, height))
+        }
+        14 => paint_there(mut s.easel, bytes, mut problem, io)
+        _ => return s.easel->answer(kind, bytes, mut problem, io)
+    }
+    return List<u8>.new()
+}
+
+fn address_at(bytes: []u8, at: usize) u64 {
+    return u64(paint::word_at(bytes, at)) | (u64(paint::word_at(bytes, at + 4)) << 32)
+}
+
+fn give(easel: paint::Easel, bytes: []u8, problem: mut String) {
+    let id: u32 = paint::word_at(bytes, 0)
+    let picture: ?gfx::Surface = easel.kept(id)
+    if picture == null {
+        problem.* = "no such picture: ${id}"
+        return
+    }
+    var to: u64 = address_at(bytes, 4)
+    for p in picture.pixels {
+        raw::set32(to, p)
+        to += 4
+    }
+}
+
+// Where px of an app lie, and how
+struct Px {
+    at: u64,
+    row: u64,
+    // By how many bits red, green, blue and alpha are moved
+    red: u32,
+    green: u32,
+    blue: u32,
+    alpha: u32,
+    meaning: u32,
+}
+
+const PX_BYTES: usize = 20
+const BAND: u32 = 256
+
+fn Px.told(bytes: []u8, from: usize) Px {
+    let order: u32 = paint::word_at(bytes, from + 4)
+    return Px{
+        at: address_at(bytes, from + 12),
+        row: u64(paint::word_at(bytes, from)),
+        red: (order & 3) * 8,
+        green: ((order >> 8) & 3) * 8,
+        blue: ((order >> 16) & 3) * 8,
+        alpha: ((order >> 24) & 3) * 8,
+        meaning: paint::word_at(bytes, from + 8),
+    }
+}
+
+// So many rows from `top` on
+fn (p: Px).read(width: u32, top: u32, height: u32) gfx::Surface {
+    var pixels = List<u32>.new()
+    pixels->reserve(usize(width) * usize(height))
+    let plain: bool = p.red == 0 && p.green == 8 && p.blue == 16
+    for y in u64(top)..<u64(top + height) {
+        let line: u64 = p.at + y * p.row
+        for x in 0..<u64(width) {
+            let px: u32 = raw::get32(line + x * 4)
+            if plain && p.meaning == 0 {
+                pixels->push(px)
+                continue
+            }
+            var red: u32 = (px >> p.red) & 0xFF
+            var green: u32 = (px >> p.green) & 0xFF
+            var blue: u32 = (px >> p.blue) & 0xFF
+            var alpha: u32 = (px >> p.alpha) & 0xFF
+            if p.meaning == 1 {
+                alpha = 255
+            } else if p.meaning == 2 {
+                red = (red * alpha + 127) / 255
+                green = (green * alpha + 127) / 255
+                blue = (blue * alpha + 127) / 255
+            }
+            pixels->push(red | (green << 8) | (blue << 16) | (alpha << 24))
+        }
+    }
+    return gfx::Surface{ width: width, height: height, pixels: own pixels }
+}
+
+fn (p: Px).write(from: gfx::Surface, top: u32) {
+    let width: usize = usize(from.width)
+    for y in 0..<usize(from.height) {
+        let to: u64 = p.at + (u64(top) + u64(y)) * p.row
+        let line: []u32 = from.pixels[(y * width)..<((y + 1) * width)]
+        for x in 0..<width {
+            let px: u32 = line[x]
+            raw::set32(
+                to + u64(x) * 4,
+                ((px & 0xFF) << p.red)
+                | (((px >> 8) & 0xFF) << p.green)
+                | (((px >> 16) & 0xFF) << p.blue)
+                | ((px >> 24) << p.alpha),
+            )
+        }
+    }
+}
+
+fn paint_there(easel: mut paint::Easel, bytes: []u8, problem: mut String, io: std::Io) {
+    if bytes.len() < PX_BYTES {
+        problem.* = "no list"
+        return
+    }
+    let px = Px.told(bytes, 0)
+    let list: []u8 = bytes[PX_BYTES..]
+    // The third and fourth word of a list are its width and height.
+    let width: u32 = paint::word_at(list, 8)
+    let height: u32 = paint::word_at(list, 12)
+    var rows: u32 = height
+    if paint::is_flat(list) {
+        // A few at a time, as the whole may be a screen whose px are in memory twice already.
+        rows = BAND
+    }
+    var top: u32 = 0
+    for top < height {
+        let painted: gfx::Surface!paint::ListError = easel->paint_on(
+            px.read(width, top, math::min(rows, height - top)),
+            top,
+            list,
+            io,
+        )
+        if painted.error != null {
+            problem.* = "${painted.error}"
+            return
+        }
+        px.write(painted, top)
+        top += rows
+    }
 }

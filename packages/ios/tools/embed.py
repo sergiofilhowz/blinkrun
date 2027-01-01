@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes library.c, which builds the Swift modules of ios/lib and ios/modules into the program. Run it when a file there was
+"""Writes library.c, which builds the modules of ios/lib and ios/modules into the program. Run it when a file there was
 added, renamed or removed: python3 packages/ios/tools/embed.py
 """
 import os
@@ -13,14 +13,14 @@ def files():
         for folder, inner, names in os.walk(os.path.join(IOS, place)):
             inner[:] = sorted(one for one in inner if one != 'Tests')
             for name in sorted(names):
-                if name.endswith('.swift'):
+                if name.endswith(('.swift', '.c', '.h')):
                     yield os.path.relpath(os.path.join(folder, name), IOS)
 
 
 def main():
     all_of_them = list(files())
     with open(os.path.join(HERE, 'library.c'), 'w', encoding='utf-8') as f:
-        f.write('// Written by tools/embed.py: the modules in Swift that an app finds.\n#include "c.h"\n#include <string.h>\n\n')
+        f.write('// Written by tools/embed.py: the modules in Swift and the library of C that an app finds.\n#include "c.h"\n#include <string.h>\n\n')
         for i, name in enumerate(all_of_them):
             f.write(f'static const uint8_t f{i}[] = {{\n#embed "../../ios/{name}"\n}};\n')
         f.write('\nstatic const struct {\n  const char *name;\n  const uint8_t *text;\n  size_t length;\n} files[] = {\n')

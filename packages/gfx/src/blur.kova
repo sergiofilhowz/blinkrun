@@ -1,3 +1,4 @@
+import gfx::raster
 import std::math
 
 // Gaussian blurs as Skia's software renderer approximates them: three box blurs in a row, but for
@@ -75,28 +76,15 @@ fn bessel(order: usize, x: f64) f64 {
     return sum
 }
 
-// Turns rows of `size` bytes an item into columns.
-fn turned(data: []u8, width: usize, height: usize, size: usize) List<u8> {
+// Turns rows into columns.
+fn turned(data: []u8, width: usize, height: usize) List<u8> {
     var out = List<u8>.filled(data.len(), 0)
-    if size == 1 {
-        for y in 0..<height {
-            let row: []u8 = data[(y * width)..<((y + 1) * width)]
-            var at: usize = y
-            for b in row {
-                out[at] = b
-                at += height
-            }
-        }
-        return out
-    }
     for y in 0..<height {
-        for x in 0..<width {
-            let from: usize = (y * width + x) * 4
-            let to: usize = (x * height + y) * 4
-            out[to] = data[from]
-            out[to + 1] = data[from + 1]
-            out[to + 2] = data[from + 2]
-            out[to + 3] = data[from + 3]
+        let row: []u8 = data[(y * width)..<((y + 1) * width)]
+        var at: usize = y
+        for b in row {
+            out[at] = b
+            at += height
         }
     }
     return out
@@ -244,45 +232,115 @@ fn columns_by_kernel(data: []u8, width: usize, height: usize, kernel: []f64) Lis
     return out
 }
 
-// Blurs rows of px of `size` bytes both ways. The result is larger by the reach on every side.
-fn blur_bytes(
-    data: own List<u8>,
-    width: usize,
-    height: usize,
-    size: usize,
-    sigma_x: f32,
-    sigma_y: f32,
-) List<u8> {
-    let across: usize = blur_reach(size, sigma_x)
-    let down: usize = blur_reach(size, sigma_y)
+// Blurs a mask both ways: the columns first, as Skia does. The result is larger by the reach on
+// every side.
+fn blur_mask(data: own List<u8>, width: usize, height: usize, sigma_x: f32, sigma_y: f32) List<u8> {
+    let across: usize = mask_reach(sigma_x)
+    let down: usize = mask_reach(sigma_y)
     var now: List<u8> = own data
     var high: usize = height
-    // Skia takes the columns of masks first, but the rows of pictures.
-    if down > 0 && size == 1 {
-        now = blur_columns(now, width, height, size, sigma_y)
+    if down > 0 {
+        now = blur_columns(now, width, height, sigma_y)
         high += 2 * down
     }
     if across > 0 {
-        let flipped: List<u8> = turned(now, width, high, size)
-        let blurred: List<u8> = blur_columns(flipped, high * size, width, size, sigma_x)
-        now = turned(blurred, high, width + 2 * across, size)
-    }
-    if down > 0 && size == 4 {
-        now = blur_columns(now, (width + 2 * across) * size, height, size, sigma_y)
+        now = turned(now, width, high)
+        now = blur_columns(now, high, width, sigma_x)
+        now = turned(now, high, width + 2 * across)
     }
     return now
 }
 
-fn blur_reach(size: usize, sigma: f32) usize {
-    if size == 4 {
-        return box_reach(math::max(sigma, 0.0))
-    }
-    return mask_reach(sigma)
-}
-
-fn blur_columns(data: []u8, width: usize, height: usize, size: usize, sigma: f32) List<u8> {
-    if sigma >= 2.0 || size == 4 {
+fn blur_columns(data: []u8, width: usize, height: usize, sigma: f32) List<u8> {
+    if sigma >= 2.0 {
         return columns_by_boxes(data, width, height, math::min(sigma, LARGEST_SIGMA))
     }
     return columns_by_kernel(data, width, height, bessel_kernel(sigma))
+}
+
+// How many lines of px are blurred at once.
+const STRIP: usize = 64
+
+// Blurs px where they are, the rows first, as Skia does for pictures. A few lines at a time, for
+// which the sums of the boxes stay small, whatever the size. What lies outside of `box` is taken
+// for a mirror image of what is inside; without one it is clear.
+fn (s: mut Surface)->blur(sigma_x: f32, sigma_y: f32, box: ?raster::Region) {
+    if s.pixels.len() == 0 {
+        return
+    }
+    let width: usize = usize(s.width)
+    let height: usize = usize(s.height)
+    var columns = List<usize>.new()
+    var rows = List<usize>.new()
+    let across: usize = box_reach(math::max(sigma_x, 0.0))
+    let down: usize = box_reach(math::max(sigma_y, 0.0))
+    if box == null {
+        columns = line_places(0, width, 0, i32(width))
+        rows = line_places(0, height, 0, i32(height))
+    } else {
+        columns = line_places(across, width, box.left, box.right)
+        rows = line_places(down, height, box.top, box.bottom)
+    }
+    if across > 0 {
+        s->blur_lines(columns, width, 1, height, width, sigma_x)
+    }
+    if down > 0 {
+        s->blur_lines(rows, height, width, width, 1, sigma_y)
+    }
+}
+
+// Where each px comes from of a line that is longer by `more` at both ends.
+fn line_places(more: usize, long: usize, low: i32, high: i32) List<usize> {
+    var out = List<usize>.new()
+    for i in 0..<(long + 2 * more) {
+        out->push(usize(mirror_place(i32(i) - i32(more), low, high)))
+    }
+    return out
+}
+
+// Blurs along `count` lines of `long` px, whose px are `step` apart and which lie `beside` each
+// other. `from` says which px to read.
+fn (s: mut Surface)->blur_lines(
+    from: []usize,
+    long: usize,
+    step: usize,
+    count: usize,
+    beside: usize,
+    sigma: f32,
+) {
+    let first: usize = (from.len() - long) / 2 + box_reach(sigma)
+    var line: usize = 0
+    for line < count {
+        let wide: usize = math::min(STRIP, count - line)
+        var data = List<u8>.new()
+        data->reserve(from.len() * wide * 4)
+        for place in from {
+            for k in 0..<wide {
+                data->append(u32.to_little_endian(s.pixels[place * step + (line + k) * beside]))
+            }
+        }
+        let soft: List<u8> = columns_by_boxes(
+            data,
+            wide * 4,
+            from.len(),
+            math::min(sigma, LARGEST_SIGMA),
+        )
+        for i in 0..<long {
+            var at: usize = (first + i) * wide * 4
+            for k in 0..<wide {
+                s.pixels[i * step + (line + k) * beside] = u32.from_little_endian(
+                    soft[at..<(at + 4)],
+                )
+                at += 4
+            }
+        }
+        line += wide
+    }
+}
+
+// Blurs what is inside of `box` as if all around it were mirror images of it.
+pub fn (s: mut Surface)->blur_mirrored(box: raster::Region, sigma: f32) {
+    if !box.is_empty() {
+        s->blur(sigma, sigma, box)
+    }
 }

@@ -568,8 +568,25 @@ pub fn (m: Maker).is_class(type: u32) bool {
 pub fn (m: Maker).native_of(mods: u32) String {
     let a: u32 = m.w.attribute_of(mods, lang::W_X_NATIVE)
     if a == 0 {
+        let name: String = m.c_name_of(mods)
+        if name.len() == 0 {
+            return name
+        }
+        return "c.${name}"
+    }
+    return m.attribute_text(a)
+}
+
+// What something is called in C that isn't made here, or none
+fn (m: Maker).c_name_of(mods: u32) String {
+    let a: u32 = m.w.attribute_of(mods, lang::W_X_C)
+    if a == 0 {
         return ""
     }
+    return m.attribute_text(a)
+}
+
+fn (m: Maker).attribute_text(a: u32) String {
     let list: u32 = m.w.node(a).b
     let text: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(list, 0)).b)
     return m.w.p.src[usize(text.a)..<usize(text.b)].clone()

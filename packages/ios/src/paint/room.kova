@@ -1,0 +1,345 @@
+import gfx
+import gfx::raster
+import std::math
+
+// A layer without bounds would take as many px as the clip leaves, mostly the whole screen. What it
+// will hold is in the list already, so its room is measured first.
+
+const NOWHERE: raster::Rect = raster::Rect{
+    left: FARTHEST,
+    top: FARTHEST,
+    right: -FARTHEST,
+    bottom: -FARTHEST,
+}
+
+// What a `save`, `layer` or `turned` leaves to its `restore`
+struct Opened {
+    matrix: raster::Matrix,
+    room: raster::Rect,
+    // How far its filters spread what is in it, in px
+    spread: f32,
+    // For `turned`, where it lies: what is in it says nothing of that.
+    turned: bool,
+}
+
+// Where the layer that starts here draws, in px, or null where that can't be told before.
+fn (r: mut Reader)->room(matrix: raster::Matrix) ?raster::Rect {
+    let at: usize = r.at
+    let end: usize = r.end
+    let room: ?raster::Rect = r->measure(matrix)
+    r.at = at
+    r.end = end
+    r.bad = false
+    return room
+}
+
+fn (r: mut Reader)->measure(start: raster::Matrix) ?raster::Rect {
+    var m: raster::Matrix = start
+    var room: raster::Rect = NOWHERE
+    var opened = List<Opened>.new()
+    for {
+        r.end = r.words.len()
+        let code: u32 = r->word()
+        let length: usize = usize(r->word())
+        if r.bad || length > r.end - r.at {
+            return null
+        }
+        let next: usize = r.at + length
+        r.end = next
+        var box: raster::Rect = NOWHERE
+        match code {
+            1 => opened->push(Opened{ matrix: m, room: room, spread: 0.0, turned: false })
+            2 => {
+                let last: ?Opened = opened->pop()
+                if last == null {
+                    return room
+                }
+                m = last.matrix
+                if last.turned {
+                    room = last.room
+                } else if !room.is_empty() {
+                    room = joined(last.room, room.outset(last.spread, last.spread))
+                } else {
+                    room = last.room
+                }
+            }
+            3 => m = r->matrix().then(m)
+            5 => {
+                let spread: ?f32 = r->spread()
+                if spread == null {
+                    return null
+                }
+                opened->push(
+                    Opened{
+                        matrix: m,
+                        room: room,
+                        spread: spread * gfx::mean_scale(m) * 2.0,
+                        turned: false,
+                    },
+                )
+                room = NOWHERE
+            }
+            6 => {
+                let laid: ?raster::Rect = r->laid()
+                if laid == null {
+                    return null
+                }
+                opened->push(
+                    Opened{
+                        matrix: m,
+                        room: joined(room, laid.mapped(m).outset(2.0, 2.0)),
+                        spread: 0.0,
+                        turned: true,
+                    },
+                )
+            }
+            8 => {
+                r.at += 3
+                r->skip_paint()
+                box = r->box()
+            }
+            9 => {
+                let width: f32 = r->number()
+                let miter: f32 = math::max(r->number(), 1.0)
+                r.at += 3
+                let dashes: usize = r->count(1)
+                r.at += dashes + 2
+                r->skip_paint()
+                box = r->box().outset(width * miter, width * miter)
+            }
+            10 => {
+                let dx: f32 = r->number()
+                let dy: f32 = r->number()
+                let far: f32 = r->number() * 4.0
+                r.at += 6
+                box = r->box().outset(math::abs(dx) + far, math::abs(dy) + far)
+            }
+            11 => {
+                r.at += 5
+                box = upright(r->rect())
+            }
+            12 => {
+                let letters: ?raster::Rect = r->letters_box()
+                if letters == null {
+                    return null
+                }
+                box = letters
+            }
+            13 => box = r->glyphs_box()
+            // These leave px alone.
+            4, 15, 16, 20 => {}
+            // Glass and what is behind it spread in ways of their own.
+            _ => return null
+        }
+        if r.bad {
+            return null
+        }
+        if box.left <= box.right && box.top <= box.bottom {
+            // Soft edges, and letters fitted to px
+            room = joined(room, box.mapped(m).outset(2.0, 2.0))
+        }
+        r.at = next
+    }
+}
+
+fn joined(a: raster::Rect, b: raster::Rect) raster::Rect {
+    return raster::Rect{
+        left: math::min(a.left, b.left),
+        top: math::min(a.top, b.top),
+        right: math::max(a.right, b.right),
+        bottom: math::max(a.bottom, b.bottom),
+    }
+}
+
+// How far a layer's filters spread what is in it, in points. Null where they paint what is clear.
+fn (r: mut Reader)->spread() ?f32 {
+    r.at += 2
+    if r->word() != 0 {
+        r.at += 4
+    }
+    var far: f32 = 0.0
+    for _ in 0..<r->count(2) {
+        match r->word() {
+            0 => far += r->number() * 4.0
+            1 => {
+                r.at += 19
+                if r->number() != 0.0 {
+                    return null
+                }
+            }
+            2 => {
+                let dx: f32 = math::abs(r->number())
+                let dy: f32 = math::abs(r->number())
+                far += math::max(dx, dy) + r->number() * 4.0
+                r.at += 4
+            }
+            3 => {}
+            4 => r.at += 8
+            _ => return null
+        }
+    }
+    return far
+}
+
+// Where the corners of a `turned` end, or null where one is behind who looks.
+fn (r: mut Reader)->laid() ?raster::Rect {
+    let b: raster::Rect = upright(r->rect())
+    var m: [9]f32 = [9]f32.filled(0.0)
+    for i in 0..<9 {
+        m[i] = r->number()
+    }
+    var out: raster::Rect = NOWHERE
+    for i in 0..<4 {
+        var x: f32 = b.left
+        var y: f32 = b.top
+        if i % 2 == 1 {
+            x = b.right
+        }
+        if i > 1 {
+            y = b.bottom
+        }
+        let w: f32 = m[6] * x + m[7] * y + m[8]
+        if w < 0.01 {
+            return null
+        }
+        out = reaching(out, (m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w)
+    }
+    return out
+}
+
+fn reaching(a: raster::Rect, x: f32, y: f32) raster::Rect {
+    return joined(a, raster::Rect{ left: x, top: y, right: x, bottom: y })
+}
+
+fn (r: mut Reader)->skip_paint() {
+    match r->word() & ~HARD {
+        0 => {
+            r.at += 4
+            return
+        }
+        1 => r.at += 4
+        2 => r.at += 6
+        3 => r.at += 3
+        4 => {
+            r.at += 8
+            return
+        }
+        _ => {
+            r.bad = true
+            return
+        }
+    }
+    r.at += 7
+    let stops: usize = r->count(5)
+    r.at += stops * 5
+}
+
+// The bounds of a shape, whatever its corners
+fn (r: mut Reader)->box() raster::Rect {
+    let kind: u32 = r->word()
+    if kind < 3 {
+        return upright(r->rect())
+    }
+    let steps: usize = usize(r->word())
+    let points: usize = usize(r->word())
+    r.at += (steps + 3) / 4
+    var out: raster::Rect = NOWHERE
+    if kind != 3 || r.at + points * 2 > r.end {
+        r.bad = true
+        return out
+    }
+    for _ in 0..<points {
+        let p: raster::Point = r->point()
+        out = reaching(out, p.x, p.y)
+    }
+    return out
+}
+
+// Around letters by their places and their size: generous, as their shapes aren't known here.
+fn (r: mut Reader)->letters_box() ?raster::Rect {
+    r.at += 1
+    let size: f32 = math::abs(r->number())
+    var line: f32 = 0.0
+    if (r->word() & 2) != 0 {
+        line = math::abs(r->number())
+    }
+    r.at += 2
+    r->skip_paint()
+    var out: raster::Rect = NOWHERE
+    for _ in 0..<r->count(4) {
+        // Accents upon accents reach as far as they like.
+        if r->word() > 24 {
+            return null
+        }
+        let p: raster::Point = r->point()
+        out = reaching(reaching(out, p.x, p.y), p.x + r->number(), p.y)
+    }
+    return beside(out, size, line)
+}
+
+fn (r: mut Reader)->glyphs_box() raster::Rect {
+    r.at += 1
+    let size: f32 = math::abs(r->number())
+    r.at += 2
+    r->skip_paint()
+    var out: raster::Rect = NOWHERE
+    for _ in 0..<r->count(3) {
+        r.at += 1
+        let p: raster::Point = r->point()
+        // There are glyphs that are a whole sentence.
+        out = reaching(reaching(out, p.x, p.y), p.x + 12.0 * size, p.y)
+    }
+    return beside(out, size, 0.0)
+}
+
+fn beside(places: raster::Rect, size: f32, line: f32) raster::Rect {
+    if places.left > places.right {
+        return places
+    }
+    return raster::Rect{
+        left: places.left - size - line,
+        top: places.top - 2.0 * size - line,
+        right: places.right + size + line,
+        bottom: places.bottom + 1.5 * size + line,
+    }
+}
+
+// Whether a layer with this blend leaves what is below it as it was where there is nothing in it.
+fn is_bounded(blend: gfx::Blend) bool {
+    return (
+        blend != gfx::Blend.Clear
+        && blend != gfx::Blend.Source
+        && blend != gfx::Blend.SourceIn
+        && blend != gfx::Blend.SourceOut
+        && blend != gfx::Blend.DestinationIn
+        && blend != gfx::Blend.DestinationAtop
+    )
+}
+
+// Whether each of its px depends on nothing around it, so that it can be painted a part at a time.
+fn (r: mut Reader)->is_flat() bool {
+    let at: usize = r.at
+    let end: usize = r.end
+    var flat: bool = true
+    for flat && r.at < end {
+        let code: u32 = r->word()
+        let length: usize = usize(r->word())
+        if length > end - r.at {
+            break
+        }
+        let next: usize = r.at + length
+        match code {
+            1, 2, 3, 4, 8, 9, 11, 12, 13 => {}
+            5 => {
+                let spread: ?f32 = r->spread()
+                flat = spread != null && spread == 0.0
+            }
+            _ => flat = false
+        }
+        r.at = next
+    }
+    r.at = at
+    r.end = end
+    r.bad = false
+    return flat
+}

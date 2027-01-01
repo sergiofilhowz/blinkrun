@@ -25,6 +25,10 @@ struct App {
 fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
     var all: sources::Sources = sources::Sources.new()
     for m in plan.modules {
+        if m.files.len() == 0 && m.c_files.len() > 0 {
+            all->add_c(m.name, m.headers, m.c_flags, m.c_files.clone(), m.needs.clone())
+            continue
+        }
         var files = List<sources::File>.new()
         for at in m.files {
             let one: sources::File!std::IoError = sources::File.read(at, io)
@@ -32,6 +36,9 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
                 return failed(at, one.error)
             }
             files->push(one.clone())
+        }
+        if m.bundle != "" {
+            files->push(accessor_of(m.bundle))
         }
         let ways = sources::Ways{ main: m.main, words: m.words.clone(), language: m.language }
         all->add_module_with(m.name, own files, own ways)
@@ -43,15 +50,32 @@ fn sources_of(plan: project::Plan, io: std::Io) sources::Sources!Failure {
     return all
 }
 
-// A program that runs the tests of a plan. What is wrong with its text is a failure.
-fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
+// `Bundle.module`, which the compiler of packages writes for a target with resources
+fn accessor_of(bundle: String) sources::File {
+    return sources::File{
+        path: "resource_bundle_accessor.swift",
+        text: "import Foundation\nextension Foundation.Bundle { nonisolated static let module: Bundle = Bundle(path: Bundle.main.bundlePath + \"/${bundle}\") ?? Bundle.main }\n",
+    }
+}
+
+// The program that runs the tests of a plan, as it was read: nothing was looked for in it yet.
+fn read_tests(plan: project::Plan, io: std::Io) lang::Program!Failure {
     var all: sources::Sources = try sources_of(plan, io)
     let text: String = sources::program_of_tests(plan.app, plan.tests)
     all->add_module(
         "main",
         List<sources::File>.from([sources::File{ path: "main.swift", text: own text }]),
     )
-    var w: lang::Program = all->program(["main"])
+    var names = List<String>.from(["main"])
+    for one in plan.modules {
+        names->push(one.name.clone())
+    }
+    return all->program(names)
+}
+
+// A program that runs the tests of a plan. What is wrong with its text is a failure.
+fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
+    var w: lang::Program = try read_tests(plan, io)
     w->link()
     if plan.app != "" && !w->add_opening(w->module_named(plan.app)) {
         return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
@@ -102,8 +126,12 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     }
     try make_folder(folder, io)
     for m in plan.modules {
+        var into: String = folder.clone()
+        if m.bundle != "" {
+            into = "${folder}/${m.bundle}"
+        }
         for one in m.resources {
-            try copy(one.from, "${folder}/${one.to}", io)
+            try copy(one.from, "${into}/${one.to}", io)
         }
     }
     let info: String = project::info_xml(plan.info)

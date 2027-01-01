@@ -23,6 +23,11 @@ fn built_in(which: usize) ?sources::File {
     return sources::File{ path: own path, text: String.from(ptr::read_bytes(text, length)) }
 }
 
+// The library of C isn't a module.
+const C_LIBRARY: String = "C"
+
+const C_FOLDER: String = "lib/C/"
+
 // Adds all of them.
 pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
     let folder: String = env::get("BLINKRUN_IOS_LIBRARY", io) ?? ""
@@ -48,6 +53,12 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
                 module = part.clone()
             }
             at += 1
+        }
+        if module == C_LIBRARY {
+            if all.has_c() {
+                all->give_c_file(one.path[C_FOLDER.len()..], one.text)
+            }
+            continue
         }
         if module != name {
             if files.len() > 0 {

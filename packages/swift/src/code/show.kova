@@ -63,6 +63,10 @@ fn (op: Op).name() String {
         Op.TakeError => return "TakeError"
         Op.TrapIf => return "TrapIf"
         Op.Trap => return "Trap"
+        Op.JumpTo => return "JumpTo"
+        Op.LabelAddress => return "LabelAddress"
+        Op.Reserve => return "Reserve"
+        Op.GiveBack => return "GiveBack"
     }
 }
 

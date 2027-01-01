@@ -402,27 +402,6 @@ fn reach_of(filters: []Filter, m: raster::Matrix) i32 {
     return i32(math::ceil(math::clamp(reach, 0.0, 8192.0)))
 }
 
-fn (s: Surface).blurred(sigma_x: f32, sigma_y: f32) Surface {
-    if (sigma_x <= 0.0 && sigma_y <= 0.0) || s.pixels.len() == 0 {
-        return s.clone()
-    }
-    let width: usize = usize(s.width)
-    let height: usize = usize(s.height)
-    let data: List<u8> = blur_bytes(s.bytes(), width, height, 4, sigma_x, sigma_y)
-    let by_x: usize = blur_reach(4, sigma_x)
-    let by_y: usize = blur_reach(4, sigma_y)
-    let wide: usize = width + 2 * by_x
-    var out = Surface.new(s.width, s.height)
-    for y in 0..<height {
-        var from: usize = ((y + by_y) * wide + by_x) * 4
-        for x in 0..<width {
-            out.pixels[y * width + x] = u32.from_little_endian(data[from..<(from + 4)])
-            from += 4
-        }
-    }
-    return out
-}
-
 fn (s: mut Surface)->recolored(all: []Recolor) {
     if all.len() == 0 {
         return
@@ -596,7 +575,8 @@ fn (s: mut Surface)->shadowed(
     color: Color,
     only: bool,
 ) {
-    let soft: Surface = s.blurred(sigma_x, sigma_y)
+    var soft: Surface = s.clone()
+    soft->blur(sigma_x, sigma_y, null)
     let ink: u32 = color.premultiplied()
     let by_x: i32 = i32(math::floor(dx + 0.5))
     let by_y: i32 = i32(math::floor(dy + 0.5))
@@ -715,7 +695,7 @@ fn (s: mut Surface)->filter_from(
         match f {
             Filter.Blur => {
                 s->run(mut out, left, top)
-                s.* = s.blurred(f.x * scale.x, f.y * scale.y)
+                s->blur(f.x * scale.x, f.y * scale.y, null)
             }
             Filter.DropShadow => {
                 s->run(mut out, left, top)

@@ -1,5 +1,6 @@
 import std
 import std::fs
+import std::path
 import std::stdout
 import std::time
 import swiftc::lang
@@ -11,7 +12,24 @@ import swiftc::sources
 //     kova run --release cmd/swift -- --lib=../../ios/lib main.swift [more.swift]... [-- word...]
 //
 // A `--lib` is a folder with modules, each in a folder of its name; there can be more than one. The
-// file called `main.swift`, or the only one, has the program's statements.
+// file called `main.swift`, or the only one, has the program's statements. `--c=` is a folder with
+// a target in C: its headers are in `include`.
+
+fn add_c(all: mut sources::Sources, folder: String, io: std::Io) !std::IoError {
+    var files = List<String>.new()
+    for one in (try fs::readdir(folder, io)) ?? List<fs::DirEntry>.new() {
+        if one.name.ends_with(".c") {
+            files->push("${folder}/${one.name}")
+        }
+    }
+    all->add_c(
+        path::basename(folder),
+        "${folder}/include",
+        ["-I${folder}/include"],
+        own files,
+        List<String>.new(),
+    )
+}
 
 fn main(args: []String, io: std::Io) u8!std::IoError {
     let begun: std::Instant = time::monotonic(io)
@@ -37,6 +55,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             of = path[8..].clone()
         } else if path.starts_with("--app=") {
             app = path[6..].clone()
+        } else if path.starts_with("--c=") {
+            try add_c(mut all, path[4..], io)
         } else if path.starts_with("--lib=") {
             try all->add_folder(path[6..], io)
         } else {

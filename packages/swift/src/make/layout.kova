@@ -181,6 +181,12 @@ fn (m: mut Maker)->lay(type: u32) Layout {
     match t.kind {
         lang::Kd.Error => return Layout.empty(type)
         lang::Kd.Function => {
+            if (t.a & lang::FUN_C) != 0 {
+                // Where its code is
+                var l: Layout = Layout.number(type, code::AS_64)
+                l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
+                return l
+            }
             var l: Layout = Layout.pair(type, Lk.Function)
             l.niche = Niche{ leaf: 0, at: 0, w: code::AS_64, first: 0, count: 1 }
             return l
@@ -268,6 +274,10 @@ fn (m: mut Maker)->lay_nominal(type: u32, decl: u32) Layout {
                 return l
             }
             let parts: List<FieldAt> = m->stored_in(type, decl)
+            let as_c: u32 = m.w.attribute_of(d.mods, lang::W_X_LAYOUT)
+            if as_c != 0 {
+                return m->lay_as_c(type, parts, as_c)
+            }
             return m->lay_fields(type, parts)
         }
         _ => return Layout.empty(type)
@@ -322,6 +332,37 @@ fn (m: mut Maker)->lay_fields(type: u32, parts: []FieldAt) Layout {
     if l.fields == 0 {
         l.kind = Lk.Empty
     }
+    return l
+}
+
+// `@_layout(size, align, places…)`: as C has it
+fn (m: mut Maker)->lay_as_c(type: u32, parts: []FieldAt, attribute: u32) Layout {
+    let list: u32 = m.w.node(attribute).b
+    var numbers = List<u32>.new()
+    for i in 0..<m.w.p.tree.count(list) {
+        let n: lang::Node = m.w.node(m.w.node(m.w.p.tree.item(list, i)).b)
+        numbers->push(u32.parse(m.w.p.src[usize(n.at)..<usize(n.end)]) ?? 0)
+    }
+    var l: Layout = m->lay_fields(type, parts)
+    if numbers.len() > 2 {
+        for i in 0..<usize(l.fields) {
+            let k: usize = usize(l.first) + i
+            let f: FieldAt = m.fields[k]
+            let to: u32 = numbers[2 + i]
+            let one: Layout = m->layout(f.type)
+            if l.words {
+                for j in 0..<usize(one.count) {
+                    l.leaves[usize(f.leaf) + j].at = to + one.leaves[j].at
+                }
+            }
+            if l.niche.count > 0 && l.niche.at >= f.at && l.niche.at < f.at + one.size {
+                l.niche.at = to + (l.niche.at - f.at)
+            }
+            m.fields[k].at = to
+        }
+    }
+    l.size = numbers[0]
+    l.align = numbers[1]
     return l
 }
 

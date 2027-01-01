@@ -223,7 +223,7 @@ public final class DisplayList: @unchecked Sendable {
     public static func outlines(_ font: any ListFont, size: CGFloat, _ glyphs: [CGGlyph]) -> [CGPath] {
         let list = DisplayList(), id = list.number(font)
         // The painter gets to know fonts with lists.
-        _ = Painter.paint(list, 1, 1, 1, false)
+        _ = list.image(width: 1, height: 1, scale: 1)
         var problem = ""
         let ask = Painter.four(id) + Painter.four(Float(size).bitPattern) + glyphs.flatMap { Painter.four(UInt32($0)) }
         guard let a = Painter.ask(.outlines, ask, problem: &problem) else { unready("the shapes of glyphs: \(problem)") }
@@ -248,12 +248,11 @@ public final class DisplayList: @unchecked Sendable {
     // MARK: To pixels
 
     /// The bytes for `width` by `height` px.
-    func bytes(_ width: Int, _ height: Int, scale: CGFloat, opaque: Bool, bringing: ([UInt32: any ListFont], [UInt32: CGImage]), forgetting: [UInt32]) -> [UInt8] {
+    func bytes(_ width: Int, _ height: Int, scale: CGFloat, opaque: Bool, bringing fonts: [UInt32: any ListFont]) -> [UInt8] {
         if open != 0 { unready("a drawing that doesn't end") }
         let whole = DisplayList()
         whole.words = [0x4C53_4F49, 1, UInt32(width), UInt32(height), Float(scale).bitPattern, opaque ? 1 : 0]
-        for id in forgetting { whole.op(22) { whole.words += [1, id] } }
-        for (id, f) in bringing.0 {
+        for (id, f) in fonts {
             whole.op(20) {
                 whole.words += [id, f.listKind]
                 whole.put(f.listWeight, f.listSlant)
@@ -264,20 +263,12 @@ public final class DisplayList: @unchecked Sendable {
                 whole.put(file)
             }
         }
-        for (id, i) in bringing.1 {
-            whole.op(21) {
-                if let file = i.encoded { whole.words += [id, 0, 0, 0, UInt32(file.count)]; whole.put([UInt8](file)) }
-                else { let px = i.pixels; whole.words += [id, 1, UInt32(i.width), UInt32(i.height), UInt32(px.count)]; whole.put(px) }
-            }
+        let all = [whole.words, words]
+        return [UInt8](unsafeUninitializedCapacity: (all[0].count + all[1].count) * 4) { to, made in
+            for part in all { part.withUnsafeBytes { if let from = $0.baseAddress { (UnsafeMutableRawPointer(to.baseAddress!) + made).copyMemory(from: from, byteCount: $0.count); made += $0.count } } }
         }
-        var out: [UInt8] = []
-        out.reserveCapacity((whole.words.count + words.count) * 4)
-        for all in [whole.words, words] { for w in all { out.append(UInt8(truncatingIfNeeded: w)); out.append(UInt8(truncatingIfNeeded: w >> 8)); out.append(UInt8(truncatingIfNeeded: w >> 16)); out.append(UInt8(truncatingIfNeeded: w >> 24)) } }
-        return out
     }
-    /// Painted, as R G B A multiplied by the opacity.
     public func image(width: Int, height: Int, scale: CGFloat, opaque: Bool = false) -> CGImage {
-        let px = Painter.paint(self, width, height, scale, opaque)
-        return CGImage(rgba: px, width: width, height: height)
+        CGImage(painted: Painter.paint(self, width, height, scale, opaque), width: width, height: height)
     }
 }

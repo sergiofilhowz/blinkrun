@@ -8,6 +8,7 @@ import std::math
 
 const MAGIC: u32 = 0x4C534F49
 const VERSION: u32 = 1
+const HEADER_WORDS: usize = 6
 // Beyond this a length is taken for a mistake; a surface has at most as many px each way.
 const FARTHEST: f32 = 4_000_000.0
 const LARGEST_SIDE: u32 = 16384
@@ -41,6 +42,10 @@ pub enum ListError implements std::Error, std::Equality {
     Unreadable {
         what: String,
         id: u32,
+    },
+    // The machine's fonts can't be read.
+    Machine {
+        why: String,
     },
     // `restore` without something it ends, or something that never ends.
     Unbalanced,

@@ -4,6 +4,7 @@ import gfx::raster
 import gfx::sfnt
 import std
 import std::math
+import std::mem
 import std::ptr
 
 // The fonts of the lists. Letters are drawn as shapes: an iPhone has two or three px for each point
@@ -21,6 +22,8 @@ const FAMILIES: [2]String = ["sans", "mono"]
 // Where the shapes for small and for large letters are on Inter's axis.
 const SMALL: f32 = 14.0
 const LARGE: f32 = 32.0
+// Asks for the picture of a sign that is a letter as well.
+const AS_PICTURE: String = "\u{FE0F}"
 const OPTICAL_SIZE: u32 = 0x6F70737A
 
 enum FontKind implements std::Equality {
@@ -37,7 +40,8 @@ enum FontKind implements std::Equality {
 
 struct ListFont {
     kind: FontKind,
-    // Of a file.
+    // Of a file: its place in `files` and what to shape text with.
+    file: usize,
     set: gfx::FontSet,
     weight: f32,
     // Its tangent.
@@ -54,12 +58,24 @@ struct Letter {
     path: raster::Path,
     advance: f32,
     pictures: bool,
+    // Whether the fonts there are had nothing for it.
+    missing: bool,
+}
+
+// What a list said of a font that came as a file
+struct FileFont {
+    family: String,
+    weight: f32,
+    wishes: List<sfnt::AxisValue>,
 }
 
 struct Fonts {
     system: gfx::FontSystem,
+    // The folders with the machine's fonts, opened at the first letter that ours lack: there are
+    // hundreds of them, and most screens need none.
+    folders: List<String>,
+    files: List<FileFont>,
     scope: u32,
-    families: u32,
     known: Map<u32, ListFont>,
     letters: Map<LetterKey, Letter>,
 }
@@ -76,19 +92,44 @@ fn own_font(which: usize) List<u8> {
 
 // `folders` have the fonts of the machine, for what ours lack: emoji, Chinese, Arabic and so on.
 fn Fonts.open(folders: []String, io: std::Io) Fonts!std::IoError {
-    var system: gfx::FontSystem = try gfx::FontSystem.open(folders, io)
+    var system: gfx::FontSystem = try gfx::FontSystem.open([], io)
     system->set_dense(true)
     let scope: u32 = system->add_scope()
     var fonts = Fonts{
         system: own system,
+        folders: folders.clone(),
+        files: List<FileFont>.new(),
         scope: scope,
-        families: 0,
         known: Map<u32, ListFont>.new(),
         letters: Map<LetterKey, Letter>.new(),
     }
     fonts->declare(FAMILIES[SANS], own_font(SANS))
     fonts->declare(FAMILIES[MONO], own_font(MONO))
     return fonts
+}
+
+fn (f: mut Fonts)->open_folders(io: std::Io) !ListError {
+    let folders: List<String> = mem::replace(mut f.folders, List<String>.new())
+    let cause: ?std::IoError = f.system->add_dirs(folders, io).error
+    if cause != null {
+        return ListError.Machine{ why: "${cause}" }
+    }
+    f.letters->clear()
+    var sets = List<gfx::FontSet>.new()
+    for i in 0..<f.files.len() {
+        let one: FileFont = f.files[i].clone()
+        sets->push(f->select(one.family, one.weight, one.wishes))
+    }
+    var ids = List<u32>.new()
+    for e in f.known.entries() {
+        if e.value.kind == FontKind.File {
+            ids->push(e.key)
+        }
+    }
+    for id in ids {
+        let font: mut ListFont = mut f.known->at(id)
+        font.set = sets[font.file]
+    }
 }
 
 fn (f: mut Fonts)->declare(family: String, file: own List<u8>) bool {
@@ -127,15 +168,16 @@ fn (f: mut Fonts)->add(r: mut Reader) !ListError {
     if r.bad {
         return
     }
-    var font = ListFont{ kind: FontKind.File, set: 0, weight: weight, slant: slant }
+    var font = ListFont{ kind: FontKind.File, file: 0, set: 0, weight: weight, slant: slant }
     match kind {
         0 => {
-            f.families += 1
-            let family: String = "file ${f.families}"
+            let family: String = "file ${f.files.len()}"
             if !f->declare(family, own file) {
                 return ListError.Unreadable{ what: "font", id: id }
             }
             font.set = f->select(family, weight, wishes)
+            font.file = f.files.len()
+            f.files->push(FileFont{ family: own family, weight: weight, wishes: own wishes })
         }
         1, 3 => font.kind = FontKind.Stand{ family: SANS, shrink: SANS_SHRINK, optical: true }
         2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
@@ -181,8 +223,18 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, text: String) Letter in f {
     if f.letters.get(key) == null {
         var runs = List<gfx::GlyphRun>.new()
         f.system->shape(set, KEPT_SIZE, text, gfx::TextOptions{ .. }, mut runs)
-        var letter = Letter{ path: raster::Path.new(), advance: 0.0, pictures: false }
+        var letter = Letter{
+            path: raster::Path.new(),
+            advance: 0.0,
+            pictures: false,
+            missing: text.contains(AS_PICTURE),
+        }
         for run in runs {
+            for g in run.glyphs {
+                if g.id == 0 {
+                    letter.missing = true
+                }
+            }
             if f.system.has_pictures(run.font) {
                 letter.pictures = true
             } else {

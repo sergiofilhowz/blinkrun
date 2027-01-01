@@ -481,7 +481,10 @@ fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
             out.r = Request.of(p.decl, m->pack_here(0), 0, m.mark())
             return out
         }
-        return Aim.at(m->global_place(p.decl))
+        var out: Aim = Aim.at(m->global_place(p.decl))
+        // `let x: [Int]`, which gets its value further down
+        out.safe = !m.w.has_value(p.decl)
+        return out
     }
     let pack: u32 = m->pack_here(p.pack)
     let owner: u32 = m->owner_type(p, pack)
@@ -942,6 +945,10 @@ fn (m: Maker).is_main(d: lang::Decl) bool {
 }
 
 fn (m: mut Maker)->global_place(decl: u32) Val {
+    let c_name: String = m.c_name_of(m.w.decl(decl).mods)
+    if c_name.len() > 0 {
+        return m->c_place(decl, c_name)
+    }
     let at: u64 = m->global_at(decl)
     if raw::get64(at) != 1 && !m.w.is_main(decl) {
         let ready: u32 = m.c->label()
@@ -961,6 +968,23 @@ fn (m: mut Maker)->global_place(decl: u32) Val {
     }
     let base: u32 = m.c->number(i64(at))
     var out: Val = Val.memory(type, base, 16)
+    out.shaky = true
+    return out
+}
+
+// A variable of a module in C
+fn (m: mut Maker)->c_place(decl: u32, name: String) Val {
+    let type: u32 = m->kept_type(decl, lang::NO_GENERICS, m->pack_here(0))
+    let module: u32 = m.w.modules[usize(m.w.module_of(decl))].c
+    var at: ?u64 = null
+    if module != 0 {
+        at = m.w.c->variable_in(module - 1, name)
+    }
+    if at == null {
+        m->unready("the C variable `${name}`")
+        return Val.nothing(type)
+    }
+    var out: Val = Val.memory(type, m.c->number(i64.wrap(at)), 0)
     out.shaky = true
     return out
 }

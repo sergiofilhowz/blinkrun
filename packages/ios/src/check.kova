@@ -1,0 +1,56 @@
+import ios::project
+import std
+import std::env
+import std::time
+import swiftc::lang
+
+// `blinkrun ios check`: the types of every line, where running only looks at what is reached.
+
+fn (o: Order).run_check(io: std::Io) u8!Failure {
+    let from: std::Instant = time::monotonic(io)
+    var plan: project::Plan = try o.read_plan(io)
+    // For work on the compiler: a file that is checked as if it were another module of the project
+    let probe: String = env::get("BLINKRUN_IOS_PROBE", io) ?? ""
+    if probe != "" {
+        var m: project::Module = project::Module.of("Probe")
+        m.files->push(probe.clone())
+        m.main = true
+        m.words->push("DEBUG")
+        plan.modules->push(own m)
+    }
+    var w: lang::Program = try read_tests(plan, io)
+    w->link()
+    var out: String = problems_of(w, w.problems.len())
+    if out != "" {
+        out->append("\n")
+    }
+    var total: usize = w.problems.len()
+    var bodies: usize = 0
+    for m in plan.modules {
+        if o.wanted.len() == 0 && m.outside && !o.all {
+            continue
+        }
+        if o.wanted.len() > 0 && !o.wanted.contains(m.name) {
+            continue
+        }
+        if m.files.len() == 0 {
+            continue
+        }
+        w.problems->clear()
+        let of: u32 = w->module_named(m.name)
+        let count: usize = w->check_modules([of])
+        bodies += count
+        total += w.problems.len()
+        if w.problems.len() > 0 {
+            out->append("${problems_of(w, w.problems.len())}\n")
+        }
+        out->append(
+            "${m.name}: ${plural(m.files.len(), "file", "files")}, ${plural(count, "body", "bodies")}, ${plural(w.problems.len(), "problem", "problems")}\n",
+        )
+    }
+    out->append(
+        "${plural(bodies, "body", "bodies")}, ${plural(total, "problem", "problems")} (${duration_text(time::monotonic(io) - from)})\n",
+    )
+    try say(out, io)
+    return u8(total > 0)
+}

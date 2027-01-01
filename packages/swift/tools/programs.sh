@@ -16,7 +16,10 @@ if [ $# -eq 0 ]; then
     for file in programs/*.swift; do names+=("$(basename "$file" .swift)"); done
 fi
 
+# What a program has in C is in the folder `programs/<name>.c`.
 run() {
+    local c=()
+    [ -d "programs/$1.c" ] && c=("--c=programs/$1.c")
     local file=programs/$1.swift with name
     with=$(sed -n '1s|^// with ||p' "$file")
     if [ -n "$with" ]; then
@@ -25,7 +28,7 @@ run() {
         cat "$file" >>"$out/made/$1.swift"
         file=$out/made/$1.swift
     fi
-    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib --lib=../../ios/modules "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib --lib=../../ios/modules "${c[@]}" "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
     echo "exit $?" >>"$out/$1.out"
 }
 

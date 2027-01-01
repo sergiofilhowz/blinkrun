@@ -1,0 +1,204 @@
+import ios::library
+import ios::workers
+import std
+import std::env
+import std::json
+import std::path
+import std::serde
+import swiftc::lang
+import swiftc::run
+import swiftc::sources
+
+// A Package.swift is a program: a worker runs it, with a module PackageDescription of ours that
+// prints what it says as JSON.
+
+struct Manifest {
+    folder: String,
+    // What others call it: the last part of where it is from, in small letters
+    identity: String,
+    says: json::Value,
+    // `// swift-tools-version: 6.0`
+    tools: [2]u32,
+}
+
+fn (m: Manifest).name() String {
+    return text_at(m.says, "name")
+}
+
+fn text_at(v: json::Value, name: String) String {
+    let found: ?json::Value = v.get(name)
+    if found == null {
+        return ""
+    }
+    return (found.text() ?? "").clone()
+}
+
+fn items_at(v: json::Value, name: String) List<json::Value> {
+    var out = List<json::Value>.new()
+    let found: ?json::Value = v.get(name)
+    if found == null {
+        return out
+    }
+    var i: usize = 0
+    for {
+        let one: ?json::Value = found.item(i)
+        if one == null {
+            return out
+        }
+        out->push(one.clone())
+        i += 1
+    }
+}
+
+fn texts_at(v: json::Value, name: String) List<String> {
+    var out = List<String>.new()
+    for one in items_at(v, name) {
+        out->push((one.text() ?? "").clone())
+    }
+    return out
+}
+
+// The version of the compiler that we stand in for
+const OURS: [2]u32 = [6, 4]
+
+fn is_later(a: [2]u32, b: [2]u32) bool {
+    return a[0] > b[0] || (a[0] == b[0] && a[1] > b[1])
+}
+
+// The manifest of a folder that is for the newest compiler, but none newer than ours:
+// `Package@swift-5.9.swift` stands for `Package.swift` there.
+fn manifest_in(folder: String, io: std::Io) ?String {
+    var best: ?String = null
+    var version: [2]u32 = [0, 0]
+    for one in entries(folder, io) {
+        if !one.name.starts_with("Package@swift-") || !one.name.ends_with(".swift") {
+            continue
+        }
+        let of: [2]u32 = language_of(one.name.trim_prefix("Package@swift-").trim_suffix(".swift"))
+        if !is_later(of, OURS) && is_later(of, version) {
+            best = "${folder}/${one.name}"
+            version = of
+        }
+    }
+    let plain: String = "${folder}/Package.swift"
+    if !is_file(plain, io) {
+        return best
+    }
+    if best == null {
+        return plain
+    }
+    let text: String!ProjectError = read_text(plain, io)
+    if text.error == null && is_later(tools_of(text), version) {
+        return plain
+    }
+    return best
+}
+
+fn tools_of(text: String) [2]u32 {
+    for line in text.lines() {
+        let at: ?std::Cut = line.cut("swift-tools-version")
+        if at != null && line.trim_start().starts_with("//") {
+            let said: String = at.after.trim_start().trim_prefix(":").trim().clone()
+            let plain: ?std::Cut = said.cut(";")
+            if plain != null {
+                return language_of(plain.before)
+            }
+            return language_of(said)
+        }
+        if line.trim() != "" {
+            break
+        }
+    }
+    return [3, 1]
+}
+
+struct Asked {
+    folder: String,
+    identity: String,
+    tools: [2]u32,
+    worker: workers::Worker,
+}
+
+// Reads the manifests of some folders at once; beside each folder what others call it.
+fn read_manifests(folders: []String, names: []String, io: std::Io) List<Manifest>!ProjectError {
+    var asked = List<Asked>.new()
+    for i, folder in folders {
+        let file: ?String = manifest_in(folder, io)
+        if file == null {
+            return wrong("${folder} has no Package.swift")
+        }
+        let text: String = try read_text(file, io)
+        let begun: workers::Begun = workers::begin(folder)
+        match begun {
+            workers::Begun.Here => {
+                asked->push(
+                    Asked{
+                        folder: folder.clone(),
+                        identity: names[i].clone(),
+                        tools: tools_of(text),
+                        worker: begun.worker,
+                    },
+                )
+            }
+            workers::Begun.There => {
+                let code: u8!std::IoError = run_manifest(file, text, folder, io)
+                if code.error != null {
+                    workers::leave(1)
+                } else {
+                    workers::leave(i32(code))
+                }
+            }
+            workers::Begun.None => return wrong("there is no room for another process")
+        }
+    }
+    var out = List<Manifest>.new()
+    for one in asked {
+        var said = List<u8>.new()
+        for !one.worker.read_output(mut said) {
+            workers::wait([one.worker], 1000)
+        }
+        let end: workers::End = one.worker.end()
+        let text: String = String.from(own said)
+        if end.code != 0 {
+            return wrong("${one.folder}/Package.swift:\n${text}")
+        }
+        let says: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+        if says.error != null {
+            return wrong(
+                "${one.folder}/Package.swift said nothing of a package: ${says.error}\n${text}",
+            )
+        }
+        out->push(
+            Manifest{
+                folder: one.folder.clone(),
+                identity: one.identity.clone(),
+                says: says.clone(),
+                tools: one.tools,
+            },
+        )
+    }
+    return out
+}
+
+fn run_manifest(file: String, text: String, folder: String, io: std::Io) u8!std::IoError {
+    var all: sources::Sources = sources::Sources.new()
+    // A manifest runs on the machine that builds, which has to be a Mac for an iPhone's app.
+    all.system = "macOS"
+    try library::add_to(mut all, io)
+    let whole: String = "${text}\n_tellPackage()\n"
+    all->add_module(
+        "main",
+        List<sources::File>.from([sources::File{ path: file.clone(), text: own whole }]),
+    )
+    var w: lang::Program = all->program(["main", "PackageDescription"])
+    w.files[w.files.len() - 1].main = true
+    w->link()
+    var r: run::Runner = run::Runner.new(own w)
+    r.program = path::basename(file).clone()
+    r.arguments->push(path::basename(file).clone())
+    for e in env::all(io).entries() {
+        r.environment->push("${e.key}=${e.value}")
+    }
+    r.environment->push("BLINKRUN_PACKAGE=${folder}")
+    return try r->run_main(io)
+}

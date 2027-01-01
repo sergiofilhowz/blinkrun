@@ -34,25 +34,13 @@ const GLOW: f32 = 2.0
 const LINE: f32 = 1.15
 const HAIR: f32 = 0.667
 
-fn blurred(ground: gfx::Surface, sigma: f32, inside: raster::Rect) gfx::Surface {
-    if sigma <= 0.0 {
-        return ground.clone()
-    }
-    var p = gfx::Painter.over(ground.clone())
-    p->begin_layer(
-        null,
-        gfx::LayerOptions{
-            filters: List<gfx::Filter>.from([gfx::Filter.Blur{ x: sigma, y: sigma }]),
-            keep_below: true,
-            mirror: inside,
-            ..
-        },
-    )
-    return p->finish()
-}
+// How many rows of the glass are made at once.
+const BAND: usize = 128
+// Of a px that no edge is near to
+const FAR: i16 = 32767
 
-// The same for a part of the ground, with what is around it: made small first, since nobody sees
-// the px of a wide blur.
+// A part of the ground blurred with what is around it: made small first, since nobody sees the px
+// of a wide blur.
 fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
     let seen: raster::Region = h.painter.clip_region()
     let more: i32 = i32(math::ceil(sigma * 2.5))
@@ -85,8 +73,10 @@ fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
             low.pixels[usize(y) * usize(low.width) + usize(x)] = p
         }
     }
-    let whole = raster::Rect{ left: 0.0, top: 0.0, right: f32(low.width), bottom: f32(low.height) }
-    low = blurred(low, sigma / f32(step), whole)
+    low->blur_mirrored(
+        raster::Region{ left: 0, top: 0, right: i32(low.width), bottom: i32(low.height) },
+        sigma / f32(step),
+    )
     var out = gfx::Surface.new(u32(area.right - area.left), u32(area.bottom - area.top))
     for y in 0..<out.height {
         let at_y: f32 = (f32(i32(y) + area.top - from.top) + 0.5) / f32(step) - 0.5
@@ -104,13 +94,32 @@ fn (h: Hand).spread(area: raster::Region, sigma: f32) gfx::Surface {
     return out
 }
 
-// Where the edge of a mask is from each px.
+// What is known of a px on the edge of a shape: which way is in, and how far inside its middle is.
+struct Rim {
+    x: f32,
+    y: f32,
+    lift: f32,
+}
+
+// Where the edge is from each px of a mask.
 struct Edge {
-    // How far, in px and above 0 inside.
-    away: List<f32>,
+    // The steps from the px of the edge that is nearest to this one
+    dx: List<i16>,
+    dy: List<i16>,
+    // Of a px of the edge its place in `rims`, which are in order of their places.
+    rims: List<Rim>,
+    rim_places: List<u32>,
+    // Where those of each row start
+    rows: List<usize>,
+    width: usize,
+}
+
+struct Side {
+    // How far the edge is, in px and above 0 inside.
+    away: f32,
     // Which way is in, as at the px of the edge that is nearest.
-    x: List<f32>,
-    y: List<f32>,
+    x: f32,
+    y: f32,
 }
 
 // The nearest px of the edge is handed on from neighbour to neighbour. How much of that one is
@@ -118,18 +127,16 @@ struct Edge {
 fn Edge.of(mask: gfx::Surface) Edge {
     let width: usize = usize(mask.width)
     let height: usize = usize(mask.height)
-    let far: f32 = 1.0e6
-    let all: usize = width * height
-    var walk = Walk{
-        dx: List<f32>.filled(all, far),
-        dy: List<f32>.filled(all, far),
-        from: List<u32>.filled(all, 0),
+    var out = Edge{
+        dx: List<i16>.filled(width * height, FAR),
+        dy: List<i16>.filled(width * height, FAR),
+        rims: List<Rim>.new(),
+        rim_places: List<u32>.new(),
+        rows: List<usize>.new(),
         width: width,
     }
-    var lift = List<f32>.filled(all, 0.0)
-    var nx = List<f32>.filled(all, 0.0)
-    var ny = List<f32>.filled(all, 0.0)
     for y in 0..<height {
+        out.rows->push(out.rims.len())
         for x in 0..<width {
             let i: usize = y * width + x
             let cover: u32 = mask.pixels[i] >> 24
@@ -163,73 +170,87 @@ fn Edge.of(mask: gfx::Surface) Edge {
                 gx /= long
                 gy /= long
             }
-            nx[i] = gx
-            ny[i] = gy
-            walk.dx[i] = 0.0
-            walk.dy[i] = 0.0
-            walk.from[i] = u32(i)
-            lift[i] = (f32(cover) / 255.0 - 0.5) * math::max(math::abs(gx) + math::abs(gy), 1.0)
+            out.dx[i] = 0
+            out.dy[i] = 0
+            out.rim_places->push(u32(x))
+            out.rims->push(
+                Rim{
+                    x: gx,
+                    y: gy,
+                    lift: (f32(cover) / 255.0 - 0.5)
+                    * math::max(math::abs(gx) + math::abs(gy), 1.0),
+                },
+            )
         }
     }
-    walk->go(height)
-    var out = Edge{ away: List<f32>.new(), x: List<f32>.new(), y: List<f32>.new() }
-    out.away->reserve(all)
-    out.x->reserve(all)
-    out.y->reserve(all)
-    for i in 0..<all {
-        let from: usize = usize(walk.from[i])
-        let dx: f32 = walk.dx[i]
-        let dy: f32 = walk.dy[i]
-        let long: f32 = math::sqrt(dx * dx + dy * dy)
-        // Near it the edge is as good as straight.
-        let along: f32 = math::abs(dx * nx[from] + dy * ny[from])
-        let near: f32 = math::clamp((12.0 - long) / 8.0, 0.0, 1.0)
-        let d: f32 = long + (along - long) * near
-        if (mask.pixels[i] >> 24) > 0 {
-            out.away->push(d + lift[from])
+    out.rows->push(out.rims.len())
+    out->hand_on(height)
+    return out
+}
+
+// What was said of the px of the edge at (x, y)
+fn (e: Edge).rim(x: usize, y: usize) Rim {
+    var low: usize = e.rows[y]
+    var high: usize = e.rows[y + 1]
+    for high - low > 1 {
+        let middle: usize = (low + high) / 2
+        if usize(e.rim_places[middle]) <= x {
+            low = middle
         } else {
-            out.away->push(lift[from] - d)
+            high = middle
         }
-        if long > 12.0 {
-            out.x->push(dx / long)
-            out.y->push(dy / long)
-        } else {
-            out.x->push(nx[from])
-            out.y->push(ny[from])
-        }
+    }
+    return e.rims[low]
+}
+
+// Null where no edge is near.
+fn (e: Edge).side(x: usize, y: usize, inside: bool) ?Side {
+    let i: usize = y * e.width + x
+    if e.dx[i] == FAR {
+        return null
+    }
+    let over: i32 = i32(e.dx[i])
+    let down: i32 = i32(e.dy[i])
+    let rim: Rim = e.rim(usize(i32(x) - over), usize(i32(y) - down))
+    let dx: f32 = f32(over)
+    let dy: f32 = f32(down)
+    let long: f32 = math::sqrt(dx * dx + dy * dy)
+    // Near it the edge is as good as straight.
+    let along: f32 = math::abs(dx * rim.x + dy * rim.y)
+    let near: f32 = math::clamp((12.0 - long) / 8.0, 0.0, 1.0)
+    let d: f32 = long + (along - long) * near
+    var out = Side{ away: rim.lift - d, x: rim.x, y: rim.y }
+    if inside {
+        out.away = d + rim.lift
+    }
+    if long > 12.0 {
+        out.x = dx / long
+        out.y = dy / long
     }
     return out
 }
 
-struct Walk {
-    // From the px of the edge to this one.
-    dx: List<f32>,
-    dy: List<f32>,
-    from: List<u32>,
-    width: usize,
-}
-
-fn (w: mut Walk)->go(height: usize) {
-    let width: usize = w.width
+fn (e: mut Edge)->hand_on(height: usize) {
+    let width: usize = e.width
     for y in 0..<height {
         for x in 0..<width {
             let i: usize = y * width + x
             if x > 0 {
-                w->ask(i, i - 1, 1.0, 0.0)
+                e->ask(i, i - 1, 1, 0)
             }
             if y > 0 {
-                w->ask(i, i - width, 0.0, 1.0)
+                e->ask(i, i - width, 0, 1)
                 if x > 0 {
-                    w->ask(i, i - width - 1, 1.0, 1.0)
+                    e->ask(i, i - width - 1, 1, 1)
                 }
                 if x + 1 < width {
-                    w->ask(i, i - width + 1, -1.0, 1.0)
+                    e->ask(i, i - width + 1, -1, 1)
                 }
             }
         }
         for back in 1..<width {
             let i: usize = y * width + width - 1 - back
-            w->ask(i, i + 1, -1.0, 0.0)
+            e->ask(i, i + 1, -1, 0)
         }
     }
     for up in 0..<height {
@@ -238,31 +259,35 @@ fn (w: mut Walk)->go(height: usize) {
             let x: usize = width - 1 - back
             let i: usize = y * width + x
             if x + 1 < width {
-                w->ask(i, i + 1, -1.0, 0.0)
+                e->ask(i, i + 1, -1, 0)
             }
             if y + 1 < height {
-                w->ask(i, i + width, 0.0, -1.0)
+                e->ask(i, i + width, 0, -1)
                 if x > 0 {
-                    w->ask(i, i + width - 1, 1.0, -1.0)
+                    e->ask(i, i + width - 1, 1, -1)
                 }
                 if x + 1 < width {
-                    w->ask(i, i + width + 1, -1.0, -1.0)
+                    e->ask(i, i + width + 1, -1, -1)
                 }
             }
         }
         for x in 1..<width {
-            w->ask(y * width + x, y * width + x - 1, 1.0, 0.0)
+            e->ask(y * width + x, y * width + x - 1, 1, 0)
         }
     }
 }
 
-fn (w: mut Walk)->ask(i: usize, other: usize, x: f32, y: f32) {
-    let to_x: f32 = w.dx[other] + x
-    let to_y: f32 = w.dy[other] + y
-    if to_x * to_x + to_y * to_y < w.dx[i] * w.dx[i] + w.dy[i] * w.dy[i] {
-        w.dx[i] = to_x
-        w.dy[i] = to_y
-        w.from[i] = w.from[other]
+fn (e: mut Edge)->ask(i: usize, other: usize, x: i32, y: i32) {
+    if e.dx[other] == FAR {
+        return
+    }
+    let to_x: i32 = i32(e.dx[other]) + x
+    let to_y: i32 = i32(e.dy[other]) + y
+    let now_x: i32 = i32(e.dx[i])
+    let now_y: i32 = i32(e.dy[i])
+    if e.dx[i] == FAR || to_x * to_x + to_y * to_y < now_x * now_x + now_y * now_y {
+        e.dx[i] = i16(to_x)
+        e.dy[i] = i16(to_y)
     }
 }
 
@@ -331,88 +356,54 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     let ground: gfx::Surface = h.painter.seen_in(area)
     let left: f32 = f32(area.left)
     let top: f32 = f32(area.top)
-    let inside = raster::Rect{
-        left: math::max(box.left - left, 0.0),
-        top: math::max(box.top - top, 0.0),
-        right: math::min(box.right - left, f32(ground.width)),
-        bottom: math::min(box.bottom - top, f32(ground.height)),
-    }
-    var wide = gfx::Surface.new(0, 0)
-    var narrow = gfx::Surface.new(0, 0)
-    if g.open {
-        wide = h.spread(area, g.wide * scale)
-        narrow = h.spread(area, g.narrow * scale)
-    } else {
-        wide = blurred(ground, g.wide * scale, inside)
-        narrow = blurred(ground, g.narrow * scale, inside)
-    }
-    var cut = gfx::Painter.new(ground.width, ground.height)
-    cut->translate(-left, -top)
-    cut->transform(m)
-    cut->fill_path(shape.path(), raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
-    let mask: gfx::Surface = cut->finish()
-    let edge = Edge.of(mask)
+    let inside: raster::Region = raster::Rect{
+        left: math::round(math::max(box.left - left, 0.0)),
+        top: math::round(math::max(box.top - top, 0.0)),
+        right: math::round(math::min(box.right - left, f32(ground.width))),
+        bottom: math::round(math::min(box.bottom - top, f32(ground.height))),
+    }.region(
+        raster::Region{ left: 0, top: 0, right: i32(ground.width), bottom: i32(ground.height) },
+    )
+    let body: gfx::Surface = h.body(ground, area, inside, scale, g)
+    let path: raster::Path = shape.path()
     let width: usize = usize(ground.width)
     let height: usize = usize(ground.height)
-    // The plain middle first: both blurs together, in the glass's own tone.
-    var body = gfx::Surface.new(ground.width, ground.height)
-    for i in 0..<(width * height) {
-        body.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i])
-    }
     // What fades as one is drawn by itself first, and then nothing of the ground may be in it but
     // under the glass.
     let alone: bool = h.painter.in_layer()
-    var out = gfx::Surface.new(0, 0)
+    var out: gfx::Surface = own ground
     if alone {
-        out = gfx::Surface.new(ground.width, ground.height)
-    } else {
-        out = ground.clone()
+        for p in mut out.pixels {
+            p.* = 0
+        }
     }
-    for y in 0..<height {
-        for x in 0..<width {
-            let i: usize = y * width + x
-            let cover: u32 = mask.pixels[i] >> 24
-            let d: f32 = edge.away[i] / scale
-            if cover == 0 && d < -HAIR - 0.2 {
-                continue
+    // Beyond this an edge isn't seen.
+    let far: usize = usize(math::ceil(math::max(g.reach, GLOW * 6.0) * scale)) + 4
+    for band in 0..<((height + BAND - 1) / BAND) {
+        let first: usize = band * BAND
+        let last: usize = math::min(first + BAND, height)
+        let from: usize = math::max(first, far) - far
+        var cut = gfx::Painter.new(u32(width), u32(math::min(last + far, height) - from))
+        cut->translate(-left, -top - f32(from))
+        cut->transform(m)
+        cut->fill_path(path, raster::FillRule.NonZero, gfx::Paint.solid(gfx::BLACK))
+        let mask: gfx::Surface = cut->end()
+        let edge = Edge.of(mask)
+        for y in first..<last {
+            let row: usize = y * width
+            for x in 0..<width {
+                let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
+                out.pixels[row + x] = g.seen(
+                    body,
+                    edge.side(x, y - from, cover > 0),
+                    x,
+                    y,
+                    cover,
+                    out.pixels[row + x],
+                    alone,
+                    scale,
+                )
             }
-            if d > g.reach && d > GLOW * 6.0 {
-                out.pixels[i] = body.pixels[i]
-                continue
-            }
-            let nx: f32 = edge.x[i]
-            let ny: f32 = edge.y[i]
-            var ink: Light3 = sample(body, f32(x), f32(y))
-            if g.reach > 0.0 && d < g.reach && d > -1.0 {
-                let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
-                let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
-                ink = sample(body, f32(x) + nx * bend, f32(y) + ny * bend)
-            }
-            let light: f32 = ny * ny
-            let near: f32 = math::max(d, 0.0)
-            let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
-            let shine: f32 = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
-            var under: u32 = 0
-            if !alone {
-                under = ground.pixels[i]
-            }
-            if cover < 255 && d > -HAIR - 0.2 {
-                let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)
-                let half: f32 = 0.5 + 0.5 * math::clamp((d + 0.5) * 3.0, 0.0, 1.0)
-                let dark: f32 = (g.side * nx * nx + g.cap * light) * half * fade
-                if alone {
-                    under = gfx::pack(0, 0, 0, byte_of(dark))
-                } else {
-                    under = darkened(under, dark)
-                }
-            }
-            let p: u32 = gfx::pack(
-                byte_of(ink.r + shine),
-                byte_of(ink.g + shine),
-                byte_of(ink.b + shine),
-                255,
-            )
-            out.pixels[i] = mixed(p, under, cover)
         }
     }
     h.painter->save()
@@ -420,15 +411,10 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
     let to = raster::Rect{
         left: left,
         top: top,
-        right: left + f32(ground.width),
-        bottom: top + f32(ground.height),
+        right: left + f32(width),
+        bottom: top + f32(height),
     }
-    let whole = raster::Rect{
-        left: 0.0,
-        top: 0.0,
-        right: f32(ground.width),
-        bottom: f32(ground.height),
-    }
+    let whole = raster::Rect{ left: 0.0, top: 0.0, right: f32(width), bottom: f32(height) }
     h.painter->draw_image(
         out,
         whole,
@@ -437,6 +423,88 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass) {
         gfx::Paint.solid(gfx::BLACK),
     )
     h.painter->restore()
+}
+
+// The plain middle: both blurs together, in the glass's own tone.
+fn (h: Hand).body(
+    ground: gfx::Surface,
+    area: raster::Region,
+    inside: raster::Region,
+    scale: f32,
+    g: Glass,
+) gfx::Surface {
+    var wide = gfx::Surface.new(0, 0)
+    var narrow = gfx::Surface.new(0, 0)
+    if g.open {
+        wide = h.spread(area, g.wide * scale)
+        narrow = h.spread(area, g.narrow * scale)
+    } else {
+        wide = ground.clone()
+        wide->blur_mirrored(inside, g.wide * scale)
+        narrow = ground.clone()
+        narrow->blur_mirrored(inside, g.narrow * scale)
+    }
+    for i in 0..<narrow.pixels.len() {
+        narrow.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i])
+    }
+    return narrow
+}
+
+// A px of the glass or beside it, over what is `under` it.
+fn (g: Glass).seen(
+    body: gfx::Surface,
+    side: ?Side,
+    x: usize,
+    y: usize,
+    cover: u32,
+    ground: u32,
+    alone: bool,
+    scale: f32,
+) u32 {
+    let i: usize = y * usize(body.width) + x
+    if side == null {
+        if cover == 0 {
+            return ground
+        }
+        return body.pixels[i]
+    }
+    let d: f32 = side.away / scale
+    if cover == 0 && d < -HAIR - 0.2 {
+        return ground
+    }
+    if d > g.reach && d > GLOW * 6.0 {
+        return body.pixels[i]
+    }
+    let nx: f32 = side.x
+    let ny: f32 = side.y
+    var ink: Light3 = sample(body, f32(x), f32(y))
+    if g.reach > 0.0 && d < g.reach && d > -1.0 {
+        let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
+        let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
+        ink = sample(body, f32(x) + nx * bend, f32(y) + ny * bend)
+    }
+    let light: f32 = ny * ny
+    let near: f32 = math::max(d, 0.0)
+    let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
+    let shine: f32 = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
+    var under: u32 = ground
+    if cover < 255 && d > -HAIR - 0.2 {
+        let fade: f32 = math::clamp((d + HAIR + 0.17) / 0.33, 0.0, 1.0)
+        let half: f32 = 0.5 + 0.5 * math::clamp((d + 0.5) * 3.0, 0.0, 1.0)
+        let dark: f32 = (g.side * nx * nx + g.cap * light) * half * fade
+        if alone {
+            under = gfx::pack(0, 0, 0, byte_of(dark))
+        } else {
+            under = darkened(under, dark)
+        }
+    }
+    let p: u32 = gfx::pack(
+        byte_of(ink.r + shine),
+        byte_of(ink.g + shine),
+        byte_of(ink.b + shine),
+        255,
+    )
+    return mixed(p, under, cover)
 }
 
 fn (g: Glass).toned(near: u32, far: u32) u32 {
