@@ -1,0 +1,14 @@
+40 15 0
+10 10 of 0...10 10
+x Raised<String>(wrappedValue: "x") 4 Raised<Int>(wrappedValue: 4)
+4 1 3 Box(_a: main.Raised<Swift.Int>(wrappedValue: 3), _b: main.Raised<Swift.Int>(wrappedValue: 2))
+[41, 41]
+did 3 4
+did 4 5
+did 5 2
+will 2
+100 101 102
+1 3 6
+1 0 -1
+102 [702, 9] (Int, Int...) -> Int
+exit 0

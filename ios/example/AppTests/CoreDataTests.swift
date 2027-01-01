@@ -116,6 +116,77 @@ import XCTest
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
 
+    /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
+    func testASaveThatIsCutShortIsNone() throws {
+        let c = try container(), x = c.viewContext, file = folder.appendingPathComponent("Shelf.sqlite")
+        work("First", in: x)
+        try x.save()
+        let before = try Data(contentsOf: file).count
+        guard try Data(contentsOf: file).starts(with: Data("blinkrun store".utf8)) else { throw XCTSkip("SQLite's own files are its own matter") }
+        let w = Writer(context: x)
+        w.name = "Ann"
+        work("Second " + String(repeating: "x", count: 300), of: w, in: x)
+        try x.save()
+        let all = try Data(contentsOf: file)
+        XCTAssertGreaterThan(all.count, before + 300)
+        func titles(_ c: NSPersistentContainer) throws -> [String] { try c.viewContext.fetch(Work.fetchRequest()).map { String(($0.title ?? "").prefix(6)) }.sorted() }
+        for n in stride(from: before, through: all.count, by: 1) {
+            try all.prefix(n).write(to: folder.appendingPathComponent("Cut.sqlite"))
+            let cut = try container("Cut")
+            XCTAssertEqual(try titles(cut), n == all.count ? ["First", "Second"] : ["First"], "after \(n) of \(all.count)")
+            XCTAssertEqual(try cut.viewContext.count(for: Writer.fetchRequest()), n == all.count ? 1 : 0)
+            guard n % 50 == 0, n < all.count else { continue }
+            work("Third", in: cut.viewContext)
+            try cut.viewContext.save()
+            XCTAssertEqual(try titles(container("Cut")), ["First", "Third"])
+        }
+    }
+    func testAClassHasRulesOfItsOwn() throws {
+        let x = try container().viewContext, w = work("banned", in: x)
+        XCTAssertThrowsError(try x.save()) { e in XCTAssertEqual((e as NSError).domain, "Shelf"); XCTAssertEqual((e as NSError).code, 7) }
+        w.title = "fine"
+        try x.save()
+        var v: AnyObject? = "banned" as NSString
+        XCTAssertThrowsError(try w.validateValue(&v, forKey: "title"))
+        v = "other" as NSString
+        XCTAssertNoThrow(try w.validateValue(&v, forKey: "title"))
+        XCTAssertEqual(w.title, "fine")
+    }
+
+    /// A table that shows what a store has, as Apple's templates do it: the controller gives the whole as names.
+    private final class Shows: NSObject, NSFetchedResultsControllerDelegate {
+        let table = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), x: NSManagedObjectContext
+        var log: [String] = []
+        private lazy var source = UITableViewDiffableDataSource<String, NSManagedObjectID>(tableView: table) { [x] t, p, id in
+            let cell = t.dequeueReusableCell(withIdentifier: "c", for: p)
+            cell.textLabel?.text = ((try? x.existingObject(with: id)) as? Work)?.title
+            return cell
+        }
+        init(_ x: NSManagedObjectContext) { self.x = x; super.init(); table.register(UITableViewCell.self, forCellReuseIdentifier: "c") }
+        func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChangeContentWith snapshot: NSDiffableDataSourceSnapshotReference) {
+            log.append("snapshot \(snapshot.sectionIdentifiers) \(snapshot.numberOfItems)")
+            source.apply(snapshot as NSDiffableDataSourceSnapshot<String, NSManagedObjectID>, animatingDifferences: false)
+        }
+        func controllerDidChangeContent(_ c: NSFetchedResultsController<any NSFetchRequestResult>) { log.append("did") }
+        var texts: [String] { table.layoutIfNeeded(); return (0..<table.numberOfSections).flatMap { s in (0..<table.numberOfRows(inSection: s)).map { table.cellForRow(at: IndexPath(row: $0, section: s))?.textLabel?.text ?? "-" } } }
+    }
+    func testATableShowsWhatAControllerGivesAsNames() throws {
+        let x = try container().viewContext, shows = Shows(x)
+        _ = (work("b", in: x), work("c", in: x))
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "title", cacheName: nil)
+        c.delegate = shows
+        try c.performFetch()
+        XCTAssertEqual(shows.log, ["snapshot [\"b\", \"c\"] 2"])
+        XCTAssertEqual(shows.texts, ["b", "c"])
+        _ = work("a", in: x)
+        try x.save()
+        XCTAssertEqual(shows.texts, ["a", "b", "c"])
+        XCTAssertFalse(shows.log.contains("did"))
+    }
+
     private final class Seen { var titles: [String] = [], rows: [String] = [], sections: [String] = [], setLong: ((Bool) -> Void)? }
     private struct Shelf: View {
         let seen: Seen
@@ -161,5 +232,12 @@ import XCTest
         x.delete(b)
         try await settle()
         XCTAssertEqual(seen.titles, ["a", "c"])
+    }
+}
+
+/// What an app adds to a class that Xcode writes
+extension Work {
+    @objc func validateTitle(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>) throws {
+        if value.pointee as? String == "banned" { throw NSError(domain: "Shelf", code: 7, userInfo: [NSLocalizedDescriptionKey: "Not that one"]) }
     }
 }

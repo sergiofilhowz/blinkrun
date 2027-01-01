@@ -48,8 +48,11 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
     func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
+    /// It is this layer's turn, which has nothing to lay out, but asked for it.
+    func turns(_ layer: CALayer)
 }
 extension CALayerDelegate {
+    public func turns(_ layer: CALayer) {}
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
@@ -64,20 +67,43 @@ extension CALayerDelegate {
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
+    /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
+    /// What a layout asks for itself waits for the next picture.
     public static func ask() {
         guard pass != nil, Thread.isMainThread, !asked else { return }
-        asked = true
-        Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { now() }
+        (asked, soon) = (true, !isPassing)
+        let mine = turns
+        Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { if asked, turns == mine { now() } }
+        guard ends == nil else { return }
+        ends = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_000) { _, _ in if asked, soon { now() } }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), ends, .commonModes)
     }
+    nonisolated(unsafe) private static var soon = false, turns = 0, ends: CFRunLoopObserver?, firsts: [() -> Void] = []
+    /// At the beginning of the next layout
+    public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
     static func now() {
         guard let pass, Thread.isMainThread else { return }
-        (asked, last, isPassing) = (false, CACurrentMediaTime(), true)
+        guard !isPassing else { return }
+        (asked, last, isPassing, turns) = (false, CACurrentMediaTime(), true, turns + 1)
+        let begins = firsts
+        firsts = []
+        for f in begins { f() }
         MainActor.assumeIsolated { pass() }
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
         for (layer, a) in fresh { a.beginTime = layer.clock(t) }
         fresh = []
         isPassing = false
+        let all = rest
+        rest = []
+        for f in all { f() }
+    }
+    nonisolated(unsafe) private static var rest: [() -> Void] = []
+    /// Once what is asked for by now is laid out; `later`: and once the main queue has had its turn after that.
+    public static func over(later: Bool = false, _ f: @escaping () -> Void) {
+        guard pass != nil else { return after(0, f) }
+        rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
+        ask()
     }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
@@ -247,12 +273,22 @@ extension CALayerDelegate {
     open func setNeedsLayout() { layout_ = true; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
-        if let superlayer, superlayer.layout_ { return superlayer.layoutIfNeeded() }
+        if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }
         layoutDown()
     }
+    /// What its view has to do in its turn, even if there is nothing to lay out
+    @_spi(Modules) public final var isDue = false { didSet { if isDue { Frame.ask() } } }
+    /// It is laying out what is in it: who of those asks for a layout gets its own, and not this one again.
+    private var isLaying = false
     private func layoutDown() {
         var tries = 0
-        while layout_, tries < 100 { layout_ = false; tries += 1; layoutSublayers() }
+        while !isLaying, layout_ || isDue, tries < 100 {
+            let lays = layout_
+            (layout_, isDue, tries) = (false, false, tries + 1)
+            isLaying = true
+            defer { isLaying = false }
+            if lays { layoutSublayers() } else { MainActor.assumeIsolated { delegate?.turns(self) } }
+        }
         if Frame.isPassing { isSeen = true }
         for one in sublayers ?? [] { one.layoutDown() }
     }
@@ -348,6 +384,14 @@ extension CALayerDelegate {
         if let a = action as? CABasicAnimation, a.isAdditive, a.fromValue == nil, let old, let new = shown(key) {
             // What it is short of where it is to be goes away little by little, whatever else moves it at the same time.
             for (key, from, none) in Self.short(key, old, new) {
+                if let both = a.axes, let p = from as? CGPoint {
+                    for (key, far, m) in [(key + ".x", p.x, both.0), (key + ".y", p.y, both.1)] {
+                        let one = a.copied() as! CABasicAnimation
+                        (one.keyPath, one.fromValue, one.toValue, one.meter) = (key, far, CGFloat(0), m)
+                        one.run(forKey: key, object: self, arguments: nil)
+                    }
+                    continue
+                }
                 let a = a.copied() as! CABasicAnimation
                 (a.keyPath, a.fromValue, a.toValue) = (key, from, none)
                 let n = (2...).first { n in !animations.contains { $0.key == (n == 2 ? key : "\(key)-\(n - 1)") } }!
@@ -359,7 +403,7 @@ extension CALayerDelegate {
             // From where it is seen to be, which is on the way if it was moving.
             let new = shown(key), a = a.copied() as! CABasicAnimation
             var from = old
-            if animations.contains(where: { $0.key == key }) {
+            if !a.jumps, animations.contains(where: { $0.key == key }) {
                 Self.quietly { show(old, key) }
                 let undo = enact(Frame.time)
                 from = shown(key)
@@ -393,6 +437,7 @@ extension CALayerDelegate {
         return []
     }
     /// The layer as it shows now: itself, while nothing moves it.
+    @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
     open func presentation() -> Self? {
         guard !animations.isEmpty else { return self }
         let undo = enact(Frame.time), new = Self()

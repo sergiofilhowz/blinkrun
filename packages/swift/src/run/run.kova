@@ -336,6 +336,10 @@ c fn fill_bytes(at: u64, byte: u64, count: u64) u64 {
     return 0
 }
 
+c fn change_word(at: u64, was: u64, now: u64) u64 {
+    return u64(raw::change(at, u32(was), u32(now)))
+}
+
 c fn compare_bytes(a: u64, b: u64, count: u64) u64 {
     return u64.wrap(i64(raw::compare(a, b, count)))
 }
@@ -414,7 +418,7 @@ fn begin_streams(at: u64) {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [59]String = [
+const ASKS: [58]String = [
     "trap",
     "unready",
     "try_failed",
@@ -441,7 +445,6 @@ const ASKS: [59]String = [
     "rt.co_yield",
     "rt.co_watch",
     "rt.co_watched",
-    "rt.scalar_name",
     "rt.message",
     "rt.message_holder",
     "rt.symbol",
@@ -498,6 +501,8 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.str_hash", raw::at4(str_hash))
     r->name("rt.str_find", raw::at6(str_find))
     r->name("rt.mem_find", raw::at5(mem_find))
+    r->name("rt.mem_compare", raw::at3(compare_bytes))
+    r->name("rt.word_change", raw::at3(change_word))
     r->name("rt.str_place", raw::at2(str_place))
     r->name("rt.str_forward", raw::at5(str_forward))
     r->name("rt.str_scalar_count", raw::at4(str_scalar_count))
@@ -515,13 +520,15 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.class_above", raw::at1(class_above))
     r->name("rt.math", raw::at3(math_of))
     r->name("rt.fold", raw::at4(fold_text))
-    r->name("rt.collate", raw::at8(collate))
+    r->name("rt.collate", raw::at6(collate))
+    r->name("rt.order_of", raw::at2(order_of))
     r->name("rt.breaks", raw::at5(breaks))
     r->name("rt.line_breaks", raw::at3(line_breaks))
     r->name("rt.hyphen_cuts", raw::at5(hyphen_cuts))
     r->name("rt.zone", raw::at5(zone_of))
     r->name("rt.language", raw::at5(language_of))
     r->name("rt.words", raw::at2(words_of))
+    r->name("rt.scalar_names", raw::at2(scalar_names))
     r->name("rt.static_bytes", raw::at2(static_bytes))
     r->name("rt.hash_bytes", raw::at2(hash_bytes))
     r->name("rt.text_of_int", raw::at2(text_of_int))
@@ -1022,7 +1029,6 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
         "rt.unpack" => return r->unpack(asked(0), asked(1), asked(2), asked(3))
         "rt.tls" => return r->secure(asked(0), asked(1), asked(2), asked(3), io)
         "rt.rsa_new" => raw::put(asked(1), crypt::rsa_new(usize(asked(0)), io))
-        "rt.scalar_name" => set_words(asked(0), 0, ASCII)
         _ => panic("`${name}` isn't answered")
     }
     return 0

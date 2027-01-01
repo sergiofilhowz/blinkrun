@@ -70,6 +70,11 @@ public enum _Signposts {
         let one = One(type: t, id: id.rawValue, at: DispatchTime.now().uptimeNanoseconds, of: key(to.subsystem, to.category, "\(name)"))
         lock.withLock { all.append(one); if all.count > most { all.removeFirst(most / 2) } }
     }
+    /// What UIKit says of its own: a name that goes on or is over, for that one
+    public static func own(_ t: OSSignpostType, _ name: String, _ whose: AnyObject) {
+        let one = One(type: t, id: UInt64(UInt(bitPattern: ObjectIdentifier(whose))), at: DispatchTime.now().uptimeNanoseconds, of: key("com.apple.UIKit", "UIKit", name))
+        lock.withLock { all.append(one); if all.count > most { all.removeFirst(most / 2) } }
+    }
     public static func of(_ subsystem: String, _ category: String, _ name: String) -> [One] { let k = key(subsystem, category, name); return lock.withLock { all.filter { $0.of == k } } }
     /// When each that was begun and ended did so
     public static func intervals(_ subsystem: String, _ category: String, _ name: String) -> [(UInt64, UInt64)] {

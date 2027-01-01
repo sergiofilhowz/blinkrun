@@ -27,8 +27,10 @@ nonisolated struct SymbolMaker {
         // The form for writing from right to left, by its own name, and the one of a language: the digits, or the mark, in its letters.
         if name.hasSuffix(".rtl") { return part(String(name.dropLast(4)), CGRect(x: -box.maxX, y: box.minY, width: box.width, height: box.height)).map(Self.mirror) }
         let words = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard words.allSatisfy({ !$0.isEmpty }) else { return nil }
         if let p = spoken(words, box, depth) { return p }
-        // x.badge.y
+        // x.badge.y, unless all of it is in a circle
+        if name.contains(".badge."), let last = words.last(where: { $0 != "fill" }), last != "seal", Self.around.contains(last), Symbol.isKnown(name.hasSuffix(".fill") ? String(name.dropLast(6 + last.count)) : String(name.dropLast(1 + last.count))), let e = ring(words, box, depth) { return e }
         if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, depth) }
         if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, depth) }
         if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, depth) }
@@ -36,8 +38,7 @@ nonisolated struct SymbolMaker {
         if let e = ring(words, box, depth) { return e }
         if words.last == "fill", words.count > 1, let p = part(String(name.dropLast(5)), box) { return Self.filled(p, line) }
         if let t = letters(words) { return put(t) }
-        if let two = pair(name, box, depth) { return two }
-        return nil
+        return halved(words, box, depth) ?? pair(name, box, depth) ?? neighbours(words, box, depth)
     }
     private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
         all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
@@ -62,7 +63,7 @@ nonisolated struct SymbolMaker {
     }
     /// A number, or a letter.
     private func letters(_ words: [Substring]) -> SymbolSketch? {
-        guard words.count == 1, let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
+        guard words.count == 1 || words.count == 2 && words[1] == "alt", let w = words.first, w.utf8.count <= 2, w.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) || w.utf8.count == 1 else { return nil }
         return SymbolSketch(Array("T\(w.uppercased()) 50 50 70 f".utf8), weight: stem)
     }
 
@@ -156,6 +157,8 @@ nonisolated struct SymbolMaker {
     private func badge(_ base: String, _ mark: String, _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
         var base = base, mark = mark
         if mark == "fill" { base += ".fill"; mark = "" } else if mark.hasSuffix(".fill"), !Symbol.isKnown(mark) { mark = String(mark.dropLast(5)); if Symbol.isKnown(base + ".fill") { base += ".fill" } }
+        // What these are called where they stand by themselves
+        mark = ["shield.checkmark": "checkmark.shield", "shield.exclamationmark": "exclamationmark.shield", "shield.half.filled": "shield.lefthalf.filled", "shield.leadinghalf": "shield.lefthalf.filled", "shield.trailinghalf": "shield.righthalf.filled", "person.crop": "person.crop.circle"][mark] ?? mark
         let plain = Symbol(base).plain, bare = plain.hasSuffix(".fill") ? plain.dropLast(5) : plain[...], it = Self.corners[bare] ?? (false, mark.isEmpty, 0, 0)
         let s = ink(base), w = min(s.width, box.width), h = min(s.height, box.height), u = 100 * per
         let b = CGRect(x: it.left ? box.maxX - w : box.minX, y: it.top ? box.maxY - h : box.minY, width: w, height: h)
@@ -167,15 +170,47 @@ nonisolated struct SymbolMaker {
         var out = Self.flat(below, 1)
         out.append(SymbolPiece(path: disc, line: line * 1.5, filled: true, cut: .always))
         if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
-        // A sign is cut out of a disc; what is more than a sign stands by itself.
-        let m = ink(mark), k = r * 1.05 / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play"]
+        // A sign is cut out of a disc, as are the hands of a clock; what is more than a sign stands by itself, and is full if there is such a one.
+        let m = ink(mark), k = r * (mark == "clock" ? 1.8 : 1.05) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
         let small = CGRect(x: c.x - m.width * k / 2, y: c.y - m.height * k / 2, width: m.width * k, height: m.height * k)
-        if signs.contains(mark) {
+        if signs.contains(mark) || ["up", "down", "left", "right", "forward", "backward"].contains(where: { mark == "arrow." + $0 || mark == "chevron." + $0 }) || mark == "arrow.up.right" {
             out.append(SymbolPiece(path: disc, line: 0, filled: true))
-            return out + (pieces(mark, in: small, depth: depth + 1) ?? []).map { p in var p = p; p.cut = .always; return p }
+            // A question mark has a curve that would close in such a small one.
+            let inner = SymbolMaker(line: mark == "questionmark" ? min(line, r * 0.2) : line, per: per, weight: weight)
+            return out + (inner.pieces(mark == "automatic" ? "a" : mark, in: small, depth: depth + 1) ?? []).filter { mark != "clock" || !$0.path.isClosed }.map { p in var p = p; p.cut = .sign; return p }
         }
         let g = CGRect(x: c.x - m.width * k * 0.95, y: c.y - m.height * k * 0.95, width: m.width * k * 1.9, height: m.height * k * 1.9)
-        return out + Self.flat(pieces(mark, in: g, depth: depth + 1) ?? [SymbolPiece(path: disc, line: 0, filled: true)], 0)
+        return out + Self.flat((Symbol.isKnown(mark + ".fill") ? pieces(mark + ".fill", in: g, depth: depth + 1) : nil) ?? pieces(mark, in: g, depth: depth + 1) ?? [SymbolPiece(path: disc, line: 0, filled: true)], 0).map { p in var p = p; if p.cut == .always { p.cut = .sign }; return p }
+    }
+
+    // MARK: Its ranks
+
+    /// The ranks that Apple's has, as far as ours came out with others: `has` is a letter for each, with a point for one that isn't there, and after
+    /// them one for a sign in something full that has a colour where there are several.
+    static func suited(_ all: [SymbolPiece], _ line: CGFloat, _ has: [UInt8]) -> [SymbolPiece] {
+        guard has.count == 4 else { return all }
+        let there = has.map { $0 != UInt8(ascii: ".") }, ours = Set(all.filter { $0.cut != .always && $0.cut != .sign }.map(\.rank))
+        if there[0], !there[1], !there[2] { return ours == [0] && !there[3] ? all : holed(ours == [0] ? all : flat(all, 0), line) { there[3] ? $1.cut = .sign : () } }
+        var out = all
+        if there[0], !there[1], there[2], !ours.contains(2) {
+            if ours.contains(1) { for i in out.indices where out[i].rank == 1 { out[i].rank = 2 } } else { out = holed(all, line) { $0.rank = 2; $1.cut = .alone } }
+        } else if !there[2], ours.contains(2) {
+            for i in out.indices where out[i].rank == 2 { out[i].rank = 1 }
+        }
+        return there[3] && !out.contains { $0.cut == .sign } ? holed(out, line) { if $0.rank == 0 { $1.cut = .sign } } : out
+    }
+    /// Does something with what is taken out of the middle of something full, and not for a gap around what comes after.
+    private static func holed(_ all: [SymbolPiece], _ line: CGFloat, _ what: (inout SymbolPiece, inout SymbolPiece) -> Void) -> [SymbolPiece] {
+        var out = all
+        for i in all.indices where all[i].cut == .always {
+            let b = all[i].box
+            guard let j = all[..<i].lastIndex(where: { $0.cut == .no && $0.filled && $0.box.insetBy(dx: line * 0.2, dy: line * 0.2).contains(b) }),
+                  !all[(i + 1)...].contains(where: { $0.cut != .always && b.contains($0.box) && $0.box.insetBy(dx: -1.6 * line, dy: -1.6 * line).contains(b) }) else { continue }
+            var body = out[j]
+            what(&body, &out[i])
+            out[j] = body
+        }
+        return out
     }
 
     // MARK: Two beside or behind each other
@@ -207,12 +242,59 @@ nonisolated struct SymbolMaker {
         }
         return nil
     }
+    /// `shape.lefthalf.filled` is full to one side, and `inset.filled.shape` has a full one in it.
+    private func halved(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        if words.starts(with: ["inset", "filled"]), words.count > 2 {
+            let shape = words[2...].joined(separator: "."), d = line * 2.2
+            guard let around = pieces(shape, in: box, depth: depth + 1), let first = around.first, first.path.isClosed, let inner = pieces(shape, in: box.insetBy(dx: d, dy: d), depth: depth + 1)?.first else { return nil }
+            return Self.flat(around, 1) + [SymbolPiece(path: inner.path, line: 0, filled: true)]
+        }
+        guard words.count > 2, words.last == "filled", let side = words.dropLast().last, side.hasSuffix("half") else { return nil }
+        let rest: (CGFloat, CGFloat, CGFloat, CGFloat)
+        switch side.dropLast(4) { case "left", "leading": rest = (0.5, 0, 0.5, 1); case "right", "trailing": rest = (0, 0, 0.5, 1); case "top": rest = (0, 0.5, 1, 0.5); case "bottom": rest = (0, 0, 1, 0.5); default: return nil }
+        guard let around = pieces(words.dropLast(2).joined(separator: "."), in: box, depth: depth + 1), let first = around.first, first.path.isClosed else { return nil }
+        let other = CGPath(rect: CGRect(x: box.minX + box.width * rest.0, y: box.minY + box.height * rest.1, width: box.width * rest.2, height: box.height * rest.3), transform: nil)
+        return [SymbolPiece(path: first.path, line: 0, filled: true), SymbolPiece(path: other, line: 0, filled: true, cut: .always)] + around
+    }
+    /// Two names one after the other, where nothing says how they are to each other: the second is smaller, in the room that the first leaves, above it or at its right.
+    private func neighbours(_ words: [Substring], _ box: CGRect, _ depth: Int) -> [SymbolPiece]? {
+        guard depth < 3 else { return nil }
+        let full = words.last == "fill", words = full ? words.dropLast() : words[...]
+        for k in stride(from: words.count - 1, to: 0, by: -1) {
+            let a = words[..<k].joined(separator: "."), rest = words[k...], b = (["and", "with"].contains(rest.first) ? rest.dropFirst() : rest).joined(separator: ".")
+            guard !b.isEmpty, Symbol.isKnown(a) || drawn(a) != nil, Symbol.isKnown(b) else { continue }
+            let p = ink(a), q = ink(b), gap = line * 1.5, free = CGSize(width: box.width - p.width - gap, height: box.height - p.height - gap)
+            let beside = free.width > free.height
+            guard max(free.width, free.height) > 0.12 * min(box.width, box.height) else { continue }
+            let room = beside ? CGRect(x: box.maxX - free.width, y: box.minY, width: free.width, height: box.height) : CGRect(x: box.minX, y: box.minY, width: box.width, height: free.height)
+            let s = min(room.width / q.width, room.height / q.height, 1), at = CGRect(x: room.midX - q.width * s / 2, y: room.midY - q.height * s / 2, width: q.width * s, height: q.height * s)
+            let own = beside ? CGRect(x: box.minX, y: box.midY - min(p.height, box.height) / 2, width: p.width, height: min(p.height, box.height)) : CGRect(x: box.midX - min(p.width, box.width) / 2, y: box.maxY - p.height, width: min(p.width, box.width), height: p.height)
+            guard let x = pieces(full ? a + ".fill" : a, in: own, depth: depth + 1), let y = pieces(b, in: at, depth: depth + 1) else { continue }
+            return Self.flat(x, 1) + Self.flat(y, 0)
+        }
+        return nil
+    }
+    /// For one that has no drawing what its name begins with, as large as that is: a car for what some lamp of a car is called.
+    func near(_ name: String, in box: CGRect) -> (String, [SymbolPiece])? {
+        var words = name.split(separator: ".")
+        let full = words.last == "fill"
+        if full { words.removeLast() }
+        while words.count > 1 {
+            words.removeLast()
+            let n = words.joined(separator: ".") + (full ? ".fill" : "")
+            guard Symbol.isKnown(n) || drawn(n) != nil else { continue }
+            let s = ink(n), k = min(1, box.width / s.width, box.height / s.height)
+            if let p = pieces(n, in: CGRect(x: box.midX - s.width * k / 2, y: box.midY - s.height * k / 2, width: s.width * k, height: s.height * k)) { return (n, p) }
+        }
+        return nil
+    }
     /// All of it in one rank: what would stand in front of something full is taken out of it, and what only a colour of its own shows, as a screen, isn't there.
     static func flat(_ all: [SymbolPiece], _ rank: Int) -> [SymbolPiece] {
         all.compactMap { p in
             var p = p
             if p.cut == .alone { if p.rank == 2 { return nil }; p.cut = .always }
-            p.rank = rank
+            if p.cut == .sign { p.cut = .always }
+            (p.rank, p.colour) = (rank, 0)
             return p
         }
     }

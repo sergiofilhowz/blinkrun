@@ -73,6 +73,8 @@ import CoreGraphics
     private func sized(from old: CGSize) {
         pulls()
         guard bounds.size != old else { return }
+        // Who it lies in may want to place the others anew, unless it is who does this, as a list does whenever it likes.
+        if let superview, !superview.isLaying, !superview.tilesItself { superview.setNeedsLayout() }
         // Words are set anew for their room, whatever the mode says.
         if contentMode == .redraw || self is UILabel { setNeedsDisplay() }
         guard autoresizesSubviews else { return }
@@ -120,8 +122,16 @@ import CoreGraphics
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
         if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
-        if view.wantsProperties { needProperties() }
-        if new { view.enter(window) ; didAddSubview(view); view.didMoveToSuperview() }
+        if !Ties.inUse, type(of: view).requiresConstraintBasedLayout { Ties.inUse = true }
+        if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
+        if new {
+            let comes = window != nil && view.inWindow == nil, again = view.wasSeen
+            if comes { view.controller?.moved(in: true); view.traitsMayHaveChanged(); if again { view.tintColorDidChange() } }
+            view.enter(window)
+            if comes, view.controller == nil { view.hearsOfEdges() }
+            didAddSubview(view)
+            view.didMoveToSuperview()
+        }
         setNeedsLayout()
     }
     open func insertSubview(_ view: UIView, belowSubview other: UIView) { insertSubview(view, at: subviews.firstIndex(of: other) ?? 0) }
@@ -144,14 +154,18 @@ import CoreGraphics
     }
     private func enter(_ new: UIWindow?) {
         guard inWindow !== new else { return }
+        controller?.moved(in: new != nil)
         willMove(toWindow: new)
         inWindow = new
-        if new != nil { Stamps.press(self) }
+        if new != nil { if controller != nil { hearsOfEdges() }; Stamps.press(self) }
         for one in subviews { one.enter(new) }
+        // One that comes back is there as it is; a new one waits for its layout.
+        if new != nil, wasSeen { controller?.appears() }
         didMoveToWindow()
-        controller?.moved(in: new != nil)
-        if new != nil { setNeedsLayout(); traitsMayHaveChanged() }
+        // One that comes back is as it was laid out.
+        if new != nil { if !wasSeen { setNeedsLayout() }; wasSeen = true }
     }
+    private var wasSeen = false
     /// The first of this kind among the views that it is in.
     final func nearest<V: UIView>(_ kind: V.Type) -> V? { var at = superview; while let v = at { if let v = v as? V { return v }; at = v.superview }; return nil }
     open func isDescendant(of view: UIView) -> Bool { sequence(first: self) { $0.superview }.contains { $0 === view } }
@@ -207,8 +221,9 @@ import CoreGraphics
 
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
+    /// What a window does for each picture
+    func passes() { layer.layoutIfNeeded(); for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() } }
     open func layoutIfNeeded() {
-        bringProperties()
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
         if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
@@ -220,14 +235,25 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
-            if wantsProperties { bringProperties() }
-            controller?.hearsOfEdges()
+            begins()
             guard looksAtModels else { return lays() }
             hears(.layout, { $0.setNeedsLayout() }, lays)
         }
     }
+    open func turns(_ layer: CALayer) { if layer === self.layer { seen { begins() } } }
+    /// The first thing in its turn, before it lays out what is in it: measured, each view does all of this before those in it do any.
+    private func begins() {
+        hearsOfEdges()
+        if saysProperties { bringOwnProperties() }
+        controller?.appears()
+    }
+    private final var isLaying = false
+    var tilesItself: Bool { false }
     private func lays() {
+        isLaying = true
+        defer { isLaying = false }
         (controller?.viewWillLayoutSubviews)?()
+        if wantsRules || asksRules { bringRules() }
         if rare?.corners != nil { rounds() }
         placeByConstraints()
         layoutSubviews()
@@ -237,21 +263,15 @@ import CoreGraphics
     final var looks_: [Int: Hearing]?
     @_spi(Modules) open var looksAtModels: Bool { true }
     /// Whether it is to bring what it shows up to date; and whether one of those in it is.
-    private var saysProperties = true, wantsProperties = true
+    private var saysProperties = true
     /// What it shows is brought up to what there is, before anything is laid out, and without that.
     open func updateProperties() {}
-    open func setNeedsUpdateProperties() { saysProperties = true; needProperties() }
-    private func needProperties() { wantsProperties = true; var v = superview; while let up = v, !up.wantsProperties { up.wantsProperties = true; v = up.superview }; Frame.ask() }
-    open func updatePropertiesIfNeeded() { bringProperties() }
+    open func setNeedsUpdateProperties() { saysProperties = true; layer.isDue = true }
     /// Those around come before those in them.
-    func bringProperties() {
-        guard wantsProperties else { return }
-        wantsProperties = false
-        if saysProperties {
-            saysProperties = false
-            if looksAtModels { seen { hears(.properties, { $0.setNeedsUpdateProperties() }) { controller?.updateProperties(); updateProperties() } } }
-        }
-        for v in subviews { v.bringProperties() }
+    open func updatePropertiesIfNeeded() { if saysProperties { bringOwnProperties() }; for v in subviews { v.updatePropertiesIfNeeded() } }
+    private func bringOwnProperties() {
+        saysProperties = false
+        if looksAtModels { seen { hears(.properties, { $0.setNeedsUpdateProperties() }) { controller?.updateProperties(); updateProperties() } } }
     }
     private func placeByConstraints() {
         guard let t = tied else { return }
@@ -276,19 +296,36 @@ import CoreGraphics
     open class var requiresConstraintBasedLayout: Bool { false }
     /// Whether it is to say its constraints anew; and whether one of those in it is.
     private var saysRules = true, wantsRules = true
+    /// Somebody asked it, or one in it, to do so; whoever isn't asked does it only where there are constraints at all.
+    private var asked = false, asksRules = false, hadRules = false
+    /// Whether anybody says any in the tree that this one is at the top of
+    private var usesRules = false
     open func updateConstraints() { saysRules = false }
     /// What lies in it may need another size: for a row of a list, which is as high as its content.
     func grew() {}
     open func needsUpdateConstraints() -> Bool { saysRules }
-    open func setNeedsUpdateConstraints() { saysRules = true; needRules() }
+    open func setNeedsUpdateConstraints() {
+        (saysRules, asked, asksRules) = (true, true, true)
+        var top: UIView = self
+        while let up = top.superview, !(up is UIWindow) { up.asksRules = true; top = up }
+        // It is done as the one around all of them is laid out, and all of them say theirs for a first time.
+        top.usesRules = true
+        top.setNeedsLayout()
+        needRules()
+    }
     private func needRules() { wantsRules = true; var v = superview; while let up = v, !up.wantsRules { up.wantsRules = true; v = up.superview }; Frame.ask() }
     open func updateConstraintsIfNeeded() { bringRules() }
     /// Those in it say theirs first.
     func bringRules() {
-        guard wantsRules else { return }
-        wantsRules = false
-        for v in subviews { v.bringRules() }
-        if saysRules { saysRules = false; hears(.rules, { $0.setNeedsUpdateConstraints() }) { if let controller { controller.updateViewConstraints() } else { updateConstraints() } } }
+        guard asksRules || wantsRules else { return }
+        bringRules(Ties.inUse || sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
+    }
+    private func bringRules(_ uses: Bool) {
+        guard asksRules || wantsRules && uses else { return }
+        asksRules = false
+        if uses { wantsRules = false }
+        for v in subviews { v.bringRules(uses) }
+        if saysRules, asked || uses { (saysRules, asked, hadRules) = (false, false, true); hears(.rules, { $0.setNeedsUpdateConstraints() }) { if let controller { controller.updateViewConstraints() } else { updateConstraints() } } }
     }
     /// What of it stands in line with others, without its shadow and the like
     open var alignmentRectInsets: UIEdgeInsets { .zero }
@@ -309,7 +346,7 @@ import CoreGraphics
     /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
-    open func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(); if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
+    open func invalidateIntrinsicContentSize() { if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
     public nonisolated static let noIntrinsicMetric: CGFloat = -1, layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
     open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { systemLayoutSizeFitting(size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
     open func systemLayoutSizeFitting(_ size: CGSize, withHorizontalFittingPriority: UILayoutPriority, verticalFittingPriority: UILayoutPriority) -> CGSize {
@@ -377,21 +414,45 @@ import CoreGraphics
             }
         }
         let own = convert(bounds, to: ground)
-        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, min(most, n)) }
+        // One that is smaller than that says all of it: measured.
+        let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
+        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
         return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
     }
     /// What is clear of it is something else now, for it and all that is in it.
-    func clearChanged() { safeAreaInsetsDidChange(); setNeedsLayout(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews { v.clearChanged() } }
+    func clearChanged() { hearsOfEdges(); setNeedsLayout(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews { v.clearChanged() } }
     open func safeAreaInsetsDidChange() {}
+    /// What it was last told that it has to keep clear of, and whether its kind may want to know
+    private final var edges = UIEdgeInsets.zero
+    private static var kinds: [ObjectIdentifier: Bool] = [:]
+    private func hearsOfEdges() {
+        let kind = type(of: self), id = ObjectIdentifier(kind)
+        let wants = Self.kinds[id] ?? { let n = String(reflecting: kind), w = !n.hasPrefix("UIKit.") && !n.hasPrefix("SwiftUI.") || self is UICollectionView || n.contains("Host"); Self.kinds[id] = w; return w }()
+        guard wants || controller != nil, inWindow != nil else { return }
+        let now = safeAreaInsets
+        guard now != edges else { return }
+        edges = now
+        safeAreaInsetsDidChange()
+        controller?.viewSafeAreaInsetsDidChange()
+    }
     /// The keyboard came, went or has another height. Views that make room for it are laid out again.
-    @_spi(Modules) open func keyboardMoved() { for v in subviews { v.keyboardMoved() } }
+    @_spi(Modules) open func keyboardMoved() {
+        // What is tied to the top of the keys goes with them.
+        if inWindow != nil, tied?.own.contains(where: { $0.name == "UIViewKeyboardLayoutGuide" }) == true {
+            tiesChanged()
+            if Keyboard.sways { UIView.animate(withDuration: 0.25, delay: 0, options: UIView.AnimationOptions(rawValue: 7 << 16)) { self.ground.layoutIfNeeded() } }
+        }
+        for v in subviews { v.keyboardMoved() }
+    }
 
     // MARK: Fingers
     open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
     open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
     open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
-        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, point(inside: p, with: event) else { return nil }
-        for one in subviews.reversed() { if let hit = one.hitTest(one.convert(p, from: self), with: event) { return hit } }
+        let reach = layer.reach
+        guard isUserInteractionEnabled, !isHidden, reach == .going ? alpha >= 0.01 : layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
+        if reach == .alone { return self }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : one.layer.presentation()!.convert(p, from: layer), with: event) { return hit } }
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
@@ -436,12 +497,14 @@ import CoreGraphics
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
     func watch(_ w: TraitWatch) { watches.append(w) }
     func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
+    private var isUnderWindow: Bool { var v = self; while let up = v.superview { v = up }; return v is UIWindow && v !== self }
     func traitsMayHaveChanged() {
-        let was = lastTraits, now = traitCollection
+        let was = lastTraits, now = traitCollection, first = was == nil
         lastTraits = now
         // One that was made before it was anywhere has the colours of nowhere.
         if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
-        if let was, was !== now {
+        // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.
+        if let was = was ?? (isUnderWindow ? UIScreen.main.traitCollection : nil), was !== now || first {
             now.performAsCurrent {
                 controller?.traitCollectionDidChange(was)
                 traitCollectionDidChange(was)

@@ -35,6 +35,7 @@ import XCTest
         let log = Log(), one = Page("one", log), two = Page("two", log), n = UINavigationController(rootViewController: one)
         n.pushViewController(two, animated: false)
         show(n)
+        await arrives()
         log.all = []
         try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 90, y: 0))
         XCTAssertEqual(n.viewControllers, [one, two])

@@ -1,0 +1,172 @@
+import c
+import std
+import std::simd
+import text::coder
+
+// How likely a yes is, said by eight tables of what the same question was answered before, each
+// where something else was the same. Two sets of weights hear them, one of who asks and one of
+// which tables know something, and what they say together is put right by how often it was so.
+
+pub const HEARD: usize = 8
+
+const ASKERS: usize = 1888
+const KNOWING: usize = 1024
+
+// A table's entry is how likely in 16 bits, how often that was made better in 8, up to this, and 8
+// bits of whose it is.
+const SEEN: u32 = 30
+
+const CORRECTIONS: usize = 33
+
+// No weight is more, for the sum of all that they say to have room.
+const HEAVIEST: i32 = 1 << 19
+
+// What becomes of the answers
+pub enum Way implements std::Equality {
+    Known,  // they are only learned from
+    Packed,
+    Read,
+}
+
+pub struct Finer {
+    pub way: Way,
+    pub code: coder::Coder,
+    bits: u32,
+    table: List<u32>,
+    weights: List<i32>,  // by who asks, and behind them by which tables know something
+    corrections: List<u16>,
+    stretched: List<i32>,
+    steps: List<i32>,
+}
+
+pub fn Finer.new(bits: u32) Finer {
+    var row = List<u16>.new()
+    for i in i32(0)..<i32(CORRECTIONS) {
+        row->push(u16(coder::squash((i - 16) * 128)) * 16)
+    }
+    var corrections = List<u16>.new()
+    corrections->reserve(ASKERS * CORRECTIONS)
+    for _ in 0..<ASKERS {
+        corrections->append(row.clone())
+    }
+    var steps = List<i32>.new()
+    for n in i32(0)..=i32(SEEN) {
+        steps->push(163_840 / (10 * n + 16))
+    }
+    return Finer{
+        way: Way.Known,
+        code: coder::Coder.new(c::TEXT_LOCALES, 0, true),
+        bits: bits,
+        table: List<u32>.filled(HEARD << usize(bits), 1 << 31),
+        weights: List<i32>.filled((ASKERS + KNOWING) * HEARD, 14_000),
+        corrections: own corrections,
+        stretched: coder::stretched(),
+        steps: own steps,
+    }
+}
+
+fn cut(sum: i64) i32 {
+    let x: i64 = sum >> 16
+    if x > 2047 {
+        return 2047
+    }
+    if x < -2047 {
+        return -2047
+    }
+    return i32(x)
+}
+
+// A likelihood of 4096, and never that it can't be.
+fn not_none(x: i32) i32 {
+    let p: i32 = coder::squash(x)
+    if p < 1 {
+        return 1
+    }
+    return p
+}
+
+// The answer to a question that `asker` asks: `like` has what is the same as before in each table,
+// and `which` the question among those that are asked of it. `told` is what it is, if known.
+pub fn (f: mut Finer)->answer(asker: usize, like: [HEARD]u32, which: u32, told: bool) bool {
+    var places: [HEARD]usize = [0, 0, 0, 0, 0, 0, 0, 0]
+    var entries: [HEARD]u32 = [0, 0, 0, 0, 0, 0, 0, 0]
+    var says: [HEARD]i32 = [0, 0, 0, 0, 0, 0, 0, 0]
+    var knowing: usize = 0
+    let salt: u32 = which *% 0x9E37_79B1
+    let down: u32 = 32 - f.bits
+    for i in 0..<HEARD {
+        let key: u32 = (like[i] +% salt) *% 0x85EB_CA6B
+        var at: usize = (i << usize(f.bits)) + usize(key >> down)
+        let whose: u32 = key & 255
+        var entry: u32 = f.table[at]
+        if (entry & 255) != whose {
+            let other: u32 = f.table[at ^ 1]
+            if (other & 255) == whose {
+                at = at ^ 1
+                entry = other
+            } else {
+                // The one that saw less makes room.
+                if ((other >> 8) & 255) < ((entry >> 8) & 255) {
+                    at = at ^ 1
+                }
+                entry = (1 << 31) | whose
+            }
+        }
+        places[i] = at
+        entries[i] = entry
+        says[i] = f.stretched[usize(entry >> 20)]
+        if (entry & 0xFF00) != 0 {
+            knowing |= 1 << i
+        }
+    }
+    let heard: i32x8 = i32x8.load(says)
+    let few: usize = ((knowing >> 1) & 1) + ((knowing >> 2) & 1) + ((knowing >> 3) & 1)
+    let mine: usize = asker * HEARD
+    let theirs: usize = (ASKERS + few * 256 + ((knowing >> 4) & 15) * 16 + (asker & 7)) * HEARD
+    let my_weights: i32x8 = i32x8.load(f.weights[mine..<(mine + HEARD)])
+    let their_weights: i32x8 = i32x8.load(f.weights[theirs..<(theirs + HEARD)])
+    let first: i32 = cut((heard *% my_weights).sum())
+    let second: i32 = cut((heard *% their_weights).sum())
+    let both: i32 = (first + second) >> 1
+    let place: i32 = (both + 2048) * 32
+    let knot: usize = asker * CORRECTIONS + usize(place >> 12)
+    let part: i32 = place & 4095
+    let low: i32 = i32(f.corrections[knot]) * (4096 - part)
+    let right: i32 = (low + i32(f.corrections[knot + 1]) * part) >> 16
+    var likely: i32 = (not_none(both) + 3 * right) / 4
+    if likely < 1 {
+        likely = 1
+    }
+    var yes: bool = told
+    if f.way != Way.Known {
+        yes = f.code->settle(u32(likely), told)
+    }
+    var goal: i32 = 0
+    if yes {
+        goal = 65_535
+    }
+    let near: usize = knot + usize(part > 2048)
+    let was: i32 = i32(f.corrections[near])
+    f.corrections[near] = u16(was + (goal - was) / 32)
+    // Who was wrong is believed less.
+    better(heard, my_weights, yes, first).store(mut f.weights[mine..<(mine + HEARD)])
+    better(heard, their_weights, yes, second).store(mut f.weights[theirs..<(theirs + HEARD)])
+    for i in 0..<HEARD {
+        let entry: u32 = entries[i]
+        let n: u32 = (entry >> 8) & 255
+        let value: i32 = i32(entry >> 16)
+        let now: i32 = value + (((goal - value) * f.steps[usize(n)]) >> 14)
+        var seen: u32 = n
+        if n < SEEN {
+            seen = n + 1
+        }
+        f.table[places[i]] = (u32(now) << 16) | (seen << 8) | (entry & 255)
+    }
+    return yes
+}
+
+fn better(heard: i32x8, weights: i32x8, yes: bool, said_so: i32) i32x8 {
+    let wrong: i32 = (i32(yes) * 4096 - not_none(said_so)) * 40
+    let more: i32x8 = (heard *% i32x8.filled(wrong) +% i32x8.filled(0x2000)) >> i32x8.filled(14)
+    return simd::max(simd::min(weights +% more, i32x8.filled(HEAVIEST)), i32x8.filled(-HEAVIEST))
+}

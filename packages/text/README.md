@@ -110,6 +110,9 @@ They are written by scripts from public data in `.suites` and are not edited by 
     python3 -I tools/zone_table.py /usr/share/zoneinfo/tzdata.zi data/zones.bin
     kova run --release cmd/trees -- <ICU's dictionaries> <TeX's patterns> cmd/trees/measured.txt data/trees.bin
     python3 tools/locale_table.py <icu4c-78.3-data.zip, unpacked>/data <CLDR's common/supplemental/likelySubtags.xml> data/locales.bin
+    python3 tools/measure.py <the same two> <what an iPhone answered: files>  # what Apple's says otherwise, into tools/measured.txt
+    python3 tools/names_table.py <ICU's .../data> data/names.bin
+    python3 tools/order_table.py <ICU's .../data> data/orders.bin
 
 `data/zones.bin` has every zone and link of the tz database 2026f, which is in the public domain, with all changes and the rule that goes on: 57 KB, where
 the machine's files are 3 MB. A zone is found by halves and only that one is unpacked. `tools/against/zones.sh` compares every change of each with what
@@ -120,10 +123,18 @@ words of 18 languages, as they were when Apple took them: 448 KB, where plain ta
 for, 209 were cut otherwise and are in `cmd/trees/measured.txt` (735 before these patterns were taken). A language's tree is unpacked when a text asks for it the first
 time, in less than 1 ms for Italian, some 20 for English and German, 50 for Thai and 210 for Khmer, which then takes 586 KB of memory.
 
-`data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 3,069 KB, of which the names of languages are
-659 KB, those of time zones 538, money 497, units 474, countries 345, numbers and dates 184, lengths of time 126, other calendars 125, numbers in words 50, intervals 48
-and names of people 10. Each part of a language is packed by itself (Zstandard, with the same part of a language near to it as the dictionary) and unpacked when something
-of it is first asked for, in 0.1 to 1 ms; what is in it is found by halves. The tool's `patch` has what Apple's says otherwise, as it was measured.
+`data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 1,643 KB, where Zstandard with a language near to it as the
+dictionary took 2,688. Names of languages are 325 KB of it, those of time zones 276, money 307, countries 217, units 157, numbers and dates 151. `src/languages` walks a part as it
+is written and asks at each step what is likely by what English and a language near to it say there, which it reads first: byte for byte what it was packed from, in 0.5 to 2 ms for
+what an app asks for as it starts and 4 to 20 ms for all names of countries, languages, money, units and zones, once for a process. English, and what isn't of a language, are
+frames of Zstandard and there in 0.1 ms. The tool's `patch` and `tools/measured.txt` have what Apple's says otherwise, as it was measured.
+
+`data/names.bin` has the names that Unicode gives to 148,668 characters, 116 KB, and is unpacked when a name is first asked for.
+
+`data/orders.bin` has how 115 orders of 100 languages differ from Unicode's own, as CLDR's rules in ICU say, 126 KB, of which Chinese by pinyin is 43, Korean 41, Chinese by
+strokes 19 and Japanese 12. An order is laid out when a text is first compared in its language, in less than 1 ms, for Chinese and Korean in 4 to 6. Of 332,358 pairs of texts made of each
+language's own letters and others, 5 come out otherwise than with ICU 78.3, all with letters that are there only for the sake of older character sets. Left out are `zhuyin` (43 KB
+more), `unihan` and the orders of old Chinese character sets.
 
 ## What is missing
 

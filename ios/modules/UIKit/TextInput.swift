@@ -230,7 +230,6 @@ extension UITextInput {
     public var textInputView: UIView { self as! UIView }
 }
 @MainActor @preconcurrency public final class UITextInputAssistantItem: NSObject { public var leadingBarButtonGroups: [UIBarButtonItemGroup] = [], trailingBarButtonGroups: [UIBarButtonItemGroup] = [], allowsHidingShortcuts = true }
-@MainActor @preconcurrency public final class UIBarButtonItemGroup: NSObject {}
 @MainActor @preconcurrency public final class UIDictationPhrase: NSObject { public let text: String, alternativeInterpretations: [String]?; init(_ t: String) { (text, alternativeInterpretations) = (t, nil) } }
 @MainActor @preconcurrency public protocol UIInputViewAudioFeedback: NSObjectProtocol { var enableInputClicksWhenVisible: Bool { get } }
 extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bool { false } }

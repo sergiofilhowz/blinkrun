@@ -185,10 +185,22 @@ extension StringProtocol {
             }
             return String(out)
         case (.toUnicodeName, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "\\N{\(c.properties.name ?? c.properties.nameAlias ?? "")}" }.joined()
+        case (.toUnicodeName, true): return spelled("\\N{", "}") { name in _scalarNamed(name.split(separator: " ").joined(separator: " ").uppercased()) }
+        case (.toXMLHex, true): return spelled("&#x", ";") { $0.utf8.count <= 6 ? UInt32($0, radix: 16).flatMap { Unicode.Scalar($0) } : nil }
         case (.toXMLHex, false): return unicodeScalars.map { c in c.isASCII ? String(c) : "&#x\(String(c.value, radix: 16, uppercase: true));" }.joined()
         case (.toLatin, false) where withBytes(self, isASCII): return String(self)
         default: unready("applyingTransform(\(t.rawValue))")
         }
+    }
+
+    /// Each character that is spelled between two marks as itself; what spells none stays.
+    private func spelled(_ from: String, _ to: String, _ f: (String) -> Unicode.Scalar?) -> String {
+        var out = "", rest = self[...]
+        while let a = rest.range(of: from), let b = rest[a.upperBound...].range(of: to) {
+            out += rest[..<a.lowerBound]
+            if let c = f(String(rest[a.upperBound..<b.lowerBound])) { out.unicodeScalars.append(c); rest = rest[b.upperBound...] } else { out += from; rest = rest[a.upperBound...] }
+        }
+        return out + rest
     }
 }
 public struct StringTransform: RawRepresentable, Hashable, Sendable {
@@ -232,6 +244,10 @@ extension String {
         }
         public func compare(_ a: String, _ b: String) -> ComparisonResult { let r = a.compare(b, options: options, locale: locale); return order == .forward ? r : r.reversed }
     }
+}
+extension SortComparator where Self == String.Comparator {
+    public static var localizedStandard: Self { Self(.localizedStandard) }
+    public static var localized: Self { Self(.localized) }
 }
 extension ComparisonResult { var reversed: ComparisonResult { self == .orderedSame ? self : self == .orderedAscending ? .orderedDescending : .orderedAscending } }
 

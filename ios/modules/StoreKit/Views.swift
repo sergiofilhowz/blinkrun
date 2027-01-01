@@ -13,7 +13,7 @@ extension EnvironmentValues {
 
 private struct Hears { var start: ((Product) async -> Void)?, end: ((Product, Result<Product.PurchaseResult, any Error>) async -> Void)?, options: ((Product) -> Set<Product.PurchaseOption>)? }
 private struct HearsKey: EnvironmentKey { static let defaultValue = Hears() }
-private struct LookKey: EnvironmentKey { static let defaultValue: any ProductViewStyle = AutomaticProductViewStyle() }
+private struct LookKey: EnvironmentKey { nonisolated(unsafe) static let defaultValue: any ProductViewStyle = AutomaticProductViewStyle() }
 private struct ButtonsKey: EnvironmentKey { static let defaultValue: [StoreButtonKind: Visibility] = [:] }
 private struct PlanIconKey: EnvironmentKey { static let defaultValue: ((Product, Product.SubscriptionInfo) -> AnyView)? = nil }
 extension EnvironmentValues {

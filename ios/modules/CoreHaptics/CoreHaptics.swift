@@ -3,12 +3,11 @@
 // What is felt when an app knocks. A simulator has nothing to knock with, and says so when an engine is made.
 
 public let CoreHapticsErrorDomain = "com.apple.CoreHaptics", CHHapticTimeImmediate: TimeInterval = 0
-public struct CHHapticError: Error, CustomNSError, Hashable, Sendable {
-    @_foreign("CHHapticErrorCode") public enum Code: Int, Sendable { case engineNotRunning = -4805, operationNotPermitted = -4806, engineStartTimeout = -4808, notSupported = -4809, serverInitFailed = -4810, serverInterrupted = -4811, invalidPatternPlayer = -4812, invalidPatternData = -4813, invalidPatternDictionary = -4814, invalidAudioSession = -4815, invalidEngineParameter = -4816, invalidParameterType = -4820, invalidEventType = -4821, invalidEventTime = -4822, invalidEventDuration = -4823, invalidAudioResource = -4824, resourceNotAvailable = -4825, badEventEntry = -4830, badParameterEntry = -4831, invalidTime = -4840, fileNotFound = -4851, insufficientPower = -4897, unknownError = -4898, memoryError = -4899 }
-    public let code: Code
-    public init(_ c: Code) { code = c }
+public struct CHHapticError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("CHHapticErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = CHHapticError; case engineNotRunning = -4805, operationNotPermitted = -4806, engineStartTimeout = -4808, notSupported = -4809, serverInitFailed = -4810, serverInterrupted = -4811, invalidPatternPlayer = -4812, invalidPatternData = -4813, invalidPatternDictionary = -4814, invalidAudioSession = -4815, invalidEngineParameter = -4816, invalidParameterType = -4820, invalidEventType = -4821, invalidEventTime = -4822, invalidEventDuration = -4823, invalidAudioResource = -4824, resourceNotAvailable = -4825, badEventEntry = -4830, badParameterEntry = -4831, invalidTime = -4840, fileNotFound = -4851, insufficientPower = -4897, unknownError = -4898, memoryError = -4899 }
     public static var errorDomain: String { CoreHapticsErrorDomain }
-    public var errorCode: Int { code.rawValue }
 }
 public protocol CHHapticDeviceCapability { var supportsHaptics: Bool { get }; var supportsAudio: Bool { get } }
 private struct None: CHHapticDeviceCapability { let supportsHaptics = false, supportsAudio = false }

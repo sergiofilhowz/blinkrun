@@ -140,7 +140,7 @@ final class AskedPiece: UIAccessibilityElement {
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace == true { sort(&t.kids); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView { t.bars(s) }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
@@ -148,8 +148,8 @@ final class AskedPiece: UIAccessibilityElement {
     }
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
-    private static func sort(_ all: inout [Thing]) {
-        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < 8 ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
+    private static func sort(_ all: inout [Thing], line: CGFloat) {
+        all.sort { a, b in abs(a.frame.minY - b.frame.minY) < line ? a.isTurned && b.isTurned ? a.frame.minX > b.frame.minX + 0.34 : a.frame.minX < b.frame.minX - 0.34 : a.frame.minY < b.frame.minY }
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {

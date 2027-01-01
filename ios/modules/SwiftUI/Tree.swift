@@ -20,6 +20,11 @@ enum Reading {
     let depth: Int
     var env: EnvironmentValues
     private(set) var gone = false
+    /// It is far from what shows of its lazy container: it keeps what it keeps, and has no boxes before it is near again.
+    private(set) final var rests = false
+    private final var awaits = false
+    final func rest() { rests = true; each { n in (n.shown, n.last) = (nil, nil); if n.watched { (n.watched, n.awaits) = (false, true) } } }
+    final func comes() { rests = false; each { n in if n.awaits { n.awaits = false; n.host?.watch(n) } } }
     final var waiting = false
     /// The turn of its host that it was made in.
     let born: Int
@@ -64,8 +69,8 @@ enum Reading {
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
-    /// Whether the boxes of this one under it are its own, and nothing is done to each: many asleep may go up as one.
-    func joins(_ kid: Node) -> Bool { false }
+    /// Whether those under this one may wait for their boxes until they show, in a lazy container.
+    func joins(_ kid: Node) -> Bool { passes(kid) }
     /// In how many trees it is that are made once all around them is there, so that what is in them hears later that it came: one is in the outermost of what holds several, and one in
     /// each place that changes by itself. 255 until somebody asks.
     private final var wave_: UInt8 = 255
@@ -118,7 +123,7 @@ enum Reading {
     /// Out of the tree, for good.
     func end() {
         guard !gone else { return }
-        if watched { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
+        if watched || awaits { ((self as? any Told)?.toldValues.first as? Doing)?.leaves() }
         gone = true
         for kid in kids { kid.end() }
         ended()
@@ -305,7 +310,6 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
-    override func joins(_ kid: Node) -> Bool { true }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
@@ -347,5 +351,4 @@ class OneNode: Node {
 class SomeNode: Node {
     var all: [Node] = []
     override var kids: [Node] { all }
-    override func joins(_ kid: Node) -> Bool { true }
 }
