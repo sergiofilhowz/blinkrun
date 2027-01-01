@@ -196,7 +196,7 @@ fn (m: mut Maker)->place_of_each(node: u32) Val {
 }
 
 fn (m: mut Maker)->place_forced(node: u32, place: Val) Val {
-    if (m.w.facts[usize(node)].flags & lang::FACT_FORCED) != 0 && m.w.unwrapped(place.type) != 0 {
+    if (m.w.facts.at(node).flags & lang::FACT_FORCED) != 0 && m.w.unwrapped(place.type) != 0 {
         return m->unwrap(place, code::TRAP_NIL)
     }
     return place

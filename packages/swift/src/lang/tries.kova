@@ -298,7 +298,7 @@ fn (w: Program).said_no_wait(what: String, fate: Fate) String {
 
 // What a call, or an operator, does. `given`: whether one of the functions that it is given throws.
 fn (w: mut Program)->called_at(node: u32, called: u32, given: bool, f: mut Tries) bool {
-    let flags: u32 = w.facts[usize(node)].flags
+    let flags: u32 = w.facts.at(node).flags
     if (flags & FACT_WAITS) != 0 {
         w->waits_at(node, called, f)
     }
@@ -396,7 +396,7 @@ fn (w: mut Program)->gives_throwing(node: u32) bool {
     if n.kind == Nk.KeyPath {
         return false
     }
-    var type: u32 = w.facts[usize(node)].type
+    var type: u32 = w.facts.at(node).type
     for w.unwrapped(type) != 0 {
         type = w.unwrapped(type)
     }
@@ -522,7 +522,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
             if f.fate.throws == NOBODY {
                 w->problem(node, w.said_thrown(f.fate))
             } else {
-                let error: u32 = w.facts[usize(n.a)].type
+                let error: u32 = w.facts.at(n.a).type
                 w->taken_at(node, error, true, f)
             }
             return false
@@ -593,12 +593,12 @@ fn (w: mut Program)->look_given(list: u32, f: mut Tries) bool {
 }
 
 fn (w: Program).is_later(node: u32) bool {
-    return (w.facts[usize(node)].flags & FACT_LATER) != 0
+    return (w.facts.at(node).flags & FACT_LATER) != 0
 }
 
 // An `@autoclosure` is run by who gets it, and there what it throws has to be taken.
 fn (w: mut Program)->look_value(node: u32, f: mut Tries) bool {
-    let flags: u32 = w.facts[usize(node)].flags
+    let flags: u32 = w.facts.at(node).flags
     if (flags & FACT_LATER) == 0 {
         return w->look(node, mut f)
     }
@@ -651,7 +651,7 @@ fn (w: mut Program)->look_try(n: Node, f: mut Tries) bool {
 
 fn (w: mut Program)->look_closure(node: u32, n: Node, f: mut Tries) {
     w->look_all(w.field(n.a, CL_CAPTURES), mut f)
-    let type: u32 = w.facts[usize(node)].type
+    let type: u32 = w.facts.at(node).type
     if w.types.kind(type) != Kd.Function {
         return
     }
@@ -674,7 +674,7 @@ fn (w: mut Program)->look_do(node: u32, n: Node, f: mut Tries) {
     let ours: bool = f.ours
     f.ours = false
     // What its `catch` gets
-    let error: u32 = w->said_error(w.facts[usize(node)].type)
+    let error: u32 = w->said_error(w.facts.at(node).type)
     if w->catches_any(n.b, error) {
         f.fate.throws = TAKEN
         f.fate.kind = 0
@@ -730,10 +730,10 @@ fn (w: mut Program)->takes(pattern: u32, type: u32, names: bool) bool {
             )
         }
         Nk.Cast => {
-            let to: u32 = w.facts[usize(n.b)].type
+            let to: u32 = w.facts.at(n.b).type
             return n.c == 0 && w->holds(type, to) != SOMETIMES && w->takes(n.a, to, names)
         }
-        Nk.IsPattern => return w->holds(type, w.facts[usize(n.a)].type) != SOMETIMES
+        Nk.IsPattern => return w->holds(type, w.facts.at(n.a).type) != SOMETIMES
         _ => return false
     }
 }
@@ -745,7 +745,7 @@ fn (w: mut Program)->look_for(node: u32, n: Node, f: mut Tries) {
     if (flags & 2) != 0 && !f.fate.waits {
         w->problem(node, w.said_no_wait("'async'", f.fate))
     }
-    if (w.facts[usize(node)].flags & FACT_THROWS) != 0 {
+    if (w.facts.at(node).flags & FACT_THROWS) != 0 {
         let tried: bool = f.fate.tried
         f.fate.tried = (flags & 4) != 0
         // Where a function `rethrows`, what is gone through may be what it was given.
