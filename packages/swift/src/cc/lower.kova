@@ -17,6 +17,7 @@ fn (w: mut World)->run_value(n: u32) {
     let one: Node = w.at(n)
     match one.op {
         Nk.Num, Nk.Real, Nk.Text, Nk.Function => {}
+        Nk.CopyBytes => w->copied(one)
         Nk.Comma => {
             w->run_value(one.a)
             w->run_value(one.b)
@@ -713,6 +714,26 @@ fn (w: mut World)->next_argument(one: Node) Val {
 
 // ---- what the machine does by itself ----
 
+fn (w: mut World)->copied(one: Node) Where {
+    let to: Where = w->address(one.a)
+    let from: Where = w->address(one.b)
+    var width: u8 = code::AS_64
+    match one.v {
+        1 => width = code::AS_U8
+        2 => width = code::AS_U16
+        4 => width = code::AS_U32
+        8 => {}
+        _ => {
+            w.m.c->copy_bytes(w->start_of(to), w->start_of(from), one.v)
+            return to
+        }
+    }
+    // What is a local then may still be held in a register.
+    let v: u32 = w.m.c->load(width, from.base, from.at)
+    w.m.c->store(width, to.base, to.at, v)
+    return to
+}
+
 fn (w: mut World)->machine_value(one: Node) Val {
     match one.op {
         Nk.CountOnes => return word_val(w->counted(code::Op.CountOnes, one.a))
@@ -741,9 +762,7 @@ fn (w: mut World)->machine_value(one: Node) Val {
         }
         Nk.CompareSwap => return word_val(w->compared_swap(one))
         Nk.CopyBytes => {
-            let to: Where = w->address(one.a)
-            let from: Where = w->address(one.b)
-            w.m.c->copy_bytes(w->start_of(to), w->start_of(from), one.v)
+            let to: Where = w->copied(one)
             return word_val(w->address_var(to))
         }
         Nk.Stop => {

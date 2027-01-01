@@ -1284,7 +1284,19 @@ fn (w: mut World)->arguments(out: mut List<u32>) {
     w->needs(Tk.RightParen, "`)`")
 }
 
-// After its `(`
+// After its `(` `memcpy` of no more than this, when the size is known, is done without a call.
+const FEW_BYTES: i64 = 64
+
+fn (w: World).copies_few(function: u32, size: u32) bool {
+    let s: Node = w.at(size)
+    let d: Decl = w.decls[usize(function)]
+    if s.op != Nk.Num || s.v < 1 || s.v > FEW_BYTES || (d.flags & D_DEFINED) != 0 {
+        return false
+    }
+    let name: String = w.r.names.name(d.name)
+    return name == "memcpy" || (name == "memmove" && (s.v == 4 || s.v == 8))
+}
+
 fn (w: mut World)->call(callee: u32) u32 {
     let place: u32 = w.r.place
     let f: u32 = w->value(callee)
@@ -1331,6 +1343,12 @@ fn (w: mut World)->call(callee: u32) u32 {
     let one: Node = w.at(f)
     if one.op == Nk.Function && (w.decls[usize(one.a)].flags & D_NORETURN) != 0 {
         stays = 1
+    }
+    if one.op == Nk.Function && fixed.len() == 3 && w.copies_few(one.a, fixed[2]) {
+        let bytes: i64 = w.at(fixed[2]).v
+        let n: u32 = w->node_with(Nk.CopyBytes, w.t.bare(of.a), fixed[0], fixed[1], 0, bytes)
+        w.nodes[usize(n)].at = place
+        return n
     }
     let a: u32 = w->list(fixed)
     let b: u32 = w->list(more)
