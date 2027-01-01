@@ -20,6 +20,8 @@ struct Graph {
     taken: Set<String>,
     headers: Map<String, Reach>,
     modules: List<Module>,
+    // The package that is the project
+    root: ?usize,
 }
 
 fn Graph.new(choice: own Choice) Graph {
@@ -32,6 +34,7 @@ fn Graph.new(choice: own Choice) Graph {
         taken: Set<String>.new(),
         headers: Map<String, Reach>.new(),
         modules: List<Module>.new(),
+        root: null,
     }
 }
 
@@ -459,7 +462,7 @@ fn (g: mut Graph)->add_target(
         m.words->push(one.clone())
     }
     m.language = g.all[at].language()
-    m.outside = true
+    m.outside = g.root != at
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {
             continue
@@ -551,16 +554,47 @@ fn (m: Manifest).language() [2]u32 {
     return [5, 0]
 }
 
+// Takes the libraries and the tests of the package that is the project. Its programs are for the
+// machine that it is built on, and come along where a test needs one.
+fn (g: mut Graph)->take_whole(io: std::Io) bool!ProjectError {
+    let at: usize = g.root ?? 0
+    var ready = true
+    for one in items_at(g.all[at].says, "targets") {
+        let kind: String = text_at(one, "type")
+        if kind == "regular" || kind == "test" {
+            ready = (try g->take_target(at, text_at(one, "name"), io)) && ready
+        }
+    }
+    return ready
+}
+
+// A project that is a package: its libraries and their tests, without an app around them.
+fn read_package(folder: String, io: std::Io) Plan!ProjectError {
+    var plan: Plan = Plan.new()
+    plan.is_package = true
+    plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any })
+    try plan->add_packages(folder, "${folder}/Package.resolved", io)
+    return plan
+}
+
 const MOST_ROUNDS: usize = 1000
 
 // Adds the modules of the products that a plan names, in the states that a Package.resolved has.
 fn (plan: mut Plan)->add_packages(project: String, pins: String, io: std::Io) !ProjectError {
-    if plan.products.len() == 0 {
+    if plan.products.len() == 0 && !plan.is_package {
         return
     }
     var g: Graph = Graph.new(try Choice.new(project, pins, io))
     try g->build_all(plan, io)
     try g.choice.keep(io)
+    let root: ?usize = g.root
+    if root != null {
+        for one in items_at(g.all[root].says, "targets") {
+            if text_at(one, "type") == "test" {
+                plan.tests->push(module_name_of(text_at(one, "name")))
+            }
+        }
+    }
     var all: List<Module> = g.modules.clone()
     all->append(plan.modules.clone())
     plan.modules = own all
@@ -593,6 +627,13 @@ fn (g: mut Graph)->build(plan: Plan, io: std::Io) bool!ProjectError {
             return false
         }
         var ready = true
+        if plan.is_package {
+            g.root = g.places.get(identity_of(plan.packages[0].folder))
+            ready = try g->take_whole(io)
+            if g.choice.again {
+                return false
+            }
+        }
         for name in plan.products {
             let at: ?usize = g.find_product(name)
             if at == null {
