@@ -150,3 +150,7 @@ The shortest program for each, and what it does now. Apple's Swift 6.4 takes all
     Left: `FocusedValue` still says `nil` whoever has the focus, and nobody reads `ContainerValues`, since there is no `Subview`.
 
 58. ~~A variable of a global actor of one's own (`@Mine var x`) was taken for one with a wrapper; a wrapper on a variable of a file wasn't refused.~~ Done on ios-net (`programs/actors-of-ones-own`, `refused/wrappers-of-files`).
+
+59. ~~A short method of a class called through an `any P` whose `P` asks for that class had the whole `any` as its `self`, two words: `v ?? tag` in it read address 0.~~ Done on ios-net (`programs/classes-asked-for`).
+
+60. Nobody looks at `try` and `await`: `func f() { try g() }`, a call that throws without `try`, `throw` in a function that doesn't throw, what is thrown where a `catch` doesn't take all, a call of something `async` without `await` or in a function that isn't `async`.

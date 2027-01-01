@@ -1,0 +1,30 @@
+f x ft t f 1f2f 4f Field 1f f
+f!
+f
+set
+Field
+f x ft t f 1f2f 4f Field 1f f
+f!
+f
+Field
+f ft t 1f2f 4f Field gf
+f! f
+Field
+f ft t 1f2f 4f Field
+f! f
+f ft t 1f2f 4f Field 2f
+f! f
+f ft t 1f2f Field
+f! f
+f ft
+f
+f ft
+f
+f ft f
+f ft f
+["f", "f"] ["f", "f"]
+10 5 late10 ["1>4", "4>5", "5>8", "8>10"]
+threw 310 10 2 10
+15 11 3 [-9, -8] 10 5 11 true
+5 y 10
+exit 0
