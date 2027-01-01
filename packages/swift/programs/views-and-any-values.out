@@ -1,0 +1,9 @@
+H<TV<(Given, Given)>>
+H<TV<(Given, Given)>> H<TV<(Given, Optional<T>, T)>>
+H<TV<(Optional<TV<(T, Room)>>, CC<T, Room>)>>
+D1 1 5
+D2 2 6
+found
+one 1 any of one 1
+T z
+exit 0

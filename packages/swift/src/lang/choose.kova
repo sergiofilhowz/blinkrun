@@ -518,7 +518,7 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
     let last: u32 = u32(w.s.choices.len())
     if last - first == 1 {
         let one: Choice = w.s.choices[usize(first)]
-        return w->take(var_type, one, node)
+        return w->take(var_type, one, node, call)
     }
     w->add_for(
         var_type,
@@ -540,8 +540,8 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
 // ---- taking one ----
 
 // The type of a declaration as it is used through `base`, its own parameters being variables; and
-// those, as a pack.
-fn (w: mut Program)->open_decl(c: Choice, node: u32) [2]u32 {
+// those, as a pack. `call` is the call that it is in + 1: it says how many a `repeat each T` is.
+fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
     let d: Decl = w.decl(c.decl)
     let type: u32 = w->type_of(c.decl)
     let g: u32 = w->generics_of(c.decl)
@@ -578,11 +578,14 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32) [2]u32 {
     }
     let outer: usize = args.len()
     for i in outer..<w.generics[usize(g)].all.len() {
-        let made: u32 = w->new_var(node)
-        if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 {
-            args->push(made)
+        if (w.decl(w.generics[usize(g)].all[i]).flags & D_PACK) != 0 && call != 0 {
+            var all = List<u32>.new()
+            for _ in 0..<w->given_to_pack(call - 1, c.decl, type) {
+                all->push(w->new_var(node))
+            }
+            args->push(w.types->make(Kd.Pack, 0, all))
         } else {
-            args->push(made)
+            args->push(w->new_var(node))
         }
     }
     let pack: u32 = w.types->make(Kd.Pack, 0, args)
@@ -645,7 +648,21 @@ fn (w: mut Program)->erase(type: u32) u32 {
     }
 }
 
-fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32) bool {
+// How many arguments of a call go to a `repeat each T`.
+fn (w: mut Program)->given_to_pack(call: u32, decl: u32, type: u32) usize {
+    if !w->fit(call, decl, type) {
+        return 0
+    }
+    var count: usize = 0
+    for p in w.s.fits {
+        if (w.types.param_flags(type, usize(p)) & ARG_PACK) != 0 {
+            count += 1
+        }
+    }
+    return count
+}
+
+fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
     let d: Decl = w.decl(c.decl)
     let into: u32 = w->head(var_type)
     if c.how == HOW_ITEM {
@@ -688,7 +705,7 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32) bool {
         w->note(Nt.Pick, node, c.decl, type, c.base, c.how)
         return w->relate(meta, into, Ck.Equal, node)
     }
-    let opened: [2]u32 = w->open_decl(c, node)
+    let opened: [2]u32 = w->open_decl(c, node, call)
     var type: u32 = opened[0]
     if type == T_ERROR {
         w->note(Nt.Pick, node, c.decl, opened[1], c.base, c.how)
@@ -875,7 +892,7 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
                 wanted = w.params[first + p].label
                 spare = w.params[first + p].value != 0
             }
-            let many: bool = (w.types.param_flags(type, p) & ARG_VARIADIC) != 0
+            let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
             if wanted == label || (decl == 0 && label == 0) {
                 w.s.fits->push(u32(p))
                 if many {
@@ -905,7 +922,7 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
                 wanted = w.params[first + p].label
                 spare = w.params[first + p].value != 0
             }
-            let many: bool = (w.types.param_flags(type, p) & ARG_VARIADIC) != 0
+            let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
             let takes: bool = w.takes_closure(w.types.param(type, p))
             if begun {
                 if wanted == label {
@@ -933,7 +950,7 @@ fn (w: mut Program)->fit(call: u32, decl: u32, type: u32) bool {
         i += 1
     }
     for p < count {
-        let many: bool = (w.types.param_flags(type, p) & ARG_VARIADIC) != 0
+        let many: bool = (w.types.param_flags(type, p) & (ARG_VARIADIC | ARG_PACK)) != 0
         if !many && (decl == 0 || w.params[first + p].value == 0) {
             return false
         }
@@ -974,7 +991,10 @@ fn (w: Program).needs_later(decl: u32, type: u32, p: usize, c: CallInfo, next: u
         if label != 0 && w.params[first + i].label == label {
             return false
         }
-        if w.params[first + i].value == 0 && (w.types.param_flags(type, i) & ARG_VARIADIC) == 0 {
+        if (
+            w.params[first + i].value == 0
+            && (w.types.param_flags(type, i) & (ARG_VARIADIC | ARG_PACK)) == 0
+        ) {
             return w.takes_closure(w.types.param(type, i))
         }
     }
@@ -1080,6 +1100,7 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
     if (
         y.kind == Kd.Var
         || y.kind == Kd.Member
+        || y.kind == Kd.Each
         || y.kind == Kd.Error
         || x.kind == Kd.Error
         || y.kind == Kd.Dynamic
@@ -1209,7 +1230,17 @@ fn (w: mut Program)->run_apply(con: u32, c: Con) bool {
     let f: u32 = w->head(c.a)
     match w.types.kind(f) {
         Kd.Var => return w->later(con)
-        Kd.Function => return w->apply_function(c, f)
+        Kd.Function => {
+            if !c.now && w->may_be_opened(c, f) {
+                // First all that may say that what is given is an `any P`.
+                w.s.cons[usize(con)].now = true
+                w.s.cons[usize(con)].done = false
+                w.s.cons[usize(con)].queued = true
+                w.s.work->insert_at(0, con)
+                return true
+            }
+            return w->apply_function(c, f)
+        }
         Kd.Error => {
             w->relate(T_ERROR, w->head(c.b), Ck.Equal, c.node)
             return true
@@ -1348,6 +1379,18 @@ fn (w: mut Program)->apply_function(c: Con, f: u32) bool {
         if (flags & ARG_INOUT) != 0 {
             wanted = w.types->make(Kd.Inout, wanted, [])
         }
+        if (flags & ARG_PACK) != 0 {
+            // Its own part of the tuple
+            var all: usize = 0
+            var before: usize = 0
+            for k, x in fits {
+                all += usize(u32(usize(x) == p))
+                before += usize(u32(usize(x) == p && k < i))
+            }
+            if all > 1 && w.types.kind(wanted) == Kd.Tuple {
+                wanted = w.types.part(wanted, 2 * before + 1)
+            }
+        }
         if decl != 0 {
             let info: ParamInfo = w.params[usize(w.decl(decl).info) + p]
             if info.builder != 0 {
@@ -1430,6 +1473,46 @@ fn (w: mut Program)->fill_defaults(decl: u32, pack: u32, f: u32, fits: []u32, no
         }
     }
     return true
+}
+
+// Whether something that isn't known yet is given where an `any P` would be opened.
+fn (w: mut Program)->may_be_opened(c: Con, f: u32) bool {
+    let picked: u32 = w.picked_for(c.a)
+    if picked == 0 {
+        return false
+    }
+    let n: Note = w.s.notes[usize(picked - 1)]
+    let decl: u32 = n.a
+    if n.how == HOW_CURRIED || decl == 0 || w.decl(decl).kind == Dk.Var {
+        return false
+    }
+    let call: CallInfo = w.s.calls[usize(c.c)]
+    var open = false
+    for i in 0..<usize(call.count) {
+        let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        open = open || (w.types.kind(given) == Kd.Var && w.info(given).kind == V_PLAIN)
+    }
+    if !open || !w->fit(c.c, decl, f) {
+        return false
+    }
+    let g: u32 = w->generics_of(decl)
+    for i in 0..<usize(call.count) {
+        let given: u32 = w->head(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(given) != Kd.Var || w.info(given).kind != V_PLAIN {
+            continue
+        }
+        var place: u32 = w.params[usize(w.decl(decl).info) + usize(w.s.fits[i])].type
+        if w.types.kind(place) == Kd.Meta {
+            place = w.types.at(place).a
+        }
+        if w.types.kind(place) == Kd.Param && w.decl(w.types.at(place).a).kind != Dk.Protocol {
+            let bound: u32 = w->bound(place, g)
+            if w.types.at(bound).count != 0 {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a parameter is a bare `T: P`, `given` an `any P` that isn't a `P` itself.
@@ -2662,7 +2745,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
     if ways.len() == 1 {
         w->close(con)
         let one: Choice = w.s.choices[usize(ways[0])]
-        return w->take(c.a, one, c.node) && w->search()
+        return w->take(c.a, one, c.node, c.b) && w->search()
     }
     var found = false
     var won = List<u32>.new()
@@ -2692,7 +2775,7 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         }
         let m: Mark = w.mark()
         w->close(con)
-        if w->take(c.a, choice, c.node) && w->search() {
+        if w->take(c.a, choice, c.node, c.b) && w->search() {
             found = true
             let best: ?Solution = w.s.best
             if best != null && best.score == before {
@@ -2794,6 +2877,16 @@ fn (w: mut Program)->is_better(made: Solution) bool {
     return better > 0 && worse == 0
 }
 
+// Whether a function has a `repeat each T`.
+fn (w: Program).takes_pack(type: u32) bool {
+    for i in 0..<w.types.arity(type) {
+        if (w.types.param_flags(type, i) & ARG_PACK) != 0 {
+            return true
+        }
+    }
+    return false
+}
+
 // Whether `x` is at least as particular as `y`.
 fn (w: mut Program)->outranks(x: Choice, y: Choice) bool {
     if !w->goes_into(x, y) {
@@ -2846,6 +2939,9 @@ fn (w: mut Program)->goes_into(x: Choice, y: Choice) bool {
     if a.kind != Dk.Subscript && w->has_own_types(x.decl) != w->has_own_types(y.decl) {
         // What is for some types goes before what is for any.
         return w->has_own_types(y.decl)
+    }
+    if w.takes_pack(p) != w.takes_pack(q) {
+        return w.takes_pack(q)
     }
     let count: usize = w.types.arity(p)
     if count != w.types.arity(q) {

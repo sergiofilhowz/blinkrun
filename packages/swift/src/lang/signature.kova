@@ -80,6 +80,9 @@ fn (w: mut Program)->read_params(decl: u32, list: u32, at: Where) u32 {
         if type_node != 0 {
             type = w->resolve(type_node, at)
             flags = w.marks_of(type_node)
+            if w.types.kind(type) == Kd.Each {
+                flags |= ARG_PACK
+            }
         }
         if w.field(n.c, PA_VARIADIC) != 0 {
             flags |= ARG_VARIADIC

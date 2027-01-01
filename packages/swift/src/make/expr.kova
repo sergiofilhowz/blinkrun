@@ -251,9 +251,13 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             let count: usize = m.w.p.tree.count(n.a)
             for i in 0..<count {
                 let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
+                if m.is_repeated(item.b) {
+                    parts->append(m->repeated(item.b))
+                    continue
+                }
                 var to: u32 = lang::T_ERROR
                 if m.kind_of(type) == lang::Kd.Tuple {
-                    to = m.w.types.part(type, 2 * i + 1)
+                    to = m.w.types.part(type, 2 * parts.len() + 1)
                 } else {
                     to = type
                 }
@@ -265,6 +269,10 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             if m.kind_of(type) == lang::Kd.Meta && m.is_bare(n.a) {
                 // `(any P)`, `(A, B)`
                 return m->meta(m.w.types.at(type).a)
+            }
+            if m.is_repeated(n.a) {
+                let parts: List<Val> = m->repeated(n.a)
+                return m->pack_up(type, parts)
             }
             return m->expr(n.a)
         }
@@ -328,7 +336,19 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         }
         lang::Nk.Try => return m->attempt(node, n, type)
         lang::Nk.Await => return m->expr(n.a)
-        lang::Nk.Marked => return m->expr(n.b)
+        lang::Nk.Marked => {
+            if n.a == lang::W_REPEAT {
+                // By itself: each is done, and nothing comes of it.
+                for v in m->repeated(node) {
+                    m->forget(v)
+                }
+                return Val.nothing(lang::T_VOID)
+            }
+            if n.a == lang::W_EACH && m.each.whole != 0 {
+                return m->one_of_each(n.b)
+            }
+            return m->expr(n.b)
+        }
         lang::Nk.KeyPath => return m->key_path(node, n, x, type)
         lang::Nk.TypeValue => return m->meta(m.w.types.at(type).a)
         lang::Nk.Available => {
@@ -1094,6 +1114,82 @@ pub fn (m: mut Maker)->arguments(r: Request, list: u32, trailing: u32, node: u32
     return m->given_to(r, type, list, at, node)
 }
 
+// ---- `repeat each x` ----
+
+fn (m: Maker).is_repeated(node: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    return n.kind == lang::Nk.Marked && n.a == lang::W_REPEAT
+}
+
+// What `repeat x` gives: `x` once for each of the types given for a parameter pack.
+fn (m: mut Maker)->repeated(node: u32) List<Val> {
+    var out = List<Val>.new()
+    let inner: u32 = m.w.node(node).b
+    let whole: u32 = m.frames[m.at].pack
+    var count: usize = 0
+    for i in 0..<usize(m.w.types.at(whole).count) {
+        let one: u32 = m.w.types.part(whole, i)
+        if m.kind_of(one) == lang::Kd.Pack {
+            count = usize(m.w.types.at(one).count)
+        }
+    }
+    let before: Each = m.each
+    for k in 0..<count {
+        var list: List<u32> = m.w.types.list_of(whole).clone()
+        for i in 0..<list.len() {
+            if m.kind_of(list[i]) == lang::Kd.Pack && k < usize(m.w.types.at(list[i]).count) {
+                list[i] = m.w.types.part(list[i], k)
+            }
+        }
+        m.frames[m.at].pack = m.w.types->make(lang::Kd.Pack, 0, list)
+        m.each = Each{ whole: whole, at: k, count: count }
+        out->push(m->owed(m->take(m->expr(inner))))
+    }
+    m.frames[m.at].pack = whole
+    m.each = before
+    return out
+}
+
+// `each x` in what is repeated: one part of the tuple that `x` is.
+fn (m: mut Maker)->one_of_each(node: u32) Val {
+    let now: Each = m.each
+    let pack: u32 = m.frames[m.at].pack
+    m.frames[m.at].pack = now.whole
+    m.each = Each{ whole: 0, at: 0, count: 0 }
+    let all: Val = m->expr(node)
+    m.frames[m.at].pack = pack
+    m.each = now
+    if now.count == 1 {
+        return all
+    }
+    return m->part_number(all, now.at)
+}
+
+// A tuple of these; of one, it is that one.
+fn (m: mut Maker)->pack_up(type: u32, parts: []Val) Val {
+    if parts.len() == 1 {
+        return m->convert(parts[0], type)
+    }
+    return m->join(type, parts)
+}
+
+// The arguments for a `repeat each T`
+fn (m: mut Maker)->pack_given(nodes: []u32, to: u32) Val {
+    var parts = List<Val>.new()
+    for node in nodes {
+        if m.is_repeated(node) {
+            parts->append(m->repeated(node))
+            continue
+        }
+        var of: u32 = to
+        if nodes.len() > 1 && m.kind_of(to) == lang::Kd.Tuple {
+            of = m.w.types.part(to, 2 * parts.len() + 1)
+        }
+        parts->push(m->owed(m->take(m->expr_to(node, of))))
+    }
+    return m->pack_up(to, parts)
+}
+
 fn (m: mut Maker)->keep_list(list: []u32) u32 {
     let at: u32 = u32(m.lists.len())
     m.lists->push(u32(list.len()))
@@ -1106,7 +1202,7 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
     let arity: usize = m.w.types.arity(type)
     var values: List<Val> = List<Val>.filled(arity, Val.nothing(lang::T_VOID))
     var set: List<bool> = List<bool>.filled(arity, false)
-    let mask: u32 = lang::ARG_VARIADIC
+    let mask: u32 = lang::ARG_VARIADIC | lang::ARG_PACK
     var places = List<usize>.new()
     var i: usize = 0
     let native: bool = r.decl != 0 && m.native_of(m.w.decl(r.decl).mods).len() > 0
@@ -1121,7 +1217,11 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
                 nodes->push(m.w.node(m.w.p.tree.item(list, i)).b)
                 i += 1
             }
-            values[p] = m->array_of(nodes, to)
+            if (flags & lang::ARG_PACK) != 0 {
+                values[p] = m->pack_given(nodes, to)
+            } else {
+                values[p] = m->array_of(nodes, to)
+            }
             set[p] = true
             continue
         }
@@ -1166,7 +1266,11 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
         }
         let to: u32 = m.w.types.param(type, p)
         if (m.w.types.param_flags(type, p) & mask) != 0 {
-            values[p] = m->array_of([], to)
+            if (m.w.types.param_flags(type, p) & lang::ARG_PACK) != 0 {
+                values[p] = m->pack_given([], to)
+            } else {
+                values[p] = m->array_of([], to)
+            }
         } else if r.decl != 0 {
             m.node = node
             values[p] = m->default_value(r, p, to)

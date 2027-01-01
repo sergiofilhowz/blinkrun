@@ -131,7 +131,14 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
             }
             return w.types->make(Kd.Tuple, 0, list)
         }
-        Nk.Paren => return w->visit(n.a)
+        Nk.Paren => {
+            let of: u32 = w->visit(n.a)
+            if w.types.kind(of) == Kd.Each {
+                // `(repeat each x)`
+                return w.types->make(Kd.Tuple, 0, [0, of])
+            }
+            return of
+        }
         Nk.ArrayLiteral => {
             let element: u32 = w->new_var(node)
             for i in 0..<w.p.tree.count(n.a) {

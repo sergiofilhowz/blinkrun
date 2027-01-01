@@ -1289,6 +1289,8 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
     var args = List<Val>.new()
     if arity == 1 && (m.w.types.param_flags(of, 0) & lang::ARG_VARIADIC) != 0 {
         args->push(m->array_with(given, m.w.types.param(of, 0)))
+    } else if arity == 1 && (m.w.types.param_flags(of, 0) & lang::ARG_PACK) != 0 {
+        args->push(m->pack_up(m.w.types.param(of, 0), given))
     } else {
         for i, v in given {
             if i < arity {
