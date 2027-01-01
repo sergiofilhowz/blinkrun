@@ -173,7 +173,7 @@ final class AskedPiece: UIAccessibilityElement {
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
-        t.kids = inside.flatMap { of($0, t.isEnabled || o is UIButton && enabled) }
+        t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         if view is UIWindow, let i = t.kids.lastIndex(where: { $0.who is MenuStage }) { for k in t.kids[..<i] { k.isBehind = true } }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }

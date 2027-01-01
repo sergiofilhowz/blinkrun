@@ -23,6 +23,14 @@ import XCTest
         try? await Task.sleep(for: .milliseconds(600))
     }
     private func find(_ k: Kind, _ label: String) -> CGRect? { Asked.tree().last { $0.kind == k && $0.label == label }.map { CGRect(x: ($0.frame.minX * 100).rounded() / 100, y: ($0.frame.minY * 100).rounded() / 100, width: ($0.frame.width * 100).rounded() / 100, height: ($0.frame.height * 100).rounded() / 100) } }
+    /// A control may be made with what it does, and a button is called by that.
+    func testControlsAreMadeWithWhatTheyDo() {
+        var n = 0
+        let b = UIButton(frame: CGRect(x: 1, y: 2, width: 30, height: 40), primaryAction: act("Go", "star") { n += 1 }), s = UISlider(frame: .zero, primaryAction: act("Slide") { n += 10 })
+        XCTAssertEqual([b.title(for: .normal), "\(b.image(for: .normal) != nil)", "\(b.frame)"], ["Go", "true", "(1.0, 2.0, 30.0, 40.0)"])
+        b.sendActions(for: .primaryActionTriggered); s.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(n, 11)
+    }
     private func act(_ t: String, _ s: String? = nil, _ state: UIMenuElement.State = .off, _ f: @escaping () -> Void = {}) -> UIAction { UIAction(title: t, image: s.flatMap { UIImage(systemName: $0) }, state: state) { _ in f() } }
 
     func testItsPartsAndTheirPlaces() async throws {
@@ -51,18 +59,27 @@ import XCTest
         XCTAssertNil(find(.button, "Two"))
         XCTAssertNotNil(find(.button, "Three, lines"))
     }
-    func testWhereThereIsNoRoom() async {
-        // Down where it fits, up where it fits there, with its first row at the button; and where neither does, on the side with more room
-        let few = UIMenu(children: (1...4).map { act("Row \($0)") })
-        await open(few, at: CGRect(x: 100, y: 700, width: 120, height: 44))
-        XCTAssertEqual(find(.button, "Row 1"), CGRect(x: 100, y: 692, width: 250, height: 42))
-        XCTAssertEqual(find(.button, "Row 4"), CGRect(x: 100, y: 566, width: 250, height: 42))
-        tap(CGPoint(x: 5, y: 870))
-        try? await Task.sleep(for: .milliseconds(600))
-        let many = UIMenu(children: (1...14).map { act("Row \($0)") })
-        await open(many, at: CGRect(x: 100, y: 400, width: 120, height: 30))
-        XCTAssertEqual(find(.collectionView, "")?.minY, 320)
+    /// Down or up, where there is more room, with its first row at the button; in its middle, or along the side that is farther from the middle of the screen
+    func testWhereItOpens() async {
+        let few = UIMenu(children: (1...3).map { act("Row \($0)") })
+        for (from, first) in [(CGPoint(x: 0, y: 100), CGPoint(x: 8, y: 110)), (CGPoint(x: 140, y: 400), CGPoint(x: 140, y: 410)), (CGPoint(x: 160, y: 460), CGPoint(x: 65, y: 448)), (CGPoint(x: 200, y: 640), CGPoint(x: 10, y: 628)), (CGPoint(x: 342, y: 100), CGPoint(x: 144, y: 110))] {
+            await open(few, at: CGRect(origin: from, size: CGSize(width: 60, height: 40)))
+            XCTAssertEqual(find(.button, "Row 1")?.origin, first, "from \(from)")
+            tap(CGPoint(x: 5, y: 870))
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        // One that has no room on either side goes as far as the edge, and never gets longer than this.
+        await open(UIMenu(children: (1...14).map { act("Row \($0)") }), at: CGRect(x: 100, y: 400, width: 120, height: 30))
         XCTAssertEqual(find(.button, "Row 1")?.minY, 330)
+    }
+    /// A palette, small tiles and words, each right under the one before; what is chosen in them has something behind it.
+    func testTilesAndPalettes() async {
+        let p = UIMenu(options: [.displayInline, .displayAsPalette], children: [act("a", "star", .on), act("b", "heart"), act("c", "bolt")]), s = UIMenu(options: .displayInline, children: [act("s", "star", .on), act("t", "heart"), act("u", "bolt"), act("v", "trash")])
+        s.preferredElementSize = .small
+        await open(UIMenu(title: "All", children: [p, s, act("Row", nil, .mixed)]), at: CGRect(x: 171, y: 120, width: 60, height: 40))
+        XCTAssertEqual(["a", "b", "c", "s", "v", "Row"].map { find(.button, $0) }, [CGRect(x: 107, y: 160.33, width: 62.67, height: 54), CGRect(x: 169.67, y: 160.33, width: 62.67, height: 54), CGRect(x: 232.33, y: 160.33, width: 62.67, height: 54), CGRect(x: 84, y: 214.33, width: 58.33, height: 51.67), CGRect(x: 259, y: 214.33, width: 59, height: 51.67), CGRect(x: 76, y: 277, width: 250, height: 42)])
+        XCTAssertEqual(Asked.tree().filter { $0.kind == .scrollView }.count, 1)
+        XCTAssertEqual(find(.image, "remove")?.width, 12.67)
     }
     func testWhatIsChosenHappensOnce() async {
         var said: [String] = []

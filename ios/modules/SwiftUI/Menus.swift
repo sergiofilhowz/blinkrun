@@ -33,7 +33,11 @@ extension Node {
             let pen = Pen(list: list, scale: scale)
             if let r = held() as? RowBox { r.face(pen, first: true, last: true, lined: false) } else { held()?.write(pen) }
         } }
-        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 16, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
+        // What UIKit knows of a place is where it is in pixels.
+        let k = h.view.traitCollection.displayScale, low = low
+        func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k).rounded() / k : v }
+        let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
+        Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed, margin: low ? 28 : 8, lift: lift, lifted: held.map { f in { f()?.spoken() ?? [] } }) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { own.end() } } }
     }
 }
 extension Marked {
