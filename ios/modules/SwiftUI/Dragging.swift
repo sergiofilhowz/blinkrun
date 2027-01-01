@@ -62,7 +62,11 @@ final class Loading<T: Transferable>: @unchecked Sendable {
 // MARK: Who has it, and who would take it
 
 /// A modifier under the finger, and the finger's place as it has it.
-@MainActor private struct Reached { let box: Marked, at: CGPoint }
+@MainActor private struct Reached {
+    let box: Marked, at: CGPoint
+    /// Of a list, that it is in.
+    var row: RowBox? { sequence(first: box as Box, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true } }
+}
 extension HostView: DropPlaces {
     /// All the modifiers around what is under a point, from the inside out, through what scrolls.
     fileprivate func reached(_ p: CGPoint) -> [Reached] {
@@ -76,32 +80,55 @@ extension HostView: DropPlaces {
         }
         return all.reversed().flatMap { $0 }
     }
-    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled ? Taker($0) : nil } }
+    /// A whole row of a list takes nothing, as on Apple's.
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
     fileprivate func given(at p: CGPoint) -> Dragging? {
-        guard let one = reached(p).first(where: { $0.box.name == "onDrag" }), one.box.env.isEnabled, let g = one.box.values[0] as? Offer, let canvas = one.box.canvas else { return nil }
-        let d = Dragging(from: self), item = UIDragItem(itemProvider: g.provider())
-        d.items = [item]
-        d.room = canvas.view.convert(one.box.frame, to: nil)
-        if let own = g.preview {
-            let v = HostView(frame: .zero), env = one.box.env
-            v.host.still = true
-            v.host.more = { $0 = env }
-            v.host.show(own)
-            let size = v.host.size(.unspecified)
-            v.frame = CGRect(origin: .zero, size: size)
-            v.layoutIfNeeded()
-            d.room = CGRect(x: d.room.midX - size.width / 2, y: d.room.midY - size.height / 2, width: size.width, height: size.height)
-            d.picture = { list, scale in v.layer.writeOwn(into: list, scale: scale) }
-        } else {
-            // As it was when it was taken up, whatever becomes of it.
-            let kept = DisplayList(), o = one.box.frame.origin
-            kept.save()
-            kept.transform(CGAffineTransform(translationX: -o.x, y: -o.y))
-            one.box.write(Pen(list: kept, scale: one.box.env.displayScale))
-            kept.restore()
-            d.picture = { list, _ in list.append(kept) }
+        let all = reached(p)
+        guard let one = all.first(where: { $0.box.name == "onDrag" }), one.box.env.isEnabled, let g = one.box.values[0] as? Offer, let canvas = one.box.canvas else { return nil }
+        let d = Dragging(from: self), env = one.box.env, row = one.row, whole = row?.wears(one.box) == true ? row : nil
+        d.items = [UIDragItem(itemProvider: g.provider())]
+        // Of a list it is all of the row. It stays as it was when it was taken up, whatever becomes of it.
+        let r = whole?.frame ?? one.box.frame
+        func kept(_ f: (Pen) -> Void) -> DisplayList {
+            let l = DisplayList()
+            l.save()
+            l.transform(CGAffineTransform(translationX: -r.minX, y: -r.minY))
+            f(Pen(list: l, scale: env.displayScale))
+            l.restore()
+            return l
         }
+        d.room = canvas.view.convert(r, to: nil)
+        if let whole {
+            // Its round corners go as it is taken up.
+            let square = kept { whole.face($0, first: false, last: false, lined: false) }, round = whole.first || whole.last ? kept { whole.face($0, first: whole.first, last: whole.last, lined: false) } : nil
+            d.picture = DragPicture(size: d.room.size) { list, _, off in
+                guard let round, off < 1 else { return list.append(square) }
+                for (l, share) in [(round, 1 - off), (square, off)] { list.layer(opacity: share); list.append(l); list.restore() }
+            }
+        } else {
+            let all = kept { one.box.write($0) }
+            d.picture = DragPicture(size: d.room.size) { list, _, _ in list.append(all) }
+        }
+        if let own = g.preview { d.preview = { HostView.picture(of: own, env) } }
+        if let whole, let list = whole.node as? ListNode {
+            d.tell = { [weak list, key = whole.key] what in
+                switch what { case .begins: list?.given = key; case .ended: if list?.given == key { list?.given = nil }; default: return }
+                list?.scroll?.setNeedsDisplay()
+            }
+        }
+        if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) }
         return d
+    }
+    /// A view of the app's that isn't on the screen.
+    private static func picture(of own: any View, _ env: EnvironmentValues) -> DragPicture {
+        let v = HostView(frame: .zero)
+        v.host.still = true
+        v.host.more = { $0 = env }
+        v.host.show(own)
+        let size = v.host.size(.unspecified)
+        v.frame = CGRect(origin: .zero, size: size)
+        v.layoutIfNeeded()
+        return DragPicture(size: size) { list, scale, _ in v.layer.writeOwn(into: list, scale: scale) }
     }
 }
 extension Host {
@@ -124,13 +151,18 @@ private final class Taker: DropPlace {
         let p = box.canvas.map { box.brought(d.location(in: $0.view)) } ?? .zero, all = d.items.map(\.itemProvider)
         return DropInfo(location: CGPoint(x: p.x - box.frame.minX, y: p.y - box.frame.minY), providers: all)
     }
+    var asksAgain: Bool { true }
     func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
     func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)) }
     func goes(_ d: Dragging) -> UIDropOperation {
         switch delegate.dropUpdated(info: info(d))?.operation ?? .copy { case .copy: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel }
     }
     func left(_ d: Dragging) { delegate.dropExited(info: info(d)) }
-    func gets(_ d: Dragging) { _ = delegate.performDrop(info: info(d)); delegate.dropExited(info: info(d)) }
+    func gets(_ d: Dragging) {
+        // A delegate isn't told that what it gets has left, and who only knows whether something is near is told first.
+        if let near = delegate as? Simple { near.dropExited(info: info(d)) }
+        _ = delegate.performDrop(info: info(d))
+    }
 }
 
 extension Image: Transferable {
@@ -138,10 +170,9 @@ extension Image: Transferable {
         try await MainActor.run { guard let d = ImageRenderer(content: i).uiImage.flatMap(f) else { throw CocoaError(.fileWriteUnknown) }; return d }
     }
     private static func read(_ d: Data) throws -> Image { guard let i = UIImage(data: d) else { throw CocoaError(.fileReadCorruptFile) }; return Image(uiImage: i) }
-    public static var transferRepresentation: TupleTransferRepresentation<Image, (DataRepresentation<Image>, DataRepresentation<Image>, DataRepresentation<Image>)> {
-        return TransferRepresentationBuilder<Image>.buildBlock(
-            DataRepresentation(contentType: .png, exporting: { try await bytes($0) { $0.pngData() } }, importing: { try read($0) }),
-            DataRepresentation(contentType: .jpeg, exporting: { try await bytes($0) { $0.jpegData(compressionQuality: 1) } }, importing: { try read($0) }),
-            DataRepresentation(importedContentType: .image) { try read($0) })
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(contentType: .png, exporting: { try await bytes($0) { $0.pngData() } }, importing: { try read($0) })
+        DataRepresentation(contentType: .jpeg, exporting: { try await bytes($0) { $0.jpegData(compressionQuality: 1) } }, importing: { try read($0) })
+        DataRepresentation(importedContentType: .image) { try read($0) }
     }
 }

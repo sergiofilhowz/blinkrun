@@ -55,9 +55,9 @@ extension UIDragInteractionDelegate {
         d.items = delegate.dragInteraction(self, itemsForBeginning: d)
         guard let first = d.items.first else { return nil }
         let seen = delegate.dragInteraction(self, previewForLifting: first, session: d), shown = seen?.view ?? view
-        if let p = seen?.parameters, p.visiblePath != nil || p.backgroundColor != nil || p.shadowPath != nil { unready("the parameters of a drag's preview") as Void }
-        d.room = shown.convert(shown.bounds, to: nil)
-        d.picture = { [weak shown] list, scale in shown?.layer.writeOwn(into: list, scale: scale) }
+        d.picture = DragPicture(shown, seen?.parameters)
+        d.room = CGRect(origin: shown.convert((seen?.parameters.visiblePath?.bounds ?? shown.bounds).origin, to: nil), size: d.picture.size)
+        if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
         d.tell = { [weak self] what in
             guard let self, let delegate = self.delegate else { return }
             switch what {
@@ -102,14 +102,33 @@ extension UIDropInteractionDelegate {
     @_spi(Modules) public func over(_ d: Dragging) { delegate?.dropInteraction(self, sessionDidEnd: d) }
 }
 
+extension DragPicture {
+    /// A view, or what its parameters leave of it.
+    @MainActor init(_ v: UIView, _ how: UIPreviewParameters?) {
+        v.layoutIfNeeded()
+        let path = how?.visiblePath?.cgPath, r = path?.boundingBoxOfPath ?? v.bounds, ground = how?.backgroundColor.map { Looks.ink($0, v.traitCollection) }
+        let here = [CGAffineTransform(translationX: -r.minX, y: -r.minY)]
+        self.init(size: r.size, shape: (how?.shadowPath?.cgPath ?? path)?.copy(using: here)) { list, scale, _ in
+            list.save()
+            list.transform(here[0])
+            if let path { list.clip(.path(path)) }
+            if let ground { list.fill(.rect(r), .color(ground)) }
+            v.layer.writeOwn(into: list, scale: scale)
+            list.restore()
+        }
+    }
+}
+
 // MARK: The way there
 
 /// Where something may be let go.
 @_spi(Modules) @MainActor public protocol DropPlace: AnyObject {
     /// Who it is, whichever object says so this time.
     var placeID: ObjectIdentifier { get }
-    /// Whether it would have it. Asked once for each time that something is taken up.
+    /// Whether it would have it. Who says yes isn't asked again until something else is taken up.
     func takes(_ d: Dragging) -> Bool
+    /// Whether who said no is asked again, with every picture, and has a sign for it there.
+    var asksAgain: Bool { get }
     func entered(_ d: Dragging)
     func goes(_ d: Dragging) -> UIDropOperation
     func left(_ d: Dragging)
@@ -121,6 +140,7 @@ extension UIDropInteractionDelegate {
 }
 @_spi(Modules) extension DropPlace {
     public var placeID: ObjectIdentifier { ObjectIdentifier(self) }
+    public var asksAgain: Bool { false }
     public func concludes(_ d: Dragging) {}
     public func over(_ d: Dragging) {}
 }
@@ -153,29 +173,57 @@ extension UIDropInteractionDelegate {
     public private(set) static var now: Dragging?
     public enum Step { case begins, moved, ends(UIDropOperation), ended(UIDropOperation) }
     public var items: [UIDragItem] = [], localContext: Any?
-    /// Where its picture is taken up, in the window, and what that is.
-    public var room = CGRect.zero, picture: (DisplayList, CGFloat) -> Void = { _, _ in }, tell: (Step) -> Void = { _ in }
+    /// Where its picture is taken up, in the window, what that is, and what becomes of it once it is carried.
+    public var room = CGRect.zero, picture = DragPicture(size: .zero) { _, _, _ in }, preview: (() -> DragPicture?)?, tell: (Step) -> Void = { _ in }
+    /// What opens instead if the finger stays where it is.
+    public var menu: (() -> Void)?
     private weak var from: UIView?, window: UIWindow?
     private var start = CGPoint.zero, at = CGPoint.zero, begun = false, done = false
+    private(set) var figure: DragFigure?
+    /// What is under the finger is asked with every picture, also while the finger rests.
+    private var beats: Timer?, looked = 0.0
     private var asked: [ObjectIdentifier: Bool] = [:], visited: [any DropPlace] = [], place: (any DropPlace)?
     private(set) var operation = UIDropOperation.cancel
     public init(from v: UIView) { (from, window) = (v, v.window); super.init() }
 
-    public func lift(at p: CGPoint) { (Self.now, start, at) = (self, p, p) }
+    public func lift(at p: CGPoint) {
+        (Self.now, start, at) = (self, p, p)
+        figure = DragFigure(picture, room, p, (window ?? from)?.traitCollection ?? .current)
+        guard menu != nil else { return }
+        Frame.after(0.57) { [weak self] in
+            guard let self, !self.begun, !self.done else { return }
+            self.done = true
+            self.figure?.ends()
+            self.end()
+            self.menu?()
+        }
+    }
     /// How far the finger goes before anything is carried.
     private static let least: CGFloat = 10
     public func go(to p: CGPoint) {
+        guard !done else { return }
         at = p
-        if !begun { guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }; begun = true; tell(.begins) }
+        if !begun {
+            guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }
+            begun = true
+            tell(.begins)
+            figure?.begins(preview?())
+            let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, CACurrentMediaTime() - self.looked > 1 / 90 { self.look() } } }
+            RunLoop.main.add(t, forMode: .common)
+            beats = t
+        }
+        figure?.goes(CGPoint(x: p.x - start.x, y: p.y - start.y))
         tell(.moved)
         look()
     }
     /// The innermost that would have it, of those that are under the finger.
     private func look() {
+        looked = CACurrentMediaTime()
+        var refused = false
         let next = places().first { one in
-            if let known = asked[one.placeID] { return known }
-            let yes = one.takes(self)
+            let yes = asked[one.placeID].flatMap { $0 || !one.asksAgain ? $0 : nil } ?? one.takes(self)
             asked[one.placeID] = yes
+            if !yes, one.asksAgain { refused = true }
             return yes
         }
         if next?.placeID != place?.placeID {
@@ -184,37 +232,52 @@ extension UIDropInteractionDelegate {
             if let next { visited.append(next); next.entered(self) }
         }
         operation = place?.goes(self) ?? .cancel
+        figure?.says(next == nil && refused ? .forbidden : operation)
     }
     private func places() -> [any DropPlace] {
         var all: [any DropPlace] = [], v = window?.hitTest(at, with: nil)
         while let one = v {
             if let many = one as? any DropPlaces { all += many.dropPlaces(at: one.convert(at, from: nil)) }
             all += one.interactions.compactMap { $0 as? UIDropInteraction }
+            if let words = one as? any Choosable, let place = TextDrop(words, self) { all.append(place) }
             v = one.superview
         }
         return all
     }
     public func drop() {
         guard !done else { return }
-        guard begun, let place, operation == .copy || operation == .move else { return cancel() }
+        guard begun, let place, operation == .copy || operation == .move else { return stop(told: false) }
         done = true
         tell(.ends(operation))
+        figure?.sinks()
         place.gets(self)
-        place.concludes(self)
+        lands { place.concludes(self) }
         end()
     }
-    public func cancel() {
+    public func cancel() { stop(told: true) }
+    /// Who it was let go over and wouldn't have it isn't told that it left.
+    private func stop(told: Bool) {
         guard !done else { return }
         done = true
-        place?.left(self)
+        if told { place?.left(self) }
         (place, operation) = (nil, .cancel)
         if begun { tell(.ends(.cancel)) }
+        figure?.returns()
+        lands {}
         end()
     }
+    /// It is over for both ends when the picture has come to rest.
+    private func lands(_ then: @escaping () -> Void) {
+        let (begun, all) = (begun, visited)
+        Frame.after(0.5) {
+            then()
+            if begun { self.tell(.ended(self.operation)) }
+            for one in all { one.over(self) }
+        }
+    }
     private func end() {
-        if begun { tell(.ended(operation)) }
-        for one in visited { one.over(self) }
-        visited = []
+        beats?.invalidate()
+        (beats, visited) = (nil, [])
         if Self.now === self { Self.now = nil }
     }
 

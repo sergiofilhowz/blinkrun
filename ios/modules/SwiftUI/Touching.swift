@@ -373,16 +373,14 @@ extension Box {
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
         var kept = false, inRow = row != nil, menus = false
-        func menu(_ m: Marked) -> Rival {
-            let own = m.values[0] as! any View
-            if m.values.count > 1 { unready("the preview of a menu that an app makes") as Void }
-            let r = Rival(LongPressGesture(minimumDuration: 0.5).onEnded { [weak m, weak list = row?.node as? ListNode, key = row?.key] _ in
-                guard let n = m?.node else { return }
-                // In a list it is the whole row that is held.
-                n.open(own, held: { [weak n] in key == nil ? n?.boxes.first : list?.rows.first { $0.key == key } })
-            }, m, alone: true)
+        // What can be taken up opens its menu itself, if it stays where it is.
+        let gives = sequence(first: box, next: \.over).contains { b in b.canvas === box.canvas && b.env.isEnabled && (b as? Marked)?.name == "onDrag" }
+        func menu(_ m: Marked) {
+            menus = true
+            if gives { return }
+            let r = Rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.menuOpens(row)] _ in open() }, m, alone: true)
             r.free = true
-            return r
+            usual.append(r)
         }
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
@@ -390,7 +388,7 @@ extension Box {
                 // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
                 if !kept { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) }; kept = true }
                 // So is a menu that something in it has.
-                if !menus, let m = row!.menu { usual.append(menu(m)) }
+                if !menus, let m = row!.menu { menu(m) }
                 inRow = false
             }
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
@@ -417,7 +415,7 @@ extension Box {
                 }
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
             case "contextMenu":
-                if !menus { usual.append(menu(m)); menus = true }
+                if !menus { menu(m) }
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 var off = false, on = false

@@ -349,13 +349,15 @@ final class ScrollTo<V: Hashable>: Doing {
         if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
         // What it names stays in sight as others come and go.
         if let old = offset, old.size != v.contentSize, !v.isTracking, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
-        if let old = offset, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
+        // Only a finger chooses another: where the app itself sends it, the binding keeps what it says.
+        if let old = offset, v.wentByHand, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
             let top = found as? V
             // Somebody scrolled: the binding says what is there now.
             was = .some(top)
             place.wrappedValue = top
         }
         if offset != nil { offset = (v.contentOffset, v.contentSize) }
+        if v.going == .stands { v.wentByHand = false }
     }
     private var offset: (at: CGPoint, size: CGSize)?
 }

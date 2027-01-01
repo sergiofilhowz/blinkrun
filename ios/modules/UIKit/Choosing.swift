@@ -85,6 +85,8 @@ import Foundation
     private func holds() {
         guard own.takesChoice, let f = hold.fingers.first else { return }
         let p = f.location(in: own)
+        if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends { ends.takes(ends.convert(p, from: own)); return }
+        if let ends, ends.isHeld { return hold.state == .changed ? ends.goes(ends.convert(p, from: own)) : ends.lets() }
         switch hold.state {
         case .began, .changed:
             guard own.isFirstResponder || own.becomeFirstResponder() else { return }
@@ -94,18 +96,18 @@ import Foundation
                 let w = word(index(p)), was = own.chosen
                 if hold.state == .began || was.length == 0 { own.chosen = w } else { let a = min(was.location, w.location); own.chosen = NSRange(location: a, length: max(NSMaxRange(w), hold.state == .began ? 0 : NSMaxRange(was)) - a) }
             }
-            look(at: own.takesCaret ? own.edge(own.chosen.location) : CGRect(x: p.x, y: own.edge(index(p)).minY, width: 0, height: own.edge(index(p)).height))
+            look(at: own.edge(index(p)), p)
         default:
             look(at: nil)
             open()
         }
     }
-    /// The glass over the finger, or none.
-    func look(at r: CGRect?) {
-        guard let r, let w = own.window else { loupe?.removeFromSuperview(); loupe = nil; return }
+    /// The glass over the finger, at a line of the text; or none, as when the finger is far from that line.
+    func look(at r: CGRect?, _ finger: CGPoint = .zero) {
+        guard let r, let w = own.window, abs(finger.y - r.midY) < 31 else { loupe?.goes(); loupe = nil; return }
         let l = loupe ?? Loupe()
-        if loupe == nil { loupe = l; w.addSubview(l) }
-        l.at = own.convert(r, to: w)
+        if loupe == nil { loupe = l; w.addSubview(l); l.comes() }
+        l.at = own.convert(CGPoint(x: finger.x, y: r.midY), to: w)
     }
 
     // MARK: The menu
@@ -140,7 +142,7 @@ import Foundation
     // MARK: The handles
     /// Puts them there, or takes them away, by what is chosen now.
     func shows() {
-        guard own.isFirstResponder, own.takesChoice, own.chosen.length > 0, let w = own.window else { ends?.removeFromSuperview(); ends = nil; return }
+        guard own.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.window else { ends?.removeFromSuperview(); ends = nil; return }
         if let ends { return ends.setNeedsDisplay() }
         let e = ChoiceEnds(own, self)
         ends = e
@@ -175,41 +177,72 @@ final class ChoiceEnds: UIView {
         if let b { end(b, b.maxY + Self.off) }
     }
     private var grip: Grip?
-    private struct Grip { let first: Bool, by: CGPoint }
-    private func near(_ p: CGPoint) -> Grip? {
+    /// The end that stays, and how far the finger is from the one that it took.
+    private struct Grip { let stays: Int, by: CGPoint; var moves = false }
+    var isHeld: Bool { grip != nil }
+    private func near(_ p: CGPoint, _ most: CGFloat = 22) -> Grip? {
         let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Self.off) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Self.off) }, b)]
-        let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= 22 }.min { $0.far < $1.far }
-        return best.map { Grip(first: $0.first, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y)) }
+        let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= most }.min { $0.far < $1.far }
+        return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y)) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { near(p) == nil ? nil : self }
-    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let p = t.first?.location(in: self) { grip = near(p); if grip != nil { by.close() } } }
-    override func touchesMoved(_ t: Set<UITouch>, with event: UIEvent?) {
-        guard let grip, let p = t.first?.location(in: self) else { return }
-        let to = own.convert(CGPoint(x: p.x + grip.by.x, y: p.y + grip.by.y), from: self), i = (own.closestPosition(to: to) as? Place)?.at ?? 0, r = own.chosen
-        // One letter at least stays chosen.
-        if grip.first { let a = min(i, NSMaxRange(r) - 1); own.chosen = NSRange(location: a, length: NSMaxRange(r) - a) } else { own.chosen = NSRange(location: r.location, length: max(1, i - r.location)) }
-        by.look(at: own.edge(grip.first ? own.chosen.location : NSMaxRange(own.chosen)))
+    /// A finger that holds on to what is chosen has the end that is nearest to it.
+    func takes(_ p: CGPoint) { grip = near(p, .infinity) }
+    func goes(_ p: CGPoint) {
+        guard let grip else { return }
+        // The menu goes once the finger does.
+        if !grip.moves { self.grip!.moves = true; by.close() }
+        let to = own.convert(CGPoint(x: p.x + grip.by.x, y: p.y + grip.by.y), from: self), i = (own.closestPosition(to: to) as? Place)?.at ?? 0
+        // It may pass the other end, which is the first one then, and for a moment nothing is chosen.
+        own.chosen = NSRange(location: min(i, grip.stays), length: abs(i - grip.stays))
+        by.look(at: own.edge(i), own.convert(p, from: self))
         setNeedsDisplay()
     }
-    override func touchesEnded(_ t: Set<UITouch>, with event: UIEvent?) { if grip != nil { grip = nil; by.look(at: nil); by.open() } }
-    override func touchesCancelled(_ t: Set<UITouch>, with event: UIEvent?) { grip = nil; by.look(at: nil) }
+    func lets(opens: Bool = true) { if let g = grip { grip = nil; by.look(at: nil); if opens, g.moves { by.open() }; by.shows() } }
+    override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let p = t.first?.location(in: self) { grip = near(p) } }
+    override func touchesMoved(_ t: Set<UITouch>, with event: UIEvent?) { if let p = t.first?.location(in: self) { goes(p) } }
+    override func touchesEnded(_ t: Set<UITouch>, with event: UIEvent?) { lets() }
+    override func touchesCancelled(_ t: Set<UITouch>, with event: UIEvent?) { lets(opens: false) }
 }
 
 /// The glass over a finger that looks for a place: what is under it, a little larger.
 final class Loupe: UIView {
     private static let size = CGSize(width: 116, height: 85.33), k: CGFloat = 1.24
-    /// The place that it shows, in the window.
-    var at = CGRect.zero { didSet { frame = CGRect(x: at.midX - Self.size.width / 2, y: at.midY - 75 - Self.size.height / 2, width: Self.size.width, height: Self.size.height); setNeedsDisplay() } }
+    /// The finger, as high as the line that it shows, in the window.
+    var at = CGPoint.zero { didSet { place() } }
+    /// How much of it is there: it grows out of the line, and goes back into it a little faster.
+    private var share = Chase(0, 14), left: Double?
     init() { super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }
     required init?(coder: NSCoder) { unready() }
+    func comes() { if UIView.areAnimationsEnabled { share.go(1) } else { share.put(1) } }
+    func goes() {
+        guard window != nil, UIView.areAnimationsEnabled else { return removeFromSuperview() }
+        (left, share) = (Frame.time, Chase(share.at))
+        setNeedsDisplay()
+        Frame.after(0.135) { [self] in removeFromSuperview() }
+    }
+    private func place() {
+        // All of it stays on the screen.
+        let most = window?.bounds.width ?? 0, half = Self.size.width / 2 + 7, x = most > 2 * half ? max(half, min(at.x, most - half)) : at.x
+        frame = CGRect(x: x - Self.size.width / 2, y: at.y - 75 - Self.size.height / 2, width: Self.size.width, height: Self.size.height)
+        setNeedsDisplay()
+    }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let window else { return }
+        var n = share.now()
+        if let left { Frame.moves = true; n *= max(0, 1 - pow(CGFloat(Frame.time - left) / 0.135, 1.6)) }
+        guard n > 0.01 else { return }
         let dark = traitCollection.userInterfaceStyle == .dark, shape = Outline.rounded(bounds, 40, smooth: true), k = Self.k
+        if n < 1 {
+            list.layer(opacity: min(1, n * 1.3))
+            list.transform(CGAffineTransform(a: n, b: 0, c: 0, d: n, tx: bounds.midX * (1 - n), ty: bounds.midY + 75 * (1 - n) - bounds.midY * n))
+        }
+        defer { if n < 1 { list.restore() } }
         list.shadow(shape, CGSize(width: 0, height: 8), sigma: 10, CGColor(gray: 0, alpha: 0.12), hollow: true)
         list.save()
         list.clip(shape)
         list.fill(.rect(bounds), .color(Looks.ink(.systemBackground, traitCollection)))
-        list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: bounds.midX - at.midX * k, ty: bounds.midY - at.midY * k))
+        list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: bounds.midX - frame.midX * k, ty: bounds.midY - at.y * k))
         // The window as it is but for this.
         layer.away = true
         window.layer.writeOwn(into: list, scale: scale * k)
