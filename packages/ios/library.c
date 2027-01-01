@@ -1391,6 +1391,9 @@ static const uint8_t modules_SwiftUI_Animation_swift[] = {
 static const uint8_t modules_SwiftUI_Asking_swift[] = {
 #embed "../../ios/modules/SwiftUI/Asking.swift"
 };
+static const uint8_t modules_SwiftUI_AsyncImage_swift[] = {
+#embed "../../ios/modules/SwiftUI/AsyncImage.swift"
+};
 static const uint8_t modules_SwiftUI_Bars_swift[] = {
 #embed "../../ios/modules/SwiftUI/Bars.swift"
 };
@@ -1463,6 +1466,9 @@ static const uint8_t modules_SwiftUI_Moving_swift[] = {
 static const uint8_t modules_SwiftUI_Nodes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Nodes.swift"
 };
+static const uint8_t modules_SwiftUI_Older_swift[] = {
+#embed "../../ios/modules/SwiftUI/Older.swift"
+};
 static const uint8_t modules_SwiftUI_Opening_swift[] = {
 #embed "../../ios/modules/SwiftUI/Opening.swift"
 };
@@ -1525,6 +1531,9 @@ static const uint8_t modules_SwiftUI_Wheels_swift[] = {
 };
 static const uint8_t modules_SwiftUI_Words_swift[] = {
 #embed "../../ios/modules/SwiftUI/Words.swift"
+};
+static const uint8_t modules_SwiftUI_Worth_swift[] = {
+#embed "../../ios/modules/SwiftUI/Worth.swift"
 };
 static const uint8_t modules_SystemConfiguration_Reachability_swift[] = {
 #embed "../../ios/modules/SystemConfiguration/Reachability.swift"
@@ -2265,6 +2274,7 @@ static const struct {
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift},
     {"modules/SwiftUI/Asking.swift", modules_SwiftUI_Asking_swift, sizeof modules_SwiftUI_Asking_swift},
+    {"modules/SwiftUI/AsyncImage.swift", modules_SwiftUI_AsyncImage_swift, sizeof modules_SwiftUI_AsyncImage_swift},
     {"modules/SwiftUI/Bars.swift", modules_SwiftUI_Bars_swift, sizeof modules_SwiftUI_Bars_swift},
     {"modules/SwiftUI/Boxes.swift", modules_SwiftUI_Boxes_swift, sizeof modules_SwiftUI_Boxes_swift},
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift},
@@ -2289,6 +2299,7 @@ static const struct {
     {"modules/SwiftUI/Modifiers.swift", modules_SwiftUI_Modifiers_swift, sizeof modules_SwiftUI_Modifiers_swift},
     {"modules/SwiftUI/Moving.swift", modules_SwiftUI_Moving_swift, sizeof modules_SwiftUI_Moving_swift},
     {"modules/SwiftUI/Nodes.swift", modules_SwiftUI_Nodes_swift, sizeof modules_SwiftUI_Nodes_swift},
+    {"modules/SwiftUI/Older.swift", modules_SwiftUI_Older_swift, sizeof modules_SwiftUI_Older_swift},
     {"modules/SwiftUI/Opening.swift", modules_SwiftUI_Opening_swift, sizeof modules_SwiftUI_Opening_swift},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift},
@@ -2310,6 +2321,7 @@ static const struct {
     {"modules/SwiftUI/Views.swift", modules_SwiftUI_Views_swift, sizeof modules_SwiftUI_Views_swift},
     {"modules/SwiftUI/Wheels.swift", modules_SwiftUI_Wheels_swift, sizeof modules_SwiftUI_Wheels_swift},
     {"modules/SwiftUI/Words.swift", modules_SwiftUI_Words_swift, sizeof modules_SwiftUI_Words_swift},
+    {"modules/SwiftUI/Worth.swift", modules_SwiftUI_Worth_swift, sizeof modules_SwiftUI_Worth_swift},
     {"modules/SystemConfiguration/Reachability.swift", modules_SystemConfiguration_Reachability_swift, sizeof modules_SystemConfiguration_Reachability_swift},
     {"modules/Testing/Exits.swift", modules_Testing_Exits_swift, sizeof modules_Testing_Exits_swift},
     {"modules/Testing/Testing.swift", modules_Testing_Testing_swift, sizeof modules_Testing_Testing_swift},
