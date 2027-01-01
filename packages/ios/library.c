@@ -1863,6 +1863,9 @@ IN_A_ROW lib_Foundation_TimeZone_swift[] = {
 IN_A_ROW lib_Foundation_Thread_swift[] = {
 #embed "../../ios/lib/Foundation/Thread.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_SystemWords_swift[] = {
+#embed "../../ios/lib/Foundation/SystemWords.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_StringSearch_swift[] = {
 #embed "../../ios/lib/Foundation/StringSearch.swift" suffix(,)
 10};
@@ -3409,6 +3412,7 @@ static const struct {
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift - 1},
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift - 1},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
+    {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift - 1},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift - 1},
     {"lib/Foundation/Transforms.swift", lib_Foundation_Transforms_swift, sizeof lib_Foundation_Transforms_swift - 1},

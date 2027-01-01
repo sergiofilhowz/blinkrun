@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -760,7 +761,7 @@ extension UITableView: Menued {
         if toldSays.has(name), let c = leading ? delegate!.tableView(self, leadingSwipeActionsConfigurationForRowAt: i) : delegate!.tableView(self, trailingSwipeActionsConfigurationForRowAt: i) { return c }
         if !leading, toldSays.has("tableView:editActionsForRowAt:"), let all = delegate!.tableView(self, editActionsForRowAt: i) { return UISwipeActionsConfiguration(actions: all.map { $0.newer(i) }) }
         guard !leading, sourceSays.has("tableView:commit:forRowAt:"), styleOf(i) == .delete else { return nil }
-        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self, weak cell = cells[i]] _, _, done in
+        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? String(system: "Delete")) { [weak self, weak cell = cells[i]] _, _, done in
             guard let self, let cell, let now = self.indexPath(for: cell) else { return done(false) }
             dataSource.tableView(self, commit: .delete, forRowAt: now)
             done(true)

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import UIKit
 
 // How SwiftUI was written once, which apps still do. Apple marks most of it deprecated; each is said in what came after it.
@@ -36,7 +37,7 @@ public struct Alert {
         let kind: Kind, label: Text, action: () -> Void
         public static func `default`(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .plain, label: label, action: action ?? {}) }
         public static func cancel(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: label, action: action ?? {}) }
-        public static func cancel(_ action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: Text("Cancel"), action: action ?? {}) }
+        public static func cancel(_ action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: Text(verbatim: String(system: "Cancel")), action: action ?? {}) }
         public static func destructive(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .destructive, label: label, action: action ?? {}) }
     }
     let title: Text, message: Text?, buttons: [Button]

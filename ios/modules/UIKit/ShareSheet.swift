@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // The sheet that shares: what is shared at its head, and what can be done with it, the system's own actions and the app's.
 // How it is laid out is not measured yet.
@@ -133,9 +133,9 @@ private final class ShareHead: UIView {
         switch what {
         case let u as URL where u.isFileURL: (name.text, kind.text, picture.image) = (u.deletingPathExtension().lastPathComponent, u.pathExtension.uppercased(), UIImage(systemName: "doc"))
         case let u as URL: (name.text, kind.text, picture.image) = (u.host ?? u.absoluteString, u.host, UIImage(systemName: "safari"))
-        case let i as UIImage: (name.text, kind.text, picture.image) = ("Image", nil, i)
-        case let s as String: (name.text, kind.text, picture.image) = (s, "Plain Text", UIImage(systemName: "text.alignleft"))
-        case let s as NSAttributedString: (name.text, kind.text, picture.image) = (s.string, "Plain Text", UIImage(systemName: "text.alignleft"))
+        case let i as UIImage: (name.text, kind.text, picture.image) = (String(system: "Image"), nil, i)
+        case let s as String: (name.text, kind.text, picture.image) = (s, String(system: "Plain Text"), UIImage(systemName: "text.alignleft"))
+        case let s as NSAttributedString: (name.text, kind.text, picture.image) = (s.string, String(system: "Plain Text"), UIImage(systemName: "text.alignleft"))
         default: break
         }
     }
@@ -160,7 +160,7 @@ private class SystemActivity: UIActivity {
 }
 private final class Copies: SystemActivity {
     override var activityType: ActivityType? { .copyToPasteboard }
-    override var activityTitle: String? { "Copy" }
+    override var activityTitle: String? { String(system: "Copy") }
     override var activityImage: UIImage? { UIImage(systemName: "document.on.document") ?? UIImage(systemName: "doc.on.doc") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { $0 is String || $0 is URL || $0 is UIImage || $0 is NSAttributedString || $0 is UIColor } }
     override func perform() {
@@ -179,7 +179,7 @@ private final class Copies: SystemActivity {
 }
 private final class SavesPicture: SystemActivity {
     override var activityType: ActivityType? { .saveToCameraRoll }
-    override var activityTitle: String? { items.count > 1 ? "Save \(items.count) Images" : "Save Image" }
+    override var activityTitle: String? { items.count > 1 ? String(system: "Save {0} Images", one: "Save Image", items.count) : String(system: "Save Image") }
     override var activityImage: UIImage? { UIImage(systemName: "square.and.arrow.down") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { items = a.filter(Self.isPicture); return !items.isEmpty }
     override func perform() {
@@ -194,7 +194,7 @@ private final class SavesPicture: SystemActivity {
 }
 private final class SavesFile: SystemActivity, UIDocumentPickerDelegate {
     override var activityType: ActivityType? { ActivityType(rawValue: "com.apple.DocumentManagerUICore.SaveToFiles") }
-    override var activityTitle: String? { "Save to Files" }
+    override var activityTitle: String? { String(system: "Save to Files") }
     override var activityImage: UIImage? { UIImage(systemName: "folder") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
     private lazy var picker: UIDocumentPickerViewController = {
@@ -213,7 +213,7 @@ private final class SavesFile: SystemActivity, UIDocumentPickerDelegate {
 }
 private final class Prints: SystemActivity {
     override var activityType: ActivityType? { .print }
-    override var activityTitle: String? { "Print" }
+    override var activityTitle: String? { String(system: "Print") }
     override var activityImage: UIImage? { UIImage(systemName: "printer") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
     override func perform() {

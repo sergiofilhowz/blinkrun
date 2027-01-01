@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -211,7 +212,7 @@ import CoreGraphics
     /// One that loses its finger to somebody else says its value all the same.
     open override func cancelTracking(with event: UIEvent?) { thumb.stops(); tell(.valueChanged, event) }
     /// Of as much as may be used.
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, "\(Int((share / CGFloat(max(0.0001, trackConfiguration?.enabledRange.upperBound ?? 1)) * 100).rounded()))%", .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, String(systemPercent: Int((share / CGFloat(max(0.0001, trackConfiguration?.enabledRange.upperBound ?? 1)) * 100).rounded())), .adjustable) }
     open override func accessibilityIncrement() { by(0.1) }
     open override func accessibilityDecrement() { by(-0.1) }
     private func by(_ p: Float) { setValue(now + p * long, animated: true); tell(.valueChanged, nil) }

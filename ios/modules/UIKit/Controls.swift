@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -226,7 +227,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UIRefreshControl: UIControl {
     public private(set) var isRefreshing = false
     open var attributedTitle: NSAttributedString?
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { isRefreshing ? ("Refreshing content", nil, []) : nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { isRefreshing ? (String(system: "Refreshing content"), nil, []) : nil }
     /// The room that it takes at the top, and how far somebody pulls before it begins.
     static let room: CGFloat = 60, far: CGFloat = 172
     private var scroll: UIScrollView? { superview as? UIScrollView }
@@ -300,7 +301,7 @@ import CoreGraphics
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
     open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
     public private(set) var isAnimating = false
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? "In progress" : "Progress halted", isAnimating ? "1" : "0", []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? String(system: "In progress") : String(system: "Progress halted"), isAnimating ? "1" : "0", []) }
     public init(style: Style) {
         self.style = style
         super.init(frame: .zero)
