@@ -359,9 +359,12 @@ import CoreGraphics
         if entering != nil, c.alpha < 1 { c.alpha = 1 }
     }
     private func shift(_ d: CGFloat) { pulled.y += d; contentOffset.y += d }
+    private var settled: CGFloat = 0
     /// A table that became shorter doesn't stay past its end, unless a finger has it there.
     private func settleOffset() {
-        guard going == .stands, window != nil || contentOffset.y > 0 else { return }
+        let old = settled
+        settled = contentSize.height
+        guard going == .stands, window != nil || contentOffset.y > 0, settled < old else { return }
         let e = ends.y
         if contentOffset.y > e.upperBound, contentOffset.y > e.lowerBound { contentOffset.y = max(e.lowerBound, e.upperBound) }
     }

@@ -1,0 +1,203 @@
+import CoreGraphics
+
+// UIPageViewController: screens beside each other that a finger turns. It has the one before and the one after, never more.
+
+@MainActor @preconcurrency public protocol UIPageViewControllerDataSource: NSObjectProtocol {
+    func pageViewController(_ p: UIPageViewController, viewControllerBefore c: UIViewController) -> UIViewController?
+    func pageViewController(_ p: UIPageViewController, viewControllerAfter c: UIViewController) -> UIViewController?
+    /// Both said, it has dots under its pages.
+    func presentationCount(for p: UIPageViewController) -> Int
+    func presentationIndex(for p: UIPageViewController) -> Int
+}
+extension UIPageViewControllerDataSource {
+    public func presentationCount(for p: UIPageViewController) -> Int { -1 }
+    public func presentationIndex(for p: UIPageViewController) -> Int { -1 }
+}
+@MainActor @preconcurrency public protocol UIPageViewControllerDelegate: NSObjectProtocol {
+    func pageViewController(_ p: UIPageViewController, willTransitionTo c: [UIViewController])
+    func pageViewController(_ p: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers was: [UIViewController], transitionCompleted done: Bool)
+    func pageViewController(_ p: UIPageViewController, spineLocationFor o: UIInterfaceOrientation) -> UIPageViewController.SpineLocation
+    func pageViewControllerSupportedInterfaceOrientations(_ p: UIPageViewController) -> UIInterfaceOrientationMask
+    func pageViewControllerPreferredInterfaceOrientationForPresentation(_ p: UIPageViewController) -> UIInterfaceOrientation
+}
+extension UIPageViewControllerDelegate {
+    public func pageViewController(_ p: UIPageViewController, willTransitionTo c: [UIViewController]) {}
+    public func pageViewController(_ p: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers was: [UIViewController], transitionCompleted done: Bool) {}
+    public func pageViewController(_ p: UIPageViewController, spineLocationFor o: UIInterfaceOrientation) -> UIPageViewController.SpineLocation { .min }
+    public func pageViewControllerSupportedInterfaceOrientations(_ p: UIPageViewController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func pageViewControllerPreferredInterfaceOrientationForPresentation(_ p: UIPageViewController) -> UIInterfaceOrientation { .portrait }
+}
+
+@MainActor @preconcurrency open class UIPageViewController: UIViewController, UIScrollViewDelegate {
+    @_foreign public nonisolated enum NavigationOrientation: Int, Sendable { case horizontal, vertical }
+    @_foreign public nonisolated enum SpineLocation: Int, Sendable { case none, min, mid, max }
+    @_foreign public nonisolated enum NavigationDirection: Int, Sendable { case forward, reverse }
+    @_foreign public nonisolated enum TransitionStyle: Int, Sendable { case pageCurl, scroll }
+    public nonisolated struct OptionsKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let spineLocation = Self(rawValue: "UIPageViewControllerOptionSpineLocationKey"), interPageSpacing = Self(rawValue: "UIPageViewControllerOptionInterPageSpacingKey") }
+    public let transitionStyle: TransitionStyle, navigationOrientation: NavigationOrientation
+    private let gap: CGFloat
+    public init(transitionStyle s: TransitionStyle, navigationOrientation o: NavigationOrientation, options: [OptionsKey: Any]? = nil) {
+        if s == .pageCurl { unready("pages that curl (UIPageViewController's .pageCurl)") }
+        (transitionStyle, navigationOrientation, gap) = (s, o, CGFloat(number(options?[.interPageSpacing]) ?? 0))
+        super.init(nibName: nil, bundle: nil)
+    }
+    public required init?(coder: NSCoder) { unready("pages out of a nib") }
+    open var spineLocation: SpineLocation { .none }
+    open var isDoubleSided = false
+    open weak var delegate: (any UIPageViewControllerDelegate)?
+    open weak var dataSource: (any UIPageViewControllerDataSource)? { didSet { asked = (false, false); viewIfLoaded?.setNeedsLayout() } }
+    open var gestureRecognizers: [UIGestureRecognizer] { [] }
+
+    private let scroll = Turner()
+    private var now: UIViewController?, before: UIViewController?, after: UIViewController?, asked = (before: false, after: false)
+    open var viewControllers: [UIViewController]? { now.map { [$0] } ?? [] }
+    /// The one that a finger or the app brings, and what is to be said then.
+    private var coming: UIViewController?, done: ((Bool) -> Void)?
+
+    open override func loadView() {
+        let v = UIView(frame: UIScreen.main.bounds)
+        scroll.pages = self
+        scroll.delegate = self
+        scroll.isPagingEnabled = true
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.scrollsToTop = false
+        v.addSubview(scroll)
+        view = v
+    }
+    private var dots: UIPageControl?
+    private var flat: Bool { navigationOrientation == .horizontal }
+    private var turned: Bool { flat && (viewIfLoaded?.effectiveUserInterfaceLayoutDirection == .rightToLeft) }
+
+    open func setViewControllers(_ c: [UIViewController]?, direction: NavigationDirection, animated: Bool, completion: ((Bool) -> Void)? = nil) {
+        guard let c = c?.first else { unready("a UIPageViewController without a page") }
+        if coming != nil { rest(at: coming, told: false) }
+        guard animated, let was = now, was !== c, viewIfLoaded?.window != nil else {
+            let was = now
+            now = c
+            forget()
+            if was !== c { was.map(leaves) }
+            if isViewLoaded { place(); if view.window != nil { c.appear() } }
+            if let completion { DispatchQueue.main.async { completion(true) } }
+            return
+        }
+        if direction == .forward { after = c } else { before = c }
+        asked = (asked.before || direction == .reverse, asked.after || direction == .forward)
+        for one in [before, after] where one !== c { one.map(leaves) }
+        place()
+        begins(c)
+        done = completion
+        scroll.setContentOffset(offset(direction == .forward ? 1 : -1), animated: true)
+    }
+    /// Who was beside it is asked for again.
+    private func forget() { for one in [before, after] where one !== now { one.map(leaves) }; (before, after, asked) = (nil, nil, (false, false)) }
+    private func leaves(_ c: UIViewController) { guard c.parent === self else { return }; c.willMove(toParent: nil); let gone = c.parts(false); c.viewIfLoaded?.removeFromSuperview(); c.removeFromParent(); gone(); c.didMove(toParent: nil) }
+
+    // MARK: Where
+    private var step: CGFloat { (flat ? scroll.bounds.width : scroll.bounds.height) }
+    private func offset(_ k: CGFloat) -> CGPoint { let d = step * (1 + (turned ? -k : k)); return flat ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d) }
+    private var count: Int { let n = transitionStyle == .scroll && flat ? dataSource?.presentationCount(for: self) ?? -1 : -1; return n }
+    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); arrange() }
+    private func arrange() {
+        var room = view.bounds
+        let n = count
+        if n >= 0, dataSource?.presentationIndex(for: self) ?? -1 >= 0 {
+            let d = dots ?? { let d = UIPageControl(); dots = d; d.addAction(UIAction { [weak self] _ in self?.turn() }, for: .valueChanged); view.addSubview(d); return d }()
+            d.numberOfPages = n
+            let high: CGFloat = 37 + view.safeAreaInsets.bottom
+            room.size.height -= high
+            d.frame = CGRect(x: 0, y: room.maxY, width: room.width, height: 37)
+        } else { dots?.removeFromSuperview(); dots = nil }
+        let r = flat ? CGRect(x: -gap / 2, y: 0, width: room.width + gap, height: room.height) : CGRect(x: 0, y: -gap / 2, width: room.width, height: room.height + gap)
+        guard scroll.frame != r || !scroll.isPlaced else { return }
+        scroll.frame = r
+        scroll.isPlaced = true
+        place()
+    }
+    private func ask() {
+        guard let now, let source = dataSource else { return }
+        if !asked.before { asked.before = true; before = source.pageViewController(self, viewControllerBefore: now) }
+        if !asked.after { asked.after = true; after = source.pageViewController(self, viewControllerAfter: now) }
+    }
+    /// Lays the pages beside each other, the one that shows in the middle.
+    private func place() {
+        guard scroll.isPlaced, step > 0 else { return }
+        let size = scroll.bounds.size
+        scroll.contentSize = flat ? CGSize(width: 3 * size.width, height: size.height) : CGSize(width: size.width, height: 3 * size.height)
+        for (k, c) in [(-1, before), (0, now), (1, after)] as [(CGFloat, UIViewController?)] {
+            guard let c else { continue }
+            if c.parent !== self { addChild(c); c.didMove(toParent: self) }
+            let o = offset(k)
+            c.view.frame = CGRect(origin: o, size: size).insetBy(dx: flat ? gap / 2 : 0, dy: flat ? 0 : gap / 2)
+            if c.view.superview !== scroll, k == 0 || c === coming { scroll.addSubview(c.view) }
+        }
+        edges()
+        if coming == nil { scroll.contentOffset = offset(0) }
+    }
+    /// There is nothing to go to where there is no page.
+    private func edges() {
+        let a = (turned ? after : before) == nil ? -step : 0, b = (turned ? before : after) == nil ? -step : 0
+        scroll.contentInset = flat ? UIEdgeInsets(top: 0, left: a, bottom: 0, right: b) : UIEdgeInsets(top: a, left: 0, bottom: b, right: 0)
+    }
+
+    // MARK: On its way
+    private func begins(_ c: UIViewController) {
+        coming = c
+        if c.view.superview !== scroll { scroll.addSubview(c.view) }
+        place()
+        c.appear(true, .infinity)
+    }
+    open func scrollViewWillBeginDragging(_ s: UIScrollView) { if coming == nil { ask(); place() } }
+    open func scrollViewDidScroll(_ s: UIScrollView) {
+        guard coming == nil, s.isTracking || s.isDecelerating else { return }
+        let far = ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1)
+        guard abs(far) > 0.01, let c = far > 0 ? after : before else { return }
+        delegate?.pageViewController(self, willTransitionTo: [c])
+        begins(c)
+    }
+    open func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate goes: Bool) { if !goes { ends() } }
+    open func scrollViewDidEndDecelerating(_ s: UIScrollView) { ends() }
+    open func scrollViewDidEndScrollingAnimation(_ s: UIScrollView) { ends() }
+    private func ends() {
+        guard let c = coming else { return }
+        let far = ((flat ? scroll.contentOffset.x : scroll.contentOffset.y) - step) * (turned ? -1 : 1)
+        rest(at: abs(far) > step / 2 ? (far > 0 ? after : before) ?? c : now, told: done == nil)
+    }
+    private func rest(at c: UIViewController?, told: Bool) {
+        guard let was = now, let c, let came = coming else { return }
+        coming = nil
+        let turned = c !== was, left = turned ? was : came
+        now = c
+        let gone = left.parts(true)
+        left.viewIfLoaded?.removeFromSuperview()
+        gone()
+        if turned {
+            let forward = c === after
+            leaves((forward ? before : after) ?? UIViewController())
+            (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
+            c.came(true)
+        }
+        ask()
+        place()
+        dots.map { $0.currentPage = dataSource?.presentationIndex(for: self) ?? 0 }
+        let then = done
+        done = nil
+        if told { delegate?.pageViewController(self, didFinishAnimating: true, previousViewControllers: [was], transitionCompleted: turned) }
+        then?(true)
+    }
+    /// A dot is pressed.
+    private func turn() {
+        guard let d = dots, coming == nil else { return }
+        ask()
+        let on = d.currentPage > shownDot
+        guard let c = on ? after : before else { return }
+        setViewControllers([c], direction: on ? .forward : .reverse, animated: true)
+    }
+    private var shownDot: Int { dataSource?.presentationIndex(for: self) ?? 0 }
+    open override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); ask(); viewIfLoaded.map { _ in place() } }
+}
+private final class Turner: UIScrollView {
+    weak var pages: UIPageViewController?
+    var isPlaced = false
+}

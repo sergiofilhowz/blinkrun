@@ -181,6 +181,7 @@ final class BarButton: UIControl {
         }
         // The first is the one nearest to the edge.
         trail = BarPiece.of((i.rightBarButtonItems ?? []).reversed(), deep: true)
+        for b in (i.leftBarButtonItems ?? []) + (i.rightBarButtonItems ?? []) { b.shows = [{ [weak self] in self?.changed() }] }
         for p in lead + trail { p.cells.forEach(addSubview) }
         if let v = i.titleView { addSubview(v) }
     }
@@ -262,6 +263,7 @@ final class BarButton: UIControl {
         // Those between two gaps are on one piece of glass.
         var run: [UIBarButtonItem] = []
         func close() { if !run.isEmpty { pieces += BarPiece.of(run, deep: false).map { $0 }; run = [] } }
+        for i in items ?? [] { i.shows = [{ [weak self] in self?.dressed = false; self?.setNeedsLayout() }] }
         for i in items ?? [] where !i.isHidden { if i.kind == .flexibleSpace { close(); pieces.append(nil) } else { run.append(i) } }
         close()
         for p in pieces { p?.cells.forEach(addSubview) }
@@ -356,6 +358,8 @@ extension UINavigationControllerDelegate {
         }
         func show(_ c: UIViewController?) {
             guard shown !== c else { return }
+            // A bar of tabs may make room, or come back.
+            own.tabBarController?.viewIfLoaded?.setNeedsLayout()
             let turn = kept, moves = turn != nil
             (kept, self.turn) = (nil, turn)
             if let c { own.delegate?.navigationController(own, willShow: c, animated: moves) }

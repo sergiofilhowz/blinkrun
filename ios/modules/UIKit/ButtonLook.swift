@@ -41,10 +41,18 @@ extension UIButton {
         var usualRoom: NSDirectionalEdgeInsets { switch buttonSize { case .mini, .small: NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10); case .medium: NSDirectionalEdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12); case .large: NSDirectionalEdgeInsets(top: 15, leading: 20, bottom: 15, trailing: 20) } }
 
         // How it looks
-        public var background = UIBackgroundConfiguration.clear(), cornerStyle = CornerStyle.dynamic, buttonSize = Size.medium, macIdiomStyle = MacIdiomStyle.automatic
+        public var background: UIBackgroundConfiguration = { var b = UIBackgroundConfiguration.clear(); (b.strokeColor, b.strokeWidth) = (.clear, 1); return b }()
+        public var cornerStyle = CornerStyle.dynamic { didSet { round(usualCorner(oldValue, buttonSize)) } }
+        public var buttonSize = Size.medium { didSet { round(usualCorner(cornerStyle, oldValue)) } }
+        public var macIdiomStyle = MacIdiomStyle.automatic
+        /// How round it is when nobody says: what goes by the size of the words is rounder.
+        func usualCorner(_ s: CornerStyle, _ z: Size) -> CGFloat { switch z { case .mini, .small: 14; case .medium: s == .dynamic ? 17 : 5.95; case .large: s == .dynamic ? 25 : 8.75 } }
+        private mutating func round(_ old: CGFloat) { if background.cornerRadius == old { background.cornerRadius = usualCorner(cornerStyle, buttonSize) } }
+        /// What its words have in this state
+        var ink: UIColor?
         public var baseForegroundColor: UIColor?, baseBackgroundColor: UIColor?, automaticallyUpdateForSelection = true
         let look: Look
-        private init(_ l: Look) { look = l; if l.isGlass { cornerStyle = .capsule } }
+        private init(_ l: Look) { look = l; background.cornerRadius = 17; if l.isGlass { cornerStyle = .capsule } }
         public static func plain() -> Self { Self(.plain) }
         public static func gray() -> Self { Self(.gray) }
         public static func tinted() -> Self { Self(.tinted) }
@@ -70,23 +78,27 @@ extension UIButton {
 // MARK: What it looks like in each state
 
 extension UIButton.Configuration {
-    /// The same with the colours that it has in this state, and the corners.
-    public func updated(for b: UIButton) -> Self {
+    /// The same with the colours that it has in this state.
+    public func updated(for b: UIButton) -> Self { b.automaticallyUpdatesConfiguration ? with(b.tintColor ?? .tintColor, off: !b.isEnabled, down: b.isHighlighted, on: b.isSelected && automaticallyUpdateForSelection) : self }
+    func with(_ tint: UIColor, off: Bool = false, down: Bool = false, on: Bool = false) -> Self {
         var c = self
-        let tint = b.tintColor ?? .tintColor, off = !b.isEnabled, down = b.isHighlighted, red = b.role == .destructive, on = b.isSelected && automaticallyUpdateForSelection
         // One that is chosen is as the one that says more.
-        let look: Look = on ? look == .plain || look == .gray ? .tinted : look == .tinted ? .filled : look == .glass ? .loudGlass : look == .clearGlass ? .loudClearGlass : look : look
-        let base = baseBackgroundColor ?? (red ? .systemRed : tint)
-        let front: UIColor, ground: UIColor?
-        switch look {
+        let now: Look = on ? look == .plain || look == .gray ? .tinted : look == .tinted ? .filled : look == .glass ? .loudGlass : look == .clearGlass ? .loudClearGlass : look : look
+        let base = baseBackgroundColor ?? tint
+        var front: UIColor, ground: UIColor?, dims = 0.75
+        switch now {
         case .filled, .loudGlass, .loudClearGlass: (front, ground) = (baseForegroundColor ?? .white, base)
-        case .tinted: (front, ground) = (baseForegroundColor ?? (red ? .systemRed : tint), baseBackgroundColor ?? UIColor { base.resolvedColor(with: $0).withAlphaComponent($0.userInterfaceStyle == .dark ? 0.25 : 0.18) })
-        case .gray: (front, ground) = (baseForegroundColor ?? (red ? .systemRed : .label), baseBackgroundColor ?? .secondarySystemFill)
-        case .glass, .clearGlass: (front, ground) = (baseForegroundColor ?? (red ? .systemRed : .label), baseBackgroundColor)
-        case .plain: (front, ground) = (baseForegroundColor ?? (red ? .systemRed : tint), baseBackgroundColor)
+        case .tinted: (front, ground, dims) = (baseForegroundColor ?? tint, UIColor { base.resolvedColor(with: $0).withAlphaComponent(0.18) }, 0.65)
+        case .gray: (front, ground) = (baseForegroundColor ?? .label, baseBackgroundColor ?? .secondarySystemFill)
+        case .glass, .clearGlass: front = baseForegroundColor ?? .label
+        case .plain: front = baseForegroundColor ?? tint
         }
-        c.baseForegroundColor = off ? .tertiaryLabel : down ? front.withAlphaComponent(front.cgColor.alpha * 0.75) : front
-        if c.background.backgroundColor == .clear { c.background.backgroundColor = off && look != .plain ? .secondarySystemFill : down ? ground.map { $0.withAlphaComponent($0.cgColor.alpha * 0.75) } ?? .clear : ground ?? .clear }
+        // The glass itself says that it is pressed.
+        if look.isGlass, on, down, baseForegroundColor == nil, !look.isLoud { front = .label }
+        c.ink = off ? .tertiaryLabel : down && !(look.isGlass && look.isLoud) ? UIColor { f in let r = front.resolvedColor(with: f); return r.withAlphaComponent(r.cgColor.alpha * 0.75) } : front
+        if c.background.backgroundColor == .clear {
+            c.background.backgroundColor = off ? now == .plain || now.isGlass ? .clear : .tertiarySystemFill : down && !now.isGlass ? ground.map { g in UIColor { let r = g.resolvedColor(with: $0); return r.withAlphaComponent(r.cgColor.alpha * dims) } } ?? .clear : ground ?? .clear
+        }
         return c
     }
     var hasGround: Bool { look != .plain }
@@ -95,7 +107,7 @@ extension UIButton.Configuration {
         switch cornerStyle {
         case .capsule: min(s.width, s.height) / 2
         case .fixed: background.cornerRadius
-        case .dynamic: min(s.width, s.height) / 2
+        case .dynamic: min(usualCorner(.dynamic, buttonSize), min(s.width, s.height) / 2)
         case .small: 5
         case .medium: 7
         case .large: 9
@@ -113,7 +125,7 @@ extension UIButton.Configuration {
     var said: UIButton.Configuration { didSet { now = nil } }
     /// With what this state makes of it
     private var now: UIButton.Configuration?
-    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said; now = c; return c }
+    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor); now = c; return c }
     let words = UILabel(), more = UILabel(), picture = UIImageView(), mark = UIImageView()
     private var spinner: UIActivityIndicatorView?
     init(_ b: UIButton, _ c: UIButton.Configuration) { (button, said) = (b, c); for v in [words, more, picture, mark] as [UIView] { v.isUserInteractionEnabled = false } }
@@ -140,7 +152,7 @@ extension UIButton.Configuration {
     }
     /// Brings the labels and the picture to what is said.
     func dress() {
-        let c = seen, ink = c.baseForegroundColor ?? .label
+        let c = seen, ink = c.ink ?? .label
         say(words, c.attributedTitle ?? button.title(for: button.state).map { AttributedString($0) }, c.titleFont, ink, c.titleTextAttributesTransformer, c.titleLineBreakMode)
         say(more, c.attributedSubtitle, c.moreFont, ink, c.subtitleTextAttributesTransformer, c.subtitleLineBreakMode)
         let i = c.showsActivityIndicator ? nil : c.image ?? button.image(for: button.state)
@@ -190,6 +202,7 @@ extension UIButton.Configuration {
         switch button.contentHorizontalAlignment { case .center: x += free / 2; case .right: x += flip ? 0 : free; case .left: x += flip ? free : 0; case .trailing: x += free; default: break }
         switch button.contentVerticalAlignment { case .center, .fill: y += down / 2; case .bottom: y += down; default: break }
         if button.contentHorizontalAlignment != .fill { free = 0 }
+        (x, y) = ((x * px - 0.01).rounded() / px, (y * px - 0.01).rounded() / px)
         let align: UIButton.Configuration.TitleAlignment = c.titleAlignment != .automatic ? c.titleAlignment : !has || !beside ? .center : edge.contains(.trailing) ? .trailing : .leading
         var textAt = CGPoint(x: x, y: y + (inner.height - text.height) / 2), pictureAt = CGPoint(x: x, y: y + (inner.height - part.height) / 2)
         if beside { if edge.contains(.trailing) { pictureAt.x = x + text.width + gap + free } else { textAt.x = x + part.width + gap } } else {
@@ -197,12 +210,13 @@ extension UIButton.Configuration {
             if edge.contains(.top) { (pictureAt.y, textAt.y) = (y, y + part.height + gap) } else { (textAt.y, pictureAt.y) = (y, y + text.height + gap) }
         }
         func lie(_ s: CGSize) -> CGFloat { align == .leading ? 0 : align == .trailing ? text.width - s.width : (text.width - s.width) / 2 }
-        func snap(_ r: CGRect) -> CGRect { let x = flip ? all.width - r.maxX : r.minX; return CGRect(x: (x * px).rounded() / px, y: (r.minY * px).rounded() / px, width: r.width, height: r.height) }
+        // Half a px goes back.
+        func snap(_ r: CGRect) -> CGRect { let x = flip ? all.width - r.maxX : r.minX; return CGRect(x: (x * px - 0.01).rounded() / px, y: (r.minY * px - 0.01).rounded() / px, width: r.width, height: r.height) }
         p.words = snap(CGRect(x: textAt.x + lie(t), y: textAt.y, width: t.width, height: t.height))
         p.more = snap(CGRect(x: textAt.x + lie(m), y: textAt.y + t.height + between, width: m.width, height: m.height))
         p.picture = snap(CGRect(x: pictureAt.x, y: pictureAt.y - a.top, width: full.width, height: full.height))
         p.mark = snap(CGRect(x: x + inner.width + free + signRoom - sign.width, y: y + (inner.height - sign.height) / 2, width: sign.width, height: sign.height))
-        words.textAlignment = align == .center ? .center : (align == .trailing) != flip ? .right : .left
+        words.textAlignment = c.titleAlignment == .automatic && !has && more.superview == nil ? .natural : align == .center ? .center : (align == .trailing) != flip ? .right : .left
         more.textAlignment = words.textAlignment
         return p
     }

@@ -55,7 +55,7 @@ struct Cluster {
         aside = s.orthogonalScrollingBehavior != .none
         let i = s.contentInsets, flip = t.layoutDirection == .rightToLeft
         edge = UIEdgeInsets(top: i.top + safe.top, left: (flip ? i.trailing : i.leading) + safe.left, bottom: i.bottom + safe.bottom, right: (flip ? i.leading : i.trailing) + safe.right)
-        out = u ? (safe.left, safe.right) : (safe.top, safe.bottom)
+        out = s.list != nil ? (0, 0) : u ? (safe.left, safe.right) : (safe.top, safe.bottom)
         pad = s.list?.pad ?? 0
         // The way that it is scrolled has all of the room; the other what the insets leave of it.
         room = u != aside ? CGSize(width: max(0, r.width - edge.left - edge.right), height: r.height) : CGSize(width: r.width, height: max(0, r.height - (u ? 0 : edge.top + edge.bottom)))
@@ -319,6 +319,8 @@ struct Cluster {
                 let over = said.boundarySupplementaryItems.enumerated().reduce(top + long) { self.head($1.element) == false && $1.element.extendsBoundary ? min($0, end) : $0 }
                 let under = said.boundarySupplementaryItems.contains { self.head($0) == true && $0.extendsBoundary } ? t + before : t
                 y = head ? max(y, min(from, over - h)) : min(y, max(to - h, under))
+                // The last one of a collection that doesn't reach the end of what is seen is as much higher as it is high.
+                if !head, l.ends(before: to, number) { y = end - h + oy }
                 z += 1_000_000_000
             }
         } else { let c = t + before; y = c + (end - c - h) / 2 + oy }
@@ -372,6 +374,12 @@ struct Cluster {
     private var listGround: UIColor?
     override var ground: UIColor? { listGround }
     private var listKind = UIListEnvironment.none
+    /// What lies under a whole section of a list, which a test finds: that of the first and the last goes on far out of sight.
+    func plate(_ i: Int) -> CGRect? {
+        guard laid.indices.contains(i), let k = laid[i].said.list, let v = collectionView else { return nil }
+        let out: CGFloat = k.conf.appearance == .plain || k.conf.appearance == .grouped ? 0 : 16, far = 2 * v.bounds.height, a = i == 0 ? laid[i].top - far : laid[i].top, b = laid[i].top + laid[i].long + (i == laid.count - 1 ? far : 0)
+        return CGRect(x: -out, y: a, width: v.bounds.width + 2 * out, height: b - a)
+    }
     override var kind: UIListEnvironment { listKind }
 
     /// All sections are lists of one look.
@@ -428,6 +436,7 @@ struct Cluster {
         for (n, s) in laid.enumerated() { if n > 0 { y += configuration.interSectionSpacing }; s.top = y; y += s.long }
         all = y + after
     }
+    fileprivate func ends(before y: CGFloat, _ s: Int) -> Bool { all < y && s == laid.count - 1 }
     private func size(_ n: Int) -> CGSize {
         let i = configuration.boundarySupplementaryItems[n].layoutSize
         var s = i.size(in: box)
@@ -544,6 +553,8 @@ struct ListRow: Equatable {
     static func == (a: Self, b: Self) -> Bool { a.look === b.look && a.role == b.role && a.isHeadItem == b.isHeadItem && a.isFirst == b.isFirst && a.isLast == b.isLast }
     /// Where its words begin that nothing stands before, and as much from its end
     @MainActor var edge: CGFloat { switch look.conf.appearance { case .insetGrouped: 20; case .sidebarPlain: role == .cell && !isHeadItem ? 8 : 24; default: 16 } }
+    /// It goes from edge to edge, whatever part of the screen is safe.
+    @MainActor var isWhole: Bool { switch look.conf.appearance { case .plain, .grouped: true; case .sidebarPlain: role != .cell; default: false } }
     /// The line over it or under it: whether it is there, and how far it is from the edges
     @MainActor func line(_ i: IndexPath, _ c: UICollectionViewCell, over: Bool) -> (Bool, NSDirectionalEdgeInsets) {
         let conf = look.conf
@@ -567,7 +578,7 @@ extension NSCollectionLayoutSection {
         func size(_ h: CGFloat) -> NSCollectionLayoutSize { NSCollectionLayoutSize(widthDimension: whole, heightDimension: .estimated(h)) }
         let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: size(side ? 44 : 52), subitems: [NSCollectionLayoutItem(layoutSize: size(side ? 44 : 52))]))
         let look = ListLook(c, last: last), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
-        (s.list, s.contentInsetsReference) = (look, .none)
+        (s.list, s.contentInsetsReference) = (look, edge > 0 ? .safeArea : .none)
         switch c.appearance {
         case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
         case .sidebar: s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: edge, bottom: footed ? 0 : 10, trailing: edge)

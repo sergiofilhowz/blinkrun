@@ -47,7 +47,7 @@ import CoreGraphics
     open var viewRespectsSystemMinimumLayoutMargins = true { didSet { viewIfLoaded?.layoutMarginsDidChange() } }
     open func didReceiveMemoryWarning() {}
     private var seen = false
-    /// `lasts`: how long it takes to get there.
+    /// `lasts`: how long it takes to get there. Without an end, whoever brings it says `came`.
     func appear(_ moves: Bool = false, _ lasts: Double = 0) {
         guard !seen else { return }
         seen = true
@@ -55,9 +55,10 @@ import CoreGraphics
         viewWillAppear(moves)
         viewIsAppearing(moves)
         // One that is gone again before that never says that it is there.
-        if lasts > 0 { Frame.after(lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
+        if lasts == .infinity {} else if lasts > 0 { Frame.after(lasts) { [weak self] in if let self, seen { viewDidAppear(moves) } } } else { viewDidAppear(moves) }
         for one in children where one.viewIfLoaded?.window != nil { one.appear(moves, lasts) }
     }
+    func came(_ moves: Bool) { guard seen else { return }; viewDidAppear(moves); for one in children { one.came(moves) } }
     /// A child whose view comes into a window later than that of its parent appears then, once all is in its place.
     func moved(in there: Bool) {
         guard let parent, parent.seen else { return }
@@ -137,7 +138,14 @@ import CoreGraphics
     open private(set) lazy var presentationController: UIPresentationController? = UIPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
     open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open var title: String? { didSet { navigationController?.navigationBar.changed() } }
+    open var title: String? { didSet { navigationController?.navigationBar.changed(); tabItem?.title = title } }
+    private var tabItem: UITabBarItem?
+    /// What its tab says. One that has nothing of its own says what the first of its screens does.
+    open var tabBarItem: UITabBarItem! {
+        get { if let tabItem { return tabItem }; if let c = (self as? UINavigationController)?.viewControllers.first { return c.tabBarItem }; let i = UITabBarItem(title: title, image: nil, tag: 0); tabItem = i; return i }
+        set { tabItem = newValue; tabBarController?.again() }
+    }
+    open var hidesBottomBarWhenPushed = false
     open private(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
@@ -195,10 +203,14 @@ import CoreGraphics
     open func setLeftBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { leftBarButtonItems = i }
     open func setRightBarButtonItems(_ i: [UIBarButtonItem]?, animated: Bool) { rightBarButtonItems = i }
 }
-@MainActor @preconcurrency open class UIBarButtonItem: NSObject {
+@MainActor @preconcurrency open class UIBarButtonItem: UIBarItem {
     @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close }
     @_foreign public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
-    open var title: String?, image: UIImage?, isEnabled = true, isHidden = false, tintColor: UIColor?, target: AnyObject?, action: Selector?, style = Style.plain, customView: UIView?, menu: UIMenu?, primaryAction: UIAction?, tag = 0, width: CGFloat = 0
+    open var isHidden = false { didSet { changed() } }
+    open var tintColor: UIColor? { didSet { changed() } }
+    open var style = Style.plain { didSet { if style != oldValue { changed() } } }
+    open var customView: UIView? { didSet { changed() } }
+    open var target: AnyObject?, action: Selector?, menu: UIMenu?, primaryAction: UIAction?, width: CGFloat = 0
     /// What the system calls it, and whether it is only a space.
     let kind: SystemItem?
     public override init() { kind = nil; super.init() }
