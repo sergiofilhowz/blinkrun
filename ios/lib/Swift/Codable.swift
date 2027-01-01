@@ -134,6 +134,24 @@ struct KeyedEncodingContainer<K: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func encode(_ value: Int128, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode(_ value: UInt128, forKey key: K) throws { try _box.encode(value, key) }
     mutating func encode<T: Encodable>(_ value: T, forKey key: K) throws { try _box.encodeAny(value, key) }
+    mutating func encodeIfPresent(_ value: Bool?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: String?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Double?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Float?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int8?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int16?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int32?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int64?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt8?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt16?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt32?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt64?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: Int128?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent(_ value: UInt128?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }
+    mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: K) throws { try _box.encodeAnyIfPresent(value, key) }
+    mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T, forKey key: K) throws { try _box.encodeConditional(object, key) }
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type, forKey key: K) -> KeyedEncodingContainer<NestedKey> { return _box.nested(keyType, key) }
     mutating func nestedUnkeyedContainer(forKey key: K) -> any UnkeyedEncodingContainer { return _box.nestedUnkeyed(key) }
     mutating func superEncoder() -> any Encoder { return _box.superEncoder() }
@@ -162,6 +180,24 @@ class _KeyedEncodingBase<K: CodingKey> {
     func encode(_ value: Int128, _ key: K) throws { fatalError() }
     func encode(_ value: UInt128, _ key: K) throws { fatalError() }
     func encodeAny<T: Encodable>(_ value: T, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Bool?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: String?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Double?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Float?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int8?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int16?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int32?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int64?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt8?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt16?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt32?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt64?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: Int128?, _ key: K) throws { fatalError() }
+    func encodeIfPresent(_ value: UInt128?, _ key: K) throws { fatalError() }
+    func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: K) throws { fatalError() }
+    func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: K) throws { fatalError() }
     func nested<N: CodingKey>(_ type: N.Type, _ key: K) -> KeyedEncodingContainer<N> { fatalError() }
     func nestedUnkeyed(_ key: K) -> any UnkeyedEncodingContainer { fatalError() }
     func superEncoder() -> any Encoder { fatalError() }
@@ -189,6 +225,24 @@ final class _KeyedEncodingBox<C: KeyedEncodingContainerProtocol>: _KeyedEncoding
     override func encode(_ value: Int128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encode(_ value: UInt128, _ key: C.Key) throws { try c.encode(value, forKey: key) }
     override func encodeAny<T: Encodable>(_ value: T, _ key: C.Key) throws { try c.encode(value, forKey: key) }
+    override func encodeIfPresent(_ value: Bool?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: String?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Double?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Float?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int8?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int16?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int32?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int64?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt8?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt16?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt32?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt64?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: Int128?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeIfPresent(_ value: UInt128?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: C.Key) throws { try c.encodeConditional(object, forKey: key) }
     override func nested<N: CodingKey>(_ type: N.Type, _ key: C.Key) -> KeyedEncodingContainer<N> { return c.nestedContainer(keyedBy: type, forKey: key) }
     override func nestedUnkeyed(_ key: C.Key) -> any UnkeyedEncodingContainer { return c.nestedUnkeyedContainer(forKey: key) }
     override func superEncoder() -> any Encoder { return c.superEncoder() }

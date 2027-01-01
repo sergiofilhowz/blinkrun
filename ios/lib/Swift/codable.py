@@ -84,6 +84,9 @@ struct KeyedEncodingContainer<K: CodingKey>: KeyedEncodingContainerProtocol {
     mutating func encodeNil(forKey key: K) throws { try _box.encodeNil(key) }
 ''' + each('    mutating func encode(_ value: @T, forKey key: K) throws { try _box.encode(value, key) }') + '''
     mutating func encode<T: Encodable>(_ value: T, forKey key: K) throws { try _box.encodeAny(value, key) }
+''' + each('    mutating func encodeIfPresent(_ value: @T?, forKey key: K) throws { try _box.encodeIfPresent(value, key) }') + '''
+    mutating func encodeIfPresent<T: Encodable>(_ value: T?, forKey key: K) throws { try _box.encodeAnyIfPresent(value, key) }
+    mutating func encodeConditional<T: AnyObject & Encodable>(_ object: T, forKey key: K) throws { try _box.encodeConditional(object, key) }
     mutating func nestedContainer<NestedKey: CodingKey>(keyedBy keyType: NestedKey.Type, forKey key: K) -> KeyedEncodingContainer<NestedKey> { return _box.nested(keyType, key) }
     mutating func nestedUnkeyedContainer(forKey key: K) -> any UnkeyedEncodingContainer { return _box.nestedUnkeyed(key) }
     mutating func superEncoder() -> any Encoder { return _box.superEncoder() }
@@ -97,6 +100,9 @@ class _KeyedEncodingBase<K: CodingKey> {
     func encodeNil(_ key: K) throws { fatalError() }
 ''' + each('    func encode(_ value: @T, _ key: K) throws { fatalError() }') + '''
     func encodeAny<T: Encodable>(_ value: T, _ key: K) throws { fatalError() }
+''' + each('    func encodeIfPresent(_ value: @T?, _ key: K) throws { fatalError() }') + '''
+    func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: K) throws { fatalError() }
+    func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: K) throws { fatalError() }
     func nested<N: CodingKey>(_ type: N.Type, _ key: K) -> KeyedEncodingContainer<N> { fatalError() }
     func nestedUnkeyed(_ key: K) -> any UnkeyedEncodingContainer { fatalError() }
     func superEncoder() -> any Encoder { fatalError() }
@@ -109,6 +115,9 @@ final class _KeyedEncodingBox<C: KeyedEncodingContainerProtocol>: _KeyedEncoding
     override func encodeNil(_ key: C.Key) throws { try c.encodeNil(forKey: key) }
 ''' + each('    override func encode(_ value: @T, _ key: C.Key) throws { try c.encode(value, forKey: key) }') + '''
     override func encodeAny<T: Encodable>(_ value: T, _ key: C.Key) throws { try c.encode(value, forKey: key) }
+''' + each('    override func encodeIfPresent(_ value: @T?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }') + '''
+    override func encodeAnyIfPresent<T: Encodable>(_ value: T?, _ key: C.Key) throws { try c.encodeIfPresent(value, forKey: key) }
+    override func encodeConditional<T: AnyObject & Encodable>(_ object: T, _ key: C.Key) throws { try c.encodeConditional(object, forKey: key) }
     override func nested<N: CodingKey>(_ type: N.Type, _ key: C.Key) -> KeyedEncodingContainer<N> { return c.nestedContainer(keyedBy: type, forKey: key) }
     override func nestedUnkeyed(_ key: C.Key) -> any UnkeyedEncodingContainer { return c.nestedUnkeyedContainer(forKey: key) }
     override func superEncoder() -> any Encoder { return c.superEncoder() }
