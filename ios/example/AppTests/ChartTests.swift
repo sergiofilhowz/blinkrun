@@ -51,6 +51,8 @@ import XCTest
         same(try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisTick(); AxisValueLabel() } }), usual.width, usual.height)
         same(try await plot(bars.chartXAxis { AxisMarks { AxisGridLine(); AxisTick(length: 10); AxisValueLabel() } }), usual.width, usual.height - 10)
         same(try await plot(bars.chartXAxis(.hidden).chartYAxis(.hidden)), 300, 200)
+        // Whether it shows is said apart from what is in it.
+        same(try await plot(bars.chartXAxis { AxisMarks() }.chartXAxis(.hidden).chartYAxis(.hidden)), 300, 200)
     }
     func testWhatIsHeardOfIt() throws {
         // Names are as wide as their step, and a number is in one of some ten round steps.
@@ -65,6 +67,9 @@ import XCTest
         let b = NumberBins(data: [1.0, 7, 12, 18, 23], desiredCount: 5)
         XCTAssertEqual(b.thresholds, [0, 5, 10, 15, 20, 25])
         XCTAssertEqual(b.index(for: 12), 2)
+    }
+    func testASignTooSmallForItsRimIsNowhere() {
+        XCTAssertTrue(Circle().strokeBorder(lineWidth: 2).path(in: CGRect(x: 5, y: 5, width: 0, height: 0)).cgPath.boundingBox.width <= 2)
     }
     func testItsSignsAreItsOwn() {
         let r = Circle().strokeBorder(lineWidth: 2).path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).boundingRect
