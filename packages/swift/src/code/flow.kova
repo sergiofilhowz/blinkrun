@@ -295,6 +295,9 @@ pub fn (c: mut Code)->lift_slots() {
                 kind = u8(pieces[p][1])
             }
             pieces[p][2] = c->variable(kind)
+            if c.early.contains(SLOT | u32(s)) {
+                c.early->push(pieces[p][2])
+            }
             p = usize(pieces[p][3])
         }
     }
@@ -473,6 +476,11 @@ fn (f: mut Flow)->tidy(c: mut Code) {
     f.writer->append(List<u32>.filled(count, 0xFFFFFFFF))
     f.uses->clear()
     f.uses->append(List<u32>.filled(count, 0))
+    for v in c.early {
+        if (v & SLOT) == 0 {
+            f.writer[usize(v)] = 0
+        }
+    }
     for b in 0..<f.blocks.len() {
         if !f.blocks[b].reached {
             for i in f.blocks[b].from..<f.blocks[b].to {

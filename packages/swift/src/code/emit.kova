@@ -995,6 +995,10 @@ fn (e: mut Emitter)->one(c: Code, i: usize, entries: []u64) {
             e.asm->lea(r, Mem{ base: RSP, disp: i64(e.words_at) })
             e->keep(one.dst, r)
         }
+        Op.GiveBack => {
+            let at: u8 = e->int(c, one.a, R_11)
+            e.asm->lea(RSP, Mem{ base: at, disp: -i64(e.words_at) })
+        }
     }
 }
 

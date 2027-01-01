@@ -100,6 +100,8 @@ pub enum Op implements std::Equality {
     LabelAddress,
     // The address of a bytes on the stack that stay until the function returns
     Reserve,
+    // Gives back what was reserved since `Reserve` of no bytes gave a
+    GiveBack,
 }
 
 // The base of an address is a slot
@@ -210,6 +212,8 @@ pub struct Code {
     // Variables that are one number: which, and that they are
     known: List<i64>,
     is_known: List<bool>,
+    // Variables and slots that, in a later round of a loop, may be read before they are written
+    pub early: List<u32>,
 }
 
 pub fn Code.new() Code {
@@ -223,6 +227,7 @@ pub fn Code.new() Code {
         marks: List<Mark>.new(),
         known: List<i64>.new(),
         is_known: List<bool>.new(),
+        early: List<u32>.new(),
     }
     c->reset()
     return c
@@ -236,6 +241,7 @@ pub fn (c: mut Code)->reset() {
     c.marks->clear()
     c.known->clear()
     c.is_known->clear()
+    c.early->clear()
     c.labels = 1
     c.depth = 0
     c.lists->push(0)
