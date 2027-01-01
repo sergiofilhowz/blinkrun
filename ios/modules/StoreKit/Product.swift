@@ -130,7 +130,7 @@ extension VerificationResult: Sendable where SignedType: Sendable {}
 
 public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
     public struct OwnershipType: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let purchased = Self(rawValue: "PURCHASED"), familyShared = Self(rawValue: "FAMILY_SHARED") }
-    public struct RevocationReason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let developerIssue = Self(rawValue: 1), other = Self(rawValue: 0) }
+    public struct RevocationReason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let developerIssue = Self(rawValue: 1), other = Self(rawValue: 0); public var localizedDescription: String { self == .developerIssue ? "Developer issue" : "Other" } }
     public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let purchase = Self(rawValue: "PURCHASE"), renewal = Self(rawValue: "RENEWAL") }
     public enum RefundRequestStatus: Hashable, Sendable { case userCancelled, success }
     public enum RefundRequestError: Error, Hashable, Sendable { case duplicateRequest, failed }

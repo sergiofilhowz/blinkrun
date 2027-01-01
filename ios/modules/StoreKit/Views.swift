@@ -7,6 +7,7 @@ public struct RequestReviewAction: Sendable { @MainActor public func callAsFunct
 public struct PurchaseAction: Sendable { @MainActor @discardableResult public func callAsFunction(_ p: Product, options: Set<Product.PurchaseOption> = []) async throws -> Product.PurchaseResult { try await p.purchase(options: options) } }
 extension EnvironmentValues {
     public var requestReview: RequestReviewAction { RequestReviewAction() }
+    public var displayStoreKitMessage: DisplayMessageAction { DisplayMessageAction() }
     public var purchase: PurchaseAction { PurchaseAction() }
 }
 
@@ -171,7 +172,10 @@ extension ContainerBackgroundPlacement { public static let subscriptionStore = S
 
 // MARK: What a view says of a shop in it
 
-public enum EntitlementTaskState<Value> { case loading, failure(any Error), success(Value); public var value: Value? { if case .success(let v) = self { v } else { nil } }; public func map<T>(_ f: (Value) -> T) -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): .success(f(v)) } } }
+public enum EntitlementTaskState<Value> { case loading, failure(any Error), success(Value); public var value: Value? { if case .success(let v) = self { v } else { nil } }; 
+    public func map<T>(_ f: (Value) async throws -> T) async rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): .success(try await f(v)) } }
+    public func flatMap<T>(_ f: (Value) async throws -> EntitlementTaskState<T>) async rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): try await f(v) } }
+}
 extension EntitlementTaskState: Sendable where Value: Sendable {}
 extension Product { public enum TaskState: Sendable { case loading, unavailable, success(Product), failure(any Error); public var product: Product? { if case .success(let p) = self { p } else { nil } } }; public enum CollectionTaskState: Sendable { case loading, success([Product], unavailable: [Product.ID]), failure(any Error); public var products: [Product]? { if case .success(let p, _) = self { p } else { nil } } } }
 extension View {
@@ -207,3 +211,12 @@ extension View {
     public nonisolated func offerCodeRedemption(isPresented b: Binding<Bool>, onCompletion: @escaping (Result<Void, any Error>) -> Void = { _ in }) -> some View { asks(b, "the sheet that takes a code") }
     public nonisolated func appStoreOverlay(isPresented: Binding<Bool>, configuration: @escaping () -> SKOverlay.Configuration) -> some View { self }
 }
+/// What the shop itself would say to somebody: that a price goes up, that a card was refused. It says nothing here.
+public struct Message: Hashable, Sendable {
+    public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let priceIncreaseConsent = Self(rawValue: 1), generic = Self(rawValue: 0), billingIssue = Self(rawValue: 2), winBackOffer = Self(rawValue: 3) }
+    public let reason: Reason
+    public struct Messages: AsyncSequence, Sendable { public struct AsyncIterator: AsyncIteratorProtocol { public mutating func next() async -> Message? { try? await Task.sleep(for: .seconds(1_000_000_000)); return nil } }; public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() } }
+    public static var messages: Messages { Messages() }
+    @MainActor public func display(in s: UIWindowScene) throws {}
+}
+public struct DisplayMessageAction: Sendable { @MainActor public func callAsFunction(_ m: Message) throws {} }

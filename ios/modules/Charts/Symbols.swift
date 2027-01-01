@@ -59,6 +59,17 @@ extension ChartSymbolShape where Self == BasicChartSymbolShape {
     public static var cross: Self { .init(kind: .cross) }
     public static var asterisk: Self { .init(kind: .asterisk) }
 }
+extension Circle: ChartSymbolShape { public var perceptualUnitRect: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1) } }
+extension ChartSymbolShape where Self: InsettableShape {
+    /// `.symbol(Circle().strokeBorder(lineWidth: 2))`: only its rim
+    public nonisolated func strokeBorder(lineWidth: CGFloat = 1) -> some ChartSymbolShape { _RimSymbol(own: self, rim: StrokeStyle(lineWidth: lineWidth)) }
+    public nonisolated func strokeBorder(style: StrokeStyle) -> some ChartSymbolShape { _RimSymbol(own: self, rim: style) }
+}
+public struct _RimSymbol<S: ChartSymbolShape & InsettableShape>: ChartSymbolShape {
+    let own: S, rim: StrokeStyle
+    public var perceptualUnitRect: CGRect { own.perceptualUnitRect }
+    public nonisolated func path(in r: CGRect) -> Path { own.inset(by: rim.lineWidth / 2).path(in: r).strokedPath(rim) }
+}
 /// What stands for a point: a form that is filled, or any view.
 enum Sign { case shape(any ChartSymbolShape), view(AnyView) }
 /// A sign of whatever kind a scale has for a value.
