@@ -406,7 +406,14 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
+        if symbolName != nil {
+            if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }
+            guard let s = sign(e) else { return .zero }
+            let all = s.size(e.symbolLook)
+            guard stretches else { return all }
+            let f = s.free(e.symbolLook)
+            return CGSize(width: all.width - f.left - f.right, height: all.height - f.top - f.bottom)
+        }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)
