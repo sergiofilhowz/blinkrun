@@ -39,7 +39,7 @@ public func mach_continuous_time() -> UInt64 { return _now(0) }
 public func clock_gettime_nsec_np(_ clock: clockid_t) -> UInt64 { var t = timespec(); clock_gettime(clock, &t); return UInt64(t.tv_sec) * 1_000_000_000 + UInt64(t.tv_nsec) }
 
 /// What the kernel counts of a process's memory. What Linux doesn't tell is 0, which is what a simulator has in most of it.
-@_foreign public struct task_vm_info: Sendable {
+@_foreign @_layout(372, 4) public struct task_vm_info: Sendable {
     public var virtual_size: mach_vm_size_t = 0, region_count: integer_t = 0, page_size: integer_t = 0, resident_size: mach_vm_size_t = 0, resident_size_peak: mach_vm_size_t = 0
     public var device: mach_vm_size_t = 0, device_peak: mach_vm_size_t = 0, `internal`: mach_vm_size_t = 0, internal_peak: mach_vm_size_t = 0, external: mach_vm_size_t = 0
     public var external_peak: mach_vm_size_t = 0, reusable: mach_vm_size_t = 0, reusable_peak: mach_vm_size_t = 0, purgeable_volatile_pmap: mach_vm_size_t = 0, purgeable_volatile_resident: mach_vm_size_t = 0
@@ -69,7 +69,7 @@ public typealias task_vm_info_data_t = task_vm_info
     public init(seconds: integer_t, microseconds: integer_t) { (self.seconds, self.microseconds) = (seconds, microseconds) }
 }
 public typealias time_value_t = time_value
-@_foreign public struct mach_task_basic_info: Sendable {
+@_foreign @_layout(48, 4) public struct mach_task_basic_info: Sendable {
     public var virtual_size: mach_vm_size_t = 0, resident_size: mach_vm_size_t = 0, resident_size_max: mach_vm_size_t = 0
     /// Of the threads that are over
     public var user_time = time_value_t(), system_time = time_value_t()

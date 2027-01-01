@@ -1746,7 +1746,7 @@ pub fn (m: mut Maker)->number_value(x: Written, type: u32) Val {
             return Val.words(type, [m.c->real(real_bits(x.real, w), w)])
         }
         if m.is_half(type) {
-            return Val.words(type, [m.c->number(i64(half_bits(x.real)))])
+            return Val.words(type, [m.c->number(i64(code::half_bits(x.real)))])
         }
         return Val.words(type, [m.c->number(i64.wrap(x.bits))])
     }

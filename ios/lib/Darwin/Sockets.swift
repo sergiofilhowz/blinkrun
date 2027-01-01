@@ -460,7 +460,7 @@ public func getnameinfo(_ address: UnsafePointer<sockaddr>!, _ size: socklen_t, 
         (self.h_name, self.h_aliases, self.h_addrtype, self.h_length, self.h_addr_list) = (h_name, h_aliases, h_addrtype, h_length, h_addr_list)
     }
 }
-@_foreign public struct protoent {
+@_foreign @_layout(24, 8) public struct protoent {
     public var p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32
     public init() { self = _zeros() }
     public init(p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32) { (self.p_name, self.p_aliases, self.p_proto) = (p_name, p_aliases, p_proto) }

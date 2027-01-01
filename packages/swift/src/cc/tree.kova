@@ -1,3 +1,4 @@
+import swiftc::code
 import std
 
 // What is known of a program in C: its declarations, which stay, and the tree of the one body or
@@ -436,6 +437,8 @@ fn (w: mut World)->real(given: f64, type: u32) u32 {
     var value: f64 = given
     if type == T_FLOAT {
         value = f64(f32(given))
+    } else if type == T_FLOAT16 {
+        value = code::half_real(code::half_bits(given))
     }
     return w->node_with(Nk.Real, type, 0, 0, 0, i64.wrap(f64.to_bits(value)))
 }

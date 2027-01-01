@@ -1,0 +1,64 @@
+37 40 4 36 1 2
+53 56 4 52 1 2
+17 20 4 16 1 2
+377 380 4 376 1 2
+33 40 8 32 1 2
+25 32 8 24 1 2
+["0 0 0 4294967295 0x0000000000000001", "1 10 1 4294967295 0x0000000000000002", "2 20 2 4294967295 0x0000000000000003"]
+96 [0, 10, 20]
+21 77 1 2
+DIR 136 136 8
+_opaque_pthread_attr_t 64 64 8
+_opaque_pthread_cond_t 48 48 8
+_opaque_pthread_condattr_t 16 16 8
+_opaque_pthread_mutex_t 64 64 8
+_opaque_pthread_mutexattr_t 16 16 8
+_opaque_pthread_once_t 16 16 8
+_opaque_pthread_rwlock_t 200 200 8
+_opaque_pthread_rwlockattr_t 24 24 8
+_opaque_pthread_t 8192 8192 8
+addrinfo 48 48 8
+clockid_t 4 4 4
+cmsghdr 12 12 4
+dirent 1048 1048 8
+flock 24 24 8
+hostent 32 32 8
+if_data 96 96 4
+ifaddrs 56 56 8
+in6_addr 16 16 4
+in6_pktinfo 20 20 4
+in_addr 4 4 4
+in_pktinfo 12 12 4
+iovec 16 16 8
+ip_mreq 8 8 4
+ipv6_mreq 20 20 4
+kevent 32 32 4
+linger 8 8 4
+mach_task_basic_info 48 48 4
+mach_timebase_info 8 8 4
+msghdr 48 48 8
+os_unfair_lock_s 4 4 4
+passwd 72 72 8
+pollfd 8 8 4
+protoent 24 24 8
+qos_class_t 4 4 4
+rusage 144 144 8
+sched_param 8 8 4
+sf_hdtr 32 32 8
+sockaddr 16 16 1
+sockaddr_dl 20 20 2
+sockaddr_in 16 16 4
+sockaddr_in6 28 28 4
+sockaddr_storage 128 128 8
+sockaddr_un 106 106 1
+sockaddr_vm 12 12 1
+stat 144 144 8
+task_vm_info 372 372 4
+tcp_connection_info 112 112 8
+time_value 8 8 4
+timespec 16 16 8
+timeval 16 16 8
+timeval32 8 8 4
+utsname 1280 1280 1
+winsize 8 8 2
+exit 0

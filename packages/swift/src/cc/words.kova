@@ -126,274 +126,277 @@ pub const K_X_NORETURN: u32 = 54
 // `_Static_assert`
 pub const K_X_STATIC_ASSERT: u32 = 55
 
+// `_Float16`
+pub const K_X_FLOAT16: u32 = 56
+
 // `_Thread_local`
-pub const K_X_THREAD_LOCAL: u32 = 56
+pub const K_X_THREAD_LOCAL: u32 = 57
 
 // `asm`
-pub const K_ASM: u32 = 58
+pub const K_ASM: u32 = 59
 
 // `__attribute__`
-pub const K_U_ATTRIBUTE: u32 = 61
+pub const K_U_ATTRIBUTE: u32 = 62
 
 // `typeof`
-pub const K_TYPEOF: u32 = 63
+pub const K_TYPEOF: u32 = 64
 
 // `__extension__`
-pub const K_U_EXTENSION: u32 = 66
+pub const K_U_EXTENSION: u32 = 67
 
 // `__int128`
-pub const K_U_INT128: u32 = 67
+pub const K_U_INT128: u32 = 68
 
 // `__uint128_t`
-pub const K_U_UINT128_T: u32 = 69
+pub const K_U_UINT128_T: u32 = 70
 
 // `__auto_type`
-pub const K_U_AUTO_TYPE: u32 = 70
+pub const K_U_AUTO_TYPE: u32 = 71
 
 // `__label__`
-pub const K_U_LABEL: u32 = 71
+pub const K_U_LABEL: u32 = 72
 
 // `_Nonnull`
-pub const K_X_NONNULL: u32 = 72
+pub const K_X_NONNULL: u32 = 73
 
 // `_Nullable`
-pub const K_X_NULLABLE: u32 = 74
+pub const K_X_NULLABLE: u32 = 75
 
 // `_Null_unspecified`
-pub const K_X_NULL_UNSPECIFIED: u32 = 76
+pub const K_X_NULL_UNSPECIFIED: u32 = 77
 
 // `__builtin_va_list`
-pub const K_U_BUILTIN_VA_LIST: u32 = 78
+pub const K_U_BUILTIN_VA_LIST: u32 = 79
 
 // `__builtin_va_arg`
-pub const K_U_BUILTIN_VA_ARG: u32 = 79
+pub const K_U_BUILTIN_VA_ARG: u32 = 80
 
 // `__builtin_offsetof`
-pub const K_U_BUILTIN_OFFSETOF: u32 = 80
+pub const K_U_BUILTIN_OFFSETOF: u32 = 81
 
 // `__builtin_types_compatible_p`
-pub const K_U_BUILTIN_TYPES_COMPATIBLE_P: u32 = 82
+pub const K_U_BUILTIN_TYPES_COMPATIBLE_P: u32 = 83
 
 // `__builtin_choose_expr`
-pub const K_U_BUILTIN_CHOOSE_EXPR: u32 = 83
+pub const K_U_BUILTIN_CHOOSE_EXPR: u32 = 84
 
 // `define`
-pub const K_DEFINE: u32 = 84
+pub const K_DEFINE: u32 = 85
 
 // `undef`
-pub const K_UNDEF: u32 = 85
+pub const K_UNDEF: u32 = 86
 
 // `include`
-pub const K_INCLUDE: u32 = 86
+pub const K_INCLUDE: u32 = 87
 
 // `include_next`
-pub const K_INCLUDE_NEXT: u32 = 87
+pub const K_INCLUDE_NEXT: u32 = 88
 
 // `import`
-pub const K_IMPORT: u32 = 88
+pub const K_IMPORT: u32 = 89
 
 // `ifdef`
-pub const K_IFDEF: u32 = 89
+pub const K_IFDEF: u32 = 90
 
 // `ifndef`
-pub const K_IFNDEF: u32 = 90
+pub const K_IFNDEF: u32 = 91
 
 // `elif`
-pub const K_ELIF: u32 = 91
+pub const K_ELIF: u32 = 92
 
 // `elifdef`
-pub const K_ELIFDEF: u32 = 92
+pub const K_ELIFDEF: u32 = 93
 
 // `elifndef`
-pub const K_ELIFNDEF: u32 = 93
+pub const K_ELIFNDEF: u32 = 94
 
 // `endif`
-pub const K_ENDIF: u32 = 94
+pub const K_ENDIF: u32 = 95
 
 // `error`
-pub const K_ERROR: u32 = 95
+pub const K_ERROR: u32 = 96
 
 // `warning`
-pub const K_WARNING: u32 = 96
+pub const K_WARNING: u32 = 97
 
 // `pragma`
-pub const K_PRAGMA: u32 = 97
+pub const K_PRAGMA: u32 = 98
 
 // `line`
-pub const K_LINE: u32 = 98
+pub const K_LINE: u32 = 99
 
 // `ident`
-pub const K_IDENT: u32 = 99
+pub const K_IDENT: u32 = 100
 
 // `defined`
-pub const K_DEFINED: u32 = 100
+pub const K_DEFINED: u32 = 101
 
 // `once`
-pub const K_ONCE: u32 = 101
+pub const K_ONCE: u32 = 102
 
 // `pack`
-pub const K_PACK: u32 = 102
+pub const K_PACK: u32 = 103
 
 // `push`
-pub const K_PUSH: u32 = 103
+pub const K_PUSH: u32 = 104
 
 // `pop`
-pub const K_POP: u32 = 104
+pub const K_POP: u32 = 105
 
 // `push_macro`
-pub const K_PUSH_MACRO: u32 = 105
+pub const K_PUSH_MACRO: u32 = 106
 
 // `pop_macro`
-pub const K_POP_MACRO: u32 = 106
+pub const K_POP_MACRO: u32 = 107
 
 // `alloca`
-pub const K_ALLOCA: u32 = 107
+pub const K_ALLOCA: u32 = 108
 
 // `__VA_ARGS__`
-pub const K_U_VA_ARGS: u32 = 108
+pub const K_U_VA_ARGS: u32 = 109
 
 // `__VA_OPT__`
-pub const K_U_VA_OPT: u32 = 109
+pub const K_U_VA_OPT: u32 = 110
 
 // `__LINE__`
-pub const K_U_LINE: u32 = 110
+pub const K_U_LINE: u32 = 111
 
 // `__FILE__`
-pub const K_U_FILE: u32 = 111
+pub const K_U_FILE: u32 = 112
 
 // `__COUNTER__`
-pub const K_U_COUNTER: u32 = 112
+pub const K_U_COUNTER: u32 = 113
 
 // `__DATE__`
-pub const K_U_DATE: u32 = 113
+pub const K_U_DATE: u32 = 114
 
 // `__TIME__`
-pub const K_U_TIME: u32 = 114
+pub const K_U_TIME: u32 = 115
 
 // `__INCLUDE_LEVEL__`
-pub const K_U_INCLUDE_LEVEL: u32 = 115
+pub const K_U_INCLUDE_LEVEL: u32 = 116
 
 // `__BASE_FILE__`
-pub const K_U_BASE_FILE: u32 = 116
+pub const K_U_BASE_FILE: u32 = 117
 
 // `__has_include`
-pub const K_U_HAS_INCLUDE: u32 = 117
+pub const K_U_HAS_INCLUDE: u32 = 118
 
 // `__has_include_next`
-pub const K_U_HAS_INCLUDE_NEXT: u32 = 118
+pub const K_U_HAS_INCLUDE_NEXT: u32 = 119
 
 // `__has_attribute`
-pub const K_U_HAS_ATTRIBUTE: u32 = 119
+pub const K_U_HAS_ATTRIBUTE: u32 = 120
 
 // `__has_builtin`
-pub const K_U_HAS_BUILTIN: u32 = 120
+pub const K_U_HAS_BUILTIN: u32 = 121
 
 // `__has_feature`
-pub const K_U_HAS_FEATURE: u32 = 121
+pub const K_U_HAS_FEATURE: u32 = 122
 
 // `__has_extension`
-pub const K_U_HAS_EXTENSION: u32 = 122
+pub const K_U_HAS_EXTENSION: u32 = 123
 
 // `__has_c_attribute`
-pub const K_U_HAS_C_ATTRIBUTE: u32 = 123
+pub const K_U_HAS_C_ATTRIBUTE: u32 = 124
 
 // `__has_declspec_attribute`
-pub const K_U_HAS_DECLSPEC_ATTRIBUTE: u32 = 124
+pub const K_U_HAS_DECLSPEC_ATTRIBUTE: u32 = 125
 
 // `_Pragma`
-pub const K_X_PRAGMA: u32 = 125
+pub const K_X_PRAGMA: u32 = 126
 
 // `__func__`
-pub const K_U_FUNC: u32 = 126
+pub const K_U_FUNC: u32 = 127
 
 // `__FUNCTION__`
-pub const K_U_FUNCTION: u32 = 127
+pub const K_U_FUNCTION: u32 = 128
 
 // `__PRETTY_FUNCTION__`
-pub const K_U_PRETTY_FUNCTION: u32 = 128
+pub const K_U_PRETTY_FUNCTION: u32 = 129
 
 // `main`
-pub const K_MAIN: u32 = 129
+pub const K_MAIN: u32 = 130
 
 // `true`
-pub const K_TRUE: u32 = 130
+pub const K_TRUE: u32 = 131
 
 // `false`
-pub const K_FALSE: u32 = 131
+pub const K_FALSE: u32 = 132
 
 // `bool`
-pub const K_BOOL: u32 = 132
+pub const K_BOOL: u32 = 133
 
 // `packed`
-pub const K_PACKED: u32 = 133
+pub const K_PACKED: u32 = 134
 
 // `aligned`
-pub const K_ALIGNED: u32 = 134
+pub const K_ALIGNED: u32 = 135
 
 // `always_inline`
-pub const K_ALWAYS_INLINE: u32 = 135
+pub const K_ALWAYS_INLINE: u32 = 136
 
 // `noinline`
-pub const K_NOINLINE: u32 = 136
+pub const K_NOINLINE: u32 = 137
 
 // `noreturn`
-pub const K_NORETURN: u32 = 137
+pub const K_NORETURN: u32 = 138
 
 // `constructor`
-pub const K_CONSTRUCTOR: u32 = 138
+pub const K_CONSTRUCTOR: u32 = 139
 
 // `destructor`
-pub const K_DESTRUCTOR: u32 = 139
+pub const K_DESTRUCTOR: u32 = 140
 
 // `cleanup`
-pub const K_CLEANUP: u32 = 140
+pub const K_CLEANUP: u32 = 141
 
 // `enum_extensibility`
-pub const K_ENUM_EXTENSIBILITY: u32 = 141
+pub const K_ENUM_EXTENSIBILITY: u32 = 142
 
 // `flag_enum`
-pub const K_FLAG_ENUM: u32 = 142
+pub const K_FLAG_ENUM: u32 = 143
 
 // `swift_name`
-pub const K_SWIFT_NAME: u32 = 143
+pub const K_SWIFT_NAME: u32 = 144
 
 // `unavailable`
-pub const K_UNAVAILABLE: u32 = 144
+pub const K_UNAVAILABLE: u32 = 145
 
 // `mode`
-pub const K_MODE: u32 = 145
+pub const K_MODE: u32 = 146
 
 // `NULL`
-pub const K_NULL: u32 = 146
+pub const K_NULL: u32 = 147
 
 // `__builtin_expect`
-pub const K_U_BUILTIN_EXPECT: u32 = 147
+pub const K_U_BUILTIN_EXPECT: u32 = 148
 
 // `__builtin_constant_p`
-pub const K_U_BUILTIN_CONSTANT_P: u32 = 148
+pub const K_U_BUILTIN_CONSTANT_P: u32 = 149
 
 // `__builtin_va_start`
-pub const K_U_BUILTIN_VA_START: u32 = 149
+pub const K_U_BUILTIN_VA_START: u32 = 150
 
 // `__builtin_va_end`
-pub const K_U_BUILTIN_VA_END: u32 = 150
+pub const K_U_BUILTIN_VA_END: u32 = 151
 
 // `__builtin_va_copy`
-pub const K_U_BUILTIN_VA_COPY: u32 = 151
+pub const K_U_BUILTIN_VA_COPY: u32 = 152
 
 // `__builtin_unreachable`
-pub const K_U_BUILTIN_UNREACHABLE: u32 = 152
+pub const K_U_BUILTIN_UNREACHABLE: u32 = 153
 
 // `__builtin_alloca`
-pub const K_U_BUILTIN_ALLOCA: u32 = 153
+pub const K_U_BUILTIN_ALLOCA: u32 = 154
 
-const WORD_COUNT: usize = 153
+const WORD_COUNT: usize = 154
 
 // Up to this one a name is a keyword.
-pub const LAST_KEYWORD: u32 = 83
+pub const LAST_KEYWORD: u32 = 84
 
 // Which one is meant by each keyword: `__inline` is `inline`.
-const SAME: [84]u8 = [
+const SAME: [85]u8 = [
     0,
     1,
     2,
@@ -451,33 +454,34 @@ const SAME: [84]u8 = [
     54,
     55,
     56,
-    56,
-    58,
-    58,
-    58,
-    61,
-    61,
-    63,
-    63,
-    63,
-    66,
+    57,
+    57,
+    59,
+    59,
+    59,
+    62,
+    62,
+    64,
+    64,
+    64,
     67,
-    67,
-    69,
+    68,
+    68,
     70,
     71,
     72,
-    72,
-    74,
-    74,
-    76,
-    76,
-    78,
+    73,
+    73,
+    75,
+    75,
+    77,
+    77,
     79,
     80,
-    80,
-    82,
+    81,
+    81,
     83,
+    84,
 ]
 
 const WORDS: [WORD_COUNT]String = [
@@ -536,6 +540,7 @@ const WORDS: [WORD_COUNT]String = [
     "_Generic",
     "_Noreturn",
     "_Static_assert",
+    "_Float16",
     "_Thread_local",
     "__thread",
     "asm",

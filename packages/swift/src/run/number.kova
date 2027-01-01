@@ -1,6 +1,5 @@
 import std::math
 import swiftc::code
-import swiftc::make
 import swiftc::raw
 import text::number
 
@@ -72,7 +71,7 @@ fn Shown.of(text: String) Shown {
 
 fn is_same(a: f64, b: f64, digits: u32) bool {
     if digits == 5 {
-        return make::half_bits(a) == make::half_bits(b)
+        return code::half_bits(a) == code::half_bits(b)
     }
     return raw::f32_bits(a) == raw::f32_bits(b)
 }
@@ -86,7 +85,7 @@ fn between_two(size: f64, places: u32, digits: u32) ?Shown {
         return null
     }
     let power: i64 = i64(long.point) - i64(long.digits.len())
-    if against(long.digits, power, make::Parts.of(size)) != 0 {
+    if against(long.digits, power, code::Parts.of(size)) != 0 {
         return null
     }
     long.digits->pop()
@@ -200,12 +199,12 @@ c fn text_of_float(out: u64, x: u64) u64 {
 }
 
 c fn text_of_half(out: u64, x: u64) u64 {
-    put_kova_text(out, show_real(make::half_real(u16.wrap(x)), 5))
+    put_kova_text(out, show_real(code::half_real(u16.wrap(x)), 5))
     return 0
 }
 
 c fn half_of(x: u64) u64 {
-    return u64(make::half_bits(f64.from_bits(x)))
+    return u64(code::half_bits(f64.from_bits(x)))
 }
 
 // Whether a text is a number, whose bits go to `out`. `bytes`: how many a number of that type has
@@ -239,7 +238,7 @@ fn read_size(text: String, w: u8) ?u64 {
     }
     let name: String = small(text)
     if name == "inf" || name == "infinity" {
-        return make::infinite_bits(w)
+        return code::infinite_bits(w)
     }
     if name.starts_with("nan") {
         return read_nan(text[3..], w, 2)
@@ -271,7 +270,7 @@ fn read_nan(text: String, w: u8, kind: u64) ?u64 {
     } else if w == code::AS_U16 {
         room = 8
     }
-    let base: u64 = make::infinite_bits(w) | (kind << room)
+    let base: u64 = code::infinite_bits(w) | (kind << room)
     if text.len() == 0 {
         return base
     }
@@ -376,7 +375,7 @@ fn read_decimal(text: String, w: u8) ?u64 {
     }
     let top: i64 = power + i64(digits.len())
     if top > 400 {
-        return make::infinite_bits(w)
+        return code::infinite_bits(w)
     }
     if top < -400 {
         return 0
@@ -387,17 +386,17 @@ fn read_decimal(text: String, w: u8) ?u64 {
         return f64.to_bits(near)
     }
     if math::is_inf(near) {
-        return make::infinite_bits(w)
+        return code::infinite_bits(w)
     }
     // Rounded to a `Double` already: where that is just between two of the narrower ones, the
     // digits say which side they were on.
-    let parts = make::Parts.of(near)
-    let here: u64 = make::rounded_bits(parts.size, parts.power, false, w)
-    let above: u64 = make::rounded_bits(parts.size, parts.power, true, w)
+    let parts = code::Parts.of(near)
+    let here: u64 = code::rounded_bits(parts.size, parts.power, false, w)
+    let above: u64 = code::rounded_bits(parts.size, parts.power, true, w)
     if near == 0.0 {
         return here
     }
-    let below: u64 = make::rounded_bits(parts.size * 2 - 1, parts.power - 1, true, w)
+    let below: u64 = code::rounded_bits(parts.size * 2 - 1, parts.power - 1, true, w)
     if above == below {
         return here
     }
@@ -412,7 +411,7 @@ fn read_decimal(text: String, w: u8) ?u64 {
 }
 
 // Whether decimal digits say more (1), less (-1) or the same as a number
-fn against(digits: String, power: i64, than: make::Parts) i32 {
+fn against(digits: String, power: i64, than: code::Parts) i32 {
     var mine = List<u32>.new()
     var other = List<u32>.from([u32(than.size & 0xFFFFFFFF), u32(than.size >> 32)])
     // No number in between two others has as many digits: what is left says only that there is
@@ -517,7 +516,7 @@ fn read_hex(text: String, w: u8) ?u64 {
         }
         power += said
     }
-    return make::rounded_bits(size, power, more, w)
+    return code::rounded_bits(size, power, more, w)
 }
 
 c fn round_real(x: u64, how: u64) u64 {

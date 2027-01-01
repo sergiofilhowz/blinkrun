@@ -123,6 +123,7 @@ open(os.path.join(HERE, 'Integers.swift'), 'w').write('\n'.join(out))
 out = ['// Written by numbers.py', '']
 for name, bits, pattern, exponent, fraction in FLOATS:
     layout = 'f' + str(bits)
+    others = '\n'.join(f'    @_native("convert_float") init(_ value: {one[0]})' for one in FLOATS if one[0] != name)
     coded = {'CGFloat': 'Double', 'Float16': 'Float'}.get(name, name)
     bias = (1 << (exponent - 1)) - 1
     greatest = {64: '1.7976931348623157e308', 32: '3.4028234663852886e38', 16: '65504.0'}[bits]
@@ -141,6 +142,7 @@ for name, bits, pattern, exponent, fraction in FLOATS:
     @_native("same") init(floatLiteral value: {name})
     @_native("same") init(integerLiteral value: {name})
     @_native("same") init(_ value: {name})
+{others}
     @_native("zero") init()
     @_native("from_int") init<T: BinaryInteger>(_ source: T)
     @_native("convert_float") init<T: BinaryFloatingPoint>(_ source: T)

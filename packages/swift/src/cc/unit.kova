@@ -33,7 +33,7 @@ pub fn (w: mut World)->add_config(paths: []String, defines: []String) u32 {
 // What every program finds defined: what Apple's compiler defines for the simulator of an x86-64
 // Mac, but for what isn't there. Those are blocks (`__BLOCKS__`), the types and calls of SSE
 // (`__SSE2__`), and a `long double` of 80 bits.
-const PREDEFINED: [247]String = [
+const PREDEFINED: [261]String = [
     "__STDC__ 1",
     "__STDC_VERSION__ 201710L",
     "__STDC_HOSTED__ 1",
@@ -182,6 +182,20 @@ const PREDEFINED: [247]String = [
     "__ATOMIC_ACQ_REL 4",
     "__ATOMIC_SEQ_CST 5",
     "__FLT_RADIX__ 2",
+    "__FLT16_MANT_DIG__ 11",
+    "__FLT16_DIG__ 3",
+    "__FLT16_DECIMAL_DIG__ 5",
+    "__FLT16_MIN_EXP__ (-13)",
+    "__FLT16_MAX_EXP__ 16",
+    "__FLT16_MIN_10_EXP__ (-4)",
+    "__FLT16_MAX_10_EXP__ 4",
+    "__FLT16_MAX__ 6.5504e+4F16",
+    "__FLT16_MIN__ 6.103515625e-5F16",
+    "__FLT16_EPSILON__ 9.765625e-4F16",
+    "__FLT16_DENORM_MIN__ 5.9604644775390625e-8F16",
+    "__FLT16_HAS_DENORM__ 1",
+    "__FLT16_HAS_INFINITY__ 1",
+    "__FLT16_HAS_QUIET_NAN__ 1",
     "__FLT_MANT_DIG__ 24",
     "__FLT_DIG__ 6",
     "__FLT_MIN_EXP__ (-125)",

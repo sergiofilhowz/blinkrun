@@ -59,6 +59,10 @@ fn (w: mut World)->value_of(n: u32) Val {
         }
         Nk.Real => {
             let width: u8 = w.t.width(one.type)
+            if w.t.base(one.type) == Kd.Float16 {
+                let half: u16 = code::half_bits(f64.from_bits(u64.wrap(one.v)))
+                return word_val(w.m.c->number(i64(half)))
+            }
             var bits: i64 = one.v
             if width == code::AS_F32 {
                 bits = i64(single_bits(f64.from_bits(u64.wrap(one.v))))
@@ -81,6 +85,10 @@ fn (w: mut World)->value_of(n: u32) Val {
             if width >= code::AS_F64 {
                 return word_val(w.m.c->unary(code::Op.FloatNeg, width, 0, v, width))
             }
+            if w.t.base(one.type) == Kd.Float16 {
+                let sign: u32 = w.m.c->number(0x8000)
+                return word_val(w.m.c->operate(code::Op.Xor, code::AS_64, v, sign, 0))
+            }
             return word_val(w.m.c->operate(code::Op.Sub, width, w.m.c->number(0), v, 0))
         }
         Nk.Invert => {
@@ -94,8 +102,7 @@ fn (w: mut World)->value_of(n: u32) Val {
         }
         Nk.Not => {
             let of: Node = w.at(one.a)
-            let width: u8 = w.t.width(of.type)
-            if of.op.compares() || width >= code::AS_F64 || w.t.base(of.type).is_wide() {
+            if of.op.compares() || w.t.base(of.type).is_real() || w.t.base(of.type).is_wide() {
                 return word_val(w->decided(n))
             }
             match of.op {
@@ -126,12 +133,17 @@ fn (w: mut World)->value_of(n: u32) Val {
         }
         Nk.Equal, Nk.NotEqual, Nk.Less, Nk.LessEqual, Nk.Greater, Nk.GreaterEqual => {
             let type: u32 = w.type_of(one.a)
-            let width: u8 = w.t.width(type)
+            var width: u8 = w.t.width(type)
             if w.t.base(type).is_wide() {
                 return word_val(w->decided(n))
             }
-            let a: u32 = w->word(one.a)
-            let b: u32 = w->word(one.b)
+            var a: u32 = w->word(one.a)
+            var b: u32 = w->word(one.b)
+            if w.t.base(type) == Kd.Float16 {
+                a = w->widened(a)
+                b = w->widened(b)
+                width = code::AS_F32
+            }
             let cc: u8 = one.op.condition(w.t.base(type).is_signed())
             if width >= code::AS_F64 {
                 return word_val(w.m.c->compare_real(cc, width, a, b))
@@ -281,13 +293,18 @@ fn (w: mut World)->decide(n: u32, yes: u32, no: u32) {
     }
     if one.op.compares() {
         let type: u32 = w.type_of(one.a)
-        let width: u8 = w.t.width(type)
+        var width: u8 = w.t.width(type)
         if w.t.base(type).is_wide() {
             w->wide_decide(one.op, w->value_of(one.a), w->value_of(one.b), w.t.base(type), yes, no)
             return
         }
-        let a: u32 = w->word(one.a)
-        let b: u32 = w->word(one.b)
+        var a: u32 = w->word(one.a)
+        var b: u32 = w->word(one.b)
+        if w.t.base(type) == Kd.Float16 {
+            a = w->widened(a)
+            b = w->widened(b)
+            width = code::AS_F32
+        }
         let cc: u8 = one.op.condition(w.t.base(type).is_signed())
         if width >= code::AS_F64 {
             w->branch_real(cc, width, a, b, yes, no)
@@ -311,7 +328,38 @@ fn (w: mut World)->decide(n: u32, yes: u32, no: u32) {
         w.m.c->jump(no)
         return
     }
-    w.m.c->when(v.v[0], yes, no)
+    w.m.c->when(w->that_counts(v.v[0], one.type), yes, no)
+}
+
+// A `_Float16` is 0 with its sign too.
+fn (w: mut World)->that_counts(v: u32, type: u32) u32 {
+    if w.t.base(type) != Kd.Float16 {
+        return v
+    }
+    return w->masked(v, 0x7FFF)
+}
+
+fn (w: mut World)->widened(half: u32) u32 {
+    return w.m.c->unary(code::Op.HalfToFloat, code::AS_F32, 0, half, code::AS_F32)
+}
+
+fn (w: mut World)->narrowed(single: u32) u32 {
+    return w.m.c->unary(code::Op.FloatToHalf, code::AS_F32, 0, single, code::AS_64)
+}
+
+// A `double` as the `float` next to it that is odd, unless it is one: what is rounded from that is
+// what rounding the `double` gives.
+fn (w: mut World)->made_odd(x: u32) u32 {
+    let near: u32 = w.m.c->unary(code::Op.FloatToFloat, code::AS_F64, 0, x, code::AS_F32)
+    let back: u32 = w.m.c->unary(code::Op.FloatToFloat, code::AS_F32, 0, near, code::AS_F64)
+    let far: u32 = w.m.c->unary(code::Op.FloatAbs, code::AS_F64, 0, back, code::AS_F64)
+    let size: u32 = w.m.c->unary(code::Op.FloatAbs, code::AS_F64, 0, x, code::AS_F64)
+    let above: u32 = w.m.c->compare_real(code::GREATER, code::AS_F64, far, size)
+    let other: u32 = w.m.c->compare_real(code::NOT_EQUAL, code::AS_F64, back, x)
+    let bits: u32 = w.m.c->unary(code::Op.FloatToBits, code::AS_F32, 0, near, code::AS_64)
+    let down: u32 = w.m.c->operate(code::Op.Sub, code::AS_64, bits, above, 0)
+    let odd: u32 = w.m.c->operate(code::Op.Or, code::AS_64, down, other, 0)
+    return w.m.c->unary(code::Op.BitsToFloat, code::AS_F32, 0, odd, code::AS_F32)
 }
 
 fn (w: mut World)->branch_real(cc: u8, width: u8, a: u32, b: u32, yes: u32, no: u32) {
@@ -346,7 +394,7 @@ fn (w: mut World)->chosen(one: Node) Val {
         if width >= code::AS_F64 {
             w->branch_real(code::NOT_EQUAL, width, first.v[0], w.m.c->real(0, width), end, no)
         } else {
-            w.m.c->when(first.v[0], end, no)
+            w.m.c->when(w->that_counts(first.v[0], one.type), end, no)
         }
         w.m.c->put(no)
         w->put_chosen(out, w->value_of(one.b))
@@ -399,6 +447,12 @@ fn (w: mut World)->operate_on(op: Nk, type: u32, a: Val, b: Val) Val {
     let kind: Kd = w.t.base(type)
     if kind.is_wide() {
         return w->wide_operate(op, kind, a, b)
+    }
+    if kind == Kd.Float16 {
+        let x: Val = word_val(w->widened(a.v[0]))
+        let y: Val = word_val(w->widened(b.v[0]))
+        let made: Val = w->operate_on(op, T_FLOAT, x, y)
+        return word_val(w->narrowed(made.v[0]))
     }
     let width: u8 = w.t.width(type)
     if width >= code::AS_F64 {
@@ -461,6 +515,19 @@ fn (w: mut World)->converted(v: Val, was: Kd, wide_from: u8, kind: Kd, width: u8
         return w->wide_convert(v, was, wide_from, kind, width)
     }
     let x: u32 = v.v[0]
+    if was == kind {
+        return v
+    }
+    if was == Kd.Float16 {
+        return w->converted(word_val(w->widened(x)), Kd.Float, code::AS_F32, kind, width)
+    }
+    if kind == Kd.Float16 {
+        if wide_from == code::AS_F64 {
+            return word_val(w->narrowed(w->made_odd(x)))
+        }
+        let single: Val = w->converted(v, was, wide_from, Kd.Float, code::AS_F32)
+        return word_val(w->narrowed(single.v[0]))
+    }
     let from_real: bool = wide_from >= code::AS_F64
     let to_real: bool = width >= code::AS_F64
     if kind == Kd.Bool {

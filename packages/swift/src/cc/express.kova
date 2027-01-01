@@ -245,7 +245,7 @@ fn (w: World).common(a: u32, b: u32) u32 {
     if a == b {
         return a
     }
-    if a >= T_FLOAT || b >= T_FLOAT {
+    if a >= T_FLOAT16 || b >= T_FLOAT16 {
         // The larger one counts; whole numbers are before them all.
         return math::max(a, b)
     }
@@ -991,6 +991,8 @@ fn (w: mut World)->literal(n: Number) u32 {
             type = T_FLOAT
         } else if n.long == 2 {
             type = T_LONG_DOUBLE
+        } else if n.long == 3 {
+            return w->real(f64.from_bits(n.bits), T_FLOAT16)
         }
         return w->node_with(Nk.Real, type, 0, 0, 0, i64.wrap(n.bits))
     }

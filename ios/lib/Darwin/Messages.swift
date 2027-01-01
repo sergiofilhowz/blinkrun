@@ -49,7 +49,7 @@ import Native
     public init(ipv6mr_multiaddr: in6_addr, ipv6mr_interface: UInt32) { (self.ipv6mr_multiaddr, self.ipv6mr_interface) = (ipv6mr_multiaddr, ipv6mr_interface) }
 }
 /// Of a socket to a machine within this one, which no iPhone has: `socket` says so.
-@_foreign public struct sockaddr_vm {
+@_foreign @_layout(12, 1) public struct sockaddr_vm {
     public var svm_len: UInt8, svm_family: sa_family_t, svm_reserved1: UInt16, svm_port: UInt32, svm_cid: UInt32
     public init() { (svm_len, svm_family, svm_reserved1, svm_port, svm_cid) = (0, 0, 0, 0, 0) }
     public init(svm_len: UInt8, svm_family: sa_family_t, svm_reserved1: UInt16, svm_port: UInt32, svm_cid: UInt32) {

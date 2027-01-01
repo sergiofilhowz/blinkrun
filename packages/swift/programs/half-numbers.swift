@@ -47,3 +47,8 @@ print(SIMD4<Float16>(1, 2, 3, 4) * 0.5, (SIMD4<Float16>(1, 2, 3, 4) + 1).sum(), 
 let text = String(data: try JSONEncoder().encode([whole, 0.5]), encoding: .utf8)!; print(text, try JSONDecoder().decode([Float16].self, from: Data("[1.5,2]".utf8)))
 var v = whole; v += 1; v *= 2; v /= 3; v -= 0.5; v.round(.up); v.negate(); print(v, v.magnitude, v.sign, Float16(sign: .minus, exponent: 2, significand: 1.5), Float16(signOf: -1, magnitudeOf: 4), v.binade)
 print(Float16.random(in: 0..<1) < 1, max(lit, whole), min(lit, whole), whole.isEqual(to: 3), sqrt(big), floor(neg), whole.bitPattern, [3, 1, 2].map(Float16.init).sorted())
+// What `.twice` is a member of is said by one of the types that a real number is made of
+protocol Doubled: BinaryFloatingPoint { static func twice(_ x: Self) -> Self }
+extension Float: Doubled { static func twice(_ x: Float) -> Float { x * 2 } }
+extension Float16: Doubled { static func twice(_ x: Float16) -> Float16 { Float16(.twice(Float(x))) } }
+print(Float16.twice(3), Double(.twice(1.5 as Float)), Float(Float16(0.1)), Double(Float(0.1)), Float(CGFloat(0.1)), CGFloat(Float16(2.5)), Float16(Float(65519)), Float16(Float(65520)), Float(1e300))

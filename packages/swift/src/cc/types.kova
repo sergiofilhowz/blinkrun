@@ -22,6 +22,8 @@ pub enum Kd implements std::Equality {
     UnsignedLongLong,
     Int128,
     UnsignedInt128,
+    // Held as its bits; what is computed with it is computed as a `float`
+    Float16,
     Float,
     Double,
     LongDouble,
@@ -70,15 +72,17 @@ pub const T_INT128: u32 = 14
 
 pub const T_UINT128: u32 = 15
 
-pub const T_FLOAT: u32 = 16
+pub const T_FLOAT16: u32 = 16
 
-pub const T_DOUBLE: u32 = 17
+pub const T_FLOAT: u32 = 17
 
-pub const T_LONG_DOUBLE: u32 = 18
+pub const T_DOUBLE: u32 = 18
 
-pub const T_VA_LIST: u32 = 19
+pub const T_LONG_DOUBLE: u32 = 19
 
-const PLAIN_KINDS: [19]Kd = [
+pub const T_VA_LIST: u32 = 20
+
+const PLAIN_KINDS: [20]Kd = [
     Kd.Void,
     Kd.Bool,
     Kd.Char,
@@ -94,6 +98,7 @@ const PLAIN_KINDS: [19]Kd = [
     Kd.UnsignedLongLong,
     Kd.Int128,
     Kd.UnsignedInt128,
+    Kd.Float16,
     Kd.Float,
     Kd.Double,
     Kd.LongDouble,
@@ -240,17 +245,18 @@ fn (k: Kd).index() u32 {
         Kd.UnsignedLongLong => return T_ULONG_LONG
         Kd.Int128 => return T_INT128
         Kd.UnsignedInt128 => return T_UINT128
+        Kd.Float16 => return T_FLOAT16
         Kd.Float => return T_FLOAT
         Kd.Double => return T_DOUBLE
         Kd.LongDouble => return T_LONG_DOUBLE
         Kd.VaList => return T_VA_LIST
-        Kd.Enum => return 20
-        Kd.Pointer => return 21
-        Kd.Array => return 22
-        Kd.Vla => return 23
-        Kd.Function => return 24
-        Kd.Record => return 25
-        Kd.Named => return 26
+        Kd.Enum => return 21
+        Kd.Pointer => return 22
+        Kd.Array => return 23
+        Kd.Vla => return 24
+        Kd.Function => return 25
+        Kd.Record => return 26
+        Kd.Named => return 27
     }
 }
 
@@ -443,7 +449,7 @@ pub fn (k: Kd).is_whole() bool {
 }
 
 pub fn (k: Kd).is_real() bool {
-    return k == Kd.Double || k == Kd.Float || k == Kd.LongDouble
+    return k == Kd.Double || k == Kd.Float || k == Kd.LongDouble || k == Kd.Float16
 }
 
 pub fn (k: Kd).is_wide() bool {
@@ -459,6 +465,7 @@ pub fn (k: Kd).is_signed() bool {
         Kd.Long,
         Kd.LongLong,
         Kd.Int128,
+        Kd.Float16,
         Kd.Float,
         Kd.Double,
         Kd.LongDouble => return true
@@ -482,7 +489,7 @@ pub fn (t: Types).width(type: u32) u8 {
         Kd.Bool, Kd.UnsignedChar => return code::AS_U8
         Kd.Char, Kd.SignedChar => return code::AS_S8
         Kd.Short => return code::AS_S16
-        Kd.UnsignedShort => return code::AS_U16
+        Kd.UnsignedShort, Kd.Float16 => return code::AS_U16
         Kd.Int => return code::AS_S32
         Kd.UnsignedInt => return code::AS_U32
         Kd.Long, Kd.LongLong => return code::AS_S64
@@ -500,7 +507,7 @@ pub fn (t: Types).size(type: u32) u64 {
         Kd.None => return 0
         Kd.Void, Kd.Function => return 1
         Kd.Bool, Kd.Char, Kd.SignedChar, Kd.UnsignedChar => return 1
-        Kd.Short, Kd.UnsignedShort => return 2
+        Kd.Short, Kd.UnsignedShort, Kd.Float16 => return 2
         Kd.Int, Kd.UnsignedInt, Kd.Float => return 4
         Kd.Int128, Kd.UnsignedInt128 => return 16
         Kd.Enum => return t.size(t.enums[usize(one.a)].type)
@@ -890,6 +897,7 @@ fn (k: Kd).show() String {
         Kd.UnsignedLongLong => return "unsigned long long"
         Kd.Int128 => return "__int128"
         Kd.UnsignedInt128 => return "unsigned __int128"
+        Kd.Float16 => return "_Float16"
         Kd.Float => return "float"
         Kd.Double => return "double"
         Kd.LongDouble => return "long double"

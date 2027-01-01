@@ -73,6 +73,10 @@ fn parse_number(text: []u8) ?Number {
 fn parse_real(text: []u8, hex: bool) ?Number {
     var end: usize = text.len()
     var n = Number{ real: true, bits: 0, unsigned: false, long: 0, based: false }
+    if end > 4 && text[end - 1] == '6' && text[end - 2] == '1' && (text[end - 3] | 32) == 'f' {
+        n.long = 3
+        end -= 3
+    }
     match text[end - 1] {
         'f', 'F' => {
             if !hex || has_exponent(text) {
