@@ -442,7 +442,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, window != nil, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }

@@ -86,7 +86,7 @@ import CoreGraphics
     let steps: Steps?
     /// How often it goes, and whether back too, where a part of the changes says so for itself
     var repeats: (Float, Bool)?
-    private var used = false
+    private var tally: Tally?
     /// One that is said within another lasts as long as that one and goes as that one does, if it doesn't ask for its own.
     init(_ d: Double, _ delay: Double, _ o: UIView.AnimationOptions, _ s: (Double, Double, Double)? = nil, meter m: Meter? = nil, steps: Steps? = nil) {
         let out = UIView.areAnimationsEnabled ? Self.now : nil
@@ -103,9 +103,8 @@ import CoreGraphics
     static func curve(_ o: UIView.AnimationOptions) -> CAMediaTimingFunction { CAMediaTimingFunction(name: [.easeInEaseOut, .easeIn, .easeOut, .linear][Int(o.rawValue >> 16 & 3)]) }
     /// What two animations can move at the same time.
     private static let sums: Set<String> = ["position", "bounds", "transform", "cornerRadius"]
-    func action(_ key: String) -> CAAnimation? {
+    func action(_ key: String, on layer: CALayer) -> CAAnimation? {
         guard duration > 0 || delay > 0 || meter != nil, Self.keys.contains(key) else { return nil }
-        used = true
         let a: CABasicAnimation
         if steps != nil || meter != nil {
             a = CABasicAnimation(keyPath: key)
@@ -122,8 +121,9 @@ import CoreGraphics
             a.timingFunction = Self.curve(options)
         }
         (a.duration, a.fillMode, a.isAdditive) = (max(duration, 1e-4), .both, Self.sums.contains(key))
-        if delay > 0 { a.beginTime = CACurrentMediaTime() + delay }
+        if delay > 0 { a.beginTime = layer.convertTime(Frame.time, from: nil) + delay }
         goesAgain(a)
+        a.tally = tally
         return a
     }
     private func goesAgain(_ a: CAAnimation) {
@@ -132,16 +132,15 @@ import CoreGraphics
     func run(_ body: () -> Void, _ done: ((Bool) -> Void)?) {
         let was = Self.now
         Self.now = self
+        tally = done.map { Tally($0) }
         body()
         Self.now = was
-        steps?.go { a in
-            (a.duration, a.fillMode, a.meter) = (max(duration, 1e-4), .both, meter)
-            if meter == nil { a.timingFunction = Self.curve(options); if delay > 0 { a.beginTime = CACurrentMediaTime() + delay }; goesAgain(a) }
+        steps?.go { l, a in
+            (a.duration, a.fillMode, a.meter, a.tally) = (max(duration, 1e-4), .both, meter, tally)
+            if meter == nil { a.timingFunction = Self.curve(options); if delay > 0 { a.beginTime = l.convertTime(Frame.time, from: nil) + delay }; goesAgain(a) }
         }
-        guard let done else { return }
         // Where nothing moves, the end is here already.
-        if !used || !UIView.areAnimationsEnabled { return DispatchQueue.main.async { done(true) } }
-        if !options.contains(.repeat) { Frame.after(duration + delay) { done(true) } }
+        if let done, tally?.isUsed != true { DispatchQueue.main.async { done(true) } }
     }
     /// A spring by how much it swings of which a thousandth is left after a time, looked for as UIKit does it: from 5 a second, in twelve steps.
     static func spring(_ d: Double, _ ratio: Double, _ push: Double) -> (Double, Double, Double) {
@@ -161,7 +160,7 @@ import CoreGraphics
     var begins = 0.0, ends = 1.0
     init(_ w: CAAnimationCalculationMode) { way = w }
     func add(_ l: CALayer, _ a: CABasicAnimation) { if let key = a.keyPath, let from = a.fromValue, let to = l.look(key) { all.append((l, key, from, to, begins, ends)) } }
-    func go(_ with: (CAKeyframeAnimation) -> Void) {
+    func go(_ with: (CALayer, CAKeyframeAnimation) -> Void) {
         while let one = all.first {
             let own = all.filter { $0.layer === one.layer && $0.key == one.key }.enumerated().sorted { ($0.element.begins, $0.offset) < ($1.element.begins, $1.offset) }.map(\.element)
             all.removeAll { $0.layer === one.layer && $0.key == one.key }
@@ -170,7 +169,7 @@ import CoreGraphics
             if times.last! < 1 { times.append(1); values.append(values.last!) }
             let a = CAKeyframeAnimation(keyPath: one.key)
             (a.values, a.keyTimes, a.calculationMode) = (values, times.map { NSNumber(value: $0) }, way)
-            with(a)
+            with(one.layer, a)
             one.layer.add(a, forKey: one.key)
         }
     }

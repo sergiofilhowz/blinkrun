@@ -44,6 +44,8 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     @_spi(Modules) public var meter: Meter?
     /// Who takes it in the place of the layer, to make something else of it.
     @_spi(Modules) public var taken: ((CALayer, CAAnimation) -> Void)?
+    /// Counts those that were said at once, until all of them are over.
+    @_spi(Modules) public var tally: Tally?
     public required override init() { super.init() }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
@@ -52,8 +54,17 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     func fill(_ to: CAAnimation) {
         (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
         (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
-        (to.meter, to.taken) = (meter, taken)
+        (to.meter, to.taken, to.tally) = (meter, taken, tally)
     }
+}
+/// Those that were said at once: calls it when the last of them is over, and says whether all came to their end.
+@_spi(Modules) public final class Tally: @unchecked Sendable {
+    private var open = 0, whole = true, done: ((Bool) -> Void)?
+    public private(set) var isUsed = false
+    public init(_ f: @escaping (Bool) -> Void) { done = f }
+    func lands() { open += 1; isUsed = true }
+    func leaves(_ whole: Bool) { open -= 1; self.whole = self.whole && whole; if open == 0 { says() } }
+    private func says() { nonisolated(unsafe) let f = done, w = whole; done = nil; if let f { DispatchQueue.main.async { f(w) } } }
 }
 /// Something that says by itself how far its animations are: an animator, which may be held, turned round, or moved by a finger.
 /// It knows what it changed, and what that was before.
