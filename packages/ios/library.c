@@ -1484,6 +1484,9 @@ static const uint8_t modules_SwiftUI_Modifiers_swift[] = {
 static const uint8_t modules_SwiftUI_Moving_swift[] = {
 #embed "../../ios/modules/SwiftUI/Moving.swift"
 };
+static const uint8_t modules_SwiftUI_Newer_swift[] = {
+#embed "../../ios/modules/SwiftUI/Newer.swift"
+};
 static const uint8_t modules_SwiftUI_Nodes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Nodes.swift"
 };
@@ -2377,6 +2380,7 @@ static const struct {
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift},
     {"modules/SwiftUI/Modifiers.swift", modules_SwiftUI_Modifiers_swift, sizeof modules_SwiftUI_Modifiers_swift},
     {"modules/SwiftUI/Moving.swift", modules_SwiftUI_Moving_swift, sizeof modules_SwiftUI_Moving_swift},
+    {"modules/SwiftUI/Newer.swift", modules_SwiftUI_Newer_swift, sizeof modules_SwiftUI_Newer_swift},
     {"modules/SwiftUI/Nodes.swift", modules_SwiftUI_Nodes_swift, sizeof modules_SwiftUI_Nodes_swift},
     {"modules/SwiftUI/Older.swift", modules_SwiftUI_Older_swift, sizeof modules_SwiftUI_Older_swift},
     {"modules/SwiftUI/Opening.swift", modules_SwiftUI_Opening_swift, sizeof modules_SwiftUI_Opening_swift},
