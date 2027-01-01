@@ -59,6 +59,7 @@ struct ExampleApp: App {
             case "asking": AskingView()
             case "rows": RowsView()
             case "over": OverView()
+            case "rolling": RollingView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
             case "browsing": BrowsingView()
