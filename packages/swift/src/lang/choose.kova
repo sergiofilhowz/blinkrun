@@ -2904,8 +2904,12 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
             // What is there is told by where it goes.
             return false
         }
-        if next != v && w.types.kind(next) == Kd.Var && !w->stands_alone(next, depth + 1) {
-            return false
+        if next != v && w.types.kind(next) == Kd.Var {
+            // `same([["a": 1], ["b": 2]], all)`: what else goes there says it.
+            let b: Bounds = w->bounds_of(next)
+            if (c.kind != Ck.Literal && b.below > 1) || !w->stands_alone(next, depth + 1) {
+                return false
+            }
         }
     }
     return true

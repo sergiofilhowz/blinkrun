@@ -18,3 +18,6 @@ struct Call { let name: String, with: J; init(_ n: String, _ w: J) { (name, with
 print(Call("x", ["a": ["b": 1], "c": ["d": [["e": 1], ["f": 2]]]]).with.size, Call("x", with: ["a": ["b": 1], "c": ["d": 2]]).with.size)
 func eq<T: Equatable>(_ a: T, _ b: T) -> Bool { a == b }
 print(eq(["a": ["b": 1], "c": ["d": 2]], ["a": ["b": 1], "c": ["d": 2]]), [[1], [2]] == [[1], [2]])
+let items: [J] = [["a": "b"], ["c": "d"]]
+func same<T>(_ a: @autoclosure () throws -> T, _ b: @autoclosure () throws -> T) rethrows -> T { _ = try b(); return try a() }
+print(same([["id": "s1", "url": "x"], ["id": "s2", "url": "y"]], items).count, same(items, [["id": "s1"], ["id": ["s2", nil]]]).count)
