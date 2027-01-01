@@ -31,6 +31,7 @@ nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
 public let kCFBooleanFalse: CFBoolean! = NSNumber(value: false)
 public let kCFErrorDomainCFNetwork = "kCFErrorDomainCFNetwork" as CFString
+public let kCFHTTPVersion1_0 = "HTTP/1.0" as CFString, kCFHTTPVersion1_1 = "HTTP/1.1" as CFString, kCFHTTPVersion2_0 = "HTTP/2.0" as CFString, kCFHTTPVersion3_0 = "HTTP/3.0" as CFString
 
 public struct CFRange: Equatable, Sendable {
     public var location: Int, length: Int
@@ -47,14 +48,20 @@ public func CFErrorCopyUserInfo(_ error: CFError) -> CFDictionary! { error.userI
 public func CFErrorCopyFailureReason(_ error: CFError) -> CFString! { error.localizedFailureReason.map { $0 as CFString } }
 public func CFErrorCopyRecoverySuggestion(_ error: CFError) -> CFString! { error.localizedRecoverySuggestion.map { $0 as CFString } }
 public func CFErrorCopyDescription(_ error: CFError) -> CFString { error.localizedDescription as CFString }
-public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
-public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
-
+public func CFDataCreate(_ a: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { length > 0 ? NSData(bytes: bytes, length: length) : NSData() }
+public func CFDataCreateCopy(_ a: CFAllocator!, _ d: CFData!) -> CFData! { NSData(data: d as Data) }
+/// As many bytes as one likes: `capacity` is no more than a word of advice.
+public func CFDataCreateMutable(_ a: CFAllocator!, _ capacity: CFIndex) -> CFMutableData! { NSMutableData() }
+public func CFDataCreateMutableCopy(_ a: CFAllocator!, _ capacity: CFIndex, _ d: CFData!) -> CFMutableData! { NSMutableData(data: d as Data) }
 public func CFDataGetLength(_ d: CFData!) -> CFIndex { d.length }
+public func CFDataSetLength(_ d: CFMutableData!, _ length: CFIndex) { d.length = length }
 /// Good for as long as the data is there.
 public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length == 0 ? nil : d.bytes.assumingMemoryBound(to: UInt8.self) }
-public func CFDataGetBytes(_ d: CFData!, _ range: CFRange, _ into: UnsafeMutablePointer<UInt8>!) { d.getBytes(into, range: NSRange(location: range.location, length: range.length)) }
-public func CFDataCreate(_ allocator: CFAllocator!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) -> CFData! { NSData(bytes: bytes, length: length) }
+public func CFDataGetMutableBytePtr(_ d: CFMutableData!) -> UnsafeMutablePointer<UInt8>! { d.length == 0 ? nil : d.mutableBytes.assumingMemoryBound(to: UInt8.self) }
+public func CFDataGetBytes(_ d: CFData!, _ r: CFRange, _ to: UnsafeMutablePointer<UInt8>!) { d.getBytes(to, range: NSRange(location: r.location, length: r.length)) }
+public func CFDataAppendBytes(_ d: CFMutableData!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) { d.append(bytes, length: length) }
+public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
+public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
     fileprivate let id: UUID
@@ -112,6 +119,10 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     // Any other object is no more than that to Core Foundation.
     default: 1
     }
+}
+/// How many hold an object, which is beside its class in what is kept of it.
+public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
+    CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
@@ -193,6 +204,16 @@ public enum CFURLComponentType: CFIndex, Sendable {
     case scheme = 1, netLocation, path, resourceSpecifier, user, password, userInfo, host, port, parameterString, query, fragment
 }
 public func CFURLGetString(_ url: CFURL) -> CFString! { url.relativeString as CFString }
+@_foreign public enum CFURLPathStyle: CFIndex, Sendable { case cfurlposixPathStyle, cfurlhfsPathStyle, cfurlWindowsPathStyle }
+public func CFURLCreateWithString(_ allocator: CFAllocator!, _ text: CFString!, _ baseURL: CFURL!) -> CFURL! { URL(string: text as String, relativeTo: baseURL.map { $0 as URL }) as CFURL? }
+public func CFURLCreateWithFileSystemPath(_ allocator: CFAllocator!, _ path: CFString!, _ style: CFURLPathStyle, _ isDirectory: Bool) -> CFURL! {
+    if style != .cfurlposixPathStyle { unready("a path of another system than this") }
+    return URL(fileURLWithPath: path as String, isDirectory: isDirectory) as CFURL
+}
+public func CFURLCopyFileSystemPath(_ url: CFURL, _ style: CFURLPathStyle) -> CFString! {
+    if style != .cfurlposixPathStyle { unready("a path of another system than this") }
+    return (url as URL).path as CFString
+}
 public func CFURLGetBaseURL(_ url: CFURL) -> CFURL! { url.baseURL.map { $0 as CFURL } }
 public func CFURLCopyAbsoluteURL(_ url: CFURL) -> CFURL! { url.absoluteURL.map { $0 as CFURL } }
 public func CFURLGetBytes(_ url: CFURL, _ buffer: UnsafeMutablePointer<UInt8>!, _ bufferLength: CFIndex) -> CFIndex {

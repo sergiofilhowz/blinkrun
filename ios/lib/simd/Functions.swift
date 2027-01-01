@@ -32,7 +32,8 @@ private let rsqrts: [UInt8] = (0..<512).map { UInt8(estimatedRsqrt($0 & 255, odd
 extension Float: _SIMDReal {
     private var recipStart: Float {
         let b = bitPattern, e = Int(b >> 23 & 255), sign = b & 0x8000_0000
-        if e == 0 || e >= 253 { return Float(estimating: 1 / Double(self), or: self) }
+        if e == 0 || e == 255 { return Float(estimating: 1 / Double(self), or: self) }
+        if e >= 253 { return Float(sign: sign == 0 ? .plus : .minus, exponent: 126 - e, significand: 1 + Float(recips[Int(b >> 15 & 255)]) / 256) }
         return Float(bitPattern: sign | UInt32(253 - e) << 23 | UInt32(recips[Int(b >> 15 & 255)]) << 15)
     }
     /// What lies at the ends of the numbers goes the long way.
@@ -50,21 +51,12 @@ extension Float: _SIMDReal {
     public static func _sincos(_ x: Float) -> (Float, Float) { (sin(x), cos(x)) }
     public static func _atan2(_ y: Float, _ x: Float) -> Float { atan2(y, x) }
 }
+// Doubles are not estimated: both ways divide.
 extension Double: _SIMDReal {
-    private var recipStart: Double {
-        let b = bitPattern, e = Int(b >> 52 & 2047)
-        if e == 0 || e >= 2045 { return 1 / self }
-        return Double(bitPattern: b & 1 << 63 | UInt64(2045 - e) << 52 | UInt64(recips[Int(b >> 44 & 255)]) << 44)
-    }
-    private var rsqrtStart: Double {
-        let b = bitPattern, e = Int(b >> 52 & 2047)
-        if b >> 63 == 1 || e == 0 || e == 2047 { return self == 0 ? 1 / self : isInfinite && self > 0 ? 0 : 1 / squareRoot() }
-        return Double(bitPattern: UInt64((3068 - e) / 2) << 52 | UInt64(rsqrts[Int(b >> 44 & 255) + (e & 1 == 1 ? 0 : 256)]) << 44)
-    }
-    public var _fastRecip: Double { var r = recipStart; if self == 0 || isInfinite { return r }; for _ in 0..<2 { r *= 2.0.addingProduct(-self, r) }; return r }
-    public var _recip: Double { let r = _fastRecip; return self == 0 || isInfinite ? r : r * 2.0.addingProduct(-self, r) }
-    public var _fastRsqrt: Double { var r = rsqrtStart; if self == 0 || isInfinite { return r }; for _ in 0..<2 { r *= 3.0.addingProduct(-self, r * r) / 2 }; return r }
-    public var _rsqrt: Double { let r = _fastRsqrt; return self == 0 || isInfinite ? r : r * (3.0.addingProduct(-self, r * r) / 2) }
+    public var _recip: Double { 1 / self }
+    public var _fastRecip: Double { 1 / self }
+    public var _rsqrt: Double { 1 / squareRoot() }
+    public var _fastRsqrt: Double { 1 / squareRoot() }
     public static var _belowOne: Double { 0x1.fffffffffffffp-1 }
     public static func _sincos(_ x: Double) -> (Double, Double) { (sin(x), cos(x)) }
     public static func _atan2(_ y: Double, _ x: Double) -> Double { atan2(y, x) }
@@ -178,7 +170,7 @@ public func simd_muladd<T: _SIMDReal>(_ x: T, _ y: T, _ z: T) -> T { z.addingPro
 @inline(__always) public func simd_reduce_add<V: SIMD>(_ x: V) -> V.Scalar where V.Scalar: FixedWidthInteger { x.wrappedSum() }
 @inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD2<T>) -> T { x.x + x.y }
 @inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD3<T>) -> T { x.x + x.y + x.z }
-@inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD4<T>) -> T { (x.x + x.y) + (x.z + x.w) }
+@inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD4<T>) -> T { (x.x + x.z) + (x.y + x.w) }
 @inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD8<T>) -> T { simd_reduce_add(x.lowHalf + x.highHalf) }
 @inline(__always) public func simd_reduce_add<T: _SIMDReal>(_ x: SIMD16<T>) -> T { simd_reduce_add(x.lowHalf + x.highHalf) }
 @inline(__always) public func reduce_min<V: SIMD>(_ x: V) -> V.Scalar where V.Scalar: _SIMDReal { simd_reduce_min(x) }

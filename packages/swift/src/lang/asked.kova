@@ -73,7 +73,7 @@ fn (w: mut Program)->ask(node: u32, n: Node) bool {
         w->say_failure()
         return false
     }
-    w.p.tree.nodes[usize(node)] = Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 }
+    w.p.tree->put(node, Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 })
     return true
 }
 
@@ -124,6 +124,7 @@ fn (w: Program).bind_closure(all: mut Question, closure: u32) String {
             awaits: false,
             returns: false,
             others: false,
+            nothing: false,
         }
         w.scan(mut shape, w.field(record, CL_BLOCK), false)
         for i in 0..<shape.count {

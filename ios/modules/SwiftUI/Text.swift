@@ -37,10 +37,11 @@ public struct Font: Hashable, Sendable {
 
 /// A value in the words of its style, which are others in another language.
 struct Formed: Equatable, @unchecked Sendable {
-    let said: String, other: (Locale) -> String
-    init<F: FormatStyle>(_ v: F.FormatInput, _ format: F) where F.FormatOutput == String { (said, other) = (format.format(v), { format.locale($0).format(v) }) }
+    let said: String, other: (Locale) -> String, number: Between?
+    init<F: FormatStyle>(_ v: F.FormatInput, _ format: F) where F.FormatOutput == String { (said, other, number) = (format.format(v), { format.locale($0).format(v) }, Between.number(v)?.held) }
     static func == (a: Formed, b: Formed) -> Bool { a.said == b.said }
     func words(_ l: Locale) -> String { l.identifier == Locale.current.identifier ? said : other(l) }
+    func held(_ l: Locale) -> Between { number.map { .styled(words(l), $0) } ?? .words(words(l)) }
 }
 
 public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @unchecked Sendable {
@@ -91,7 +92,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             if l.identifier != Locale.current.identifier { r.locale = l }
             return [.own(String(localized: r))]
         }
-        let b = bundle ?? .main, words = { (p: Piece) in if case .formed(let f) = p { Piece.value("%@", .words(f.words(l))) } else { p } }
+        let b = bundle ?? .main, words = { (p: Piece) in if case .formed(let f) = p { Piece.value("%@", f.held(l)) } else { p } }
         // What a style wrote is put in as it is.
         func apart(_ all: [Piece]) -> [Piece] {
             guard all.count > 1, all.contains(where: { switch $0 { case .own(let s): s.goesLeft; case .value(_, .words(let s)): s.goesLeft; default: false } }) else { return all.map(words) }
@@ -131,14 +132,15 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         }
         // A letter that no text has stands for each value and each other text, whose own marks don't count.
         var held: [Piece] = [], words = ""
-        for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(0xF0000 + UInt32(held.count))!); held.append(one) } }
-        func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - 0xF0000; return held.indices.contains(n) ? held[n] : nil }
+        for one in all { if case .own(let s) = one { words += s } else { words.unicodeScalars.append(UnicodeScalar(AttributedString.firstPlace + UInt32(held.count))!); held.append(one) } }
+        func place(_ u: UnicodeScalar) -> Piece? { let n = Int(u.value) - Int(AttributedString.firstPlace); return held.indices.contains(n) ? held[n] : nil }
         func said(_ s: String) -> String { s.unicodeScalars.reduce(into: "") { if case .value(let mark, let v)? = place($1) { $0 += v.said(mark, l) } else { $0.unicodeScalars.append($1) } } }
         guard var read = try? AttributedString(markdown: words, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return [Inline(said: said(words))] }
         // `^[3 cup](inflect: true)`: words that go with a number, which has to be there to be counted.
         if words.contains("^["), read.runs.contains(where: { $0.inflect != nil }) {
-            read = read.runs.reduce(into: AttributedString()) { $0 += AttributedString(said(String(read[$1.range].characters)), attributes: $1.attributes) }
-            read = read.inflected((bundle ?? .main).tongue(l), pieces.compactMap { switch $0 { case .own: nil; case .value(_, let v): .some(v.count); case .text, .formed: .some(nil) } })
+            read = read.filled(held.enumerated().map { n, one in
+                if case .value(let mark, let v) = one { .init(v.said(mark, l), v, n) } else { .init(String(UnicodeScalar(AttributedString.firstPlace + UInt32(n))!), .words(""), n) }
+            }).inflected((bundle ?? .main).tongue(l))
         }
         var out: [Inline] = []
         for run in read.runs {
@@ -168,7 +170,7 @@ extension LocalizedStringKey: CustomReflectable {
             case .own: nil
             case .text(let t): FormatArgument(storage: .text(t))
             case .formed(let f): FormatArgument(storage: .value(f.said, nil))
-            case .value(_, .words(let s)): FormatArgument(storage: .value(s, nil))
+            case .value(_, .words(let s)), .value(_, .styled(let s, _)): FormatArgument(storage: .value(s, nil))
             case .value(_, .whole(let n)): FormatArgument(storage: .value(Int(n), nil))
             case .value(_, .natural(let n)): FormatArgument(storage: .value(UInt(n), nil))
             case .value(_, .real(let d)): FormatArgument(storage: .value(d, nil))

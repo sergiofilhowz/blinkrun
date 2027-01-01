@@ -4,13 +4,16 @@ import std::math
 // The system's continuous corners: a circle whose ends run out into the sides, so that the bend
 // begins slowly. Each half of a corner goes by its own side: where that has room, the bend of a
 // radius of 1 begins at 1.528665, where it is as short as the radii, at 1, and between the two in
-// between. Two corners share the side between them by their radii.
+// between: so much of the way from the circle to the wide curve at every place along the side,
+// which ends in its middle. Two corners share the side between them by their radii.
 //
 // The system has two of them. Where all corners that are round are so alike, its renderer has a
 // curve of its own, which is further out near the sides and a circle's where there is no room.
 // Where they differ, it is the curve of a path, as `UIBezierPath` has it too (`addSmoothRect`).
 
 const RUN_OUT: f32 = 1.528665
+// How many lines stand for each of the two curves where a half is between both.
+const PIECES: usize = 24
 // Half a corner from its side to the middle, as two curves: how far from the side, and how far
 // along it from the corner. Fitted to what a corner of 54 px covers in each row, to 0.09 px.
 const WIDE: [7][2]f32 = [
@@ -40,7 +43,7 @@ const PATH: [7][2]f32 = [
     [0.0749114, 0.631494],
     [0.1219857, 0.502159],
     [0.1964637, 0.3865505],
-    [0.2892027, 0.2892027],
+    [0.2915072, 0.2915072],
 ]
 const PATH_SHORT: [7][2]f32 = [
     [0.0, 1.0],
@@ -49,7 +52,7 @@ const PATH_SHORT: [7][2]f32 = [
     [0.0749114, 0.631494],
     [0.1219857, 0.502159],
     [0.1964637, 0.3865505],
-    [0.2892027, 0.2892027],
+    [0.2915072, 0.2915072],
 ]
 
 struct Corner {
@@ -72,6 +75,68 @@ fn (c: Corner).at(back: f32, ahead: f32) raster::Point {
 
 fn add_curve(p: mut raster::Path, a: raster::Point, b: raster::Point, to: raster::Point) {
     p->cubic_to(a.x, a.y, b.x, b.y, to.x, to.y)
+}
+
+// One half of a corner, from its side to its middle or, `away`, from there on along the side after
+// it.
+fn add_half(p: mut raster::Path, c: Corner, reach: f32, even: bool, away: bool) {
+    if even && reach > 1.0 && reach < RUN_OUT {
+        let all: List<[2]f32> = between(reach)
+        var last: ?raster::Point = null
+        for i in 0..<all.len() {
+            let to: raster::Point
+            if away {
+                let q: [2]f32 = all[all.len() - 1 - i]
+                to = c.at(q[0], q[1])
+            } else {
+                to = c.at(all[i][1], all[i][0])
+            }
+            // As curves, for the corners of a path that has only lines are taken to be sharp. The
+            // path is at the first place already.
+            if last != null {
+                p->quad_to((last.x + to.x) / 2.0, (last.y + to.y) / 2.0, to.x, to.y)
+            }
+            last = to
+        }
+        return
+    }
+    let h: [7][2]f32 = half_corner(reach, even)
+    if away {
+        add_curve(mut p, c.at(h[5][0], h[5][1]), c.at(h[4][0], h[4][1]), c.at(h[3][0], h[3][1]))
+        add_curve(mut p, c.at(h[2][0], h[2][1]), c.at(h[1][0], h[1][1]), c.at(h[0][0], h[0][1]))
+    } else {
+        add_curve(mut p, c.at(h[1][1], h[1][0]), c.at(h[2][1], h[2][0]), c.at(h[3][1], h[3][0]))
+        add_curve(mut p, c.at(h[4][1], h[4][0]), c.at(h[5][1], h[5][0]), c.at(h[6][1], h[6][0]))
+    }
+}
+
+// The places of a half whose side has so much room, in radii, from the side to the middle.
+fn between(reach: f32) List<[2]f32> {
+    let k: f32 = (reach - 1.0) / (RUN_OUT - 1.0)
+    var out = List<[2]f32>.new()
+    var last: [2]f32 = WIDE[0]
+    for i in 1..<(2 * PIECES + 1) {
+        let from: usize = (i - 1) / PIECES * 3
+        let t: f32 = f32(i - from / 3 * PIECES) / f32(PIECES)
+        let u: f32 = 1.0 - t
+        let b: [4]f32 = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t]
+        var q: [2]f32 = [0.0, 0.0]
+        for n in 0..<4 {
+            q[0] += WIDE[from + n][0] * b[n]
+            q[1] += WIDE[from + n][1] * b[n]
+        }
+        if q[1] < reach {
+            if out.len() == 0 {
+                let part: f32 = (last[1] - reach) / (last[1] - q[1])
+                out->push([(last[0] + (q[0] - last[0]) * part) * k, reach])
+            }
+            let way: f32 = math::max(1.0 - q[1], 0.0)
+            let circle: f32 = 1.0 - math::sqrt(1.0 - way * way)
+            out->push([circle + (q[0] - circle) * k, q[1]])
+        }
+        last = q
+    }
+    return out
 }
 
 fn smooth_corners(round: raster::RoundRect) raster::Path {
@@ -110,7 +175,11 @@ fn smooth_corners(round: raster::RoundRect) raster::Path {
         }
         let back: f32 = reach_on(before, c.radius, r[(i + 3) % 4])
         let ahead: f32 = reach_on(after, c.radius, r[(i + 1) % 4])
-        let from: raster::Point = c.at(back, 0.0)
+        var off: f32 = 0.0
+        if even && back > 1.0 && back < RUN_OUT {
+            off = between(back)[0][0]
+        }
+        let from: raster::Point = c.at(back, off)
         if i == 0 {
             out->move_to(from.x, from.y)
         } else {
@@ -119,12 +188,8 @@ fn smooth_corners(round: raster::RoundRect) raster::Path {
         if c.radius <= 0.0 {
             continue
         }
-        let a: [7][2]f32 = half_corner(back, even)
-        let b: [7][2]f32 = half_corner(ahead, even)
-        add_curve(mut out, c.at(a[1][1], a[1][0]), c.at(a[2][1], a[2][0]), c.at(a[3][1], a[3][0]))
-        add_curve(mut out, c.at(a[4][1], a[4][0]), c.at(a[5][1], a[5][0]), c.at(a[6][1], a[6][0]))
-        add_curve(mut out, c.at(b[5][0], b[5][1]), c.at(b[4][0], b[4][1]), c.at(b[3][0], b[3][1]))
-        add_curve(mut out, c.at(b[2][0], b[2][1]), c.at(b[1][0], b[1][1]), c.at(b[0][0], b[0][1]))
+        add_half(mut out, c, back, even, false)
+        add_half(mut out, c, ahead, even, true)
     }
     out->close()
     return out
@@ -137,6 +202,19 @@ fn smooth_ring(round: raster::RoundRect, width: f32) raster::Path {
     let inner: raster::RoundRect = grown(round.fitted(), width / -2.0)
     if inner.rect.right > inner.rect.left && inner.rect.bottom > inner.rect.top {
         out->add_path(smooth_corners(inner).reversed(), raster::Matrix{ .. })
+    }
+    return out
+}
+
+// The same where the corners are of circles.
+fn round_ring(round: raster::RoundRect, width: f32) raster::Path {
+    var out = raster::Path.new()
+    out->add_round_rect(grown(round.fitted(), width / 2.0))
+    let inner: raster::RoundRect = grown(round.fitted(), width / -2.0)
+    if inner.rect.right > inner.rect.left && inner.rect.bottom > inner.rect.top {
+        var hole = raster::Path.new()
+        hole->add_round_rect(inner)
+        out->add_path(hole.reversed(), raster::Matrix{ .. })
     }
     return out
 }

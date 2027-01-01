@@ -27,7 +27,7 @@ public protocol CustomNSError: Error {
 }
 extension CustomNSError {
     public static var errorDomain: String { String(reflecting: self) }
-    public var errorCode: Int { (self as any Error)._code }
+    public var errorCode: Int { _errorCode(self) }
     public var errorUserInfo: [String: Any] { [:] }
 }
 extension CustomNSError where Self: RawRepresentable, RawValue: FixedWidthInteger {
@@ -147,6 +147,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         let path = info[NSFilePathErrorKey] as? String ?? (info[NSURLErrorKey] as? URL).flatMap { $0.isFileURL ? $0.path : nil }
         let name = path.map { Paths.last($0) }, folder = path.map { Paths.last(Paths.parent($0)) }
         let to = (info["NSDestinationFilePath"] as? String).map { Paths.last(Paths.parent($0)) } ?? folder ?? ""
+        if code == 261 || code == 517, let e = info[NSStringEncodingErrorKey] as? NSNumber { return "The file \(name.map { "“\($0)” " } ?? "")couldn’t be \(code == 261 ? "opened" : "saved") using text encoding \(String.localizedName(of: String.Encoding(rawValue: e.uintValue)))." }
         if let name {
             let how = info["NSUserStringVariant"] as? [String] ?? (info["NSUserStringVariant"] as? String).map { [$0] } ?? []
             let done = how.contains("Copy") ? "copied" : how.contains("Move") ? "moved" : how.contains("Link") ? "linked" : nil
@@ -333,7 +334,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
     public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
-    public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo["NSURLErrorNetworkUnavailableReasonKey"] as? Int).flatMap(NetworkUnavailableReason.init) }
+    public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }
 public struct POSIXError: _BridgedStoredNSError, @unchecked Sendable {
     public typealias Code = POSIXErrorCode

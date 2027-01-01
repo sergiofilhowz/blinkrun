@@ -37,7 +37,7 @@ final class Transform: @unchecked Sendable {
         var out: [Item] = [], cursor: Int?, offset = 0
     }
     enum Step {
-        case rules([Rule]), many([Transform]), script(String), none, remove, lower, upper, title, normal(Int32), words
+        case rules([Rule]), many([Transform]), script(String), none, remove, lower, upper, title, normal(Int32), order, near, words
         case hex([Hex]), plain([Hex]), name, named
     }
     /// How a letter is written by its number: what stands before it and after, the base, how many digits at least and at most, and whether those beyond U+FFFF are two.
@@ -71,6 +71,8 @@ final class Transform: @unchecked Sendable {
         case .none: t.go(to: t.count - tail)
         case .remove: t.after.removeSubrange(tail...)
         case .normal(let form): whole { Transform.scalars(_native_normalize(Transform.string($0), form)) }
+        case .order: whole(Transform.ordered)
+        case .near: whole(Transform.composedNear)
         case .many(let all):
             let from = t.before.count
             for x in all { t.go(to: from); x.run(&t, tail) }
@@ -185,6 +187,32 @@ final class Transform: @unchecked Sendable {
 
     // MARK: What has no rules
 
+    private static func turn(_ c: UInt32) -> UInt8 { Unicode.Scalar(c)?.properties.canonicalCombiningClass.rawValue ?? 0 }
+    /// `FCD`: a letter and its marks are taken apart only where the marks, taken apart, would not be in their order.
+    private static func ordered(_ s: [UInt32]) -> [UInt32] {
+        var out: [UInt32] = [], i = 0
+        while i < s.count {
+            var end = i, last: UInt8 = 0, wrong = false
+            repeat {
+                let d = scalars(_native_normalize(string([s[end]]), 0)), first = turn(d.first ?? s[end])
+                if end > i, first == 0 { break }
+                if first != 0, last > first { wrong = true }
+                last = turn(d.last ?? s[end]); end += 1
+            } while end < s.count
+            out += wrong ? scalars(_native_normalize(string(Array(s[i..<end])), 0)) : Array(s[i..<end])
+            i = end
+        }
+        return out
+    }
+    /// `FCC`: put together, but for a letter and a mark with another mark between them
+    private static func composedNear(_ s: [UInt32]) -> [UInt32] {
+        var out: [UInt32] = []
+        for c in scalars(_native_normalize(string(s), 0)) {
+            if let a = out.last, case let one = scalars(_native_normalize(string([a, c]), 1)), one.count == 1 { out[out.count - 1] = one[0] } else { out.append(c) }
+        }
+        return out
+    }
+
     private static func kind(_ c: UInt32) -> Int { guard let p = Unicode.Scalar(c)?.properties else { return 0 }; return p.isCaseIgnorable ? -1 : p.isCased ? 1 : 0 }
     static func isLetter(_ c: UInt32) -> Bool { Unicode.Scalar(c).map { RegexSet.letters.has($0.value) } ?? false }
     private func cases(_ t: inout TransformTape, _ tail: Int) {
@@ -217,7 +245,7 @@ final class Transform: @unchecked Sendable {
 
     /// Each stretch of one script, with what belongs to none around it, by the rules from that script.
     private func scripts(_ to: String, _ t: inout TransformTape, _ tail: Int) {
-        let from = t.before.count, mine = TransformNames.script(String(to.prefix { $0 != "/" }))
+        let from = t.before.count, mine = TransformNames.writing(to)
         var end = 0 // of the stretch before, in all of the text
         while end < t.count {
             var start = end, script: Int?
@@ -236,8 +264,7 @@ final class Transform: @unchecked Sendable {
     }
     private func other(_ script: Int, _ to: String) -> Transform? {
         if let had = others[script] { return had }
-        let name = UnicodeKinds.all.name(ofScript: script)
-        let one = (try? TransformNames.all.find("\(name)-\(to)", false)) ?? (try? TransformNames.all.find("\(name)-Latin;Latin-\(to)", false))
+        let one = try? TransformNames.all.find("\(UnicodeKinds.all.code(ofScript: script))-\(to)", false)
         others[script] = .some(one)
         return one
     }
@@ -284,9 +311,9 @@ final class Transform: @unchecked Sendable {
 struct TransformReader {
     let b: [UInt32], backwards: Bool
     var i = 0, groups = 0
-    private var words: [String: [Transform.Item]] = [:]
+    private var words: [String: [Transform.Item]] = [:], isRules: Bool
 
-    init(_ b: [UInt32], backwards: Bool) { (self.b, self.backwards) = (b, backwards) }
+    init(_ b: [UInt32], backwards: Bool, isRules: Bool = false) { (self.b, self.backwards, self.isRules) = (b, backwards, isRules) }
 
     var here: UInt32 { i < b.count ? b[i] : 0 }
     static func white(_ c: UInt32) -> Bool { c == 32 || c >= 9 && c <= 13 || c == 0x85 || c == 0x200e || c == 0x200f || c == 0x2028 || c == 0x2029 }
@@ -387,8 +414,9 @@ struct TransformReader {
                 i += 1
                 if w.count == 1 { try add(w[0]) } else if !w.isEmpty { flush(); texts.append(w) }
             case 36:
-                let n = word()
+                let at = i, n = word()
                 if n.isEmpty { space(); if here == 93 { flush(); runs += [0xffff, 0xffff]; continue }; throw Transform.Fault.wrong }
+                if !isRules { i = at; try add(c); continue }
                 guard let what = words[n] else { throw Transform.Fault.wrong }
                 for x in what { switch x { case .char(let c): try add(c); case .set(let s, let t): join(s.rule, t); default: throw Transform.Fault.wrong } }
             default: try add(c)
@@ -422,16 +450,16 @@ struct TransformReader {
         if out.target.isEmpty { out.target = "Any" }
         return out
     }
-    /// `A`, `A ()`, `A (B)` or `(B)`, as what goes this way; nil when there is none here
-    mutating func single() throws -> Transform? {
+    /// `A`, `A ()`, `A (B)` or `(B)`, as what goes this way, with the filter before its name; nil when there is none here
+    mutating func single() throws -> (Transform, RegexSet?)? {
         let start = i
         var a: Name?, b: Name?, both = false
         for pass in 0..<2 {
             if pass == 1 { a = try name(); if a == nil { i = start; return nil } }
             if eat("(") { both = true; if !eat(")") { b = try name(); if b == nil || !eat(")") { i = start; return nil } }; break }
         }
-        if both { guard let n = backwards ? b : a else { return Transform(.none) }; return try TransformNames.all.make(n, false) }
-        return try TransformNames.all.make(a!, backwards)
+        if both { guard let n = backwards ? b : a else { return (Transform(.none), nil) }; return (try TransformNames.all.make(n, false), n.filter) }
+        return (try TransformNames.all.make(a!, backwards), a!.filter)
     }
     /// `[filter]` alone or in parentheses, as what the whole goes by; nil when there is none here
     mutating func wholeFilter() throws -> (RegexSet, backwards: Bool)? {
@@ -440,11 +468,11 @@ struct TransformReader {
         guard atSet else { i = start; return nil }
         do { let s = RegexSet(try set().rule); if back, !eat(")") { i = start; return nil }; return (s, back) } catch Transform.Fault.wrong { i = start; return nil }
     }
-    /// A name that a program gave: several with `;` between them, and a filter for all before them
+    /// A name that a program gave: several with `;` between them, and a filter for all before them. ICU takes the filter of the first one as one for all too.
     mutating func compound() throws -> Transform {
         var filter: RegexSet?, all: [Transform] = [], more = true
-        if let (s, back) = try wholeFilter() { if eat(";") { if !backwards, !back { filter = s } } else { i = 0 } }
-        while let one = try single() {
+        if let (s, back) = try wholeFilter() { if back || !eat(";") { i = 0 }; if !back, !backwards { filter = s } }
+        while let (one, _) = try single() {
             if backwards { all.insert(one, at: 0) } else { all.append(one) }
             if !eat(";") { more = false; break }
         }
@@ -457,10 +485,11 @@ struct TransformReader {
 
     // MARK: Rules
 
-    /// All rules of a file, in the one direction
+    /// All rules of a file, in the one direction. ICU keeps the rows of names and the rows of rules apart and puts one of each after the other again, a row of names first:
+    /// where a file ends with no more than a filter, what it does backwards is not in the order that its writer meant, and that is what an iPhone has.
     mutating func rules() throws -> Transform {
-        var all: [Transform] = [], now: [Transform.Rule] = [], filter: RegexSet?
-        func close() { if !now.isEmpty { all.append(Transform(.rules(now))); now = [] } }
+        var names: [[(Transform, RegexSet?)]] = [], all: [[Transform.Rule]] = [], row: [(Transform, RegexSet?)] = [], now: [Transform.Rule] = [], inNames = true, filter: RegexSet?
+        func add<T>(_ x: T, _ to: inout [T]) { if backwards { to.insert(x, at: 0) } else { to.append(x) } }
         while true {
             space()
             if i >= b.count { break }
@@ -468,18 +497,26 @@ struct TransformReader {
             if here == 58, i + 1 < b.count, b[i + 1] == 58 {
                 i += 2
                 let from = i
-                close()
-                if let one = try single(), eat(";") { all.append(one); continue }
+                if !inNames { add(now, &all); now = []; inNames = true }
+                if let one = try single(), eat(";") { add(one, &row); continue }
                 i = from
                 guard let (s, back) = try wholeFilter(), eat(";") else { throw Transform.Fault.wrong }
                 if back == backwards { filter = s }
                 continue
             }
+            if inNames { add(row, &names); row = []; inNames = false }
             if let r = try rule() { now.append(r) }
         }
-        close()
-        if backwards { all.reverse() }
-        return all.count == 1 && filter == nil ? all[0] : Transform(.many(all), filter)
+        if !inNames { add(now, &all) } else if !row.isEmpty { add(row, &names) }
+        // Rules with no names around them have lost their filter.
+        if names.count == 1, names[0].isEmpty { names = []; if all.count == 1 { return Transform(.rules(all[0])) } }
+        var out: [Transform] = []
+        for k in 0..<max(names.count, all.count) {
+            // A row of names is read as one that a program gives: the first one's filter is for all.
+            if k < names.count, let first = names[k].first { out.append(names[k].count == 1 ? first.0 : Transform(.many(names[k].map { $0.0 }), first.1)) }
+            if k < all.count, !all[k].isEmpty { out.append(Transform(.rules(all[k]))) }
+        }
+        return out.count == 1 && filter == nil ? out[0] : Transform(.many(out), filter)
     }
 
     private struct Half { var items: [Transform.Item] = [], before: Int?, after: Int?, cursor: Int?, offset = 0, atStart = false, atEnd = false }
@@ -556,7 +593,8 @@ struct TransformReader {
                 let x = Array(out.items[last...])
                 out.items.removeSubrange(last...)
                 out.items.append(.times(x, c == 43 ? 1 : 0, c == 63 ? 1 : .max))
-                last = out.items.count
+                // One more is about the one that stands here now: `*?`.
+                last = out.items.count - 1
                 continue
             case 123: if out.before != nil { throw Transform.Fault.wrong }; out.before = from; continue
             case 125: if out.after != nil { throw Transform.Fault.wrong }; out.after = from; continue
@@ -579,17 +617,37 @@ final class TransformNames: @unchecked Sendable {
     private var made: [String: Transform] = [:], failed: [String: Transform.Fault] = [:]
     /// Each name in small letters: a file and which way, or another name.
     private var known: [String: (file: Int, backwards: Bool)] = [:], alias: [String: String] = [:]
-    private var scripts: Set<String> = []
+    /// What there is something into: whether with no variant
+    private var targets: [String: Bool] = [:]
 
     private init() {
         for l in _nativePart(1, 0).split(separator: "\n") {
             let p = l.split(separator: " ")
             if p.count == 2 { alias[String(p[0])] = String(p[1]) } else { known[String(p[0])] = (Int(p[1])!, p[2] == "<") }
-            if let to = p[0].split(separator: "-", maxSplits: 1).last { scripts.insert(String(to)) }
+            let (s, t, v) = TransformNames.parts(String(p[0]))
+            if s != "any", p.count < 4 { targets[t] = targets[t] == true || v.isEmpty }
         }
+        targets["any"] = true // `Hex-Any`, `Name-Any`
+    }
+    private static func parts(_ n: String) -> (String, String, String) {
+        let dash = n.firstIndex(of: "-") ?? n.startIndex, slash = n.firstIndex(of: "/") ?? n.endIndex
+        return (String(n[..<dash]), String(n[n.index(after: dash)..<slash]), slash == n.endIndex ? "" : String(n[n.index(after: slash)...]))
     }
 
-    static func script(_ n: String) -> Int? { UnicodeKinds.all.script(named: n) }
+    /// The writing that a name speaks of: its own, or that of a language. `Any` is a language too, for ICU, written in Latin letters.
+    static func writing(_ n: String) -> Int? {
+        let w = n.lowercased().split { $0 == "_" || $0 == "-" }.map(String.init), all = UnicodeKinds.all
+        if w.count == 1, let k = all.script(named: n == "hans" || n == "hant" ? "hani" : n) { return k }
+        guard let l = w.first, l.utf8.count < 4 else { return nil }
+        if l == "any" { return all.script(named: "latn") }
+        if l == "ja" { return all.script(named: "kana") }
+        if l == "ko" { return all.script(named: "hang") }
+        let s = w.dropFirst().first { $0.utf8.count == 4 } ?? LocaleData.likely(l, nil, w.dropFirst().first { $0.utf8.count == 2 })[1].lowercased()
+        return all.script(named: s.hasPrefix("han") && s != "hang" ? "hani" : s)
+    }
+
+    /// Whether all writings are made `t`, each by its own rules: a language of several writings is none to go to.
+    private func isGoal(_ t: String) -> Bool { targets[t] != nil && !["ja", "ko"].contains(t.prefix { $0 != "_" }) && TransformNames.writing(t) != nil }
 
     /// What a name stands for, or nil when it stands for nothing
     func ask(_ name: String, reverse: Bool) -> Transform? {
@@ -602,29 +660,52 @@ final class TransformNames: @unchecked Sendable {
         do { var r = TransformReader(Transform.scalars(name), backwards: backwards); let one = try r.compound(); made[key] = one; return one } catch let fault as Transform.Fault { failed[key] = fault; throw fault }
     }
 
-    private static let inverse = ["lower": "Upper", "upper": "Lower", "title": "Lower", "nfc": "NFD", "nfd": "NFC", "nfkc": "NFKD", "nfkd": "NFKC", "fcc": "FCD", "fcd": "FCC", "null": "Null", "remove": "Null"]
+    private static let inverse = ["lower": "Upper", "upper": "Lower", "title": "Lower", "nfc": "NFD", "nfd": "NFC", "nfkc": "NFKD", "nfkd": "NFKC", "fcc": "NFD", "fcd": "FCD", "null": "Null", "remove": "Null"]
 
     func make(_ n: TransformReader.Name, _ backwards: Bool) throws -> Transform {
-        var n = n
+        var s = n.source.lowercased(), t = n.target.lowercased()
+        let v = n.variant.lowercased()
         if backwards {
-            if n.source.lowercased() == "any", let other = TransformNames.inverse[n.target.lowercased()] { n.target = other } else { (n.source, n.target) = (n.target, n.source) }
+            // Nobody knows what all writings were before they were one.
+            if s == "any", let other = TransformNames.inverse[t] ?? (isGoal(t) ? "Null" : nil) { t = other.lowercased() } else { (s, t) = (t, s) }
         }
-        let one = try basic("\(n.source)-\(n.target)".lowercased() + (n.variant.isEmpty ? "" : "/" + n.variant.lowercased()), n)
+        let one = try basic(s, t, v)
         return n.filter == nil ? one : Transform(.many([one]), n.filter)
     }
 
-    private func basic(_ key: String, _ n: TransformReader.Name) throws -> Transform {
+    /// The names under which ICU looks for one that is none itself. Greek as a language has a file of its own.
+    private func tries(_ n: String) -> [String] {
+        guard n != "hans", n != "hant", let k = TransformNames.writing(n) else { return [n] }
+        let name = UnicodeKinds.all.name(ofScript: k).lowercased(), l = n.prefix { $0 != "_" }
+        return (l == "el" || l == "en" ? [String(l)] : []) + [name == "canadianaboriginal" ? "canadian_aboriginal" : name]
+    }
+    private func basic(_ s: String, _ t: String, _ v: String) throws -> Transform {
+        let end = v.isEmpty ? "" : "/" + v
+        if let one = try exact("\(s)-\(t)\(end)") { return one }
+        if s == "any", v.isEmpty, targets[t] == true, isGoal(t) { let one = Transform(.script(t)); made["any-\(t)"] = one; return one }
+        let from = tries(s), to = tries(t)
+        if !v.isEmpty, let one = try exact("\(from[0])-\(to[0])\(end)") { return one }
+        for t in to {
+            for s in from {
+                if s == "el", t == "latin" { return try basic("greek", "latin", "ungegn") }
+                if s == "latin", t == "el" { return try basic("latin", "greek", "ungegn") }
+                if let one = try exact("\(s)-\(t)") { return one }
+            }
+        }
+        throw Transform.Fault.wrong
+    }
+    private func exact(_ key: String) throws -> Transform? {
         if let had = made[key] { return had }
         func keep(_ s: Transform.Step) -> Transform { let t = Transform(s); made[key] = t; return t }
-        if let other = alias[key] { return try basic(other, n) }
+        if let other = alias[key] { let (s, t, v) = TransformNames.parts(other); return try basic(s, t, v) }
         if let (file, back) = known[key] {
-            var r = TransformReader(Transform.scalars(TransformNames.file(file)), backwards: back)
+            var r = TransformReader(Transform.scalars(TransformNames.file(file)), backwards: back, isRules: true)
             let one = try r.rules()
             made[key] = one
             return one
         }
         switch key {
-        case "any-null", "any-any": return keep(.none)
+        case "any-null": return keep(.none)
         case "any-remove": return keep(.remove)
         case "any-lower": return keep(.lower)
         case "any-upper": return keep(.upper)
@@ -633,6 +714,8 @@ final class TransformNames: @unchecked Sendable {
         case "any-nfd": return keep(.normal(0))
         case "any-nfkc": return keep(.normal(3))
         case "any-nfkd": return keep(.normal(2))
+        case "any-fcd": return keep(.order)
+        case "any-fcc": return keep(.near)
         case "any-name": return keep(.name)
         case "name-any": return keep(.named)
         case "any-breakinternal": return keep(.words)
@@ -647,7 +730,6 @@ final class TransformNames: @unchecked Sendable {
         case "any-hex/xml": return keep(.hex([xml]))
         case "any-hex/xml10": return keep(.hex([ten]))
         case "any-hex/perl": return keep(.hex([perl]))
-        case "any-hex/plain": return keep(.hex([H(from: "")]))
         case "hex-any": return keep(.plain([plain, java, long, xml, ten, perl]))
         case "hex-any/unicode": return keep(.plain([plain]))
         case "hex-any/java": return keep(.plain([java]))
@@ -655,10 +737,8 @@ final class TransformNames: @unchecked Sendable {
         case "hex-any/xml": return keep(.plain([xml]))
         case "hex-any/xml10": return keep(.plain([ten]))
         case "hex-any/perl": return keep(.plain([perl]))
-        default: break
+        default: return nil
         }
-        if n.source.lowercased() == "any", TransformNames.script(n.target) != nil, scripts.contains(String(key.dropFirst(4))) { return keep(.script(n.target + (n.variant.isEmpty ? "" : "/" + n.variant))) }
-        throw Transform.Fault.wrong
     }
 
     /// The files of one part, when it is asked for the first time

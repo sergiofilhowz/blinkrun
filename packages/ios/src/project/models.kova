@@ -6,7 +6,7 @@ import ios::plist
 // folder that an app has of them. What is in it stays the text that Xcode keeps: blinkrun's own
 // Core Data reads that.
 
-// `<name key="value">` of a model, as much of XML as Xcode writes there
+// `<name key="value">` of a model or a scheme, as much of XML as Xcode writes there
 struct Tag {
     name: String,
     given: Map<String, String>,
@@ -35,12 +35,12 @@ fn tags_of(text: String) List<Tag> {
             continue
         }
         var tag = Tag{ name: inside.clone(), given: Map<String, String>.new() }
-        let first: ?std::Cut = inside.cut(" ")
-        if first != null {
-            tag.name = first.before.clone()
-            inside = first.after.clone()
+        let first: usize = name_end(inside)
+        if first < inside.len() {
+            tag.name = inside[..<first].clone()
+            inside = inside[first..].clone()
             for {
-                let key: ?std::Cut = inside.cut("=\"")
+                let key: ?std::Cut = inside.cut("\"")
                 if key == null {
                     break
                 }
@@ -48,7 +48,9 @@ fn tags_of(text: String) List<Tag> {
                 if value == null {
                     break
                 }
-                tag.given->put(key.before.trim().clone(), without_marks(value.before))
+                // `key="value"` in a model, `key = "value"` in a scheme
+                let name: String = key.before.trim().trim_suffix("=").trim().clone()
+                tag.given->put(own name, plist::unescaped(value.before.clone()))
                 inside = value.after.clone()
             }
         }
@@ -56,13 +58,14 @@ fn tags_of(text: String) List<Tag> {
     }
 }
 
-fn without_marks(text: String) String {
-    if !text.contains("&") {
-        return text.clone()
+fn name_end(text: String) usize {
+    for i in 0..<text.len() {
+        let b: u8 = text.bytes()[i]
+        if b == ' ' || b == '\n' || b == '\r' || b == '\t' {
+            return i
+        }
     }
-    var out: String = text.replace_all("&lt;", "<").replace_all("&gt;", ">")
-    out = out.replace_all("&quot;", "\"").replace_all("&apos;", "'").replace_all("&#10;", "\n")
-    return out.replace_all("&amp;", "&")
+    return text.len()
 }
 
 // The versions of a model by their names, `Shelf 2`, and which of them is the one in use

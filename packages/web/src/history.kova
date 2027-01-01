@@ -7,6 +7,8 @@ pub struct HistoryEntry {
     // Its number in the frame.
     item: u32,
     pub address: url::Url,
+    // What was asked for when it began: before redirects, and before `replaceState`.
+    initial: url::Url,
     // `history.state`, an empty parcel for null.
     state: Parcel,
     // Entries of one document have one number.
@@ -39,7 +41,12 @@ fn (h: SessionHistory).find(item: u32) ?usize {
 }
 
 // A new document is there. `item` is the entry it was gone to for.
-fn (p: mut Page)->enter_history(address: url::Url, kind: NavigationKind, item: ?u32) {
+fn (p: mut Page)->enter_history(
+    address: url::Url,
+    asked: url::Url,
+    kind: NavigationKind,
+    item: ?u32,
+) {
     let h: mut SessionHistory = mut p.history
     let document: u32 = h.next_document
     h.next_document += 1
@@ -66,6 +73,7 @@ fn (p: mut Page)->enter_history(address: url::Url, kind: NavigationKind, item: ?
     let is_aside: bool = kind == NavigationKind.Aside
     p->put_entry(address, Parcel{ .. }, document, kind == NavigationKind.Push || is_aside, true)
     p.history.entries[p.history.index].is_aside = is_aside
+    p.history.entries[p.history.index].initial = asked.clone()
 }
 
 // Adds an entry after the current one, or puts it in its place: steps that hold the old one still
@@ -100,6 +108,7 @@ fn (h: mut SessionHistory)->put(address: url::Url, state: own Parcel, document: 
     let entry = HistoryEntry{
         item: item,
         address: address.clone(),
+        initial: address.clone(),
         state: own state,
         document: document,
         scroll: Point{ x: 0.0, y: 0.0 },
@@ -444,9 +453,10 @@ fn (p: Page).may_show(address: url::Url) bool {
     if address.href() == p.url {
         return true
     }
-    if p.address.is_http() {
+    if p.address.is_http() || (p.options.in_app && !p.address.has_opaque_path()) {
         return (
-            address.origin().is_same(p.address.origin())
+            address.scheme() == p.address.scheme()
+            && address.host() == p.address.host()
             && address.username() == p.address.username()
             && (address.password() == p.address.password())
         )

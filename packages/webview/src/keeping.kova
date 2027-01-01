@@ -1,0 +1,50 @@
+import web
+
+// What an app keeps of where a view has been: each place with its title, as the app wants to list
+// them before the page is there.
+
+fn (v: mut View)->keep_places(question: u32) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(question)
+    let places: List<web::KeptPlace> = v.tab->kept_places()
+    note->word(u32(v.tab.page.journey_at()))
+    note->word(u32(places.len()))
+    for it in places {
+        note->text(it.url)
+        note->text(v.titles.get(it.item) ?? "")
+        note->word(it.document)
+        note->real(it.scroll.x)
+        note->real(it.scroll.y)
+        note->flag(it.manual)
+        note->data(it.state)
+    }
+    v.say(note)
+}
+
+fn (v: mut View)->recall(r: mut Reader) {
+    let number: u32 = r->word()
+    let at: usize = usize(r->word())
+    var places = List<web::KeptPlace>.new()
+    var titles = List<String>.new()
+    for _ in 0..<r->word() {
+        let url: String = r->text()
+        titles->push(r->text())
+        places->push(
+            web::KeptPlace{
+                url: own url,
+                document: r->word(),
+                scroll: web::Point{ x: r->real(), y: r->real() },
+                manual: r->flag(),
+                state: r->data(),
+                ..
+            },
+        )
+    }
+    let id: u32 = v.tab->recall(places, at)
+    for i, stop in v.tab.page.journey() {
+        if i < titles.len() {
+            v.titles->put(stop.item, titles[i].clone())
+        }
+    }
+    v->begin_trip(id, number)
+}

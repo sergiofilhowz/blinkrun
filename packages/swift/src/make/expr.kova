@@ -386,7 +386,11 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
         }
         lang::Nk.RegexLiteral => {
             let whole: String = m.w.p.src[usize(n.at)..<usize(n.end)].clone()
-            let text: Val = m->text_value(lang::regex_body(whole))
+            var body: String = lang::regex_body(whole).clone()
+            if lang::regex_is_long(body) {
+                body = "(?x)${body}"
+            }
+            let text: Val = m->text_value(body)
             let decl: u32 = m.w.global_named(
                 m.w.module_of(m.decl_of(type)),
                 lang::W_X_REGEX_LITERAL,
@@ -1029,9 +1033,9 @@ pub fn (m: mut Maker)->read_member(
     let way: u8 = m->crossing(decl)
     if way != 0 {
         m->go_across(way, decl, self, [])
-        m.awaiting = false
+        m.across = true
         let v: Val = m->steady(m->read_member(decl, pack, self, self_type, direct))
-        m.awaiting = true
+        m.across = false
         m->come_home()
         return v
     }
@@ -1090,11 +1094,10 @@ pub fn (m: mut Maker)->read_member(
         if is_static(d) {
             return m->read_global(decl)
         }
-        let above: u32 = m->overridden(decl)
-        if above != 0 {
+        let above: Above = m->overridden(decl, pack)
+        if above.decl != 0 {
             // It only watches the variable of a class above, which has the value.
-            let of: u32 = m->plain_type(m->self_of(above, pack))
-            return m->read_member(above, pack, self, of, true)
+            return m->read_member(above.decl, above.pack, self, above.type, true)
         }
         if !direct {
             m->say_read(decl, self, self_type)
@@ -1418,14 +1421,14 @@ fn (m: mut Maker)->packs_of(inner: u32, found: mut List<usize>, whole: mut u32) 
     found->append(m.w.packs_in(inner, frame.g))
     var list: List<u32> = m.w.types.list_of(whole).clone()
     if list.len() > total {
-        let all: u32 = list->pop() ?? 0
+        let all: u32 = list[total]
         for i in found.clone() {
             list[i] = m.w.types.part(all, i)
         }
         whole.* = m.w.types->make(lang::Kd.Pack, 0, list)
     }
     if found.len() == 0 {
-        for i in 0..<usize(m.w.types.at(whole).count) {
+        for i in 0..<total {
             if m.kind_of(m.w.types.part(whole, i)) == lang::Kd.Pack {
                 found->push(i)
             }
@@ -1448,7 +1451,8 @@ fn (m: mut Maker)->at_pack(whole: u32, packs: []usize, k: usize) u32 {
         }
     }
     if list.len() == m.w.generics[usize(m.frames[m.at].g)].all.len() {
-        // All of them are kept after the last, for what is of the whole pack.
+        // All of them are kept after the last, for what is of the whole pack; in a loop within a
+        // loop they are there.
         list->push(whole)
     }
     return m.w.types->make(lang::Kd.Pack, 0, list)

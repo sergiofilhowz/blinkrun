@@ -110,12 +110,27 @@ extension UITextDropDelegate {
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) {}
 }
-@MainActor @preconcurrency public final class UIPasteConfiguration: NSObject { public var acceptableTypeIdentifiers: [String]; public init(acceptableTypeIdentifiers: [String]) { self.acceptableTypeIdentifiers = acceptableTypeIdentifiers } }
+@MainActor @preconcurrency public final class UIPasteConfiguration: NSObject, NSCopying {
+    public var acceptableTypeIdentifiers: [String]
+    public override init() { acceptableTypeIdentifiers = []; super.init() }
+    public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
+    public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
+    public func addAcceptableTypeIdentifiers(_ a: [String]) { acceptableTypeIdentifiers += a }
+    public func copy(with zone: NSZone? = nil) -> Any { UIPasteConfiguration(acceptableTypeIdentifiers: acceptableTypeIdentifiers) }
+}
 @MainActor @preconcurrency public protocol UIPasteConfigurationSupporting: NSObjectProtocol { var pasteConfiguration: UIPasteConfiguration? { get set } }
 @MainActor @preconcurrency public protocol UITextPasteConfigurationSupporting: UIPasteConfigurationSupporting { var pasteDelegate: (any UITextPasteDelegate)? { get set } }
-@MainActor @preconcurrency public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setNoResult(); func setDefaultResult() }
-@MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol { func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem) }
-extension UITextPasteDelegate { public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) { i.setDefaultResult() } }
+@MainActor @preconcurrency public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setResult(attachment: NSTextAttachment); func setNoResult(); func setDefaultResult() }
+@MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol {
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem)
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, combineItemAttributedStrings: [NSAttributedString], for: UITextRange) -> NSAttributedString
+    func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, shouldAnimatePasteOf: NSAttributedString, to: UITextRange) -> Bool
+}
+extension UITextPasteDelegate {
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) { i.setDefaultResult() }
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, combineItemAttributedStrings all: [NSAttributedString], for: UITextRange) -> NSAttributedString { all.reduce(into: NSMutableAttributedString()) { $0.append($1) } }
+    public func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, shouldAnimatePasteOf: NSAttributedString, to: UITextRange) -> Bool { true }
+}
 
 // MARK: Menus on a hold
 @MainActor @preconcurrency public final class UIEditMenuConfiguration: NSObject { public let identifier: AnyHashable, sourcePoint: CGPoint; public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) } }
@@ -159,19 +174,28 @@ extension UIEditMenuInteractionDelegate {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic, badgeCount = 0
     public var secondaryItemIdentifiers: Set<AnyHashable> = []
-    public let identifier: AnyHashable, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
-    public init(identifier: AnyHashable? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? AnyHashable(UUID()), previewProvider, actionProvider) }
+    public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
+    public init(identifier: (any NSCopying)? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? NSUUID(), previewProvider, actionProvider) }
 }
 @MainActor @preconcurrency public protocol UIContextMenuInteractionDelegate: NSObjectProtocol {
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation: CGPoint) -> UIContextMenuConfiguration?
     func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
     func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
     func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating)
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier: any NSCopying) -> UITargetedPreview?
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier: any NSCopying) -> UITargetedPreview?
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
 }
 extension UIContextMenuInteractionDelegate {
     public func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
     public func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
     public func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {}
+    // Who answers the older ones alone is asked those.
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier: any NSCopying) -> UITargetedPreview? { contextMenuInteraction(i, previewForHighlightingMenuWithConfiguration: c) }
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier: any NSCopying) -> UITargetedPreview? { contextMenuInteraction(i, previewForDismissingMenuWithConfiguration: c) }
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    public func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
 }
 @MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
@@ -185,14 +209,19 @@ extension UIContextMenuInteractionDelegate {
     private func held() {
         if hold.state == .began, let view, let m = own?() { return Menus.open(m, at: view.bounds, of: view, by: view) }
         guard hold.state == .began, let view, let c = delegate?.contextMenuInteraction(self, configurationForMenuAtLocation: hold.location(in: view)), let m = c.actionProvider?([]) else { return }
-        if c.previewProvider != nil { unready("the preview of a menu that an app makes") as Void }
-        let moves = MenuMoves()
+        let shown = c.shows(), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
         moves.go()
-        Menus.open(m, at: view.bounds, of: view, by: view, lift: { [weak view] list, scale in view?.layer.writeOwn(into: list, scale: scale) }, lifted: { [weak view] in view.map { [$0] } ?? [] }) { [weak self] in
+        Menus.open(m, of: delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? UITargetedPreview(view: view), by: view, shown: shown.map { s in s.onPlate { [weak self] in
+            guard let self else { return }
+            let moves = MenuMoves(s)
+            delegate?.contextMenuInteraction(self, willPerformPreviewActionForMenuWith: c, animator: moves)
+            Menus.close()
+            moves.go()
+        } }) { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
-                let moves = MenuMoves()
+                let moves = MenuMoves(shown)
                 self.delegate?.contextMenuInteraction(self, willEndFor: c, animator: moves)
                 moves.go()
             } }

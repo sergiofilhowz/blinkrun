@@ -28,7 +28,7 @@ open class Dimension: Unit, @unchecked Sendable {
     /// What the lines of a language call it.
     private(set) var name: String?
     public init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
-    public override init(symbol: String) { converter = UnitConverterLinear(coefficient: 1); super.init(symbol: symbol) }
+    public override init(symbol: String) { converter = UnitConverter(); super.init(symbol: symbol) }
     open class func baseUnit() -> Self { fatalError("*** You must override baseUnit in your class \(self) to define its base unit.") }
     static func of(_ s: String, _ k: Double, _ name: String?, plus c: Double = 0) -> Self { let u = Self(symbol: s, converter: UnitConverterLinear(coefficient: k, constant: c)); u.name = name; return u }
     static func turned(_ s: String, _ k: Double, _ name: String?) -> Self { let u = Self(symbol: s, converter: UnitConverterReciprocal(k)); u.name = name; return u }
@@ -63,23 +63,25 @@ extension Measurement where UnitType: Dimension {
     public static func - (a: Self, b: Self) -> Self { a + b * -1 }
 }
 extension Measurement: Codable {
-    private enum Keys: String, CodingKey { case value, unit, symbol, converter, coefficient, constant }
+    private enum CodingKeys: Int, CodingKey { case value, unit }
+    private enum UnitCodingKeys: Int, CodingKey { case symbol, converter }
+    private enum LinearConverterCodingKeys: Int, CodingKey { case coefficient, constant }
     public init(from d: any Decoder) throws {
-        let all = try d.container(keyedBy: Keys.self), value = try all.decode(Double.self, forKey: .value), unit = try all.nestedContainer(keyedBy: Keys.self, forKey: .unit), symbol = try unit.decode(String.self, forKey: .symbol)
+        let all = try d.container(keyedBy: CodingKeys.self), value = try all.decode(Double.self, forKey: .value), unit = try all.nestedContainer(keyedBy: UnitCodingKeys.self, forKey: .unit), symbol = try unit.decode(String.self, forKey: .symbol)
         if let t = UnitType.self as? Dimension.Type {
-            let c = try unit.nestedContainer(keyedBy: Keys.self, forKey: .converter)
+            let c = try unit.nestedContainer(keyedBy: LinearConverterCodingKeys.self, forKey: .converter)
             let u = t.init(symbol: symbol, converter: UnitConverterLinear(coefficient: try c.decode(Double.self, forKey: .coefficient), constant: try c.decode(Double.self, forKey: .constant)))
             self.init(value: value, unit: u as! UnitType)
         } else { self.init(value: value, unit: UnitType(symbol: symbol)) }
     }
     public func encode(to e: any Encoder) throws {
-        var all = e.container(keyedBy: Keys.self)
+        var all = e.container(keyedBy: CodingKeys.self)
         try all.encode(value, forKey: .value)
-        var one = all.nestedContainer(keyedBy: Keys.self, forKey: .unit)
+        var one = all.nestedContainer(keyedBy: UnitCodingKeys.self, forKey: .unit)
         try one.encode(unit.symbol, forKey: .symbol)
         guard let u = unit as? Dimension else { return }
         guard let how = u.converter as? UnitConverterLinear else { preconditionFailure("Cannot encode a Measurement whose UnitType's converter is not linear.") }
-        var c = one.nestedContainer(keyedBy: Keys.self, forKey: .converter)
+        var c = one.nestedContainer(keyedBy: LinearConverterCodingKeys.self, forKey: .converter)
         try c.encode(how.coefficient, forKey: .coefficient)
         try c.encode(how.constant, forKey: .constant)
     }

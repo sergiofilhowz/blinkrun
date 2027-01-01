@@ -103,8 +103,9 @@ pub struct Runner {
     next: u64,
     end: u64,
     made: List<Made>,
-    // Which node of the program each place in the code is of
-    marks: List<code::Mark>,
+    // Which node of the program each place in the code is of: each by how much farther it is than
+    // the one before it, which takes two or three bytes and not eight.
+    marks: List<u8>,
     marks_of: List<u32>,
     stacks: List<Stack>,
     // Stacks that have ended, to be used again
@@ -155,6 +156,11 @@ pub struct Runner {
     // How often one stack has gone on after another; that count at the last tick of the clock, and
     // how many ticks it has been so
     switches: u64,
+    // Whether somebody has asked how long a stack has worked. Until then nobody counts, and all of
+    // it is the main one's; where to read the clock of that, and when this stack went on.
+    timed: bool,
+    time_at: u64,
+    since: u64,
     turn_of: u64,
     turn_ticks: u32,
     c_doors: u64,
@@ -235,7 +241,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         next: next,
         end: room + CODE_BYTES,
         made: List<Made>.new(),
-        marks: List<code::Mark>.new(),
+        marks: List<u8>.new(),
         marks_of: List<u32>.new(),
         stacks: List<Stack>.new(),
         free: List<u32>.new(),
@@ -267,6 +273,9 @@ pub fn Runner.new(w: own lang::Program) Runner {
         has_turns: false,
         wholes: List<[2]u64>.new(),
         switches: 0,
+        timed: false,
+        time_at: 0,
+        since: 0,
         turn_of: 0,
         turn_ticks: 0,
         c_doors: 0,
@@ -275,6 +284,8 @@ pub fn Runner.new(w: own lang::Program) Runner {
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
     }
+    r.marks->reserve(1 << 23)
+    r.made->reserve(1 << 18)
     r.m.make_stub = ways.make
     r.m.current_at = shared + CURRENT
     r.m.main_at = shared + MAIN_AT
@@ -661,10 +672,12 @@ fn (r: mut Runner)->make_c(number: u32) ?String {
     raw::set32(door + 1, u32.wrap(at -% (door + 5)))
     r.next = (at + size + 15) & ~u64(15)
     r.made->push(Made{ at: at, end: at + size, id: number | IN_C, frame: r.m.w.c.frame_made() })
-    r.marks_of->push(u32(r.marks.len()))
+    var places = List<code::Mark>.new()
     for one in r.m.w.c.places_made() {
-        r.marks->push(code::Mark{ from: one.from, node: one.node | IN_C })
+        places->push(code::Mark{ from: one.from, node: one.node | IN_C })
     }
+    r.marks_of->push(u32(r.marks.len()))
+    keep_marks(places, mut r.marks)
     if !r.m.w.c.is_of_library(number) {
         raw::may_turn_anywhere(at, at + size)
         for one in r.m.w.c.wholes_made() {
@@ -726,7 +739,7 @@ fn (r: mut Runner)->make(id: u32) u64 {
     r.next = (at + size + 15) & ~u64(15)
     r.made->push(Made{ at: at, end: at + size, id: id, frame: r.e.frame_made() })
     r.marks_of->push(u32(r.marks.len()))
-    r.marks->append(r.e.places)
+    keep_marks(r.e.places, mut r.marks)
     let first: bool = !r.has_turns && r.e.turns.len() > 0
     if r.e.turns.len() > 0 {
         r.has_turns = true
@@ -1089,6 +1102,7 @@ fn (r: mut Runner)->ask_stack(what: u64, stack: u64, value: u64, io: std::Io) u6
         6 => r->set_variable(text_to_zero(stack))
         7 => r->watch_file(i32.wrap(i64.wrap(stack)), u16.wrap(value))
         8 => return r->watched()
+        9 => return r->worked(stack)
         _ => try r->stack_ended(io)
     }
     return 0
@@ -1163,18 +1177,65 @@ fn (r: Runner).node_at(at: u64) u32 {
         return 0
     }
     var node: u32 = 0
-    let from: usize = usize(r.marks_of[k])
+    for one in r.marks_in(k) {
+        if u64(one.from) + r.made[k].at >= at {
+            break
+        }
+        node = one.node
+    }
+    return node
+}
+
+fn keep_marks(all: []code::Mark, out: mut List<u8>) {
+    var before = code::Mark{ from: 0, node: 0 }
+    for one in all {
+        keep_number(one.from -% before.from, mut out)
+        let far: u32 = one.node -% before.node
+        // Where it is a little less, as often as where it is more
+        keep_number((far << 1) ^ (0 -% (far >> 31)), mut out)
+        before = one
+    }
+}
+
+fn keep_number(number: u32, out: mut List<u8>) {
+    var left: u32 = number
+    for left >= 128 {
+        out->push(u8(left & 127) | 128)
+        left = left >> 7
+    }
+    out->push(u8(left))
+}
+
+// What was made of which node, in the function that was made as number `k`
+fn (r: Runner).marks_in(k: usize) List<code::Mark> {
+    var at: usize = usize(r.marks_of[k])
     var end: usize = r.marks.len()
     if k + 1 < r.made.len() {
         end = usize(r.marks_of[k + 1])
     }
-    for i in from..<end {
-        if u64(r.marks[i].from) + r.made[k].at >= at {
-            break
-        }
-        node = r.marks[i].node
+    var out = List<code::Mark>.new()
+    var last = code::Mark{ from: 0, node: 0 }
+    for at < end {
+        last.from = last.from +% r.number_at(mut at)
+        let far: u32 = r.number_at(mut at)
+        last.node = last.node +% ((far >> 1) ^ (0 -% (far & 1)))
+        out->push(last)
     }
-    return node
+    return out
+}
+
+fn (r: Runner).number_at(at: mut usize) u32 {
+    var number: u32 = 0
+    var shift: u32 = 0
+    for {
+        let b: u32 = u32(r.marks[at])
+        at.* += 1
+        number = number | ((b & 127) << shift)
+        if b < 128 {
+            return number
+        }
+        shift += 7
+    }
 }
 
 // Whether a function, `at` its code and with what it holds, belongs to the main thread.
@@ -1454,18 +1515,15 @@ fn (r: Runner).nearest_own_of(stack: usize) String {
         }
         let x: u64 = call[0]
         let k: usize = usize(call[1])
-        var i: usize = usize(r.marks_of[k])
-        var to: usize = r.marks.len()
-        if k + 1 < r.made.len() {
-            to = usize(r.marks_of[k + 1])
-        }
-        for i < to && u64(r.marks[i].from) + r.made[k].at < x {
+        let marks: List<code::Mark> = r.marks_in(k)
+        var i: usize = 0
+        for i < marks.len() && u64(marks[i].from) + r.made[k].at < x {
             i += 1
         }
         // What is of the library may be in a function that isn't: the call is before it.
-        for i > usize(r.marks_of[k]) {
+        for i > 0 {
             i -= 1
-            let node: u32 = r.marks[i].node
+            let node: u32 = marks[i].node
             if node != 0 && (node & IN_C) == 0 && r.is_own(node) {
                 return r.text_of_place(node)
             }

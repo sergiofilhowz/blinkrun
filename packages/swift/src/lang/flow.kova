@@ -824,6 +824,9 @@ fn (w: mut Program)->is_made_alone(class: u32) bool {
             if (d.flags & D_CONVENIENCE) != 0 || !w.visible(one, w.decl(w.s.ctx).file) {
                 continue
             }
+            if w.module_of(one) != w.module_of(class) && w.has_attribute(d.mods, W_X_SPI) {
+                continue
+            }
             count += 1
             var asks = false
             for i in 0..<usize(d.count) {
@@ -1352,13 +1355,13 @@ fn (w: mut Program)->pass_function(decl: u32, node: u32, f: mut Walk) {
         if body == 0 || w.node(body).kind != Nk.Body {
             continue
         }
-        let from: usize = w.p.tree.nodes.len()
+        let from: usize = w.p.tree.len()
         let block: u32 = w.p->body(body)
         if w.p.failure != null {
             w->say_failure()
             return
         }
-        w->check_blocks(from, w.p.tree.nodes.len())
+        w->check_blocks(from, w.p.tree.len())
         var used = List<u32>.new()
         var own_names = List<u32>.new()
         w.names_used(block, mut used, mut own_names)

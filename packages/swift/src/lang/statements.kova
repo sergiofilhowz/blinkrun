@@ -36,7 +36,7 @@ fn (p: mut Parser)->block() u32 {
     p.matching = matching
     p->want(Tk.RightBrace, "`}`")
     // To the brace that closes it, that included
-    p.tree.nodes[usize(id)].end = p.last_end
+    p.tree->set_end(id, p.last_end)
     return id
 }
 
@@ -423,7 +423,9 @@ fn (p: mut Parser)->case_block() u32 {
             }
         }
         out->push(p->statement())
-        p->ends_statement()
+        if !p.word(W_CASE) && !p.word(W_DEFAULT) {
+            p->ends_statement()
+        }
     }
     p.matching = matching
     let list: u32 = p.tree->list(out)
@@ -471,7 +473,7 @@ fn (p: mut Parser)->pattern_typed() u32 {
     }
     let type: u32 = p->type_whole()
     if p.tree.at(type).kind == Nk.TypeRepeat {
-        p.tree.nodes[usize(type)].b = 2
+        p.tree->set_b(type, 2)
     }
     return p->node(Nk.PatternTyped, at, inner, type, 0)
 }

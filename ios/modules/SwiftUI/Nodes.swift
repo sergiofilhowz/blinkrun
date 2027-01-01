@@ -524,8 +524,8 @@ final class LeafNode<V: Leaf>: Node {
     var moving: SymbolMoving?
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! V, same = view.map { alike($0, v) } ?? false, old = self.env.looks
-        if let view, isStirred, !same || old != env.looks { view.begins(self, self.env, to: v, env) }
-        if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env) }
+        if let view, !same || old != env.looks, isStirred || !same && v is Image { view.begins(self, self.env, to: v, env) }
+        if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env, (v as! Image).symbolName) }
         (view, self.env) = (v, env)
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
@@ -580,7 +580,7 @@ extension Image: Leaf {
         n.set(0, from: ForegroundStyle(), was, to: ForegroundStyle(), e)
         guard !alike(own, new.own), let b = n.old?.first as? PictureBox, b.canvas != nil else { return }
         let how: ContentTransition? = e.told("contentTransition")
-        if let c = how?.symbol, n.host?.motion(for: n) != nil, b.image.symbolName != nil, new.symbolName != nil { n.ways = n.ways ?? [:]; n.ways![3] = SwapsSymbol(b, was, c) }
+        if let c = how?.symbol, let h = n.host, h.isBusy, !h.isStill(for: n), b.image.symbolName != nil, new.symbolName != nil { n.ways = n.ways ?? [:]; n.ways![3] = SwapsSymbol(b, was, c, to: new.symbolName) }
         else if let a = n.host?.motion(for: n), how != .identity { n.ways = n.ways ?? [:]; n.ways![3] = MovesPicture(b, was, a) } else { n.ways?[3] = nil }
     }
 }

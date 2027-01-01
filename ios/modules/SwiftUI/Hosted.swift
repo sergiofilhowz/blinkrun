@@ -59,6 +59,8 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
     override func take(_ v: Any, _ env: EnvironmentValues) {
+        // One that is as it was, with the same around it, isn't told again.
+        if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }
         self.env = env
         view = (v as! V)
         waiting = false
@@ -83,7 +85,7 @@ extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?
 final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewControllerType?, slots: [AnyObject?] = []
     private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
-    override func take(_ v: Any, _ env: EnvironmentValues) { self.env = env; view = (v as! V); waiting = false; again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }; self.env = env; view = (v as! V); waiting = false; again() }
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
@@ -119,8 +121,8 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     }
 }
 /// A search field tells those that asked for searches, and all others those that asked for text.
-@MainActor private func submit(_ e: EnvironmentValues) {
-    let all = e[told: "onSubmit"] ?? [], kind: SubmitTriggers = e[told: "searchField"] != nil ? .search : .text
+@MainActor func submit(_ e: EnvironmentValues, _ kind: SubmitTriggers? = nil) {
+    let all = e[told: "onSubmit"] ?? [], kind = kind ?? (e[told: "searchField"] != nil ? .search : .text)
     for i in stride(from: 1, to: all.count, by: 2) where (all[i - 1] as? SubmitTriggers)?.contains(kind) != false { (all[i] as? () -> Void)?() }
 }
 extension TextSelection {
@@ -291,28 +293,28 @@ final class AreaNode: Node {
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
             if !given.grows { return p.replacingUnspecifiedDimensions() }
-            let s = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
-            return CGSize(width: p.width ?? s.width + 2 * by.width, height: min(s.height, max(p.height ?? .infinity, 0)) + 2 * by.height)
+            let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
+            return CGSize(width: p.width ?? s.width + 2 * by.width, height: max(least, min(s.height, (p.height ?? .infinity) - 2 * by.height)) + 2 * by.height)
         }
         box.edge = around.map { ($0, by) }
         // What has more lines than there is room for scrolls.
-        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).height > s.height + 0.5 } } }
+        if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).whole.height > s.height + 0.5 } } }
         return [box]
     }
-    /// How tall so many lines are. Each has the space to the next one, the last one too, and it all ends at a whole point; but where lines are
-    /// counted, the last one goes without.
-    private func high(_ width: CGFloat, all: Bool = false) -> CGSize {
-        let f = env.words, px = env.displayScale, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
+    /// How tall so many lines are, and how tall at least, whatever it is offered. Each has the space to the next one, the last one too, and it all
+    /// ends at a whole point; but where lines are counted, the last one goes without, and nothing is rounded.
+    private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
+        let f = env.words, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
-        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), bare = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - bare, one = (bare * px - 0.001).rounded(.up) / px
+        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
         var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
         let least: Int? = env.told("leastLines")
         if !all {
             if let least { h = max(h, counted(least)) }
-            if let most = env.lineLimit { h = min(h, least == nil && most > 1 ? counted(most).rounded(.down) : counted(most)) }
+            if let most = env.lineLimit { h = min(h, counted(most)) }
         }
-        return CGSize(width: s.size.width, height: h)
+        return (CGSize(width: s.size.width, height: h), least.map(counted) ?? 0)
     }
     override func ended() { if area.isFirstResponder { area.resignFirstResponder() }; area.removeFromSuperview() }
 }

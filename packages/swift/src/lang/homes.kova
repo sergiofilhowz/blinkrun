@@ -75,7 +75,7 @@ pub fn (w: mut Program)->actor_of(decl: u32) ActorOf {
         return ActorOf{ whose: Whose.Shared, at: around }
     }
     var type: u32 = w.subject(holder)
-    if w.decl(type).kind == Dk.Actor {
+    if w->is_actor(type) {
         return ActorOf{ whose: Whose.Itself, at: decl }
     }
     for type != 0 {
@@ -180,6 +180,13 @@ fn (w: mut Program)->find_home(decl: u32) Home {
         around = w.said_home(x) ?? w->home_of(x.info)
     } else {
         around = w->home_of(holder)
+    }
+    if around == Home.Anywhere && w.decl(w.subject(holder)).kind == Dk.Protocol {
+        // `extension Actor { func run() {} }`: on the actor that it is called of
+        let stays: bool = (d.flags & D_STATIC) != 0 || d.kind == Dk.Init
+        if !stays && w->is_actor(w.subject(holder)) {
+            return Home.Actor
+        }
     }
     if around == Home.Actor && w.decl(w.subject(holder)).kind == Dk.Actor {
         let begins: bool = d.kind == Dk.Init && (d.flags & D_ASYNC) == 0
@@ -317,6 +324,7 @@ pub fn (w: Program).waits(list: u32) bool {
         awaits: false,
         returns: false,
         others: false,
+        nothing: false,
     }
     w.scan_list(mut shape, list, true)
     return shape.awaits

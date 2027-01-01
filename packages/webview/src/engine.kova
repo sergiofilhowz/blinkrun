@@ -307,6 +307,7 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     e.next_picture = view.tiling.next
     let shown: List<Shown> = mem::replace(mut view.shown, List<Shown>.new())
     var asked: List<web::IoRequest> = mem::replace(mut view.asked, List<web::IoRequest>.new())
+    var late: List<Note> = mem::replace(mut view.late, List<Note>.new())
     let is_closed: bool = view.is_closed
     if is_closed {
         store.shared->end_tab(view.tab.page.options.tab)
@@ -330,7 +331,17 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     }
     e.show(own shown, cpu)
     for let wish = asked->pop_first() {
+        // The results wait only for the links.
+        if late.len() > 0 && asked.index_where(is_by_link) == null && !is_by_link(wish) {
+            for note in late {
+                e.say_note(note)
+            }
+            late->clear()
+        }
         e->ask_outside(store_id, id, own wish)
+    }
+    for note in late {
+        e.say_note(note)
     }
     e->look_at_store(store_id)
     if is_closed {
@@ -371,6 +382,8 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
         APP_RULES => e->take_rules(mut r)
+        APP_SAVES => e->save(id, mut r)
+        APP_DROPS_SAVED => e->drop_saved(r->word())
         APP_COOKIES,
         APP_SETS_COOKIE,
         APP_DROPS_COOKIE,
@@ -442,6 +455,7 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
     tab.page.ask = ask_app
     tab.page.ask_token = e.line.pages
     tab.page.open_now = ask_for_window
+    tab.page.goes_now = ask_to_move
     e.views->put(
         id,
         View{
@@ -475,6 +489,8 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             parts_version: 0,
             rules: List<u32>.new(),
             hides: Map<u32, List<String>>.new(),
+            handed: null,
+            ..
         },
     )
 }

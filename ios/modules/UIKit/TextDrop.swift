@@ -57,7 +57,7 @@ import CoreGraphics
             defer { Keyboard.moves -= 1 }
             if !wrote { own.becomeFirstResponder() }
             own.chosen = to
-            let words = all.map { $0 as String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
+            let words = all.map { $0 as! String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
             own.insertText(set)
             let here = NSRange(location: to.location + (set as NSString).range(of: words).location, length: words.utf16.count)
             if NSMaxRange(here) <= own.whole.length { own.chosen = NSRange(location: NSMaxRange(here), length: 0); self.rests(here, d) }

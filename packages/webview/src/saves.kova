@@ -1,0 +1,174 @@
+import net::fetch
+import net::form
+import net::headers
+import net::url
+import web
+
+// What the app wants as a file, a `WKDownload`: a document that it asked for itself, or one that it
+// said so of when a page wanted to go there, or when its answer came. The page is done with such a
+// request; what comes of it goes to the app, by the number that the app has given it.
+
+const SAVED_HEAD: u8 = 0
+const SAVED_BYTES: u8 = 1
+const SAVED_END: u8 = 2
+const SAVED_FAILS: u8 = 3
+// It is sent elsewhere, if the app lets it.
+const SAVED_MOVES: u8 = 4
+
+fn saved_note(number: u32, what: u8) Note {
+    var note: Note = Note.new(SAYS_SAVED, 0)
+    note->word(number)
+    note->byte(what)
+    return note
+}
+
+// Instead of going there the page gives its request away.
+fn (e: mut Engine)->save_action(store: u32, id: u32, number: u32) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    flight.saved_as = number
+    let view: u32 = flight.view
+    let frame: u32 = flight.frame
+    let request: web::FetchRequest = flight.request.clone()
+    let is_there: bool = e->in_page(view, fn(v: mut View) bool {
+        let page: ?web::Page = v.tab.frame(frame)
+        if page != null {
+            v.handed = page.local_content(request.ask.url)
+        }
+        v.tab->turn_down(frame, id, "net::ERR_ABORTED")
+        return true
+    })
+    let it: ?mut View = mut e.views->get(view)
+    if !is_there || it == null {
+        return
+    }
+    let here: ?web::LocalContent = it.handed.clone()
+    it.handed = null
+    if here == null {
+        e->go(store, id)
+        return
+    }
+    var list = headers::Headers.new()
+    list->add("Content-Type", here.kind)
+    list->add("Content-Length", "${here.bytes.len()}")
+    e->answer(store, id, whole_answer(request.ask.url, own list, here.bytes.clone()))
+}
+
+// What has come of an answer is the beginning of the file. The page hears that it was interrupted.
+fn (e: mut Engine)->save_answer(store: u32, id: u32, number: u32) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null {
+        return
+    }
+    flight.saved_as = number
+    flight.is_held = false
+    let view: u32 = flight.view
+    let held: List<web::IoEvent> = flight.held.clone()
+    flight.held->clear()
+    e->deliver(view, web::IoEvent.Failed{ id: id, text: INTERRUPTED.clone() })
+    for event in held {
+        e->give(store, id, event.clone())
+    }
+}
+
+// The app asks for a file itself.
+fn (e: mut Engine)->save(view: u32, r: mut Reader) {
+    let number: u32 = r->word()
+    let address: ?url::Url = url::Url.parse(r->text(), null)
+    let method: String = r->text()
+    let body: List<u8> = r->data()
+    var list = headers::Headers.new()
+    for _ in 0..<r->word() {
+        let name: String = r->text()
+        list->add(name, r->text())
+    }
+    let it: ?View = e.views.get(view)
+    if it == null || address == null {
+        var note: Note = saved_note(number, SAVED_FAILS)
+        note->text("net::ERR_INVALID_URL")
+        e.say_note(note)
+        return
+    }
+    let store: u32 = it.store
+    let home: ?mut Store = mut e.stores->get(store)
+    if home == null {
+        return
+    }
+    let id: u32 = home.shared->take_id()
+    var request: web::FetchRequest = it.tab.ask_for_file(id, address)
+    request.ask.method = method.clone()
+    request.ask.headers = own list
+    request.body = own body
+    e.flights->put(
+        flight_key(store, id),
+        Flight{ view: view, frame: request.frame, request: request.clone(), saved_as: number, .. },
+    )
+    e->go(store, id)
+}
+
+fn (e: mut Engine)->drop_saved(number: u32) {
+    var key: ?u64 = null
+    for entry in e.flights.entries() {
+        if entry.value.saved_as == number {
+            key = entry.key
+        }
+    }
+    if key == null {
+        return
+    }
+    let flight: ?mut Flight = mut e.flights->get(key)
+    if flight != null {
+        flight.saved_as = 0
+    }
+    e->cancel(u32.wrap(key >> 32), u32.wrap(key))
+}
+
+fn (e: Engine).tell_saved(number: u32, wanted: String, promised: f64, event: web::IoEvent) {
+    match event {
+        web::IoEvent.Head => {
+            let answer: fetch::Answer = event.answer
+            var note: Note = saved_note(number, SAVED_HEAD)
+            note->answer(answer, promised)
+            note->text(
+                form::download_name(
+                    answer.headers.get("Content-Disposition"),
+                    wanted,
+                    answer.url,
+                    answer.headers.get("Content-Type") ?? "",
+                ),
+            )
+            e.say_note(note)
+        }
+        web::IoEvent.Body => {
+            var note: Note = saved_note(number, SAVED_BYTES)
+            note->data(event.bytes)
+            e.say_note(note)
+        }
+        web::IoEvent.End => e.say_note(saved_note(number, SAVED_END))
+        web::IoEvent.Failed => {
+            var note: Note = saved_note(number, SAVED_FAILS)
+            note->text(event.text)
+            e.say_note(note)
+        }
+        _ => {}
+    }
+}
+
+fn (e: Engine).ask_to_move_saved(
+    question: u32,
+    number: u32,
+    answer: headers::Headers,
+    status: u16,
+    from: String,
+    to: String,
+) {
+    var note: Note = saved_note(number, SAVED_MOVES)
+    note->word(question)
+    note->text(from)
+    note->word(u32(status))
+    note->headers(answer)
+    note->text(to)
+    e.say_note(note)
+}

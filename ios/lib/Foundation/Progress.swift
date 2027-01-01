@@ -40,6 +40,19 @@ open class Progress: NSObject, @unchecked Sendable {
     open func resume() { guard isPaused else { return }; isPaused = false; resumingHandler?(); for p in inner { p.0.resume() } }
     open var userInfo: [ProgressUserInfoKey: Any] { info }
     open func setUserInfoObject(_ v: Any?, forKey k: ProgressUserInfoKey) { info[k] = v }
+    @_foreign("NSProgressFileOperationKind") public struct FileOperationKind: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue s: String) { rawValue = s }
+        private init(own s: String) { rawValue = "NSProgressFileOperationKind" + s }
+        public static let downloading = Self(own: "Downloading"), decompressingAfterDownloading = Self(own: "DecompressingAfterDownloading"), receiving = Self(own: "Receiving"), copying = Self(own: "Copying"), uploading = Self(own: "Uploading"), duplicating = Self(own: "Duplicating")
+    }
+    // Of files: all of it is in `userInfo`.
+    open var fileOperationKind: FileOperationKind? { get { (info[.fileOperationKindKey] as? String).map { FileOperationKind(rawValue: $0) } } set { info[.fileOperationKindKey] = newValue?.rawValue } }
+    open var fileURL: URL? { get { info[.fileURLKey] as? URL } set { info[.fileURLKey] = newValue } }
+    open var fileTotalCount: Int? { get { info[.fileTotalCountKey] as? Int } set { info[.fileTotalCountKey] = newValue } }
+    open var fileCompletedCount: Int? { get { info[.fileCompletedCountKey] as? Int } set { info[.fileCompletedCountKey] = newValue } }
+    open var throughput: Int? { get { info[.throughputKey] as? Int } set { info[.throughputKey] = newValue } }
+    open var estimatedTimeRemaining: TimeInterval? { get { info[.estimatedTimeRemainingKey] as? TimeInterval } set { info[.estimatedTimeRemainingKey] = newValue } }
     open var localizedDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return said ?? (isIndeterminate ? "" : fractionCompleted.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) + " completed") } set { said = newValue } }
     open var localizedAdditionalDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return more ?? (isIndeterminate ? "" : "\(completedUnitCount.formatted()) of \(totalUnitCount.formatted())") } set { more = newValue } }
     open override var description: String { "\(super.description) : Parent: \(parent.map { ObjectBox.at($0) } ?? "0x0") (portion: \(share)) / Fraction completed: \(String(format: "%.4f", fractionCompleted)) / Completed: \(completedUnitCount) of \(totalUnitCount)  " }

@@ -11,19 +11,17 @@ extension _Pointer {
     init?(_ other: OpaquePointer?) { guard let one = other else { return nil }; self.init(_address: one._address) }
     static func == (a: Self, b: Self) -> Bool { return a._address == b._address }
     static func < (a: Self, b: Self) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
-    func hash(into hasher: inout Hasher) { hasher.combine(_address) }
-    var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
-    var hashValue: Int { return _rawHashValue(seed: 0) }
-    var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
-}
-// Where two of different types point to (SE-0334)
-extension _Pointer {
+    // Where two of different types point to (SE-0334)
     @_disfavoredOverload static func == <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address == b._address }
     @_disfavoredOverload static func != <Other: _Pointer>(a: Self, b: Other) -> Bool { return a._address != b._address }
     @_disfavoredOverload static func < <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
     @_disfavoredOverload static func <= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) <= UInt(bitPattern: b._address) }
     @_disfavoredOverload static func > <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) > UInt(bitPattern: b._address) }
     @_disfavoredOverload static func >= <Other: _Pointer>(a: Self, b: Other) -> Bool { return UInt(bitPattern: a._address) >= UInt(bitPattern: b._address) }
+    func hash(into hasher: inout Hasher) { hasher.combine(_address) }
+    var debugDescription: String { return "0x" + _paddedHex(UInt64(UInt(bitPattern: _address)), 16) }
+    var hashValue: Int { return _rawHashValue(seed: 0) }
+    var _varArg: (Int, UInt64) { return (0, UInt64(bitPattern: Int64(_address))) }
 }
 @_native("rt.inside_any") func _insideAny(_ at: Int) -> Int
 /// Apple's `Any` begins with the value where it has the room, three words: there it is for who reads it as what it holds.

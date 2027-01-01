@@ -1,0 +1,113 @@
+// What `@Generable` of Foundation Models writes into a type: how it is described to a model, how it
+// is read out of what the model says, and the same type with only what has been said so far.
+
+// What an attribute has between its parentheses
+fn (w: Program).words_in(attribute: u32) String {
+    let all: String = w.text_of(attribute)
+    let from: usize = all.index_of("(") ?? all.len()
+    if from == all.len() || !all.ends_with(")") {
+        return ""
+    }
+    return all[(from + 1)..<(all.len() - 1)].trim().clone()
+}
+
+fn (w: mut Program)->generable_text(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    var about: String = w.words_in(w.attribute_of(d.mods, W_BIG_GENERABLE))
+    if about == "" {
+        about = "description: nil"
+    }
+    if d.kind == Dk.Enum {
+        return w.generable_cases(decl, about)
+    }
+    var reads = ""
+    var gives = ""
+    var parts = ""
+    var fields = ""
+    var starts = ""
+    var named = false
+    let all: List<u32> = w.nominals[usize(d.info)].fields.clone()
+    for one in all {
+        let f: Decl = w.decl(one)
+        let bind: Node = w.node(f.node)
+        if (f.flags & (D_COMPUTED | D_STATIC)) != 0 || ((f.flags & D_LET) != 0 && bind.b != 0) {
+            continue
+        }
+        let name: Node = w.node(bind.a)
+        if name.kind != Nk.PatternTyped {
+            w->problem(f.node, "`@Generable` has to be told the type of this")
+            continue
+        }
+        let x: String = w.name_of(f.name).clone()
+        let type: String = w.text_of(name.b).clone()
+        var guide: String = w.words_in(w.attribute_of(f.mods, W_BIG_GUIDE))
+        if guide != "" {
+            guide = ", ${guide}"
+        }
+        reads->append("self.`${x}` = try content.value((${type}).self, forProperty: \"${x}\")\n")
+        gives->append("(\"${x}\", `${x}`), ")
+        parts->append("FoundationModels._property(\"${x}\", (${type}).self${guide}), ")
+        if x == "id" {
+            named = true
+            fields->append("var id: ${type}\n")
+            starts->append("self.id = try content.value((${type}).self, forProperty: \"id\")\n")
+            continue
+        }
+        fields->append("var `${x}`: (${type}).PartiallyGenerated?\n")
+        starts->append(
+            "self.`${x}` = try content.value((${type}).PartiallyGenerated?.self, forProperty: \"${x}\")\n",
+        )
+    }
+    if !named {
+        fields->append("var id: FoundationModels.GenerationID\n")
+        starts->append("self.id = content.id ?? FoundationModels.GenerationID()\n")
+    }
+    let content = "_ content: FoundationModels.GeneratedContent"
+    var out = "init(${content}) throws {\n${reads}}\n"
+    out->append("var generatedContent: FoundationModels.GeneratedContent { ")
+    out->append("FoundationModels.GeneratedContent(_parts: [${gives}]) }\n")
+    out->append("static var generationSchema: FoundationModels.GenerationSchema { ")
+    out->append(
+        "FoundationModels.GenerationSchema(type: Self.self, ${about}, properties: [${parts}]) }\n",
+    )
+    out->append("struct PartiallyGenerated: Swift.Identifiable, ")
+    out->append("FoundationModels.ConvertibleFromGeneratedContent {\n${fields}")
+    out->append("init(${content}) throws {\n${starts}}\n}\n")
+    return out
+}
+
+// Of an enum the model says the name of a case.
+fn (w: Program).generable_cases(decl: u32, about: String) String {
+    var names = ""
+    var reads = ""
+    var gives = ""
+    let members: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    for x in w.p.tree.items(members).clone() {
+        if w.node(x).kind != Nk.EnumCase {
+            continue
+        }
+        for item in w.p.tree.items(w.node(x).a).clone() {
+            let name: String = w.name_of(w.node(item).a).clone()
+            if w.node(item).b != 0 {
+                let why = "FoundationModels._never(\"${name}\")"
+                reads->append("case \"${name}\": ${why}\n")
+                gives->append("case .`${name}`: ${why}\n")
+            } else {
+                reads->append("case \"${name}\": self = .`${name}`\n")
+                gives->append("case .`${name}`: FoundationModels.GeneratedContent(\"${name}\")\n")
+            }
+            names->append("\"${name}\", ")
+        }
+    }
+    var out = "init(_ content: FoundationModels.GeneratedContent) throws {\n"
+    out->append("switch try content.value(Swift.String.self) {\n${reads}")
+    out->append("default: throw FoundationModels._unknown(content, [${names}]) } }\n")
+    out->append(
+        "var generatedContent: FoundationModels.GeneratedContent { switch self {\n${gives}} }\n",
+    )
+    out->append("static var generationSchema: FoundationModels.GenerationSchema { ")
+    out->append(
+        "FoundationModels.GenerationSchema(type: Self.self, ${about}, anyOf: [${names}]) }\n",
+    )
+    return out
+}

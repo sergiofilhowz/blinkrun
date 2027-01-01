@@ -60,7 +60,7 @@ pub fn (t: mut Tab)->show(
         ..
     }
     if t.page.options.in_app {
-        t.page->ask_app(NavigationCause.Other, null, null)
+        t.page->ask_app(NavigationCause.Other, 0, null, null)
     }
     return id
 }
@@ -75,7 +75,12 @@ pub fn (t: mut Tab)->load(address: url::Url, how: own NavigationAsk) u32 {
 
 // The app hears of a navigation that needs no request by one that says so, and answers with
 // `go_on`.
-fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, held: ?LocalContent) {
+fn (p: mut Page)->ask_app(
+    cause: NavigationCause,
+    sender: u32,
+    request: own ?FetchRequest,
+    held: ?LocalContent,
+) {
     if p.navigation.pending == null {
         return
     }
@@ -84,8 +89,10 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
         chromium::Destination.Document,
         chromium::Mode.Navigate,
     )
+    var saves: ?String = null
     if request != null {
         ask = request.ask.clone()
+        saves = request.saves.clone()
     } else {
         ask.referrer = null
     }
@@ -99,11 +106,47 @@ fn (p: mut Page)->ask_app(cause: NavigationCause, request: own ?FetchRequest, he
                 resource_type: "document",
                 navigation: true,
                 cause: cause,
+                sender: sender,
+                saves: own saves,
                 ..
             },
         },
     )
     p.navigation.unasked = LocalNavigation{ request: own request, held: held.clone() }
+}
+
+// The app hears of the blank document of a new frame too, which is there already whatever it says.
+fn (p: mut Page)->tell_app_of_blank(sender: u32) {
+    if !p.options.in_app {
+        return
+    }
+    let ask: chromium::Ask = p.ask_for(
+        p.address,
+        chromium::Destination.Iframe,
+        chromium::Mode.Navigate,
+    )
+    p.io->push(
+        IoRequest.Fetch{
+            request: FetchRequest{
+                id: 0,
+                frame: p.frame,
+                ask: own ask,
+                resource_type: "document",
+                navigation: true,
+                sender: sender,
+                ..
+            },
+        },
+    )
+}
+
+// Whether the app lets the page go to another place of itself. It is asked while the script stands.
+fn (p: mut Page)->may_move(address: url::Url, cause: NavigationCause) bool {
+    if !p.options.in_app {
+        return true
+    }
+    let goes_now: GoesNowFn = p.goes_now
+    return goes_now(p.ask_token, p.frame, cause, address.href(), p->take_earlier())
 }
 
 // Whether a script may open a window now.
@@ -143,6 +186,7 @@ fn (p: mut Page)->ask_for_window(
                 navigation: true,
                 cause: how.cause,
                 new_window: true,
+                saves: how.saves.clone(),
                 ..
             },
         },
@@ -169,21 +213,40 @@ fn (p: mut Page)->take_wish(id: u32) ?WishedWindow {
     return p.navigation.wished->remove_at(at)
 }
 
+// A request for a file that the app wants, and no page.
+pub fn (t: Tab).ask_for_file(id: u32, address: url::Url) FetchRequest {
+    var ask: chromium::Ask = t.page.ask_for(
+        address,
+        chromium::Destination.Document,
+        chromium::Mode.Navigate,
+    )
+    ask.referrer = null
+    return FetchRequest{
+        id: id,
+        frame: MAIN_FRAME,
+        ask: own ask,
+        resource_type: "document",
+        navigation: true,
+        ..
+    }
+}
+
 // What the app's own scripts do is as if the user had done it.
 pub fn (t: mut Tab)->act_for_user() {
     t.page->mark_used(t.page.clock.time())
 }
 
-// The app lets a navigation of a frame go on: a document that was there all the time is shown, for
-// others the request may go out. False when the page itself doesn't want to be left.
-pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
+// The app lets a navigation of a frame go on: a document that was there all the time is shown, and
+// true says that the request may go out for others, unless the page itself doesn't want to be left.
+// Without `scripts` the document that comes runs none of its own.
+pub fn (t: mut Tab)->go_on(frame: u32, id: u32, scripts: bool) bool {
     if !t->enter(frame) {
         return false
     }
     let goes: bool
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
     if tab != null {
-        goes = tab->goes_on(id)
+        goes = tab->goes_on(id, scripts)
     } else {
         goes = false
     }
@@ -191,7 +254,7 @@ pub fn (t: mut Tab)->go_on(frame: u32, id: u32) bool {
     return goes
 }
 
-fn (t: mut Tab)->goes_on(id: u32) bool {
+fn (t: mut Tab)->goes_on(id: u32, scripts: bool) bool {
     let wish: ?WishedWindow = t.page->take_wish(id)
     if wish != null {
         t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
@@ -208,6 +271,12 @@ fn (t: mut Tab)->goes_on(id: u32) bool {
     if !t.page.is_going(id) {
         return false
     }
+    if t.page.navigation.pending != null {
+        t.page.navigation.pending.is_silenced = !scripts
+        if t.page.navigation.pending.cuts {
+            t.page->cut_short(mut t.vm)
+        }
+    }
     let local: ?LocalNavigation = t.page.navigation.unasked
     if local == null {
         return true
@@ -220,7 +289,8 @@ fn (t: mut Tab)->goes_on(id: u32) bool {
     } else if t.page.navigation.pending != null {
         t.page.navigation.pending.ready = true
     }
-    return true
+    // Nobody has to be asked for it.
+    return false
 }
 
 fn (p: Page).is_going(id: u32) bool {
@@ -250,15 +320,41 @@ pub fn (t: mut Tab)->scrolled_to(to: Point) {
 }
 
 // The app has said no to a navigation: the page stays where it is.
-pub fn (t: mut Tab)->turn_down(frame: u32, id: u32) {
+pub fn (t: mut Tab)->turn_down(frame: u32, id: u32, why: String) {
     if !t->enter(frame) {
         return
     }
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
     if tab != null && tab.page->take_wish(id) == null && tab.page.is_going(id) {
-        tab.page->give_up_navigation("net::ERR_ABORTED")
+        tab.page->give_up_navigation(why)
     }
     t->leave(frame)
+}
+
+// The type of what a navigation leads to that needs nobody outside: `data:` and `blob:`.
+pub fn (t: Tab).kind_of_local(frame: u32, id: u32) ?String {
+    let p: ?Page = t.frame(frame)
+    if p == null {
+        return null
+    }
+    let pending: ?PendingNavigation = p.navigation.pending
+    let local: ?LocalNavigation = p.navigation.unasked
+    if pending == null || pending.id != id || local == null {
+        return null
+    }
+    if local.held != null {
+        return local.held.kind.clone()
+    }
+    let found: ?LocalContent = p.local_content(pending.address)
+    if found == null {
+        return null
+    }
+    return found.kind.clone()
+}
+
+// Whether the document of the top frame has heard its `load`, or never will.
+pub fn (t: Tab).is_still() bool {
+    return t.page.loading.is_over()
 }
 
 // What is loading ends, and the page stays as it is by now.
@@ -267,10 +363,31 @@ pub fn (t: mut Tab)->stop() {
     t.page->after_task(mut t.vm)
 }
 
+// Goes so many places on or back from where the app sees the tab; what was under way ends. The
+// number of the navigation, 0 when there is no such place.
+pub fn (t: mut Tab)->go_from_here(delta: i32) u32 {
+    if t.page.stride_of(delta) == null {
+        return 0
+    }
+    if t.page.navigation.pending != null && t.page.navigation.pending.stride != null {
+        t.page->drop_navigation()
+    }
+    return t->go(t.page.stride_of(delta) ?? 0)
+}
+
+// Where the trail is for an app: on the way to another document it is at the old one.
+fn (p: Page).place() usize {
+    let pending: ?PendingNavigation = p.navigation.pending
+    if pending == null || pending.stride == null {
+        return p.trail.at
+    }
+    return pending.stride.from
+}
+
 // The step of the history that is so many places from where the app sees the tab, counted from the
 // one that the tab is at; null when there is none.
 pub fn (p: Page).stride_of(delta: i32) ?i32 {
-    var at: i32 = i32(p.trail.at)
+    var at: i32 = i32(p.place())
     var left: i32 = delta
     var step: i32 = 1
     if delta <= 0 {
@@ -311,6 +428,8 @@ pub struct JourneyStop implements std::Equality {
     // Entries of one document have one number.
     pub document: u32,
     pub url: String,
+    // What was asked for when it began.
+    pub initial: String,
 }
 
 // All of them, the oldest first, as a browser lists them: by what the top frame shows.
@@ -329,6 +448,7 @@ pub fn (p: Page).journey() List<JourneyStop> {
                     item: item,
                     document: entry.document,
                     url: entry.address.href().clone(),
+                    initial: entry.initial.href().clone(),
                 },
             )
         }
@@ -339,7 +459,7 @@ pub fn (p: Page).journey() List<JourneyStop> {
 // Which of them is shown, or is the last one that was.
 pub fn (p: Page).journey_at() usize {
     var at: usize = 0
-    for i in 0..<math::min(p.trail.at + 1, p.trail.steps.len()) {
+    for i in 0..<math::min(p.place() + 1, p.trail.steps.len()) {
         if !p.is_aside(i) {
             at += 1
         }
@@ -390,8 +510,7 @@ pub fn (p: Page).scale_range() [2]f64 {
     return [phone.least, phone.most]
 }
 
-// Whether a page can be made of an answer: its type, and that it is no file to keep.
+// Whether a page can be made of an answer, by its type. WebKit says so also of one to keep.
 pub fn can_show_answer(answer: fetch::Answer) bool {
-    let how: String = lower_ascii((answer.headers.get("Content-Disposition") ?? "").trim())
-    return (how == "" || how.starts_with("inline")) && can_show(document_type(answer.headers))
+    return can_show(document_type(answer.headers))
 }

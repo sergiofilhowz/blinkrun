@@ -3,6 +3,7 @@ import jsvm
 import net::url
 import std
 import std::ascii
+import std::math
 import std::mem
 import web
 
@@ -10,7 +11,7 @@ import web
 
 // What the app was told last.
 struct Said implements std::Equality {
-    url: String = "about:blank",
+    url: String = "",
     title: String = "",
     can_go_back: bool = false,
     can_go_forward: bool = false,
@@ -19,6 +20,10 @@ struct Said implements std::Equality {
     scale: f64 = 0,
     least: f64 = 0,
     most: f64 = 0,
+    // `theme-color` as RGBA, 0 for none
+    theme: u32 = 0,
+    // The origin of the page, "null" for one that nobody shares
+    origin: String = "null",
 }
 
 // A note that speaks of pictures, which go along with it.
@@ -54,7 +59,7 @@ pub struct View {
     screen_scale: f64,
     is_opaque: bool,
     said: Said,
-    // What the app was told of the history, and the titles of its documents.
+    // What the app was told of the history, and the titles of its places.
     journey: List<web::JourneyStop>,
     at_stop: usize,
     titles: Map<u32, String>,
@@ -71,6 +76,21 @@ pub struct View {
     // The lists of rules that it goes by, and what the next document of a frame has to hide.
     rules: List<u32>,
     hides: Map<u32, List<String>>,
+    // What a request would have been answered here, for the one that becomes a file.
+    handed: ?web::LocalContent,
+    // What the app has begun last: the page's number for it, and the app's.
+    begun: [2]u32 = [0, 0],
+    // Whether there was a document yet, whether all of it has been read, and since when it has a
+    // title that the app hasn't heard of, 0 for none.
+    has_come: bool = false,
+    is_read: bool = false,
+    title_at: f64 = 0,
+    // Results of scripts that go out after what these have asked for, and whether a turn has ended
+    // before its time for them.
+    late: List<Note> = List<Note>.new(),
+    is_cut: bool = false,
+    // The app looks at servers' certificates: see logins.kova.
+    judges: bool = false,
 }
 
 fn (v: View).say(note: Note) {
@@ -90,7 +110,11 @@ fn (r: mut Reader)->frame() u32 {
 
 fn (v: View).wants_turn(now: f64) bool {
     return (
-        v.inbox.len() > 0 || v.inbound.len() > 0 || v.letters.len() > 0 || v.next_deadline() <= now
+        v.is_cut
+        || v.inbox.len() > 0
+        || v.inbound.len() > 0
+        || v.letters.len() > 0
+        || v.next_deadline() <= now
     )
 }
 
@@ -102,6 +126,9 @@ fn (v: View).next_deadline() f64 {
     var first: f64 = v.tab.next_deadline() ?? f64.INF
     if v.owes_picture() {
         first = 0
+    }
+    if v.title_at > 0 {
+        first = math::min(first, v.title_at + TITLE_WAITS)
     }
     return first
 }
@@ -119,9 +146,14 @@ fn (v: mut View)->turn(template: web::Tab) {
         v.tab->receive(v.letters)
         v.letters->clear()
     }
+    v.is_cut = false
     for let word = v.inbox->pop_first() {
         v->obey(own word)
         v->look_around()
+        if v.late.len() > 0 {
+            v.is_cut = true
+            return
+        }
     }
     if v.is_closed {
         return
@@ -139,8 +171,7 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->look_around()
     v->settle_calls()
     v.tab.page->after_task(mut v.tab.vm)
-    v->tell_state()
-    v->tell_journey()
+    v->tell_journey(v->tell_state(TitleNews.Now))
     v->tell_scroll()
     v->tell_parts()
     v->tell_focus()
@@ -169,20 +200,21 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SIZES => v->take_size(mut r)
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
-        APP_WAYS => v.tab->behave(r->text(), r->real())
+        APP_WAYS => {
+            v.tab->behave(r->text(), r->real())
+            v.judges = r->flag()
+        }
         APP_LOADS => v->load(mut r)
         APP_SHOWS => v->show(mut r)
         APP_GOES => {
             let number: u32 = r->word()
-            let stride: ?i32 = v.tab.page.stride_of(i32.wrap(r->word()))
-            var id: u32 = 0
-            if stride != null {
-                id = v.tab->go(stride)
-            }
-            v.begin_trip(id, number)
+            let id: u32 = v.tab->go_from_here(i32.wrap(r->word()))
+            v->begin_trip(id, number)
         }
         APP_RELOADS => v->reload(mut r)
         APP_STOPS => v.tab->stop()
+        APP_KEEPS => v->keep_places(r->word())
+        APP_RECALLS => v->recall(mut r)
         APP_RUNS => v->run(mut r)
         APP_SCRIPTS => v->take_scripts(mut r)
         APP_LISTENS => v->take_listeners(mut r)
@@ -209,7 +241,8 @@ fn (v: mut View)->obey(word: own List<u8>) {
 
 // The page's number for what the app has begun under its own, 0 when nothing came of it: the page
 // is where it was.
-fn (v: View).begin_trip(id: u32, number: u32) {
+fn (v: mut View)->begin_trip(id: u32, number: u32) {
+    v.begun = [id, number]
     var note: Note = Note.new(SAYS_STARTS, v.id)
     note->word(number)
     note->word(id)
@@ -236,14 +269,18 @@ fn (v: mut View)->load(r: mut Reader) {
         }
     }
     if address == null {
-        v.begin_trip(0, number)
+        v->begin_trip(0, number)
         return
+    }
+    if address.href() == v.said.url && how.method == "GET" && !v.tab.page.is_shown_aside() {
+        // Where it is already: no other place of the history.
+        how.kind = web::NavigationKind.Replace
     }
     let id: u32 = v.tab->load(address, own how)
     if extra.len() > 0 {
         v.extra->put(id, own extra)
     }
-    v.begin_trip(id, number)
+    v->begin_trip(id, number)
 }
 
 fn lower(text: String) String {
@@ -263,7 +300,7 @@ fn (v: mut View)->show(r: mut Reader) {
         how = web::NavigationKind.Aside
     }
     let id: u32 = v.tab->show(address, kind, own bytes, how)
-    v.begin_trip(id, number)
+    v->begin_trip(id, number)
 }
 
 fn blank() url::Url {
@@ -285,7 +322,7 @@ fn (v: mut View)->reload(r: mut Reader) {
         ..
     }
     let id: u32 = v.tab->load(v.tab.page.address.clone(), own how)
-    v.begin_trip(id, number)
+    v->begin_trip(id, number)
 }
 
 fn (v: mut View)->take_size(r: mut Reader) {
@@ -415,14 +452,21 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
                     v->hide(event.frame, own hides)
                 }
                 v->drop_calls(event.frame)
-                v->tell_state()
-                v->tell_journey()
+                if event.frame == web::MAIN_FRAME {
+                    v.has_come = true
+                    v.is_read = false
+                    v.title_at = 0
+                    v->tell_journey(v->tell_state(TitleNews.Anew))
+                }
+            } else if event.frame == web::MAIN_FRAME {
+                v->tell_journey(v->tell_state(TitleNews.Later))
+                if event.navigation == v.begun[0] {
+                    // The app waits for nothing more.
+                    v->begin_trip(0, v.begun[1])
+                }
             }
         }
-        web::PageEvent.Loaded => {
-            v->tell_state()
-            v->tell_journey()
-        }
+        web::PageEvent.Loaded => v.is_read = v.is_read || event.frame == web::MAIN_FRAME
         web::PageEvent.Choosing => v->offer(event.frame, event.node)
         _ => {}
     }
@@ -473,14 +517,60 @@ fn tell_event(pages: u64, view: u32, event: web::PageEvent) {
     }
 }
 
-// Tells the app what has changed of the page as a whole.
-fn (v: mut View)->tell_state() {
-    let title: String = v.tab.page.document_title(v.tab.page.document)
+// What the app hears of the title. A new one comes by itself and behind whatever else has happened
+// in its turn, as WebKit tells of it in a task of its own.
+enum TitleNews implements std::Equality {
+    // Another document is there, which has none yet.
+    Anew,
+    // The one that the app knows stays for now.
+    Later,
+    Now,
+}
+
+// How long a page that is still being read keeps its title to itself, ms: most are whole by then,
+// and that comes first.
+const TITLE_WAITS: f64 = 16
+
+fn (v: mut View)->title_for(news: TitleNews) String {
+    if news == TitleNews.Anew {
+        return ""
+    }
+    let now: String = v.tab.page.document_title(v.tab.page.document)
+    if news == TitleNews.Later || now == v.said.title {
+        return v.said.title.clone()
+    }
+    if v.asked.index_where(is_to_go) != null {
+        // The app is asked for the frames before.
+        v.title_at = clock() - TITLE_WAITS
+        return v.said.title.clone()
+    }
+    if !v.is_read && v.has_come {
+        if v.title_at == 0 {
+            v.title_at = clock()
+        }
+        if clock() < v.title_at + TITLE_WAITS {
+            return v.said.title.clone()
+        }
+    }
+    v.title_at = 0
+    return now
+}
+
+// Tells the app what has changed of the page as a whole. Gives whether its title is the last word.
+fn (v: mut View)->tell_state(news: TitleNews) bool {
+    let title: String = v->title_for(news)
+    let is_last: bool = news == TitleNews.Now && v.title_at == 0
+    var url: String = ""
+    if v.has_come {
+        url = v.tab.page.url.clone()
+    }
     var now = Said{
-        url: v.tab.page.url.clone(),
+        url: own url,
         title: own title,
         can_go_back: v.tab.page.stride_of(-1) != null,
         can_go_forward: v.tab.page.stride_of(1) != null,
+        theme: rgba(v.tab.page->theme_color()),
+        origin: v.tab.page.origin.serialize(),
         ..
     }
     let is_laid: bool = v.tab.page.window_size().width > 0 && !v.is_closed
@@ -495,7 +585,7 @@ fn (v: mut View)->tell_state() {
         now.most = range[1]
     }
     if now == v.said {
-        return
+        return is_last
     }
     let before: Said = mem::replace(mut v.said, own now)
     if (
@@ -518,16 +608,30 @@ fn (v: mut View)->tell_state() {
     note->text(v.said.title)
     note->flag(v.said.can_go_back)
     note->flag(v.said.can_go_forward)
+    note->word(v.said.theme)
+    note->text(v.said.origin)
     v.say(note)
+    return is_last
+}
+
+fn rgba(color: ?gfx::Color) u32 {
+    if color == null {
+        return 0
+    }
+    var out: u32 = 0
+    for part in [color.r, color.g, color.b, color.a] {
+        out = (out << 8) | u32(math::round(math::clamp(part, 0.0, 1.0) * 255.0))
+    }
+    return out
 }
 
 // Where the page has been and could go again, when that has changed.
-fn (v: mut View)->tell_journey() {
+fn (v: mut View)->tell_journey(knows_title: bool) {
     let stops: List<web::JourneyStop> = v.tab.page.journey()
     let at: usize = v.tab.page.journey_at()
     var is_new: bool = stops.len() != v.journey.len() || at != v.at_stop
-    if at < stops.len() && !v.tab.page.is_shown_aside() {
-        let here: u32 = stops[at].document
+    if knows_title && at < stops.len() && !v.tab.page.is_shown_aside() {
+        let here: u32 = stops[at].item
         if (v.titles.get(here) ?? "") != v.said.title {
             v.titles->put(here, v.said.title.clone())
             is_new = true
@@ -545,7 +649,8 @@ fn (v: mut View)->tell_journey() {
     for stop in stops {
         note->word(stop.item)
         note->text(stop.url)
-        note->text(v.titles.get(stop.document) ?? "")
+        note->text(stop.initial)
+        note->text(v.titles.get(stop.item) ?? "")
     }
     v.say(note)
     v.journey = own stops
@@ -685,7 +790,7 @@ fn (v: mut View)->snap(r: mut Reader) {
     var note: Note = Note.new(SAYS_ANSWER, 0)
     note->word(r->word())
     let part = web::Rect{ x: r->real(), y: r->real(), width: r->real(), height: r->real() }
-    let picture: gfx::Surface = v.tab->picture_of(part, r->real(), v.is_opaque)
+    let picture: gfx::Surface = v.tab->picture_of(part, r->real(), r->flag())
     v.tiling.next += 1
     note->word(v.tiling.next)
     note->word(picture.width)

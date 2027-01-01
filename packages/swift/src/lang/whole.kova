@@ -193,6 +193,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     ) {
         return false
     }
+    if !type_of_x && !type_of_y && ((x.flags ^ y.flags) & D_REQUIREMENT) != 0 {
+        // `protocol P { var lock: Lock { get } }` and `extension P { func lock() {} }`
+        return false
+    }
     // Nor is what another module has: this one's own goes before it.
     if w.module_of(a) != w.module_of(b) {
         return false
@@ -351,7 +355,7 @@ fn (w: mut Program)->beside_case(a: u32, b: u32) bool {
 pub fn (w: mut Program)->check_blocks(from: usize, to: usize) {
     var names = List<u32>.new()
     for i in from..<to {
-        let n: Node = w.p.tree.nodes[i]
+        let n: Node = w.p.tree.at(u32(i))
         match n.kind {
             Nk.Block => w->check_block(n.a)
             Nk.For => {

@@ -53,7 +53,8 @@ import XCTest
         XCTAssertEqual(c.state, .unknown)
         wait(for: [e.said!], timeout: 5)
         XCTAssertEqual(CBUUID(string: "180d"), CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB"))
-        XCTAssertEqual(CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB").uuidString, "180D")
+        XCTAssertEqual(CBUUID(string: "0000180D-0000-1000-8000-00805F9B34FB").uuidString, "0000180D-0000-1000-8000-00805F9B34FB")
+        XCTAssertEqual(CBUUID(string: "180d").description, "Heart Rate")
         XCTAssertEqual(CBUUID(string: "71DA3FD1-7E10-41C1-B16F-4430B506CDE7").uuidString, "71DA3FD1-7E10-41C1-B16F-4430B506CDE7")
     }
     func testNobodyKnowsThePhone() async {
@@ -68,25 +69,11 @@ import XCTest
         XCTAssertTrue(UTTypeConformsTo(png!, kUTTypeImage))
         XCTAssertEqual(UTTypeCopyPreferredTagWithClass("public.jpeg" as CFString, kUTTagClassMIMEType)?.takeRetainedValue() as String?, "image/jpeg")
     }
-    func testACallOfTheAppsOwnIsMadeAndEnded() async throws {
-        final class Ear: NSObject, CXProviderDelegate, CXCallObserverDelegate, @unchecked Sendable {
-            var said: [String] = []
-            func providerDidReset(_ p: CXProvider) {}
-            func provider(_ p: CXProvider, perform a: CXStartCallAction) { said.append("start \(a.handle.value)"); a.fulfill() }
-            func provider(_ p: CXProvider, perform a: CXEndCallAction) { said.append("end"); a.fulfill() }
-            func callObserver(_ o: CXCallObserver, callChanged c: CXCall) { said.append("out \(c.isOutgoing) on \(c.hasConnected) over \(c.hasEnded)") }
-        }
-        let p = CXProvider(configuration: CXProviderConfiguration()), e = Ear(), c = CXCallController(), id = UUID()
-        p.setDelegate(e, queue: nil)
-        c.callObserver.setDelegate(e, queue: nil)
-        try await c.request(CXTransaction(action: CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "Ann"))))
-        try await Task.sleep(for: .milliseconds(100))
-        p.reportOutgoingCall(with: id, connectedAt: nil)
-        try await c.request(CXTransaction(action: CXEndCallAction(call: id)))
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(e.said, ["out true on false over false", "start Ann", "out true on true over false", "end", "out true on true over true"])
+    func testASimulatorTakesNoCalls() async throws {
+        let p = CXProvider(configuration: CXProviderConfiguration()), c = CXCallController(), id = UUID()
+        do { try await c.request(CXTransaction(action: CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "Ann")))); XCTFail("somebody is called") } catch { XCTAssertEqual((error as? CXErrorCodeRequestTransactionError)?.code, .unentitled) }
+        do { try await p.reportNewIncomingCall(with: id, update: CXCallUpdate()); XCTFail("somebody calls") } catch { XCTAssertEqual((error as NSError).domain, CXErrorDomain) }
         XCTAssertTrue(c.callObserver.calls.isEmpty)
-        do { try await c.request(CXTransaction(action: CXEndCallAction(call: id))); XCTFail("ended twice") } catch { XCTAssertEqual((error as? CXErrorCodeRequestTransactionError)?.code, .unknownCallUUID) }
     }
     func testTwoPeersOfOneAppFindEachOther() throws {
         let a = Peer("Ann"), b = Peer("Ben")
@@ -104,6 +91,36 @@ import XCTest
         out.stopAdvertisingPeer()
         look.stopBrowsingForPeers()
         a.session.disconnect()
+    }
+    /// What each of two hears, in the order of Apple's simulator.
+    func testWhatTwoPeersHearInWhichOrder() throws {
+        final class Log: @unchecked Sendable { var all: [String] = [], over: XCTestExpectation? }
+        final class One: NSObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate, @unchecked Sendable {
+            let id: MCPeerID, session: MCSession, log: Log
+            init(_ n: String, _ l: Log) { id = MCPeerID(displayName: n); session = MCSession(peer: id, securityIdentity: nil, encryptionPreference: .none); log = l; super.init(); session.delegate = self }
+            private func say(_ t: String) { log.all.append("\(id.displayName): \(t)") }
+            func session(_ s: MCSession, peer p: MCPeerID, didChange state: MCSessionState) { say("\(p.displayName) \(state.rawValue) of \(s.connectedPeers.count) main \(Thread.isMainThread)"); if state == .connected { log.over?.fulfill() } }
+            func session(_ s: MCSession, didReceive d: Data, fromPeer p: MCPeerID) { say("got \(d.count) of \(p.displayName)"); log.over?.fulfill() }
+            func session(_ s: MCSession, didReceive: InputStream, withName n: String, fromPeer: MCPeerID) {}
+            func session(_ s: MCSession, didStartReceivingResourceWithName n: String, fromPeer: MCPeerID, with: Progress) {}
+            func session(_ s: MCSession, didFinishReceivingResourceWithName n: String, fromPeer: MCPeerID, at u: URL?, withError e: (any Error)?) {}
+            func advertiser(_ a: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer p: MCPeerID, withContext c: Data?, invitationHandler f: @escaping (Bool, MCSession?) -> Void) { say("invited by \(p.displayName) \(c?.count ?? -1)"); f(true, session) }
+            func browser(_ b: MCNearbyServiceBrowser, foundPeer p: MCPeerID, withDiscoveryInfo i: [String: String]?) { say("found \(p.displayName) \(i ?? [:])"); b.invitePeer(p, to: session, withContext: Data([1, 2]), timeout: 10) }
+            func browser(_ b: MCNearbyServiceBrowser, lostPeer p: MCPeerID) { say("lost \(p.displayName)"); log.over?.fulfill() }
+        }
+        let log = Log(), a = One("Ann", log), b = One("Ben", log)
+        let out = MCNearbyServiceAdvertiser(peer: b.id, discoveryInfo: ["v": "1"], serviceType: "blink-test"), look = MCNearbyServiceBrowser(peer: a.id, serviceType: "blink-test")
+        func waits(_ n: Int, _ body: () throws -> Void) rethrows { let e = expectation(description: "over"); e.expectedFulfillmentCount = n; log.over = e; try body(); wait(for: [e], timeout: 10); log.over = nil }
+        (out.delegate, look.delegate) = (b, a)
+        waits(2) { out.startAdvertisingPeer(); look.startBrowsingForPeers() }
+        try waits(1) { try a.session.send(Data([1, 2, 3]), toPeers: a.session.connectedPeers, with: .reliable) }
+        waits(1) { out.stopAdvertisingPeer(); b.session.disconnect() }
+        func of(_ n: String) -> [String] { log.all.filter { $0.hasPrefix(n) } }
+        XCTAssertEqual(of("Ann"), ["Ann: found Ben [\"v\": \"1\"]", "Ann: Ben 1 of 0 main false", "Ann: Ben 2 of 1 main false", "Ann: Ben 0 of 0 main false", "Ann: lost Ben"])
+        XCTAssertEqual(of("Ben"), ["Ben: invited by Ann 2", "Ben: Ann 1 of 0 main false", "Ben: Ann 2 of 1 main false", "Ben: got 3 of Ann", "Ben: Ann 0 of 0 main false"])
+        XCTAssertEqual(log.all.suffix(3), ["Ben: Ann 0 of 0 main false", "Ann: Ben 0 of 0 main false", "Ann: lost Ben"])
+        XCTAssertEqual([a.session.connectedPeers, b.session.connectedPeers], [[], []])
+        look.stopBrowsingForPeers()
     }
     private func join(_ a: Peer, _ others: [Peer]) -> (MCNearbyServiceBrowser, [MCNearbyServiceAdvertiser]) {
         let look = MCNearbyServiceBrowser(peer: a.id, serviceType: "blink-test"), out = others.map { MCNearbyServiceAdvertiser(peer: $0.id, discoveryInfo: nil, serviceType: "blink-test") }
@@ -133,7 +150,10 @@ import XCTest
         o.close()
         wait(for: [a.heard!], timeout: 10)
         XCTAssertEqual(a.got.last, "song of Ben: 200000")
-        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { XCTAssertEqual(($0 as? MCError)?.code, .notConnected) }
+        XCTAssertThrowsError(try a.session.send(Data(), toPeers: [MCPeerID(displayName: "Nobody")], with: .reliable)) { e in
+            let e = e as NSError
+            XCTAssertEqual([e.domain, "\(e.code)", e.localizedDescription], ["MCSession", "1", "Peers (\n    Nobody\n) not connected"])
+        }
         b.left = expectation(description: "left")
         a.session.disconnect()
         wait(for: [b.left!], timeout: 10)

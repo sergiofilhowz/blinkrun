@@ -179,12 +179,12 @@ import Foundation
     }
     private func gif() {
         let w = little(6, 2), h = little(8, 2), flags = at(10), shared = flags & 0x80 != 0
-        var i = 13 + (shared ? 3 << (flags & 7 + 1) : 0), clear = false, time = 0.0, loops = 1, f = Frame(width: w, height: h)
+        var i = 13 + (shared ? 3 << (flags & 7 + 1) : 0), clear = false, time = 0.0, said = false, loops = 1, f = Frame(width: w, height: h)
         profileName = "sRGB IEC61966-2.1"
         func skip(_ from: Int) -> Int { var k = from; while k < data.count, at(k) > 0 { k += 1 + at(k) }; return k + 1 }
         while i < data.count {
             if at(i) == 0x21 {
-                if at(i + 1) == 0xF9 { clear = at(i + 3) & 1 == 1; time = Double(little(i + 4, 2)) / 100 }
+                if at(i + 1) == 0xF9 { said = true; clear = at(i + 3) & 1 == 1; time = Double(little(i + 4, 2)) / 100 }
                 if at(i + 1) == 0xFF, says("NETSCAPE2.0", i + 3), at(i + 15) == 1 { let n = little(i + 16, 2); loops = n == 0 ? 0 : n + 1 }
                 i = skip(i + 2)
             } else if at(i) == 0x2C {
@@ -192,14 +192,15 @@ import Foundation
                 f.isClear = clear || frames.isEmpty && (little(i + 5, 2) < w || little(i + 7, 2) < h)
                 f.seconds = time
                 let held = time < 0.011 ? 0.1 : time
-                f.says["{GIF}"] = ["DelayTime": held, "UnclampedDelayTime": time]
+                // One that says nothing of how it is shown has nothing of this to say either.
+                f.says["{GIF}"] = said ? ["DelayTime": held, "UnclampedDelayTime": time] : nil
                 frames.append(f)
-                (clear, time) = (false, 0)
+                (clear, time, said) = (false, 0, false)
                 let own = at(i + 9)
                 i = skip(i + 10 + (own & 0x80 != 0 ? 3 << (own & 7 + 1) : 0) + 1)
             } else { break }
         }
-        says["{GIF}"] = ["CanvasPixelWidth": w, "CanvasPixelHeight": h, "HasGlobalColorMap": shared, "LoopCount": loops, "FrameInfo": frames.map { ["DelayTime": $0.says["{GIF}"]!["DelayTime"]!, "UnclampedDelayTime": $0.seconds!] }]
+        says["{GIF}"] = ["CanvasPixelWidth": w, "CanvasPixelHeight": h, "HasGlobalColorMap": shared, "LoopCount": loops, "FrameInfo": frames.map { ["DelayTime": $0.seconds! < 0.011 ? 0.1 : $0.seconds!, "UnclampedDelayTime": $0.seconds!] }]
     }
     private func webp() {
         var i = 12, size: (Int, Int)?, clear = false, loops = 1, times: [Double] = [], moves = false
@@ -388,7 +389,7 @@ import Foundation
 
     /// A picture of it, which is made when it is drawn. `times` shorter on each side, if the painter reads it.
     public func image(_ i: Int, times: Int = 1) -> CGImage? {
-        guard frames.indices.contains(i) else { return nil }
+        guard frames.indices.contains(i), frames[i].width > 0, frames[i].height > 0 else { return nil }
         let f = frames[i], row = f.width * f.kind!.each / 8
         if let p = f.place, f.extra["type"] != nil { let g = CGImage(file: data[(data.startIndex + p.lowerBound)..<(data.startIndex + p.upperBound)], times: times); g?.from = "public.png"; return g }
         guard let p = pixels(i) else {

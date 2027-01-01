@@ -6,22 +6,21 @@
 public struct UISymbolEffectCompletionContext { public let sender: Any?, effect: any SymbolEffect, isFinished: Bool }
 public typealias UISymbolEffectCompletion = @MainActor (UISymbolEffectCompletionContext) -> Void
 
-extension SymbolMoving {
-    /// Who asked is told when it is over: never of one that goes on for ever, until that is ended.
-    static func done(_ sender: AnyObject, after s: Double, _ then: UISymbolEffectCompletion?, _ e: any SymbolEffect) {
-        guard let then, s < .infinity else { return }
-        Frame.after(s) { [weak sender] in then(UISymbolEffectCompletionContext(sender: sender, effect: e, isFinished: true)) }
-    }
+/// Who asked is told when it is over: of one that goes on for ever, when that is ended.
+@MainActor private func telling(_ sender: UIImageView, _ then: UISymbolEffectCompletion?, _ e: any SymbolEffect) -> ((Bool) -> Void)? {
+    then.map { then in { [weak sender] v in MainActor.assumeIsolated { then(UISymbolEffectCompletionContext(sender: sender, effect: e, isFinished: v)) } } }
 }
 extension UIImageView {
     public func addSymbolEffect<E: SymbolEffect>(_ e: E, options: SymbolEffectOptions = .default, animated: Bool = true, completion: UISymbolEffectCompletion? = nil) {
         let m = moving ?? SymbolMoving()
         moving = m
-        SymbolMoving.done(self, after: m.begin(e.configuration, options, held: true, still: !animated || !UIView.areAnimationsEnabled), completion, e)
+        m.name = image?.symbolName
+        m.begin(e.configuration, options, still: !animated || !UIView.areAnimationsEnabled, then: telling(self, completion, e))
         setNeedsDisplay()
     }
     public func removeSymbolEffect<E: SymbolEffect>(ofType e: E, options: SymbolEffectOptions = .default, animated: Bool = true, completion: UISymbolEffectCompletion? = nil) {
-        SymbolMoving.done(self, after: moving?.end(e.configuration, still: !animated || !UIView.areAnimationsEnabled) ?? 0, completion, e)
+        let told = telling(self, completion, e)
+        if let moving { moving.end(e.configuration, still: !animated || !UIView.areAnimationsEnabled, then: told) } else if let told { Frame.after(0) { told(false) } }
         setNeedsDisplay()
     }
     public func removeAllSymbolEffects(options: SymbolEffectOptions = .default, animated: Bool = true) {
@@ -29,19 +28,20 @@ extension UIImageView {
         setNeedsDisplay()
     }
     public func setSymbolImage<T: ContentTransitionSymbolEffect & SymbolEffect>(_ i: UIImage, contentTransition t: T, options: SymbolEffectOptions = .default, completion: UISymbolEffectCompletion? = nil) {
-        let was = image
+        let was = image, told = telling(self, completion, t)
         image = i
-        guard let was, was != i, was.isSymbolImage, i.isSymbolImage, UIView.areAnimationsEnabled else { return SymbolMoving.done(self, after: 0, completion, t) }
-        let way = SymbolSwap(t.configuration, options)
+        guard let was, was != i, let a = was.symbolName, let b = i.symbolName, UIView.areAnimationsEnabled else { if let told { Frame.after(0) { told(true) } }; return }
+        let way = SymbolSwap(t.configuration, options, from: a, to: b)
         swap = (was, way)
-        SymbolMoving.done(self, after: way.length, completion, t)
+        if let told { Frame.after(way.length) { told(true) } }
     }
 }
 extension UIBarButtonItem {
     public func addSymbolEffect<E: SymbolEffect>(_ e: E, options: SymbolEffectOptions = .default, animated: Bool = true) {
         let m = moving ?? SymbolMoving()
         moving = m
-        m.begin(e.configuration, options, held: true, still: !animated || !UIView.areAnimationsEnabled)
+        m.name = image?.symbolName
+        m.begin(e.configuration, options, still: !animated || !UIView.areAnimationsEnabled)
         changed()
     }
     public func removeSymbolEffect<E: SymbolEffect>(ofType e: E, options: SymbolEffectOptions = .default, animated: Bool = true) { moving?.end(e.configuration, still: !animated); changed() }

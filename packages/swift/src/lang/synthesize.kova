@@ -38,6 +38,9 @@ fn (w: mut Program)->synthesize(decl: u32) {
     if d.mods != 0 && w.has_attribute(d.mods, W_BIG_ANIMATABLE) {
         w->add_text(decl, decl, w->animatable_text(decl))
     }
+    if d.mods != 0 && w.has_attribute(d.mods, W_BIG_GENERABLE) {
+        w->add_text(decl, decl, w->generable_text(decl))
+    }
     for i in 0..<w.entries.len() {
         let one: u32 = w.entries[i]
         if one != 0 && w.subject(w.decl(one).parent) == decl {
@@ -203,7 +206,7 @@ fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
         return
     }
     let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
-    w.p.tree.nodes[usize(d.node)].c = w.node(made).c
+    w.p.tree->set_c(d.node, w.node(made).c)
 
     let kept: u32 = w.nested.get(pair(holder, w.p.atoms->intern(key.bytes()))) ?? 0
     let first: u32 = w->member_named(kept, W_DEFAULT_VALUE)
@@ -212,7 +215,7 @@ fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
     if value != 0 {
         let getter: Node = w.node(w.p.tree.item(w.node(w.decl(first).node).c, 0))
         let block: u32 = w.p->body(w.field(getter.c, AC_BODY))
-        w.p.tree.nodes[usize(block)].a = w.p.tree->list([value])
+        w.p.tree->set_a(block, w.p.tree->list([value]))
     }
 }
 
@@ -536,7 +539,11 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
         return T_ERROR
     }
     if pattern.kind == Nk.PatternTyped {
-        wanted = w->type_at(pattern.b, d.parent)
+        var ctx: u32 = d.parent
+        if ctx == 0 {
+            ctx = decl
+        }
+        wanted = w->type_at(pattern.b, ctx)
         if wanted == T_ERROR {
             return T_ERROR
         }
@@ -1333,9 +1340,13 @@ fn (w: Program).cases_text(decl: u32) String {
     return out
 }
 
-// An enum of keys without a raw type
+// An enum of keys without a raw type, or one of numbers, whose keys have the names of the cases too
 fn (w: Program).key_text(decl: u32) String {
-    if w.decl(decl).kind != Dk.Enum || w.nominal(decl).raw != 0 {
+    if w.decl(decl).kind != Dk.Enum {
+        return ""
+    }
+    let numbered: bool = w.nominal(decl).raw != 0
+    if numbered && !w.is_core(w.nominal(decl).raw, W_BIG_INT) {
         return ""
     }
     var values = ""
@@ -1354,10 +1365,10 @@ fn (w: Program).key_text(decl: u32) String {
             out = "var stringValue: Swift.String {\nswitch self {\n${values}}\n}\n"
         }
     }
-    if !w.keeps(decl, W_INT_VALUE) {
+    if !numbered && !w.keeps(decl, W_INT_VALUE) {
         out->append("var intValue: Swift.Int? { return nil }\n")
     }
-    if !w.member_is(decl, W_INIT, W_INT_VALUE) {
+    if !numbered && !w.member_is(decl, W_INIT, W_INT_VALUE) {
         out->append("init?(intValue: Swift.Int) { return nil }\n")
     }
     if !w.member_is(decl, W_INIT, W_STRING_VALUE) {

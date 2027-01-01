@@ -211,3 +211,63 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(all.sorted(), ["Contrast failed", "Contrast nearly passed"])
     }
 }
+
+/// What lies under something else is still there for who looks for it, and can't be touched. Only a snapshot is without it.
+final class OverTests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUp() { continueAfterFailure = false; app.launchArguments = ["-screen", "over"]; app.launch() }
+    private func labels(_ s: any XCUIElementSnapshot) -> [String] { [s.label] + s.children.flatMap(labels) }
+    private func look(under name: String, _ there: String) throws {
+        XCTAssertTrue(labels(try app.snapshot()).contains("Behind it"))
+        app.buttons[name].tap()
+        let over = app.descendants(matching: .any)[there].firstMatch
+        XCTAssertTrue(over.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Behind it"].exists)
+        XCTAssertTrue(app.buttons["Below"].exists)
+        XCTAssertTrue(app.debugDescription.contains("'Behind it'"))
+        let all = labels(try app.snapshot())
+        XCTAssertTrue(all.contains(there), "\(all)")
+        XCTAssertFalse(all.contains("Behind it"), "\(all)")
+    }
+    func testUnderAMenu() throws {
+        try look(under: "Menu", "One")
+        XCTAssertTrue(app.buttons["Menu"].firstMatch.exists)
+    }
+    func testUnderASheet() throws {
+        try look(under: "Sheet", "On the sheet")
+        XCTAssertFalse(app.buttons["Below"].isHittable)
+    }
+    /// What is beside a sheet that leaves it to be used is in a snapshot too, until the sheet is as high as it gets.
+    func testBesideALowSheet() throws {
+        app.buttons["Low"].tap()
+        XCTAssertTrue(app.staticTexts["On the low one"].waitForExistence(timeout: 2))
+        XCTAssertTrue(labels(try app.snapshot()).contains("Behind it"))
+        XCTAssertFalse(app.otherElements["PopoverDismissRegion"].exists)
+        app.buttons["Sheet Grabber"].tap()
+        XCTAssertFalse(labels(try app.snapshot()).contains("Behind it"))
+        XCTAssertTrue(app.staticTexts["Behind it"].exists)
+    }
+    func testUnderACover() throws { try look(under: "Cover", "On the cover") }
+}
+/// What scrolls has one thing in it that is as large as it can scroll over, and a lazy stack is one more around its rows.
+final class RollingTests: XCTestCase {
+    func testWhatIsInWhatScrolls() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "rolling"]
+        app.launch()
+        func inside(_ name: String) throws -> any XCUIElementSnapshot { try XCTUnwrap(app.scrollViews[name].snapshot().children.first) }
+        let plain = try inside("plain"), lazy = try inside("lazy"), silent = try inside("silent")
+        XCTAssertEqual([plain, lazy, silent].map(\.elementType), [.other, .other, .other])
+        XCTAssertEqual([plain, lazy, silent].map(\.frame.size), [CGSize(width: 402, height: 450), CGSize(width: 402, height: 450), CGSize(width: 900, height: 40)])
+        XCTAssertEqual(plain.children.map(\.label), (0..<9).map { "plain \($0)" })
+        XCTAssertEqual(silent.children.count, 0)
+        // The stack is as large as what is told of its rows.
+        XCTAssertEqual(lazy.children.map(\.elementType), [.other])
+        let rows = lazy.children[0]
+        XCTAssertEqual(rows.children.first?.label, "lazy 0")
+        XCTAssertEqual(rows.frame, rows.children.reduce(CGRect.null) { $0.union($1.frame) })
+        let first = app.staticTexts["plain 0"], was = first.frame.minY
+        app.scrollViews["plain"].swipeUp()
+        XCTAssertLessThan(first.frame.minY, was)
+    }
+}

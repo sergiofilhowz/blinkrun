@@ -3,10 +3,24 @@ import Foundation
 // Outlines as regions: the outline of a pen that goes along a path, two regions as one, and a part of a path. Curves go in
 // and come out as short straight lines, a two-thousandth of the size away from the curve at most.
 
+extension PathStep {
+    fileprivate var isSomewhere: Bool {
+        func all(_ p: CGPoint...) -> Bool { p.allSatisfy { $0.x.isFinite && $0.y.isFinite } }
+        return switch self {
+        case .move(let p), .line(let p): all(p)
+        case .quad(let p, let c): all(p, c)
+        case .curve(let c, let d, let p): all(c, d, p)
+        case .close: true
+        }
+    }
+}
+
 extension CGPath {
     fileprivate struct Part { var points: [CGPoint], smooth: [Bool], closed = false }
     fileprivate func parts() -> [Part] {
         let size = boundingBox, near = max(1e-6, max(size.width, size.height) / 2000)
+        // Something that goes on without an end, or to no place at all, has no outline.
+        guard steps.allSatisfy({ $0.isSomewhere }) else { return [] }
         var out: [Part] = [], from = CGPoint.zero, begin = CGPoint.zero
         func to(_ p: CGPoint, _ inside: Bool = false) {
             if out.isEmpty || out[out.count - 1].closed { out.append(Part(points: [from], smooth: [false])) }
@@ -119,20 +133,17 @@ extension CGPath {
 
     // MARK: A part of it, by its length
 
-    public func part(from a: CGFloat, to b: CGFloat) -> CGPath {
-        let a = max(0, min(1, a)), b = max(0, min(1, b)), out = CGMutablePath()
-        guard a < b else { return out }
-        if a == 0, b == 1 { return self }
-        func mix(_ p: CGPoint, _ q: CGPoint, _ t: CGFloat) -> CGPoint { CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t) }
-        /// Every piece as the four points of a curve, and how long it is up to each sixteenth.
+    private static func mix(_ p: CGPoint, _ q: CGPoint, _ t: CGFloat) -> CGPoint { CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t) }
+    /// Every piece as the four points of a curve, and how long it is up to each sixteenth.
+    private var measured: [(p: [CGPoint], straight: Bool, sums: [CGFloat], fresh: Bool)] {
         var pieces: [(p: [CGPoint], straight: Bool, sums: [CGFloat], fresh: Bool)] = [], from = CGPoint.zero, begin = CGPoint.zero, fresh = true
         for step in steps {
             var p: [CGPoint], straight = false
             switch step {
             case .move(let q): (from, begin, fresh) = (q, q, true); continue
-            case .line(let q): p = [from, mix(from, q, 1 / 3), mix(from, q, 2 / 3), q]; straight = true
-            case .close: p = [from, mix(from, begin, 1 / 3), mix(from, begin, 2 / 3), begin]; straight = true
-            case .quad(let q, let c): p = [from, mix(from, c, 2 / 3), mix(q, c, 2 / 3), q]
+            case .line(let q): p = [from, Self.mix(from, q, 1 / 3), Self.mix(from, q, 2 / 3), q]; straight = true
+            case .close: p = [from, Self.mix(from, begin, 1 / 3), Self.mix(from, begin, 2 / 3), begin]; straight = true
+            case .quad(let q, let c): p = [from, Self.mix(from, c, 2 / 3), Self.mix(q, c, 2 / 3), q]
             case .curve(let c, let d, let q): p = [from, c, d, q]
             }
             var sums: [CGFloat] = [0], was = p[0]
@@ -140,6 +151,14 @@ extension CGPath {
             pieces.append((p, straight, sums, fresh))
             (from, fresh) = (p[3], false)
         }
+        return pieces
+    }
+    @_spi(Modules) public var length: CGFloat { measured.reduce(0) { $0 + $1.sums[16] } }
+    public func part(from a: CGFloat, to b: CGFloat) -> CGPath {
+        let a = max(0, min(1, a)), b = max(0, min(1, b)), out = CGMutablePath()
+        guard a < b else { return out }
+        if a == 0, b == 1 { return self }
+        let pieces = measured
         let whole = pieces.reduce(0) { $0 + $1.sums[16] }, (low, high) = (a * whole, b * whole)
         var at: CGFloat = 0, broken = true
         for one in pieces {

@@ -62,18 +62,7 @@ final class BarButton: UIControl {
         }, for: .primaryActionTriggered)
     }
     required init?(coder: NSCoder) { unready() }
-    /// The system's own are called by what they do.
-    private var name: String? {
-        if let own = item.accessibilityLabel ?? words ?? item.image?.accessibilityLabel { return own }
-        switch item.kind {
-        case nil: return symbol.map(SymbolWords.low)
-        case .trash?: return "Delete"
-        case .done?: return "Done"
-        case .cancel?: return "Cancel"
-        case .stop?: return "Stop"
-        default: return symbol.map(SymbolWords.of)
-        }
-    }
+    private var name: String? { item.accessibilityLabel }
     var isBack = false
     /// What its bar says of buttons as they are now, and the picture that leads back
     var looks: (() -> UIBarButtonItemAppearance?)?, sign: UIImage?
@@ -84,36 +73,14 @@ final class BarButton: UIControl {
         return all.reduce([:]) { $0.merging($1) { a, _ in a } }
     }
     private var state_: UIControl.State { !isEnabled ? .disabled : isHighlighted ? .highlighted : .normal }
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : item.accessibilityIdentifier) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: min(0, (bounds.width - bounds.height) / 2), dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : nil) : nil }
+    override var standsFor: NSObject? { item.customView == nil ? item : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.badge?.stringValue, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: superview) }; super.touchesBegan(t, with: event) }
     /// What the system shows for its own.
-    private var symbol: String? {
-        switch item.kind {
-        case nil: item.image?.symbolName
-        case .done?: "checkmark"
-        case .cancel?, .stop?, .close?: "xmark"
-        case .add?: "plus"
-        case .compose?: "square.and.pencil"
-        case .reply?: "arrowshape.turn.up.left"
-        case .action?: "square.and.arrow.up"
-        case .organize?: "folder"
-        case .bookmarks?: "book"
-        case .search?: "magnifyingglass"
-        case .refresh?: "arrow.clockwise"
-        case .camera?: "camera"
-        case .trash?: "trash"
-        case .play?: "play.fill"
-        case .pause?: "pause.fill"
-        case .rewind?: "backward.fill"
-        case .fastForward?: "forward.fill"
-        case .undo?: "arrow.uturn.backward"
-        case .redo?: "arrow.uturn.forward"
-        default: nil
-        }
-    }
-    var words: String? { switch item.kind { case .edit?: "Edit"; case .save?: "Save"; case nil where item.image == nil: item.title; default: nil } }
+    private var symbol: String? { item.symbol }
+    var words: String? { item.words }
     /// It has a piece of glass of its own, in the tint.
     var isLoud: Bool { item.style == .done || item.style == .prominent || item.kind == .done }
     private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: isLoud ? .semibold : .medium) }
@@ -141,9 +108,9 @@ final class BarButton: UIControl {
             let said = looks?()?.of(state_), shift = item.titlePositionAdjustment(for: .default), moved = shift != .zero ? shift : said?.map(\.titlePositionAdjustment).first { $0 != .zero } ?? .zero
             if let i = item.backgroundImage(for: state_, barMetrics: .default) ?? item.backgroundImage(for: .normal, barMetrics: .default) ?? said?.compactMap(\.backgroundImage).first, i.size.width > 0 { i.write(into: list, in: CGRect(x: 0, y: (bounds.height - i.size.height) / 2, width: bounds.width, height: i.size.height), tint: nil) }
             if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved.horizontal, y: r.minY + moved.vertical), font: font, color: ink, into: list) }
-            else if let sign { sign.write(into: list, in: r, tint: ink) }
-            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), moving: item.moving) }
-            else if let i = item.image { i.write(into: list, in: r, tint: ink, moving: item.moving) }
+            else if let sign { if turns(sign) { list.mirror(in: r) }; sign.write(into: list, in: r, tint: ink); if turns(sign) { list.mirror(in: r) } }
+            else if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, moving: item.moving) }
+            else if let i = item.image { if turns(i) { list.mirror(in: r) }; i.write(into: list, in: r, tint: ink, moving: item.moving); if turns(i) { list.mirror(in: r) } }
             if faint < 1 { list.restore() }
             if let b = item.badge { mark(b, at: CGPoint(x: r.maxX, y: r.minY), into: list) }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -187,6 +154,12 @@ final class BarButton: UIControl {
         frame = CGRect(x: x, y: y, width: width(deep), height: deep ? 44 : 48)
         for c in cells { (c.lift, c.piece) = (lift, frame) }
     }
+    /// It was laid out from where words begin in `v`.
+    mutating func settle(in v: UIView) {
+        guard v.effectiveUserInterfaceLayoutDirection == .rightToLeft else { return }
+        frame = v.mirrored(frame)
+        for c in cells { (c.frame, c.piece) = (v.mirrored(c.frame), frame) }
+    }
     func paint(_ v: UIView, into list: DisplayList) {
         if isBare { return }
         let dark = v.traitCollection.userInterfaceStyle == .dark
@@ -214,20 +187,18 @@ final class BarButton: UIControl {
         return old.isEmpty && barTintColor == nil && isTranslucent ? standardAppearance : old.dress(standardAppearance, tint: barTintColor, solid: !isTranslucent, compact: low)
     }
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
-    open private(set) var items: [UINavigationItem]? = []
+    open var items: [UINavigationItem]? = [] { didSet { changed() } }
     open var topItem: UINavigationItem? { items?.last }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
-    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all; changed() }
+    open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all }
     open func pushItem(_ i: UINavigationItem, animated: Bool) {
         guard delegate?.navigationBar(self, shouldPush: i) != false else { return }
         items = (items ?? []) + [i]
-        changed()
         delegate?.navigationBar(self, didPush: i)
     }
     @discardableResult open func popItem(animated: Bool) -> UINavigationItem? {
         guard let i = topItem, delegate?.navigationBar(self, shouldPop: i) != false else { return nil }
         items?.removeLast()
-        changed()
         delegate?.navigationBar(self, didPop: i)
         return i
     }
@@ -329,7 +300,7 @@ final class BarButton: UIControl {
         func groups(_ g: [UIBarButtonItemGroup]) -> [BarPiece] { g.filter { !$0.isHidden }.flatMap { g in g.shows = { [weak self] in self?.changed() }; return BarPiece.of(g.barButtonItems, deep: true) } }
         lead = i.more?.leading.map(groups) ?? BarPiece.of(i.leftBarButtonItems ?? [], deep: true)
         if (items?.count ?? 0) > 1, !i.hidesBackButton, lead.isEmpty || i.leftItemsSupplementBackButton {
-            let own = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in if let a = self?.topItem?.backAction { a.handler(a) } else { self?.goBack() } }
+            let own = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in if let a = self?.topItem?.backAction { a.handler(a) } else { self?.goBack() } }
             b.sign = look(scrolled: false).back
             b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? "Back"
             b.isBack = true
@@ -350,13 +321,13 @@ final class BarButton: UIControl {
         var all: [NSObject] = (lead + trail).flatMap(\.cells)
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty {
             let big = isLarge && up < tall - 10, s = big ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold)]).size() : words()?.1.size ?? .zero
-            let r = big ? CGRect(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let r = big ? mirrored(CGRect(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = big ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
             if let l = big ? bigUnder : under(.infinity) {
                 let p = big ? CGPoint(x: 16, y: Self.high + 45 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + 18)
-                all.append(AskedPiece(self, .staticText, l.0.string, CGRect(origin: p, size: l.1.size)))
+                all.append(AskedPiece(self, .staticText, l.0.string, big ? mirrored(CGRect(origin: p, size: l.1.size)) : CGRect(origin: p, size: l.1.size)))
             }
         }
         if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
@@ -400,12 +371,14 @@ final class BarButton: UIControl {
         }
         // A field of a search takes all of it, and reaches under it.
         if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 64); at = nil }
-        else if inPlace { at = nil } else if let naming { naming.frame = CGRect(x: x, y: 5, width: max(0, right - x), height: 34); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = CGRect(origin: middle(s), size: s); at = nil } else if let l = words(right - x) {
+        else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if let l = words(right - x) {
             // Where there is a line under it they stand as one, and a chevron stands after them.
             let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: u.map { $0.height + 18 } ?? l.1.size.height))
-            at = CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y)
-            if let hint { hint.words = title ?? ""; hint.frame = CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height); hint.isHidden = isLarge && up < tall - 10 }
+            at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
+            if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && up < tall - 10 }
         } else { at = nil }
+        for i in lead.indices { lead[i].settle(in: self) }
+        for i in trail.indices { trail[i].settle(in: self) }
     }
     /// The line under the title, and the one under a large title
     private func under(_ room: CGFloat) -> (NSAttributedString, TextLines, UIFont)? {
@@ -450,8 +423,8 @@ final class BarButton: UIControl {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: 34, weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: Self.high, width: bounds.width, height: tall))) }
-            s.write(l, at: CGPoint(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up), font: f, color: ink, into: list)
-            if let (s, l, f) = bigUnder { s.write(l, at: CGPoint(x: 16, y: Self.high + 45 - up), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: Self.high + (tall > Self.tall ? 6.67 : 3.67) - up), size: l.size)).origin, font: f, color: ink, into: list)
+            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: Self.high + 45 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
@@ -546,12 +519,15 @@ final class BarButton: UIControl {
             for i in pieces.indices {
                 if i == seatAt { seat.frame = CGRect(x: x, y: 0, width: max(0, rest), height: BarSize.tools); x = seat.frame.maxX + 12 } else if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + 12 }
             }
+            seat.frame = mirrored(seat.frame)
+            for i in pieces.indices { pieces[i]?.settle(in: self) }
             seat.setNeedsLayout()
             return
         }
         let taken = pieces.reduce(0) { $0 + ($1?.width(deep) ?? 0) }, gaps = pieces.filter { $0 == nil }.count, side = BarSize.toolsSide, one = gaps > 0 ? max(0, bounds.width - 2 * side - taken) / CGFloat(gaps) : 0
         var x = gaps > 0 ? side : bounds.midX - (taken + 12 * CGFloat(max(0, pieces.count - 1))) / 2
         for i in pieces.indices { if let w = pieces[i]?.width(deep) { pieces[i]!.lay(x, 0, deep: deep); x += w + (gaps > 0 ? 0 : 12) } else { x += one } }
+        for i in pieces.indices { pieces[i]?.settle(in: self) }
     }
     /// It went up with the keys.
     var isOverKeys = false
@@ -572,6 +548,8 @@ final class BarButton: UIControl {
 @MainActor @preconcurrency public protocol UINavigationControllerDelegate: NSObjectProtocol {
     func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool)
     func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool)
+    func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask
+    func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation
     func navigationController(_ n: UINavigationController, animationControllerFor o: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
     func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
 }
@@ -580,9 +558,12 @@ extension UINavigationControllerDelegate {
     public func navigationController(_ n: UINavigationController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func navigationController(_ n: UINavigationController, willShow c: UIViewController, animated: Bool) {}
     public func navigationController(_ n: UINavigationController, didShow c: UIViewController, animated: Bool) {}
+    public func navigationControllerSupportedInterfaceOrientations(_ n: UINavigationController) -> UIInterfaceOrientationMask { .allButUpsideDown }
+    public func navigationControllerPreferredInterfaceOrientationForPresentation(_ n: UINavigationController) -> UIInterfaceOrientation { .portrait }
 }
 @MainActor @preconcurrency open class UINavigationController: UIViewController {
     @_foreign public nonisolated enum Operation: Int, Sendable { case none, push, pop }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { navigationBar.barStyle == .black ? .lightContent : super.preferredStatusBarStyle }
     private var all: [UIViewController] = [] {
         didSet {
             let v = viewIfLoaded as? Screens
@@ -610,6 +591,7 @@ extension UINavigationControllerDelegate {
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
     open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
+    open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
     open var visibleViewController: UIViewController? { presentedViewController ?? (topViewController as? UINavigationController)?.visibleViewController ?? topViewController }
     public internal(set) var navigationBar = UINavigationBar(), toolbar: UIToolbar! = UIToolbar()
@@ -731,7 +713,7 @@ extension UINavigationControllerDelegate {
                 if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.plate); list.append(b.sign) } }
                 return
             }
-            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
+            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
         }
         func show(_ c: UIViewController?) {
             if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }
@@ -780,8 +762,10 @@ extension UINavigationControllerDelegate {
                 there()
             }
             let ends = host.run(turn, pass) { away in
-                if let pass, own.going === pass { own.going = nil }
+                // Who is there now, or gone, can still ask what it was.
+                pass?.arrives()
                 if away { done() } else { comesBack() }
+                if let pass, own.going === pass { own.going = nil }
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
@@ -843,7 +827,7 @@ extension UINavigationControllerDelegate {
             turn?.marks()
             (room.layer.away, own.navigationBar.layer.away) = (turn != nil, turn != nil)
             setNeedsDisplay()
-            if let pass { UIView.animate(withDuration: PageTurn.lasts, delay: 0, options: .curveEaseInOut, animations: pass.goesAlong) }
+            if let pass { Swing.page.motion.run(pass.goesAlong, nil) }
             turn?.pull?.hears = { [weak pass] in pass?.letsGo($0) }
             let mine = turns
             return { [weak self] away in
@@ -930,4 +914,43 @@ extension UINavigationControllerDelegate {
         }
         override func traitCollectionDidChange(_ t: UITraitCollection?) { super.traitCollectionDidChange(t); own.hands?.turned() }
     }
+}
+extension UIBarButtonItem {
+    /// The system's own are called by what they do.
+    var said: String? {
+        if let own = words ?? title.flatMap({ $0.isEmpty ? nil : $0 }) ?? image?.accessibilityLabel, !own.isEmpty { return own }
+        switch kind {
+        case nil: return symbol.map(SymbolWords.low)
+        case .trash?: return "Delete"
+        case .done?: return "Done"
+        case .cancel?: return "Cancel"
+        case .stop?: return "Stop"
+        default: return symbol.map(SymbolWords.of)
+        }
+    }
+    var symbol: String? {
+        switch kind {
+        case nil: image?.symbolName
+        case .done?: "checkmark"
+        case .cancel?, .stop?, .close?: "xmark"
+        case .add?: "plus"
+        case .compose?: "square.and.pencil"
+        case .reply?: "arrowshape.turn.up.left"
+        case .action?: "square.and.arrow.up"
+        case .organize?: "folder"
+        case .bookmarks?: "book"
+        case .search?: "magnifyingglass"
+        case .refresh?: "arrow.clockwise"
+        case .camera?: "camera"
+        case .trash?: "trash"
+        case .play?: "play.fill"
+        case .pause?: "pause.fill"
+        case .rewind?: "backward.fill"
+        case .fastForward?: "forward.fill"
+        case .undo?: "arrow.uturn.backward"
+        case .redo?: "arrow.uturn.forward"
+        default: nil
+        }
+    }
+    var words: String? { switch kind { case .edit?: "Edit"; case .save?: "Save"; case nil where image == nil: title; default: nil } }
 }

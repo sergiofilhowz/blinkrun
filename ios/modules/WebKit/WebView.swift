@@ -1,10 +1,10 @@
 @_spi(Modules) import UIKit
-import Foundation
+@_spi(Modules) import Foundation
 
 /// Where a page is on its way, as WebKit keeps it: what the app has just asked for counts before all else, then what is being loaded, then what is there.
 struct Stand {
     enum Step { case provisional, committed, finished }
-    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false
+    var step = Step.finished, asked: (number: UInt32, url: String)?, coming = "", url = "", title = "", progress = 0.0, back = false, forward = false, theme: UInt32 = 0, origin = "null"
     var isLoading: Bool { asked != nil || step != .finished }
     var shown: String { asked?.url ?? (step == .provisional ? coming : url) }
     var done: Double { asked != nil ? 0.1 : progress }
@@ -17,11 +17,16 @@ struct Stand {
     public var scrollView: UIScrollView { scroll }
     private(set) lazy var content = WKContentView(self)
     public let backForwardList = WKBackForwardList()
-    open weak var navigationDelegate: (any WKNavigationDelegate)?
+    open weak var navigationDelegate: (any WKNavigationDelegate)? { didSet { let judges = Challenges.judges(navigationDelegate); if judges != self.judges { self.judges = judges; behaves() } } }
+    /// Whether it looks at servers' certificates
+    private var judges = false
     open weak var uiDelegate: (any WKUIDelegate)?
-    open var allowsBackForwardNavigationGestures = false, allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
+    open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
+    private var swipe: PageSwipe?
+    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false, obscuredContentInsets = UIEdgeInsets.zero
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
-    open var pageZoom: CGFloat = 1 { didSet { if pageZoom != 1 { unready("`pageZoom`") as Void } } }
+    /// How much larger the page is laid out than it says itself, in the same room
+    open var pageZoom: CGFloat = 1 { didSet { if pageZoom != oldValue { measures() } } }
     /// For a delegate that is no delegate: a page of SwiftUI's
     var keyboardComesByItself = false
     private var under: UIColor?, base: UIColor?
@@ -76,6 +81,7 @@ struct Stand {
         n.word(UInt32(c.schemes.count))
         for s in c.schemes.keys.sorted() { n.text(s) }
         Pages.tell(n)
+        if judges { behaves() }
         dresses()
         scripts()
         if !configuration.userContentController.rules.isEmpty { rules() }
@@ -86,19 +92,21 @@ struct Stand {
     private var ways: Note {
         var n = Note()
         let size = room, screen = UIScreen.main.bounds.size
-        for x in [size.width, size.height, screen.width, screen.height, pixels] { n.real(x) }
+        for x in [size.width / pageZoom, size.height / pageZoom, screen.width, screen.height, pixels] { n.real(x) }
         n.text(agent)
         n.text(Locale.preferredLanguages.first ?? "en-US")
         n.text(TimeZone.current.identifier)
-        n.flag(configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        // Each page is asked for with its own word on scripts.
+        n.flag(true)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         n.real(configuration.preferences.minimumFontSize)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
+        n.zoom = pageZoom
         more(&n)
         Pages.tell(n)
     }
@@ -134,15 +142,16 @@ struct Stand {
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
     private var room: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
-    private var told: (CGSize, CGFloat, Bool)?
+    private var told: (CGSize, CGFloat, Bool, CGFloat)?
     open override func layoutSubviews() { super.layoutSubviews(); measures() }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (room, pixels, isOpaque) else { return }
-        told = (room, pixels, isOpaque)
-        tells(.sizes) { n in n.real(room.width); n.real(room.height); n.real(pixels); n.flag(isOpaque) }
+        guard isOpen, told == nil || told! != (room, pixels, isOpaque, pageZoom) else { return }
+        if let told, told.3 != pageZoom { seen = (.zero, 0) }
+        told = (room, pixels, isOpaque, pageZoom)
+        tells(.sizes) { n in n.long(room.width); n.long(room.height); n.real(pixels); n.flag(isOpaque) }
         looksElsewhere()
     }
     private func dresses() {
@@ -162,14 +171,14 @@ struct Stand {
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
         guard seen != (at, zoom) else { return }
         seen = (at, zoom)
-        tells(.scrolls) { n in n.real(at.minX); n.real(at.minY); n.real(at.width); n.real(at.height); n.real(zoom * pageZoom) }
+        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom) }
     }
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
     /// What the scroll view does on the way to another size is nothing that the page hears of.
     private var isResizing = false
     private func takesSize(_ r: inout Reader) {
-        let size = CGSize(width: r.real(), height: r.real()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
+        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), least = r.real(), most = r.real(), was = scroll.zoomScale
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
@@ -205,7 +214,8 @@ struct Stand {
         if old.title != new.title { changed(\WKWebView.title, from: old.title, to: new.title) }
         if old.forward != new.forward { changed(\WKWebView.canGoForward, from: old.forward, to: new.forward) }
         if old.back != new.back { changed(\WKWebView.canGoBack, from: old.back, to: new.back) }
-        if stand.asked == nil, old.asked != nil || old.step != new.step { whenTurned?() }
+        if old.theme != new.theme { changed(\WKWebView.themeColor, from: Self.color(old.theme), to: themeColor) }
+        whenTurned?()
     }
     var whenTurned: (() -> Void)?
     open var url: URL? { stand.shown.isEmpty ? nil : URL(string: stand.shown) }
@@ -215,23 +225,36 @@ struct Stand {
     open var canGoBack: Bool { stand.back }
     open var canGoForward: Bool { stand.forward }
     open var hasOnlySecureContent: Bool { stand.url.hasPrefix("https:") }
-    open nonisolated var themeColor: UIColor? { nil }
+    /// What the page says by `<meta name=theme-color>`
+    open nonisolated var themeColor: UIColor? { MainActor.assumeIsolated { Self.color(stand.theme) } }
+    private static func color(_ c: UInt32) -> UIColor? { c == 0 ? nil : UIColor(red: CGFloat(c >> 24) / 255, green: CGFloat(c >> 16 & 255) / 255, blue: CGFloat(c >> 8 & 255) / 255, alpha: CGFloat(c & 255) / 255) }
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
+    /// Whether all of the document has come: what is drawn from then on is more than its beginning.
+    private var isRead = false, hasAnswer = false, begun = ContinuousClock.now
     private func trip(_ id: UInt32) -> WKNavigation { if let n = trips[id] { return n }; let n = WKNavigation(); trips[id] = n; return n }
     func frame(_ number: UInt32, _ url: String? = nil) -> WKFrameInfo {
-        let here = url ?? (number == 1 ? stand.url : ""), r = here.isEmpty ? frames[number] : URL(string: here).map { URLRequest(url: $0) }
-        return WKFrameInfo(number, r ?? URLRequest(url: URL(string: "about:blank")!), self)
+        let blank = URL(string: "about:blank")!, top = WKSecurityOrigin(stand.origin)
+        if number == 1 { return WKFrameInfo(number, URLRequest(url: URL(string: url ?? stand.url) ?? blank), top, self) }
+        let r = url.map { URL(string: $0).map { URLRequest(url: $0) } } ?? frames[number]
+        // A blank document in a page is that page's.
+        guard let r, let u = r.url, u.scheme != "about" else { return WKFrameInfo(number, r ?? URLRequest(url: .nothing), top, self) }
+        return WKFrameInfo(number, r, WKSecurityOrigin(u.scheme == "data" ? "null" : u.absoluteString), self)
     }
 
     func hears(_ kind: Says, _ r: inout Reader) {
+        r.zoom = pageZoom
         switch kind {
-        case .tiles: let c = content.takes(&r); if c != base { base = c; wears() }
+        case .tiles:
+            let c = content.takes(&r)
+            if c != base { base = c; wears() }
+            swipe?.isDrawn()
+            if isRead, stand.step == .committed, begun.duration(to: .now) > .milliseconds(100) { turns { $0.progress = max($0.progress, 0.8) } }
         case .size: takesSize(&r)
         case .scroll:
             let i = scroll.adjustedContentInset, k = scroll.zoomScale
-            scroll.setContentOffset(CGPoint(x: r.real() * k - i.left, y: r.real() * k - i.top), animated: false)
+            scroll.setContentOffset(CGPoint(x: r.long() * k - i.left, y: r.long() * k - i.top), animated: false)
         case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
@@ -240,6 +263,7 @@ struct Stand {
             if id != 0 { trips[id] = t; t?.number = n } else if stand.asked?.number == n { turns { $0.asked = nil } }
         case .begun:
             let t = trip(r.word())
+            hasAnswer = false
             turns { s in if let a = s.asked, a.number == t.number { s.coming = a.url; s.asked = nil }; s.step = .provisional; s.progress = 0.1 }
             navigationDelegate?.webView(self, didStartProvisionalNavigation: t)
         case .moved:
@@ -250,40 +274,54 @@ struct Stand {
             let id = r.word(), t = trip(id), to = r.text()
             trips[id] = nil
             here = t
-            turns { s in if s.url != to { (s.url, s.title) = (to, "") }; s.step = .committed; s.progress = max(s.progress, 0.5) }
+            (isRead, begun) = (false, .now)
+            turns { s in s.url = to; s.step = .committed; if hasAnswer { s.progress = max(s.progress, 0.5) } }
             navigationDelegate?.webView(self, didCommit: t)
-        case .read: turns { s in if s.step == .committed { s.progress = 0.8 } }
+        case .read: isRead = true
         case .finished:
             guard let t = here else { return }
             here = nil
             turns { s in if s.step == .committed { s.step = .finished; s.progress = 1 } }
             navigationDelegate?.webView(self, didFinish: t)
         case .failed:
+            swipe?.leaves()
             let id = r.word(), url = r.text(), e = Trouble.of(r.text(), url)
             guard let t = trips.removeValue(forKey: id) else {
                 // What is there was stopped before it was whole.
                 guard let t = here else { return }
                 here = nil
-                turns { $0.step = .finished }
+                turns { s in (s.step, s.progress) = (.finished, 1) }
                 navigationDelegate?.webView(self, didFail: t, withError: e)
                 return
             }
             let hasBegun = stand.step == .provisional && stand.asked?.number != t.number
-            turns { s in if s.asked?.number == t.number { s.asked = nil } else if hasBegun { s.step = .finished } }
-            if hasBegun { navigationDelegate?.webView(self, didFailProvisionalNavigation: t, withError: e) }
+            // WebKit itself goes on saying that it loads when nothing has come yet of what is stopped.
+            guard hasBegun else { return }
+            turns { $0.step = .finished }
+            navigationDelegate?.webView(self, didFailProvisionalNavigation: t, withError: e)
+            turns { $0.progress = 1 }
         case .state:
-            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag()
-            turns { s in (s.url, s.title, s.back, s.forward) = (url, title, back, forward) }
+            let url = r.text(), title = r.text(), back = r.flag(), forward = r.flag(), theme = r.word(), origin = r.text()
+            turns { s in (s.back, s.forward) = (back, forward) }
+            // The list of pages tells it once more, but later: who hears the title finds it there too.
+            if let i = backForwardList.currentItem, i.url.absoluteString == url, !title.isEmpty { i.title = title }
+            turns { s in (s.url, s.title, s.theme, s.origin) = (url, title, theme, origin) }
         case .result: answers(&r)
         case .message: posts(&r)
         case .dialog: asks(&r)
         case .popup: opensAnother(&r)
         case .focus: content.focuses(&r)
-        case .history: backForwardList.takes(&r)
+        case .history:
+            let was = backForwardList.currentItem
+            backForwardList.takes(&r)
+            // The page that is left is still what is drawn.
+            if let swipe, backForwardList.currentItem !== was { was?.picture = swipe.picture(); backForwardList.thins(); swipe.came() }
+            whenTurned?()
         case .closed: uiDelegate?.webViewDidClose(self)
         case .chooses: Choice.begins(&r, in: self)
+        case .goesWithin: asksToMove(&r)
         case .missing: unready("a page's \(r.text())") as Void
-        case .answer, .task, .taskEnds, .cookiesMoved, .kept: break
+        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
         }
     }
 
@@ -297,15 +335,20 @@ struct Stand {
         turns { $0.asked = (n, url) }
         return (n, t)
     }
+    /// As a page reads it: without what leads nowhere
+    private static func written(_ u: URL) -> String {
+        let s = u.standardized, isBare = ["http", "https"].contains(s.scheme) && s.path.isEmpty && s.query == nil && s.fragment == nil
+        return isBare ? s.absoluteString + "/" : s.absoluteString
+    }
     @discardableResult open func load(_ r: URLRequest) -> WKNavigation? {
         guard let url = r.url else { return nil }
-        let (n, t) = begins(url.absoluteString)
+        let (n, t) = begins(Self.written(url))
         tells(.loads) { o in o.word(n); o.text(url.absoluteString); o.text(r.httpMethod ?? "GET"); o.data([UInt8](r.httpBody ?? Data())); o.fields((r.allHTTPHeaderFields ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }) }
         return t
     }
     /// What an app gives as a page is no place of the history, unless it stands for an answer to a request.
     private func show(_ d: [UInt8], _ kind: String, _ url: URL?, stays: Bool = false) -> WKNavigation {
-        let at = url.map { $0.absoluteString.isEmpty ? "about:blank" : $0.absoluteString } ?? "about:blank", (n, t) = begins(at)
+        let at = url.map { $0.absoluteString.isEmpty ? "about:blank" : Self.written($0) } ?? "about:blank", (n, t) = begins(at)
         tells(.shows) { o in o.word(n); o.text(at); o.text(kind); o.data(d); o.flag(stays) }
         return t
     }
@@ -335,10 +378,33 @@ struct Stand {
         tells(.goes) { o in o.word(n); o.word(UInt32(bitPattern: Int32(by))) }
         return t
     }
+    /// Where the view has been, how far down and with what state of the page's own, as bytes that an app may write to a file
+    open var interactionState: Any? {
+        get {
+            guard isOpen else { return Data(Self.kept + [UInt8](repeating: 0, count: 8)) }
+            let n = Pages.number()
+            guard var r = Pages.ask({ var o = Note(.keeps, id); o.word(n); return o }(), n) else { return nil }
+            return Data(Self.kept + r.rest())
+        }
+        set {
+            guard let d = newValue as? Data, d.starts(with: Self.kept) else { return }
+            let places = [UInt8](d.dropFirst(Self.kept.count))
+            var r = Reader(places)
+            let list = WKBackForwardList()
+            list.recalls(&r)
+            guard let to = list.currentItem else { return }
+            r = Reader(places)
+            backForwardList.recalls(&r)
+            let (n, _) = begins(to.url.absoluteString)
+            turns { ($0.back, $0.forward) = (backForwardList.backItem != nil, backForwardList.forwardItem != nil) }
+            tells(.recalls) { o in o.word(n); o.adds(bytes: places) }
+        }
+    }
+    private static let kept = Array("blinkrun places 1\n".utf8)
     open func stopLoading() { if isOpen { tells(.stops) { _ in } } }
 
     private func decides(_ r: inout Reader) {
-        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), isWindow = r.flag(), url = r.text()
+        let question = r.word(), id = r.word(), cause = r.byte(), frame = r.word(), from = r.word(), isWindow = r.flag(), isFile = r.flag(), url = r.text()
         var q = URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!)
         q.httpMethod = r.text()
         let body = r.data()
@@ -348,31 +414,46 @@ struct Stand {
         let isOurs = frame == 1 && !isWindow && stand.asked != nil && trips[id]?.number == stand.asked!.number, to = self.frame(frame, frame == 1 ? nil : frames[frame]?.url?.absoluteString ?? "")
         if frame == 1, !isOurs, !isWindow { trip(id).number = 0; turns { $0.coming = url } }
         if !isWindow { frames[frame] = q }
-        let a = WKNavigationAction(to, isWindow ? nil : to, Self.types[Int(cause)], q, false)
+        let a = WKNavigationAction(from == 0 || from == frame ? to : self.frame(from), isWindow ? nil : to, Self.types[Int(cause)], q, isFile)
         if isWindow { wished = a }
-        func say(_ p: WKNavigationActionPolicy) {
-            if p == .download { unready("a download out of a web page") as Void }
+        func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
             if p != .allow, isOurs { turns { $0.asked = nil } }
+            if p == .allow, frame == 1, how.preferredContentMode == .desktop { unready("a web page as on a Mac (`preferredContentMode`)") as Void }
+            let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.flag(p == .allow)
+            n.byte(saved != nil ? 2 : p != .allow ? 0 : frame == 1 && !how.allowsContentJavaScript ? 3 : 1)
+            if let saved { n.word(saved.number) }
             Pages.tell(n)
+            if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
         }
+        let usual = configuration.defaultWebpagePreferences.copied
+        guard let d = navigationDelegate else { return say(isFile ? .download : .allow, usual) }
+        let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0, $0.1) }
+        d.webView(self, decidePolicyFor: a, preferences: usual) { p, c in owed.say((p, c)) }
+    }
+    /// Another place of the page that is there: it stands still until the app has said whether it may go.
+    private func asksToMove(_ r: inout Reader) {
+        let frame = r.word(), cause = r.byte(), to = self.frame(frame)
+        var q = URLRequest(url: URL(string: r.text()) ?? URL(string: "about:blank")!)
+        q.mainDocumentURL = frame == 1 ? q.url : URL(string: stand.url)
+        func say(_ p: WKNavigationActionPolicy) { Pages.answer([p == .allow ? 1 : 0]) }
         guard let d = navigationDelegate else { return say(.allow) }
-        let owed = Owed<(WKNavigationActionPolicy, WKWebpagePreferences)>("webView:decidePolicyForNavigationAction:decisionHandler:", d) { say($0.0) }
-        d.webView(self, decidePolicyFor: a, preferences: configuration.defaultWebpagePreferences) { p, c in owed.say((p, c)) }
+        let owed = Owed<WKNavigationActionPolicy>("webView:decidePolicyForNavigationAction:decisionHandler:", d, say)
+        d.webView(self, decidePolicyFor: WKNavigationAction(to, to, Self.types[Int(cause)], q, false), preferences: configuration.defaultWebpagePreferences.copied) { p, _ in owed.say(p) }
     }
     private func shows(_ r: inout Reader) {
-        let question = r.word(), frame = r.word(), url = URL(string: r.text()) ?? URL(string: "about:blank")!, status = Int(r.word()), isHTTP = r.flag(), fields = r.fields(), can = r.flag()
-        let all = Dictionary(fields) { $0 + ", " + $1 }, kind = all.first { $0.key.lowercased() == "content-type" }?.value.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
-        let plain = URLResponse(url: url, mimeType: kind.first, expectedContentLength: all.first { $0.key.lowercased() == "content-length" }.flatMap { Int($0.value) } ?? -1, textEncodingName: kind.dropFirst().first { $0.lowercased().hasPrefix("charset=") }.map { String($0.dropFirst(8)) })
-        let a = WKNavigationResponse(frame == 1, isHTTP ? HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: all) ?? plain : plain, can)
+        let question = r.word(), frame = r.word(), (answer, _) = r.answer(), can = r.flag()
+        let a = WKNavigationResponse(frame == 1, answer, can)
+        if frame == 1 { hasAnswer = true }
         func say(_ p: WKNavigationResponsePolicy) {
-            if p == .download { unready("a download out of a web page") as Void }
+            let saved = p == .download ? WKDownload(frames[frame] ?? answer.url.map { URLRequest(url: $0) }, self.frame(frame), self, byUser: false) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.flag(p == .allow)
+            n.byte(saved != nil ? 2 : p == .allow ? 1 : 0)
+            if let saved { n.word(saved.number) }
             Pages.tell(n)
+            if let saved { navigationDelegate?.webView(self, navigationResponse: a, didBecome: saved) }
         }
         guard let d = navigationDelegate else { return say(can ? .allow : .cancel) }
         let owed = Owed<WKNavigationResponsePolicy>("webView:decidePolicyForNavigationResponse:decisionHandler:", d, say)
@@ -403,7 +484,7 @@ struct Stand {
         let a = cause == 0 ? nil : wished
         wished = nil
         var n = Note()
-        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? URL(string: "about:blank")!), false), windowFeatures: f) {
+        if let w = uiDelegate?.webView(self, createWebViewWith: c, for: a ?? WKNavigationAction(from, nil, .other, URLRequest(url: URL(string: url) ?? .nothing), false), windowFeatures: f) {
             if w.configuration.window != tab { NSException(name: .internalInconsistencyException, reason: "Returned WKWebView was not created with the given configuration.", userInfo: nil).raise() }
             w.opens()
             n.flag(true)
@@ -471,13 +552,13 @@ struct Stand {
         guard part.width > 0, part.height > 0, width > 0 else { return DispatchQueue.main.async { MainActor.assumeIsolated { done(nil, WKError(.unknown, "An unknown error occurred")) } } }
         opens()
         measures()
-        let dots = pixels, zoom = k * width / part.width * dots
-        let n = Pages.later { r in
-            let image = CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))
-            done(UIImage(cgImage: image, scale: dots, orientation: .up), nil)
-        }
-        let at = CGPoint(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k)
-        tells(.snaps) { o in o.word(n); o.real(at.x); o.real(at.y); o.real(part.width / k); o.real(part.height / k); o.real(zoom) }
+        let dots = pixels, at = CGRect(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k, width: part.width / k, height: part.height / k)
+        snaps(at, k * width / part.width * dots, opaque: isOpaque) { done(UIImage(cgImage: $0, scale: dots, orientation: .up), nil) }
+    }
+    /// A part of the page, in points of its own, with so many dots for each
+    func snaps(_ part: CGRect, _ dots: CGFloat, opaque: Bool, _ done: @escaping (CGImage) -> Void) {
+        let n = Pages.later { r in done(CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))) }
+        tells(.snaps) { o in o.word(n); o.long(part.minX); o.long(part.minY); o.long(part.width); o.long(part.height); o.real(dots * pageZoom); o.flag(opaque) }
     }
     open func takeSnapshot(configuration c: WKSnapshotConfiguration?) async throws -> UIImage { try await withCheckedThrowingContinuation { k in takeSnapshot(with: c) { i, e in if let i { k.resume(returning: i) } else { k.resume(throwing: e!) } } } }
     open func find(_ s: String, configuration c: WKFindConfiguration = .init(), completionHandler done: @escaping @MainActor (WKFindResult) -> Void) {
@@ -494,14 +575,14 @@ struct Stand {
         var n = Note(.reads, id)
         n.word(number)
         guard var r = Pages.ask(n, number) else { return nil }
+        r.zoom = pageZoom
         return PagePiece.all(&r, in: content)
     }
 
     // MARK: What isn't there yet
 
-    open var interactionState: Any? { get { unready("what a page was at") } set { unready("what a page was at") as Void } }
-    open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { unready("the PDF of a web page") }
-    open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { unready("the PDF of a web page") as Void }
+    open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
+    open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
     open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func setAllMediaPlaybackSuspended(_ on: Bool, completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     open func pauseAllMediaPlayback(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
@@ -515,10 +596,18 @@ enum Trouble {
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
         let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
-        let (domain, code, words) = said == "interrupted" ? ("WebKitErrorDomain", 102, "Frame load interrupted") : said == "blocked" ? ("WebKitErrorDomain", 104, "The URL was blocked by a content blocker") : known.map { (NSURLErrorDomain, $0.1, $0.2) } ?? (NSURLErrorDomain, -1, "unknown error")
-        var more: [String: Any] = [NSLocalizedDescriptionKey: words, NSURLErrorFailingURLStringErrorKey: url]
+        var more: [String: Any] = [:]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
-        return NSError(domain: domain, code: code, userInfo: more)
+        // Those of WebKit's own say less than those of the network.
+        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port")][said]
+        if let own {
+            more[NSLocalizedDescriptionKey] = own.1
+            return NSError(domain: "WebKitErrorDomain", code: own.0, userInfo: more)
+        }
+        if known?.1 == NSURLErrorCancelled { return NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled, userInfo: more) }
+        more[NSLocalizedDescriptionKey] = known?.2 ?? "unknown error"
+        more[NSURLErrorFailingURLStringErrorKey] = url
+        return NSError(domain: NSURLErrorDomain, code: known?.1 ?? -1, userInfo: more)
     }
     private static let all: [(String, Int, String)] = [
         ("ABORTED", -999, "cancelled"), ("TIMED_OUT", -1001, "The request timed out."), ("CONNECTION_TIMED_OUT", -1001, "The request timed out."), ("UNKNOWN_URL_SCHEME", -1002, "unsupported URL"), ("INVALID_URL", -1000, "bad URL"),

@@ -7,6 +7,9 @@ public protocol NSObjectProtocol: AnyObject {
     var hash: Int { get }
     func `self`() -> Self
     func isProxy() -> Bool
+    func isKind(of type: AnyClass) -> Bool
+    func isMember(of type: AnyClass) -> Bool
+    func responds(to selector: Selector!) -> Bool
     var description: String { get }
     var debugDescription: String { get }
 }
@@ -21,13 +24,10 @@ extension NSCopying { public func copy() -> Any { copy(with: nil) } }
 public protocol NSMutableCopying { func mutableCopy(with zone: NSZone?) -> Any }
 extension NSMutableCopying { public func mutableCopy() -> Any { mutableCopy(with: nil) } }
 
-/// The name that Apple has for a class: that of a class of Foundation goes without its module.
+/// The name that the runtime of Objective-C has for a class.
 func className(_ type: Any.Type) -> String {
     let given = _objcClass(type)
-    if !given.isEmpty { return given }
-    let name = String(reflecting: type), own = String(reflecting: NSObject.self)
-    let module = own.utf8.count - "NSObject".utf8.count
-    return name.utf8.starts(with: own.utf8.prefix(module)) ? String(decoding: name.utf8.dropFirst(module), as: UTF8.self) : name
+    return given.isEmpty ? _nameInside(String(reflecting: type)) : given
 }
 public func NSStringFromClass(_ type: AnyClass) -> String { className(type) }
 
@@ -115,6 +115,10 @@ open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open override var hash: Int { 0 }
     open override var description: String { "<null>" }
 }
+
+/// What a `nil` is as an object
+private let null = NSNull()
+func _nullObject() -> AnyObject { null }
 
 /// A Swift value that no class of Apple's stands for, where only an object will do.
 final class SwiftValue: NSObject, NSCopying {

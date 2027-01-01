@@ -110,7 +110,9 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
 
     // MARK: Writing
 
-    private func phrase(_ s: String) -> String {
+    private func phrase(_ text: String) -> String {
+        // What is written from the right stands apart in a phrase that isn't.
+        let s = !(includesTimeRemainingPhrase || includesApproximationPhrase) || LocaleData.startsFromLeft(text) ? text : "\u{2068}\(text)\u{2069}"
         let s = includesTimeRemainingPhrase ? s + " remaining" : s
         return includesApproximationPhrase ? "About " + s : s
     }
@@ -136,7 +138,9 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
                 var j = i + 1
                 if units[i] >= 4 { while j < n.count, units[j] == units[j - 1] + 1 { j += 1 } }
                 if j - i > 1 || units[i] >= 4 && n.count == 1 && !includesTimeRemainingPhrase && !includesApproximationPhrase {
-                    out.append((i..<j).map { figures($0, least: pad || $0 > i ? 2 : 1) }.joined(separator: ":"))
+                    // `h:mm:ss`, or with a point between them, or with two figures for the first.
+                    let way = l.list("ud"), form = j - i == 1 || way.count < 3 ? "h:m" : way[j - i == 3 ? 1 : units[i] == 4 ? 0 : 2]
+                    out.append((i..<j).map { figures($0, least: pad || $0 > i || form.utf8.dropFirst().first == form.utf8.first ? 2 : 1) }.joined(separator: form.contains(".") ? "." : ":"))
                 } else { out.append(one(i, "un", figures(i))) }
                 i = j
             }

@@ -88,7 +88,7 @@ struct Ground {
         let s = size(p)
         var at = at
         // Everything is laid out from the leading edge: where that is the right one, it is turned over here.
-        if let over, over.turned { let r = over.canvas === g.canvas ? over.frame : g.whole; at.x = r.minX + r.maxX - at.x - s.width }
+        if let over, over.turned { at.x = over.mirrored(CGRect(origin: at, size: s), g).minX }
         if let host = node?.host {
             host.count()
             if turn != host.turn {
@@ -100,9 +100,17 @@ struct Ground {
         (spot, proposal, self.over, canvas) = (CGRect(origin: at, size: s), p, over, g.canvas)
         place(g)
     }
+    /// Where a room in this box is, that was counted from the leading edge
+    final func mirrored(_ r: CGRect, _ g: Ground) -> CGRect {
+        guard turned else { return r }
+        let all = canvas === g.canvas ? frame : g.whole
+        return CGRect(x: all.minX + all.maxX - r.maxX, y: r.minY, width: r.width, height: r.height)
+    }
     /// Puts those inside it, by its `frame`.
     func place(_ g: Ground) {}
     var inside: [Box] { [] }
+    /// The same, as they are read.
+    var read: [Box] { inside }
     /// A guide that something in it says for itself, when it is offered `p`.
     func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { nil }
     /// The same, remembered as the size is: every stack asks all that is in it.
@@ -214,7 +222,11 @@ final class Stack: Arranged {
         super.init(all, node)
         for one in all { one.along = axis }
     }
-    override var rims: ViewSpacing { .row(axis, all.map(\.rims)) }
+    override var rims: ViewSpacing {
+        // One of spacers alone has nothing only at the ends, where they are.
+        if !all.isEmpty, all.allSatisfy(\.isSpacer) { var s = ViewSpacing(); if axis == .vertical { (s.top, s.bottom) = ([], []) } else { (s.leading, s.trailing) = ([], []) }; return s }
+        return .row(axis, all.map(\.rims))
+    }
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         let across = p[axis.other], gaps = zip(all, all.dropFirst()).map { gap ?? $0.rims.distance(to: $1.rims, along: axis) }
@@ -645,6 +657,8 @@ final class Inset: Around {
     let isBar: Bool
     init(_ bar: [Box], _ e: Edge, _ a: Alignment, _ gap: CGFloat?, _ own: Box, _ n: Node, isBar: Bool = false) { (self.bar, edge, alignment, self.gap, self.isBar) = (bar, e, a, gap ?? 8, isBar && !bar.isEmpty); super.init(own, n) }
     override var inside: [Box] { [own] + bar }
+    /// A bar at the top is read before what is under it.
+    override var read: [Box] { isBar && (edge == .top || edge == .leading) ? bar + [own] : inside }
     private var axis: Axis { edge == .top || edge == .bottom ? .vertical : .horizontal }
     /// It is as wide as the wider of the two.
     private func wide(_ p: ProposedViewSize) -> CGFloat { bar.map { $0.size(ProposedViewSize(axis, nil, p[axis.other]))[axis.other] }.max() ?? 0 }

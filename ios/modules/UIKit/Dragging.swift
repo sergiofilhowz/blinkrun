@@ -39,12 +39,18 @@ import CoreGraphics
     var allowsMoveOperation: Bool { get }
     var isRestrictedToDraggingApplication: Bool { get }
     func hasItemsConforming(toTypeIdentifiers: [String]) -> Bool
-    func canLoadObjects<T>(ofClass: T.Type) -> Bool
+    func canLoadObjects(ofClass: any NSItemProviderReading.Type) -> Bool
 }
 @MainActor @preconcurrency public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
 @MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession {
     var localDragSession: (any UIDragSession)? { get }
-    @discardableResult func loadObjects<T>(ofClass: T.Type, completion: @escaping ([T]) -> Void) -> Progress
+    @discardableResult func loadObjects(ofClass: any NSItemProviderReading.Type, completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress
+}
+extension UIDragDropSession { public func canLoadObjects<T>(ofClass: T.Type) -> Bool where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { canLoadObjects(ofClass: T._ObjectiveCType.self) } }
+extension UIDropSession {
+    @discardableResult public func loadObjects<T>(ofClass: T.Type, completion: @escaping ([T]) -> Void) -> Progress where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading {
+        loadObjects(ofClass: T._ObjectiveCType.self) { completion($0.compactMap { ($0 as? T._ObjectiveCType).map { T._unconditionallyBridgeFromObjectiveC($0) } }) }
+    }
 }
 @MainActor @preconcurrency public class UIDropProposal: NSObject { public let operation: UIDropOperation; public var isPrecise = false, prefersFullSizePreview = false; public init(operation: UIDropOperation) { self.operation = operation } }
 
@@ -320,18 +326,17 @@ extension DragPicture {
     public var localDragSession: (any UIDragSession)? { self }
     public func location(in v: UIView) -> CGPoint { v.convert(at, from: nil) }
     public func hasItemsConforming(toTypeIdentifiers ids: [String]) -> Bool { items.contains { i in ids.contains { i.itemProvider.hasItemConformingToTypeIdentifier($0) } } }
-    public func canLoadObjects<T>(ofClass: T.Type) -> Bool { items.contains { $0.itemProvider.canLoadObject(ofClass: T.self) } }
-    @discardableResult public func loadObjects<T>(ofClass: T.Type, completion: @escaping ([T]) -> Void) -> Progress {
-        let from = items.map(\.itemProvider).filter { $0.canLoadObject(ofClass: T.self) }
+    public func canLoadObjects(ofClass c: any NSItemProviderReading.Type) -> Bool { items.contains { $0.itemProvider.canLoadObject(ofClass: c) } }
+    @discardableResult public func loadObjects(ofClass c: any NSItemProviderReading.Type, completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress {
+        let from = items.map(\.itemProvider).filter { $0.canLoadObject(ofClass: c) }
         // In their order, whichever is there first.
-        final class Found: @unchecked Sendable { var all: [T?], left: Int, done: ([T]) -> Void = { _ in }; init(_ n: Int) { (all, left) = (Array(repeating: nil, count: n), n) } }
-        let found = Found(from.count), whole = Progress(totalUnitCount: Int64(from.count))
-        found.done = completion
+        final class Found: @unchecked Sendable { var all: [(any NSItemProviderReading)?], left: Int; let done: ([any NSItemProviderReading]) -> Void; init(_ n: Int, _ f: @escaping ([any NSItemProviderReading]) -> Void) { (all, left, done) = (Array(repeating: nil, count: n), n, f) } }
+        let found = Found(from.count, completion), whole = Progress(totalUnitCount: Int64(from.count))
         if from.isEmpty { completion([]) }
         for (i, one) in from.enumerated() {
-            one.loadObject(ofClass: T.self) { o, _ in
+            one.loadObject(ofClass: c) { o, _ in
                 nonisolated(unsafe) let o = o
-                DispatchQueue.main.async { found.all[i] = o; found.left -= 1; if found.left == 0 { found.done(found.all.compactMap { $0 }) } }
+                DispatchQueue.main.async { found.all[i] = o; found.left -= 1; whole.completedUnitCount += 1; if found.left == 0 { found.done(found.all.compactMap { $0 }) } }
             }
         }
         return whole

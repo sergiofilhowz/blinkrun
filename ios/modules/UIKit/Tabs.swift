@@ -4,12 +4,17 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
 /// What a button of a bar and a tab have in common.
-@MainActor @preconcurrency open class UIBarItem: NSObject {
+@MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public override init() { super.init() }
     open var title: String? { didSet { changed() } }
     open var image: UIImage? { didSet { changed() } }
     open var isEnabled = true { didSet { changed() } }
     open var tag = 0, landscapeImagePhone: UIImage?, largeContentSizeImage: UIImage?, imageInsets = UIEdgeInsets.zero, landscapeImagePhoneInsets = UIEdgeInsets.zero, largeContentSizeImageInsets = UIEdgeInsets.zero
+    /// It is no view, but what shows it says these for it. Its own, so that a class may answer them by itself.
+    open var accessibilityLabel: String? { get { Told.of(self)?.label ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label = newValue } } }
+    open var accessibilityHint: String? { get { Told.of(self)?.hint } set { Told.say(self) { $0.hint = newValue } } }
+    open var accessibilityValue: String? { get { Told.of(self)?.value } set { Told.say(self) { $0.value = newValue } } }
+    open var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } }
     /// Whoever shows it looks again.
     var shows: [() -> Void] = []
     func changed() { shows.forEach { $0() } }
@@ -77,6 +82,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         init(_ i: UITabBarItem, _ b: UITabBar) { (item, bar) = (i, b); super.init(frame: .zero); isUserInteractionEnabled = false }
         required init?(coder: NSCoder) { nil }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { bar.paint(self, into: list, scale: scale) }
+        override var standsFor: NSObject? { item }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (item.words, item.badgeValue.map { n in Int(n).map { "\($0) item" + ($0 == 1 ? "" : "s") } ?? n }, bar.selectedItem === item ? [.button, .selected] : .button) }
         override var part: AskedPart? {
             let p = item.picture(false).map { i -> NSObject in let lies = bounds.height < 50; return AskedPiece(self, .image, i.symbolName.map(SymbolWords.low), name: i.symbolName, Looks.place(i, middle: CGPoint(x: lies ? 6 + i.size.width / 2 : bounds.midX, y: lies || item.words.isEmpty ? bounds.midY : Looks.tabMiddle), scale: max(1, traitCollection.displayScale))) }
@@ -115,7 +121,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
 
     // MARK: Where
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window == nil ? 0 : safeAreaInsets.bottom)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? 0)) }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: BarSize.tabs + (window?.safeAreaInsets.bottom ?? Phone.current.safeArea.bottom)) }
     /// The piece of glass
     private var plate = CGRect.zero
@@ -148,7 +154,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         let i = o.item, on = i === selectedItem, t = traitCollection, look = (i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? standardAppearance).stackedLayoutAppearance, s = on ? look.selected : i.isEnabled ? look.normal : look.disabled
         let said = s.titleTextAttributes.merging(i.looks[on ? .selected : i.isEnabled ? .normal : .disabled] ?? i.looks[.normal] ?? [:]) { $1 }
         let usual: UIColor = on ? tintColor : i.isEnabled ? unselectedItemTintColor ?? .label : .tertiaryLabel
-        Looks.tab(into: list, in: o.bounds, i.picture(on), i.words, badge: i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
+        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), i.words, badge: i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
     }
 
     // MARK: Fingers

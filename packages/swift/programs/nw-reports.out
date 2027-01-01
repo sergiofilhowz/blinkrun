@@ -1,0 +1,46 @@
+-- what the parameters refuse
+plain ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, attribution: developer
+loopback ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, attribution: developer
+wifi ["waiting(POSIXErrorCode(rawValue: 50): Network is down)", "path unsatisfied [\"lo0\"] notAvailable", "preparing", "waiting(POSIXErrorCode(rawValue: 50): Network is down)"]
+    unsatisfied false true tcp, attribution: developer
+cellular ["waiting(POSIXErrorCode(rawValue: 50): Network is down)", "path unsatisfied [\"lo0\"] notAvailable", "preparing", "waiting(POSIXErrorCode(rawValue: 50): Network is down)"]
+    unsatisfied false true tcp, attribution: developer
+no loopback ["waiting(POSIXErrorCode(rawValue: 50): Network is down)", "path unsatisfied [\"lo0\"] notAvailable", "preparing", "waiting(POSIXErrorCode(rawValue: 50): Network is down)"]
+    unsatisfied false true tcp, attribution: developer
+no wifi ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, no cellular, attribution: developer
+no expensive ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, no expensive, attribution: developer
+no constrained ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, no constrained, attribution: developer
+local only ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, attribution: developer
+peer to peer ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, attribution: developer
+a port of its own ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, local: 0.0.0.0:47313, attribution: developer
+an address that isn't here ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, local: 192.0.2.1:0, attribution: developer
+another family ["path satisfied [\"lo0\"] notAvailable", "preparing", "ready"]
+    satisfied false true tcp, local: ::1.0, attribution: developer
+-- how they are written
+tcp, attribution: developer
+udp, attribution: developer
+tcp, tls, attribution: developer
+udp, tls, attribution: developer
+generic, attribution: developer
+tcp, traffic class: 200, multipath service: handover, fast-open, prefer no proxy, attribution: website
+tcp, traffic class: 200, multipath service: handover, fast-open, prefer no proxy, attribution: website
+tcp, local: 127.0.0.1:0, attribution: developer
+tcp tls ip udp WebSocket tcp true
+-- what a connection says of itself
+before the start true
+true true true 0 false false nil ["tcp false false"] 0
+true
+true 1 lo0 1000 1000 1000 1000 true true 0 0 0 true true false lo0
+true 1 lo0 1000 1000 1000 1000 true true 0 0 0 true true false lo0
+after the end false
+0 ["cache true 2 false"]
+exit 0

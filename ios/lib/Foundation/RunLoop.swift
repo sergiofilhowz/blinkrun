@@ -28,6 +28,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
     private var blocks: [(modes: Set<Mode>, body: () -> Void)] = []
     private var ports: [(port: Port, modes: Set<Mode>)] = []
     var observers: [CFRunLoopObserver] = []
+    fileprivate var sources: [(source: CFRunLoopSource, modes: Set<Mode>)] = []
     private var common: Set<Mode> = [.default, .tracking]
     private var stopped = false, justServed = false
     public private(set) var currentMode: Mode?
@@ -70,7 +71,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
         if let next = nextTime(mode) { return Date(timeIntervalSinceNow: next == .max ? 1e9 : (Double(next) - Double(_now(0))) / 1e9) }
         return hasNothing(mode) ? nil : .distantFuture
     }
-    private func hasNothing(_ mode: Mode) -> Bool { !isMain && !timers.contains { covers($0.modes, mode) } && !blocks.contains { covers($0.modes, mode) } && !ports.contains { covers($0.modes, mode) } }
+    private func hasNothing(_ mode: Mode) -> Bool { !isMain && !timers.contains { covers($0.modes, mode) } && !blocks.contains { covers($0.modes, mode) } && !ports.contains { covers($0.modes, mode) } && !sources.contains { covers($0.modes, mode) } }
 
     enum End { case finished, stopped, timedOut, handled }
     /// As Apple's loop: observers, blocks, the main queue, timers, and a rest when there was nothing.
@@ -89,10 +90,11 @@ open class RunLoop: NSObject, @unchecked Sendable {
             tell(.beforeSources, mode)
             var served = false
             doBlocks(mode)
+            if serveSources(mode) { served = true; doBlocks(mode) }
             let late = _now(0) >= until
             if isMain, !justServed, _Main.serve() { served = true } else {
                 // Each other stack that can go on does so before this one is said to have nothing to do.
-                if late { _yieldStack() } else {
+                if late || served { _yieldStack() } else {
                     tell(.beforeWaiting, mode)
                     rest(mode, until)
                     tell(.afterWaiting, mode)
@@ -109,7 +111,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
     }
     private func rest(_ mode: Mode, _ until: UInt64) {
         while true {
-            if stopped || (isMain && _Main.hasWork) || blocks.contains(where: { covers($0.modes, mode) }) { return }
+            if stopped || (isMain && _Main.hasWork) || sources.contains(where: { $0.source.isSignaled && covers($0.modes, mode) }) || blocks.contains(where: { covers($0.modes, mode) }) { return }
             let time = min(until, nextTime(mode) ?? .max)
             if _now(0) >= time { return }
             let me = _currentStack()
@@ -127,6 +129,23 @@ open class RunLoop: NSObject, @unchecked Sendable {
         let now = blocks.filter { covers($0.modes, mode) }
         blocks.removeAll { covers($0.modes, mode) }
         for one in now { one.body() }
+    }
+    /// What has been signaled, in its order
+    private func serveSources(_ mode: Mode) -> Bool {
+        let now = sources.filter { $0.source.isSignaled && covers($0.modes, mode) }.map(\.source).sorted { $0.order < $1.order }
+        for one in now where one.isSignaled && one.isValid { one.isSignaled = false; one.context.perform?(one.context.info) }
+        return !now.isEmpty
+    }
+    fileprivate func add(_ source: CFRunLoopSource, _ mode: Mode) {
+        if let i = sources.firstIndex(where: { $0.source === source }) { if !sources[i].modes.insert(mode).inserted { return } } else { sources.append((source, [mode])) }
+        source.context.schedule?(source.context.info, core, CFRunLoopMode(mode.rawValue as CFString))
+    }
+    fileprivate func remove(_ source: CFRunLoopSource, _ mode: Mode?) {
+        guard let i = sources.firstIndex(where: { $0.source === source }) else { return }
+        let gone = mode.map { sources[i].modes.contains($0) ? [$0] : [] } ?? sources[i].modes
+        sources[i].modes.subtract(gone)
+        if sources[i].modes.isEmpty { sources.remove(at: i) }
+        for one in gone { source.context.cancel?(source.context.info, core, CFRunLoopMode(one.rawValue as CFString)) }
     }
     private func nextTime(_ mode: Mode) -> UInt64? { timers.lazy.filter { covers($0.modes, mode) }.map(\.timer.due).min() }
     @discardableResult private func ring(_ mode: Mode) -> Bool {
@@ -226,6 +245,51 @@ public final class CFRunLoopObserver: @unchecked Sendable {
     var modes: Set<RunLoop.Mode> = []
     var isValid = true
     init(_ activities: CFRunLoopActivity, _ repeats: Bool, _ order: Int, _ told: @escaping (CFRunLoopObserver?, CFRunLoopActivity) -> Void) { (self.activities, self.repeats, self.order, self.told) = (activities, repeats, order, told) }
+}
+/// What a source of a run loop is made with. Of a port (version 1) there is none here.
+public struct CFRunLoopSourceContext {
+    public var version: CFIndex = 0, info: UnsafeMutableRawPointer!
+    public var retain: (@convention(c) (UnsafeRawPointer?) -> UnsafeRawPointer?)!, release: (@convention(c) (UnsafeRawPointer?) -> Void)!
+    public var copyDescription: (@convention(c) (UnsafeRawPointer?) -> Unmanaged<CFString>?)!
+    public var equal: (@convention(c) (UnsafeRawPointer?, UnsafeRawPointer?) -> DarwinBoolean)!, hash: (@convention(c) (UnsafeRawPointer?) -> CFHashCode)!
+    public var schedule: (@convention(c) (UnsafeMutableRawPointer?, CFRunLoop?, CFRunLoopMode?) -> Void)!, cancel: (@convention(c) (UnsafeMutableRawPointer?, CFRunLoop?, CFRunLoopMode?) -> Void)!
+    public var perform: (@convention(c) (UnsafeMutableRawPointer?) -> Void)!
+    public init() {}
+    public init(version: CFIndex, info: UnsafeMutableRawPointer!, retain: (@convention(c) (UnsafeRawPointer?) -> UnsafeRawPointer?)!, release: (@convention(c) (UnsafeRawPointer?) -> Void)!, copyDescription: (@convention(c) (UnsafeRawPointer?) -> Unmanaged<CFString>?)!, equal: (@convention(c) (UnsafeRawPointer?, UnsafeRawPointer?) -> DarwinBoolean)!, hash: (@convention(c) (UnsafeRawPointer?) -> CFHashCode)!, schedule: (@convention(c) (UnsafeMutableRawPointer?, CFRunLoop?, CFRunLoopMode?) -> Void)!, cancel: (@convention(c) (UnsafeMutableRawPointer?, CFRunLoop?, CFRunLoopMode?) -> Void)!, perform: (@convention(c) (UnsafeMutableRawPointer?) -> Void)!) {
+        (self.version, self.info, self.retain, self.release, self.copyDescription) = (version, info, retain, release, copyDescription)
+        (self.equal, self.hash, self.schedule, self.cancel, self.perform) = (equal, hash, schedule, cancel, perform)
+    }
+}
+public final class CFRunLoopSource: @unchecked Sendable {
+    fileprivate var context: CFRunLoopSourceContext
+    fileprivate let order: Int
+    fileprivate var isSignaled = false, isValid = true
+    fileprivate var loops: [Weak<RunLoop>] = []
+    fileprivate init(_ order: Int, _ context: CFRunLoopSourceContext) {
+        (self.order, self.context) = (order, context)
+        if let keep = context.retain, let info = context.info { self.context.info = UnsafeMutableRawPointer(mutating: keep(info)) }
+    }
+    deinit { if let info = context.info { context.release?(info) } }
+}
+public func CFRunLoopSourceCreate(_ allocator: CFAllocator!, _ order: CFIndex, _ context: UnsafeMutablePointer<CFRunLoopSourceContext>!) -> CFRunLoopSource! {
+    if context.pointee.version != 0 { unready("CFRunLoopSourceCreate of a port") }
+    return CFRunLoopSource(order, context.pointee)
+}
+public func CFRunLoopAddSource(_ loop: CFRunLoop!, _ source: CFRunLoopSource!, _ mode: CFRunLoopMode!) {
+    guard source.isValid else { return }
+    source.loops.append(Weak(loop.own))
+    loop.own.add(source, mode.own)
+}
+public func CFRunLoopRemoveSource(_ loop: CFRunLoop!, _ source: CFRunLoopSource!, _ mode: CFRunLoopMode!) { loop.own.remove(source, mode.own) }
+public func CFRunLoopContainsSource(_ loop: CFRunLoop!, _ source: CFRunLoopSource!, _ mode: CFRunLoopMode!) -> Bool { loop.own.sources.contains { $0.source === source && $0.modes.contains(mode.own) } }
+public func CFRunLoopSourceSignal(_ source: CFRunLoopSource!) { if source.isValid { source.isSignaled = true } }
+public func CFRunLoopSourceIsValid(_ source: CFRunLoopSource!) -> Bool { source.isValid }
+public func CFRunLoopSourceGetOrder(_ source: CFRunLoopSource!) -> CFIndex { source.order }
+public func CFRunLoopSourceGetContext(_ source: CFRunLoopSource!, _ context: UnsafeMutablePointer<CFRunLoopSourceContext>!) { context.pointee = source.context }
+public func CFRunLoopSourceInvalidate(_ source: CFRunLoopSource!) {
+    guard source.isValid else { return }
+    source.isValid = false
+    for l in source.loops { l.object?.remove(source, nil) }
 }
 @_foreign public enum CFRunLoopRunResult: Int32, Sendable { case finished = 1, stopped = 2, timedOut = 3, handledSource = 4 }
 public func CFRunLoopGetMain() -> CFRunLoop! { .of(.main) }

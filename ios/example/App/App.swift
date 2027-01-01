@@ -55,10 +55,14 @@ struct ExampleApp: App {
     var body: some Scene {
         WindowGroup {
             switch screen {
+            case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
             case "rows": RowsView()
+            case "over": OverView()
+            case "rolling": RollingView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
+            case "browsing": BrowsingView()
             default: NavigationStack { BasketView(basket: basket) }
             }
         }

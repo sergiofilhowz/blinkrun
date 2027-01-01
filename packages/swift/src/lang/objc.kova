@@ -120,6 +120,24 @@ fn (w: Program).is_closure_type(type: u32) bool {
     return false
 }
 
+// Whether who calls a member always goes the way of Objective-C: as it says itself, as it is for
+// what an extension has of it, or as it is for the one that it stands for. All of the library is
+// so.
+fn (w: mut Program)->is_dynamic(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if w.modules[usize(w.module_of(decl))].library || w.is_watched(d.mods) {
+        return true
+    }
+    if w.decl(d.parent).kind == Dk.Extension && w->is_objc(decl) {
+        return true
+    }
+    if (d.flags & D_OVERRIDE) == 0 {
+        return false
+    }
+    let above: u32 = w->overridden_by(decl)
+    return above != 0 && w->is_dynamic(above)
+}
+
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
 fn (w: mut Program)->is_objc(decl: u32) bool {
     let d: Decl = w.decl(decl)
@@ -293,6 +311,11 @@ pub fn (w: mut Program)->objc_written(class: u32) List<String> {
 // A class by the name that Objective-C has for it: `Module.Outer.Inner`, or what its `@objc(…)`
 // says. Those that come with blinkrun go by their own name alone, too.
 pub fn (w: mut Program)->class_by_name(name: String) u32 {
+    return w->type_by_name(name, Dk.Class)
+}
+
+// The type of that kind, or 0
+pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
     let parts: ?std::Cut = name.cut(".")
     if parts != null {
         for i in 0..<w.modules.len() {
@@ -300,7 +323,7 @@ pub fn (w: mut Program)->class_by_name(name: String) u32 {
             if parts.before == "" {
                 let atom: u32 = w.p.atoms->intern(parts.after.bytes())
                 let mine: u32 = w.global_named(u32(i), atom)
-                if !w.modules[i].library && mine != 0 && w.decl(mine).kind == Dk.Class {
+                if !w.modules[i].library && mine != 0 && w.decl(mine).kind.as_type() == kind {
                     return mine
                 }
                 continue
@@ -314,13 +337,13 @@ pub fn (w: mut Program)->class_by_name(name: String) u32 {
                 if at == 0 {
                     at = w.global_named(u32(i), atom)
                 } else {
-                    at = w->type_within(at, atom)
+                    at = w.type_within(at, atom)
                 }
                 if at == 0 || !w.decl(at).kind.is_type() {
                     return 0
                 }
             }
-            if w.decl(at).kind == Dk.Class {
+            if w.decl(at).kind.as_type() == kind {
                 return at
             }
         }
@@ -343,13 +366,12 @@ pub fn (w: mut Program)->class_by_name(name: String) u32 {
 }
 
 // The type of this name that is declared in another one, or 0
-fn (w: mut Program)->type_within(outer: u32, name: u32) u32 {
-    for one in w->members_of(outer, name) {
-        if w.decl(one).kind.is_type() {
-            return one
-        }
+fn (w: Program).type_within(outer: u32, name: u32) u32 {
+    var at: u32 = w.nested.get(pair(outer, name)) ?? 0
+    for at != 0 && !w.decl(at).kind.is_type() {
+        at = w.decl(at).next
     }
-    return 0
+    return at
 }
 
 // One whose name is only in its `@objc(…)`

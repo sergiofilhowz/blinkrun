@@ -50,7 +50,18 @@ final class HostingScrollView: UIScrollView {
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
-    override var accessibilityElements: [Any]? { get { guard let top else { return nil }; return (top.node?.host?.far { self.top!.spoken() } ?? top.spoken()).dotsLast } set {} }
+    /// What is told of what is in it
+    var said: [NSObject]? { guard let top else { return nil }; return (top.node?.host?.far { self.top!.spoken() } ?? top.spoken()).dotsLast }
+    /// A test finds all of it in one thing that is as large as it can scroll over.
+    override var accessibilityElements: [Any]? {
+        get {
+            guard let said, Asked.isOn, !(node is ListNode), let top else { return said }
+            let r = CGRect(x: -aside.left, y: -aside.top, width: contentSize.width + aside.left, height: contentSize.height + aside.top), all = top.piece(.other, at: convert(r, to: nil), in: said, byPlace: true)
+            all.isAccessibilityElement = false
+            return [all]
+        }
+        set {}
+    }
     override var part: AskedPart? { AskedPart(node is ListNode ? .collectionView : .scrollView, byPlace: !(node is ListNode)) }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01, bounds.contains(p) else { return nil }
@@ -184,14 +195,16 @@ class ScrollNode: OneNode, Scrolls {
         }
         override func place(_ g: Ground) { (scroll?.scroll as? HostingScrollView)?.last = own; scroll?.place(own, frame, g, by: self) { self.inner($0) } }
     }
+    /// Turns the pages of a `TabView`.
+    private var isPages: Bool { (ups().dropFirst().first { $0 is any Scrolls || $0 is any Tabbed } as? any Tabbed)?.hasRow == false }
     /// What is free at its sides is part of what is in it.
     func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool { false }
     private func place(_ own: Box, _ frame: CGRect, _ g: Ground, by box: Box, _ inner: (ProposedViewSize) -> ProposedViewSize) {
         // It lies on whole px.
         let k = max(1, env.displayScale), edges = [frame.minX, frame.minY, frame.maxX, frame.maxY].map { $0.isFinite ? ($0 * k).rounded() / k : $0 }
         let frame = CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
-        // It goes on under bars at all of its sides, and what is in it stays clear of them.
-        let room = bled(frame, g, .all)
+        // It goes on under bars at all of its sides, and what is in it stays clear of them. But the pages of a `TabView` end where it does.
+        let room = bled(frame, g, axes == .horizontal && isPages ? [.leading, .trailing] : .all)
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0

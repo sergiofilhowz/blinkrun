@@ -1,0 +1,24 @@
+-- pipes
+hello
+later true
+ab cde
+f -1 0 -1 0
+-- told of what there is to read
+true
+[]
+["true false one"]
+["true false two"]
+[]
+["5"]
+["0"] true
+true
+["w"] 1
+-- notifications
+[]
+["read false one 1"]
+[]
+["available 0"]
+3
+[]
+["end rest"]
+exit 0

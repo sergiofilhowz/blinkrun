@@ -1141,6 +1141,9 @@ fn (w: World).show_properties(s: mut Shown) {
         let name: String = s.properties[i].name.clone()
         let of: String = s.properties[i].type.clone()
         var who = "static var"
+        if of.len() == 0 {
+            who = "var"
+        }
         let get: String = w.call_on_self(d, "")
         if w.t.parts[usize(type.parts)] > 0 {
             who = "var"

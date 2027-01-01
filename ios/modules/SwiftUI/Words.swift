@@ -131,8 +131,10 @@ extension Text {
     /// The words with what each part looks like, where this environment holds.
     func attributed(_ e: EnvironmentValues) -> NSAttributedString {
         var a: [NSAttributedString.Key: Any] = [.font: e.words]
+        // The phone's language, where nothing else is said, makes room for its letters over and under each line of a text style.
+        a[.typeset] = e.locale.language.languageCode?.identifier
         if let v = e.told["typesettingLanguage"], v.last as? Bool != false, let l = (v.first as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier }
-        if let k: CGFloat = e.told("kerning") { a[.kern] = NSNumber(value: Double(k)) }
+        if let k: CGFloat = e.told("kerning"), k != 0 { a[.kern] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("tracking") { a[.tracking] = NSNumber(value: Double(k)) }
         if let k: CGFloat = e.told("baselineOffset") { a[.baselineOffset] = NSNumber(value: Double(k)) }
         for (key, name) in [(NSAttributedString.Key.underlineStyle, "underline"), (.strikethroughStyle, "strikethrough")] { if let v = e.told[name] { Self.rule(v, key, e, &a) } }
@@ -160,7 +162,7 @@ extension Text {
         // What was said first is nearest, and so it is the last to be done.
         for (name, v) in looks.reversed() {
             switch name {
-            case "kerning": a[.kern] = NSNumber(value: Double(v as! CGFloat))
+            case "kerning": let k = Double(v as! CGFloat); a[.kern] = k == 0 ? nil : NSNumber(value: k)
             case "tracking": a[.tracking] = NSNumber(value: Double(v as! CGFloat))
             case "baselineOffset": a[.baselineOffset] = NSNumber(value: Double(v as! CGFloat))
             case "typesettingLanguage": if let l = (v as? TypesettingLanguage)?.language { a[.language] = l.minimalIdentifier; a[.typeset] = l.languageCode?.identifier }
@@ -238,7 +240,7 @@ extension Text {
         c.timeZone = zone
         if c.isDate(a, inSameDayAs: b) {
             let f = DateIntervalFormatter()
-            (f.locale, f.timeZone, f.timeStyle) = (l, zone, .short)
+            (f.locale, f.timeZone, f.dateStyle, f.timeStyle) = (l, zone, .none, .short)
             return ["\u{2009}\u{2013}\u{2009}", " \u{2013} "].reduce(f.string(from: a, to: b)) { $0.replacingOccurrences(of: $1, with: "\u{2013}") }
         }
         let f = DateFormatter()

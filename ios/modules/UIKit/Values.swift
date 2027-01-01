@@ -37,7 +37,7 @@
     public static let didChangeNotification = Notification.Name("UIContentSizeCategoryDidChangeNotification"), newValueUserInfoKey = "UIContentSizeCategoryNewValueKey"
     /// By the end of its name, or as AX1 to AX5
     init?(short s: String) { let n = s.uppercased(), i = ["AX1", "AX2", "AX3", "AX4", "AX5"].firstIndex(of: n).map { $0 + 7 } ?? ["XS", "S", "M", "L", "XL", "XXL", "XXXL"].firstIndex(of: n); guard let i else { return nil }; self = Self.all[i] }
-    fileprivate var place: Int { Self.all.firstIndex(of: self) ?? 3 }
+    var place: Int { Self.all.firstIndex(of: self) ?? 3 }
 }
 
 // MARK: Traits
@@ -45,7 +45,7 @@
 public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get }; static var identifier: String { get }; static var name: String { get }; static var affectsColorAppearance: Bool { get } }
 extension UITraitDefinition { public static var identifier: String { "\(Self.self)" }; public static var name: String { "\(Self.self)" }; public static var affectsColorAppearance: Bool { false } }
 public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.light }
-public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 3 }
+public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 0 }
 public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.large }
 public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.compact }
 public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.regular }
@@ -164,11 +164,13 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public var cgColor: CGColor { own ?? resolvedColor(with: .current).cgColor }
     public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor(.paler(self, a)) { asked($0).withAlphaComponent(a) } } ?? UIColor(own!.copy(alpha: a)!, kind) }
     @discardableResult public func getRed(_ r: UnsafeMutablePointer<CGFloat>?, green g: UnsafeMutablePointer<CGFloat>?, blue b: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
+        guard cgColor.pattern == nil else { return false }
         let c = cgColor.rgba
         r?.pointee = c.red; g?.pointee = c.green; b?.pointee = c.blue; a?.pointee = c.alpha
         return true
     }
     @discardableResult public func getHue(_ h: UnsafeMutablePointer<CGFloat>?, saturation s: UnsafeMutablePointer<CGFloat>?, brightness v: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
+        guard cgColor.pattern == nil else { return false }
         let c = cgColor.rgba, top = max(c.red, c.green, c.blue), span = top - min(c.red, c.green, c.blue)
         let turn = span == 0 ? 0 : top == c.red ? (c.green - c.blue) / span : top == c.green ? 2 + (c.blue - c.red) / span : 4 + (c.red - c.green) / span
         h?.pointee = (turn < 0 ? turn + 6 : turn) / 6; s?.pointee = top == 0 ? 0 : span / top; v?.pointee = top; a?.pointee = c.alpha
@@ -176,7 +178,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     }
     @discardableResult public func getWhite(_ w: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
         let c = cgColor.rgba
-        guard c.red == c.green, c.green == c.blue else { return false }
+        guard cgColor.pattern == nil, c.red == c.green, c.green == c.blue else { return false }
         w?.pointee = c.red; a?.pointee = c.alpha
         return true
     }
@@ -193,6 +195,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .rgb: return all("UIExtendedSRGBColorSpace", c)
         case .gray: return all("UIExtendedGrayColorSpace", c)
         case .p3: return all("UIDisplayP3ColorSpace", c)
+        case .core where own?.pattern != nil: return "kCGColorSpaceModelPattern 0x\(String(UInt(bitPattern: ObjectIdentifier(own!.pattern!)), radix: 16))"
         case .core: return all(c.count == 2 ? "kCGColorSpaceModelMonochrome" : "kCGColorSpaceModelRGB", c)
         case .asked: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
@@ -360,8 +363,15 @@ extension CTFont {
         let usual = c == .large ? CTFont.room(ofStyle: s.rawValue) : 0
         return CTFont(descriptor.adding([CTFont.leadingKey: usual != 0 ? usual : (s.line(c) * size / s.points(c) - ascentOfFile - descentOfFile) / size]), size: size)
     }
+    /// The one of a style in another weight, or with its lines nearer to each other: it goes with the size of the text as the style does.
+    nonisolated class func of(_ s: TextStyle, _ w: Weight? = nil, near: Bool = false) -> CTFont {
+        let c = UITraitCollection.current.preferredContentSizeCategory, f = preferredFont(forTextStyle: s)
+        if w == nil && !near { return f }
+        let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
+        return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
+    }
     /// With lines so much further from each other.
-    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile + by) / size]), size: size) }
+    @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }
     public nonisolated convenience init(descriptor: CTFontDescriptor, size: CGFloat) { self.init(descriptor, size: size) }
     public nonisolated var fontDescriptor: CTFontDescriptor { CTFontCopyFontDescriptor(self) }
@@ -686,7 +696,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     private func anywhere<T>(_ make: @MainActor () -> T) -> T { withoutActuallyEscaping(make) { unsafeBitCast($0, to: (() -> T).self)() } }
     public func preparingThumbnail(of size: CGSize) -> UIImage? { anywhere { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
-    public func preparingForDisplay() -> UIImage? { self }
+    public func preparingForDisplay() -> UIImage? { UIImage(as: self) }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
     /// The px go into the file as they lie, and the turn and how many there are for a point are written down beside them.
     private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
@@ -701,7 +711,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, quality: ctx.interpolationQuality, drawn: true); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way); ctx.add(.list(list)) }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }
